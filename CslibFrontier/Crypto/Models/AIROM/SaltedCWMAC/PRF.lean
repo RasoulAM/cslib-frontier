@@ -60,24 +60,6 @@ section BFROM
 
 variable {Salt K KH M Digest Tag State : Type}
 
-/-- Reindex `CwmacDomain Salt K Digest` as `Salt x K x (Unit + Digest)`. -/
-private def cwmacEquiv :
-    Salt × K × (Unit ⊕ Digest) ≃ CwmacDomain Salt K Digest where
-  toFun
-    | (a, k, .inl ()) => (a, .inl k)
-    | (a, k, .inr d) => (a, .inr (k, d))
-  invFun
-    | (a, .inl k) => (a, k, .inl ())
-    | (a, .inr (k, d)) => (a, k, .inr d)
-  left_inv := by
-    rintro ⟨_, _, ⟨⟩ | _⟩
-    · rfl
-    · rfl
-  right_inv := by
-    rintro ⟨_, _ | ⟨_, _⟩⟩
-    · rfl
-    · rfl
-
 /-- Evaluate `MAC` from a detached `(a, k)`-slice table `f : Unit + Digest -> KH x Tag`. -/
 private abbrev cwmacSliceEval (h : KH → M → Digest) (f : Unit ⊕ Digest → CwmacRange KH Tag)
     (m : M) : Tag :=
@@ -89,7 +71,8 @@ private abbrev cwmacSpec (Salt K KH Digest Tag : Type) :=
 private abbrev cwmacSim {α : Type}
     (p : ProbOracleComp (fun _ : CwmacDomain Salt K Digest => CwmacRange KH Tag) α) :
     ProbOracleComp (cwmacSpec Salt K KH Digest Tag) α :=
-  ProbOracleComp.simulate (fun q => ProbOracleComp.query (cwmacEquiv.symm q)) p
+  ProbOracleComp.simulate
+    (fun q => ProbOracleComp.query ((AdaptivePRF.saltedKeyedPairEquiv Salt K Digest).symm q)) p
 
 private theorem eval_realLoop_plant_eq_pure [DecidableEq Salt] [DecidableEq K]
     (h : KH → M → Digest) (a : Salt) (k : K)
@@ -100,9 +83,11 @@ private theorem eval_realLoop_plant_eq_pure [DecidableEq Salt] [DecidableEq K]
         ((M × State) ⊕ Bool)) :
     ∀ (r : ℕ) (st : Option (State × Tag)),
       ProbComp.eval ((AdaptivePRF.saltedPrfLoop a (cwmacQueryM h a k) B r st).run
-        fun x => pure (plantOracle a k H f (cwmacEquiv.symm x))) =
+        fun x => pure (plantOracle a k H f
+          ((AdaptivePRF.saltedKeyedPairEquiv Salt K Digest).symm x))) =
         ProbComp.eval ((AdaptivePRF.saltedPrfLoop a (fun m => pure (cwmacSliceEval h f m)) B r
-          st).run fun x => pure (plantOracle a k H f (cwmacEquiv.symm x)))
+          st).run fun x => pure (plantOracle a k H f
+            ((AdaptivePRF.saltedKeyedPairEquiv Salt K Digest).symm x)))
   | 0, _ => by
     rw [AdaptivePRF.saltedPrfLoop, AdaptivePRF.saltedPrfLoop]
   | r' + 1, st => by
@@ -112,7 +97,7 @@ private theorem eval_realLoop_plant_eq_pure [DecidableEq Salt] [DecidableEq K]
     cases resp with
     | inr _ => rfl
     | inl p =>
-      simpa [cwmacQueryM, cwmacSliceEval, cwmacEquiv, plantOracle,
+      simpa [cwmacQueryM, cwmacSliceEval, AdaptivePRF.saltedKeyedPairEquiv, plantOracle,
         run_bind, run_query, run_pure] using
         eval_realLoop_plant_eq_pure h a k H f B r' (some (p.2, cwmacSliceEval h f p.1))
 
@@ -166,17 +151,18 @@ public theorem bfrom_saltedCwmacPRF_le
       show bfromGame O (saltedCwmacRandExp q) B = evalAgainstOracle O.toPMF
         (AdaptivePRF.saltedPrfRandExperiment q B) from rfl,
       AdaptivePRF.saltedPrfRealExperiment, AdaptivePRF.saltedPrfRandExperiment,
-      AdaptivePRF.bfrom_salted_adv_eq_reindex cwmacEquiv O]
+      AdaptivePRF.bfrom_salted_adv_eq_reindex (AdaptivePRF.saltedKeyedPairEquiv Salt K Digest) O]
   let prog (a : Salt) (f : Unit ⊕ Digest → CwmacRange KH Tag) :=
     AdaptivePRF.saltedPrfLoop a (fun m => pure (cwmacSliceEval h f m)) B q none
-  refine bfrom_slice_avg_le (O.reindex cwmacEquiv)
+  let e := AdaptivePRF.saltedKeyedPairEquiv Salt K Digest
+  refine bfrom_slice_avg_le (O.reindex e)
     (fun a k H' => Pr[(AdaptivePRF.saltedPrfLoop a (cwmacQueryM h a k) B q none).run
-      fun x => pure (H' (cwmacEquiv.symm x))])
-    (fun a H' f => Pr[(prog a f).run fun x => pure (H' (cwmacEquiv.symm x))])
+      fun x => pure (H' (e.symm x))])
+    (fun a H' f => Pr[(prog a f).run fun x => pure (H' (e.symm x))])
     (fun a k H' f => Pr[evalFlag H' a k false (cwmacSim (prog a f)) fun _ => pure false])
     (fun a H' => Pr[(PMF.uniformOfFintype (M → Tag)).bind fun rf =>
       ProbComp.eval ((AdaptivePRF.saltedPrfLoop a (fun m => pure (rf m)) B q none).run
-        fun x => pure (H' (cwmacEquiv.symm x)))])
+        fun x => pure (H' (e.symm x)))])
     (fun _ _ _ => ⟨ENNReal.toReal_nonneg, Probability.PMF.toReal_apply_le_one _ _⟩)
     (fun _ _ => ⟨ENNReal.toReal_nonneg, Probability.PMF.toReal_apply_le_one _ _⟩)
     (fun a k H' f => by
@@ -189,15 +175,15 @@ public theorem bfrom_saltedCwmacPRF_le
         simpa [prog] using
           AdaptivePRF.isQueryBounded_saltedPrfLoop (cf := 0) a (fun _ => .pure _ 0) hB q none
       simpa only [zero_add] using sum_evalFlag_le H' a
-        (hq.simulate fun q => .query (cwmacEquiv.symm q)) (fun _ _ => pure false) (C := 0)
+        (hq.simulate fun q => .query (e.symm q)) (fun _ _ => pure false) (C := 0)
         (by simp))
     (err := (q.choose 2 : ℝ) * (ε : ℝ)) fun a H' => ?_
-  have hspec := AdaptivePRF.compilePrfLoop_spec (H' ∘ cwmacEquiv.symm) a B q none
-  let comp := AdaptivePRF.compilePrfLoop (H' ∘ cwmacEquiv.symm) a B q none
+  have hspec := AdaptivePRF.compilePrfLoop_spec (H' ∘ e.symm) a B q none
+  let comp := AdaptivePRF.compilePrfLoop (H' ∘ e.symm) a B q none
   have hsp := uniformOracle_cwmac_split
     (g := fun kh fOut => ProbComp.eval (comp.run fun m => pure (fOut (h kh m))))
   rw [show ∑ f, (uniformOracle (Unit ⊕ Digest) (CwmacRange KH Tag) f).toReal *
-        Pr[(prog a f).run fun x => pure (H' (cwmacEquiv.symm x))] =
+        Pr[(prog a f).run fun x => pure (H' (e.symm x))] =
         (Game.succProbability ((PMF.uniformOfFintype KH).bind fun kh =>
           (uniformOracle Digest Tag).bind fun fOut =>
             ProbComp.eval (comp.run fun m => pure (fOut (h kh m)))) : ℝ) by
@@ -207,7 +193,7 @@ public theorem bfrom_saltedCwmacPRF_le
         (congrArg (fun μ => (μ true).toReal) (hspec.2 (cwmacSliceEval h f))),
     show Pr[(PMF.uniformOfFintype (M → Tag)).bind fun rf =>
           ProbComp.eval ((AdaptivePRF.saltedPrfLoop a (fun m => pure (rf m)) B q none).run
-            fun x => pure (H' (cwmacEquiv.symm x)))] =
+            fun x => pure (H' (e.symm x)))] =
         (Game.succProbability ((uniformOracle M Tag).bind fun rf =>
           ProbComp.eval (comp.run fun m => pure (rf m))) : ℝ) from
       congrArg (fun μ => (μ true).toReal) (congrArg (PMF.bind _) (funext fun rf => hspec.2 rf)),

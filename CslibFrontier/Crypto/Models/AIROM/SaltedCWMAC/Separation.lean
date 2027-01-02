@@ -516,13 +516,6 @@ private theorem isUniversalHash_cwmacMulShift (n : ℕ) :
   rw [hset]
   exact (h x y hxy).trans_eq hbound
 
-private theorem negligible_inv_card_bitString :
-    Negligible (fun n => (Fintype.card (BitString n) : ℝ≥0)⁻¹) := by
-  have heq : (fun n => (Fintype.card (BitString n) : ℝ≥0)⁻¹) = fun n => (2 ^ n : ℝ≥0)⁻¹ :=
-    funext fun n => by simp [BitString]
-  rw [heq]
-  negligible
-
 private example {State : ℕ → Type}
     (A : ∀ n, AIROMAdversary
       (CwmacDomain (BitString n) (BitString n) (Fin (2 ^ (n + 1))))
@@ -532,7 +525,7 @@ private example {State : ℕ → Type}
     Negligible (fun n => Game.advantage (saltedCwmacRealGame (cwmacMulShift n) n (A n))
       (saltedCwmacRandGame n (A n))) :=
   negligible_airom_saltedCwmacPRF (ε := fun n => (2 ^ n : ℝ≥0)⁻¹) cwmacMulShift .id .id
-    negligible_bitString_two_pow negligible_inv_card_bitString
+    negligible_bitString_two_pow AdaptivePRF.negligible_inv_card_bitString
     (.of_forall isUniversalHash_cwmacMulShift) (by negligible) A (.of_forall hA)
 
 private example {State : ℕ → Type}
@@ -544,7 +537,8 @@ private example {State : ℕ → Type}
     (hA : ∀ n, (A n).IsQueryBounded n) :
     Negligible (fun n => Game.succProbability (saltedCwmacMacGame (cwmacMulShift n) n (A n))) :=
   negligible_airom_saltedCwmacMac (ε := fun n => (2 ^ n : ℝ≥0)⁻¹) cwmacMulShift .id .id
-    negligible_bitString_two_pow negligible_inv_card_bitString negligible_inv_card_bitString
+    negligible_bitString_two_pow AdaptivePRF.negligible_inv_card_bitString
+    AdaptivePRF.negligible_inv_card_bitString
     (.of_forall isUniversalHash_cwmacMulShift) (by negligible) A (.of_forall hA)
 
 end Cslib.Crypto.AIROM.SaltedCWMAC

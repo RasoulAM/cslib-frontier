@@ -7,11 +7,13 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import Cslib.Crypto.Negligible
 public import CslibFrontier.Crypto.Models.AIROM.Core
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogTwoPow
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.UniformEval
+import CslibFrontier.Tactic.Negligible
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -25,6 +27,8 @@ This low-fan-in module factors domain-agnostic building blocks shared across ada
   `BitFixingOracle.sum_toReal_reindex`: pointwise mass and domain-reindexing for bit-fixing oracles.
 * `AdaptivePRF.uniformOracle_sum_split`: splitting a uniform oracle on `A ⊕ B` into independent
   uniform oracles on `A` and `B`.
+* `AdaptivePRF.saltedKeyedPairEquiv`: reindexing `Salt × (K ⊕ (K × X))` as `Salt × K × (Unit ⊕ X)`.
+* `AdaptivePRF.negligible_inv_card_bitString`: `1 / |BitString n|` is negligible.
 * `AdaptivePRF.bfrom_salted_adv_eq_reindex`: rewriting a salted `BF-ROM` distinguishing advantage as
   an averaged difference over `(salt, key, reindexed oracle)`.
 * `AdaptivePRF.saltedPrfLoop`, `AdaptivePRF.saltedMacLoop`, `AdaptivePRF.saltedPrfRealExperiment`,
@@ -101,6 +105,32 @@ public theorem BitFixingOracle.sum_toReal_reindex {D D' R : Type}
 end BitFixingReindex
 
 namespace AdaptivePRF
+
+/-- Reindex `Salt × (K ⊕ (K × X))` as `Salt × K × (Unit ⊕ X)`. -/
+@[expose] public def saltedKeyedPairEquiv (Salt K X : Type) :
+    Salt × K × (Unit ⊕ X) ≃ Salt × (K ⊕ (K × X)) where
+  toFun
+    | (a, k, .inl ()) => (a, .inl k)
+    | (a, k, .inr x) => (a, .inr (k, x))
+  invFun
+    | (a, .inl k) => (a, k, .inl ())
+    | (a, .inr (k, x)) => (a, k, .inr x)
+  left_inv := by
+    rintro ⟨_, _, ⟨⟩ | _⟩
+    · rfl
+    · rfl
+  right_inv := by
+    rintro ⟨_, _ | ⟨_, _⟩⟩
+    · rfl
+    · rfl
+
+/-- `1 / |BitString n| = 1 / 2 ^ n` is negligible. -/
+public theorem negligible_inv_card_bitString :
+    Negligible (fun n => (Fintype.card (BitString n) : ℝ≥0)⁻¹) := by
+  have heq : (fun n => (Fintype.card (BitString n) : ℝ≥0)⁻¹) = fun n => (2 ^ n : ℝ≥0)⁻¹ :=
+    funext fun n => by simp [BitString]
+  rw [heq]
+  negligible
 
 /-- Splitting a uniform random oracle on `A ⊕ B` into two independent uniform random oracles on
 `A` and `B`. -/
