@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Models.AIROM.SaltedGCM.Defs
+import CslibFrontier.Crypto.Models.AIROM.CylinderDist
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
@@ -214,30 +215,6 @@ private noncomputable def blindCpaOracleLoop
         let ct : SaltedGCMCiphertext N AD mLen := ⟨iv, ad, c, hash kh (ad, c) + mask⟩
         blindCpaOracleLoop hash H kh a B r' (iv :: used) (some (st', some ct))
 
-private theorem abs_cylinderAcc_query_unif_eq [Fintype N] [DecidableEq N]
-    (e : BitString mLen ≃ BitString mLen) (J : Finset (Bool × N))
-    (z : Bool × N → BitString mLen) {x : Bool × N} (hx : x ∉ J)
-    (p : BitString mLen → ProbOracleComp (fun _ : Bool × N => BitString mLen) Bool)
-    (q : BitString mLen → ProbComp Bool)
-    (h : ∀ u, |cylinderAcc (uniformOracle (Bool × N) (BitString mLen)) (insert x J)
-        (Function.update z x u) (p u) - (1 / (2 ^ mLen : ℝ) ^ (J.card + 1)) * Pr[q (e u)]| = 0) :
-    |cylinderAcc (uniformOracle (Bool × N) (BitString mLen)) J z
-        (ProbOracleComp.query x >>= p) -
-      (1 / (2 ^ mLen : ℝ) ^ J.card) * Pr[($ᵗ BitString mLen) >>= q]| = 0 := by
-  have hcard : (Fintype.card (BitString mLen) : ℝ) = (2 ^ mLen : ℝ) := by simp [BitString]
-  change |cylinderAcc _ J z (OracleComp.query (Sum.inr x) >>= p) - _| = 0
-  rw [cylinderAcc_split_coord _ z hx, ProbComp.probability_bind, ProbComp.eval_uniform,
-    Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div, hcard,
-    ← Equiv.sum_comp e (fun c => Pr[q c]), Finset.sum_div, Finset.mul_sum,
-    show ∑ u, (1 / (2 ^ mLen : ℝ) ^ J.card) * (Pr[q (e u)] / (2 ^ mLen : ℝ)) =
-      ∑ u, (1 / (2 ^ mLen : ℝ) ^ (J.card + 1)) * Pr[q (e u)] from
-      Finset.sum_congr rfl fun u _ => by
-        rw [pow_succ, one_div, one_div, div_eq_mul_inv, mul_inv]
-        ring, ← Finset.sum_sub_distrib]
-  exact le_antisymm ((Finset.abs_sum_le_sum_abs _ _).trans (by
-    simp_rw [h, Finset.sum_const_zero]
-    exact le_rfl)) (abs_nonneg _)
-
 private theorem abs_cylinderAcc_blindCpa_sub_ideal_eq [Fintype N] [DecidableEq N]
     (hash : BitString mLen → AD × BitString mLen → BitString mLen)
     (H : SaltedGCMDomain Salt K N → BitString mLen) (kh : BitString mLen)
@@ -256,26 +233,22 @@ private theorem abs_cylinderAcc_blindCpa_sub_ideal_eq [Fintype N] [DecidableEq N
     cases resp with
     | inl _ => simp [cylinderAcc_pure_false]
     | inr b =>
-      cases b
-      · simp [cylinderAcc_pure_false]
-      · rw [cylinderAcc_pure_true, uniformOracle_cylinder_toReal]
-        simp [BitString]
+      simpa only [run_pure, BitString.card, Nat.cast_pow, Nat.cast_ofNat] using
+        (abs_cylinderAcc_pure_bool J z b).le
   | r' + 1, used, st, J, z, hinv => by
+    have hcardR : (Fintype.card (BitString mLen) : ℝ) = (2 ^ mLen : ℝ) := by simp [BitString]
     rw [blindCpaOracleLoop, saltedGCMCpaIdealLoop, run_bind]
     refine le_antisymm ((abs_cylinderAcc_sample_sub_le _ J z _ _ _ fun resp => ?_).trans le_rfl)
       (abs_nonneg _)
     cases resp with
     | inr b =>
-      cases b
-      · simp [cylinderAcc_pure_false]
-      · rw [cylinderAcc_pure_true, uniformOracle_cylinder_toReal]
-        simp [BitString]
+      simpa only [run_pure, hcardR] using (abs_cylinderAcc_pure_bool J z b).le
     | inl p =>
       rcases p with ⟨iv, ad, m, st'⟩
       by_cases hmem : iv ∈ used
       · simpa [hmem] using (abs_cylinderAcc_blindCpa_sub_ideal_eq hash H kh a B r' used _ J z
           hinv).le
-      · simp only [hmem, ↓reduceIte, run_bind, run_sample]
+      · simp only [hmem, ↓reduceIte, run_bind, run_sample, ← hcardR]
         have h1J : (false, iv) ∉ J := fun h => hmem ((hinv false iv).mp h)
         have h2J : (true, iv) ∉ insert (false, iv) J := fun h =>
           (Finset.mem_insert.mp h).elim (by simp) fun hm => hmem ((hinv true iv).mp hm)
@@ -284,8 +257,9 @@ private theorem abs_cylinderAcc_blindCpa_sub_ideal_eq [Fintype N] [DecidableEq N
         refine abs_cylinderAcc_query_unif_eq (.addLeft (hash kh (ad, m + pad))) _ _ h2J _ _
           fun mask => ?_
         rw [← Finset.card_insert_of_notMem h2J]
-        exact abs_cylinderAcc_blindCpa_sub_ideal_eq hash H kh a B r' (iv :: used) _
-          (insert (true, iv) (insert (false, iv) J)) _ fun b iv' => by
+        simpa only [hcardR, Equiv.coe_addLeft] using
+          abs_cylinderAcc_blindCpa_sub_ideal_eq hash H kh a B r'
+          (iv :: used) _ (insert (true, iv) (insert (false, iv) J)) _ fun b iv' => by
             simp only [Finset.mem_insert, Prod.mk.injEq, List.mem_cons, hinv]
             cases b <;> simp
 

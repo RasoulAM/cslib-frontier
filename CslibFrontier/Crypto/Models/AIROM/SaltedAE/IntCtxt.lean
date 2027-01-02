@@ -8,11 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Models.AIROM.SaltedAE.Defs
+import CslibFrontier.Crypto.Models.AIROM.CylinderDist
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.Negligible
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -267,21 +267,9 @@ private theorem cylinderAcc_tagDec_head_le [Fintype N] [DecidableEq N]
       (ProbOracleComp.query (ct.nonce, ct.body) >>= fun t' =>
         pure (decide (ct ∉ log ∧ t' = ct.tag))) ≤
       (1 / (2 ^ n : ℝ)) * (1 / (2 ^ n : ℝ) ^ J.card) := by
-  have hcardR : (Fintype.card (BitString n) : ℝ) = (2 ^ n : ℝ) := by simp [BitString]
-  change cylinderAcc _ _ _ (OracleComp.query (Sum.inr (ct.nonce, ct.body)) >>= _) ≤ _
-  by_cases hp : (ct.nonce, ct.body) ∈ J
-  · rw [cylinderAcc_query_inr_mem _ z hp]
-    have hf : ¬ (ct ∉ log ∧ z (ct.nonce, ct.body) = ct.tag) := fun ⟨hn, he⟩ =>
-      hn (by simpa [he] using hinv _ hp)
-    simp [hf, cylinderAcc_pure_false]
-  · rw [cylinderAcc_split_coord _ z hp, Finset.sum_eq_single_of_mem ct.tag (Finset.mem_univ _)]
-    · by_cases hnot : ct ∉ log
-      · simp only [hnot, not_false_eq_true, true_and, decide_true, cylinderAcc_pure_true,
-          uniformOracle_cylinder_toReal, hcardR, Finset.card_insert_of_notMem hp, pow_succ]
-        rw [div_mul_div_comm, one_mul, mul_comm ((2 ^ n : ℝ) ^ J.card)]
-      · simp [hnot, cylinderAcc_pure_false]
-    · intro y _ hne
-      simp [hne, cylinderAcc_pure_false]
+  simpa only [BitString.card, Nat.cast_pow, Nat.cast_ofNat] using cylinderAcc_tagVerify_le
+    (fun p t => (⟨p.1, p.2, t⟩ : SaltedAECiphertext N n)) log J z
+    (ct.nonce, ct.body) ct.tag hinv
 
 private theorem cylinderAcc_tagEnc_step_le [Fintype N] [DecidableEq N]
     {r' : ℕ} {log : List (SaltedAECiphertext N n)} {m : BitString n} {st' : State}
@@ -297,30 +285,21 @@ private theorem cylinderAcc_tagEnc_step_le [Fintype N] [DecidableEq N]
         cont (⟨r, m + fPad r, t⟩ :: log) (some (st', .inl ⟨r, m + fPad r, t⟩))) ≤
       (((r' + 1 : ℕ) : ℝ) / (2 ^ n : ℝ)) * (1 / (2 ^ n : ℝ) ^ J.card) := by
   have hcardR : (Fintype.card (BitString n) : ℝ) = (2 ^ n : ℝ) := by simp [BitString]
-  have hRpos : (0 : ℝ) < (2 ^ n : ℝ) := by positivity
   let p : N × BitString n := (r, m + fPad r)
-  change cylinderAcc _ _ _ (OracleComp.query (Sum.inr p) >>= _) ≤ _
-  by_cases hp : p ∈ J
-  · rw [cylinderAcc_query_inr_mem _ z hp]
-    exact (ih _ _ J z fun q hq => List.mem_cons_of_mem _ (hinv q hq)).trans (by
-      gcongr
-      exact_mod_cast Nat.le_succ r')
-  · rw [cylinderAcc_split_coord _ z hp]
-    refine (Finset.sum_le_sum (g := fun _ =>
-        ((r' : ℝ) / (2 ^ n : ℝ)) * (1 / (2 ^ n : ℝ) ^ (J.card + 1))) fun t _ => ?_).trans ?_
-    · have hs := ih (⟨r, m + fPad r, t⟩ :: log) (some (st', .inl ⟨r, m + fPad r, t⟩))
-        (insert p J) (Function.update z p t) fun q hq => by
-          rcases Finset.mem_insert.mp hq with rfl | hqJ
-          · simp [p]
-          · rw [Function.update_of_ne (ne_of_mem_of_not_mem hqJ hp)]
-            exact List.mem_cons_of_mem _ (hinv q hqJ)
-      rwa [Finset.card_insert_of_notMem hp] at hs
-    · rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, hcardR, pow_succ,
-        show (2 ^ n : ℝ) * (((r' : ℝ) / (2 ^ n : ℝ)) *
-          (1 / ((2 ^ n : ℝ) ^ J.card * (2 ^ n : ℝ)))) =
-          ((r' : ℝ) / (2 ^ n : ℝ)) * (1 / (2 ^ n : ℝ) ^ J.card) by field_simp [hRpos.ne']]
-      gcongr
-      exact_mod_cast Nat.le_succ r'
+  have hmono : ((r' : ℝ) / (2 ^ n : ℝ)) * (1 / (2 ^ n : ℝ) ^ J.card) ≤
+      (((r' + 1 : ℕ) : ℝ) / (2 ^ n : ℝ)) * (1 / (2 ^ n : ℝ) ^ J.card) := by
+    gcongr
+    exact_mod_cast Nat.le_succ r'
+  refine (cylinderAcc_query_le_of_step J z p _ (fun _ => ?_) (fun hp t => ?_)).trans
+    (by simpa only [hcardR] using hmono)
+  · simpa only [hcardR] using ih _ _ J z fun q hq => List.mem_cons_of_mem _ (hinv q hq)
+  · have hs := ih (⟨r, m + fPad r, t⟩ :: log) (some (st', .inl ⟨r, m + fPad r, t⟩))
+      (insert p J) (Function.update z p t) fun q hq => by
+        rcases Finset.mem_insert.mp hq with rfl | hqJ
+        · simp [p]
+        · rw [Function.update_of_ne (ne_of_mem_of_not_mem hqJ hp)]
+          exact List.mem_cons_of_mem _ (hinv q hqJ)
+    simpa only [Finset.card_insert_of_notMem hp, hcardR] using hs
 
 private theorem cylinderAcc_blindTagIntCtxtLoop_le [Fintype N] [Nonempty N] [DecidableEq N]
     (H : SaltedAEDomain Salt K N n → BitString n) (fPad : N → BitString n)
