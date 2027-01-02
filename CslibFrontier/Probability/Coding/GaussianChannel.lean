@@ -286,10 +286,7 @@ private theorem lintegral_prod_pi_succ {n : ℕ} (w : Fin (n + 1) → ℝ≥0)
 private noncomputable def base (v w : ℝ≥0) : ℝ := (log (w / v) + v / w - 1) / 2
 
 private theorem base_nonneg (hv : v ≠ 0) (hw : w ≠ 0) : 0 ≤ base v w := by
-  have h := Real.one_sub_inv_le_log_of_pos (show (0 : ℝ) < w / v by positivity)
-  rw [inv_div] at h
-  rw [base]
-  linarith
+  simpa [base] using gaussianKL_nonneg 0 hv hw
 
 private theorem klDiv_gaussianReal_zero (hv : v ≠ 0) (hw : w ≠ 0) (x : ℝ) :
     klDiv (gaussianReal x v) (gaussianReal 0 w) =

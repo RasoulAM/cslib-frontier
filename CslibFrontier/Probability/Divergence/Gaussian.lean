@@ -60,6 +60,14 @@ theorem gaussianReal_tilted_mul (m t : ℝ) {v : ℝ≥0} (hv : v ≠ 0) :
   have hpi : 0 < Real.pi := Real.pi_pos
   real_log
 
+/-- The Gaussian KL expression is nonnegative before embedding into extended reals. -/
+theorem gaussianKL_nonneg (x : ℝ) {v w : ℝ≥0} (hv : v ≠ 0) (hw : w ≠ 0) :
+    0 ≤ (log (w / v) + (v + x ^ 2) / w - 1) / 2 := by
+  have h := Real.one_sub_inv_le_log_of_pos (show (0 : ℝ) < w / v by positivity)
+  rw [inv_div] at h
+  rw [add_div]
+  linarith [show 0 ≤ x ^ 2 / (w : ℝ) by positivity]
+
 /-- The **Kullback–Leibler divergence between real Gaussians** of variances `v₀, v₁ ≠ 0`, in nats.
 For equal variances it is `(m₀ - m₁)² / (2 v)`. -/
 theorem klDiv_gaussianReal (m₀ m₁ : ℝ) {v₀ v₁ : ℝ≥0} (hv₀ : v₀ ≠ 0) (hv₁ : v₁ ≠ 0) :

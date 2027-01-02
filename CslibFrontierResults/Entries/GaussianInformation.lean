@@ -11,6 +11,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Probability.DifferentialEntropy.Maximum
 import CslibFrontier.Probability.DifferentialEntropy.MultivariateGaussian
 import CslibFrontier.Probability.Divergence.MultivariateGaussian
+import CslibFrontier.Probability.MutualInformation.GaussianChannel
 import CslibFrontier.Probability.MutualInformation.MultivariateGaussian
 
 /-!
@@ -103,3 +104,20 @@ register_result "gaussian-information-vanishing-noise" where
   scope := "Original correction for arbitrary positive semidefinite covariances. Positive \
     variances approach zero along any sequence. The joint formula perturbs both blocks. The \
     additive formula perturbs only the noise."
+
+register_result "gaussian-pair-information" where
+  title := "Mutual information of a Gaussian pair and of an additive Gaussian channel"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Examples 3.2–3.3",
+      locator := "CUP prepublication 2024-08-16, pp. 47–48 (PDF pp. 72–73), (3.8)" }
+  ]
+  theorems := [
+    Cslib.Probability.measureMutualInfo_gaussianNoise,
+    Cslib.Probability.measureMutualInfo_jointlyGaussian
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    40d0087410d22e56cb389564153253e5315bc230 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25827#independent-source-check)."
+  scope := "Positive marginal variances for correlation. Positive noise in the channel."
