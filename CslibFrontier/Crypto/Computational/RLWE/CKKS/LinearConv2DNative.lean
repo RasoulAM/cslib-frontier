@@ -303,7 +303,7 @@ theorem ckksBsgsDiagRescaleResidues_eq {m q q' ℓ n₁ n₂ : ℕ} (b : ℕ)
       (kskFamilyResidues giantKeys)
       (List.ofFn fun i => List.ofFn fun j => List.ofFn (preDiag i j).coeffs) (ctResidues ct)
     rw [ckksBsgsDiagRescaleResidues, ckksBsgsConfigResidues,
-      ctModSwitchResidues_zero_collapse _ hlen.1 hlen.2 (Or.inl rfl),
+      ctModSwitchResidues_zero_collapse _ hlen.1 hlen.2 (Or.inl (Nat.zero_le 1)),
       rescale_eq_zero_of_le_one (Or.inl (by decide))]
     exact (ctResidues_zero (d := 2 ^ m) (q := q')).symm
   · rw [ckksBsgsDiagRescaleResidues, ckksBsgsConfigResidues,
@@ -389,7 +389,7 @@ theorem ckksBsgsDiagEncryptEvalDecryptResidues_eq {m q q' ℓ n₁ n₂ : ℕ} (
         (List.ofFn msg.coeffs) (List.ofFn err.coeffs))
     rw [ckksBsgsDiagEncryptEvalDecryptResidues, ckksBsgsDiagRescaleDecryptIntResidues,
       ckksBsgsDiagRescaleResidues, ckksBsgsConfigResidues,
-      ctModSwitchResidues_zero_collapse _ hlen.1 hlen.2 (Or.inl rfl),
+      ctModSwitchResidues_zero_collapse _ hlen.1 hlen.2 (Or.inl (Nat.zero_le 1)),
       ckksDecryptIntResidues_zero_pair, rescale_eq_zero_of_le_one (Or.inl (by decide))]
     exact (centerLift_zero_list sOut).symm
   · rw [ckksBsgsDiagEncryptEvalDecryptResidues, ckksEncryptResidues_eq (fun _ => hq0),
@@ -465,7 +465,8 @@ theorem ckksSlotConv2DRescaleResidues_eq {m q q' ℓ H W kH kW : ℕ} (b : ℕ)
   · subst hq0
     rw [ckksSlotConv2DRescaleResidues, ckksSlotConv2DConfigResidues, slotConv2DResidues,
       ite_eq_left rfl,
-      ctModSwitchResidues_zero_collapse (d := 2 ^ m) _ (by simp) (by simp) (Or.inl rfl),
+      ctModSwitchResidues_zero_collapse (d := 2 ^ m) _ (by simp) (by simp)
+        (Or.inl (Nat.zero_le 1)),
       rescale_eq_zero_of_le_one (Or.inl (by decide))]
     exact (ctResidues_zero (d := 2 ^ m) (q := q')).symm
   · rw [ckksSlotConv2DRescaleResidues, ckksSlotConv2DConfigResidues,
@@ -534,7 +535,8 @@ theorem ckksSlotConv2DEncryptEvalDecryptResidues_eq {m q q' ℓ H W kH kW : ℕ}
     rw [ckksSlotConv2DEncryptEvalDecryptResidues, ckksSlotConv2DRescaleDecryptIntResidues,
       ckksSlotConv2DRescaleResidues, ckksSlotConv2DConfigResidues, slotConv2DResidues,
       ite_eq_left rfl,
-      ctModSwitchResidues_zero_collapse (d := 2 ^ m) _ (by simp) (by simp) (Or.inl rfl),
+      ctModSwitchResidues_zero_collapse (d := 2 ^ m) _ (by simp) (by simp)
+        (Or.inl (Nat.zero_le 1)),
       ckksDecryptIntResidues_zero_pair, rescale_eq_zero_of_le_one (Or.inl (by decide))]
     exact (centerLift_zero_list sOut).symm
   · rw [ckksSlotConv2DEncryptEvalDecryptResidues, ckksEncryptResidues_eq (fun _ => hq0),

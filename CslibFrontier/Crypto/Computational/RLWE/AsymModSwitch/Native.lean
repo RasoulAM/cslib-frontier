@@ -48,7 +48,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.ctModSwitchResidues_eq`: exact algebraic agreement with
   `RLWE.ciphertextModSwitch` for all `d, q, q' : ℕ` (including `d = 0`, `q = 0`, and `q' = 0`).
 * `Cslib.Crypto.RLWE.ctModSwitchResidues_zero_collapse`: collapse of `ctModSwitchResidues` to
-  `(List.replicate d 0, List.replicate d 0)` on length-`d` inputs when `q = 0 ∨ q' ≤ 1`.
+  `(List.replicate d 0, List.replicate d 0)` on length-`d` inputs when `q ≤ 1 ∨ q' ≤ 1`.
 * `Cslib.Crypto.RLWE.computableInPolyTime_ctModSwitchResidues`: uniform `@[fun_prop]`
   polynomial-time Turing machine certificate with binary `q`, `q'`, and ciphertext residues.
 
@@ -91,21 +91,17 @@ theorem ctModSwitchResidues_eq {d q q' : ℕ} (ct : Ciphertext d q) :
   exact Prod.ext (hmap ct.mask) (hmap ct.body)
 
 /-- `ctModSwitchResidues q q' p` collapses to `(List.replicate d 0, List.replicate d 0)` on
-length-`d` residue pairs whenever `q = 0 ∨ q' ≤ 1`. -/
+length-`d` residue pairs whenever `q ≤ 1 ∨ q' ≤ 1`. -/
 theorem ctModSwitchResidues_zero_collapse {d q q' : ℕ} (p : List ℕ × List ℕ)
-    (hp1 : p.1.length = d) (hp2 : p.2.length = d) (hdeg : q = 0 ∨ q' ≤ 1) :
-    ctModSwitchResidues q q' p = (List.replicate d 0, List.replicate d 0) := by
-  have hval (x : ℤ) : ZMod.modulusSwitchResidue q q' x = 0 := by
-    rcases hdeg with rfl | hq'
-    · simp [ZMod.modulusSwitchResidue]
-    · interval_cases q'
-      · have hd : (q : ℤ) / (2 * (q : ℤ)) = 0 :=
-          if hq : q = 0 then by simp [hq] else Int.ediv_eq_zero_of_lt (by omega) (by omega)
-        simp [ZMod.modulusSwitchResidue, hd]
-      · simp [ZMod.modulusSwitchResidue]
-  exact Prod.ext
-    (by simp [ctModSwitchResidues, List.map_congr_left (g := fun _ => 0) fun _ _ => hval _, hp1])
-    (by simp [ctModSwitchResidues, List.map_congr_left (g := fun _ => 0) fun _ _ => hval _, hp2])
+    (hp1 : p.1.length = d) (hp2 : p.2.length = d) (hdeg : q ≤ 1 ∨ q' ≤ 1) :
+    ctModSwitchResidues q q' p = (List.replicate d 0, List.replicate d 0) :=
+  Prod.ext
+    (by
+      simp [ctModSwitchResidues,
+        Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one hdeg, hp1])
+    (by
+      simp [ctModSwitchResidues,
+        Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one hdeg, hp2])
 
 /-! ### 2. Uniform `@[fun_prop]` Polynomial-Time Certificate -/
 
