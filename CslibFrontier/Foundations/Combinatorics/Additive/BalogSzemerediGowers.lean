@@ -16,6 +16,7 @@ public import Mathlib.Basic.Real.Basic
 public import Mathlib.Data.ZMod.Defs
 public import Mathlib.LinearAlgebra.Span.Defs
 
+import CslibFrontier.Foundations.Combinatorics.Additive.DiffRep
 import Mathlib.Algebra.Group.Pointwise.Set.BigOperators
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Combinatorics.Additive.PluenneckeRuzsa
@@ -246,11 +247,9 @@ theorem test_to_additive_nat {A B : Type*} [AddCommGroup A] [Fintype A] [Decidab
 
 section BSG
 
-variable {G : Type*} [AddCommGroup G] [DecidableEq G]
+open Cslib.Combinatorics.Additive
 
-/-- Number of representations `d = a - b` with `a, b ∈ Γ`. -/
-private def diffRep (Γ : Finset G) (d : G) : ℕ :=
-  ((Γ ×ˢ Γ).filter fun p ↦ p.1 - p.2 = d).card
+variable {G : Type*} [AddCommGroup G] [DecidableEq G]
 
 /-- The elements `a ∈ Γ` with `a - x ∈ Γ`; it has `diffRep Γ x` elements. -/
 private def diffSlice (Γ : Finset G) (x : G) : Finset G :=
@@ -261,20 +260,9 @@ private lemma diffSlice_subset (Γ : Finset G) (x : G) : diffSlice Γ x ⊆ Γ :
 
 private lemma diffSlice_card_eq_diffRep (Γ : Finset G) (x : G) :
     #(diffSlice Γ x) = diffRep Γ x := by
+  rw [diffRep_eq_card]
   refine card_nbij' (fun a ↦ (a, a - x)) Prod.fst ?_ ?_ ?_ ?_ <;>
     simp +contextual [Set.MapsTo, Set.LeftInvOn, diffSlice, sub_eq_iff_eq_add]
-
-private lemma diffRep_neg (Γ : Finset G) (d : G) : diffRep Γ (-d) = diffRep Γ d :=
-  card_equiv (.prodComm _ _) fun ⟨x, y⟩ ↦ by
-    simp only [mem_filter, mem_product, Equiv.prodComm_apply, Prod.swap_prod_mk,
-      and_comm, ← neg_sub x y, neg_eq_iff_eq_neg]
-
-private lemma sum_diffRep_eq_card_sq (Γ : Finset G) :
-    ∑ d ∈ Γ - Γ, diffRep Γ d = #Γ ^ 2 := by
-  rw [sq, ← card_product, ← filter_true_of_mem (s := Γ ×ˢ Γ)
-    (p := fun p : G × G ↦ p.1 - p.2 ∈ Γ - Γ) (by simp +contextual [sub_mem_sub]),
-    ← sum_card_fiberwise_eq_card_filter]
-  rfl
 
 private lemma sum_bad_pairs_eq (Γ : Finset G) (B : Finset (G × G)) (hB : B ⊆ Γ ×ˢ Γ) :
     ∑ x ∈ Γ - Γ, #((diffSlice Γ x ×ˢ diffSlice Γ x).filter (· ∈ B)) =
@@ -282,7 +270,7 @@ private lemma sum_bad_pairs_eq (Γ : Finset G) (B : Finset (G × G)) (hB : B ⊆
   simp_rw [filter_mem_eq_inter, inter_comm _ B, ← filter_mem_eq_inter, card_filter]
   rw [sum_comm]
   refine sum_congr rfl fun p hp ↦ ?_
-  rw [← card_filter]
+  rw [← card_filter, diffRep_eq_card]
   obtain ⟨hp₁, hp₂⟩ := mem_product.mp (hB hp)
   refine card_nbij' (fun x ↦ (p.1 - x, p.2 - x)) (fun q ↦ p.1 - q.1) ?_ ?_ ?_ ?_
   · simp +contextual [Set.MapsTo, diffSlice]
@@ -339,6 +327,7 @@ theorem balog_szemeredi_gowers_explicit (Γ : Finset G) {ξ : ℝ} (hξ : 0 < ξ
     exists_lt_of_sum_lt <| by
       rw [sum_add_distrib, ← mul_sum, ← mul_sum,
         show ∑ x ∈ Γ - Γ, (diffRep Γ x : ℝ) ^ 2 = addEnergy Γ Γ by
+          simp_rw [diffRep_eq_card]
           exact_mod_cast (addEnergy_eq_sum_sub_sq Γ Γ).symm,
         show ∑ x ∈ Γ - Γ, (diffRep Γ x : ℝ) = n ^ 2 by
           rw [hn_def]; exact_mod_cast sum_diffRep_eq_card_sq Γ]
@@ -386,7 +375,7 @@ theorem balog_szemeredi_gowers_explicit (Γ : Finset G) {ξ : ℝ} (hξ : 0 < ξ
       simpa [B, hΓ'_sub hu, diffSlice_subset Γ x hc] using hnc
     have hgood : ∀ c ∈ C, (ξ / 32 * n) ^ 2 ≤ (#(fiber c) : ℝ) := fun c hc ↦ by
       obtain ⟨hcU, hac, hbc⟩ := mem_filter.mp hc
-      rw [card_product, Nat.cast_mul, sq]
+      rw [card_product, ← diffRep_eq_card, ← diffRep_eq_card, Nat.cast_mul, sq]
       exact mul_le_mul (hrep ha hcU hac)
         (show ξ / 32 * n ≤ diffRep Γ (c - b) from
           (neg_sub b c ▸ diffRep_neg Γ (b - c)).symm ▸ hrep hb hcU hbc)
