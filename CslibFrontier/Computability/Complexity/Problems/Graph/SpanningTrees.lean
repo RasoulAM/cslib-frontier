@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Computability.Circuit.Rational.Runtime.Determinant
 public import CslibFrontier.Computability.Complexity.Problems.Graph
 public import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import CslibFrontier.Computability.Complexity.Problems.Graph.ReducedLaplacian
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MatrixTree
-import Mathlib.Combinatorics.SimpleGraph.LapMatrix
 
 /-!
 # Counting spanning trees in polynomial time
@@ -88,18 +88,6 @@ private theorem degree_induced (G : Graph) (u : {v // v ∈ G.vertices}) :
   simp only [List.mem_toFinset, List.mem_filter, mem_distinctVertices, adjBool_eq_true_iff] at hw
   exact ⟨⟨w, hw.1⟩, (G.induced.mem_neighborFinset u ⟨w, hw.1⟩).2 hw.2, rfl⟩
 
-/-- The entries of a tabulated square table over a list. -/
-private theorem rowEntry_map_map (l : List ℕ) (g : ℕ → ℕ → ℤ) {i j : ℕ} (hi : i < l.length)
-    (hj : j < l.length) : rowEntry (l.map fun u => l.map fun v => g u v) i j = g l[i] l[j] := by
-  simp [rowEntry, List.getD_eq_getElem?_getD, hi, hj]
-
-/-- The entries of the reduced Laplacian rows are Laplacian entries of the remaining vertices. -/
-private theorem rowEntry_reducedLaplacianRows (G : Graph) {i j : ℕ}
-    (hi : i < G.distinctVertices.tail.length) (hj : j < G.distinctVertices.tail.length) :
-    rowEntry G.reducedLaplacianRows i j =
-      G.laplacianEntry G.distinctVertices.tail[i] G.distinctVertices.tail[j] :=
-  rowEntry_map_map _ _ hi hj
-
 /-- **Correctness of `spanningTreeCount`**: it is the number of spanning trees of `G.induced`, by
 Kirchhoff's matrix-tree theorem. -/
 theorem spanningTreeCount_eq_natCard (G : Graph) :
@@ -112,44 +100,25 @@ theorem spanningTreeCount_eq_natCard (G : Graph) :
     rw [Nat.card_eq_zero.2 (Or.inl ⟨fun T => this.elim T.property.2.connected.nonempty.some⟩)]
     rfl
   · obtain ⟨a, rest, hvs⟩ := List.exists_cons_of_ne_nil h
-    have hnd := List.nodup_cons.1 (hvs ▸ G.nodup_distinctVertices)
-    have htail : G.distinctVertices.tail = rest := by rw [hvs, List.tail_cons]
-    have hmem : ∀ {w}, w ∈ rest → w ∈ G.vertices :=
-      fun hw => mem_distinctVertices.1 (hvs ▸ List.mem_cons_of_mem _ hw)
-    set r : {v // v ∈ G.vertices} := ⟨a, mem_distinctVertices.1 (hvs ▸ List.mem_cons_self)⟩
-    have hlen : G.reducedLaplacianRows.length = rest.length := by
-      rw [reducedLaplacianRows, List.length_map, htail]
-    let f : Fin G.reducedLaplacianRows.length → {v : {v // v ∈ G.vertices} // v ≠ r} := fun i =>
-      ⟨⟨rest[i.val]'(hlen ▸ i.isLt), hmem (List.getElem_mem _)⟩, fun hr => hnd.1 <| by
-        rw [← show rest[i.val]'(hlen ▸ i.isLt) = a from congrArg Subtype.val hr]
-        exact List.getElem_mem _⟩
-    have hf : Function.Bijective f :=
-      ⟨fun _ _ hij => Fin.ext ((hnd.2.getElem_inj_iff).1 (congrArg (fun v => v.val.val) hij)),
-       fun ⟨⟨w, hw⟩, hwr⟩ =>
-        let ⟨k, hk, hkw⟩ := List.getElem_of_mem <|
-          (List.mem_cons.1 (hvs ▸ mem_distinctVertices.2 hw)).resolve_left fun h =>
-            hwr (Subtype.ext h)
-        ⟨⟨k, hlen ▸ hk⟩, by simp [f, hkw]⟩⟩
-    rw [detRows_eq_det_ofRows, ← det_lapMatrix_submatrix_eq_natCard_isTree r,
-      ← Matrix.det_submatrix_equiv_self (Equiv.ofBijective f hf)]
-    congr 1
-    ext i j
-    simp only [ofRows, Matrix.of_apply, Matrix.submatrix_apply]
-    rw [rowEntry_reducedLaplacianRows G (htail ▸ hlen ▸ i.isLt) (htail ▸ hlen ▸ j.isLt)]
-    simp only [f, Equiv.ofBijective_apply, SimpleGraph.lapMatrix, Matrix.sub_apply,
-      SimpleGraph.degMatrix, SimpleGraph.adjMatrix_apply, laplacianEntry, htail]
-    by_cases hij : i = j
-    · subst hij
-      simp [degree_induced]
-    · have hne : rest[i.val]'(hlen ▸ i.isLt) ≠ rest[j.val]'(hlen ▸ j.isLt) :=
-        fun h => hij (Fin.ext ((hnd.2.getElem_inj_iff).1 h))
-      have hne' :
-          (⟨rest[i.val]'(hlen ▸ i.isLt), hmem (List.getElem_mem _)⟩ : {v // v ∈ G.vertices}) ≠
-          ⟨rest[j.val]'(hlen ▸ j.isLt), hmem (List.getElem_mem _)⟩ :=
-        fun h => hne (congrArg Subtype.val h)
-      by_cases hadj :
-          G.toSimpleGraph.Adj (rest[i.val]'(hlen ▸ i.isLt)) (rest[j.val]'(hlen ▸ j.isLt)) <;>
-        simp [hne, hne', hadj]
+    have hr : a ∈ G.distinctVertices := hvs ▸ List.mem_cons_self
+    have htail : (G.distinctVertices.filter fun v => decide (v ≠ a)) =
+        G.distinctVertices.tail := by
+      have ha := (List.nodup_cons.1 (hvs ▸ G.nodup_distinctVertices)).1
+      rw [hvs, List.tail_cons, List.filter_cons_of_neg (by simp)]
+      exact List.filter_eq_self.2 fun v hv => decide_eq_true (fun h => ha (h ▸ hv))
+    let e : {v // v ∈ G.distinctVertices} ≃ {v // v ∈ G.vertices} :=
+      Equiv.subtypeEquivRight fun _ => mem_distinctVertices
+    have hdet := detRows_filter_ne_equiv_eq G.nodup_distinctVertices e hr
+      (G.induced.lapMatrix ℤ) G.laplacianEntry fun u v _ _ => by
+      change G.laplacianEntry (e u) (e v) = _
+      by_cases huv : e u = e v
+      · simp [huv, laplacianEntry, SimpleGraph.lapMatrix, SimpleGraph.degMatrix,
+          SimpleGraph.adjMatrix_apply, degree_induced]
+      · have hne : (e u : ℕ) ≠ (e v : ℕ) := fun h => huv (Subtype.ext h)
+        by_cases hadj : G.toSimpleGraph.Adj (e u) (e v) <;>
+          simp [laplacianEntry, SimpleGraph.lapMatrix, SimpleGraph.degMatrix,
+            SimpleGraph.adjMatrix_apply, huv, hne, hadj]
+    rw [reducedLaplacianRows, ← htail, hdet, det_lapMatrix_submatrix_eq_natCard_isTree]
 
 /-! ### Polynomial time -/
 
@@ -165,19 +134,13 @@ private theorem computableInPolyTime_laplacianEntry :
       (encProd (encProd encGraph encNat) encNat) encIntBin := by
   fun_prop [laplacianEntry]
 
-/-- Tabulating the reduced Laplacian rows is polynomial-time. -/
-private theorem computableInPolyTime_reducedLaplacianRows :
-    ComputableInPolyTime reducedLaplacianRows encGraph (encList (encList encIntBin)) :=
-  mapWithInput computableInPolyTime_tail_distinctVertices <|
-    mapWithInput (computableInPolyTime_tail_distinctVertices.comp (fst _ _))
-      computableInPolyTime_laplacianEntry
-
 /-- **Counting spanning trees is polynomial-time**: `spanningTreeCount` is computable in
 polynomial time from encoded graphs to binary integers. -/
 theorem computableInPolyTime_spanningTreeCount :
     ComputableInPolyTime spanningTreeCount encGraph encIntBin :=
   ite_decide (decide_eq' computableInPolyTime_distinctVertices (const []))
-    (const 0) (detRows_polytime.comp computableInPolyTime_reducedLaplacianRows)
+    (const 0) (computableInPolyTime_detRows_map computableInPolyTime_tail_distinctVertices
+      computableInPolyTime_laplacianEntry)
 
 /-- **Counting spanning trees is polynomial-time**: the number of spanning trees of the graph
 `G.induced` induced on the declared vertices is computable in polynomial time from encoded graphs to
