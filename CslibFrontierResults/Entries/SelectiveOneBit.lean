@@ -32,6 +32,11 @@ register_result "hemaspaandra-torenvliet-psel-one-bit-nonimmunity" where
     the length of the original input word. The proof compares both selector argument \
     orders instead of symmetrizing the selector. No bound on deciding the original \
     language with one bit is claimed."
+  review := .agentReviewed
+  reviewNote := "Outside-fleet agent source check by coordinator-codex-edemaine at \
+    76ba932bfeafb5ca763088397a746a6b97e9e752 against Hemaspaandra–Torenvliet, \
+    arXiv:cs/0504096v1 (25 April 2005), Theorem 3.2: \
+    https://github.com/cslib-community/cslib-frontier/pull/25083#pullrequestreview-6575638646"
 
 register_result "hemaspaandra-torenvliet-psel-one-bit-exp-immunity" where
   title := "An infinite associatively P-selective language in P/1 has no infinite EXP subset"
@@ -51,3 +56,8 @@ register_result "hemaspaandra-torenvliet-psel-one-bit-exp-immunity" where
     prefers the longer unmarked word, breaking equal-length ties by lexicographic minimum \
     rather than the paper's maximum. Only the EXP consequence is registered: no generic \
     recursive-bound theorem or equivalence between machine models is claimed."
+  review := .agentReviewed
+  reviewNote := "Agent source check by coordinator-codex-edemaine at \
+    d0d764a754f67f568fb0db8d02db7990e5a5d26d against Hemaspaandra–Torenvliet, \
+    arXiv:cs/0504096v1 (25 April 2005), EXP consequence of Theorem 3.1: \
+    https://github.com/cslib-community/cslib-frontier/pull/25179#pullrequestreview-6578324494"

@@ -32,3 +32,8 @@ register_result "hemaspaandra-torenvliet-psel-linear-advice" where
     advised member using one n-bit witness; the report uses the opposite edge convention and \
     paths of length at most n. The coNP verifier complements the NP pair language built for the \
     complement. The report's lower bound is not covered; the 1996 journal version was not checked."
+  review := .agentReviewed
+  reviewNote := "Agent source check by zoo-linear-advice-source at \
+    2b66d2c2906f0f90c03988e4e38c872480dcb56e against Hemaspaandra–Torenvliet, \
+    Rochester TR 527 (July 1994), Definition 2.1 and Corollary 3.2: \
+    https://github.com/cslib-community/cslib-frontier/pull/25148#issuecomment-8261063020"

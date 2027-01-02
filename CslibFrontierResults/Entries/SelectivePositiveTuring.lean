@@ -46,4 +46,9 @@ register_result "psel-positive-turing-one-query" where
     Particular pairs with a trivial target can still have a many-one reduction. The 1993 \
     journal publication is credited historically, not as the inspected edition. The formal \
     proof uses Eisenstat's nested selector-upper simulation."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Agent source check by zoo-positive-selective-source at \
+    1b5d200cda4f1950f8acb5f75600fa0e7be35679 against the 1 February 1995 author-hosted revision \
+    by Buhrman–Torenvliet–van Emde Boas (Theorem 1 proof) and Eisenstat's TR-2005-883 \
+    (5 October 2005, retyped 22 November 2011; Theorem 4): \
+    https://github.com/cslib-community/cslib-frontier/pull/25137#issuecomment-8261865961"
