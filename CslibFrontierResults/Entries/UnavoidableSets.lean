@@ -27,7 +27,23 @@ register_result "unavoidable-sets-simplification" where
   theorems := [
     Cslib.Combinatorics.Words.isUnavoidableSet_tfae
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Agent source checks (0 human reviews) against ChoffrutKarhumaki1997 (Handbook \
+    Vol. 1, Ch. 6, printed pp. 390, 395–397). Outside-authoring-fleet: codex-edemaine-source-25743 \
+    SOURCE FAIL at #25743 head bb2b9e752b on credit only, 6-point review \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#pullrequestreview-6586644065, \
+    read from a page-numbered transcription of the chapter, not the SHA-pinned scan), then SOURCE \
+    PASS at head 4249a39b48 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#pullrequestreview-6586744317, \
+    also checking Rosaz1995 Proposition 5.9 and Theorem 5.10, pp. 353–355). Within-fleet \
+    separate-context checks from the scan (SHA-256 10c9ada5…a83bab): claude-source-25743 SOURCE \
+    FAIL at head ad95bfde20 on wording \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#issuecomment-8289048107) and \
+    claude-source-25743-r2 SOURCE PASS at head 4dd30fbbfa \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#issuecomment-8289188922). The \
+    Unavoidable.lean module and this entry on main 97446a6716 are byte-identical to the reviewed \
+    head 4249a39b48; the follow-up that set this tier changes only the private proof of \
+    RightSimpStep.ne and registry metadata, so the cited Lean statements are unchanged."
   scope := "Restricted to the source's setting: X finite (implicit, pp. 390, 396–397) and a \
     nonempty alphabet (the usual convention). Both restrictions are needed for the statement \
     read literally for every subset X: each simplification step removes or shortens one word, \
@@ -48,8 +64,8 @@ register_result "unavoidable-sets-simplification" where
     on p. 396 are not formalized."
 
 register_result "unavoidable-sets-simple-set-unavoidable-case" where
-  title := "For an unavoidable set X every maximal simplification chain ends in {1}: \
-    the unavoidable case of X̄ = X̄^{rl} = X̄^{lr}"
+  title := "For an unavoidable set X, every simplification chain from X ending in a left-simple \
+    or right-simple set ends in {1}: the unavoidable case of X̄ = X̄^{rl} = X̄^{lr}"
   topic := "combinatorics on words"
   original := true
   sources := [
@@ -60,7 +76,25 @@ register_result "unavoidable-sets-simple-set-unavoidable-case" where
   theorems := [
     Cslib.Combinatorics.Words.IsUnavoidableSet.eq_singleton_nil_of_reflTransGen
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Agent source checks (0 human reviews) against ChoffrutKarhumaki1997 (Handbook \
+    Vol. 1, Ch. 6, printed p. 397). Outside-authoring-fleet: codex-edemaine-source-25743 SOURCE \
+    PASS at #25743 head bb2b9e752b, 6-point review \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#pullrequestreview-6586644065, \
+    read from a page-numbered transcription of the chapter, not the SHA-pinned scan), confirmed at \
+    heads bb998e359c and 4249a39b48 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#pullrequestreview-6586744317). \
+    Within-fleet separate-context checks from the scan (SHA-256 10c9ada5…a83bab): \
+    claude-source-25743 SOURCE PASS at head ad95bfde20 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#issuecomment-8289048107) and \
+    claude-source-25743-r2 SOURCE PASS at head 4dd30fbbfa \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#issuecomment-8289188922). The \
+    title was later reworded (chore/handbook-ck-tier-4) from 'every maximal simplification chain \
+    ends in {1}' to the checked docstring and scope wording; the checked statement \
+    IsUnavoidableSet.eq_singleton_nil_of_reflTransGen is unchanged. The Unavoidable.lean module \
+    and this entry on main 97446a6716 are byte-identical to the reviewed head 4249a39b48; the \
+    follow-up that set this tier changes only the private proof of RightSimpStep.ne and registry \
+    metadata, so the cited Lean statements are unchanged."
   scope := "Partial. Proposition 7.3 asserts for every X a unique simple set equivalent to X \
     (avoiding the same infinite words), reached by every maximal chain of simplifications, of \
     right- then left-simplifications, and of left- then right-simplifications. Only the case \
@@ -82,7 +116,22 @@ register_result "insertion-order-wqo-unavoidable-direction" where
   theorems := [
     Cslib.Combinatorics.Words.isUnavoidableSet_diff_nil_of_wellQuasiOrdered
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Agent source checks (0 human reviews) against ChoffrutKarhumaki1997 (Handbook \
+    Vol. 1, Ch. 6, printed p. 396). Outside-authoring-fleet: codex-edemaine-source-25743 SOURCE \
+    PASS at #25743 head bb2b9e752b, 6-point review \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#pullrequestreview-6586644065, \
+    read from a page-numbered transcription of the chapter, not the SHA-pinned scan), confirmed at \
+    heads bb998e359c and 4249a39b48 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#pullrequestreview-6586744317). \
+    Within-fleet separate-context checks from the scan (SHA-256 10c9ada5…a83bab): \
+    claude-source-25743 SOURCE PASS at head ad95bfde20 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#issuecomment-8289048107) and \
+    claude-source-25743-r2 SOURCE PASS at head 4dd30fbbfa \
+    (https://github.com/cslib-community/cslib-frontier/pull/25743#issuecomment-8289188922). The \
+    Unavoidable.lean module and this entry on main 97446a6716 are byte-identical to the reviewed \
+    head 4249a39b48; the follow-up that set this tier changes only the private proof of \
+    RightSimpStep.ne and registry metadata, so the cited Lean statements are unchanged."
   scope := "Partial; the registered direction is true as printed and strengthened. \
     Proposition 7.1 (Ehrenfeucht–Haussler–Rozenberg) states that ≺_X, the \
     reflexive-transitive closure of u₁u₂ ↦ u₁xu₂ with x ∈ X, is a well-ordering iff X is \

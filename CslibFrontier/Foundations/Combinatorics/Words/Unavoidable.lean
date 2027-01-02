@@ -398,17 +398,8 @@ private lemma LeftSimpStep.ne {X Y : Set (List α)} (h : LeftSimpStep X Y) : Y �
     · exact h rfl
 
 /-- A right-simplification step changes the set. -/
-private lemma RightSimpStep.ne {X Y : Set (List α)} (h : RightSimpStep X Y) : Y ≠ X := by
-  intro he
-  cases h with
-  | @erase x _ hx _ _ _ =>
-    rw [← he] at hx
-    exact hx.2 rfl
-  | @shorten w a hwa _ =>
-    rw [← he] at hwa
-    rcases hwa with h | ⟨-, h⟩
-    · simpa using congrArg List.length h
-    · exact h rfl
+private lemma RightSimpStep.ne {X Y : Set (List α)} (h : RightSimpStep X Y) : Y ≠ X :=
+  fun he => h.leftSimpStep_preimage_reverse.ne (by rw [he])
 
 /-- Each left-simplification step of a finite set lowers `∑ x ∈ X, (|x| + 1)`. -/
 private lemma LeftSimpStep.exists_finset_sum_lt {S : Finset (List α)}
