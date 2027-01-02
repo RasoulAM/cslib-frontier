@@ -7,10 +7,10 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Combinatorics.BinomialAtLeast
 public import CslibFrontier.Foundations.Quantum.Algebra.AlgState
 public import Mathlib.Analysis.SpecialFunctions.Exp
 import CslibFrontier.Foundations.Combinatorics.BinomialTail
-import Mathlib.Algebra.BigOperators.Group.Finset.Powerset
 
 /-!
 # Binomial success tails for effects
@@ -35,73 +35,8 @@ namespace Cslib.Quantum
 
 open Finset
 
-/-- The upper binomial tail polynomial at `X`, keeping the terms for more than `d` successes. -/
-@[expose] def binomialTail {A : Type*} [Ring A] (k d : ℕ) (X : A) : A :=
-  ∑ i ∈ range (k + 1) with d < i, (k.choose i : A) * X ^ i * (1 - X) ^ (k - i)
-
-/-- Each subset of the trials contributes the product of the corresponding success and
-failure powers. Grouping by its cardinality gives the binomial coefficients. -/
-theorem binomialTail_eq_sum_powerset {A ι : Type*} [Ring A]
-    (s : Finset ι) (d : ℕ) (X : A) :
-    binomialTail s.card d X =
-      ∑ t ∈ s.powerset with d < t.card, X ^ t.card * (1 - X) ^ (s.card - t.card) := by
-  classical
-  rw [binomialTail, sum_filter, sum_filter, sum_powerset_apply_card (fun i =>
-    if d < i then X ^ i * (1 - X) ^ (s.card - i) else 0)]
-  refine sum_congr rfl fun i _ => ?_
-  split_ifs <;> simp [nsmul_eq_mul, mul_assoc]
-
-/-- The binomial effect for at least `r` successes. A zero threshold accepts every outcome. -/
-@[expose] def binomialAtLeast {A : Type*} [Ring A] (k r : ℕ) (X : A) : A :=
-  if r = 0 then 1 else binomialTail k (r - 1) X
-
-@[simp] theorem binomialAtLeast_zero {A : Type*} [Ring A] (r : ℕ) (X : A) :
-    binomialAtLeast 0 r X = if r = 0 then 1 else 0 := by
-  cases r <;> simp [binomialAtLeast, binomialTail, filter_singleton]
-
-private theorem binomialAtLeast_eq_sum_powerset {A ι : Type*} [Ring A]
-    (s : Finset ι) (r : ℕ) (X : A) :
-    binomialAtLeast s.card r X =
-      ∑ t ∈ s.powerset, if r ≤ t.card then X ^ t.card * (1 - X) ^ (s.card - t.card) else 0 := by
-  classical
-  cases r with
-  | zero =>
-    simp only [binomialAtLeast, Nat.zero_le, ite_true]
-    rw [sum_powerset_apply_card (fun i => X ^ i * (1 - X) ^ (s.card - i))]
-    have hp := ((Commute.one_right X).sub_right (Commute.refl X)).add_pow s.card
-    rw [add_sub_cancel, one_pow] at hp
-    exact hp.trans (sum_congr rfl fun i _ => by rw [nsmul_eq_mul, Nat.cast_commute])
-  | succ r =>
-    simp only [binomialAtLeast, Nat.succ_ne_zero, ite_false, Nat.add_sub_cancel, Nat.succ_le_iff,
-      binomialTail_eq_sum_powerset, sum_filter]
-
-/-- Splitting off one trial updates the success threshold on the success branch. -/
-theorem binomialAtLeast_succ {A : Type*} [Ring A] (k r : ℕ) (X : A) :
-    binomialAtLeast (k + 1) r X =
-      binomialAtLeast k r X * (1 - X) + binomialAtLeast k (r - 1) X * X := by
-  have hz : k ∉ range k := notMem_range_self
-  have hc := binomialAtLeast_eq_sum_powerset (insert k (range k)) r X
-  have h (l : ℕ) := binomialAtLeast_eq_sum_powerset (range k) l X
-  simp only [card_insert_of_notMem hz, card_range, sum_powerset_insert hz] at hc h
-  rw [hc, h r, h (r - 1), sum_mul, sum_mul]
-  refine congrArg₂ (· + ·) (sum_congr rfl fun t ht => ?_) (sum_congr rfl fun t ht => ?_)
-  · rw [Nat.succ_sub ((card_le_card (mem_powerset.mp ht)).trans_eq (card_range k)), pow_succ]
-    split_ifs <;> simp [mul_assoc]
-  · simp only [card_insert_of_notMem fun hx => hz (mem_powerset.mp ht hx), Nat.add_sub_add_right,
-      ← Nat.sub_le_iff_le_add]
-    have hcomm : Commute ((1 - X) ^ (k - t.card)) X :=
-      (((Commute.one_right X).sub_right (Commute.refl X)).symm).pow_left _
-    split_ifs <;> simp [pow_succ, mul_assoc, ← hcomm.eq]
-
-/-- An operator commuting with the trial effect commutes with its binomial effects. -/
-theorem commute_binomialAtLeast {A : Type*} [Ring A] (k r : ℕ) {X Y : A}
-    (h : Commute Y X) : Commute Y (binomialAtLeast k r X) := by
-  unfold binomialAtLeast binomialTail
-  split_ifs
-  · exact Commute.one_right Y
-  · exact (Commute.sum_left _ _ _ fun i _ =>
-      (((Nat.cast_commute (k.choose i) Y).mul_left (h.symm.pow_left i)).mul_left
-        (((Commute.one_right Y).sub_right h).symm.pow_left _))).symm
+export Cslib (binomialTail binomialTail_eq_sum_powerset binomialAtLeast
+  binomialAtLeast_zero binomialAtLeast_succ commute_binomialAtLeast)
 
 private theorem one_sub_binomialTail_real_le {k d : ℕ} (hk : 0 < k) {θ p : ℝ}
     (hθ₀ : 0 < θ) (hθ₁ : θ < 1) (hsize : 2 * (d : ℝ) ≤ θ * k)
