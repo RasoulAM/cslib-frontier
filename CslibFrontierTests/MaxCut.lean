@@ -4,19 +4,48 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
-import CslibFrontier.Computability.Complexity.Problems.MaxCut
+import CslibFrontier.Computability.Complexity.Problems.MaxCut.Local
 
 /-!
 # Weighted maximum cut: tests
 
 Cut weights on small weighted multigraphs (self-loops, parallel edges, zero weights), the
 verifier on accepted and rejected certificates, Karp's reduction from `Partition` on yes and no
-instances, and compositional `fun_prop` synthesis.
+instances, boundary cases for local Max-Cut, and compositional `fun_prop` synthesis.
 -/
 
 namespace CslibFrontierTests.MaxCut
 
 open Cslib.Complexity Turing.MultiTapeTM
+
+/-! ### Local Max-Cut -/
+
+section
+
+open Cslib.Complexity.MaxCut
+
+example : LocalMaxCut [] [] := by
+  simp [LocalMaxCut, endpoints]
+
+-- A loop admits the all-false cut, even with a large positive weight.
+example : LocalMaxCut [⟨7, 7, 2 ^ 80⟩] [false, false] := by
+  simp [LocalMaxCut, endpoints, cutWeight, crosses]
+
+-- Flipping either endpoint of a positive edge improves an initially uncut edge.
+example : ¬LocalMaxCut [⟨0, 1, 2 ^ 80⟩] [false, false] := by
+  intro h
+  have h0 := h.2 0 (by decide)
+  exact (by decide : ¬2 ^ 80 ≤ (0 : ℕ)) h0
+
+-- The second occurrences disagree with the first slots but do not change the decoded cut.
+example : LocalMaxCut [⟨2 ^ 80, 7, 3⟩, ⟨7, 2 ^ 80, 5⟩] [true, false, true, false] := by
+  refine ⟨rfl, ?_⟩
+  intro v hv
+  simp only [endpoints, List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
+    List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl <;> decide
+
+end
 
 /-! ### Headline results -/
 
