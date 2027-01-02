@@ -87,14 +87,18 @@ polynomial-time witnesses in `mkBGVEvalPipelineResidues`), with headline results
   `Cslib.Crypto.RLWE.MultiKey.mkOfSingleResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkTensorMulResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_eq`,
+  `Cslib.Crypto.RLWE.MultiKey.mkAddResidues_bounds`,
   `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_zero_ct`,
+  `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_lengths`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_lengths`,
+  `Cslib.Crypto.RLWE.MultiKey.length_encMKCtResidues`,
   `Cslib.Crypto.RLWE.MultiKey.encMKCtResidues_length_le_of_bounds`: exact agreement with
   `MKCiphertext.add`, `MKCiphertext.mulConst`, `MKCiphertext.ofSingle`, `tensorMul`, `mkRelin`,
   and `bgvMul` on canonical residue projections under their zero-collapse guards, zero-ciphertext
-  preservation for `mkRelinResidues` (for all `q : ℕ`), output-length invariants for
-  `mkBGVMulResidues`, and the encoded-length bound for `encMKCtResidues`.
+  preservation for `mkRelinResidues` (for all `q : ℕ`), output-length and range invariants for
+  `mkAddResidues`, `mkRelinResidues`, and `mkBGVMulResidues`, and the encoded-length formula and
+  bound for `encMKCtResidues`.
 * `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkAddResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkMulConstResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkOfSingleResidues`,
@@ -575,6 +579,27 @@ theorem mkRelinResidues_zero_ct (n d q b ℓ : ℕ) (a' : List (List ℕ))
     (List.ext_getElem (by simp) fun _ _ _ => by simp [hpad0, subResidues_replicate_zero])
     (by rw [hpad0, subResidues_replicate_zero])
 
+/-- Output mask count, polynomial length, and residue-range invariants for `mkAddResidues` at
+nonzero modulus `q`. -/
+theorem mkAddResidues_bounds {K M q : ℕ} (hq : q ≠ 0) {ct₁ ct₂ : MKCtResidues}
+    (hk : ct₁.masks.length ≤ K) (hm : ∀ m ∈ ct₁.masks, m.length ≤ M) (hb : ct₁.body.length ≤ M) :
+    let out := mkAddResidues q ct₁ ct₂
+    out.masks.length ≤ K ∧ (∀ m ∈ out.masks, m.length ≤ M ∧ ∀ r ∈ m, r < q) ∧
+      out.body.length ≤ M ∧ ∀ r ∈ out.body, r < q := by
+  have hb' p1 p2 hp := addResidues_bounds M q (fun _ => hq) p1 p2 hp
+  refine ⟨(List.length_map _).trans_le ((List.length_zip ▸ Nat.min_le_left _ _).trans hk),
+    fun _ h => let ⟨⟨p1, p2⟩, hp, e⟩ := List.mem_map.mp h
+      e ▸ hb' p1 p2 (hm _ (List.of_mem_zip hp).1),
+    (hb' _ _ hb).1, (hb' _ _ hb).2⟩
+
+/-- Exact encoded length of `encMKCtResidues`. -/
+theorem length_encMKCtResidues (ct : MKCtResidues) :
+    (encMKCtResidues ct).length =
+      2 * (encList (encList encNat) ct.masks).length + 1 + (encList encNat ct.body).length := by
+  simp only [encMKCtResidues, encMKCtResiduesFields, Function.Embedding.trans_apply,
+    encProd_apply, List.length_append, length_delimit, encPolyVecResidues]
+  rfl
+
 /-- Encoded-length upper bound for `encMKCtResidues` from mask-count, degree, and modulus bounds.
 -/
 theorem encMKCtResidues_length_le_of_bounds (k d q : ℕ) (acc : MKCtResidues)
@@ -588,9 +613,7 @@ theorem encMKCtResidues_length_le_of_bounds (k d q : ℕ) (acc : MKCtResidues)
     length_encList_le_mul encNat hl.1 fun _ hr => length_encNat_mono (hl.2 _ hr).le
   have h1 := length_encList_le_mul (encList encNat) hk fun m hmem => hrow m (hm m hmem)
   have h2 := hrow acc.body hb
-  simp only [encMKCtResidues, encMKCtResiduesFields, Function.Embedding.trans_apply,
-    encProd_apply, List.length_append, length_delimit]
-  change 2 * (encList (encList encNat) acc.masks).length + 1 + (encList encNat acc.body).length ≤ _
+  rw [length_encMKCtResidues]
   omega
 
 private theorem mkRelin_pairs_info {d : ℕ} (rks : List MKRelinKeyResidues)
@@ -612,11 +635,9 @@ private theorem mkRelin_pairs_info {d : ℕ} (rks : List MKRelinKeyResidues)
     obtain ⟨⟨_, _⟩, _, rfl⟩ := List.mem_map.mp ht
     exact hf _ _ _⟩
 
-/-- Output mask count and polynomial length invariants for `mkRelinResidues` when
-`qct.c1.length = rks.length`. -/
-private theorem mkRelinResidues_lengths {d q b ℓ : ℕ} {a' : List (List ℕ)}
-    {rks : List MKRelinKeyResidues} {qct : MKQuadCtResidues}
-    (hc1 : qct.c1.length = rks.length) :
+/-- Output mask count and polynomial length invariants for `mkRelinResidues`. -/
+theorem mkRelinResidues_lengths {d q b ℓ : ℕ} {a' : List (List ℕ)}
+    {rks : List MKRelinKeyResidues} {qct : MKQuadCtResidues} :
     (mkRelinResidues d q b ℓ a' rks qct).masks.length = rks.length ∧
       (∀ m ∈ (mkRelinResidues d q b ℓ a' rks qct).masks, m.length = d) ∧
       (mkRelinResidues d q b ℓ a' rks qct).body.length = d := by
@@ -654,7 +675,10 @@ private theorem mkRelinResidues_lengths {d q b ℓ : ℕ} {a' : List (List ℕ)}
     exact length_foldl_addResidues q d _ _ (by simp) fun _ hx => by
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
       exact hsel r hr t ht
-  refine ⟨by simp [hc1, hZ.1, hlenP], fun _ hm => ?_, by
+  refine ⟨by
+      simp only [List.length_map, List.length_zip, List.length_append, List.length_replicate,
+        hZ.1, hlenP]
+      omega, fun _ hm => ?_, by
     rw [length_subResidues, (by simp [padResidues] : (padResidues d q qct.c0).length = d),
       length_foldl_addResidues q d _ _ (by simp)
         (hRS (fun (_, y, _) => y) fun r hr t ht => ((hrow r hr).2 t ht).2.1), min_self]⟩
@@ -677,7 +701,6 @@ theorem mkBGVMulResidues_lengths {n d q b ℓ : ℕ}
     (a' := polyVecResidues fun m => (a' m).coeffs)
     (rks := List.ofFn fun i => mkRelinKeyResidues (rks i))
     (qct := mkTensorMulResidues d q (mkCtResidues ct₁) (mkCtResidues ct₂))
-    (by simp [mkTensorMulResidues, mkCtResidues, polyVecResidues])
 
 /-! ### 4. Uniform Polynomial-Time Turing Machine Witnesses -/
 

@@ -235,11 +235,14 @@ theorem roundCongruentResidues_eq {d t q q' : ℕ} (p : Negacyclic ℤ d) :
   rfl
 
 /-- `bgvModSwitchResidues` computes `ctResidues (BGV.modSwitch t q q' ct)` for all `d, t : ℕ`
-(including `d = 0`, `t = 0`, and `t = 1`). Both `[NeZero q]` and `[NeZero q']` are required because
-`ZMod.val` drops signs at modulus zero. -/
+(including `d = 0`, `t = 0`, and `t = 1`). Assumes `[NeZero q]` and `[NeZero q']` (at degenerate
+zero moduli, `bgvModSwitchPolyResidues_eq` requires only `d ≠ 0 → 2 < q' → 0 < q` and
+`d ≠ 0 → t ≠ 1 → t ≠ 2 → 2 < q → 0 < q'`). -/
 theorem bgvModSwitchResidues_eq {d t q q' : ℕ} [NeZero q] [NeZero q'] (ct : Ciphertext d q) :
     bgvModSwitchResidues t q q' (ctResidues ct) = ctResidues (modSwitch t q q' ct) :=
-  Prod.ext (bgvModSwitchPolyResidues_eq ct.mask) (bgvModSwitchPolyResidues_eq ct.body)
+  Prod.ext
+    (bgvModSwitchPolyResidues_eq (fun _ _ => NeZero.pos q) (fun _ _ _ _ => NeZero.pos q') ct.mask)
+    (bgvModSwitchPolyResidues_eq (fun _ _ => NeZero.pos q) (fun _ _ _ _ => NeZero.pos q') ct.body)
 
 /-- `bgvMulModSwitchResidues` computes
 `ctResidues (BGV.modSwitch t q q' (mulRelin b ℓ rlk ct₁ ct₂))` for all `d, t, b, ℓ : ℕ` (including

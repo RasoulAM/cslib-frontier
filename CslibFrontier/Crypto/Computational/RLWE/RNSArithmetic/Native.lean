@@ -83,8 +83,10 @@ No `CslibFrontierResults/` entry is claimed.
   exact equivalences with `fastBconv` and `fastBconvCentered`.
 * `Cslib.Crypto.RLWE.bgvRNSModDownResidues_eq`,
   `Cslib.Crypto.RLWE.bgvRNSModDownPolyResidues_eq`,
-  `Cslib.Crypto.RLWE.bgvModSwitchResidue_eq`, `Cslib.Crypto.RLWE.bgvModSwitchPolyResidues_eq`:
-  exact equivalences for native RNS `ModDown` and congruence-preserving BGV modulus switching.
+  `Cslib.Crypto.RLWE.bgvModSwitchResidue_eq`,
+  `Cslib.Crypto.RLWE.bgvModSwitchPolyResidues_eq`,
+  `Cslib.Crypto.RLWE.bgvModSwitchPolyResidues_bounds`: exact equivalences and output bounds for
+  native RNS `ModDown` and congruence-preserving BGV modulus switching.
 * `Cslib.Crypto.RLWE.rnsPolyAddResidues_eq`,
   `Cslib.Crypto.RLWE.rnsDecodePoly_rnsPolyAddResidues`,
   `Cslib.Crypto.RLWE.rnsPolyMulResidues_eq`,
@@ -473,18 +475,85 @@ theorem bgvModSwitchResidue_eq {t q q' : ℕ} [NeZero q] [NeZero q'] (x : ZMod q
       ((BGV.roundCongruent t q q' x.valMinAbs : ℤ) : ZMod q').val := by
   rw [bgvModSwitchResidue, valMinAbsResidue_val, ← ZMod.val_intCast, Int.toNat_natCast]
 
+/-- Length and residue-range invariants for `bgvModSwitchPolyResidues` at nonzero target modulus
+`q'`. -/
+theorem bgvModSwitchPolyResidues_bounds {t q q' M : ℕ} (hq' : q' ≠ 0) {a : List ℕ}
+    (ha : a.length ≤ M) :
+    (bgvModSwitchPolyResidues t q q' a).length ≤ M ∧
+      ∀ r ∈ bgvModSwitchPolyResidues t q q' a, r < q' :=
+  have hqZ := Int.natCast_pos.mpr (Nat.pos_of_ne_zero hq')
+  ⟨by simpa [bgvModSwitchPolyResidues] using ha, fun _ hr => (List.mem_map.mp hr).elim
+    fun _ ⟨_, e⟩ => e ▸ (Int.toNat_lt (Int.emod_nonneg _ hqZ.ne')).mpr (Int.emod_lt_of_pos _ hqZ)⟩
+
 /-- `bgvModSwitchPolyResidues` computes the canonical residues of
-`castPoly (q := q') (BGV.roundCongruentPoly t q q' (centerLiftPoly p))`, realizing each component
-of `BGV.modSwitch t q q'`. -/
-theorem bgvModSwitchPolyResidues_eq {d t q q' : ℕ} [NeZero q] [NeZero q']
+`castPoly (q := q') (BGV.roundCongruentPoly t q q' (centerLiftPoly p))` under the
+zero-modulus guards `d ≠ 0 → 2 < q' → 0 < q` and `d ≠ 0 → t ≠ 1 → t ≠ 2 → 2 < q → 0 < q'`
+(holding unconditionally when `d = 0` or `q' = 1`, at `q = 0` when `q' ≤ 2`, and at `q' = 0` when
+`t ∈ {1, 2}` or `q ≤ 2`). -/
+theorem bgvModSwitchPolyResidues_eq {d t q q' : ℕ}
+    (hq : d ≠ 0 → 2 < q' → 0 < q) (hq' : d ≠ 0 → t ≠ 1 → t ≠ 2 → 2 < q → 0 < q')
     (p : Negacyclic (ZMod q) d) :
     bgvModSwitchPolyResidues t q q' (polyResidues p.coeffs) =
       polyResidues
         (castPoly (q := q') (BGV.roundCongruentPoly t q q' (centerLiftPoly p))).coeffs := by
+  by_cases hd : d = 0
+  · exact hd ▸ by simp [bgvModSwitchPolyResidues, polyResidues]
   rw [bgvModSwitchPolyResidues, polyResidues, polyResidues, List.map_ofFn]
   refine congrArg List.ofFn <| funext fun j => ?_
-  simpa [castPoly, coeffs_mapPoly, BGV.coeffs_roundCongruentPoly, coeffs_centerLiftPoly] using
-    bgvModSwitchResidue_eq (t := t) (q' := q') (p.coeffs j)
+  simp only [Function.comp_def, castPoly, coeffs_mapPoly, BGV.coeffs_roundCongruentPoly,
+    coeffs_centerLiftPoly]
+  generalize p.coeffs j = x
+  by_cases h1 : q' = 1
+  · exact h1 ▸ by simp [bgvModSwitchResidue, Subsingleton.elim _ (0 : ZMod 1)]
+  by_cases hq0 : q = 0
+  · subst hq0
+    have hq'le : q' ≤ 2 := Nat.le_of_not_gt fun h => (hq hd h).ne' rfl
+    interval_cases q'
+    · simp only [bgvModSwitchResidue, valMinAbsResidue, ↓reduceIte, BGV.roundCongruent, or_true,
+        ZMod.valMinAbs, Nat.cast_zero, Int.emod_zero, Int.toNat_natCast]
+      exact congrArg ZMod.val (Int.cast_id (n := (x : ℤ))).symm
+    · exact absurd rfl h1
+    · simp only [bgvModSwitchResidue, valMinAbsResidue, ↓reduceIte, BGV.roundCongruent, or_true,
+        ZMod.valMinAbs]
+      have := ZMod.val_intCast (n := 2) (show ℤ from x)
+      change (((show ℤ from x).natAbs : ℤ) % 2).toNat = (Int.cast (show ℤ from x) : ZMod 2).val
+      omega
+  · let : NeZero q := ⟨hq0⟩
+    by_cases h0 : q' = 0
+    · subst h0
+      rw [bgvModSwitchResidue, valMinAbsResidue_val]
+      suffices hnn : 0 ≤ BGV.roundCongruent t q 0 x.valMinAbs by
+        rw [Nat.cast_zero, Int.emod_zero, ← Int.natAbs_of_nonneg hnn, Int.toNat_natCast]
+        rfl
+      by_cases ht1 : t = 1
+      · subst ht1
+        simp only [BGV.roundCongruent, one_ne_zero, hq0, or_self, ↓reduceIte, Nat.cast_one, mul_one,
+          Nat.cast_zero, zero_sub, one_mul]
+        rw [show 2 * (-(q : ℤ) * x.valMinAbs) + q = q + (2 * q) * (-x.valMinAbs) by ring,
+          Int.add_mul_ediv_left _ _ (by omega), Int.ediv_eq_zero_of_lt (by omega) (by omega)]
+        omega
+      by_cases ht2 : t = 2
+      · subst ht2
+        simp only [BGV.roundCongruent, OfNat.ofNat_ne_zero, hq0, or_self, ↓reduceIte,
+          Nat.cast_ofNat, Nat.cast_zero, zero_sub]
+        rw [show 2 * (-(q : ℤ) * x.valMinAbs) + q * 2 = (2 * q) * (1 - x.valMinAbs) by ring,
+          show 2 * ((q : ℤ) * 2) = (2 * q) * 2 by ring, Int.mul_ediv_mul_of_pos _ _ (by omega)]
+        omega
+      have hqle : q ≤ 2 := Nat.le_of_not_gt fun h => (hq' hd ht1 ht2 h).ne' rfl
+      by_cases hx0 : x = 0
+      · simp only [BGV.roundCongruent, hx0, ZMod.valMinAbs_zero, mul_zero, zero_add]
+        split_ifs <;> positivity
+      · interval_cases q
+        · exact absurd rfl hq0
+        · exact absurd (Subsingleton.elim x 0) hx0
+        have hv := Nat.le_antisymm (Nat.le_of_lt_succ x.val_lt) (Nat.pos_of_ne_zero fun h =>
+          hx0 ((ZMod.natCast_zmod_val x).symm.trans (h ▸ rfl)))
+        simp only [BGV.roundCongruent, show x = 1 from (ZMod.natCast_zmod_val x).symm.trans
+          (hv ▸ rfl), show (1 : ZMod 2).valMinAbs = 1 by decide, Nat.cast_ofNat, Nat.cast_zero]
+        split_ifs <;> try omega
+        exact add_nonneg (by omega) (mul_nonneg (by omega) (Int.ediv_nonneg (by omega) (by omega)))
+    · let : NeZero q' := ⟨h0⟩
+      exact bgvModSwitchResidue_eq x
 
 /-- `bgvRNSModDownResidues` is computable in polynomial time with binary moduli and residues. -/
 @[fun_prop]
@@ -726,7 +795,7 @@ private example :
     by rw [rnsEncodeScalar_eq, fastBconvResidues_eq],
     by rw [rnsEncodeScalar_eq, fastBconvCenteredResidues_eq],
     hmd, bgvRNSModDownPolyResidues_eq B.init B.coprime_init_Q_last (fun _ _ => by decide) _ _,
-    by decide, bgvModSwitchPolyResidues_eq a⟩
+    by decide, bgvModSwitchPolyResidues_eq (fun _ _ => by decide) (fun _ _ _ _ => by decide) a⟩
 
 -- Witness 2: Non-coprime moduli `[6, 10]` violate CRT reconstruction (`rnsDecodeScalar` is always
 -- even modulo `60` since both cofactors `10` and `6` are even, so odd `13` cannot round-trip).

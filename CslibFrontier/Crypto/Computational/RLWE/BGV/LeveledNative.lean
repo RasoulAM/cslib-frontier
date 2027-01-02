@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
+import CslibFrontier.Foundations.Data.List.FoldSnoc
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.OfFnZip
 import CslibFrontier.Tactic.RealizePPT
@@ -335,23 +336,6 @@ theorem bgvEvalGateResidues_modSwitch_eq {d t L ℓ : ℕ} (P : LeveledParams d 
       P.q_ne_zero (hℓ hd), or_self, ↓reduceIte, h₁ hd]
     exact @bgvModSwitchResidues_eq d t _ _ ⟨P.q_ne_zero (hℓ hd)⟩ ⟨P.q_ne_zero (hℓ hd).le⟩ ct₁
 
-private theorem getD_foldl_snoc_lt {α : Type} {f : List α → BGVLeveledGate → α}
-    (gs : List BGVLeveledGate) (init : List α) {i : ℕ} (hi : i < init.length) (z : α) :
-    (gs.foldl (fun acc g => acc ++ [f acc g]) init).getD i z = init.getD i z := by
-  induction gs generalizing init with
-  | nil => rfl
-  | cons _ _ ih => rw [List.foldl_cons, ih _ (Nat.lt_of_lt_of_le hi (by simp))]
-                   simp [List.getD_eq_getElem?_getD, List.getElem?_append_left hi]
-
-private theorem bgvEvalTraceResidues_length (d t : ℕ) (keys : BGVLeveledKeysResidues)
-    (gs : List BGVLeveledGate) (init : List (List ℕ × List ℕ)) :
-    (bgvEvalTraceResidues d t keys gs init).length = init.length + gs.length := by
-  induction gs generalizing init with
-  | nil => simp [bgvEvalTraceResidues]
-  | cons g _ ih =>
-    simpa [bgvEvalTraceResidues, List.length_append, Nat.add_assoc, Nat.add_comm 1] using
-      ih (init ++ [bgvEvalGateResidues d t keys init g])
-
 private theorem compileBGVCircuitGo_sound {d t L n : ℕ}
     (P : LeveledParams d t L) (rlk : ∀ j, KeySwitchKey d (P.q j) (P.ksLen j))
     (cts : ℕ → Ciphertext d (P.q L)) (acc : List BGVLeveledGate)
@@ -365,10 +349,12 @@ private theorem compileBGVCircuitGo_sound {d t L n : ℕ}
   let keys := bgvLeveledKeysResidues P rlk
   let z := (List.replicate d 0, List.replicate d 0)
   let tr gs := bgvEvalTraceResidues d t keys gs inputs
+  have htr_len gs : (tr gs).length = n + gs.length := by
+    simp [tr, inputs, bgvEvalTraceResidues, Cslib.ForMathlib.List.length_foldl_snoc]
   have hsnoc gs g : n + gs.length < (tr (gs ++ [g])).length ∧ (tr (gs ++ [g])).getD
       (n + gs.length) z = bgvEvalGateResidues d t keys (tr gs) g :=
-    ⟨by simp [tr, inputs, bgvEvalTraceResidues_length], by
-      rw [← show (tr gs).length = n + gs.length by simp [tr, inputs, bgvEvalTraceResidues_length]]
+    ⟨by simp [htr_len], by
+      rw [← htr_len gs]
       dsimp only [tr, bgvEvalTraceResidues]
       rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
       exact List.getD_append_cons_length _ [] _ z⟩
@@ -376,12 +362,11 @@ private theorem compileBGVCircuitGo_sound {d t L n : ℕ}
       (tr g₁).getD w z = v → (tr g₂).getD w z = v := fun ⟨e, h⟩ hw hv => by
     rw [h]
     dsimp only [tr, bgvEvalTraceResidues]
-    exact (List.foldl_append ▸ getD_foldl_snoc_lt e _ hw z).trans hv
+    exact (List.foldl_append ▸ Cslib.ForMathlib.List.getD_foldl_snoc_lt e _ hw z).trans hv
   induction c generalizing acc with
   | input idx => exact ⟨⟨[], by simp [compileBGVCircuitGo]⟩, le_rfl,
-      by simpa [tr, inputs, bgvEvalTraceResidues_length, compileBGVCircuitGo] using
-        Nat.lt_of_lt_of_le hIn (Nat.le_add_right _ _),
-      (getD_foldl_snoc_lt acc inputs (List.length_ofFn ▸ hIn) z).trans
+      (htr_len acc).symm ▸ Nat.lt_of_lt_of_le hIn (Nat.le_add_right n acc.length),
+      (Cslib.ForMathlib.List.getD_foldl_snoc_lt acc inputs (List.length_ofFn ▸ hIn) z).trans
         (List.getD_ofFn_of_lt _ hIn z)⟩
   | @add ℓ c₁ c₂ ih₁ ih₂ =>
     obtain ⟨⟨_, p₁⟩, hℓ, w₁, v₁⟩ := ih₁ acc hIn.1
@@ -544,19 +529,13 @@ private theorem bgvEvalGateResidues_inv {d t M : ℕ} (hd : d ≤ M)
   let qL := keys.qs.getD g.lvl 0
   have hz : z.1.length ≤ M ∧ z.2.length ≤ M ∧ (∀ r ∈ z.1, r < max 1 qL) ∧
       (∀ r ∈ z.2, r < max 1 qL) := by simp [z, hd]
-  have hms (hq : qL ≠ 0) {a : List ℕ} (ha : a.length ≤ M) :
-      (bgvModSwitchPolyResidues t (keys.qs.getD (g.lvl + 1) 0) qL a).length ≤ M ∧
-      ∀ r ∈ bgvModSwitchPolyResidues t (keys.qs.getD (g.lvl + 1) 0) qL a, r < max 1 qL :=
-    have hqZ := Int.natCast_pos.mpr (Nat.pos_of_ne_zero hq)
-    ⟨by simpa [bgvModSwitchPolyResidues] using ha, fun _ hr => (List.mem_map.mp hr).elim
-      fun _ ⟨_, e⟩ => e ▸ ((Int.toNat_lt (Int.emod_nonneg _ hqZ.ne')).mpr
-        (Int.emod_lt_of_pos _ hqZ)).trans_le (le_max_right _ _)⟩
+  let hms (hq : qL ≠ 0) {a : List ℕ} (ha : a.length ≤ M) :=
+    bgvModSwitchPolyResidues_bounds (t := t) (q := keys.qs.getD (g.lvl + 1) 0) hq ha
   have hc1 := (List.getD_mem_or tr g.lhs z).elim (htr _) fun h => h.symm ▸ ⟨hz.1, hz.1⟩
   rcases g with ⟨_ | _ | _ | _, lvl, lhs, rhs⟩ <;> simp only [bgvEvalGateResidues] <;>
     split_ifs with h0 <;> try exact hz
-  · obtain ⟨h1, h2, r1, r2⟩ := ctAddResidues_bounds M _ (fun _ => (not_or.mp h0).2) _ _ hc1
-    exact ⟨h1, h2, fun _ r => (r1 _ r).trans_le (le_max_right _ _),
-      fun _ r => (r2 _ r).trans_le (le_max_right _ _)⟩
+  all_goals rw [Nat.max_eq_right (Nat.pos_of_ne_zero (not_or.mp h0).2)]
+  · exact ctAddResidues_bounds M _ (fun _ => (not_or.mp h0).2) _ _ hc1
   · have hr := relinResidues_bounds d _ (keys.bs.getD (lvl + 1) 0) (keys.ksLens.getD (lvl + 1) 0)
       (fun _ => ‹¬keys.qs.getD (lvl + 1) 0 = 0›) (keys.rlks.getD (lvl + 1) [])
       (ctTensorResidues d (keys.qs.getD (lvl + 1) 0) (tr.getD lhs z) (tr.getD rhs z))
