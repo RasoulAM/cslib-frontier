@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
-import CslibFrontier.GameTheory.Congestion.PLS
+import CslibFrontier.Computability.Complexity.Problems.MaxCut.Congestion
 
 /-!
 # Pure Nash equilibria of explicit congestion games
@@ -14,6 +14,9 @@ with costs `3, 6`. Both players on resource `0` is a pure Nash equilibrium; both
 is not, and neither is the split profile. The local-search neighbor moves away from a
 non-equilibrium and fixes the equilibrium. A player with no listed strategy gets the empty one,
 resource indices out of range are ignored, and strings of the wrong length are never solutions.
+
+The local Max-Cut gadget is tested on sparse endpoints, parallel, zero-weight and loop edges,
+and on a noncanonical profile word that must be decoded before extracting the cut.
 -/
 
 namespace CslibFrontierTests.GameTheory.CongestionPLS
@@ -80,6 +83,43 @@ example {c₁ c₂ : CongestionCode} (h₁ : c₁.playerStrategies = c₂.player
   CongestionCode.ext h₁ h₂
 
 end CslibFrontierTests.GameTheory.CongestionPLS
+
+section LocalMaxCutReduction
+
+open Cslib.Complexity.MaxCut Cslib.GameTheory.CongestionCode
+
+private def sparseEdges : List WeightedEdge :=
+  [⟨1, 1000000000, 5⟩, ⟨1000000000, 1, 7⟩, ⟨1, 1000000000, 0⟩, ⟨23, 23, 99⟩]
+
+example : (toCongestion sparseEdges).players = 3 ∧
+    (toCongestion sparseEdges).costTables = [[0, 5], [0, 7], [0, 0], [0, 5], [0, 7], [0, 0]] ∧
+    (toCongestion sparseEdges).strategies 2 = [[], []] := by decide
+
+-- Excess ones in the first block clamp to strategy zero. The second block has a single
+-- `true`, but not as its first bit; reading block heads would return the wrong assignment.
+private def noncanonicalProfile : List Bool :=
+  List.replicate 7 true ++ [false, true, false, false, false, false, false] ++
+    List.replicate 7 false
+
+example :
+    congestionCut sparseEdges noncanonicalProfile = [false, true, true, false, false, true, false,
+      false] ∧
+    cutWeight sparseEdges (cutSide sparseEdges (congestionCut sparseEdges noncanonicalProfile)) =
+      12 := by decide
+
+example : LocalMaxCut sparseEdges (congestionCut sparseEdges noncanonicalProfile) := by
+  refine localMaxCut_congestionCut _ _ ?_
+  exact ((pureNash_def _ _).1 ((pureNash_iff _ _).2 (by decide))).2
+
+example : ¬ (toCongestion sparseEdges).PureNash (List.replicate 21 false) := by
+  rw [pureNash_iff]
+  decide
+
+example : LocalMaxCut [] (congestionCut [] []) := by
+  refine localMaxCut_congestionCut _ _ ?_
+  exact ((pureNash_def _ _).1 ((pureNash_iff _ _).2 (by decide))).2
+
+end LocalMaxCutReduction
 
 open Turing.MultiTapeTM Cslib.GameTheory in
 example : ComputableInPolyTime (fun c : CongestionCode => CongestionCode.mk c.playerStrategies

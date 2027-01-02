@@ -64,7 +64,8 @@ encodes a cut admitting no improving single-vertex flip. -/
     ∀ v ∈ endpoints E,
       cutWeight E (Function.update (cutSide E u) v (!(cutSide E u v))) ≤ cutWeight E (cutSide E u)
 
-private theorem cutSide_map_endpoints (E : List WeightedEdge) (side : ℕ → Bool)
+/-- Reading a cut represented by mapping the endpoints returns the assigned side. -/
+theorem cutSide_map_endpoints (E : List WeightedEdge) (side : ℕ → Bool)
     {v : ℕ} (hv : v ∈ endpoints E) :
     cutSide E ((endpoints E).map side) v = side v := by
   simp only [cutSide, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_idxOf hv,
@@ -94,8 +95,9 @@ section PolyTime
 variable {γ : Type} {enc : γ ↪ List Bool} {E : γ → List WeightedEdge}
   {u : γ → List Bool} {v : γ → ℕ}
 
+/-- Listing the endpoints of an encoded weighted edge list takes polynomial time. -/
 @[fun_prop]
-private theorem endpoints_polyTime (hE : ComputableInPolyTime E enc encWeightedEdges) :
+theorem endpoints_polyTime (hE : ComputableInPolyTime E enc encWeightedEdges) :
     ComputableInPolyTime (fun x => endpoints (E x)) enc (encList encNat) := by
   unfold endpoints
   fun_prop

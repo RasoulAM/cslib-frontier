@@ -68,8 +68,8 @@ arbitrary costs `c_e(i)`. Missing cost-table entries read as `0`, resource indic
 `[0, resources)` are ignored, and a player with no listed strategy gets the single empty strategy,
 so every code describes a game.
 
-The completeness half of [FabrikantPapadimitriouTalwar2004] (Lecture #19, Theorem 3.1, proved by
-a reduction from local Max-Cut) is not formalized.
+The local Max-Cut reduction in the proof of Lecture #19, Theorem 3.1, is developed separately
+in `CslibFrontier.Computability.Complexity.Problems.MaxCut.Congestion`.
 
 ## References
 
@@ -160,6 +160,12 @@ def load (c : CongestionCode) (p : List ℕ) (e : ℕ) : ℕ :=
 the first `load p e` entries of the cost table of `e`. -/
 def potential (c : CongestionCode) (p : List ℕ) : ℕ :=
   ((List.range c.resources).map fun e => ((c.costs e).take (c.load p e)).sum).sum
+
+/-- The list-level potential sums the cumulative delay of each resource. -/
+theorem potential_def (c : CongestionCode) (p : List ℕ) :
+    c.potential p =
+      ((List.range c.resources).map fun e => ((c.costs e).take (c.load p e)).sum).sum := by
+  rw [potential]
 
 /-! ### Profile strings -/
 
@@ -259,8 +265,9 @@ private theorem clampStrategy_polyTime {i k : γ → ℕ}
     ComputableInPolyTime (fun x => (c x).clampStrategy (i x) (k x)) encIn encUnary := by
   unfold clampStrategy; fun_prop
 
+/-- Decoding a profile word into its list of strategy indices takes polynomial time. -/
 @[fun_prop]
-private theorem decodeList_polyTime {u : γ → List Bool}
+theorem decodeList_polyTime {u : γ → List Bool}
     (hc : ComputableInPolyTime c encIn encCongestion)
     (hu : ComputableInPolyTime u encIn encBits) :
     ComputableInPolyTime (fun x => (c x).decodeList (u x)) encIn (encList encUnary) := by
@@ -360,6 +367,15 @@ theorem length_profileList (c : CongestionCode)
     (s : ∀ i : Fin c.players, Fin (c.numStrategies i)) :
     (c.profileList s).length = c.players := by
   simp [profileList]
+
+/-- Reading a player's entry in a profile list returns its strategy index. -/
+theorem getD_profileList (c : CongestionCode)
+    (s : ∀ i : Fin c.players, Fin (c.numStrategies i)) (i : Fin c.players) :
+    (c.profileList s).getD i 0 = (s i).val := by
+  have hi : i.val < (c.profileList s).length := by
+    simpa only [length_profileList] using i.isLt
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+  simp only [profileList, List.getElem_ofFn]
 
 /-- `decodeList` lists the strategy indices of `decode`. -/
 theorem decodeList_eq (c : CongestionCode) (u : List Bool) :
@@ -490,6 +506,11 @@ theorem length_step (c : CongestionCode) (u : List Bool) (hu : u.length = c.vert
 string of the right length that decodes to a pure Nash equilibrium of `c.toGame`. -/
 def PureNash (c : CongestionCode) (u : List Bool) : Prop :=
   u.length = c.vertexLength ∧ c.toGame.toCostGame.IsPureNash (c.decode u)
+
+/-- A valid solution has the expected length and decodes to a pure Nash equilibrium. -/
+theorem pureNash_def (c : CongestionCode) (u : List Bool) :
+    c.PureNash u ↔ u.length = c.vertexLength ∧ c.toGame.toCostGame.IsPureNash (c.decode u) :=
+  Iff.rfl
 
 /-- The search problem is the local search problem for the potential of the decoded profile and
 the improving-deviation neighbor map `step`. -/
