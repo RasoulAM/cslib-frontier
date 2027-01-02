@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import io
 import json
 import os
@@ -438,18 +439,75 @@ class CompletedRunTests(unittest.TestCase):
                          "created_at": "2027-01-01", "head_repository": {"full_name": bump_next.REPO}}
         self.event = {"action": "completed", "repository": {"full_name": bump_next.REPO},
                       "workflow_run": self.run_data}
+        self.schedule = {"schedule": "17 6-8,12 * * *", "repository": self.event["repository"]}
         self.refs = [{"ref": "refs/heads/bump/next", "object": {"sha": NEW}}]
-        self.runs = {"workflow_runs": [dict(self.run_data)]}
+        self.now = datetime.now(UTC).replace(microsecond=0)
+        self.bot_run = dict(self.run_data, actor={"login": "github-actions[bot]"},
+                            updated_at=self.now.isoformat())
+        self.runs = {"workflow_runs": [self.bot_run]}
+        self.no_runs = {"workflow_runs": []}
 
-    def dispatch(self, *, reads=None, issue=None, digest=None, dry_run=False):
+    def dispatch(self, *, reads=None, issue=None, digest=None, dry_run=False, scheduled=False):
         if reads is None:
-            reads = [self.refs, self.runs] * 2
-        with mock.patch.object(bump_next, "gh_json", side_effect=reads), \
+            live = [self.refs, self.runs]
+            reads = live + ([self.no_runs] if scheduled else []) + live
+        with mock.patch.object(bump_next, "gh_json", side_effect=reads) as api, \
                 mock.patch.object(bump_next, "tracking_issue", return_value=issue), \
-                mock.patch.object(bump_next, "ci_failure_digest", return_value=digest), \
+                mock.patch.object(bump_next, "ci_failure_digest", return_value=digest) as logs, \
                 mock.patch.object(bump_next, "out") as writes:
-            msg = bump_next.report_ci_event(self.event, cwd=ROOT, dry_run=dry_run)
+            msg = bump_next.report_ci_event(self.schedule if scheduled else self.event,
+                                            cwd=ROOT, dry_run=dry_run)
+        self.logs, self.api = logs, api
         return msg, [c.args[0] for c in writes.call_args_list]
+
+    def test_schedule_recovers_failure_and_coalesces_with_the_immediate_report(self):
+        digest = bump_next.FailureDigest("lean-checks", (), (("CslibFrontier.Foo", "failed"),))
+        _, commands = self.dispatch(scheduled=True, digest=digest)
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(commands[0][:3], ["gh", "issue", "create"])
+        self.assertIn("/actions/runs/42", commands[0][-1])
+        self.assertEqual(bump_next.MARKER.search(commands[0][-1])[1], digest.marker_kind)
+        self.assertIn("bump-ci-result.yml/runs?event=schedule&status=success&per_page=1",
+                      self.api.call_args_list[2].args[0])
+        issue = {"number": 7, "marker": digest.marker_kind}
+        self.assertEqual(self.dispatch(scheduled=True, issue=issue, digest=digest)[1], [])
+        self.assertEqual(self.dispatch(issue=issue, digest=digest)[1], [])
+        self.assertEqual(self.dispatch(scheduled=True, dry_run=True)[1], [])
+
+    def test_schedule_ignores_missing_stale_ineligible_and_already_checked_runs_before_logs(self):
+        previous = {"workflow_runs": [{"created_at": (self.now + timedelta(minutes=5)).isoformat()}]}
+        for reads in ([[]], [self.refs, self.no_runs], [self.refs, self.runs, previous]):
+            self.assertEqual(self.dispatch(scheduled=True, reads=reads)[1], [])
+            self.logs.assert_not_called()
+        for change in ({"head_sha": OLD}, {"head_branch": "main"}, {"event": "pull_request"},
+                       {"head_repository": {"full_name": "a/fork"}}, {"actor": {"login": "maintainer"}},
+                       {"updated_at": (self.now - timedelta(days=2)).isoformat()},
+                       {"status": "in_progress"}, {"conclusion": "cancelled"}, {"conclusion": "skipped"}):
+            # Never fall back to an older completed bot dispatch for the same SHA.
+            runs = {"workflow_runs": [self.bot_run, {**self.bot_run, "id": 43, **change}]}
+            with self.subTest(change=change):
+                self.assertEqual(self.dispatch(scheduled=True, reads=[self.refs, runs])[1], [])
+                self.logs.assert_not_called()
+
+    def test_schedule_rechecks_head_and_attempt_after_logs(self):
+        moved = [{"ref": "refs/heads/bump/next", "object": {"sha": OLD}}]
+        retried = {"workflow_runs": [dict(self.bot_run, run_attempt=3)]}
+        for after in ([moved], [[]], [self.refs, self.no_runs], [self.refs, retried]):
+            reads = [self.refs, self.runs, self.no_runs, *after]
+            self.assertEqual(self.dispatch(scheduled=True, reads=reads)[1], [])
+            self.logs.assert_called_once()
+
+    def test_schedule_closes_only_a_green_ci_issue(self):
+        self.bot_run["conclusion"] = "success"
+        issue = {"number": 7, "marker": "ci:2:12345678"}
+        # A dispatch may finish after the previous check read the running status.
+        previous = {"workflow_runs": [{"created_at": (self.now - timedelta(minutes=1)).isoformat(),
+                                      "updated_at": (self.now + timedelta(minutes=1)).isoformat()}]}
+        reads = [self.refs, self.runs, previous, self.refs, self.runs]
+        _, commands = self.dispatch(scheduled=True, issue=issue, reads=reads)
+        self.assertEqual(commands[0][:4], ["gh", "issue", "close", "7"])
+        for marker in (None, "ci pin", "docs-tag-pending"):
+            self.assertEqual(self.dispatch(scheduled=True, issue=dict(issue, marker=marker))[1], [])
 
     def test_latest_red_dispatch_opens_once_and_reuses_daily_fingerprint(self):
         digest = bump_next.FailureDigest("lean-checks", (), (("CslibFrontier.Foo", "failed"),))
@@ -501,16 +559,22 @@ class CompletedRunTests(unittest.TestCase):
     def test_report_command_cannot_enter_the_daily_push_path(self):
         with tempfile.TemporaryDirectory() as temp:
             event = pathlib.Path(temp) / "event.json"
-            event.write_text(json.dumps(self.event))
             with mock.patch.dict(os.environ, GITHUB_EVENT_PATH=str(event)), \
                     mock.patch.object(bump_next, "run", side_effect=AssertionError), \
                     mock.patch.object(tempfile, "mkdtemp", side_effect=AssertionError), \
                     mock.patch.object(bump_next, "report_ci_event", return_value="ignored") as report, \
                     mock.patch("builtins.print"):
-                self.assertEqual(bump_next.main(["--report-ci", "--dry-run"]), 0)
-                report.assert_called_once_with(self.event, cwd=ROOT, dry_run=True)
+                for payload in (self.event, self.schedule):
+                    event.write_text(json.dumps(payload))
+                    self.assertEqual(bump_next.main(["--report-ci", "--dry-run"]), 0)
+                    report.assert_called_once_with(payload, cwd=ROOT, dry_run=True)
+                    report.reset_mock()
         workflow = (ROOT / ".github/workflows/bump-ci-result.yml").read_text()
         for required in ('workflows: ["Lean Action CI"]', 'branches: ["bump/next"]', 'types: [completed]',
+                         'cron: "17 6-8,12 * * *"', "github.event_name == 'schedule'",
+                         "github.repository == 'cslib-community/cslib-frontier' &&",
+                         "github.event.workflow_run.event == 'workflow_dispatch' &&",
+                         "github.event.workflow_run.head_repository.full_name == github.repository",
                          'ref: main', 'persist-credentials: false', 'group: bump-next',
                          'contents: read', 'actions: read', 'issues: write', 'bump_next.py --report-ci'):
             self.assertIn(required, workflow)

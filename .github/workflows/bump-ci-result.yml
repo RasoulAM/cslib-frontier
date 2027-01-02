@@ -5,6 +5,10 @@ on:
     workflows: ["Lean Action CI"]
     branches: ["bump/next"]
     types: [completed]
+  # Bot dispatches can miss workflow_run. Check after the 05:41 UTC bump
+  # for early failures, normal builds and the long build timeout.
+  schedule:
+    - cron: "17 6-8,12 * * *"
 
 permissions: {}
 
@@ -12,8 +16,9 @@ jobs:
   report:
     if: >-
       github.repository == 'cslib-community/cslib-frontier' &&
-      github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      (github.event_name == 'schedule' ||
+       (github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Serialize tracking issue writes with the daily job.

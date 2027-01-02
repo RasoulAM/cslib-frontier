@@ -161,8 +161,11 @@ Lean repairs since the latest common ancestor of `main` and `bump/next`, includi
 If that comparison is unavailable or covers more than 32 additional modules, it runs the two
 tests alone. A failure stops the job, so recheck the complete build after fixing it.
 On success the full build reuses the outputs.
-The [completion reporter](../../.github/workflows/bump-ci-result.yml) checks the live head
-and latest attempt again after collecting diagnostics. It reports failures in the same issue
+The [completion reporter](../../.github/workflows/bump-ci-result.yml) runs on completion.
+If GitHub misses that event for a bot dispatch, the reporter checks again at 06:17, 07:17,
+08:17 and 12:17 UTC. It skips results over a day old or already covered by a successful
+scheduled check. Both paths recheck the live head and latest attempt after collecting
+diagnostics. The reporter records failures in the same issue
 and can close a CI-only report on success. Pin, push, merge and tag problems stay with the
 daily job. Each day one tender checks the result when Lean CI finishes. The
 first full `python3 scripts/tender_report.py` sweep after 11:00 UTC is a useful fallback. Compare

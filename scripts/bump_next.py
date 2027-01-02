@@ -4,8 +4,9 @@
 Usage: scripts/bump_next.py [--dry-run] [--no-pin] [--keep-worktree] [--repo OWNER/NAME]
        scripts/bump_next.py --report-ci [--dry-run]
 
-`--report-ci` handles a completed Lean workflow from the trusted main checkout. It
-only reconciles the CI part of the tracking issue, without a push or dispatch.
+`--report-ci` handles a completed Lean workflow from the trusted main checkout.
+Scheduled checks recover missed bot dispatch results. Both paths reconcile only
+the CI part of the tracking issue, without a push or dispatch.
 
 `bump/next` is `main`, the pins advanced to the head of upstream cslib `main`, and whatever
 repairs that needs (policy/build-and-files.md, "The bump/next branch"). The scheduled workflow
@@ -64,6 +65,7 @@ from __future__ import annotations
 import argparse
 import base64
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 import hashlib
 import io
 import json
@@ -878,28 +880,56 @@ def ci_problem(repo: str, sha: str, url: str, *, cwd: Path) -> tuple[str, str]:
     return "ci", f"Lean CI failed on `{BRANCH}` at `{sha}`: {url}"
 
 
+def live_ci_run(*, cwd: Path, expected_sha: str | None = None) -> dict | None:
+    """Newest completed dispatch, only if no newer run is pending on the live head."""
+    # A merge may delete the branch before its last dispatch finishes.
+    refs = gh_json(f"repos/{REPO}/git/matching-refs/heads/{BRANCH}", cwd=cwd)
+    sha = next((r["object"]["sha"] for r in refs if r["ref"] == f"refs/heads/{BRANCH}"), None)
+    if not sha or (expected_sha is not None and sha != expected_sha):
+        return None
+    run = latest_ci_run(REPO, sha, cwd=cwd)
+    if (run and run["status"] == "completed" and run["head_sha"] == sha
+            and (run.get("head_repository") or {}).get("full_name") == REPO):
+        return run
+    return None
+
+
 def report_ci_event(event: dict, *, cwd: Path, dry_run: bool) -> str:
     """Only a live, same-repository bump dispatch can update the issue."""
-    run = event["workflow_run"]
+    if event["repository"]["full_name"] != REPO:
+        return "ignoring unrelated repository"
+    scheduled = "schedule" in event
+    if scheduled:
+        run = live_ci_run(cwd=cwd)
+        if not run or (run.get("actor") or {}).get("login") != BOT[0]:
+            return "no completed bot dispatch on the live head"
+    elif event.get("action") == "completed":
+        run = event["workflow_run"]
+    else:
+        return "ignoring unrelated event"
     sha, result = run["head_sha"], run["conclusion"]
-    if (event["action"] != "completed" or event["repository"]["full_name"] != REPO
-            or run["head_repository"]["full_name"] != REPO or run["head_branch"] != BRANCH
+    if ((run.get("head_repository") or {}).get("full_name") != REPO or run["head_branch"] != BRANCH
             or run["event"] != "workflow_dispatch" or not re.fullmatch(r"[a-f0-9]{40}", sha)
             or result not in FAILED | {"success"}):
         return "ignoring unrelated or cancelled run"
 
     def current() -> bool:
-        # A merge may delete the branch before its last dispatch finishes.
-        refs = gh_json(f"repos/{REPO}/git/matching-refs/heads/{BRANCH}", cwd=cwd)
-        if not any(r["ref"] == f"refs/heads/{BRANCH}" and r["object"]["sha"] == sha for r in refs):
-            return False
-        latest = latest_ci_run(REPO, sha, cwd=cwd)
-        return (latest is not None and latest["status"] == "completed"
-                and latest["head_repository"]["full_name"] == REPO
+        latest = live_ci_run(cwd=cwd, expected_sha=sha)
+        return (latest is not None
                 and all(latest[k] == run[k] for k in
                         ("id", "run_attempt", "event", "head_branch", "head_sha", "conclusion")))
 
-    if not current():
+    if scheduled:
+        # Skip old results and avoid downloading the same logs on each check.
+        # Use the previous successful check's start so a run finishing during it still counts.
+        updated = datetime.fromisoformat(run["updated_at"])
+        if updated < datetime.now(UTC) - timedelta(days=1):
+            return "ignoring stale dispatch"
+        previous = gh_json(f"repos/{REPO}/actions/workflows/bump-ci-result.yml/runs"
+                           "?event=schedule&status=success&per_page=1", cwd=cwd)["workflow_runs"]
+        if previous and updated < datetime.fromisoformat(previous[0]["created_at"]):
+            return "already checked this result"
+    elif not current():
         return "ignoring superseded run"
     url = f"https://github.com/{REPO}/actions/runs/{run['id']}"
     problems = [] if result == "success" else [ci_problem(REPO, sha, url, cwd=cwd)]
