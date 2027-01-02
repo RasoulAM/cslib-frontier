@@ -19,9 +19,13 @@ Concrete strict-`module` client instantiations of:
 * `DMFormula.min_drop_false_add_true_ge` on a sibling-clean 2-leaf formula;
 * `card_dmFormula_eval_le` on the 4 single-literal 2-bit Boolean functions (plus `L = 0` boundary);
 * `exists_kaneWilliamsRows_card_agree_lt_of_formula_leafSize_lt_exp_corr` at `β = 1 / 20`,
-  `δ = 1 / 10` (super-quadratic `N ^ (9 / 4)` at advantage `2 ^ (-3 ⌊n ^ (1 / 20)⌋₊)`);
-* `card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr` at `β = 1 / 4`, `δ = 1 / 4` (with
-  `IsSmallBias` discharged unconditionally).
+  `δ = 1 / 10` (non-explicit one-sided agreement upper bound at sparse lengths `N = n + k * ℓ`
+  and super-quadratic `N ^ (9 / 4)` with advantage `2 ^ (-3 ⌊n ^ (1 / 20)⌋₊)`);
+* `card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr` at `β = 1 / 4`, `δ = 1 / 4` (one-sided
+  agreement upper bound with `IsSmallBias` discharged unconditionally);
+* `abs_agree_kaneWilliamsB_sub_half_lt_of_leafSize_lt_exp_corr` at `β = 1 / 20`, `δ = 1 / 10`
+  (two-sided correlation bound instantiated concretely on both `Formula.input` and its negation
+  `F.not`).
 -/
 
 namespace CslibFrontierTests.FormulaAdaptiveShrinkage
@@ -128,10 +132,10 @@ example :
     · exact ⟨.const false, by simp, funext fun x => by simp⟩
     · exact ⟨.const true, by simp, funext fun x => by simp⟩
 
-/-- Unconditional super-quadratic Komargodski–Raz correlation bound for canonical De Morgan
-`Formula signature`: leaf size `< N ^ (9 / 4)` (witnessed concretely by `Formula.const false`)
-implies agreement `< 1 / 2 + 2 ^ (-3 ⌊n ^ (1/20)⌋₊)` with `kaneWilliamsB`, retaining `IsSmallBias`
-on `r_rows`. -/
+/-- Unconditional non-explicit super-quadratic one-sided agreement upper bound for canonical De
+Morgan `Formula signature` at sparse input lengths `N = n + k * ℓ`: leaf size `< N ^ (9 / 4)`
+(witnessed concretely by `Formula.const false`) implies agreement `< 1 / 2 + 2 ^ (-3 ⌊n ^ (1/20)⌋₊)`
+with `kaneWilliamsB`, retaining `IsSmallBias` on `r_rows`. -/
 example :
     ∃ n₀ : ℕ, ∀ {n : ℕ}, n₀ ≤ n →
       let r := ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊
@@ -171,9 +175,10 @@ example :
       (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊)))
   exact Real.rpow_pos_of_pos hpos _
 
-/-- Canonical `Formula signature` Komargodski–Raz correlation bound at `β = 1 / 4`, `δ = 1 / 4`
-(`N ^ (3 / 2)` at exponentially small advantage `2 ^ (-3 ⌊n ^ (1 / 4)⌋₊)`), retaining `IsSmallBias`
-on `r_rows` and instantiating `Formula.const false`. -/
+/-- Non-explicit one-sided agreement upper bound for canonical `Formula signature` at sparse
+lengths `N = n + k * ℓ` with `β = 1 / 4`, `δ = 1 / 4` (`N ^ (3 / 2)` at advantage
+`2 ^ (-3 ⌊n ^ (1 / 4)⌋₊)`), retaining `IsSmallBias` on `r_rows` and instantiating
+`Formula.const false`. -/
 example :
     ∃ n₀ : ℕ, ∀ {n : ℕ}, n₀ ≤ n →
       let r := ⌊(n : ℝ) ^ (1 / 4 : ℝ)⌋₊
@@ -216,5 +221,58 @@ example :
     exact_mod_cast (by omega : 0 < n + 16 * ⌊(n : ℝ) ^ (1 / 4 : ℝ)⌋₊ *
       (n / (16 * ⌊(n : ℝ) ^ (1 / 4 : ℝ)⌋₊)))
   exact Real.rpow_pos_of_pos hpos _
+
+/-- Two-sided non-explicit correlation corollary at sparse lengths `N = n + k * ℓ` (`β = 1 / 20`,
+`δ = 1 / 10`, leaf size `< N ^ (9 / 4)`), instantiated concretely on both a single-input formula
+`F := Formula.input ⟨0, ...⟩` and its negation `F.not` (preserving `leafSize = 1`). -/
+example :
+    ∃ n₀ : ℕ, ∀ {n : ℕ}, n₀ ≤ n →
+      let r := ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊
+      let k := 16 * r
+      let ℓ := n / k
+      ∃ r_rows : BitString k → BitString n,
+        IsSmallBias ((1 / 2) ^ (7 * r)) ((PMF.uniformOfFintype (BitString k)).map r_rows) ∧
+        (∃ F : Cslib.Circuits.Formula signature (n + k * ℓ),
+          F.leafSize = 1 ∧ F.not.leafSize = 1 ∧
+          |(#{w | F.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) /
+              (2 : ℝ) ^ (n + k * ℓ) - 1 / 2| < (1 / 2 : ℝ) ^ (3 * r) ∧
+          |(#{w | F.not.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) /
+              (2 : ℝ) ^ (n + k * ℓ) - 1 / 2| < (1 / 2 : ℝ) ^ (3 * r)) ∧
+        ∀ F : Cslib.Circuits.Formula signature (n + k * ℓ),
+          (F.leafSize : ℝ) < ((n + k * ℓ : ℕ) : ℝ) ^ (9 / 4 : ℝ) →
+          |(#{w | F.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) /
+              (2 : ℝ) ^ (n + k * ℓ) - 1 / 2| <
+            (1 / 2 : ℝ) ^ (3 * r) := by
+  obtain ⟨n₁, h1⟩ := abs_agree_kaneWilliamsB_sub_half_lt_of_leafSize_lt_exp_corr
+    (β := 1 / 20) (δ := 1 / 10) (by norm_num) (by norm_num) (by norm_num)
+  obtain ⟨n₂, h2⟩ := exists_kaneWilliamsRows_card_agree_lt_of_formula_leafSize_lt_exp_corr
+    (β := 1 / 20) (δ := 1 / 10) (by norm_num) (by norm_num) (by norm_num)
+  refine ⟨max (max n₁ n₂) 2, fun {n} hn => ?_⟩
+  obtain ⟨r_rows, hrows, -⟩ :=
+    h2 (le_trans (le_max_right n₁ n₂) (le_trans (le_max_left _ _) hn)) rfl rfl rfl
+  have h94 : (5 / 2 : ℝ) - 3 * (1 / 20) - 1 / 10 = 9 / 4 := by norm_num
+  have hall : ∀ F : Cslib.Circuits.Formula signature (n + 16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊ *
+        (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊))),
+      (F.leafSize : ℝ) < ((n + 16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊ *
+        (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊)) : ℕ) : ℝ) ^ (9 / 4 : ℝ) →
+      |(#{w | F.eval interpretation w =
+        kaneWilliamsB r_rows (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊)) w} : ℝ) /
+          (2 : ℝ) ^ (n + 16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊ *
+            (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊))) - 1 / 2| <
+        (1 / 2 : ℝ) ^ (3 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊) :=
+    fun F hL => h1 (le_trans (le_max_left n₁ n₂) (le_trans (le_max_left _ _) hn))
+      rfl rfl rfl r_rows hrows F (h94 ▸ hL)
+  have hn2 : 2 ≤ n := le_trans (le_max_right _ 2) hn
+  let F0 : Cslib.Circuits.Formula signature (n + 16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊ *
+      (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊))) :=
+    Formula.input ⟨0, by omega⟩
+  have h1lt : (1 : ℝ) < ((n + 16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊ *
+      (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊)) : ℕ) : ℝ) ^ (9 / 4 : ℝ) :=
+    Real.one_lt_rpow (by exact_mod_cast (by omega : 1 < n + 16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊ *
+      (n / (16 * ⌊(n : ℝ) ^ (1 / 20 : ℝ)⌋₊)))) (by norm_num)
+  have hF0_sz : F0.leafSize = 1 := rfl
+  have hF0_not_sz : F0.not.leafSize = 1 := by rw [Formula.leafSize_not, hF0_sz]
+  refine ⟨r_rows, hrows, ⟨F0, hF0_sz, hF0_not_sz, hall F0 (by simpa [hF0_sz] using h1lt),
+    hall F0.not (by simpa [hF0_not_sz] using h1lt)⟩, hall⟩
 
 end CslibFrontierTests.FormulaAdaptiveShrinkage

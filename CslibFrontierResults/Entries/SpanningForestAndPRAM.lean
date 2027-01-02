@@ -69,26 +69,26 @@ register_result "msf-in-logspace-and-nc2" where
     Cslib.Circuits.Boolean.ParallelMSF.MinSpanningForestEdgeMem_image_mem_LUniformNC_two,
     Cslib.Circuits.Boolean.ParallelMSF.MinSpanningForestWeightLe_image_mem_LUniformNC_two
   ]
-  review := .agentReviewed
-  reviewNote := "Checked 2026-12-11 at commit 0d67ba64b3 by reviewer-t1-1c-shard4 (agent review, \
-    not human review) against NisanTaShma1995 \
-    (https://cjtcs.cs.uchicago.edu/articles/1995/1/cj95-01.pdf, SHA-256 514d5938, §2.3 Lemma 2.4 \
-    p. 6 / PDF p. 8) and all 5 Lean declarations in SpanningForestAndPRAM.lean. Invoked library \
-    dependencies Reingold2008 \
-    (https://omereingold.wordpress.com/wp-content/uploads/2014/10/sl.pdf, SHA-256 06abf428, \
-    §4 Thm. 4.1 pp. 12–13; J. ACM 2008 pagination not inspected) and Borodin1977 \
-    (http://www.cs.toronto.edu/~bor/Papers/relating-time-space-size-depth.pdf, SHA-256 aa959119, \
-    §2 Thm. 2 & Remark pp. 734–735 / PDF pp. 2–3) are proved elsewhere in the library and moved \
-    out of sources to scope/reviewNote. Confirmed faithful."
+  corollaries := [
+    Cslib.Circuits.Boolean.ParallelMSF.canonicalMSFWeight_map_weightedEdges,
+    Cslib.Circuits.Boolean.ParallelMSF.mem_minSpanningForestWeightLe_iff
+  ]
+  review := .recorded
   scope := "Unconditional deterministic MultiTapeTM logspace (FL / L) and fan-in-2 De Morgan \
-    LogspaceUniformNC 2 membership for canonical minimum spanning forest search \
+    LogspaceUniformNC 2 membership for canonical tie-broken minimum spanning forest search \
     (canonicalMSFMask), edge-membership decision (MinSpanningForestEdgeMem), and total-weight \
-    threshold decision (MinSpanningForestWeightLe) on arbitrary binary-encoded weighted \
-    multigraphs (RawWeightedMultigraph, WeightedGraphEdgeQuery, WeightedGraphWeightBound via \
-    enc_structure, allowing self-loops, parallel edges, equal weights, and disconnected \
-    components). Combines NisanTaShma1995's spanning-forest reduction to USTCON (extended to \
-    weighted multigraphs via quadratic tie-breaking), Reingold2008's USTCON ∈ L, and Borodin1977's \
-    simulation L ⊆ NL ⊆ LogspaceUniformNC 2."
+    threshold decision (MinSpanningForestWeightLe) on binary-encoded multigraphs with nonnegative \
+    natural-number (ℕ) weights only (RawWeightedMultigraph, WeightedGraphEdgeQuery, \
+    WeightedGraphWeightBound via enc_structure, allowing self-loops, parallel edges, equal \
+    weights, and disconnected components; signed or real weights are out of scope). Both decision \
+    sets validate that every edge in edges has both endpoints strictly less than numVerts, \
+    rejecting out-of-bounds raw instances; canonicalMSFMask and MinSpanningForestEdgeMem select \
+    the unique canonical MSF under quadratic index tie-breaking (msfTieWeight), while \
+    canonicalMSFWeight_map_weightedEdges and mem_minSpanningForestWeightLe_iff bridge \
+    MinSpanningForestWeightLe to IsMinSpanningForest on well-typed List (WeightedEdge n ℕ) \
+    inputs. Combines NisanTaShma1995's spanning-forest reduction to USTCON (extended to \
+    ℕ-weighted multigraphs via quadratic tie-breaking), Reingold2008's USTCON ∈ L, and \
+    Borodin1977's simulation L ⊆ NL ⊆ LogspaceUniformNC 2."
 
 register_result "brent-crew-work-span-scheduling" where
   title := "Brent work-span scheduling bounds on synchronous CREW active-task DAGs"

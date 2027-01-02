@@ -22,25 +22,39 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Asymptotic Komargodski–Raz exponentially small correlation for De Morgan formulas
+# Asymptotic non-explicit adaptive-shrinkage agreement and correlation bounds
 
-This module instantiates the finite-parameter adaptive-shrinkage correlation bound
+This module instantiates the finite-parameter adaptive-shrinkage agreement upper bound
 (`card_agree_kaneWilliamsB_lt_of_adaptiveShrinkage`) in the asymptotic regime `β ∈ (0, 1 / 2)` and
-`δ > 0`, yielding the Komargodski–Raz exponentially small correlation lower bound for canonical De
-Morgan formulas (`Cslib.Circuits.Formula signature`) of leaf size `< N ^ (5 / 2 - 3 * β - δ)`
-[KomargodskiRaz2013], together with the unconditional existential instantiation of small-bias rows
-via `exists_isSmallBias_kaneWilliamsRows` [AlonGoldreichHastadPeralta1992].
+`δ > 0`, giving a non-explicit average-case hardness step toward [KomargodskiRaz2013] for
+canonical De Morgan formulas (`Cslib.Circuits.Formula signature`) of leaf size
+`< N ^ (5 / 2 - 3 * β - δ)` on `kaneWilliamsB`, together with a two-sided correlation corollary
+via `Formula.not` and an unconditional existential instantiation of small-bias rows via
+`exists_isSmallBias_kaneWilliamsRows` [AlonGoldreichHastadPeralta1992].
+
+Unlike the explicit function in [KomargodskiRaz2013], neither the small-bias row map `r_rows` nor
+`kaneWilliamsB` is certified uniform or polynomial-time computable here. Moreover, the asymptotic
+theorems apply only at the sparse parametrized input lengths `N = n + k * ℓ` (with
+`r = ⌊n ^ β⌋₊`, `k = 16 * r`, and `ℓ = n / k`), not at arbitrary input lengths.
 
 ## Main results
 
-* `Cslib.Circuits.Boolean.card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr`: Komargodski–Raz
-  asymptotic `1 / 2 + 2 ^ (-Ω(N ^ β))` correlation bound at leaf size `< N ^ (5 / 2 - 3 * β - δ)`
-  for canonical `Formula signature`, universally over every `2 ^ (-7 * r)`-biased row family
-  [KomargodskiRaz2013].
+* `Cslib.Circuits.Boolean.card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr`: non-explicit
+  one-sided `1 / 2 + 2 ^ (-3 * r)` (informally `1 / 2 + 2 ^ (-Ω(N ^ β))`) agreement upper bound at
+  sparse input lengths `N = n + k * ℓ` and leaf size `< N ^ (5 / 2 - 3 * β - δ)` for canonical
+  `Formula signature`, universally over every `2 ^ (-7 * r)`-biased row family (a non-explicit
+  step toward [KomargodskiRaz2013]).
+* `Cslib.Circuits.Boolean.abs_agree_kaneWilliamsB_sub_half_lt_of_leafSize_lt_exp_corr`: two-sided
+  non-explicit correlation corollary
+  `|(#{w | F.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) / 2 ^ N - 1 / 2| < 2 ^ (-3 * r)`
+  at sparse lengths `N = n + k * ℓ`, derived by applying the one-sided agreement upper bound to
+  both `F` and `F.not`.
 * `Cslib.Circuits.Boolean.exists_kaneWilliamsRows_card_agree_lt_of_formula_leafSize_lt_exp_corr`:
-  instantiated canonical `Formula signature` theorem witnessing `r_rows` together with its
-  `IsSmallBias` guarantee via `exists_isSmallBias_kaneWilliamsRows`
-  [AlonGoldreichHastadPeralta1992], [KomargodskiRaz2013].
+  non-explicit existentially instantiated one-sided agreement upper bound at sparse lengths
+  `N = n + k * ℓ`, witnessing `r_rows` together with its `IsSmallBias` guarantee via
+  `exists_isSmallBias_kaneWilliamsRows` (without certifying polynomial-time or uniform
+  computability of `r_rows` or `kaneWilliamsB`) [AlonGoldreichHastadPeralta1992],
+  [KomargodskiRaz2013].
 
 ## Implementation notes
 
@@ -710,15 +724,16 @@ private theorem asymp_verify_params (s : AsymptoticSetup) {n : ℕ}
       hd.log_k_le_r)
     hlt.count_lt
 
-/-! ### Komargodski–Raz exponentially small correlation headlines -/
+/-! ### Non-explicit adaptive-shrinkage agreement and correlation headlines -/
 
-/-- **Komargodski–Raz exponentially small correlation lower bound for canonical De Morgan
-`Formula signature`** ([KomargodskiRaz2013]): for every `0 < β < 1 / 2` and `0 < δ`, for all
-sufficiently large `n` (with `r = ⌊n ^ β⌋₊`, `k = 16 * r`, `ℓ = n / k`, `N = n + k * ℓ`), every
-`2 ^ (-7 * r)`-biased row map `r_rows : BitString k → BitString n` and every De Morgan formula
-`F : Cslib.Circuits.Formula signature N` of leaf size `< (N : ℝ) ^ (5 / 2 - 3 * β - δ)` agrees with
-`kaneWilliamsB r_rows ℓ` on strictly fewer than a `1 / 2 + 2 ^ (-3 * r)` fraction of all uniform
-inputs. -/
+/-- **Non-explicit one-sided agreement upper bound for canonical De Morgan `Formula signature`**
+(a non-explicit step toward [KomargodskiRaz2013]): for every `0 < β < 1 / 2` and `0 < δ`, for all
+sufficiently large `n` at the sparse input lengths `N = n + k * ℓ` (`r = ⌊n ^ β⌋₊`, `k = 16 * r`,
+`ℓ = n / k`), every `2 ^ (-7 * r)`-biased row map `r_rows : BitString k → BitString n` and every
+De Morgan formula `F : Cslib.Circuits.Formula signature N` of leaf size
+`< (N : ℝ) ^ (5 / 2 - 3 * β - δ)` agrees with `kaneWilliamsB r_rows ℓ` on strictly fewer than a
+`1 / 2 + 2 ^ (-3 * r)` fraction of all uniform inputs. Neither `r_rows` nor `kaneWilliamsB` is
+certified uniform or polynomial-time computable here. -/
 theorem card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr
     {β δ : ℝ} (hβ0 : 0 < β) (hβhalf : β < 1 / 2) (hδ0 : 0 < δ) :
     ∃ n₀ : ℕ, ∀ {n r k ℓ : ℕ}, n₀ ≤ n →
@@ -745,11 +760,61 @@ theorem card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr
   rw [heq]
   exact hN
 
-/-- **Instantiated Komargodski–Raz exponentially small correlation for canonical De Morgan
-`Formula signature`**: combines `card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr` and
-`exists_isSmallBias_kaneWilliamsRows` ([AlonGoldreichHastadPeralta1992]) to witness the small-bias
-row map (retaining `IsSmallBias`) unconditionally for all sufficiently large `n`
-([KomargodskiRaz2013]). -/
+/-- **Two-sided non-explicit correlation upper bound for canonical De Morgan `Formula signature`**
+(a non-explicit step toward [KomargodskiRaz2013]): applying
+`card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr` to both `F` and `F.not` (which preserves
+`leafSize`) shows that for every `0 < β < 1 / 2` and `0 < δ`, for all sufficiently large `n` at
+the sparse input lengths `N = n + k * ℓ` (`r = ⌊n ^ β⌋₊`, `k = 16 * r`, `ℓ = n / k`), every
+`2 ^ (-7 * r)`-biased row map `r_rows : BitString k → BitString n`, and every
+`F : Cslib.Circuits.Formula signature N` of leaf size `< (N : ℝ) ^ (5 / 2 - 3 * β - δ)`, the
+uniform agreement fraction satisfies
+`|(#{w | F.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) / 2 ^ N - 1 / 2| < 2 ^ (-3 * r)`.
+Neither `r_rows` nor `kaneWilliamsB` is certified uniform or polynomial-time computable here. -/
+theorem abs_agree_kaneWilliamsB_sub_half_lt_of_leafSize_lt_exp_corr
+    {β δ : ℝ} (hβ0 : 0 < β) (hβhalf : β < 1 / 2) (hδ0 : 0 < δ) :
+    ∃ n₀ : ℕ, ∀ {n r k ℓ : ℕ}, n₀ ≤ n →
+      r = ⌊(n : ℝ) ^ β⌋₊ → k = 16 * r → ℓ = n / k →
+      ∀ r_rows : BitString k → BitString n,
+        IsSmallBias ((1 / 2) ^ (7 * r)) ((PMF.uniformOfFintype (BitString k)).map r_rows) →
+      ∀ F : Cslib.Circuits.Formula signature (n + k * ℓ),
+        (F.leafSize : ℝ) < ((n + k * ℓ : ℕ) : ℝ) ^ (5 / 2 - 3 * β - δ) →
+        |(#{w | F.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) /
+            (2 : ℝ) ^ (n + k * ℓ) - 1 / 2| <
+          (1 / 2 : ℝ) ^ (3 * r) := by
+  obtain ⟨n₀, hn₀⟩ := card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr hβ0 hβhalf hδ0
+  refine ⟨n₀, fun {n r k ℓ} hn hr hk hℓ r_rows hrows F hF_lt => ?_⟩
+  have hpos := hn₀ hn hr hk hℓ r_rows hrows F hF_lt
+  have hneg := hn₀ hn hr hk hℓ r_rows hrows F.not (by simpa only [Formula.leafSize_not] using hF_lt)
+  have hnot_eq :
+      Finset.univ.filter (fun w => F.not.eval interpretation w = kaneWilliamsB r_rows ℓ w) =
+      Finset.univ.filter (fun w => ¬ F.eval interpretation w = kaneWilliamsB r_rows ℓ w) := by
+    ext w
+    simp only [mem_filter, mem_univ, true_and]
+    rw [Formula.eval_not]
+    cases F.eval interpretation w <;> cases kaneWilliamsB r_rows ℓ w <;> decide
+  have hsum :
+      (#{w | F.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) +
+        (#{w | F.not.eval interpretation w = kaneWilliamsB r_rows ℓ w} : ℝ) =
+      (2 : ℝ) ^ (n + k * ℓ) := by
+    rw [hnot_eq]
+    exact_mod_cast (card_filter_add_card_filter_not
+      (s := (univ : Finset (BitString (n + k * ℓ))))
+      (fun w => F.eval interpretation w = kaneWilliamsB r_rows ℓ w)).trans (by simp)
+  have h2pos : (0 : ℝ) < (2 : ℝ) ^ (n + k * ℓ) := by positivity
+  rw [abs_lt]
+  constructor
+  · rw [lt_sub_iff_add_lt, lt_div_iff₀ h2pos]
+    linarith
+  · rw [sub_lt_iff_lt_add', div_lt_iff₀ h2pos]
+    linarith
+
+/-- **Existentially instantiated non-explicit one-sided agreement upper bound for canonical De
+Morgan `Formula signature`** (a non-explicit step toward [KomargodskiRaz2013]): combines
+`card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr` and `exists_isSmallBias_kaneWilliamsRows`
+([AlonGoldreichHastadPeralta1992]) to witness a `2 ^ (-7 * r)`-biased row map `r_rows` at the
+sparse input lengths `N = n + k * ℓ` (`r = ⌊n ^ β⌋₊`, `k = 16 * r`, `ℓ = n / k`) for all
+sufficiently large `n`. Neither `r_rows` nor `kaneWilliamsB` is certified uniform or
+polynomial-time computable here. -/
 theorem exists_kaneWilliamsRows_card_agree_lt_of_formula_leafSize_lt_exp_corr
     {β δ : ℝ} (hβ0 : 0 < β) (hβhalf : β < 1 / 2) (hδ0 : 0 < δ) :
     ∃ n₀ : ℕ, ∀ {n r k ℓ : ℕ}, n₀ ≤ n →

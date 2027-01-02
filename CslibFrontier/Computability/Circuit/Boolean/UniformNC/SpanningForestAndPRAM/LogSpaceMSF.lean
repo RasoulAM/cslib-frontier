@@ -882,17 +882,68 @@ theorem computableInLogSpace_canonicalMSFMask :
   exact computableInLogSpace_mapRangeBool hmN hm_poly
     (computableInLogSpace_canonicalMSFEdgeSelected.comp htoQ)
 
+private theorem computableInLogSpace_allEdgesInBounds {α : Type} {encA : α ↪ List Bool}
+    {numV : α → ℕ} {es : α → List RawWeightedEdge}
+    (hnumV : ComputableInLogSpace numV encA encNat)
+    (hes : ComputableInLogSpace es encA encWeightedEdgeList)
+    (hle : ∀ a, (es a).length ≤ (encA a).length) :
+    ComputableInLogSpace
+      (fun a => decide (∀ e ∈ es a, e.u < numV a ∧ e.v < numV a))
+      encA encBool := by
+  have hmN := listLength_nat_logSpace hes
+  have hm_poly : PolyBounded (fun a => (encA a).length) (fun a => (es a).length) :=
+    polyBounded_of_le_mul_len 1 fun a => by simpa using hle a
+  have hnumV_p : ComputableInLogSpace (fun p : ℕ × α => numV p.snd) (encProd encNat encA) encNat :=
+    hnumV.comp (ComputableInLogSpace.snd encNat encA)
+  have hes_p : ComputableInLogSpace (fun p : ℕ × α => es p.snd)
+      (encProd encNat encA) encWeightedEdgeList :=
+    hes.comp (ComputableInLogSpace.snd encNat encA)
+  have := computableInLogSpace_rawEdgeAt hes_p (ComputableInLogSpace.fst encNat encA)
+  have hstep : ComputableInLogSpace
+      (fun p : ℕ × α =>
+        decide (((es p.snd).getD p.fst ⟨0, 0, 0⟩).u < numV p.snd) &&
+          decide (((es p.snd).getD p.fst ⟨0, 0, 0⟩).v < numV p.snd))
+      (encProd encNat encA) encBool := by logspace
+  have hbits := computableInLogSpace_mapRangeBool hmN hm_poly hstep
+  refine ((ComputableInLogSpace.bitsAll id).comp hbits).congr_fun fun a => ?_
+  rw [Function.comp_apply, Bool.eq_iff_iff, List.all_eq_true, decide_eq_true_iff]
+  simp only [id_eq, List.mem_map, List.mem_range, Bool.and_eq_true, decide_eq_true_eq,
+    forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
+  constructor
+  · intro h i hi
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+    exact h _ (List.getElem_mem hi)
+  · intro h e he
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp he
+    have := h i hi
+    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at this
+
 /-- **`L` decision membership for MSF edge-membership** [Reingold2008]. -/
 theorem MinSpanningForestEdgeMem_mem_L :
-    MinSpanningForestEdgeMem ∈ L encWeightedGraphEdgeQuery :=
-  ⟨fun q => canonicalMSFEdgeSelected q.numVerts q.edges q.queryIdx,
-    computableInLogSpace_canonicalMSFEdgeSelected, fun _ => Iff.rfl⟩
+    MinSpanningForestEdgeMem ∈ L encWeightedGraphEdgeQuery := by
+  have := computableInLogSpace_allEdgesInBounds
+    encWeightedGraphEdgeQuery_numVerts_logSpace
+    encWeightedGraphEdgeQuery_edges_logSpace
+    fun q => (length_le_length_encList encRawWeightedEdge q.edges).trans
+      (encWeightedGraphEdgeQuery_edges_length_le q)
+  have := computableInLogSpace_canonicalMSFEdgeSelected
+  refine ⟨fun q => decide (∀ e ∈ q.edges, e.u < q.numVerts ∧ e.v < q.numVerts) &&
+      canonicalMSFEdgeSelected q.numVerts q.edges q.queryIdx,
+    by logspace, fun q => ?_⟩
+  simp [MinSpanningForestEdgeMem]
 
 /-- **`L` decision membership for MSF total-weight threshold** [Reingold2008]. -/
 theorem MinSpanningForestWeightLe_mem_L :
-    MinSpanningForestWeightLe ∈ L encWeightedGraphWeightBound :=
-  ⟨fun inst => decide (canonicalMSFWeight inst.numVerts inst.edges ≤ inst.weightBound),
-    computableInLogSpace_msfWeightLe, fun inst => by simp [MinSpanningForestWeightLe]⟩
+    MinSpanningForestWeightLe ∈ L encWeightedGraphWeightBound := by
+  have := computableInLogSpace_allEdgesInBounds
+    encWeightedGraphWeightBound_numVerts_logSpace
+    encWeightedGraphWeightBound_edges_logSpace
+    edges_length_le_weightBound
+  have := computableInLogSpace_msfWeightLe
+  refine ⟨fun inst => decide (∀ e ∈ inst.edges, e.u < inst.numVerts ∧ e.v < inst.numVerts) &&
+      decide (canonicalMSFWeight inst.numVerts inst.edges ≤ inst.weightBound),
+    by logspace, fun inst => ?_⟩
+  simp [MinSpanningForestWeightLe]
 
 private theorem L_subset_LogspaceUniformNC_two : L encBits ⊆ LogspaceUniformNC 2 := by
   intro A hA

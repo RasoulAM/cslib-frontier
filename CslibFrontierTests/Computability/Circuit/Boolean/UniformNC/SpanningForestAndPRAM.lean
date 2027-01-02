@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Circuit.Boolean.UniformNC.SpanningForestAndPRAM
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 
 set_option linter.privateModule false
@@ -22,12 +21,13 @@ Concrete witness, boundary, and encoding-layout tests for
 1. **Adversarial tie-breaking boundary witnesses**: explicit `(0, m - 1)` key collision breaking
    linear multiplier `m - 1` (`m = 4`), explicit subset-weight inversion breaking `m + 1`
    (`m = 6`), and injectivity/order/subset-monotonicity verification for `msfTieWeight`.
-2. **Multigraph MSF witness**: 5-vertex, 7-edge weighted multigraph with self-loops, duplicate
-   parallel edges, equal-weight cycles, and two disconnected components, verifying exact agreement
-   of `canonicalThresholdMSF`, `canonicalMSFMask`, `canonicalMSFWeight`,
-   `MinSpanningForestEdgeMem`, `MinSpanningForestWeightLe`, and their encoded images, plus
-   `enc_structure` layout checks for `encRawWeightedEdge`, `encWeightedMultigraph`, and
-   `encCREWIndex`.
+2. **Multigraph MSF witness and raw-instance validation**: 5-vertex, 7-edge `ℕ`-weighted multigraph
+   with self-loops, duplicate parallel edges, equal-weight cycles, and two disconnected components,
+   verifying exact agreement of `canonicalThresholdMSF`, `canonicalMSFMask`, `canonicalMSFWeight`,
+   `canonicalMSFWeight_map_weightedEdges`, `mem_minSpanningForestWeightLe_iff`,
+   `MinSpanningForestEdgeMem`, `MinSpanningForestWeightLe`, and their encoded images, plus negative
+   witnesses rejecting out-of-bounds raw instances and `enc_structure` layout checks for
+   `encRawWeightedEdge`, `encWeightedMultigraph`, and `encCREWIndex`.
 3. **`CREW` PRAM pointer-jumping, arithmetic `.bin` ops, Brent scheduling, and `WordRAM` lowering**:
    concrete 4-vertex rooted chain `3 → 2 → 1 → 0` flattened in `2` rounds by
    `pointerJumpSchedule 4 2`, concrete Brent makespan bound (`p = 2`), concrete `rand`-free
@@ -90,11 +90,34 @@ private def witnessEdges : List (WeightedEdge 5 ℕ) :=
 private def witnessRawEdges : List RawWeightedEdge :=
   witnessEdges.map fun e => ⟨e.u.val, e.v.val, e.weight⟩
 
+private theorem witnessRawEdges_inBounds :
+    ∀ e ∈ witnessRawEdges, e.u < 5 ∧ e.v < 5 := by
+  intro e he
+  obtain ⟨e', _, rfl⟩ := List.mem_map.mp he
+  exact ⟨e'.u.isLt, e'.v.isLt⟩
+
+/-- Positive MSF weight-bridge witness on `witnessEdges` / `witnessRawEdges`: links
+`canonicalMSFWeight` to `totalWeight (canonicalThresholdMSF witnessEdges)` via
+`canonicalMSFWeight_map_weightedEdges` and bridges `MinSpanningForestWeightLe` to
+`IsMinSpanningForest` via `mem_minSpanningForestWeightLe_iff`. -/
 example :
     IsMinSpanningForest witnessEdges (canonicalThresholdMSF witnessEdges) ∧
     canonicalMSFMask 5 witnessRawEdges = [false, true, false, true, false, true, false] ∧
-    canonicalMSFWeight 5 witnessRawEdges = 12 := by
-  refine ⟨canonicalThresholdMSF_isMinSpanningForest witnessEdges, by decide, by decide⟩
+    canonicalMSFWeight 5 witnessRawEdges = totalWeight (canonicalThresholdMSF witnessEdges) ∧
+    canonicalMSFWeight 5 witnessRawEdges = 12 ∧
+    (∃ F, IsMinSpanningForest witnessEdges F ∧ totalWeight F ≤ 12) ∧
+    ¬ (∃ F, IsMinSpanningForest witnessEdges F ∧ totalWeight F ≤ 11) := by
+  have hwt : canonicalMSFWeight 5 witnessRawEdges = 12 := by decide
+  have h12 : (⟨5, witnessRawEdges, 12⟩ : WeightedGraphWeightBound) ∈ MinSpanningForestWeightLe :=
+    ⟨witnessRawEdges_inBounds, hwt.le⟩
+  have h11 : (⟨5, witnessRawEdges, 11⟩ : WeightedGraphWeightBound) ∉ MinSpanningForestWeightLe :=
+    fun h => by
+      have hle : canonicalMSFWeight 5 witnessRawEdges ≤ 11 := h.2
+      omega
+  exact ⟨canonicalThresholdMSF_isMinSpanningForest witnessEdges, by decide,
+    canonicalMSFWeight_map_weightedEdges witnessEdges, hwt,
+    (mem_minSpanningForestWeightLe_iff witnessEdges 12).mp h12,
+    fun h => h11 ((mem_minSpanningForestWeightLe_iff witnessEdges 11).mpr h)⟩
 
 example :
     (⟨5, witnessRawEdges, 1⟩ : WeightedGraphEdgeQuery) ∈ MinSpanningForestEdgeMem ∧
@@ -104,13 +127,33 @@ example :
     (⟨5, witnessRawEdges, 5⟩ : WeightedGraphEdgeQuery) ∈ MinSpanningForestEdgeMem ∧
     (⟨5, witnessRawEdges, 12⟩ : WeightedGraphWeightBound) ∈ MinSpanningForestWeightLe ∧
     (⟨5, witnessRawEdges, 11⟩ : WeightedGraphWeightBound) ∉ MinSpanningForestWeightLe := by
-  refine ⟨by change canonicalMSFEdgeSelected 5 witnessRawEdges 1 = true; decide,
-    by change ¬ (canonicalMSFEdgeSelected 5 witnessRawEdges 0 = true); decide,
-    by change ¬ (canonicalMSFEdgeSelected 5 witnessRawEdges 2 = true); decide,
-    by change ¬ (canonicalMSFEdgeSelected 5 witnessRawEdges 4 = true); decide,
-    by change canonicalMSFEdgeSelected 5 witnessRawEdges 5 = true; decide,
-    by change canonicalMSFWeight 5 witnessRawEdges ≤ 12; decide,
-    by change ¬ (canonicalMSFWeight 5 witnessRawEdges ≤ 11); decide⟩
+  refine ⟨⟨witnessRawEdges_inBounds, by decide⟩,
+    fun h => absurd h.2 (by decide),
+    fun h => absurd h.2 (by decide),
+    fun h => absurd h.2 (by decide),
+    ⟨witnessRawEdges_inBounds, by decide⟩,
+    ⟨witnessRawEdges_inBounds, by decide⟩,
+    fun h => absurd h.2 (by decide)⟩
+
+/-- Negative out-of-bounds raw-instance witnesses: `⟨0, [⟨0, 1, 100⟩], 0⟩` is rejected by
+`MinSpanningForestWeightLe` despite `canonicalMSFWeight 0 [⟨0, 1, 100⟩] = 0`, and
+`⟨2, [⟨0, 1, 10⟩, ⟨0, 2, 1⟩, ⟨2, 1, 1⟩], 0⟩` is rejected by `MinSpanningForestEdgeMem` despite
+`canonicalMSFEdgeSelected` selecting edge `0` when out-of-bounds edges are ignored. -/
+example :
+    canonicalMSFWeight 0 [⟨0, 1, 100⟩] = 0 ∧
+    (⟨0, [⟨0, 1, 100⟩], 0⟩ : WeightedGraphWeightBound) ∉ MinSpanningForestWeightLe ∧
+    canonicalMSFEdgeSelected 2 [⟨0, 1, 10⟩, ⟨0, 2, 1⟩, ⟨2, 1, 1⟩] 0 = true ∧
+    (⟨2, [⟨0, 1, 10⟩, ⟨0, 2, 1⟩, ⟨2, 1, 1⟩], 0⟩ : WeightedGraphEdgeQuery) ∉
+      MinSpanningForestEdgeMem ∧
+    (⟨2, [⟨0, 1, 10⟩, ⟨0, 2, 1⟩, ⟨2, 1, 1⟩], 10⟩ : WeightedGraphWeightBound) ∉
+      MinSpanningForestWeightLe := by
+  refine ⟨by decide, fun h => ?_, by decide, fun h => ?_, fun h => ?_⟩
+  · have h0 : 0 < 0 ∧ 1 < 0 := h.1 ⟨0, 1, 100⟩ List.mem_cons_self
+    omega
+  · have h1 : 0 < 2 ∧ 2 < 2 := h.1 ⟨0, 2, 1⟩ (by simp)
+    omega
+  · have h1 : 0 < 2 ∧ 2 < 2 := h.1 ⟨0, 2, 1⟩ (by simp)
+    omega
 
 /-- Non-vacuous separation of encoded bitstrings in `encWeightedGraphEdgeQuery '' ...` and
 `encWeightedGraphWeightBound '' ...`, plus rejection of malformed raw bitstrings. -/
@@ -125,12 +168,12 @@ example :
       (encWeightedGraphWeightBound '' MinSpanningForestWeightLe : Language Bool) ∧
     encWeightedGraphWeightBound ⟨5, witnessRawEdges, 11⟩ ∉
       (encWeightedGraphWeightBound '' MinSpanningForestWeightLe : Language Bool) := by
-  refine ⟨⟨_, by change canonicalMSFEdgeSelected 5 witnessRawEdges 1 = true; decide, rfl⟩, ?_, ?_,
-    ⟨_, by change canonicalMSFWeight 5 witnessRawEdges ≤ 12; decide, rfl⟩, ?_⟩
+  refine ⟨⟨_, ⟨witnessRawEdges_inBounds, by decide⟩, rfl⟩, ?_, ?_,
+    ⟨_, ⟨witnessRawEdges_inBounds, by decide⟩, rfl⟩, ?_⟩
   · rintro ⟨q, hq, heq⟩
     have hq' := encWeightedGraphEdgeQuery.injective heq
     subst hq'
-    exact absurd hq (by change ¬ (canonicalMSFEdgeSelected 5 witnessRawEdges 2 = true); decide)
+    exact absurd hq.2 (by decide)
   · rintro ⟨q, -, heq⟩
     have hne : encWeightedGraphEdgeQuery q ≠ [] := by
       simp [encWeightedGraphEdgeQuery, encWeightedGraphEdgeQueryFields, encProd_apply]
@@ -138,7 +181,7 @@ example :
   · rintro ⟨inst, hinst, heq⟩
     have hinst' := encWeightedGraphWeightBound.injective heq
     subst hinst'
-    exact absurd hinst (by change ¬ (canonicalMSFWeight 5 witnessRawEdges ≤ 11); decide)
+    exact absurd hinst.2 (by decide)
 
 /-- Checked `enc_structure` layout equalities for `encRawWeightedEdge`, `encWeightedMultigraph`,
 and `encCREWIndex` against right-nested `encProd` encodings. -/

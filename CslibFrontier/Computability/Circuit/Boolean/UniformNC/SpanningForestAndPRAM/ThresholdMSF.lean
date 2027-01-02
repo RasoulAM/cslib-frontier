@@ -19,12 +19,14 @@ import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.WalkTran
 /-!
 # Quadratic Tie-Breaking, Cycle-Property Threshold MSF, and `USTCON` Encoding
 
-Combinatorial foundations for parallel minimum spanning forests on arbitrary weighted multigraphs:
-quadratic index tie-breaking (`msfTieWeight`), cycle-property threshold MSF characterization
-(`canonicalThresholdMSF_isMinSpanningForest`) [Kruskal1956] [CLRS2009], raw multigraph
-`enc_structure` binary encodings (`RawWeightedEdge`, `RawWeightedMultigraph`,
-`WeightedGraphEdgeQuery`, `WeightedGraphWeightBound`), and the `2 * edges.length`-vertex
-`thresholdUSTCON` graph equivalence (`canonicalMSFMask_map_weightedEdges`).
+Combinatorial foundations for parallel minimum spanning forests on arbitrary `ℕ`-weighted
+multigraphs: quadratic index tie-breaking (`msfTieWeight`), cycle-property threshold MSF
+characterization (`canonicalThresholdMSF_isMinSpanningForest`) [Kruskal1956] [CLRS2009], raw
+multigraph `enc_structure` binary encodings (`RawWeightedEdge`, `RawWeightedMultigraph`,
+`WeightedGraphEdgeQuery`, `WeightedGraphWeightBound`), well-formed raw-instance decision sets
+(`MinSpanningForestEdgeMem`, `MinSpanningForestWeightLe`), and the `2 * edges.length`-vertex
+`thresholdUSTCON` bridges (`canonicalMSFMask_map_weightedEdges`,
+`canonicalMSFWeight_map_weightedEdges`, `mem_minSpanningForestWeightLe_iff`).
 -/
 
 public section
@@ -512,15 +514,19 @@ of `(numVerts, edges)`. -/
       (edges.getD i ⟨0, 0, 0⟩).weight
     else 0).sum
 
-/-- Decision problem: queried edge `q.queryIdx` belongs to the canonical minimum spanning forest
-of `(q.numVerts, q.edges)`. -/
+/-- Decision problem: every edge of `q.edges` has both endpoints in `Fin q.numVerts`, and the
+queried edge `q.queryIdx` belongs to the canonical tie-broken minimum spanning forest of
+`(q.numVerts, q.edges)`. -/
 @[expose] def MinSpanningForestEdgeMem : Set WeightedGraphEdgeQuery :=
-  {q | canonicalMSFEdgeSelected q.numVerts q.edges q.queryIdx = true}
+  {q | (∀ e ∈ q.edges, e.u < q.numVerts ∧ e.v < q.numVerts) ∧
+    canonicalMSFEdgeSelected q.numVerts q.edges q.queryIdx = true}
 
-/-- Decision problem: the canonical minimum spanning forest of `(inst.numVerts, inst.edges)` has
-total weight at most `inst.weightBound`. -/
+/-- Decision problem: every edge of `inst.edges` has both endpoints in `Fin inst.numVerts`, and the
+canonical tie-broken minimum spanning forest of `(inst.numVerts, inst.edges)` has total weight at
+most `inst.weightBound`. -/
 @[expose] def MinSpanningForestWeightLe : Set WeightedGraphWeightBound :=
-  {inst | canonicalMSFWeight inst.numVerts inst.edges ≤ inst.weightBound}
+  {inst | (∀ e ∈ inst.edges, e.u < inst.numVerts ∧ e.v < inst.numVerts) ∧
+    canonicalMSFWeight inst.numVerts inst.edges ≤ inst.weightBound}
 
 private def toRawEdges {n : ℕ} (es : List (WeightedEdge n ℕ)) : List RawWeightedEdge :=
   es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩
@@ -673,5 +679,76 @@ theorem canonicalMSFMask_map_weightedEdges {n : ℕ} (es : List (WeightedEdge n 
   rw [hreach]
   exact ⟨fun ⟨⟨_, _, hne⟩, hnr⟩ => ⟨fun h => hne (congrArg Fin.val h), hnr⟩,
     fun ⟨hne, hnr⟩ => ⟨⟨(es[i.val]).u.isLt, (es[i.val]).v.isLt, fun h => hne (Fin.ext h)⟩, hnr⟩⟩
+
+/-- Exact equivalence between `canonicalMSFWeight` on the raw edge list mapped from `es` and
+`totalWeight (canonicalThresholdMSF es)`. -/
+theorem canonicalMSFWeight_map_weightedEdges {n : ℕ} (es : List (WeightedEdge n ℕ)) :
+    canonicalMSFWeight n (es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩) =
+      totalWeight (canonicalThresholdMSF es) := by
+  have hrange : List.range es.length = (List.finRange es.length).map Fin.val := by
+    refine List.ext_getElem (by simp) fun k hk _ => ?_
+    simp
+  have hfm : ∀ l : List (Fin es.length),
+      ((l.filterMap fun i =>
+          if (es[i.val]).u ≠ (es[i.val]).v ∧
+              ¬ (strictLighterGraph es i).Reachable (es[i.val]).u (es[i.val]).v then
+            some es[i.val]
+          else none).map WeightedEdge.weight).sum =
+        (l.map fun i =>
+          if (es[i.val]).u ≠ (es[i.val]).v ∧
+              ¬ (strictLighterGraph es i).Reachable (es[i.val]).u (es[i.val]).v then
+            (es[i.val]).weight
+          else 0).sum := fun l => by
+    induction l with
+    | nil => rfl
+    | cons i l ih =>
+      dsimp only [List.filterMap_cons, List.map_cons, List.sum_cons]
+      by_cases hc :
+          (es[i.val]).u ≠ (es[i.val]).v ∧
+            ¬ (strictLighterGraph es i).Reachable (es[i.val]).u (es[i.val]).v <;>
+        simp [hc, ih]
+  rw [canonicalMSFWeight, totalWeight, canonicalThresholdMSF, hfm, List.length_map, hrange,
+    List.map_map]
+  congr 1
+  refine List.map_congr_left fun i _ => ?_
+  have hmask := canonicalMSFMask_map_weightedEdges es i
+  have hget :
+      (canonicalMSFMask n (es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩)).getD i.val false =
+        canonicalMSFEdgeSelected n (es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩) i.val := by
+    rw [canonicalMSFMask, List.getD_eq_getElem?_getD, List.getElem?_map,
+      List.getElem?_range (by simp)]
+    rfl
+  rw [hget] at hmask
+  have hwt :
+      ((es.map fun e => (⟨e.u.val, e.v.val, e.weight⟩ : RawWeightedEdge)).getD i.val
+        ⟨0, 0, 0⟩).weight = (es[i.val]).weight := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem i.isLt]
+    rfl
+  dsimp only [Function.comp_apply]
+  by_cases hsel :
+      canonicalMSFEdgeSelected n (es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩) i.val = true
+  · rw [ite_eq_left hsel, ite_eq_left (hmask.mp hsel), hwt]
+  · rw [ite_eq_right hsel, ite_eq_right (fun h => hsel (hmask.mpr h))]
+
+/-- Semantic equivalence for `MinSpanningForestWeightLe` on well-typed multigraphs
+`es : List (WeightedEdge n ℕ)`: membership of `⟨n, es.map ..., B⟩` holds iff `es` admits a
+minimum-weight spanning forest of total weight at most `B`. -/
+theorem mem_minSpanningForestWeightLe_iff {n : ℕ} (es : List (WeightedEdge n ℕ)) (B : ℕ) :
+    (⟨n, es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩, B⟩ : WeightedGraphWeightBound) ∈
+        MinSpanningForestWeightLe ↔
+      ∃ F, IsMinSpanningForest es F ∧ totalWeight F ≤ B := by
+  have hvalid : ∀ e ∈ es.map (fun e => (⟨e.u.val, e.v.val, e.weight⟩ : RawWeightedEdge)),
+      e.u < n ∧ e.v < n := by
+    intro e he
+    obtain ⟨e', _, rfl⟩ := List.mem_map.mp he
+    exact ⟨e'.u.isLt, e'.v.isLt⟩
+  have hcan := canonicalThresholdMSF_isMinSpanningForest es
+  change (∀ e ∈ es.map fun e => (⟨e.u.val, e.v.val, e.weight⟩ : RawWeightedEdge),
+      e.u < n ∧ e.v < n) ∧
+    canonicalMSFWeight n (es.map fun e => ⟨e.u.val, e.v.val, e.weight⟩) ≤ B ↔ _
+  rw [canonicalMSFWeight_map_weightedEdges es]
+  refine ⟨fun ⟨_, hle⟩ => ⟨canonicalThresholdMSF es, hcan, hle⟩, ?_⟩
+  rintro ⟨F, hF, hle⟩
+  exact ⟨hvalid, (hcan.2 F hF.1).trans hle⟩
 
 end Cslib.Circuits.Boolean.ParallelMSF

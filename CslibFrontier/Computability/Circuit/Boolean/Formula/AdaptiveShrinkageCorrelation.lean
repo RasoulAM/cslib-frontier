@@ -15,13 +15,15 @@ public import CslibFrontier.Computability.Circuit.Boolean.Formula.AdaptiveShrink
 public import CslibFrontier.Init
 
 /-!
-# Komargodski–Raz exponentially small correlation for De Morgan formulas
+# Non-explicit adaptive-shrinkage agreement and correlation bounds for De Morgan formulas
 
-This umbrella module re-exports the five submodules formalizing the Komargodski–Raz exponentially
-small average-case correlation lower bound for De Morgan formulas [KomargodskiRaz2013] on the
-Kane–Williams parity-block function `kaneWilliamsB` [KaneWilliams2016], using purely finite
-combinatorics and two elementary finite-tree supermartingales (without `MeasureTheory` or
-Azuma–Hoeffding filtrations):
+This umbrella module re-exports the five submodules formalizing a non-explicit average-case
+hardness step toward [KomargodskiRaz2013] for De Morgan formulas on the Kane-Williams
+parity-block function `kaneWilliamsB` [KaneWilliams2016], using purely finite combinatorics and
+two elementary finite-tree supermartingales (without `MeasureTheory` or Azuma-Hoeffding
+filtrations). Neither the small-bias row map `r_rows` nor `kaneWilliamsB` is certified uniform or
+polynomial-time computable here, and the asymptotic bounds hold only at the sparse input lengths
+`N = n + k * ℓ` (`r = ⌊n ^ β⌋₊`, `k = 16 * r`, `ℓ = n / k`):
 
 * `CslibFrontier.Computability.Circuit.Boolean.Formula.AdaptiveShrinkageCorrelation.SiblingClean`:
   single-variable restriction (`DMFormula.restrictSimplify`), inductive sibling-cleanliness
@@ -39,11 +41,14 @@ Azuma–Hoeffding filtrations):
   supermartingale (`AdaptiveShrinkage.adaptiveExpect_blockPot_le`).
 * `CslibFrontier.Computability.Circuit.Boolean.Formula.AdaptiveShrinkageCorrelation.FiniteBound`:
   formula block projection, cylinder decomposition, small-bias Johnson list-decoding, and the
-  explicit-parameter correlation bound (`card_agree_kaneWilliamsB_lt_of_adaptiveShrinkage`).
+  explicit-parameter one-sided agreement upper bound
+  (`card_agree_kaneWilliamsB_lt_of_adaptiveShrinkage`).
 * `CslibFrontier.Computability.Circuit.Boolean.Formula.AdaptiveShrinkageCorrelation.Asymptotic`:
-  asymptotic parameter verification and the canonical `Formula signature` correlation headlines
+  asymptotic parameter verification at sparse input lengths `N = n + k * ℓ`, the canonical
+  `Formula signature` one-sided agreement upper bounds
   (`card_agree_kaneWilliamsB_lt_of_leafSize_lt_exp_corr` and
-  `exists_kaneWilliamsRows_card_agree_lt_of_formula_leafSize_lt_exp_corr`)
+  `exists_kaneWilliamsRows_card_agree_lt_of_formula_leafSize_lt_exp_corr`), and the two-sided
+  correlation corollary (`abs_agree_kaneWilliamsB_sub_half_lt_of_leafSize_lt_exp_corr`)
   [AlonGoldreichHastadPeralta1992], [KomargodskiRaz2013].
 
 ## Implementation notes
