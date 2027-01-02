@@ -82,6 +82,8 @@ producing no output).
   `HelperOTState`, `helperOTProtocol`: the three-party helper-assisted OT protocol.
 * `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim`: single universal constant-budget (`≤ 4` calls
   per activation) dummy-adversary simulator for all `(2 : Fin 3) ∉ C`.
+* `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSimExtQueries`: exact worst-case per-activation
+  external-query count of `helperOTSim` (`1`, `2`, or `3` depending on `C`).
 * `Cslib.Crypto.Protocols.UC.HelperOT.corruptHelperEnv`: the distinguishing environment for a
   corrupted helper.
 
@@ -91,8 +93,12 @@ producing no output).
   `helperOTSim_polyBounded`: constant call-budget bounds `0`, `3`, and `4`.
 * `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_eq_zero`,
   `Cslib.Crypto.Protocols.UC.HelperOT.finite_helperOTSim_state`,
-  `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_queriesSatisfy`: security-parameter independence,
-  finite state, and private-draw range interface lemmas for `helperOTSim`.
+  `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_queriesSatisfy`,
+  `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_handle_extCostBounded_iff`,
+  `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_handle_deliverH2S_exists_pure`,
+  `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_exists_abort_inv`: security-parameter
+  independence, finite state, private-draw range, exact external-query budget, and
+  `deliverH2S`/`abort` step-shape interface lemmas for `helperOTSim`.
 * `Cslib.Crypto.Protocols.UC.HelperOT.eval_exec_helperOT_dummy_eq`: exact distributional equality
   between the real execution (`helperOTProtocol M` with `dummyAdversary`) and the ideal execution
   (`fot M` with `helperOTSim M`) whenever `(2 : Fin 3) ∉ C`.
@@ -582,6 +588,133 @@ theorem helperOTSim_queriesSatisfy (M : Type) [AddCommGroup M] [Fintype M]
         | exact OracleComp.QueriesSatisfy.query (q := Sum.inr _) trivial
         | refine OracleComp.QueriesSatisfy.bind ?_ (fun _ => ?_)
         | split
+
+/-- Exact worst-case number of external queries issued by one activation of `helperOTSim M` under
+static corruption set `C` (charging `0` for private random draws): `1` when both `0 ∈ C` and
+`1 ∈ C`, `3` when `0 ∉ C` and `1 ∈ C`, and `2` otherwise (independent of `(2 : Fin 3) ∈ C`). -/
+@[expose] def helperOTSimExtQueries (C : Finset (Fin 3)) : ℕ :=
+  if (0 : Fin 3) ∈ C then (if (1 : Fin 3) ∈ C then 1 else 2)
+  else if (1 : Fin 3) ∈ C then 3 else 2
+
+private theorem helperOTSimHandle_extCostBounded (M : Type) [AddCommGroup M] [Fintype M]
+    (C : Finset (Fin 3)) (q : HelperOTNetQ M) (s : HelperOTSimState M) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 1))
+      (helperOTSimHandle C (.inr q) s) (helperOTSimExtQueries C) := by
+  let cost : ℕ ⊕ RoutedNetQ 3 (OTInput M) OTBackdoor → ℕ := Sum.elim (fun _ => 0) (fun _ => 1)
+  have hS (α : Type) [Fintype α] [Nonempty α] : OracleComp.IsCostBounded cost
+      (ProbOracleComp.sample (spec := netSpec (RoutedNetQ 3 (OTInput M) OTBackdoor)
+        (RoutedNetR (OTOutput M) OTBackdoorReply)) (ProbComp.uniform α)) 0 := by
+    change OracleComp.IsCostBounded cost (ProbOracleComp.sample
+      ((fun i => (Fintype.equivFin α).symm (Fin.cast (Nat.sub_add_cancel Fintype.card_pos) i)) <$>
+        ProbComp.unifFin (Fintype.card α - 1))) 0
+    rw [ProbOracleComp.sample_map, OracleComp.isCostBounded_map_iff]
+    exact .query (Sum.inl _)
+  have hge1 : 1 ≤ helperOTSimExtQueries C := by
+    dsimp only [helperOTSimExtQueries]
+    split_ifs <;> omega
+  cases q <;> dsimp only [helperOTSimHandle]
+  case deliverR2S =>
+    split_ifs <;> try exact .pure _ _
+    refine OracleComp.IsCostBounded.mono (.liftBind _ _ 0 fun r => ?_) hge1
+    rcases r with _ | (_ | _) <;> try exact .pure _ 0
+    dsimp only
+    split_ifs <;> first | exact (hS Bool).bind fun _ => .pure _ 0 | exact .pure _ 0
+  case deliverS2R =>
+    cases s.sentD <;> dsimp only <;> try exact .pure _ _
+    by_cases hg : ((0 : Fin 3) ∈ C || s.sentCipher.isSome || !s.h2sDelivered || s.aborted) = true
+    · rw [ite_eq_left hg]
+      exact .pure _ _
+    · rw [ite_eq_right hg]
+      have h0 : (0 : Fin 3) ∉ C := fun h => hg (by simp [h])
+      by_cases h1 : (1 : Fin 3) ∈ C <;> simp only [helperOTSimExtQueries, h0, h1, ↓reduceIte]
+      all_goals
+        first | refine .liftBind _ _ 2 fun r => ?_ | refine .liftBind _ _ 1 fun r => ?_
+        rcases r with _ | (_ | _) <;> try exact .pure _ _
+        dsimp only
+        split_ifs <;> try exact .pure _ _
+      · refine .liftBind _ _ 1 fun _ => .liftBind _ _ 0 fun r1 => ?_
+        rcases r1 with (⟨_ | (_ | _)⟩ | _) <;> try exact .pure _ 0
+        exact (hS M).bind fun _ => .pure _ 0
+      · exact .liftBind _ _ 0 fun _ => (hS M).bind fun _ => (hS M).bind fun _ => .pure _ 0
+  case corruptS2R _ =>
+    cases s.sentD <;> dsimp only <;> try exact .pure _ _
+    split_ifs with hg h1 <;> try exact .pure _ _
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
+    rcases hg with ⟨⟨h0, _⟩, _⟩
+    simp only [helperOTSimExtQueries, h0, h1, ↓reduceIte]
+    exact .liftBind _ _ 1 fun _ => .liftBind _ _ 0 fun _ => .pure _ 0
+  all_goals
+    try split_ifs
+    all_goals first
+      | exact .pure _ _
+      | exact OracleComp.IsCostBounded.mono (.liftBind _ _ 0 fun _ => .pure _ 0) hge1
+
+/-- Exact per-activation external-query budget of `helperOTSim M` (charging `0` for private random
+draws and `1` for each routed `HelperOT.fot` query): bounded by `b` across all queries and states
+if and only if `helperOTSimExtQueries C ≤ b`. -/
+theorem helperOTSim_handle_extCostBounded_iff (M : Type) [AddCommGroup M] [Fintype M]
+    (κ : ℕ) (C : Finset (Fin 3)) (b : ℕ) :
+    (∀ q s, OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 1))
+      (((helperOTSim M κ C).handle q).run s) b) ↔ helperOTSimExtQueries C ≤ b := by
+  refine ⟨fun hb => ?_, fun hle q s => ?_⟩
+  · by_cases h0 : (0 : Fin 3) ∈ C
+    · by_cases h1 : (1 : Fin 3) ∈ C
+      · have h := hb (.inr .abort) ({ pair := ⟨0, 0⟩ } : HelperOTSimState M)
+        simp only [helperOTSim, helperOTSimHandle, StateT.run, Option.isNone_none, ↓reduceIte] at h
+        have ⟨hle, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+        simpa only [helperOTSimExtQueries, h0, h1, ↓reduceIte, Sum.elim_inr] using hle
+      · have h := hb (.inr (.corruptS2R ⟨0, 0⟩))
+          ({ pair := ⟨0, 0⟩, sentD := some false } : HelperOTSimState M)
+        simp only [helperOTSim, helperOTSimHandle, StateT.run, h0, h1, decide_true,
+          Option.isNone_none, Bool.not_false, Bool.and_self, not_false_eq_true, ↓reduceIte] at h
+        obtain ⟨hle1, hk1⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+        obtain ⟨hle2, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp (hk1 (.inr .ack))
+        simp only [Sum.elim_inr, helperOTSimExtQueries, h0, h1, ↓reduceIte] at hle1 hle2 ⊢
+        omega
+    · have h := hb (.inr .deliverS2R)
+        ({ pair := ⟨0, 0⟩, h2sDelivered := true, sentD := some false } : HelperOTSimState M)
+      simp only [helperOTSim, helperOTSimHandle, StateT.run, h0, decide_false,
+        Option.isSome_none, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨hle1, hk1⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+      have h2 := hk1 (.inr (.status ⟨true, true, false, false⟩))
+      dsimp only at h2
+      obtain ⟨hle2, hk2⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h2
+      by_cases h1 : (1 : Fin 3) ∈ C
+      · have h3 := hk2 (.inr .ack)
+        simp only [h1, ↓reduceIte] at h3
+        obtain ⟨hle3, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h3
+        simp only [Sum.elim_inr, helperOTSimExtQueries, h0, h1, ↓reduceIte] at hle1 hle2 hle3 ⊢
+        omega
+      · simp only [Sum.elim_inr, helperOTSimExtQueries, h0, h1, ↓reduceIte] at hle1 hle2 ⊢
+        omega
+  · rcases q with _ | q
+    · exact .pure _ b
+    · exact (helperOTSimHandle_extCostBounded M C q s).mono hle
+
+/-- On `.inr .deliverH2S`, `helperOTSim M` replies deterministically with zero external queries and
+zero private random draws from every internal state. -/
+theorem helperOTSim_handle_deliverH2S_exists_pure (M : Type) [AddCommGroup M] [Fintype M]
+    (κ : ℕ) (C : Finset (Fin 3)) (s : (helperOTSim M κ C).State) :
+    ∃ (r : RoutedNetR (OTOutput M) (HelperOTNetR M)) (s' : (helperOTSim M κ C).State),
+      ((helperOTSim M κ C).handle (.inr .deliverH2S)).run s = pure (r, s') := by
+  dsimp only [helperOTSim, helperOTSimHandle, StateT.run]
+  split_ifs <;> exact ⟨_, _, rfl⟩
+
+/-- From every initial state in the support of `(helperOTSim M κ C).init`, repeated `.inr .abort`
+activations each issue one `queryNet (.inr .abort)` call and return `.inr .ack`. -/
+theorem helperOTSim_exists_abort_inv (M : Type) [AddCommGroup M] [Fintype M]
+    (κ : ℕ) (C : Finset (Fin 3)) :
+    ∃ P : (helperOTSim M κ C).State → Prop,
+      (∀ s ∈ (helperOTSim M κ C).init.eval.support, P s) ∧
+      ∀ s, P s → ∃ s', P s' ∧
+        ((helperOTSim M κ C).handle (.inr .abort)).run s =
+          (queryNet (.inr .abort) >>= fun _ => pure (.inr .ack, s')) := by
+  refine ⟨fun s : HelperOTSimState M => s.sentCipher = none, fun s hs => ?_, fun s hs => ?_⟩
+  · dsimp only [helperOTSim, helperOTSimInit] at hs
+    supp_cases hs with ⟨_, _, _, _, _, _, rfl⟩
+    rfl
+  · refine ⟨{ (s : HelperOTSimState M) with aborted := true }, hs, ?_⟩
+    simp only [helperOTSim, helperOTSimHandle, StateT.run, hs, Option.isNone_none, ↓reduceIte]
 
 /-! ### Single-step semantics of the real and ideal executions -/
 
