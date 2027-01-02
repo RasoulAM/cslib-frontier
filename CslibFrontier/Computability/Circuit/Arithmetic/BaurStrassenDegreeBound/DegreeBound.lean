@@ -429,7 +429,7 @@ private noncomputable def setGraphEvalMap (K : Type*) [CommSemiring K] {n : ℕ}
       refine Submodule.sum_mem _ fun j _ => ?_
       have hmul := mul_mem_setGraphPiece
         (setGraphPiece_mono (Set.subset_insert v G) _ (a j).property)
-        (pow_mem_setGraphPiece (Algebra.subset_adjoin ⟨v, Set.mem_insert v G, rfl⟩) j)
+        (pow_mem_setGraphPiece (Algebra.subset_adjoin ⟨v, Set.mem_insert_self v G, rfl⟩) j)
       rwa [Nat.sub_add_cancel (Nat.le_of_lt_succ j.isLt)] at hmul⟩
   map_add' a b := Subtype.ext <| by
     simp only [Pi.add_apply, Submodule.coe_add, add_mul, Finset.sum_add_distrib]

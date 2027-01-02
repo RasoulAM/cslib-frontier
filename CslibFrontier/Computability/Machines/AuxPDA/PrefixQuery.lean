@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.AuxPDA.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputPrefix
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.RewindWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.MarkWork
@@ -24,6 +24,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTape
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import CslibFrontier.Tactic.EncLen
 import Mathlib.Tactic.FinCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Deterministic queries on stored registers and read-only input

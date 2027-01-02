@@ -428,7 +428,7 @@ private theorem mem_relationIdeal_iff {m : ℕ} (g : Fin m → MvPolynomial V R)
         simp [algebraMap_eq]
       · rintro (v | i)
         · simp
-        · simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+        · simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
             AlgHom.comp_apply, aeval_X, Sum.elim_inr]
           exact Ideal.Quotient.eq.2 (Ideal.subset_span ⟨i, rfl⟩)
     simpa [h0, Ideal.Quotient.eq_zero_iff_mem] using DFunLike.congr_fun heq P
@@ -634,7 +634,7 @@ theorem comap_rename_inr_axiomRelationIdeal (F : List (MvPolynomial V R)) :
         (axiomRelationIdeal F) =
       geometricSyzygyIdeal F := by
   ext Q
-  simp only [Ideal.mem_comap, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+  simp only [Ideal.mem_comap, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
     mem_axiomRelationIdeal_iff, substAxioms_rename_inr, mem_geometricSyzygyIdeal_iff]
 
 /-- **Contraction of algebraic zero-certificates** [GrochowPitassi2018]:
@@ -644,7 +644,7 @@ theorem comap_rename_inr_zeroCertificateIdeal (F : List (MvPolynomial V R)) :
         (zeroCertificateIdeal F) =
       geometricZeroCertificateIdeal F := by
   ext Q
-  simp only [Ideal.mem_comap, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+  simp only [Ideal.mem_comap, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
     mem_zeroCertificateIdeal_iff, substZero_rename_inr, substAxioms_rename_inr,
     mem_geometricZeroCertificateIdeal_iff, C_eq_zero]
 

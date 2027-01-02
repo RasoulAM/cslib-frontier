@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PerfectMatch
 public import CslibFrontier.Computability.Complexity.Problems.IndependentSet
 public import CslibFrontier.Logics.Propositional.CNF.GraphCountingEncodings
 public import CslibFrontier.Logics.Propositional.CNF.ModelCount.Declared
+import CslibFrontier.Computability.Circuit.Boolean.Tseitin.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.Range
@@ -721,42 +722,6 @@ private theorem seqExactlyOneFold_eq_zipIdx (n base acc : ℕ) (wss : List (List
     | zero => simp [hlen, show nextAcc = n + (base + (3 * ws.length + 3) + 1) - 1 by omega]
     | succ _ => simp [hlen]
 
-private theorem gateClauses_eq_ite (w : ℕ) (gate : Op × List ℕ) :
-    gateClauses w gate =
-      let a := gate.2.getD 0 0
-      let b := gate.2.getD 1 0
-      if gate.1 = .const false then
-        [[(w, false), (w, false), (w, false)],
-         [(w, false), (w, false), (w, false)],
-         [(w, false), (w, false), (w, false)]]
-      else if gate.1 = .const true then
-        [[(w, true), (w, true), (w, true)],
-         [(w, true), (w, true), (w, true)],
-         [(w, true), (w, true), (w, true)]]
-      else if gate.1 = .not then
-        [[(w, true), (a, true), (a, true)],
-         [(w, false), (a, false), (a, false)],
-         [(w, true), (a, true), (a, true)]]
-      else if gate.1 = .and then
-        [[(w, false), (a, true), (a, true)],
-         [(w, false), (b, true), (b, true)],
-         [(w, true), (a, false), (b, false)]]
-      else
-        [[(w, true), (a, false), (a, false)],
-         [(w, true), (b, false), (b, false)],
-         [(w, false), (a, true), (b, true)]] := by
-  rcases gate with ⟨op, _⟩
-  cases op with
-  | const v => cases v <;> rfl
-  | _ => rfl
-
-private theorem tseitinCNF_eq_zipIdx (n : ℕ) (gates : List (Op × List ℕ)) :
-    tseitinCNF n gates = gates.zipIdx.flatMap fun p => gateClauses (n + p.2) p.1 := by
-  have hz : gates.zipIdx = (List.finRange gates.length).map fun i : Fin gates.length =>
-      (gates[i], i.val) :=
-    List.ext_getElem (by simp) fun i h1 _ => by simp [List.getElem_zipIdx]
-  rw [tseitinCNF, hz, List.flatMap_map]
-
 @[local fun_prop]
 private theorem polyTime_perfectMatchingWires :
     ComputableInPolyTime perfectMatchingWires encGraph (encList (encList encUnary)) := by
@@ -829,18 +794,6 @@ private theorem polyTime_perfectMatchingOutWire :
       simp only [perfectMatchingCircuit, seqExactlyOneAll,
         (seqExactlyOneFold_eq_zipIdx G.edgeList.length 1 G.edgeList.length
           G.perfectMatchingWires).2]
-
-@[local fun_prop]
-private theorem polyTime_gateClauses {α : Type} {encIn : α ↪ List Bool}
-    {w : α → ℕ} {g : α → Op × List ℕ}
-    (hw : ComputableInPolyTime w encIn encUnary)
-    (hg : ComputableInPolyTime g encIn encGate) :
-    ComputableInPolyTime (fun x => gateClauses (w x) (g x)) encIn (encList (encClause encNat)) := by
-  have hw' : ComputableInPolyTime w encIn encNat := unary_to_binary.comp hw
-  have hg0 : ComputableInPolyTime (fun x => (g x).2.getD 0 0) encIn encNat := by polytime
-  have hg1 : ComputableInPolyTime (fun x => (g x).2.getD 1 0) encIn encNat := by polytime
-  simp only [gateClauses_eq_ite]
-  polytime
 
 /-- Constructing `G.toPerfectMatchingCNF` from `encGraph` is polynomial-time. -/
 @[fun_prop]

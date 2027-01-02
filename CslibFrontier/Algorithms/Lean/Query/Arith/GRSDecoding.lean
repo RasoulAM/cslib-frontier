@@ -78,7 +78,8 @@ theorem grsDecodeEuclid_spec [Field F] [DecidableEq F] {loc v c e : Fin n → F}
   let out := row (X ^ r) S (stopIndex (X ^ r) S ((r + 1) / 2) + 1)
   have hS : S.degree < ↑r := bchSyndromePrefix_degree_lt _ _ _ _
   have hab : S.degree < (X ^ r : F[X]).degree := by rwa [degree_X_pow]
-  obtain ⟨hp, hd, hg, hcop⟩ := grs_key_equation hn hi hv hc e
+  obtain ⟨hp, hd, hg, hcop⟩ := grs_key_equation (e := e) hi.injOn (fun i _ => hv i) hc
+  replace hd := hd fun i _ => hn i
   have ht' : cyclicWordWeight e ≤ (X ^ r : F[X]).natDegree / 2 := by
     rw [natDegree_X_pow]
     omega
@@ -118,8 +119,9 @@ theorem grsDecodeBM_spec [Field F] [DecidableEq F] {loc v c e : Fin n → F}
     let t := cyclicWordWeight e
     prog.eval honest = e ∧
       prog.countQueries honest ≤ n * r * 2 + (17 * r * t + n * (12 * t)) := by
-  obtain ⟨_, hd, hg, _⟩ := grs_key_equation hn hi hv hc e
-  obtain ⟨_, hs, ho⟩ := grs_keySolvers hn hi hv hc he
+  obtain ⟨_, hd, hg, _⟩ := grs_key_equation (e := e) hi.injOn (fun i _ => hv i) hc
+  replace hd := hd fun i _ => hn i
+  obtain ⟨_, hs, ho⟩ := grs_keySolvers hi.injOn (fun i _ => hv i) hc he
   have hcost := RecurrencePair.count_synthesizeQuery_le
     (bchSyndromePrefix loc 0 r ((c + e) * v)) r
   have hscan := findGreatest_coeff_ne_zero (p := (grsErrorPair loc v e).σ) (r := r)

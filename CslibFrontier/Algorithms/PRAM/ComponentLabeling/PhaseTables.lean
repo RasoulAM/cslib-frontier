@@ -227,6 +227,60 @@ theorem coe_lt_decode {top s t : ℕ} (hs : s < top) : (s : WithTop ℕ) < decod
 variable {n m : ℕ} {a : Input} {ends : Fin m → Sym2 (Fin n)} {lv rv : Fin m → Fin n}
   {σ : State (Fin n) (Fin m) ℕ} {I : Set (Fin m)}
 
+/-- The leader test detects exactly the cycles covered by the doubling window. -/
+theorem Input.short_iff {P : Perm (Fin (2 * m))} (ptr : ∀ y, (P y).val = a.ptr y)
+    (d : Fin (2 * m)) : a.short d ≠ 0 ↔ minimalPeriod P d ≤ 2 ^ a.R := by
+  rw [← CycleWindow.ahead_ahead_eq_iff (P.injective.mem_periodicPts d), Fin.ext_iff,
+    CycleWindow.val_ahead P ptr, CycleWindow.val_ahead P ptr]
+  exact Nat.one_ne_zero.ite_ne_right_iff
+
+/-- All entries of a short cycle compute the same leader. -/
+theorem Input.lead_eq_of_sameCycle {P : Perm (Fin (2 * m))} (ptr : ∀ y, (P y).val = a.ptr y)
+    {x y : Fin (2 * m)} (hper : minimalPeriod P x ≤ 2 ^ a.R) (hc : P.SameCycle x y) :
+    a.lead y = a.lead x := by
+  unfold Input.lead
+  rw [← CycleWindow.val_ahead P ptr, ← CycleWindow.val_ahead P ptr,
+    CycleWindow.ahead_eq_of_sameCycle (P.injective.mem_periodicPts x) hper hc]
+
+/-- A fold along a list of at most `2 ^ R` entries gives the minimum over the list. -/
+theorem Input.isLeast_fold {P : Perm (Fin (2 * m))} (ptr : ∀ y, (P y).val = a.ptr y)
+    (v : ℕ → ℕ) {x : Fin (2 * m)}
+    (hper : minimalPeriod P x ≤ 2 ^ a.R) :
+    IsLeast ((fun y : Fin (2 * m) => v y) '' {y | P.SameCycle x y})
+      (Doubling.window min a.ptr v a.R x) := by
+  have hmin := CycleWindow.isLeast_window_cycle P (fun y : Fin (2 * m) => v y)
+    (P.injective.mem_periodicPts x) hper
+  rwa [show Doubling.window min (⇑P) (fun y : Fin (2 * m) => v y) a.R x =
+    Doubling.window min a.ptr v a.R x from
+      Doubling.window_map (op := min) (op' := min) (φ := Fin.val) (ψ := id) (g := P)
+        (g' := a.ptr) (v := fun y : Fin (2 * m) => v y) (v' := v) ptr
+        (fun _ => rfl) (fun _ _ => rfl) a.R x] at hmin
+
+/-- The rank fold counts lighter, nonredundant entries in the represented
+cycle. Starting at the successor lets the window omit the slot itself,
+which never has strictly smaller weight. -/
+theorem Input.rank_eq_ncard {P : Perm (Fin (2 * m))} {d : Fin (2 * m)}
+    (ptr : ∀ y, (P y).val = a.ptr y) (hper : minimalPeriod P d ≤ 2 ^ a.R + 1) :
+    a.rank d =
+      {y | P.SameCycle d y ∧ a.red y = 0 ∧ a.wt (y / 2) < a.wt (d / 2)}.ncard := by
+  have hsemi : Function.Semiconj Fin.val (FunctionalGraph.absorb P (· = d))
+      (FunctionalGraph.absorb a.ptr (· = d.val)) := by
+    intro y
+    unfold FunctionalGraph.absorb
+    by_cases hy : y = d
+    · rw [ite_eq_left hy, ite_eq_left (congrArg Fin.val hy)]
+    · rw [ite_eq_right hy, ite_eq_right (fun hv => hy (Fin.ext hv)), ptr]
+  have hcount := CycleWindow.ncard_sameCycle_and_eq_window P (P.injective.mem_periodicPts d)
+    (fun y : Fin (2 * m) => a.red y = 0 ∧ a.wt (y / 2) < a.wt (d / 2))
+    hper
+  rw [ite_eq_right (fun hp => lt_irrefl _ hp.2), Nat.zero_add] at hcount
+  rw [hcount]
+  unfold Input.rank
+  rw [← ptr d]
+  exact (Doubling.window_map (op := (· + ·)) (op' := (· + ·)) (φ := Fin.val) (ψ := id)
+    (g := FunctionalGraph.absorb P (· = d)) (v' := a.cntV d) hsemi
+    (fun _ => if_congr Fin.ext_iff rfl rfl) (fun _ _ => rfl) a.R (P d)).symm
+
 /-- The entries of an edge list are entries of its edges. -/
 theorem isEntries_edgeOf (hends : ∀ j, ends j = s(lv j, rv j)) :
     IsEntries ends edgeOf (ptOf lv rv) (pairSwapFin (m := m)) where
@@ -274,41 +328,14 @@ private theorem loopless_cycle (h : Setting a ends lv rv σ I f P) {d : Fin (2 *
     ptOf lv rv (pairSwapFin y) ≠ ptOf lv rv y :=
   h.loopless y ((h.pres_of_sameCycle hc).1 hd)
 
-private theorem lead_eq (h : Setting a ends lv rv σ I f P) (d : Fin (2 * m)) :
-    (CycleWindow.ahead P a.R d).val = a.lead d :=
-  CycleWindow.val_ahead P h.ptr a.R d
-
-private theorem short_iff (h : Setting a ends lv rv σ I f P) (d : Fin (2 * m)) :
-    a.short d ≠ 0 ↔ minimalPeriod P d ≤ 2 ^ a.R := by
-  rw [← CycleWindow.ahead_ahead_eq_iff (P.injective.mem_periodicPts d), Fin.ext_iff, h.lead_eq,
-    h.lead_eq]
-  exact Nat.one_ne_zero.ite_ne_right_iff
-
 private theorem sameCycle_of_lead_eq (h : Setting a ends lv rv σ I f P) {x y : Fin (2 * m)}
     (hxy : a.lead x = a.lead y) : P.SameCycle x y := by
   have heq : CycleWindow.ahead P a.R x = CycleWindow.ahead P a.R y :=
-    Fin.ext (by rw [h.lead_eq, h.lead_eq, hxy])
+    Fin.ext ((CycleWindow.val_ahead P h.ptr _ _).trans
+      (hxy.trans (CycleWindow.val_ahead P h.ptr _ _).symm))
   have hx := CycleWindow.sameCycle_ahead P a.R x
   rw [heq] at hx
   exact hx.trans (CycleWindow.sameCycle_ahead P a.R y).symm
-
-private theorem lead_eq_of_sameCycle (h : Setting a ends lv rv σ I f P) {x y : Fin (2 * m)}
-    (hper : minimalPeriod P x ≤ 2 ^ a.R) (hc : P.SameCycle x y) : a.lead y = a.lead x := by
-  rw [← h.lead_eq, ← h.lead_eq,
-    CycleWindow.ahead_eq_of_sameCycle (P.injective.mem_periodicPts x) hper hc]
-
--- A fold along a list with at most `2 ^ R` entries is the minimum over the list.
-private theorem isLeast_fold (h : Setting a ends lv rv σ I f P) (v : ℕ → ℕ) {x : Fin (2 * m)}
-    (hper : minimalPeriod P x ≤ 2 ^ a.R) :
-    IsLeast ((fun y : Fin (2 * m) => v y) '' {y | P.SameCycle x y})
-      (Doubling.window min a.ptr v a.R x) := by
-  have hmin := CycleWindow.isLeast_window_cycle P (fun y : Fin (2 * m) => v y)
-    (P.injective.mem_periodicPts x) hper
-  rwa [show Doubling.window min (⇑P) (fun y : Fin (2 * m) => v y) a.R x =
-    Doubling.window min a.ptr v a.R x from
-      Doubling.window_map (op := min) (op' := min) (φ := Fin.val) (ψ := id) (g := P)
-        (g' := a.ptr) (v := fun y : Fin (2 * m) => v y) (v' := v) (fun y => h.ptr y)
-        (fun _ => rfl) (fun _ _ => rfl) a.R x] at hmin
 
 -- The least weight of the entries with `p` of a list with at most `2 ^ R` entries, where
 -- `top` stands for the other entries: the fold `k` is below `top` exactly when some entry
@@ -322,7 +349,7 @@ private theorem sentinel_fold (h : Setting a ends lv rv σ I f P) (p : ℕ → P
       ((¬∃ y ∈ {y | P.SameCycle d y}, p y) → k = a.top) := by
   subst hk
   exact sentinel_min (p := fun y : Fin (2 * m) => p y) (g := fun y : Fin (2 * m) => a.wt (y / 2))
-    (h.isLeast_fold (fun x => if p x then a.wt (x / 2) else a.top) hper)
+    (Input.isLeast_fold h.ptr (fun x => if p x then a.wt (x / 2) else a.top) hper)
     fun y hc _ => h.wt_lt y ((h.pres_of_sameCycle hc).1 hd)
 
 private theorem period_le (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)} (hd : a.pres d ≠ 0)
@@ -331,13 +358,13 @@ private theorem period_le (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)} 
 
 private theorem kept_iff (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)} (hd : a.pres d ≠ 0) :
     a.kept d ≠ 0 ↔ Kept ends σ I (2 ^ a.R) (ptOf lv rv d) := by
-  rw [h.stores.kept_pt_iff h.merged h.entries (h.loopless_cycle hd) hd, ← h.short_iff]
+  rw [h.stores.kept_pt_iff h.merged h.entries (h.loopless_cycle hd) hd, ← Input.short_iff h.ptr]
   refine Nat.one_ne_zero.ite_ne_right_iff.trans (and_congr_right fun hsh => ?_)
   have hmin : IsLeast ((fun y : Fin (2 * m) =>
       if a.inI (y / 2) ≠ 0 ∧ a.pres (pairSwap y) = 0 then 0 else 1) '' {y | P.SameCycle d y})
       (a.whole d) :=
-    h.isLeast_fold (fun y => if a.inI (y / 2) ≠ 0 ∧ a.pres (pairSwap y) = 0 then 0 else 1)
-      ((h.short_iff d).1 hsh)
+    Input.isLeast_fold h.ptr (fun y => if a.inI (y / 2) ≠ 0 ∧ a.pres (pairSwap y) = 0 then 0 else 1)
+      ((Input.short_iff h.ptr d).1 hsh)
   constructor
   · intro hw y hc hI
     by_contra hmy
@@ -368,21 +395,21 @@ private theorem red_iff (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)} (h
     (fun y => a.pres (pairSwap y) ≠ 0 ∧ a.lead (pairSwap y) = a.lead (pairSwap d)) hd hper
     (k := a.light d) rfl
   refine or_congr ⟨fun hl => h.sameCycle_of_lead_eq hl,
-    fun hc => (h.lead_eq_of_sameCycle hper hc).symm⟩ ⟨fun hlt => ?_, ?_⟩
+    fun hc => (Input.lead_eq_of_sameCycle h.ptr hper hc).symm⟩ ⟨fun hlt => ?_, ?_⟩
   · -- The mate of `d` is stored, so `d` itself contributes to the minimum.
     obtain ⟨-, ⟨y, hc, ⟨hmy, hl⟩, hval⟩, -⟩ := hsent.1 ⟨d, SameCycle.refl _ _, hmd, rfl⟩
     exact ⟨y, hc, hmy, (h.sameCycle_of_lead_eq (x := pairSwapFin y) (y := pairSwapFin d) hl).symm,
       lt_of_eq_of_lt hval.symm hlt⟩
   · rintro ⟨y, hc, hmy, hc', hlt⟩
     have hl : a.lead (pairSwap y) = a.lead (pairSwap d) :=
-      h.lead_eq_of_sameCycle (x := pairSwapFin d) (y := pairSwapFin y) hperm hc'
+      Input.lead_eq_of_sameCycle h.ptr (x := pairSwapFin d) (y := pairSwapFin y) hperm hc'
     exact ((hsent.1 ⟨y, hc, hmy, hl⟩).2.2 y hc ⟨hmy, hl⟩).trans_lt hlt
 
 private theorem mergedThreshold_eq (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)}
     (hd : a.pres d ≠ 0) (hper : minimalPeriod P d ≤ 2 ^ a.R) :
     mergedThreshold ends σ I (ptOf lv rv d) = decode a.top (a.mthr d) := by
   have hmin : IsLeast ((fun y : Fin (2 * m) => a.thr y) '' {y | P.SameCycle d y}) (a.mthr d) :=
-    h.isLeast_fold a.thr hper
+    Input.isLeast_fold h.ptr a.thr hper
   refine le_antisymm ?_ (Finset.le_inf fun i hi => ?_)
   · obtain ⟨y, hc, hy⟩ := hmin.1
     refine (Finset.inf_le
@@ -441,24 +468,8 @@ private theorem rank_eq (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)} (h
     ext y
     exact and_congr_right fun hc => and_congr_left' (h.red_iff ((h.pres_of_sameCycle hc).1 hd)
       ((SameCycle.minimalPeriod_eq hc).ge.trans hper)).symm
-  have hsemi : Function.Semiconj Fin.val (FunctionalGraph.absorb P (· = d))
-      (FunctionalGraph.absorb a.ptr (· = d.val)) := by
-    intro y
-    unfold FunctionalGraph.absorb
-    by_cases hy : y = d
-    · rw [ite_eq_left hy, ite_eq_left (congrArg Fin.val hy)]
-    · rw [ite_eq_right hy, ite_eq_right (fun hv => hy (Fin.ext hv)), h.ptr]
-  have hcount := CycleWindow.ncard_sameCycle_and_eq_window P (P.injective.mem_periodicPts d)
-    (fun y : Fin (2 * m) => a.red y = 0 ∧ a.wt (y / 2) < a.wt (d / 2))
-    (hper.trans (Nat.le_succ _))
-  rw [ite_eq_right (fun hp => lt_irrefl _ hp.2), Nat.zero_add] at hcount
   rw [h.stores.card_filter_cleanedList_pt h.merged h.entries (h.loopless_cycle hd) hd,
-    hset, hcount]
-  unfold Input.rank
-  rw [← h.ptr d]
-  exact (Doubling.window_map (op := (· + ·)) (op' := (· + ·)) (φ := Fin.val) (ψ := id)
-    (g := FunctionalGraph.absorb P (· = d)) (v' := a.cntV d) hsemi
-    (fun _ => if_congr Fin.ext_iff rfl rfl) (fun _ _ => rfl) a.R (P d)).symm
+    hset, Input.rank_eq_ncard h.ptr (hper.trans (Nat.le_succ _))]
 
 private theorem trunc_iff (h : Setting a ends lv rv σ I f P) {d : Fin (2 * m)} (hd : a.pres d ≠ 0)
     (hper : minimalPeriod P d ≤ 2 ^ a.R) :
@@ -533,7 +544,7 @@ private theorem isCyclicSucc_succ' (h : Setting a ends lv rv σ I f P) :
       IsLeast ((fun x => if d < x ∧ Linked a P d x then x else 2 * m) '' Set.Iio (2 * m))
         (a.up m d) :=
     isLeast_Iio_of_fin (p := fun x => d < x ∧ a.pres' x ≠ 0)
-      (h.isLeast_fold (fun x => if d < x ∧ a.pres' x ≠ 0 then x else 2 * m)
+      (Input.isLeast_fold h.ptr (fun x => if d < x ∧ a.pres' x ≠ 0 then x else 2 * m)
         (hper ⟨d, hd⟩ hd'))
       fun x => ⟨fun ⟨hlt, _, _, hpx, hc⟩ => ⟨hc, hlt, hpx⟩,
         fun ⟨hc, hlt, hpx⟩ => ⟨hlt, hd, x.isLt, hpx, hc⟩⟩
@@ -541,7 +552,7 @@ private theorem isCyclicSucc_succ' (h : Setting a ends lv rv σ I f P) :
       IsLeast ((fun x => if Linked a P d x then x else 2 * m) '' Set.Iio (2 * m))
         (a.wrap m d) :=
     isLeast_Iio_of_fin (p := fun x => a.pres' x ≠ 0)
-      (h.isLeast_fold (fun x => if a.pres' x ≠ 0 then x else 2 * m) (hper ⟨d, hd⟩ hd'))
+      (Input.isLeast_fold h.ptr (fun x => if a.pres' x ≠ 0 then x else 2 * m) (hper ⟨d, hd⟩ hd'))
       fun x => ⟨fun ⟨_, _, hpx, hc⟩ => ⟨hc, hpx⟩, fun ⟨hc, hpx⟩ => ⟨hd, x.isLt, hpx, hc⟩⟩
   have hlt (d : Fin (2 * m)) : a.succ' m d < 2 * m :=
     succOfMinima_lt d.isLt (hwrap d d.isLt) fun hd' =>
@@ -564,6 +575,32 @@ private theorem full_pairSwap (a : Input) (d : ℕ) : a.full (pairSwap d) ≠ 0 
   refine Nat.one_ne_zero.ite_ne_right_iff.trans (Iff.trans ?_ Nat.one_ne_zero.ite_ne_right_iff.symm)
   rw [pairSwap_pairSwap, pairSwap_div_two]
   exact ⟨fun ⟨h1, h2, h3⟩ => ⟨h2, h1, h3⟩, fun ⟨h1, h2, h3⟩ => ⟨h2, h1, h3⟩⟩
+
+private theorem ptr_apply {f : Perm (Fin (2 * m))} (hf : ∀ d, (f d).val = a.succ d)
+    (d : Fin (2 * m)) :
+    ((f * cross a.full (full_pairSwap a) : Perm (Fin (2 * m))) d).val = a.ptr d := by
+  rw [Perm.mul_apply, hf]
+  unfold Input.ptr
+  by_cases hd : a.full d ≠ 0
+  · rw [cross_of_ne hd, ite_eq_left hd]
+    rfl
+  · rw [cross_of_eq (not_not.1 hd), ite_eq_right hd]
+
+/-- Crossing a pair of stored entries preserves the set of stored entries.
+This permutation property holds for every input flag table. -/
+theorem Encodes.ptr_perm (h : Encodes a.top a.pres a.succ a.thr ends lv rv σ) :
+    ∃ P : Perm (Fin (2 * m)), (∀ d, (P d).val = a.ptr d) ∧
+      ∀ d, a.pres (P d) ≠ 0 ↔ a.pres d ≠ 0 := by
+  obtain ⟨f, hf, hs⟩ := h.stores
+  refine ⟨_, ptr_apply hf, fun d => ?_⟩
+  rw [Perm.mul_apply]
+  refine (hs.listing.apply_mem_iff _).trans ?_
+  by_cases hd : a.full d ≠ 0
+  · rw [cross_of_ne hd]
+    have hfull := Nat.one_ne_zero.ite_ne_right_iff.1 hd
+    exact iff_of_true hfull.2.1 hfull.1
+  rw [cross_of_eq (not_not.1 hd)]
+  rfl
 
 /-- **A phase on tables.** At stored entries suppose the weight is below `top` and `inI`
 correctly flags the incoming edges. Suppose no incoming edge stored at both ends closes a
@@ -590,16 +627,8 @@ theorem Encodes.step (h : Encodes a.top a.pres a.succ a.thr ends lv rv σ)
       fun {d} hn => cross_of_eq (not_not.1 fun hfull : a.full d ≠ 0 =>
         have hf := Nat.one_ne_zero.ite_ne_right_iff.1 hfull
         hn ⟨hf.1, hf.2.1, (hI d hf.1).1 hf.2.2⟩)⟩
-  have hP (d : Fin (2 * m)) :
-      ((f * cross a.full (full_pairSwap a) : Perm (Fin (2 * m))) d).val = a.ptr d := by
-    rw [Perm.mul_apply, hf]
-    unfold Input.ptr
-    by_cases hd : a.full d ≠ 0
-    · rw [cross_of_ne hd, ite_eq_left hd]
-      rfl
-    · rw [cross_of_eq (not_not.1 hd), ite_eq_right hd]
   have hset : Setting a ends lv rv σ I f (f * cross a.full (full_pairSwap a)) :=
-    ⟨hI, hwt, he, hs, h.loopless, h.threshold, hs.isListing_merged he hθ forest, hP⟩
+    ⟨hI, hwt, he, hs, h.loopless, h.threshold, hs.isListing_merged he hθ forest, ptr_apply hf⟩
   obtain ⟨hlt, hcyc⟩ := hset.isCyclicSucc_succ'
   obtain ⟨next', hnext, hs'⟩ := hs.step (w := a.weight m) (hs.finite he) hset.merged
     (D' := {d : Fin (2 * m) | a.pres' d ≠ 0})

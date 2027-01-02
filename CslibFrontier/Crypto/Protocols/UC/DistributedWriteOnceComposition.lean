@@ -787,12 +787,17 @@ private example (mem : PartyMemory) :
     (exSub.toWriteOnceAdaptive_viewStableOnCorrupt .erasing) (.of_erasing rfl) hpoly, hsync,
     by decide⟩
 
-private def unitSub : DistributedProtocol 2 Unit Unit Unit Unit :=
+/-! #### Shared `.erasing` vs. `.nonErasing` separation fixture -/
+namespace DistWriteOnceSepInternal
+
+/-- Trivial two-party `Unit`-state distributed subroutine returning `none` on every input. -/
+abbrev unitSub : DistributedProtocol 2 Unit Unit Unit Unit :=
   { PartyState := Unit, NetState := Unit, initParty := fun _ _ => pure ()
     initNet := fun _ => pure (), onInput := fun _ _ _ s => pure (none, s)
     onNet := fun _ _ s => pure ((), s) }
 
-private def sepReal : DistributedHybridProtocol 2 Unit Bool Unit Unit Unit Unit :=
+/-- Real two-party hybrid sampling a uniform bit on party `1`'s activation into `NetState`. -/
+abbrev sepReal : DistributedHybridProtocol 2 Unit Bool Unit Unit Unit Unit :=
   { PartyState := Unit, NetState := Option Bool, initParty := fun _ _ => pure ()
     initNet := fun _ => pure none, onNet := fun _ _ s => pure ((), s)
     onInput := fun _ i _ (_, ns) => match i.val, ns with
@@ -802,7 +807,8 @@ private def sepReal : DistributedHybridProtocol 2 Unit Bool Unit Unit Unit Unit 
       | 0, some b => pure (some b, ((), none))
       | _, _ => pure (none, ((), ns)) }
 
-private def sepIdeal : DistributedHybridProtocol 2 Unit Bool Unit Unit Unit Unit :=
+/-- Ideal two-party hybrid deferring the uniform bit sample until party `0`'s activation. -/
+abbrev sepIdeal : DistributedHybridProtocol 2 Unit Bool Unit Unit Unit Unit :=
   { PartyState := Unit, NetState := Bool, initParty := fun _ _ => pure ()
     initNet := fun _ => pure false, onNet := fun _ _ s => pure ((), s)
     onInput := fun _ i _ (_, ns) => match i.val, ns with
@@ -816,8 +822,13 @@ private noncomputable def sepNetDist : Bool → PMF (Option Bool)
   | false => PMF.pure none
   | true => (ProbComp.unifFin 1).eval.map fun k => some (decide (k.val = 0))
 
-private abbrev SepQ := Unit ⊕ RoutedNetQ 2 Unit Unit
-private abbrev SepR := Unit ⊕ RoutedNetR Unit Unit
+/-- Unrouted network query type of the composed separation fixture. -/
+abbrev SepQ := Unit ⊕ RoutedNetQ 2 Unit Unit
+/-- Unrouted network reply type of the composed separation fixture. -/
+abbrev SepR := Unit ⊕ RoutedNetR Unit Unit
+/-- Composed write-once view type of the separation fixture. -/
+abbrev SepView := AdaptiveHybridView (DistributedWriteOnceView Unit Bool Unit)
+  (DistributedWriteOnceView Unit Unit Unit)
 private noncomputable def sepRealBase :
     AdaptiveProtocol 2 Unit Bool SepQ SepR (AdaptiveHybridView Unit Unit) :=
   composeAdaptive (sepReal.toAdaptiveHybrid .erasing) (unitSub.toAdaptive .erasing)
@@ -880,19 +891,14 @@ private theorem sep_erasing_init (mode : CorruptionMode) (κ : ℕ) (C : Finset 
         ((congrArg ProbComp.eval hI₂).trans (ProbComp.eval_pure _))).trans
         (PMF.pure_bind _ _)).symm))
 
-/-- Sharp `.erasing` vs. `.nonErasing` separation (positive side): `sepReal` and `sepIdeal`
-(`PartyState = Unit`, unexposed one-bit `NetState` channel, composed with
-`unitSub.toWriteOnceAdaptive .erasing`) achieve `0`-error `AdaptiveEmulatesWithin` in every
-`CorruptionMode`. -/
-private example (mode : CorruptionMode) :
-    AdaptiveEmulatesWithin mode
-      (composeAdaptive (sepReal.toWriteOnceAdaptiveHybrid .erasing)
-        (unitSub.toWriteOnceAdaptive .erasing))
-      (composeAdaptive (sepIdeal.toWriteOnceAdaptiveHybrid .erasing)
-        (unitSub.toWriteOnceAdaptive .erasing))
-      Polynomial.X (fun _ _ _ => 0) := by
-  intro AdvQ AdvR A pA hA
-  refine ⟨A, pA, hA, fun κ => by simp, fun Z _ _ κ z => ?_⟩
+/-- Exact `.erasing` output-distribution equality for `sepReal` and `sepIdeal` with `unitSub`. -/
+theorem eval_erasing_eq (mode : CorruptionMode)
+    (A : AdaptiveAdversary 2 Unit Bool SepQ SepR SepView AdvQ AdvR)
+    (Z : AdaptiveEnvironment 2 Unit Bool AdvQ AdvR) (κ : ℕ) (z : List Bool) :
+    (adaptiveExec mode (composeAdaptive (sepReal.toWriteOnceAdaptiveHybrid .erasing)
+        (unitSub.toWriteOnceAdaptive .erasing)) A Z κ z).eval =
+      (adaptiveExec mode (composeAdaptive (sepIdeal.toWriteOnceAdaptiveHybrid .erasing)
+        (unitSub.toWriteOnceAdaptive .erasing)) A Z κ z).eval := by
   let A' : AdaptiveAdversary 2 Unit Bool SepQ SepR (AdaptiveHybridView Unit Unit) AdvQ AdvR :=
     mapNetRAdversary (mapAdaptiveNetR (AdaptiveHybridView.bimap ofErasing ofErasing)) A
   have heq : (adaptiveExec mode sepRealBase A' Z κ z).eval =
@@ -932,21 +938,18 @@ private example (mode : CorruptionMode) :
           AdaptiveProtocol.recordSnapshot, AdaptiveHybridProtocol.corruptionReport]
   have h1 := adaptiveExec_compose_toWriteOnce_joint_erasing_eq mode sepReal unitSub A Z κ z
   have h2 := adaptiveExec_compose_toWriteOnce_joint_erasing_eq mode sepIdeal unitSub A Z κ z
-  have htot := (congrArg ProbComp.eval h1).trans (heq.trans (congrArg ProbComp.eval h2.symm))
-  exact (congrArg (fun p => Game.advantage p _) htot).trans_le (by simp)
+  exact (congrArg ProbComp.eval h1).trans (heq.trans (congrArg ProbComp.eval h2.symm))
 
-private abbrev SepView := AdaptiveHybridView (DistributedWriteOnceView Unit Bool Unit)
-  (DistributedWriteOnceView Unit Unit Unit)
-private abbrev SepNetQ := AdaptiveNetQ 2 Unit SepQ
-private abbrev SepNetR := AdaptiveNetR Bool SepR SepView
+/-- Routed adaptive network query type of the separation fixture. -/
+abbrev SepNetQ := AdaptiveNetQ 2 Unit SepQ
+/-- Routed adaptive network reply type of the separation fixture. -/
+abbrev SepNetR := AdaptiveNetR Bool SepR SepView
 
-private def sepEnv : AdaptiveEnvironment 2 Unit Bool SepNetQ SepNetR := fun _ _ =>
+/-- Three-query environment comparing party `1`'s first logged coin to party `0`'s output bit. -/
+@[expose] def sepEnv : AdaptiveEnvironment 2 Unit Bool SepNetQ SepNetR := fun _ _ =>
   let q := @ProbOracleComp.query _ (adaptiveExecSpec 2 Unit Bool SepNetQ SepNetR)
-  do
-    let _ ← q (.inl (.party 1 ()))
-    let r₁ ← q (.inr (.corrupt 1))
-    let out₀ ← q (.inl (.party 0 ()))
-    return match (out₀ : Option Bool), (r₁ : SepNetR) with
+  q (.inl (.party 1 ())) >>= fun _ => q (.inr (.corrupt 1)) >>= fun r₁ =>
+    q (.inl (.party 0 ())) >>= fun out₀ => pure <| match (out₀ : Option Bool), (r₁ : SepNetR) with
       | some c, .corrupt (some rep) =>
           firstLoggedCoin rep.current.outer.current.tape == some (if c then 0 else 1)
       | _, _ => false
@@ -957,14 +960,17 @@ private theorem sepEnv_polyBounded : sepEnv.PolyBounded 3 := fun κ _ => by
     (OracleComp.IsCostBounded.query _).bind fun _ =>
       (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0
 
-private noncomputable def sepRealWO : AdaptiveProtocol 2 Unit Bool SepQ SepR SepView :=
+/-- Real `.nonErasing` composed separation protocol. -/
+noncomputable abbrev sepRealWO : AdaptiveProtocol 2 Unit Bool SepQ SepR SepView :=
   composeAdaptive (sepReal.toWriteOnceAdaptiveHybrid .nonErasing)
     (unitSub.toWriteOnceAdaptive .nonErasing)
-private noncomputable def sepIdealWO : AdaptiveProtocol 2 Unit Bool SepQ SepR SepView :=
+/-- Ideal `.nonErasing` composed separation protocol. -/
+noncomputable abbrev sepIdealWO : AdaptiveProtocol 2 Unit Bool SepQ SepR SepView :=
   composeAdaptive (sepIdeal.toWriteOnceAdaptiveHybrid .nonErasing)
     (unitSub.toWriteOnceAdaptive .nonErasing)
 
-private theorem sep_real_succ_eq_one (κ : ℕ) (z : List Bool) :
+/-- `sepEnv` accepts with probability `1` on `sepRealWO` against the dummy adversary at `∅`. -/
+theorem sep_real_succ_eq_one (κ : ℕ) (z : List Bool) :
     Game.succProbability (adaptiveExec .adaptive sepRealWO
       (adaptiveDummyAdversary (fun _ => ∅) _ _) sepEnv κ z).eval = 1 := by
   rw [adaptiveExec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
@@ -1000,7 +1006,8 @@ private theorem sep_real_succ_eq_one (κ : ℕ) (z : List Bool) :
   rw [hbeq]
   fin_cases k <;> rfl
 
-private theorem sep_ideal_succ_le_half (κ : ℕ) (z : List Bool)
+/-- `sepEnv` accepts with probability at most `1 / 2` on `sepIdealWO` for every simulator `S`. -/
+theorem sep_ideal_succ_le_half (κ : ℕ) (z : List Bool)
     (S : AdaptiveAdversary 2 Unit Bool SepQ SepR SepView SepNetQ SepNetR) :
     Game.succProbability (adaptiveExec .adaptive sepIdealWO S sepEnv κ z).eval ≤ 1 / 2 := by
   have hbind : ∀ {α : Type} (p : PMF α) (f : α → PMF Bool),
@@ -1045,7 +1052,8 @@ private theorem sep_ideal_succ_le_half (κ : ℕ) (z : List Bool)
         simp only [PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, mul_zero, add_zero, zero_le]
       rcases firstLoggedCoin rep.current.outer.current.tape with _ | (_ | (_ | _)) <;> norm_num
 
-private theorem sep_advantage_ge_half (κ : ℕ) (z : List Bool)
+/-- `sepEnv` achieves advantage at least `1 / 2` between `sepRealWO` and `sepIdealWO`. -/
+theorem sep_advantage_ge_half (κ : ℕ) (z : List Bool)
     (S : AdaptiveAdversary 2 Unit Bool SepQ SepR SepView SepNetQ SepNetR) :
     (1 / 2 : ℝ≥0) ≤ adaptiveAdvantage .adaptive sepRealWO sepIdealWO
       (adaptiveDummyAdversary (fun _ => ∅) _ _) S sepEnv κ z := by
@@ -1056,41 +1064,35 @@ private theorem sep_advantage_ge_half (κ : ℕ) (z : List Bool)
   simp only [NNReal.coe_div, NNReal.coe_one, NNReal.coe_ofNat]
   linarith
 
-/-- Sharp `.erasing` vs. `.nonErasing` separation (negative concrete side): `sepEnv` succeeds with
-probability `1` on `sepReal`, at most `1 / 2` on `sepIdeal` against every simulator, and refutes
-`AdaptiveEmulatesWithin` whenever `ε 1 3 κ < 1 / 2`. -/
+/-- Positive `.erasing` side: `sepReal` and `sepIdeal` achieve `0`-error emulation. -/
+private example (mode : CorruptionMode) : AdaptiveEmulatesWithin mode
+    (composeAdaptive (sepReal.toWriteOnceAdaptiveHybrid .erasing)
+      (unitSub.toWriteOnceAdaptive .erasing))
+    (composeAdaptive (sepIdeal.toWriteOnceAdaptiveHybrid .erasing)
+      (unitSub.toWriteOnceAdaptive .erasing)) Polynomial.X (fun _ _ _ => 0) :=
+  fun _ _ A pA hA => ⟨A, pA, hA, fun _ => by simp, fun Z _ _ κ z =>
+    (congrArg (fun p => Game.advantage p _) (eval_erasing_eq mode A Z κ z)).trans_le (by simp)⟩
+
+/-- Negative concrete side: `sepEnv` refutes `AdaptiveEmulatesWithin` below `1 / 2`. -/
 private example (g : Polynomial ℕ) (ε : Polynomial ℕ → Polynomial ℕ → ℕ → ℝ≥0) (κ : ℕ)
     (hε : ε 1 3 κ < 1 / 2) :
     Game.succProbability (adaptiveExec .adaptive sepRealWO
         (adaptiveDummyAdversary (fun _ => ∅) _ _) sepEnv κ []).eval = 1 ∧
       (∀ S, Game.succProbability (adaptiveExec .adaptive sepIdealWO S sepEnv κ []).eval ≤ 1 / 2) ∧
-      ¬ AdaptiveEmulatesWithin .adaptive
-        (composeAdaptive (sepReal.toWriteOnceAdaptiveHybrid .nonErasing)
-          (unitSub.toWriteOnceAdaptive .nonErasing))
-        (composeAdaptive (sepIdeal.toWriteOnceAdaptiveHybrid .nonErasing)
-          (unitSub.toWriteOnceAdaptive .nonErasing)) g ε := by
+      ¬ AdaptiveEmulatesWithin .adaptive sepRealWO sepIdealWO g ε := by
   refine ⟨sep_real_succ_eq_one κ [], sep_ideal_succ_le_half κ [], fun h => ?_⟩
-  obtain ⟨S, _, _, _, hadv⟩ := h SepNetQ SepNetR (adaptiveDummyAdversary (fun _ => ∅) _ _) 1
-    (adaptiveDummyAdversary_polyBounded _ _ _)
-  exact not_lt_of_ge (sep_advantage_ge_half κ [] S)
-    ((hadv sepEnv 3 sepEnv_polyBounded κ []).trans_lt hε)
+  obtain ⟨S, _, _, _, hadv⟩ := h _ _ _ 1 (adaptiveDummyAdversary_polyBounded (fun _ => ∅) _ _)
+  exact (sep_advantage_ge_half κ [] S).not_gt ((hadv sepEnv 3 sepEnv_polyBounded κ []).trans_lt hε)
 
-/-- Sharp `.erasing` vs. `.nonErasing` separation (negative asymptotic side): `.nonErasing`
-per-party write-once outer coin exposure refutes `AdaptiveEmulates` for `sepReal` vs. `sepIdeal`. -/
-private example :
-    ¬ AdaptiveEmulates .adaptive
-      (composeAdaptive (sepReal.toWriteOnceAdaptiveHybrid .nonErasing)
-        (unitSub.toWriteOnceAdaptive .nonErasing))
-      (composeAdaptive (sepIdeal.toWriteOnceAdaptiveHybrid .nonErasing)
-        (unitSub.toWriteOnceAdaptive .nonErasing)) := by
-  intro h
-  obtain ⟨S, _, _, hadv⟩ := h SepNetQ SepNetR (adaptiveDummyAdversary (fun _ => ∅) _ _) 1
-    (adaptiveDummyAdversary_polyBounded _ _ _)
+/-- Negative asymptotic side: `.nonErasing` coin exposure refutes `AdaptiveEmulates`. -/
+private example : ¬ AdaptiveEmulates .adaptive sepRealWO sepIdealWO := fun h => by
+  obtain ⟨S, _, _, hadv⟩ := h _ _ _ 1 (adaptiveDummyAdversary_polyBounded (fun _ => ∅) _ _)
   obtain ⟨ν, hν, hbound⟩ := hadv 3
   obtain ⟨k, hk⟩ := ((hν 0).eventually (gt_mem_nhds (by norm_num : (0 : ℝ≥0) < 1 / 2))).exists
   simp only [pow_zero, one_mul] at hk
-  exact not_lt_of_ge (sep_advantage_ge_half k [] S)
-    ((hbound sepEnv sepEnv_polyBounded k []).trans_lt hk)
+  exact (sep_advantage_ge_half k [] S).not_gt ((hbound sepEnv sepEnv_polyBounded k []).trans_lt hk)
+
+end DistWriteOnceSepInternal
 
 end Witnesses
 

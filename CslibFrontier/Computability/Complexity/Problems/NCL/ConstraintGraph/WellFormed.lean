@@ -98,7 +98,7 @@ theorem WellFormed.reindex {V' : Type*} [Fintype V] [Fintype V'] [Fintype E]
 private theorem sum_filter_edge [Fintype E] [DecidableEq E] (ps : Multiset (WeightedPort E)) :
     (∑ e, ps.filter (fun p => p.port.edge = e)) = ps := by
   induction ps using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | @cons p ps ih =>
     rw [← Multiset.singleton_add]
     simp only [Multiset.filter_add, Multiset.filter_singleton, Finset.sum_add_distrib, ih]

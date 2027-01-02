@@ -9,8 +9,11 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.Linear
 public import Mathlib.LinearAlgebra.Matrix.ToLin
+import Mathlib.Combinatorics.Enumerative.DoubleCounting
+import Mathlib.FieldTheory.Finiteness
 import Mathlib.LinearAlgebra.Dimension.OrzechProperty
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Transvection.Basic
 
 /-!
 # The ensemble of linear codes of a given dimension
@@ -28,6 +31,8 @@ Roth averages over random linear codes in §4.3 and §4.7.
 ## Main results
 
 * `Cslib.Code.mem_linearCodes`: membership is exactly dimension `k`.
+* `Cslib.Code.card_filter_linearCodes_containing_mul`: the incidence count of a nonzero word
+  among all linear codes of a given dimension.
 * `Cslib.Code.sum_linearCodes_nsmul_eq_sum`: the sum over codes, weighted by the number of ordered
   bases of `F ^ k`, is the sum over full-rank generator matrices. Its proof shows that every
   linear `[n, k]` code has that many generator matrices [Roth2006], Problem 2.2.
@@ -90,6 +95,73 @@ theorem mem_linearCodes {C : Submodule F (Fin n → F)} :
     exact ⟨G, ((range_vecMulLinear_eq_iff hC G).1 hG).2, hG⟩
 
 omit [Fintype F] [DecidableEq F] in
+private theorem exists_linearEquiv_apply_eq {x y : Fin n → F} (hx : x ≠ 0) (hy : y ≠ 0) :
+    ∃ e : (Fin n → F) ≃ₗ[F] (Fin n → F), e x = y := by
+  classical
+  have hf : ∃ f : (Fin n → F) →ₗ[F] F, f x ≠ 0 ∧ f y ≠ 0 := by
+    by_cases h : ∃ i, x i ≠ 0 ∧ y i ≠ 0
+    · obtain ⟨i, hxi, hyi⟩ := h
+      exact ⟨LinearMap.proj i, hxi, hyi⟩
+    · obtain ⟨i, hi⟩ := Function.ne_iff.mp hx
+      obtain ⟨j, hj⟩ := Function.ne_iff.mp hy
+      change x i ≠ 0 at hi
+      change y j ≠ 0 at hj
+      have hyi : y i = 0 := not_ne_iff.mp fun h' => h ⟨i, hi, h'⟩
+      have hxj : x j = 0 := not_ne_iff.mp fun h' => h ⟨j, h', hj⟩
+      refine ⟨(LinearMap.proj i : (Fin n → F) →ₗ[F] F) + LinearMap.proj j, ?_, ?_⟩
+      · simpa only [LinearMap.add_apply, LinearMap.proj_apply, hxj, add_zero] using hi
+      · simpa only [LinearMap.add_apply, LinearMap.proj_apply, hyi, zero_add] using hj
+  obtain ⟨f, hfx, hfy⟩ := hf
+  let g : (Fin n → F) →ₗ[F] F := (f x)⁻¹ • f
+  have hg (z : Fin n → F) : g z = (f x)⁻¹ * f z := rfl
+  have hunit : IsUnit (1 + g (y - x)) := by
+    have heq : 1 + g (y - x) = (f x)⁻¹ * f y := by
+      rw [hg, map_sub, mul_sub, inv_mul_cancel₀ hfx, add_sub_cancel]
+    rw [heq]
+    exact (mul_ne_zero (inv_ne_zero hfx) hfy).isUnit
+  refine ⟨LinearEquiv.dilatransvection hunit, ?_⟩
+  rw [LinearEquiv.dilatransvection.apply, hg, inv_mul_cancel₀ hfx, one_smul, add_sub_cancel]
+
+omit [DecidableEq F] in
+open Classical in
+private theorem card_codes_containing_eq {x y : Fin n → F} (hx : x ≠ 0) (hy : y ≠ 0) :
+    ((linearCodes F n k).filter fun C => x ∈ C).card =
+      ((linearCodes F n k).filter fun C => y ∈ C).card := by
+  obtain ⟨e, he⟩ := exists_linearEquiv_apply_eq hx hy
+  have hmap (f : (Fin n → F) ≃ₗ[F] (Fin n → F)) (C : Submodule F (Fin n → F)) :
+      C ∈ linearCodes F n k → C.map f.toLinearMap ∈ linearCodes F n k := by
+    simp only [mem_linearCodes]
+    rw [← (Submodule.equivMapOfInjective f.toLinearMap f.injective C).finrank_eq]
+    exact id
+  have hes : e.symm y = x := (e.symm_apply_eq).2 he.symm
+  refine card_bij' (fun C _ => C.map e.toLinearMap) (fun C _ => C.map e.symm.toLinearMap)
+    (fun C hC => ?_) (fun C hC => ?_) (fun C _ => ?_) (fun C _ => ?_)
+  · obtain ⟨hC, hmem⟩ := mem_filter.mp hC
+    exact mem_filter.mpr ⟨hmap e C hC, (C.mem_map_equiv (e := e)).2 (hes ▸ hmem)⟩
+  · obtain ⟨hC, hmem⟩ := mem_filter.mp hC
+    exact mem_filter.mpr ⟨hmap e.symm C hC, (C.mem_map_equiv (e := e.symm)).2 (he.symm ▸ hmem)⟩
+  · rw [← Submodule.map_comp, e.symm_comp, Submodule.map_id]
+  · rw [← Submodule.map_comp, e.comp_symm, Submodule.map_id]
+
+omit [DecidableEq F] in
+open Classical in
+/-- The number of linear `[n,k]` codes containing a fixed nonzero word, multiplied by the
+number of nonzero ambient words, equals the number of codes times the number of nonzero
+words in a code. -/
+theorem card_filter_linearCodes_containing_mul {x : Fin n → F} (hx : x ≠ 0) :
+    (Fintype.card F ^ n - 1) * ((linearCodes F n k).filter fun C => x ∈ C).card =
+      (linearCodes F n k).card * (Fintype.card F ^ k - 1) := by
+  let W := (univ : Finset (Fin n → F)).erase 0
+  have hW : W.card = Fintype.card F ^ n - 1 := by
+    rw [card_erase_of_mem (mem_univ _), card_univ, Fintype.card_fun, Fintype.card_fin]
+  rw [← hW]
+  refine Finset.card_mul_eq_card_mul (fun y C => y ∈ C) (fun y hy => ?_) (fun C hC => ?_)
+  · exact card_codes_containing_eq (ne_of_mem_erase hy) hx
+  · change (W.filter fun y => y ∈ C).card = _
+    rw [filter_erase, card_erase_of_mem (mem_filter.mpr ⟨mem_univ _, C.zero_mem⟩),
+      ← Fintype.card_subtype, Module.card_eq_pow_finrank (K := F), mem_linearCodes.mp hC]
+
+omit [Fintype F] [DecidableEq F] in
 /-- A `k × n` matrix with linearly dependent rows maps some nonzero message to zero. -/
 theorem exists_ne_zero_vecMul_eq_zero {G : Matrix (Fin k) (Fin n) F}
     (hG : ¬LinearIndependent F G.row) : ∃ u ≠ 0, u ᵥ* G = 0 := by
@@ -105,6 +177,14 @@ theorem linearCodes_nonempty (hk : k ≤ n) : (linearCodes F n k).Nonempty := by
   convert (Pi.basisFun F (Fin n)).linearIndependent.comp _ (Fin.castLE_injective hk) using 1
   funext i
   simp [Matrix.row]
+
+omit [DecidableEq F] in
+/-- There are no linear `[n, k]` codes for `n < k`. -/
+theorem linearCodes_eq_empty (hk : n < k) : linearCodes F n k = ∅ :=
+  eq_empty_of_forall_notMem fun C hC => by
+    have h := C.finrank_le
+    rw [mem_linearCodes.mp hC, finrank_fin_fun] at h
+    omega
 
 omit [DecidableEq F] in
 open Classical in

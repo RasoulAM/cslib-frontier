@@ -30,6 +30,16 @@ support or irrational weights) to closed `ProbComp` programs and i.i.d. pool tra
   `CloseTo` tolerance `η` by a closed `ProbComp α` program.
 * `Cslib.ProbComp.bind_pool_prob_ge_of_closeTo_iid`: transfer an i.i.d. `ProbComp`-sampler
   probability lower bound to any `CloseTo`-approximate pool distribution `μ_pool : PMF (List α)`.
+* `Cslib.ProbComp.closeTo_eval_replicate_pi`: lift single-sample `CloseTo` approximation of a
+  postprocessed `ProbComp` sampler to `OracleComp.replicate n` vs `PMF.pi`.
+
+## References
+
+* Directly builds on in-repo `cslib-frontier` modules
+  (`https://github.com/cslib-community/cslib-frontier`, Apache-2.0, commit
+  `2493c86c58cf1fb7d874e3d8c86bca366680e080`), including
+  `CslibFrontier/Probability/PMF/Event.lean` (Josha Dekker, Devon Tuma, Kexing Ying,
+  Samuel Schlesinger, Renfei Zhou).
 -/
 
 public section
@@ -37,6 +47,7 @@ public section
 namespace Cslib.ProbComp
 
 open Cslib.Probability
+open scoped ENNReal
 
 /-- Mapping a `ProbComp` kernel `f` across `m` i.i.d. draws from `ProbComp.eval dgs` matches
 `OracleComp.replicate m (dgs >>= f)`. -/
@@ -154,5 +165,26 @@ theorem bind_pool_prob_ge_of_closeTo_iid {α β : Type} (N : ℕ) (π : PMF α)
   have hbase := hdgs_ge dgs hη_pos hdgs
   have hmul : η * (2 * (N : ℝ) + 1) = τ := div_mul_cancel₀ τ (by positivity)
   linarith [(abs_le.mp hdiff).1]
+
+/-- If `f <$> samp` is `err`-close to `law`, then indexing `n` coordinates of
+`OracleComp.replicate n samp` via `xs.getD i.val d` and mapping `f` is `n * err`-close to the
+`n`-fold product distribution `PMF.pi fun _ : Fin n => law`. -/
+theorem closeTo_eval_replicate_pi {α β : Type} [Finite β] (n : ℕ)
+    (samp : ProbComp α) (d : α) (f : α → β) (law : PMF β) {err : ℝ≥0∞}
+    (hclose : CloseTo ((ProbComp.eval samp).map f) law err) :
+    CloseTo
+      ((ProbComp.eval (OracleComp.replicate n samp)).map
+        fun xs (i : Fin n) => f (xs.getD i.val d))
+      (PMF.pi fun _ : Fin n => law) ((n : ℝ≥0∞) * err) := by
+  have heq :
+      ((ProbComp.eval (OracleComp.replicate n samp)).map
+        fun xs (i : Fin n) => f (xs.getD i.val d)) =
+      PMF.iid ((ProbComp.eval samp).map f) n := by
+    rw [ProbComp.eval_replicate_iid, PMF.map_comp, PMF.iid_map]
+    congr 1 with v : 1
+    funext i
+    simp [List.getD_eq_getElem?_getD, i.isLt]
+  rw [heq, ← PMF.iid_eq_pi]
+  exact hclose.iid n
 
 end Cslib.ProbComp

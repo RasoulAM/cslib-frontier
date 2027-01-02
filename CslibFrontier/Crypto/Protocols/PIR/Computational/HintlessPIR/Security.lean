@@ -24,10 +24,13 @@ import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# HintlessPIR Query Privacy (Two-Hybrid Reduction to `DecisionLWE` and Rank-1 `DecisionModuleLWE`)
+# Unpacked Direct-RLWE HintlessPIR Query Privacy (`DecisionLWE` and Rank-1 `DecisionModuleLWE`)
 
-Formalizes concrete and asymptotic uniform strict-PPT fixed-index query privacy for HintlessPIR
-with **zero circular-security assumption**:
+Formalizes concrete and asymptotic uniform strict-PPT fixed-index query privacy for the unpacked
+direct-RLWE HintlessPIR variant (motivated by [LiMicciancioRaykovaSchultzWu2024]) with **zero
+circular-security assumption**, which comes directly from omitting LMRSW24's automorphism-key
+LinPIR packing in favor of uploading `n` separate unkeyed RLWE ciphertexts `ctS`
+(`2 * n * d * Q.size` bits):
 
 1. **Typed query laws, protocol bridge & concrete two-hybrid bound** (`moduleLWEPairToRLWECtVec`,
    `hintlessQueryLaw`, `hintlessQueryLaw_eq_hintlessQuery`, `hintlessHybridQueryLaw`,
@@ -47,11 +50,17 @@ with **zero circular-security assumption**:
 ## Scope
 
 Proves fixed-index query privacy for poly-time computable column index families `j κ : Fin (c κ)`
-under standard `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` (without
-circular-security assumptions). These theorems cover only the direct-RLWE query `hintlessQuery`
-(SimplePIR matrix plus `n` RLWE ciphertexts, no key-switching keys); fixed-index, single-query
-uniform strict-PPT privacy of the InspiRING-packed variant of `HintlessPIR.Pack` (whose client also
-sends an InspiRING `KeyBundle`) is proved in `HintlessPIR.PackSecurity`
+under standard `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` (with zero
+circular-security assumption). These theorems cover only the unpacked direct-RLWE variant
+`hintlessQuery` motivated by [LiMicciancioRaykovaSchultzWu2024], which omits LMRSW24's LinPIR
+packed-secret evaluation with Galois/automorphism key-switching keys (instead sending SimplePIR's
+matrix plus `n` separate unkeyed RLWE ciphertexts `ctS`, costing `2 * n * d * Q.size` upload bits),
+CRT splitting of the outer modulus `q = 2^w`, and seeded/CRS mask compression. Avoiding circular
+security trades off directly against omitting automorphism-key packing in favor of the
+`n`-RLWE-ciphertext upload; fixed-index, single-query uniform strict-PPT privacy of the sibling
+InspiRING 2-KSK response-packing variant in `HintlessPIR.Pack` (from
+[AkhavanMahdaviPatelSeoYeo2026], sending `n` scalar LWE ciphertexts and an InspiRING `KeyBundle`,
+not LMRSW24's LinPIR) is proved in `HintlessPIR.PackSecurity`
 (`hintlessPackedPIR_query_indistinguishable_uniform_of_automorphCircularSecure`,
 `hintlessPackedPIR_query_private_of_automorphCircularSecure`) under `DecisionLWE`, rank-1
 `DecisionModuleLWEWith`, and the novel assumption `InspiRING.AutomorphCircularSecure`. The
@@ -60,8 +69,8 @@ asymptotic ensembles use canonical prefix-free `encProd` / `encList` encodings m
 privacy in the `OfflineOnlineCPIR` model is proved by
 `isMultiQueryCompPrivate_hintlessPIROfflineOnline` in `OfflineOnline.HintlessPIR.Privacy`. For the
 packed variant, adaptive multi-query privacy in the `OfflineOnlineCPIR` model and a fair-coin
-strict-PPT client sampler—together with sampled-noise failure probabilities and runtime
-certificates—remain open under #12909; no primary-source internal theorem/section locators or
+strict-PPT client sampler (together with sampled-noise failure probabilities and runtime
+certificates) remain open under #12909; no primary-source internal theorem/section locators or
 `register_result` entries are claimed.
 
 ## Main definitions
@@ -105,6 +114,8 @@ locators):
   J. ACM 2009.
 * [V. Lyubashevsky, C. Peikert, and O. Regev, *On Ideal Lattices and Learning with Errors over
   Rings*][LyubashevskyPeikertRegev2010], EUROCRYPT 2010.
+* [R. Akhavan Mahdavi, S. Patel, J. Y. Seo, and K. Yeo, *InsPIRe: Communication-Efficient PIR with
+  Server-Side Preprocessing*][AkhavanMahdaviPatelSeoYeo2026], IEEE S&P 2026.
 -/
 
 public section
@@ -695,10 +706,11 @@ theorem hintlessHybrid_indistinguishable_uniform (c n w η B m Q : ℕ → ℕ) 
   exact simplePIRQueryWithSide_indistinguishable_uniform c n w η B j exactCT _ hc hn hw hB hj hCT
     (isPPTOn_sampleApproxRLWECtVecWord hn hd hQ) hLWE
 
-/-- **Asymptotic uniform strict-PPT indistinguishability of HintlessPIR queries from uniform**:
-under `DecisionLWE` and rank-1 `DecisionModuleLWEWith`, the real HintlessPIR query ensemble for any
-poly-time column family `j κ : Fin (c κ)` is computationally indistinguishable from the
-index-independent uniform ensemble `hintlessUniformQueryEnsemble`. -/
+/-- **Asymptotic uniform strict-PPT indistinguishability of unpacked direct-RLWE HintlessPIR
+queries from uniform**: under `DecisionLWE` and rank-1 `DecisionModuleLWEWith` (with no circular
+security because `hintlessQuery` uploads `n` unkeyed RLWE ciphertexts rather than automorphism
+keys), the real query ensemble for any poly-time column family `j κ : Fin (c κ)` is computationally
+indistinguishable from the index-independent uniform ensemble `hintlessUniformQueryEnsemble`. -/
 theorem hintlessPIR_query_indistinguishable_uniform (c n w η B m Q : ℕ → ℕ) [∀ κ, NeZero (Q κ)]
     (rlweSecret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (Q κ)))
     (rlweError : (κ : ℕ) → PMF (Fin (n κ) → Fin (2 ^ m κ) → ZMod (Q κ)))
@@ -720,9 +732,10 @@ theorem hintlessPIR_query_indistinguishable_uniform (c n w η B m Q : ℕ → �
       hc hn hw hη hB hd hQ hj hMLWE).trans
     (hintlessHybrid_indistinguishable_uniform c n w η B m Q j hc hn hw hB hd hQ hj hLWE)
 
-/-- **HintlessPIR single-server fixed-index query privacy**: under `DecisionLWE` and rank-1
-`DecisionModuleLWEWith`, any two poly-time computable target column families `j₀, j₁` induce
-computationally indistinguishable HintlessPIR server query ensembles. -/
+/-- **Unpacked direct-RLWE HintlessPIR single-server fixed-index query privacy**: under
+`DecisionLWE` and rank-1 `DecisionModuleLWEWith` (with zero circular-security assumption, trading
+off against the `n`-RLWE-ciphertext upload), any two poly-time computable target column families
+`j₀, j₁` induce computationally indistinguishable unpacked direct-RLWE server query ensembles. -/
 theorem hintlessPIR_query_private (c n w η B m Q : ℕ → ℕ) [∀ κ, NeZero (Q κ)]
     (rlweSecret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (Q κ)))
     (rlweError : (κ : ℕ) → PMF (Fin (n κ) → Fin (2 ^ m κ) → ZMod (Q κ)))

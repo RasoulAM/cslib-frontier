@@ -11,9 +11,9 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.TotalUnimodularity.
 public import Mathlib.Algebra.Order.Field.Rat
 
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Cramer
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Vertex
 import Mathlib.Data.Rat.Floor
+import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 
 /-!
 # Rational polyhedra and the Hoffman–Kruskal / Veinott–Dantzig theorem
@@ -23,9 +23,10 @@ integral rational polyhedra for totally unimodular integer matrices:
 
 * `inRatPolyhedron`, `IsPolyhedronExtremePt`: standard rational polyhedron
   `{x ∈ ℚ^n | 0 ≤ x ∧ A x ≤ b}` and its extreme points.
-* `inRatBoxPolyhedron`, `IsBoxPolyhedronExtremePt`, `IsIntegralVec`: two-sided rational box
-  polyhedron `{x ∈ ℚ^n | l ≤ x ≤ u ∧ c ≤ A x ≤ d}`, its extreme points, and integer-valued rational
-  vectors.
+* `inBoxPolyhedron`: two-sided box polyhedron `{x | l ≤ x ≤ u ∧ c ≤ A x ≤ d}` with integral data.
+* `IsBoxPolyhedronExtremePt`, `IsIntegralVec`: extreme points of the rational box polyhedron
+  and integer-valued rational vectors.
+* `intCast_of_box_midpoint_extreme`: vertex integrality for two-sided boxes over an ordered field.
 * `hoffman_kruskal_integral_polyhedra_iff`: A. J. Hoffman and J. B. Kruskal's (1956) and
   A. F. Veinott and G. B. Dantzig's (1968) integral polyhedra characterization (`iff`) over `ℚ`
   together with rational-to-integral box feasibility.
@@ -63,85 +64,66 @@ feasible points. -/
     ∀ y z : Fin n → ℚ, inRatPolyhedron A b y → inRatPolyhedron A b z →
       (∀ j : Fin n, x j = (1 / 2 : ℚ) * (y j + z j)) → y = x ∧ z = x
 
-/-- Membership in the two-sided rational box polyhedron
-`{x ∈ ℚ^n | l ≤ x ≤ u ∧ c ≤ A x ≤ d}`. -/
-@[expose] def inRatBoxPolyhedron {m n : ℕ} (A : Matrix (Fin m) (Fin n) ℤ)
-    (l u : Fin n → ℤ) (c d : Fin m → ℤ) (x : Fin n → ℚ) : Prop :=
-  (∀ j : Fin n, (l j : ℚ) ≤ x j ∧ x j ≤ (u j : ℚ)) ∧
-    ∀ i : Fin m,
-      (c i : ℚ) ≤ (A.map (Int.cast : ℤ → ℚ)).mulVec x i ∧
-      (A.map (Int.cast : ℤ → ℚ)).mulVec x i ≤ (d i : ℚ)
+/-- Membership in the two-sided box polyhedron `{x | l ≤ x ≤ u ∧ c ≤ A x ≤ d}`,
+with integer data cast to the coefficient type of `x`. -/
+@[expose] def inBoxPolyhedron {K κ ι : Type*} [NonAssocRing K] [LE K] [Fintype ι]
+    (A : Matrix κ ι ℤ) (l u : ι → ℤ) (c d : κ → ℤ) (x : ι → K) : Prop :=
+  (∀ j, (l j : K) ≤ x j ∧ x j ≤ (u j : K)) ∧
+    ∀ i, (c i : K) ≤ (A.map (Int.cast : ℤ → K)).mulVec x i ∧
+      (A.map (Int.cast : ℤ → K)).mulVec x i ≤ (d i : K)
 
-/-- Extreme point of the two-sided rational box polyhedron `inRatBoxPolyhedron A l u c d`. -/
+/-- Extreme point of the two-sided box polyhedron `inBoxPolyhedron A l u c d` over `ℚ`. -/
 @[expose] def IsBoxPolyhedronExtremePt {m n : ℕ} (A : Matrix (Fin m) (Fin n) ℤ)
     (l u : Fin n → ℤ) (c d : Fin m → ℤ) (x : Fin n → ℚ) : Prop :=
-  inRatBoxPolyhedron A l u c d x ∧
+  inBoxPolyhedron A l u c d x ∧
     ∀ y z : Fin n → ℚ,
-      inRatBoxPolyhedron A l u c d y → inRatBoxPolyhedron A l u c d z →
+      inBoxPolyhedron A l u c d y → inBoxPolyhedron A l u c d z →
       (∀ j : Fin n, x j = (1 / 2 : ℚ) * (y j + z j)) → y = x ∧ z = x
 
 /-- Predicate asserting that every coordinate of `x : Fin n → ℚ` is the cast of an integer. -/
 @[expose] def IsIntegralVec {n : ℕ} (x : Fin n → ℚ) : Prop :=
   ∀ j : Fin n, ∃ z : ℤ, x j = (z : ℚ)
 
-private theorem exists_nonsing_tight_submatrix {κ : Type*} {n : ℕ}
-    (M : Matrix κ (Fin n) ℚ) (T : Finset κ)
-    (htriv : ∀ d : Fin n → ℚ, (∀ i ∈ T, M.mulVec d i = 0) → d = 0) :
-    ∃ r : Fin n → κ, (∀ k, r k ∈ T) ∧ (M.submatrix r id).det ≠ 0 := by
-  let MT : Matrix T (Fin n) ℚ := M.submatrix Subtype.val id
-  have hrank : MT.rank = n := by
-    rw [← Matrix.finrank_range_mulVecLin, (LinearEquiv.ofInjective _ (LinearMap.ker_eq_bot.mp <|
-      LinearMap.ker_eq_bot'.mpr fun d hd =>
-        htriv d fun i hi => congrFun hd ⟨i, hi⟩)).symm.finrank_eq,
-      Module.finrank_fintype_fun_eq_card, Fintype.card_fin]
-  obtain ⟨r', c', _, hc', hdet⟩ := MT.exists_submatrix_det_ne_zero
-  let e := (finCongr hrank).symm
-  let σ := Equiv.ofBijective (c' ∘ e) (Finite.injective_iff_bijective.mp (hc'.comp e.injective))
-  refine ⟨fun k => (r' (e k)).val, fun k => (r' (e k)).property,
-    fun h0 => hdet <| abs_eq_zero.mp ?_⟩
-  have h1 := Matrix.abs_det_submatrix_equiv_equiv (Equiv.refl (Fin n)) σ
-    (M.submatrix (fun k => (r' (e k)).val) id)
-  rwa [show (M.submatrix (fun k => (r' (e k)).val) id).submatrix (Equiv.refl (Fin n)) σ =
-      (MT.submatrix r' c').submatrix e e from Matrix.ext fun _ _ => rfl,
-    Matrix.det_submatrix_equiv_self, h0, abs_zero] at h1
-
-private theorem isVertex_integral_of_tu {κ : Type*} [Fintype κ] {n : ℕ}
-    {M : Matrix κ (Fin n) ℤ} (hM : _root_.Matrix.IsTotallyUnimodular M)
-    {rhs : κ → ℤ} {x : Fin n → ℚ}
-    (hv : _root_.Matrix.IsVertex (M.map (Int.cast : ℤ → ℚ)) (fun i => (rhs i : ℚ)) x) :
-    IsIntegralVec x := by
-  obtain ⟨r, hrT, hdetQ⟩ := exists_nonsing_tight_submatrix (M.map (Int.cast : ℤ → ℚ))
-    (_root_.Matrix.tightRows _ _ x) (_root_.Matrix.isVertex_iff.mp hv).2
+private theorem isVertex_integral_of_tu {K κ ι : Type*} [Field K] [LinearOrder K]
+    [Fintype κ] [Fintype ι] {M : Matrix κ ι ℤ} (hM : _root_.Matrix.IsTotallyUnimodular M)
+    {rhs : κ → ℤ} {x : ι → K}
+    (hv : _root_.Matrix.IsVertex (M.map (Int.cast : ℤ → K)) (fun i => (rhs i : K)) x) :
+    ∃ z : ι → ℤ, x = fun j => (z j : K) := by
+  classical
+  obtain ⟨r, hrT, hr⟩ := Cslib.ForMathlib.Matrix.exists_basis_tightRows hv
   let B := M.submatrix r id
-  obtain ⟨s, hs⟩ := (_root_.Matrix.isTotallyUnimodular_iff M).mp hM n r id
+  have hdet : (B.map (Int.cast : ℤ → K)).det ≠ 0 :=
+    isUnit_iff_ne_zero.mp <| (_root_.Matrix.isUnit_iff_isUnit_det _).mp <|
+      _root_.Matrix.linearIndependent_row_iff_isUnit.mp hr
+  obtain ⟨s, hs⟩ := (_root_.Matrix.isTotallyUnimodular_iff_fintype M).mp hM ι r id
   have hB_sq : B.det * B.det = 1 := by
-    have : B.det ≠ 0 := fun h0 => hdetQ <| ((Int.castRingHom ℚ).map_det B).symm.trans (by simp [h0])
+    have : B.det ≠ 0 := fun h0 => hdet <| ((Int.castRingHom K).map_det B).symm.trans (by simp [h0])
     cases s <;> simp [B, ← hs] at this ⊢
-  have hcramer := congrFun <| _root_.Matrix.map_cramer_eq_det_smul (Int.castRingHom ℚ)
+  have hcramer := congrFun <| _root_.Matrix.map_cramer_eq_det_smul (Int.castRingHom K)
     (A := B) (b := rhs ∘ r) (y := x) (funext fun k => _root_.Matrix.mem_tightRows.mp (hrT k))
-  exact fun j => ⟨B.det * B.cramer (rhs ∘ r) j, by
-    rw [Int.cast_mul, (by simpa using hcramer j : (B.cramer (rhs ∘ r) j : ℚ) = (B.det : ℚ) * x j),
-      ← mul_assoc, ← Int.cast_mul, hB_sq, Int.cast_one, one_mul]⟩
+  refine ⟨fun j => B.det * B.cramer (rhs ∘ r) j, funext fun j => ?_⟩
+  rw [Int.cast_mul, (by simpa using hcramer j : (B.cramer (rhs ∘ r) j : K) = (B.det : K) * x j),
+    ← mul_assoc, ← Int.cast_mul, hB_sq, Int.cast_one, one_mul]
 
-private abbrev BoxRowIdx (m n : ℕ) : Type := (Fin m ⊕ Fin m) ⊕ (Fin n ⊕ Fin n)
+private abbrev BoxRowIdx (κ ι : Type*) := (κ ⊕ κ) ⊕ (ι ⊕ ι)
 
-private def boxSysMat {m n : ℕ} (A : Matrix (Fin m) (Fin n) ℤ) :
-    Matrix (BoxRowIdx m n) (Fin n) ℤ :=
+private def boxSysMat {κ ι : Type*} [DecidableEq ι] (A : Matrix κ ι ℤ) :
+    Matrix (BoxRowIdx κ ι) ι ℤ :=
   Matrix.fromRows (Matrix.fromRows A (-A)) (Matrix.fromRows 1 (-1))
 
-private def boxSysRhs {m n : ℕ} (l u : Fin n → ℤ) (c d : Fin m → ℤ) :
-    BoxRowIdx m n → ℤ :=
+private def boxSysRhs {κ ι : Type*} (l u : ι → ℤ) (c d : κ → ℤ) : BoxRowIdx κ ι → ℤ :=
   Sum.elim (Sum.elim d (-c)) (Sum.elim u (-l))
 
-private theorem boxSysMat_tu {m n : ℕ} {A : Matrix (Fin m) (Fin n) ℤ}
-    (hTU : IsTotallyUnimodular A) : _root_.Matrix.IsTotallyUnimodular (boxSysMat A) := by
+private theorem boxSysMat_tu {κ ι : Type*} [DecidableEq ι] {A : Matrix κ ι ℤ}
+    (hTU : _root_.Matrix.IsTotallyUnimodular A) :
+    _root_.Matrix.IsTotallyUnimodular (boxSysMat A) := by
   let M₀ := (((A.submatrix (Sum.elim id id) id).fromRows 1).fromRows 1).submatrix
-    (Equiv.sumAssoc (Fin m ⊕ Fin m) (Fin n) (Fin n)).symm id
-  let sgn : BoxRowIdx m n → SignType :=
+    (Equiv.sumAssoc (κ ⊕ κ) ι ι).symm id
+  let sgn : BoxRowIdx κ ι → SignType :=
     Sum.elim (Sum.elim (fun _ => 1) (fun _ => -1)) (Sum.elim (fun _ => 1) (fun _ => -1))
   intro k r c hr hc
-  obtain ⟨s, hs⟩ := ((((isTotallyUnimodular_iff_ordered_and_mathlib A).2.2.1.mp hTU).submatrix
-    (Sum.elim id id) id).fromRows_one.fromRows_one.submatrix _ id) k r c hr hc
+  obtain ⟨s, hs⟩ := ((hTU.submatrix (Sum.elim id id) id).fromRows_one.fromRows_one.submatrix _ id)
+    k r c hr hc
   refine ⟨(∏ a : Fin k, sgn (r a)) * s, ?_⟩
   rw [show (boxSysMat A).submatrix r c =
       Matrix.of fun a b => (sgn (r a) : ℤ) * (M₀.submatrix r c) a b from Matrix.ext fun a b => by
@@ -149,16 +131,32 @@ private theorem boxSysMat_tu {m n : ℕ} {A : Matrix (Fin m) (Fin n) ℤ}
     Matrix.det_mul_column, SignType.coe_mul, hs]
   exact congrArg (· * _) (map_prod (SignType.castHom : SignType →*₀ ℤ) (fun a => sgn (r a)) _)
 
-private theorem boxSys_le_iff {m n : ℕ} (A : Matrix (Fin m) (Fin n) ℤ)
-    (l u : Fin n → ℤ) (c d : Fin m → ℤ) (x : Fin n → ℚ) :
-    ((boxSysMat A).map (Int.cast : ℤ → ℚ)).mulVec x ≤ (fun i => (boxSysRhs l u c d i : ℚ)) ↔
-      inRatBoxPolyhedron A l u c d x := by
-  simp only [Pi.le_def, inRatBoxPolyhedron, Sum.forall, boxSysMat, boxSysRhs, Matrix.mulVec,
+private theorem boxSys_le_iff {K κ ι : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+    [Fintype ι] [DecidableEq ι] (A : Matrix κ ι ℤ) (l u : ι → ℤ) (c d : κ → ℤ) (x : ι → K) :
+    ((boxSysMat A).map (Int.cast : ℤ → K)).mulVec x ≤ (fun i => (boxSysRhs l u c d i : K)) ↔
+      inBoxPolyhedron A l u c d x := by
+  simp only [Pi.le_def, inBoxPolyhedron, Sum.forall, boxSysMat, boxSysRhs, Matrix.mulVec,
     dotProduct, Matrix.map_apply, Matrix.fromRows_apply_inl, Matrix.fromRows_apply_inr,
     Matrix.neg_apply, Matrix.one_apply, Sum.elim_inl, Sum.elim_inr, Pi.neg_apply, Int.cast_neg,
     neg_mul, Finset.sum_neg_distrib, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq,
     Finset.mem_univ, ↓reduceIte, Int.cast_ite, Int.cast_one, Int.cast_zero, neg_le_neg_iff,
     forall_and, and_comm]
+
+/-- A midpoint-extreme point of a two-sided box system with totally unimodular integer matrix and
+integral bounds has integral coordinates. -/
+theorem intCast_of_box_midpoint_extreme {K κ ι : Type*} [Field K] [LinearOrder K]
+    [IsStrictOrderedRing K] [Finite κ] [Fintype ι] {A : Matrix κ ι ℤ}
+    (hTU : _root_.Matrix.IsTotallyUnimodular A) {l u : ι → ℤ} {c d : κ → ℤ} {x : ι → K}
+    (hx : inBoxPolyhedron A l u c d x)
+    (hext : ∀ y z, inBoxPolyhedron A l u c d y → inBoxPolyhedron A l u c d z →
+      (1 / 2 : K) • (y + z) = x → y = x) :
+    ∃ z : ι → ℤ, x = fun j => (z j : K) := by
+  classical
+  let _ := Fintype.ofFinite κ
+  exact isVertex_integral_of_tu (boxSysMat_tu hTU) <|
+    Cslib.ForMathlib.Matrix.isVertex_of_midpoint_extreme
+      ((boxSys_le_iff A l u c d x).mpr hx) fun y z hy hz hmid =>
+        hext y z ((boxSys_le_iff A l u c d y).mp hy) ((boxSys_le_iff A l u c d z).mp hz) hmid
 
 private theorem mulVec_submatrix_of_off_range {m n k : ℕ} (A : Matrix (Fin m) (Fin n) ℤ)
     (r : Fin k → Fin m) {c : Fin k → Fin n} (hc : Function.Injective c) {q : Fin n → ℚ}
@@ -256,15 +254,14 @@ theorem hoffman_kruskal_integral_polyhedra_iff {m n : ℕ} (A : Matrix (Fin m) (
         IsBoxPolyhedronExtremePt A l u c d x → IsIntegralVec x) ∧
     (IsTotallyUnimodular A →
       ∀ (l u : Fin n → ℤ) (c d : Fin m → ℤ),
-        (∃ x : Fin n → ℚ, inRatBoxPolyhedron A l u c d x) →
-        ∃ z : Fin n → ℤ, inRatBoxPolyhedron A l u c d (fun j => (z j : ℚ))) := by
+        (∃ x : Fin n → ℚ, inBoxPolyhedron A l u c d x) →
+        ∃ z : Fin n → ℤ, inBoxPolyhedron A l u c d (fun j => (z j : ℚ))) := by
+  have toTU := (isTotallyUnimodular_iff_ordered_and_mathlib A).2.2.1.mp
   have hbox_fwd (hTU : IsTotallyUnimodular A) (l u c d x)
-      (hext : IsBoxPolyhedronExtremePt A l u c d x) :=
-    isVertex_integral_of_tu (boxSysMat_tu hTU) <|
-      Cslib.ForMathlib.Matrix.isVertex_of_midpoint_extreme
-      ((boxSys_le_iff A l u c d x).mpr hext.1) fun y z hy hz hmid => (hext.2 y z
-        ((boxSys_le_iff A l u c d y).mp hy) ((boxSys_le_iff A l u c d z).mp hz)
-        fun j => (congrFun hmid j).symm).1
+      (hext : IsBoxPolyhedronExtremePt A l u c d x) : IsIntegralVec x := by
+    obtain ⟨z, hz⟩ := intCast_of_box_midpoint_extreme (toTU hTU) hext.1
+      (fun y z hy hz hmid => (hext.2 y z hy hz fun j => (congrFun hmid j).symm).1)
+    exact fun j => ⟨z j, congrFun hz j⟩
   have hstd_of_box (hbox : ∀ l u c d x, IsBoxPolyhedronExtremePt A l u c d x → IsIntegralVec x)
       (b x) (hext : IsPolyhedronExtremePt A b x) :=
     hbox 0 (fun j => ⌈x j⌉) (fun i => ⌊(A.map (Int.cast : ℤ → ℚ)).mulVec x i⌋) b x
@@ -279,7 +276,7 @@ theorem hoffman_kruskal_integral_polyhedra_iff {m n : ℕ} (A : Matrix (Fin m) (
       simpa [boxSysMat, Matrix.mulVec, dotProduct, Matrix.one_apply] using
         congrFun hv (.inr (.inl j)))
     ((boxSys_le_iff A l u c d x₀).mpr hx₀)
-  choose z hz using isVertex_integral_of_tu (boxSysMat_tu hTU) hv
-  exact ⟨z, by simpa only [← hz] using (boxSys_le_iff A l u c d x_ext).mp hv.mulVec_le⟩
+  obtain ⟨z, hz⟩ := isVertex_integral_of_tu (boxSysMat_tu (toTU hTU)) hv
+  exact ⟨z, hz ▸ (boxSys_le_iff A l u c d x_ext).mp hv.mulVec_le⟩
 
 end Cslib.Matrix.TotalUnimodularity

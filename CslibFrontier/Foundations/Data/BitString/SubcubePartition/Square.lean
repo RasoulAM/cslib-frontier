@@ -35,11 +35,6 @@ open Finset
 
 variable {r s k : ℕ}
 
-private theorem digits_add_le (x y : ℕ) :
-    (Nat.digits 2 (x + y)).sum ≤ (Nat.digits 2 x).sum + (Nat.digits 2 y).sum := by
-  simpa using Nat.sum_digits_sum_le 2 (univ : Finset Bool)
-    (fun b => if b then x else y)
-
 /-- A block of at most `n` binary digits, allowing also the single bit at position `n`. -/
 private theorem digits_le {x n : ℕ} (hn : 0 < n) (hx : x ≤ 2 ^ n) :
     (Nat.digits 2 x).sum ≤ n := by
@@ -149,8 +144,8 @@ private theorem digits_body_le (hr : 3 ≤ r) (w : ℕ)
     (hw : (Nat.digits 2 w).sum ≤ (2 * r - 2) * Nat.clog 2 (4 * r + 1)) (a b : ℕ) :
     (Nat.digits 2 ((2 ^ r - 4) * 2 ^ a + 2 ^ b + 4 * w)).sum ≤
       r + 1 + (2 * r - 2) * Nat.clog 2 (4 * r + 1) := by
-  refine (digits_add_le _ _).trans (Nat.add_le_add ?_ ?_)
-  · refine (digits_add_le _ _).trans (Nat.add_le_add ?_ ?_)
+  refine (ForMathlib.Nat.sum_digits_add_le 2 _ _).trans (Nat.add_le_add ?_ ?_)
+  · refine (ForMathlib.Nat.sum_digits_add_le 2 _ _).trans (Nat.add_le_add ?_ ?_)
     · rw [Nat.sum_digits_mul_pow (by decide : 0 < 2)]
       exact digits_le (by omega) (Nat.sub_le _ _)
     · exact (Nat.sum_digits_pow (by decide : 0 < 2) b).le
@@ -177,7 +172,7 @@ private theorem sum_digits_square_sub_le {j : ℕ} (hr : 3 ≤ r) (hj : j ≤ 2 
     dsimp only [M, w]
     ring
   rw [block_size_eq, hsquare, add_mul, Nat.add_sub_assoc (by omega : j ≤ 4 * 2 ^ s)]
-  refine (digits_add_le _ _).trans ?_
+  refine (ForMathlib.Nat.sum_digits_add_le 2 _ _).trans ?_
   rw [Nat.sum_digits_mul_pow (by decide : 0 < 2)]
   have hbody : (Nat.digits 2 M).sum ≤ r + 1 + (2 * r - 2) * Nat.clog 2 (4 * r + 1) :=
     digits_body_le hr w (digits_product_le hr (erase_subset _ _)) a b

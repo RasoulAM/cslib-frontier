@@ -53,8 +53,8 @@ satisfies `m ≤ clockRoot m ^ 40`.
   `root ^ 40`.
 * `Recipe.requestAccepts_desc_of_halted`: on the description of a halted machine, a request
   accepts exactly when the machine's output is the encoding of `1`.
-* `Recipe.le_clockRoot_pow`, `Recipe.clockRoot_le`, `Recipe.le_clockRoot_pow_ten`: the size of
-  the fuel.
+* `Recipe.le_clockRoot_pow`, `Recipe.clockRoot_le`, `Recipe.le_clockRoot_pow_ten`,
+  `Recipe.two_pow_log2_div_le_clockRoot_pow`: the size of the fuel.
 -/
 
 @[expose] public section
@@ -222,6 +222,15 @@ theorem clockRoot_le (m : ℕ) : (clockRoot m : ℝ) ≤ (m : ℝ) ^ (1 / 40 : �
 theorem le_clockRoot_pow_ten {m cap : ℕ} (h : (cap : ℝ) ≤ (m : ℝ) ^ (1 / 4 : ℝ)) :
     cap ≤ clockRoot m ^ 10 := by
   exact_mod_cast h.trans (rpow_le_clockRoot_pow m 10 _ (by norm_num))
+
+/-- The lane bits `m.log2 / 20` of a clock `m > 0` fit its root:
+`2 ^ (m.log2 / 20) ≤ clockRoot m ^ 10`. -/
+theorem two_pow_log2_div_le_clockRoot_pow {m : ℕ} (hm : 0 < m) :
+    2 ^ (m.log2 / 20) ≤ clockRoot m ^ 10 := by
+  refine (Nat.pow_le_pow_iff_left (by decide : 4 ≠ 0)).mp ?_
+  rw [← pow_mul, ← pow_mul]
+  exact (Nat.pow_le_pow_right (by decide) (by omega)).trans
+    ((Nat.log2_self_le hm.ne').trans (le_clockRoot_pow m))
 
 end Cslib.Circuits.Frontier.ShrinkPacking.Recipe
 

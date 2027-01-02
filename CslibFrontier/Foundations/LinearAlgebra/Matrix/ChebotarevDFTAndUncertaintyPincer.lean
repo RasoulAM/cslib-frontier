@@ -38,8 +38,10 @@ descent, and the finite-abelian-group Fourier uncertainty principles of Tao and 
 * `CslibFrontier.Foundations.LinearAlgebra.Matrix.ChebotarevDFT.Rigidity`:
   discrete Reiman rank-`1` lower bound, universal `C_6`-spike rank-`1` upper bound, exact
   rigidities at `n ∈ {2, 3, 4, 5}`, sub-Reiman composite separations at `n ∈ {4, 6}`, Pillai
-  periodic row-folding, all-rank Shokrollahi–Spielman–Stemann lower bound, and `{-1, 0, 1}`
-  rational cyclotomic descent for `Cslib.ForMathlib.Matrix.cyclotomicPrimeDFTSquare ℚ p`.
+  periodic row-folding, Shokrollahi-Spielman-Stemann lower bound for `r < p`, and `{-1, 0, 1}`
+  rational cyclotomic descent for `Cslib.ForMathlib.Matrix.cyclotomicPrimeDFTSquare ℚ p`
+  (an `((p - 1) * p) × ((p - 1) * p)` matrix of rank at most `p`, so rigidity vanishes for
+  `r ≥ p`).
 * `CslibFrontier.Foundations.LinearAlgebra.Matrix.ChebotarevDFT.TaoUncertainty`:
   `Cslib.ForMathlib.Matrix.zmodDFT`, `Cslib.ForMathlib.Matrix.abelianDFT`, Tao's `p + 1` prime
   uncertainty inequality, bijective

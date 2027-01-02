@@ -18,8 +18,15 @@ A polynomial-time reduction from 3SAT only needs its parameter bound on width-th
 The transfer first maps any wider formula to the unsatisfiable empty clause. This preserves
 3SAT membership and the width-guarded count, and the clause count does not increase.
 
+## Main definitions
+
+* `Cslib.Complexity.widthGuard`: preserve width-three formulas and replace wider ones with
+  the unsatisfiable empty clause.
+
 ## Main results
 
+* `Cslib.Complexity.numVars_widthGuard_le`: the guarded formula has at most three variables
+  per original listed clause.
 * `Cslib.Complexity.SH.not_decidable_of_widthGuard` and
   `Cslib.Complexity.rSH.not_solves_of_widthGuard`: deterministic and bounded-error decision.
 * `Cslib.Complexity.SharpSH.not_computable_of_widthGuard` and
@@ -33,14 +40,20 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL PromiseProblem Turing.MultiTapeTM
 
-/-- Keep formulas of width at most three; replace wider ones by the empty clause. -/
-private def widthGuard (φ : CNF ℕ) : CNF ℕ :=
+/-- Keep formulas of width at most three. Replace wider ones by the empty clause. -/
+@[expose] def widthGuard (φ : CNF ℕ) : CNF ℕ :=
   if φ.all (fun c => decide (c.length ≤ 3)) then φ else [[]]
 
-private theorem computableInPolyTime_widthGuard :
+/-- The width guard is polynomial-time under the ordinary CNF encoding. -/
+theorem computableInPolyTime_widthGuard :
     ComputableInPolyTime widthGuard encCNF encCNF :=
   ComputableInPolyTime.ite' (computableInPolyTime_all_length_le 3) ComputableInPolyTime.id'
     (ComputableInPolyTime.const _)
+
+/-- The guard acts as the identity on formulas of width at most three. -/
+theorem widthGuard_eq_self {φ : CNF ℕ} (hφ : ∀ c ∈ φ, c.length ≤ 3) : widthGuard φ = φ := by
+  unfold widthGuard
+  exact ite_eq_left (List.all_eq_true.mpr fun c hc => decide_eq_true (hφ c hc))
 
 private theorem width_widthGuard (φ : CNF ℕ) : ∀ c ∈ widthGuard φ, c.length ≤ 3 := by
   unfold widthGuard
@@ -55,6 +68,12 @@ private theorem length_widthGuard_le (φ : CNF ℕ) : (widthGuard φ).length ≤
   · rcases φ with _ | ⟨c, φ⟩
     · simp at hw
     · simp
+
+/-- The number of distinct variables after guarding is at most three times the original
+clause count, including for inputs wider than three. -/
+theorem numVars_widthGuard_le (φ : CNF ℕ) : (widthGuard φ).numVars ≤ 3 * φ.length :=
+  (CNF.numVars_le_mul_length (width_widthGuard φ)).trans
+    (Nat.mul_le_mul_left 3 (length_widthGuard_le φ))
 
 private theorem not_mem_ThreeSAT_nil : ([[]] : CNF ℕ) ∉ ThreeSAT :=
   fun ⟨_, _, hσ⟩ => Bool.false_ne_true hσ

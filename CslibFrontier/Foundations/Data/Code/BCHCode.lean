@@ -13,7 +13,7 @@ public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 public import CslibFrontier.Foundations.Data.Code.RootGenerator
 import CslibFrontier.Foundations.Data.Code.BCHBound
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
-import Mathlib.FieldTheory.Finite.Basic
+import CslibFrontier.Foundations.FieldTheory.Finite.ElementOrder
 import Mathlib.FieldTheory.Finite.GaloisField
 import Mathlib.RingTheory.Polynomial.Cyclotomic.Basic
 
@@ -135,19 +135,11 @@ theorem mem_bchCode_iff_reedSolomon (hα : orderOf α = n) (b δ : ℕ) (c : Fin
   rw [pow_right_comm, pow_add, pow_add, pow_one,
     ← mul_assoc, ← mul_assoc, div_mul_cancel₀ _ (pow_ne_zero _ hne)]
 
-private theorem bch_dvd (hα : α ^ n = 1) (b δ : ℕ) :
-    rootGenerator F (bchRoots α b δ) ∣ X ^ n - 1 := by
-  classical
-  apply rootGenerator_dvd_X_pow_sub_one
-  rw [bchRoots, forall_mem_image]
-  intro j _
-  rw [pow_right_comm, hα, one_pow]
-
 /-- Any period of the defining element gives a cyclic code. -/
 theorem isCyclicSubmodule_bchCode (hα : α ^ n = 1) (b δ : ℕ) :
     IsCyclicSubmodule (bchCode F n α b δ) := by
-  apply isCyclicSubmodule_cyclicCodeOfGen
-  exact bch_dvd F hα b δ
+  classical
+  exact isCyclicSubmodule_cyclicCodeOfGen (rootGenerator_image_pow_dvd_X_pow_sub_one F hα _ _)
 
 /-- The designed distance is a lower bound at the full period of `α`. The minimum
 distance of a code with just the zero word is infinite in this library. -/
@@ -166,11 +158,7 @@ theorem finrank_bchCode (n : ℕ) (hα : IsIntegral F α) (b δ : ℕ) :
     Module.finrank F (bchCode F n α b δ) =
       n - (rootGenerator F (bchRoots α b δ)).natDegree :=
   finrank_cyclicCodeOfGen n _
-    (rootGenerator_monic F _ (by
-      classical
-      intro x hx
-      obtain ⟨j, _, rfl⟩ := mem_image.mp hx
-      exact hα.pow _)).ne_zero
+    (by classical exact (rootGenerator_image_pow_monic F hα _ _).ne_zero)
 
 end
 
@@ -186,7 +174,8 @@ theorem card_excessRoots (hn : 0 < n) (hα : orderOf α = n) (b δ : ℕ) :
       n - (δ - 1) - Module.finrank F (bchCode F n α b δ) := by
   intro s
   have hp := IsPrimitiveRoot.iff_orderOf.mpr hα
-  have hdiv : rootGenerator F s ∣ X ^ n - 1 := bch_dvd F hp.pow_eq_one b δ
+  have hdiv : rootGenerator F s ∣ X ^ n - 1 :=
+    rootGenerator_image_pow_dvd_X_pow_sub_one F hp.pow_eq_one _ _
   have hne : (X ^ n - 1 : F[X]) ≠ 0 := by simpa using X_pow_sub_C_ne_zero hn (1 : F)
   have hg := ne_zero_of_dvd_ne_zero hne hdiv
   have hs : s ⊆ ((rootGenerator F s).rootSet E).toFinset := by
@@ -194,16 +183,10 @@ theorem card_excessRoots (hn : 0 < n) (hα : orderOf α = n) (b δ : ℕ) :
     rw [Set.mem_toFinset, mem_rootSet_of_ne hg]
     exact (rootGenerator_dvd_iff s _).mp (dvd_refl _) x hx
   have hc : Fintype.card ((rootGenerator F s).rootSet E) = (rootGenerator F s).natDegree := by
-    have : NeZero n := ⟨hn.ne'⟩
-    have hnF : (n : F) ≠ 0 := fun h => hp.neZero'.out (by
-      simpa using congrArg (algebraMap F E) h)
-    apply card_rootSet_eq_natDegree
-    · exact (X_pow_sub_one_separable_iff.mpr hnF).of_dvd hdiv
-    · refine Splits.of_dvd ?_ (Polynomial.map_ne_zero hne) (Polynomial.map_dvd _ hdiv)
-      simpa using X_pow_sub_one_splits hp
-  have hdeg := natDegree_le_of_dvd hdiv hne
-  rw [show (X ^ n - 1 : F[X]).natDegree = n by
-    simpa using natDegree_X_pow_sub_C (n := n) (1 : F)] at hdeg
+    have h := separable_and_splits_of_dvd_X_pow_sub_one hn hα hdiv
+    exact card_rootSet_eq_natDegree h.1 h.2
+  have hdim : Module.finrank F (bchCode F n α b δ) + (rootGenerator F s).natDegree = n :=
+    finrank_cyclicCodeOfGen_add_natDegree hn hdiv
   have hupper : s.card ≤ δ - 1 := card_image_le.trans (card_range _).le
   have hlower : min n (δ - 1) ≤ s.card := by
     apply le_card_of_inj_on_range (fun i => α ^ (b + i))
@@ -212,7 +195,7 @@ theorem card_excessRoots (hn : 0 < n) (hα : orderOf α = n) (b δ : ℕ) :
     apply hp.injOn_pow_mul (pow_ne_zero b (hp.ne_zero hn.ne'))
       (mem_range.mpr (lt_min_iff.mp hi).1) (mem_range.mpr (lt_min_iff.mp hj).1)
     simpa only [← pow_add, Nat.add_comm _ b] using he
-  rw [card_sdiff_of_subset hs, Set.toFinset_card, hc, bchCode, finrank_cyclicCodeOfGen n _ hg]
+  rw [card_sdiff_of_subset hs, Set.toFinset_card, hc]
   omega
 
 variable [FiniteDimensional F E]
@@ -335,13 +318,10 @@ theorem minDist_bchCode_binary_length_fifteen [DecidableEq F] (hq : Fintype.card
 private example : ∃ ξ : GaloisField 2 4, orderOf ξ = 15 ∧
     7 ≤ Module.finrank (ZMod 2) (bchCode (ZMod 2) 15 ξ 3 3) ∧
     minDist (bchCode (ZMod 2) 15 ξ 3 3 : Set (Fin 15 → ZMod 2)) = 5 := by
-  let E := GaloisField 2 4
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have hOrder : orderOf (u : E) = 15 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 4 (by decide)]
-    rfl
+  obtain ⟨u, hOrder⟩ : ∃ u : GaloisField 2 4, orderOf u = 15 :=
+    exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 4 (by decide)]; decide)
   refine ⟨u, hOrder, ?_, minDist_bchCode_binary_length_fifteen (ZMod 2) (by decide) hOrder⟩
-  have hRed := redundancy_bchCode_le (ZMod 2) 15 (u : E) 3 3
+  have hRed := redundancy_bchCode_le (ZMod 2) 15 u 3 3
   rw [GaloisField.finrank 2 (by decide : (4 : ℕ) ≠ 0)] at hRed
   omega
 
@@ -386,16 +366,14 @@ theorem exists_binary_linear_code_distance_five (m : ℕ) :
     refine ⟨⊥, ?_, by simp⟩
     rw [Submodule.bot_coe, minDist_singleton]
     exact le_top
-  let E := GaloisField 2 m
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have ho : orderOf (u : E) = 2 ^ m - 1 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 m hm0]
-  refine ⟨bchCode (ZMod 2) (2 ^ m - 1) (u : E) 1 5,
+  obtain ⟨u, ho⟩ : ∃ u : GaloisField 2 m, orderOf u = 2 ^ m - 1 :=
+    exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 m hm0])
+  refine ⟨bchCode (ZMod 2) (2 ^ m - 1) u 1 5,
     le_minDist_bchCode (F := ZMod 2) ho 1 5, ?_⟩
   have hr := redundancy_bchCode_binary_narrow (F := ZMod 2)
-    (by rw [ZMod.card]) (2 ^ m - 1) (u : E) 2
+    (by rw [ZMod.card]) (2 ^ m - 1) u 2
   rw [GaloisField.finrank 2 hm0] at hr
-  have hr' : 2 ^ m - 1 - Module.finrank (ZMod 2) (bchCode (ZMod 2) (2 ^ m - 1) (u : E) 1 5) ≤
+  have hr' : 2 ^ m - 1 - Module.finrank (ZMod 2) (bchCode (ZMod 2) (2 ^ m - 1) u 1 5) ≤
       2 * m := hr
   omega
 

@@ -164,9 +164,10 @@ theorem advantage_ccaGame_encryptThenMAC_le (E : SymmetricCipher) (M : MACScheme
   exact NNReal.coe_le_coe.mp (by simpa using hae)
 
 /-- End-to-end finite IND-CCA advantage bound for `prfEncryptThenMAC family hpoly hlen`
-([BonehShoup2023], Theorems 5.2, 6.2, and 9.2): bounds the CCA advantage of any `q`-query
-adversary by the actual PRF advantages of the constructed distinguishers at `n` and `2 * n` plus
-`2 * q ^ 2 / 2 ^ n + 4 * q / 2 ^ (2 * n)`. -/
+([BonehShoup2023], Theorems 5.2, 6.2, 9.1, and 9.2): bounds the CCA advantage of any `q`-query
+adversary by the sum of the two fixed-bit (`false` and `true`) PRF advantages of
+`cpaToPrfDistinguisher cpaRed` at `n`, plus `4 * q` times the PRF advantage of
+`macToPrfDistinguisher forger` at `2 * n`, plus `2 * q ^ 2 / 2 ^ n + 4 * q / 2 ^ (2 * n)`. -/
 theorem advantage_ccaGame_prfEncryptThenMAC_le
     {family : List Bool → List Bool → List Bool}
     (hpoly : ComputableInPolyTime (fun pair => family pair.1 pair.2)

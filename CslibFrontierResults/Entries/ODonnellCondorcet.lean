@@ -110,4 +110,5 @@ register_result "odonnell-arrow-three-rules" where
   scope := "If the elections 0 vs. 1, 1 vs. 2 and 2 vs. 0 are decided by voting rules F 0, F 1, \
     F 2, each unanimous in both directions, and every profile of rankings has a Condorcet \
     winner, then F 0 = F 1 = F 2, and (for a finite electorate) all three are the dictator \
-    x ↦ x i for some voter i. Part (b), more than three candidates, is not covered."
+    x ↦ x i for some voter i. Part (b), more than three candidates, is registered separately as \
+    odonnell-arrow-many-candidates."

@@ -12,9 +12,13 @@ authority to act. The repository's ownership, review and validation rules govern
 
 ## Move each PR toward a disposition
 
-Start with `scripts/tender_report.py`. Keep a private worklist with the actual base, exact head,
-owner, assigned agent, blocker and next action. Record a deferred PR's wake condition so it
-returns when a claim lapses, a dependency lands, or its author pushes. Prefer outside contributors
+Start on trusted current `main` with `./frontier tender --actions --json` or its direct equivalent
+`python3 -B scripts/tender_report.py --actions --json`. Keep the detailed sections alongside
+the action rows. Narrow a recheck with `--pr NUMBER`. Use `./frontier status NUMBER --thread`
+for discussion and `./frontier conflicts PATH ...` before assigning overlapping repairs.
+Check inline reviews separately. [Tend bump/next daily and land weekly](../../../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly).
+Track each PR's actual base, exact head, owner, agent, blocker, next action and wake condition
+privately. Revisit on claim expiry, dependency landing or a new push. Prefer outside contributors
 and work already near landing. Recheck live discussion, head, stack dependencies and required
 checks at transitions. Refresh the review basis when the actual base or cited source
 changes, even at an unchanged PR head. A stale report is a lead.
@@ -77,13 +81,14 @@ and nearby acceptable work in a fresh context. Record false positives and unchec
 
 - Never run unbounded or multi-round autonomous script- or tooling-hardening loops (including
   repeated regex, parser, or static-check hardening waves over `scripts/` or `tools/`).
-- Follow the binding maintainer sign-off rule in
+- Follow the binding `#13224` scope rule in
   [policy/workflow.md](../../../policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening)
-  and [policy/review.md](../../../policy/review.md#approve-and-queue): any change that weakens a
-  CI gate, adds baseline/allowlist entries, modifies `.github/workflows/` or permissions (outside
-  non-weakening broken-CI repairs), relaxes `policy/`/`AGENTS.md`, or makes a non-exempt
-  net-positive diff across `{scripts/, tools/, policy/, AGENTS.md, .agents/}` requires recorded
-  human maintainer authorization before queueing (purely additive `tools/viz/` pages,
-  `scripts/test_*.py` tests, strictly stricter `scripts/` checks, non-weakening CI/tool bug fixes,
-  and non-weakening net-zero/net-negative cleanups are exempt), in addition to author self-check
-  and independent non-author review.
+  and [policy/review.md](../../../policy/review.md#approve-and-queue): explicit human maintainer
+  scope authorization (scope only, never labeled human diff review unless a human read the diff)
+  is required for always-required security/toolchain/relaxation triggers, net-positive
+  policy/governance edits (including `review/rubrics/`), and net-positive queue, review, CI,
+  axiom, and soundness-gate enforcement edits; ordinary non-exempt net-positive `scripts/` and
+  `tools/` PRs instead require two independent non-author `**APPROVE**` reviews with distinct
+  `<reviewer-id>`s; exempt minor map/viz/site/doc-presentation tweaks, non-weakening test-only
+  edits, strictly scoped broken-CI/tool bug fixes, and non-overriding net-zero/net-negative
+  cleanups need one independent non-author review, in addition to author self-check and full CI.

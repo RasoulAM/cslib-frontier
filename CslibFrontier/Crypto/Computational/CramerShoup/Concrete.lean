@@ -829,7 +829,8 @@ private theorem maulCond_cramerShoupCollidingEMaul
   have hmWord : (if bit then F.smul (d n, 0, F.encode (d n) (F.generator (d n)))
       else F.encode (d n) (F.generator (d n))) = F.encode (d n) mVal := by
     cases bit <;> simp [mVal, hm0]
-  supp_cases hct [cramerShoupEncryptProb, hpkWF, ↓reduceIte, hmWord] with ⟨b, hb, rfl⟩
+  supp_cases hct [cramerShoupEncryptProb, hpkWF, hmWord, (hmem _ _).mpr ⟨_, rfl⟩, Bool.and_self,
+    ↓reduceIte] with ⟨b, hb, rfl⟩
   have hctEq := F.exists_cramerShoupEncrypt_of_key H d hpk rfl
     (mVal := mVal) (adWord := []) (b := b)
   set pkVal := F.withKey.cramerShoupPublicKey (d n, hk) (a : ZMod (F.order (d n)))
@@ -888,12 +889,14 @@ theorem advantage_cca2GameOn_cramerShoupCollidingEMaul_eq_one
         (F.cramerShoupKeyGenProb d keyLen) (F.cramerShoupEncryptProb H isElem d)
         (F.cramerShoupDecryptOpt H isElem d) (F.cramerShoupCollidingEMaulAdversary d) true n)) =
       1 := by
-  refine advantage_cca2GameOn_maulAdversary (fun keys _ => ?_)
+  refine advantage_cca2GameOn_maulAdversary (fun keys hkeys => ?_)
     (fun bit keys hkeys ct hct => F.maulCond_cramerShoupCollidingEMaul H hmem d keyLen hcol
       bit hkeys hct)
+  obtain ⟨_, _, _, _, _, _, hpkWF, _, _⟩ :=
+    F.exists_of_mem_support_cramerShoupKeyGenProb hmem d keyLen hkeys
   have hm0 : F.smul (d n, 0, F.encode (d n) (F.generator (d n))) = F.encode (d n) 0 := by
     simpa using F.smul_encode (d n) 0 (F.generator (d n))
-  simp only [cramerShoupValid, hm0, (hmem _ _).mpr ⟨_, rfl⟩, Bool.and_self]
+  simp only [cramerShoupValid, hpkWF, hm0, (hmem _ _).mpr ⟨_, rfl⟩, Bool.and_self]
 
 /-- Any concrete 1CCA security predicate admitting `cramerShoupCollidingEMaulAdversary` at `(n, r)`
 cannot hold with error `ε n r < 1` when `H` collides on `(v, w, e + g, [])` and `(v, w, e, [])`
@@ -986,8 +989,10 @@ theorem advantage_cca2ADGameOn_cramerShoupCollidingAD_eq_one
         (F.cramerShoupKeyGenProb d keyLen) (F.cramerShoupADEncryptProb encAD H isElem d)
         (F.cramerShoupADDecryptOpt H isElem d)
         (F.cramerShoupCollidingADAdversary encAD d ad₀ ad₁) bit n) = PMF.pure bit := by
-    refine eval_cca2ADGameOn_adIgnoreAdversary (fun _ _ => by
-        simp [cramerShoupValid, hm0, (hmem _ _).mpr ⟨_, rfl⟩])
+    refine eval_cca2ADGameOn_adIgnoreAdversary (fun keys hkeys => by
+        obtain ⟨_, _, _, _, _, _, hpkWF, _, _⟩ :=
+          F.exists_of_mem_support_cramerShoupKeyGenProb hmem d keyLen hkeys
+        simp [cramerShoupValid, hpkWF, hm0, (hmem _ _).mpr ⟨_, rfl⟩])
       (fun _ _ => had) fun keys hkeys ct hct => ?_
     obtain ⟨hk, a, sk, hhkLen, ha0, hskValid, hpkWF, hpk, hsk⟩ :=
       F.exists_of_mem_support_cramerShoupKeyGenProb hmem d keyLen hkeys
@@ -995,7 +1000,8 @@ theorem advantage_cca2ADGameOn_cramerShoupCollidingAD_eq_one
     have hmWord : (if bit then F.encode (d n) (F.generator (d n))
         else F.smul (d n, 0, F.encode (d n) (F.generator (d n)))) = F.encode (d n) mVal := by
       cases bit <;> simp [mVal, hm0]
-    supp_cases hct [cramerShoupADEncryptProb, hpkWF, ↓reduceIte, hmWord] with ⟨b, hb, rfl⟩
+    supp_cases hct [cramerShoupADEncryptProb, hpkWF, hmWord, (hmem _ _).mpr ⟨_, rfl⟩, Bool.and_self,
+      ↓reduceIte] with ⟨b, hb, rfl⟩
     have hb0 : (b : ZMod (F.order (d n))) ≠ 0 :=
       F.withKey.natCast_ne_zero_of_mem_sampleNonzeroExp n _ hb
     have hctEq := F.exists_cramerShoupEncrypt_of_key H d hpk rfl

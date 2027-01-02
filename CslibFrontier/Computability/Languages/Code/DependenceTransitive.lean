@@ -113,7 +113,7 @@ theorem depSpan_exchange (hD : IsDependenceSystem D) {X : Set S} {y z : S}
     z ∈ depSpan D (insert y X) := by
   rcases hyz with hyz | ⟨X', hX', hind, hdep⟩
   · rcases hyz with rfl | hyX
-    · exact Or.inl (Set.mem_insert _ _)
+    · exact Or.inl (Set.mem_insert_self _ _)
     · exact (hy (Or.inl hyX)).elim
   by_cases hzX : z ∈ X
   · exact Or.inl (Set.mem_insert_of_mem _ hzX)
@@ -154,7 +154,7 @@ theorem isDependenceSystem_closureDependence
   · rintro ⟨a, haL, ha⟩
     obtain ⟨F, hF, hfin, haF⟩ := halg _ a ha
     refine ⟨insert a F, Set.insert_subset haL fun x hx => (hF hx).1, hfin.insert a,
-      Set.insert_nonempty _ _, a, Set.mem_insert _ _, σ.monotone (fun x hx => ?_) haF⟩
+      Set.insert_nonempty _ _, a, Set.mem_insert_self _ _, σ.monotone (fun x hx => ?_) haF⟩
     exact ⟨Set.mem_insert_of_mem _ hx, (hF hx).2⟩
   · rintro ⟨L', hL', -, -, b, hb, hbL'⟩
     exact ⟨b, hL' hb, σ.monotone (Set.sdiff_subset_sdiff_left hL') hbL'⟩
@@ -183,7 +183,7 @@ theorem depSpan_closureDependence
   obtain ⟨G, hGF, hG⟩ :=
     hfin.exists_le_minimal (show F ∈ {G | G ⊆ F ∧ a ∈ σ G} from ⟨le_rfl, haF⟩)
   have haG : a ∉ G := fun h => haX (hFX (hGF h))
-  refine Or.inr ⟨G, hGF.trans hFX, fun ⟨b, hbG, hb⟩ => ?_, a, Set.mem_insert _ _, ?_⟩
+  refine Or.inr ⟨G, hGF.trans hFX, fun ⟨b, hbG, hb⟩ => ?_, a, Set.mem_insert_self _ _, ?_⟩
   · have hsub : G ⊆ σ (G \ {b}) := fun x hx => by
       by_cases hxb : x = b
       · exact hxb ▸ hb
@@ -270,7 +270,7 @@ theorem notCode_transitivity_counterexample :
   · rintro (h | ⟨X', hX', -, hdep⟩)
     · simp [z, u, v] at h
     · refine hdep (h₃.anti (Set.insert_subset (by simp) (hX'.trans ?_)))
-      exact Set.insert_subset_insert (Set.singleton_subset_iff.mpr (Set.mem_insert _ _))
+      exact Set.insert_subset_insert (Set.singleton_subset_iff.mpr (Set.mem_insert_self _ _))
   · exact Set.insert_subset (Or.inl (Set.mem_insert_of_mem _ rfl))
       (Set.singleton_subset_iff.mpr hw)
   · rwa [Set.insert_comm z v, Set.pair_comm z w]

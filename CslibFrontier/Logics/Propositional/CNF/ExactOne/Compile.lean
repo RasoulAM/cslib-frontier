@@ -29,6 +29,7 @@ satisfiability are preserved.
 
 * `PositiveExactOneCompile.rawFormula`: the structured-variable positive compiler.
 * `PositiveExactOneCompile.formula`: its compact natural-variable output.
+* `PositiveExactOneCompile.extendAssignment`: fill the two sets of local auxiliary variables.
 
 ## Main results
 
@@ -57,6 +58,28 @@ def rawFormula (φ : CNF V) : CNF (Variable V) :=
 
 /-- Compact natural names for all output variables. -/
 def formula [DecidableEq V] (φ : CNF V) : CNF ℕ := (rawFormula φ).compact
+
+/-- Extend a source assignment through the signed and positive exact-one clause replacements. -/
+def extendAssignment (φ : CNF V) (σ : V → Bool) : Variable V → Bool :=
+  PositiveExactOne.extend (FromSAT.formula φ) (FromSAT.assignment φ σ)
+
+/-- On width-at-most-three formulas, the extended assignment satisfies the raw positive
+formula exactly when the source assignment satisfies the original CNF. -/
+theorem evalOne_rawFormula_extendAssignment (φ : CNF V) (σ : V → Bool)
+    (hw : ∀ c ∈ φ, c.length ≤ 3) :
+    (rawFormula φ).evalOne (extendAssignment φ σ) = φ.eval σ :=
+  (PositiveExactOne.evalOne_formula_extend _ _).trans (FromSAT.evalOne_formula_assignment _ _ hw)
+
+/-- Reading the inherited variables of a satisfying raw assignment satisfies the original CNF. -/
+theorem eval_source_of_rawFormula {φ : CNF V} {τ : Variable V → Bool}
+    (hτ : (rawFormula φ).evalOne τ = true) :
+    φ.eval (fun v => τ (.inl (.inl v))) = true :=
+  FromSAT.formula_sound φ _ (PositiveExactOne.evalOne_of_formula _ τ hτ)
+
+/-- Every occurring source variable has an inherited label in the raw positive formula. -/
+theorem sourceVariable_mem_rawFormula {φ : CNF V} (hw : ∀ c ∈ φ, c.length ≤ 3)
+    {v : V} (hv : v ∈ φ.vars) : .inl (.inl v) ∈ (rawFormula φ).vars :=
+  PositiveExactOne.sourceVariable_mem_formula ((FromSAT.inl_mem_vars_formula φ hw v).mpr hv)
 
 /-- Both local stages have constant size: at most 169 clauses per source clause. -/
 theorem length_rawFormula_le (φ : CNF V) : (rawFormula φ).length ≤ 169 * φ.length := by

@@ -46,7 +46,7 @@ depends additionally on `PartiallyBlindSig.ForkPass` and `DiscreteLog`.
 
 * Masayuki Abe and Tatsuaki Okamoto, *Provably Secure Partially Blind Signatures*, CRYPTO 2000.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Sections 19.2 and 19.6.
+  Version 0.6][BonehShoup2023], Sections 19.2, 19.6, 19.7.2, and 19.8.
 * [D. Pointcheval, J. Stern, *Security Arguments for Digital Signatures and Blind
   Signatures*][PointchevalStern2000].
 * [M. Bellare, G. Neven, *Multi-Signatures in the Plain Public-Key Model and a General Forking

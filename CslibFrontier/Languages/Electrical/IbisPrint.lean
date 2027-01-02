@@ -29,11 +29,16 @@ and per row.
 model_name R_pin L_pin C_pin` with a row per pin; for each model the line `[Model] name`, the rows
 `Model_type` and `C_comp`, then the keywords present among `[Voltage Range]`, `[Pulldown]`,
 `[Pullup]`, `[GND Clamp]`, `[POWER Clamp]` and `[Ramp]`, in this order, and its waveforms; and
-`[End]`. Rows are indented by a space, words are separated by single spaces, and values are
-written by `Cslib.Electrical.Text.printValue` (an integer, then `e-k`), without scaling factors;
-`NA` stands for a missing value. Ignored keywords are not printed; in particular the `[Copyright]`
-text, which IBIS 8.0 §4 (p. 33) requires to be kept verbatim in derivative models, is not written,
-so a printed file is not a derivative model in that sense.
+`[End]`. Rows are indented by a space, words are separated by single spaces, `R_load` and waveform
+fixture rows emit `=` between the subparameter name and its value (`R_load = ...`,
+`R_fixture = ...`, `V_fixture = ...`; IBIS 8.0 §6.1, locator not verified), and values are written
+by `Cslib.Electrical.Text.printValue` (an integer, then `e-k`), without scaling factors; `NA`
+stands for a missing value. `print` targets `Cslib.Electrical.Ibis.parse`'s subset rather than
+standalone IBIS 8.0 conformance: ignored keywords are not stored in `IbisFile` and are not printed,
+including the IBIS-required `[File Name]` and `[File Rev]` (§4, locator not verified),
+`[Manufacturer]` (§5, locator not verified), and `[Copyright]` (§4, p. 33, locator not verified),
+which IBIS 8.0 requires to be kept verbatim in derivative models, so a printed file is neither a
+standalone conformant IBIS 8.0 file nor a derivative model in that sense.
 
 **The printable form** (`Cslib.Electrical.Ibis.IbisFile.isPrintable`): the version is one of
 `Cslib.Electrical.Ibis.versions`; names are words of printable ASCII characters other than `|`
@@ -121,11 +126,11 @@ private def optRow {α : Type} (n : String) (f : α → List (List Char)) :
 /-- The rows of `[Ramp]`. -/
 private def rampRows (r : Ramp) : List (List (List Char)) :=
   optRow "dV/dt_r" slopeWords r.rise ++ optRow "dV/dt_f" slopeWords r.fall ++
-    optRow "R_load" (fun q => [printValue q]) r.rLoad
+    optRow "R_load" (fun q => ["=".toList, printValue q]) r.rLoad
 
 /-- The words of a fixture row. -/
 private def fixtureWords (f : FixtureValue) : List (List Char) :=
-  [f.param.name.toList, printValue f.value]
+  [f.param.name.toList, "=".toList, printValue f.value]
 
 /-- The block of a waveform. -/
 private def waveformBlock (w : Waveform) : Block :=
@@ -344,6 +349,8 @@ private theorem dropEq_cons {w : List Char} (h : w ≠ ['=']) (ws : List (List C
     dropEq (w :: ws) = w :: ws := by
   simp [dropEq, h]
 
+private theorem dropEq_eq (ws : List (List Char)) : dropEq (['='] :: ws) = ws := rfl
+
 private theorem printValue_ne_eq (q : ℚ) : printValue q ≠ ['='] := fun h =>
   not_mem_printValue (c := '=') (by decide) q (h ▸ List.mem_singleton_self _)
 
@@ -363,6 +370,8 @@ private theorem good_of_wordOk {w : List Char} (h : wordOk w = true) : Good w :=
   simp only [wordOk, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
     List.all_eq_true, bne_iff_ne, ne_eq, and_assoc] at h
   exact ⟨h.1, h.2⟩
+
+private theorem good_eq : Good "=".toList := good_of_wordOk (by decide)
 
 private theorem digit_ascii {c : Char} (h : c.isDigit = true) :
     isAsciiChar c = true ∧ isBlank c = false ∧ c ≠ '\n' ∧ c ≠ '|' := by
@@ -641,7 +650,7 @@ private theorem ramp_print {r : Ramp} (h : rampOk r = true) :
     simp only [rampOk, Bool.and_eq_true, Option.all_some, Option.all_none, Bool.true_and,
       Bool.and_true] at h <;>
     simp +decide [ramp, noArgs, rampRows, optRow, rowNotes, rowNote, rowArgs,
-      dropEq_cons (printValue_ne_eq _), single, *, slopeCorners_slopeWords, val_printValue]
+      dropEq_eq, single, *, slopeCorners_slopeWords, val_printValue]
 
 private theorem waveformOf_print {w : Waveform} (h : waveformOk w = true) :
     waveformOf (waveformBlock w) = .ok (some w) := by
@@ -659,7 +668,7 @@ private theorem waveformOf_print {w : Waveform} (h : waveformOk w = true) :
   have hfm : (fs.map fixtureWords).mapM fixtureRow = .ok fs := by
     simpa [List.mapM_map] using Except.mapM_eq_ok_map (g := id) fun f hf' => by
       simp [fixtureRow, fixtureWords, (fixtureParam_ok _).1,
-        dropEq_cons (printValue_ne_eq _), single, val_printValue (hv f hf')]
+        show "=".toList = ['='] from rfl, dropEq_eq, single, val_printValue (hv f hf')]
   have htm : (tb.map rowWords).mapM tableRow = .ok tb := by
     simpa [List.mapM_map, Function.comp_def] using
       Except.mapM_eq_ok_map (g := id) fun r hr => tableRow_rowWords (ht r hr)
@@ -825,7 +834,7 @@ private theorem blockOk_modelBlocks {m : Model} (h : (Section.model m).isPrintab
     · exact rowWordsOk_optRow (by decide) hr'.1.1 (fun _ => good_slopeWords) hrow
     · exact rowWordsOk_optRow (by decide) hr'.1.2 (fun _ => good_slopeWords) hrow
     · exact rowWordsOk_optRow (by decide) hr'.2
-        (fun _ hq => List.forall_mem_singleton.2 (good_printValue hq)) hrow
+        (fun _ hq => by simpa using ⟨good_eq, good_printValue hq⟩) hrow
   · have hw' := List.all_eq_true.1 hwf w hw
     simp only [waveformOk, Bool.and_eq_true, List.all_eq_true] at hw'
     refine ⟨by simp [waveformBlock], fun row hrow => ?_⟩
@@ -833,7 +842,7 @@ private theorem blockOk_modelBlocks {m : Model} (h : (Section.model m).isPrintab
     rcases hrow with ⟨f, hf, rfl⟩ | ⟨x, hx, rfl⟩
     · exact ⟨by simp [fixtureWords], by
         simpa [fixtureWords] using
-          ⟨good_of_wordOk (fixtureParam_ok f.param).2.2, good_printValue (hw'.1.2 f hf)⟩⟩
+          ⟨good_of_wordOk (fixtureParam_ok f.param).2.2, good_eq, good_printValue (hw'.1.2 f hf)⟩⟩
     · exact ⟨by simp [rowWords], good_rowWords (hw'.2 x hx)⟩
 
 private theorem blockOk_toBlocks {F : IbisFile} (h : F.isPrintable = true) :
@@ -884,5 +893,22 @@ theorem parse_print {F : IbisFile} (h : F.isPrintable = true) : parse (print F) 
   simp [parse, print, hascii, hlines, lex_blocks hbs, group_blocks, readBlocks_toBlocks h]
 
 end RoundTrip
+
+/-! ### Printing format witnesses -/
+
+/-- `print` emits `=` for `R_load`, `R_fixture`, and `V_fixture` (not bare `R_load 50`,
+`R_fixture 50`, `V_fixture 0`) and round-trips through `parse`. -/
+private example :
+    let F : IbisFile := ⟨"8.0".toList, [.model {
+      name := "M".toList, modelType := .output, cComp := ⟨0, none, none⟩,
+      voltageRange := none, pulldown := none, pullup := none, gndClamp := none,
+      powerClamp := none, ramp := some ⟨none, none, some 50⟩,
+      waveforms := [⟨true, [⟨.rFixture, 50⟩, ⟨.vFixture, 0⟩], []⟩] }]⟩
+    print F =
+        "[IBIS Ver] 8.0\n[Model] M\n Model_type Output\n C_comp 0 NA NA\n" ++
+        "[Ramp] \n R_load = 50\n[Rising Waveform] \n R_fixture = 50\n" ++
+        " V_fixture = 0\n[End] \n" ∧
+      parse (print F) = .ok ⟨F, []⟩ :=
+  ⟨by decide +kernel, parse_print (by decide +kernel)⟩
 
 end Cslib.Electrical.Ibis

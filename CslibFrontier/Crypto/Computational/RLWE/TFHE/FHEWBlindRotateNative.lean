@@ -261,9 +261,7 @@ theorem apBlindRotateResidues_eq {n d q ℓ B_r r : ℕ} (hq : d ≠ 0 → 0 < q
     apBlindRotateResidues d q b_g ℓ B_r (apBootKeyResidues bk) (polyResidues a) b.val
         (polyResidues tv.coeffs) =
       ctResidues (apBlindRotate b_g bk a b tv) := by
-  have hzero : List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs :=
-    List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
-  rw [apBlindRotateResidues, hzero]
+  rw [apBlindRotateResidues, ← polyResidues_zero]
   change apBlindRotateAccResidues d q b_g ℓ B_r (apBootKeyResidues bk) (polyResidues a) b.val
     (ctResidues ⟨0, tv⟩) = _
   rw [apBlindRotateAccResidues_eq hq, apBlindRotate]

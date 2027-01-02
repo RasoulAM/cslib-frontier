@@ -9,14 +9,11 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Stochastic
+public import CslibFrontier.GameTheory.MixedStrategy
 public import CslibFrontier.GameTheory.Strategic.Potential
 public import CslibFrontier.GameTheory.Strategic.Smooth
 public import Mathlib.Logic.Relation
 import CslibFrontier.Tactic.SumRing
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Fintype.Card
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
 /-!
@@ -29,14 +26,18 @@ congestion games, [Roughgarden2007Routing], Example 18.7, p. 467), Goemans, Mirr
 of the unilateral best-response dynamics graph.
 
 Unlike pure Nash equilibria, sink equilibria exist in every finite nonempty game and are reachable
-from every starting strategy profile. Under a lazy random-player best-response Markov chain
-(picking a player uniformly at random and moving it to a best response, staying put when already at
-a best response), every sink equilibrium `Q` is closed under transitions and therefore supports a
-stationary distribution `π` (via `Matrix.exists_vecMul_eq_self_of_mem_rowStochastic`). When the
-game combines `(λ, μ)`-smoothness with a bounded unilateral externality constant `α`
+from every starting strategy profile. Under any lazy random-player best-response Markov chain
+(picking a player uniformly at random when `ι` is nonempty and drawing a best response from a
+kernel `K s i`, staying put when `s i` is already a best response; and transitioning via the
+identity matrix `1` on the unique empty profile when `ι` is empty), every sink equilibrium `Q` is
+closed under positive-probability transitions and therefore supports a stationary distribution `π`
+(via `Matrix.exists_vecMul_eq_self_of_mem_rowStochastic`). In particular, the canonical
+`lazyUniformBestResponseKernel` breaks ties uniformly over all best responses, whereas
+deterministic selectors `BestResponsePolicy` recover Dirac kernels `diracBestResponseKernel`. When
+the game combines `(λ, μ)`-smoothness with a bounded unilateral externality constant `α`
 (`socialCost (update s i a) - socialCost s ≤ α * cost i (update s i a) - cost i s`) satisfying
-`α * μ < 1`, every stationary distribution `π` of best-response dynamics has expected social cost
-at most `(α * λ) / (1 - α * μ)` times the social cost of every benchmark profile `s'`.
+`α * μ < 1`, every stationary distribution `π` of any best-response kernel `K` has expected social
+cost at most `(α * λ) / (1 - α * μ)` times the social cost of every benchmark profile `s'`.
 
 ## Main definitions
 
@@ -45,10 +46,20 @@ at most `(α * λ) / (1 - α * μ)` times the social cost of every benchmark pro
 * `Cslib.GameTheory.CostGame.IsBestResponse`, `Cslib.GameTheory.CostGame.BestResponseStep`,
   `Cslib.GameTheory.CostGame.IsSinkEquilibrium`: player best responses, strict best-response
   transitions, and sink equilibria on a `CostGame`.
-* `Cslib.GameTheory.CostGame.BestResponsePolicy`: a lazy best-response selection rule.
+* `Cslib.GameTheory.CostGame.BestResponsePolicy`: a deterministic lazy best-response selection rule.
+* `Cslib.GameTheory.CostGame.IsBestResponseKernel`,
+  `Cslib.GameTheory.CostGame.IsLazyBestResponseKernel`: randomized best-response kernels (using
+  `IsMixedStrategy`) supported on `IsBestResponse`, and their lazy refinement.
+* `Cslib.GameTheory.CostGame.diracBestResponseKernel`,
+  `Cslib.GameTheory.CostGame.lazyUniformBestResponseKernel`: deterministic Dirac kernels and the
+  canonical lazy uniform-over-best-responses kernel.
+* `Cslib.GameTheory.CostGame.bestResponseKernelMatrix`,
+  `Cslib.GameTheory.CostGame.IsBestResponseKernelStationary`: the random-player best-response
+  kernel transition matrix (identity on empty-player games) and its stationary `IsMixedStrategy`
+  profile distributions.
 * `Cslib.GameTheory.CostGame.bestResponseMatrix`,
-  `Cslib.GameTheory.CostGame.IsBestResponseStationary`: the uniform random-player best-response
-  transition matrix and its stationary probability distributions.
+  `Cslib.GameTheory.CostGame.IsBestResponseStationary`: deterministic Dirac specializations of
+  `bestResponseKernelMatrix` and `IsBestResponseKernelStationary`.
 * `Cslib.GameTheory.CostGame.HasBoundedUnilateralExternality`: unilateral social-cost externality
   bound `socialCost (update s i a) - socialCost s ≤ α * cost i (update s i a) - cost i s`.
 
@@ -63,11 +74,20 @@ at most `(α * λ) / (1 - α * μ)` times the social cost of every benchmark pro
   `Cslib.GameTheory.CostGame.isSinkEquilibrium_singleton_of_hasFIP`: singleton sink equilibria
   coincide with pure Nash equilibria, and under the FIP every sink equilibrium is a pure Nash
   singleton.
-* `Cslib.GameTheory.CostGame.exists_isBestResponseStationary_supported`: every sink equilibrium of
-  a finite `CostGame` supports a stationary distribution of any lazy best-response Markov chain.
-* `Cslib.GameTheory.CostGame.IsSmooth.expected_socialCost_le_of_isBestResponseStationary`:
-  `(α * λ) / (1 - α * μ)` expected social-cost bound for any stationary distribution of
-  best-response dynamics in a `(λ, μ)`-smooth game with bounded unilateral externality `α`.
+* `Cslib.GameTheory.CostGame.isLazyBestResponseKernel_lazyUniform`: the canonical lazy uniform
+  kernel is a lazy best-response kernel.
+* `Cslib.GameTheory.CostGame.bestResponseKernelMatrix_of_isEmpty`,
+  `Cslib.GameTheory.CostGame.bestResponseKernelMatrix_mem_rowStochastic`: identity transition in
+  zero-player games and row-stochasticity of `bestResponseKernelMatrix`.
+* `Cslib.GameTheory.CostGame.exists_isBestResponseKernelStationary_supported`,
+  `Cslib.GameTheory.CostGame.exists_isBestResponseStationary_supported`: every sink equilibrium of
+  a finite `CostGame` supports a stationary distribution of any lazy best-response kernel (and,
+  via Dirac kernels, any deterministic lazy policy).
+* `Cslib.GameTheory.CostGame.IsSmooth.expected_socialCost_le_of_isBestResponseKernelStationary`,
+  `Cslib.GameTheory.CostGame.IsSmooth.expected_socialCost_le_of_isBestResponseStationary`:
+  `(α * λ) / (1 - α * μ)` expected social-cost bound for any stationary distribution of a
+  best-response kernel (and its deterministic Dirac specialization) in a `(λ, μ)`-smooth game with
+  bounded unilateral externality `α`.
 
 ## References
 
@@ -244,85 +264,286 @@ theorem BestResponsePolicy.update_mem_of_isSinkEquilibrium {G : CostGame ι S}
     exact hQ.closed hs
       ⟨i, pol.choose s i, rfl, pol.isBestResponse s i, (pol.isBestResponse s i b).trans_lt hb⟩
 
+/-! ### Randomized best-response kernels, Markov chains, and stationary distributions -/
+
+/-- A **best-response kernel** `K` assigns, for each profile `s` and player `i`, a finite
+probability distribution `K s i : S i → ℝ` (`IsMixedStrategy (K s i)`) supported entirely on
+player `i`'s best responses `G.IsBestResponse i s`. -/
+structure IsBestResponseKernel [∀ i, Fintype (S i)] (G : CostGame ι S)
+    (K : (∀ j, S j) → ∀ i, S i → ℝ) : Prop where
+  /-- At every profile `s`, `K s i` is a mixed strategy (probability distribution) on `S i`. -/
+  isMixedStrategy : ∀ s i, IsMixedStrategy (K s i)
+  /-- Every strategy assigned positive probability by `K s i` is a best response for player `i`. -/
+  supported_on_bestResponse : ∀ s i a, 0 < K s i a → G.IsBestResponse i s a
+
+/-- A **lazy best-response kernel** is a best-response kernel `K` that keeps player `i` at `s i`
+with probability `1` (assigning `0` to every `a ≠ s i`) whenever `s i` is already a best response,
+ensuring every sink equilibrium is closed under positive-probability transitions. -/
+structure IsLazyBestResponseKernel [∀ i, Fintype (S i)] (G : CostGame ι S)
+    (K : (∀ j, S j) → ∀ i, S i → ℝ) : Prop extends G.IsBestResponseKernel K where
+  /-- When `s i` is already a best response, no strictly different strategy receives mass. -/
+  lazy : ∀ s i, G.IsBestResponse i s (s i) → ∀ a, a ≠ s i → K s i a = 0
+
+open Classical in
+/-- The **Dirac best-response kernel** associated to a deterministic selector
+`br : (∀ j, S j) → ∀ i, S i`: at profile `s`, player `i` places probability `1` on `br s i`. -/
+@[expose] def diracBestResponseKernel (br : (∀ j, S j) → ∀ i, S i) :
+    (∀ j, S j) → ∀ i, S i → ℝ :=
+  fun s i => Pi.single (br s i) 1
+
+open Classical in
+private theorem isBestResponseKernel_dirac [∀ i, Fintype (S i)] {G : CostGame ι S}
+    {br : (∀ j, S j) → ∀ i, S i} (hbr : ∀ s i, G.IsBestResponse i s (br s i)) :
+    G.IsBestResponseKernel (diracBestResponseKernel br) where
+  isMixedStrategy s i := isMixedStrategy_single (br s i)
+  supported_on_bestResponse s i a ha := by
+    have heq : a = br s i := by
+      by_contra hne
+      rw [diracBestResponseKernel, Pi.single_eq_of_ne hne] at ha
+      exact lt_irrefl 0 ha
+    exact heq ▸ hbr s i
+
+open Classical in
+private theorem BestResponsePolicy.isLazyBestResponseKernel [∀ i, Fintype (S i)]
+    {G : CostGame ι S} (pol : G.BestResponsePolicy) :
+    G.IsLazyBestResponseKernel (diracBestResponseKernel pol.choose) where
+  toIsBestResponseKernel := isBestResponseKernel_dirac pol.isBestResponse
+  lazy s i hbr a hne := by
+    rw [diracBestResponseKernel, pol.lazy s i hbr]
+    exact Pi.single_eq_of_ne hne 1
+
+open Classical in
+/-- The **canonical lazy uniform best-response kernel** of `G`: at profile `s`, if `s i` is
+already a best response for player `i`, it stays at `s i` with probability `1`; otherwise it
+distributes probability uniformly (`1 / |BR_i(s)|`) over all best responses `G.IsBestResponse i s`.
+-/
+@[expose] def lazyUniformBestResponseKernel [∀ i, Fintype (S i)] (G : CostGame ι S)
+    (s : ∀ j, S j) (i : ι) (a : S i) : ℝ :=
+  if G.IsBestResponse i s (s i) then
+    if a = s i then 1 else 0
+  else if G.IsBestResponse i s a then
+    1 / ((univ.filter fun b : S i => G.IsBestResponse i s b).card : ℝ)
+  else 0
+
+/-- The canonical `lazyUniformBestResponseKernel` is a lazy best-response kernel on any game with
+finite strategy sets. -/
+theorem isLazyBestResponseKernel_lazyUniform [∀ i, Fintype (S i)] (G : CostGame ι S) :
+    G.IsLazyBestResponseKernel (lazyUniformBestResponseKernel G) := by
+  classical
+  refine ⟨⟨fun s i => ?_, fun s i a ha => ?_⟩, fun s i hbr a hne => ?_⟩
+  · by_cases hbr : G.IsBestResponse i s (s i)
+    · have hsingle : lazyUniformBestResponseKernel G s i = Pi.single (s i) 1 := by
+        funext a
+        simp only [lazyUniformBestResponseKernel, hbr, ↓reduceIte, Pi.single_apply]
+      rw [hsingle]
+      exact isMixedStrategy_single (s i)
+    · set B : Finset (S i) := univ.filter fun b : S i => G.IsBestResponse i s b
+      obtain ⟨a₀, -, ha₀⟩ := univ.exists_min_image (fun c : S i => G.cost i (update s i c))
+        ⟨s i, mem_univ _⟩
+      have hB_pos : (0 : ℝ) < (B.card : ℝ) :=
+        Nat.cast_pos.2 (Finset.card_pos.2
+          ⟨a₀, mem_filter.2 ⟨mem_univ _, fun c => ha₀ c (mem_univ c)⟩⟩)
+      refine isMixedStrategy_iff.2 ⟨fun a => ?_, ?_⟩
+      · simp only [lazyUniformBestResponseKernel, hbr, ↓reduceIte]
+        split_ifs
+        · positivity
+        · exact le_rfl
+      · simp only [lazyUniformBestResponseKernel, hbr, ↓reduceIte, sum_ite, sum_const_zero,
+          add_zero, sum_const, nsmul_eq_mul]
+        exact mul_one_div_cancel hB_pos.ne'
+  · simp only [lazyUniformBestResponseKernel] at ha
+    split_ifs at ha with hbr heq habr
+    · exact heq ▸ hbr
+    · exact (lt_irrefl 0 ha).elim
+    · exact habr
+    · exact (lt_irrefl 0 ha).elim
+  · simp only [lazyUniformBestResponseKernel, hbr, ↓reduceIte, hne]
+
+private theorem IsLazyBestResponseKernel.update_mem_of_isSinkEquilibrium [∀ i, Fintype (S i)]
+    {G : CostGame ι S} {K : (∀ j, S j) → ∀ i, S i → ℝ} (hK : G.IsLazyBestResponseKernel K)
+    {Q : Set (∀ i, S i)} (hQ : G.IsSinkEquilibrium Q) {s : ∀ i, S i} (hs : s ∈ Q)
+    {i : ι} {a : S i} (ha : 0 < K s i a) :
+    update s i a ∈ Q := by
+  by_cases hbr : G.IsBestResponse i s (s i)
+  · have heq : a = s i := by_contra fun hne => ha.ne' (hK.lazy s i hbr a hne)
+    rwa [heq, update_eq_self]
+  · obtain ⟨b, hb⟩ : ∃ b, G.cost i (update s i b) < G.cost i s := by
+      simpa only [IsBestResponse, not_forall, not_le, update_eq_self] using hbr
+    have habr := hK.supported_on_bestResponse s i a ha
+    exact hQ.closed hs ⟨i, a, rfl, habr, (habr b).trans_lt hb⟩
+
 section MarkovChain
 
 variable [Fintype ι] [∀ i, Fintype (S i)]
 
 open Classical in
-/-- **Random-player best-response transition matrix**: from profile `s`, a player `i : ι` is drawn
-uniformly at random (`1 / |ι|`) and updates its coordinate to `br s i`. -/
-@[expose] def bestResponseMatrix (br : (∀ j, S j) → ∀ i, S i) :
+/-- **Random-player best-response transition matrix** for a kernel `K`: when `ι` is nonempty, from
+profile `s` a player `i : ι` is drawn uniformly at random (`1 / |ι|`) and updates its coordinate
+to `a : S i` with probability `K s i a`; in a zero-player game (`Fintype.card ι = 0`), the unique
+empty profile transitions to itself with probability `1` (the identity matrix `1`, see
+`bestResponseKernelMatrix_of_isEmpty`). -/
+@[expose] def bestResponseKernelMatrix (K : (∀ j, S j) → ∀ i, S i → ℝ) :
     Matrix (∀ i, S i) (∀ i, S i) ℝ :=
   fun s t =>
-    ((univ.filter fun i : ι => update s i (br s i) = t).card : ℝ) / (Fintype.card ι : ℝ)
+    if Fintype.card ι = 0 then 1
+    else (∑ i : ι, ∑ a : S i with update s i a = t, K s i a) / (Fintype.card ι : ℝ)
 
-/-- Every row of `bestResponseMatrix br` is a probability distribution when `ι` is nonempty. -/
-theorem bestResponseMatrix_mem_rowStochastic [Nonempty ι] [DecidableEq (∀ i, S i)]
+/-- In a zero-player game (`IsEmpty ι`), `bestResponseKernelMatrix K` is the identity transition
+matrix `1`. -/
+theorem bestResponseKernelMatrix_of_isEmpty [IsEmpty ι] [DecidableEq (∀ i, S i)]
+    (K : (∀ j, S j) → ∀ i, S i → ℝ) :
+    bestResponseKernelMatrix K = 1 := by
+  ext s t
+  have hst : s = t := Subsingleton.elim s t
+  simp only [bestResponseKernelMatrix, Fintype.card_eq_zero, ↓reduceIte, Matrix.one_apply, hst]
+
+open Classical in
+/-- Entry formula for `bestResponseKernelMatrix K` when the player set `ι` is nonempty. -/
+theorem bestResponseKernelMatrix_apply [Nonempty ι] (K : (∀ j, S j) → ∀ i, S i → ℝ)
+    (s t : ∀ i, S i) :
+    bestResponseKernelMatrix K s t =
+      (∑ i : ι, ∑ a : S i with update s i a = t, K s i a) / (Fintype.card ι : ℝ) := by
+  simp only [bestResponseKernelMatrix, Fintype.card_ne_zero, ↓reduceIte]
+
+/-- Every row of `bestResponseKernelMatrix K` is a probability distribution whenever each `K s i`
+is a mixed strategy (`IsMixedStrategy`), including the zero-player identity transition. -/
+theorem bestResponseKernelMatrix_mem_rowStochastic [DecidableEq (∀ i, S i)]
+    {K : (∀ j, S j) → ∀ i, S i → ℝ} (hK : ∀ s i, IsMixedStrategy (K s i)) :
+    bestResponseKernelMatrix K ∈ Matrix.rowStochastic ℝ (∀ i, S i) := by
+  classical
+  by_cases h0 : Fintype.card ι = 0
+  · have : IsEmpty ι := Fintype.card_eq_zero_iff.1 h0
+    rw [bestResponseKernelMatrix_of_isEmpty]
+    exact one_mem _
+  · have hcard_pos : (0 : ℝ) < (Fintype.card ι : ℝ) := Nat.cast_pos.2 (Nat.pos_of_ne_zero h0)
+    refine Matrix.mem_rowStochastic_iff_sum.2 ⟨fun s t => ?_, fun s => ?_⟩
+    · simp only [bestResponseKernelMatrix, h0, ↓reduceIte]
+      exact div_nonneg
+        (sum_nonneg fun i _ => sum_nonneg fun a _ => (hK s i).nonneg a) hcard_pos.le
+    · simp only [bestResponseKernelMatrix, h0, ↓reduceIte, ← sum_div,
+        div_eq_one_iff_eq hcard_pos.ne']
+      rw [sum_comm]
+      calc _ = ∑ i : ι, ∑ a : S i, K s i a := sum_congr rfl fun i _ => by
+            simp only [sum_filter]
+            rw [sum_comm]
+            refine sum_congr rfl fun a _ => ?_
+            rw [Finset.sum_eq_single (update s i a)]
+            · simp only [↓reduceIte]
+            · intro t _ ht
+              simp only [Ne.symm ht, ↓reduceIte]
+            · intro h
+              exact (h (mem_univ _)).elim
+        _ = ∑ _i : ι, (1 : ℝ) := sum_congr rfl fun i _ => (hK s i).sum_eq_one
+        _ = (Fintype.card ι : ℝ) := by simp
+
+/-- A probability vector `π` on profiles is **stationary** for the random-player best-response
+Markov chain induced by kernel `K` if `IsMixedStrategy π` (`π ≥ 0`, `∑ s, π s = 1`) and
+`π ᵥ* bestResponseKernelMatrix K = π`. -/
+structure IsBestResponseKernelStationary (K : (∀ j, S j) → ∀ i, S i → ℝ)
+    (π : (∀ i, S i) → ℝ) : Prop where
+  /-- `π` is a probability distribution over strategy profiles (`IsMixedStrategy`). -/
+  isMixedStrategy : IsMixedStrategy π
+  /-- Balance equation `π ᵥ* P = π`. -/
+  stationary : π ᵥ* bestResponseKernelMatrix K = π
+
+/-- Deterministic specialization of `bestResponseKernelMatrix` through the Dirac kernel
+`diracBestResponseKernel br`. -/
+abbrev bestResponseMatrix (br : (∀ j, S j) → ∀ i, S i) :
+    Matrix (∀ i, S i) (∀ i, S i) ℝ :=
+  bestResponseKernelMatrix (diracBestResponseKernel br)
+
+open Classical in
+/-- Entry formula for the deterministic transition matrix `bestResponseMatrix br` when `ι` is
+nonempty: `bestResponseMatrix br s t = |{i : ι | update s i (br s i) = t}| / |ι|`. -/
+theorem bestResponseMatrix_apply [Nonempty ι] (br : (∀ j, S j) → ∀ i, S i)
+    (s t : ∀ i, S i) :
+    bestResponseMatrix br s t =
+      ((univ.filter fun i : ι => update s i (br s i) = t).card : ℝ) / (Fintype.card ι : ℝ) := by
+  rw [bestResponseMatrix, bestResponseKernelMatrix_apply]
+  congr 1
+  rw [Finset.card_filter, Nat.cast_sum]
+  refine sum_congr rfl fun i _ => ?_
+  rw [sum_filter]
+  simp only [diracBestResponseKernel, Pi.single_apply]
+  rw [Finset.sum_eq_single (br s i)]
+  · simp only [↓reduceIte, Nat.cast_ite, Nat.cast_one, Nat.cast_zero]
+  · intro a _ ha
+    simp [ha]
+  · intro h
+    exact (h (mem_univ _)).elim
+
+/-- Every row of `bestResponseMatrix br` is a probability distribution (including the zero-player
+identity transition). -/
+theorem bestResponseMatrix_mem_rowStochastic [DecidableEq (∀ i, S i)]
     (br : (∀ j, S j) → ∀ i, S i) :
     bestResponseMatrix br ∈ Matrix.rowStochastic ℝ (∀ i, S i) := by
   classical
-  have hcard_pos : (0 : ℝ) < (Fintype.card ι : ℝ) := Nat.cast_pos.2 Fintype.card_pos
-  refine ⟨fun s t => by simp only [bestResponseMatrix]; positivity, funext fun s => ?_⟩
-  simp only [Matrix.mulVec, dotProduct, Pi.one_apply, mul_one, bestResponseMatrix, ← sum_div,
-    ← Nat.cast_sum, div_eq_one_iff_eq hcard_pos.ne']
-  have hpart : ∑ t : ∀ i, S i,
-      (univ.filter fun i : ι => update s i (br s i) = t).card = Fintype.card ι := by
-    simpa only [mem_univ, filter_true, card_univ] using
-      Finset.sum_card_fiberwise_eq_card_filter (s := (univ : Finset ι))
-        (t := (univ : Finset (∀ i, S i))) (g := fun i => update s i (br s i))
-  exact_mod_cast (sum_congr rfl fun t _ => congrArg Finset.card (by ext i; simp)).trans hpart
+  exact bestResponseKernelMatrix_mem_rowStochastic fun s i => isMixedStrategy_single (br s i)
 
-/-- A probability vector `π` on profiles is **stationary** for the random-player best-response
-Markov chain induced by `br` if `π ≥ 0`, `∑ s, π s = 1`, and `π ᵥ* bestResponseMatrix br = π`. -/
-structure IsBestResponseStationary (br : (∀ j, S j) → ∀ i, S i)
-    (π : (∀ i, S i) → ℝ) : Prop where
-  /-- Every profile has nonnegative stationary probability. -/
-  nonneg : ∀ s, 0 ≤ π s
-  /-- Stationary probabilities sum to `1`. -/
-  sum_eq_one : ∑ s, π s = 1
-  /-- Balance equation `π ᵥ* P = π`. -/
-  stationary : π ᵥ* bestResponseMatrix br = π
+/-- Deterministic specialization of `IsBestResponseKernelStationary` through the Dirac kernel
+`diracBestResponseKernel br`. -/
+abbrev IsBestResponseStationary (br : (∀ j, S j) → ∀ i, S i)
+    (π : (∀ i, S i) → ℝ) : Prop :=
+  IsBestResponseKernelStationary (diracBestResponseKernel br) π
 
-/-- **Existence of a stationary distribution supported on every sink equilibrium**
-([GoemansMirrokniVetta2005]): for any sink equilibrium `Q` and lazy best-response policy `pol` on a
-finite game with `[Nonempty ι]`, there exists a stationary distribution `π` of
-`bestResponseMatrix pol.choose` with `∀ s, s ∉ Q → π s = 0`. -/
-theorem exists_isBestResponseStationary_supported [Nonempty ι] (G : CostGame ι S)
-    (pol : G.BestResponsePolicy) {Q : Set (∀ i, S i)} (hQ : G.IsSinkEquilibrium Q) :
-    ∃ π : (∀ i, S i) → ℝ, IsBestResponseStationary pol.choose π ∧ ∀ s, s ∉ Q → π s = 0 := by
+/-- **Existence of a stationary distribution supported on every sink equilibrium** (after
+[GoemansMirrokniVetta2005]): for any sink equilibrium `Q` and lazy best-response kernel `K` on a
+finite game, there exists a stationary distribution `π` of `bestResponseKernelMatrix K` with
+`∀ s, s ∉ Q → π s = 0`. -/
+theorem exists_isBestResponseKernelStationary_supported (G : CostGame ι S)
+    {K : (∀ j, S j) → ∀ i, S i → ℝ} (hK : G.IsLazyBestResponseKernel K)
+    {Q : Set (∀ i, S i)} (hQ : G.IsSinkEquilibrium Q) :
+    ∃ π : (∀ i, S i) → ℝ, IsBestResponseKernelStationary K π ∧ ∀ s, s ∉ Q → π s = 0 := by
   classical
   let : Nonempty Q := hQ.nonempty.to_subtype
-  have hcard_pos : (0 : ℝ) < (Fintype.card ι : ℝ) := Nat.cast_pos.2 Fintype.card_pos
-  let M : Matrix Q Q ℝ := fun s t => bestResponseMatrix pol.choose s.val t.val
+  have hP := bestResponseKernelMatrix_mem_rowStochastic hK.isMixedStrategy
+  have hout {s : Q} {t : ∀ i, S i} (ht : t ∉ Q) : bestResponseKernelMatrix K s.val t = 0 := by
+    by_cases h0 : Fintype.card ι = 0
+    · have : IsEmpty ι := Fintype.card_eq_zero_iff.1 h0
+      exact absurd (Subsingleton.elim s.val t ▸ s.property) ht
+    · simp only [bestResponseKernelMatrix, h0, ↓reduceIte, div_eq_zero_iff]
+      refine Or.inl (sum_eq_zero fun i _ => sum_eq_zero fun a ha => ?_)
+      rcases ((hK.isMixedStrategy s.val i).nonneg a).lt_or_eq with hpos | hzero
+      · exact absurd
+          ((mem_filter.1 ha).2 ▸ hK.update_mem_of_isSinkEquilibrium hQ s.property hpos) ht
+      · exact hzero.symm
+  let M : Matrix Q Q ℝ := fun s t => bestResponseKernelMatrix K s.val t.val
   have hM : M ∈ Matrix.rowStochastic ℝ Q := by
-    refine ⟨fun s t => by simp only [M, bestResponseMatrix]; positivity, funext fun s => ?_⟩
-    simp only [Matrix.mulVec, dotProduct, Pi.one_apply, mul_one, M, bestResponseMatrix, ← sum_div,
-      ← Nat.cast_sum, div_eq_one_iff_eq hcard_pos.ne']
-    have hfib := Finset.sum_card_fiberwise_eq_card_filter (s := (univ : Finset ι))
-      (t := (univ : Finset Q)) (g := fun i => (⟨update s.val i (pol.choose s.val i),
-        pol.update_mem_of_isSinkEquilibrium hQ s.property i⟩ : Q))
-    exact_mod_cast (sum_congr rfl fun t _ => congrArg Finset.card <|
-      by ext i; simp [Subtype.ext_iff]).symm.trans (hfib.trans (by simp))
+    refine Matrix.mem_rowStochastic_iff_sum.2 ⟨fun s t => Matrix.nonneg_of_mem_rowStochastic hP,
+      fun s => ?_⟩
+    have hsplit := Fintype.sum_subtype_add_sum_subtype (· ∈ Q)
+      (fun t : ∀ i, S i => bestResponseKernelMatrix K s.val t)
+    rw [Matrix.sum_row_of_mem_rowStochastic hP s.val,
+      sum_eq_zero (s := (univ : Finset {t // t ∉ Q})) fun t _ => hout t.property,
+      add_zero] at hsplit
+    exact hsplit
   obtain ⟨pQ, hpQ_nn, hpQ_sum, hpQ_stat⟩ := Matrix.exists_vecMul_eq_self_of_mem_rowStochastic hM
   let π : (∀ i, S i) → ℝ := fun s => if hs : s ∈ Q then pQ ⟨s, hs⟩ else 0
   have hsum_eq (f : (∀ i, S i) → ℝ) : ∑ s : ∀ i, S i, π s * f s = ∑ s : Q, pQ s * f s.val := by
     rw [← Fintype.sum_subtype_add_sum_subtype (· ∈ Q),
       sum_eq_zero (s := (univ : Finset {s // s ∉ Q})) fun s _ => by simp [π, s.property], add_zero]
     exact sum_congr rfl fun s _ => by simp [π, s.property]
-  refine ⟨π, ⟨fun s => ?_, ?_, funext fun t => ?_⟩, fun s hs => by simp [π, hs]⟩
+  refine ⟨π, ⟨isMixedStrategy_iff.2 ⟨fun s => ?_, ?_⟩, funext fun t => ?_⟩,
+    fun s hs => by simp [π, hs]⟩
   · dsimp only [π]
     split_ifs with hs
     exacts [hpQ_nn ⟨s, hs⟩, le_rfl]
   · simpa only [mul_one] using (hsum_eq fun _ => 1).trans (by simpa only [mul_one] using hpQ_sum)
   · simp only [Matrix.vecMul, dotProduct]
-    rw [hsum_eq (fun s => bestResponseMatrix pol.choose s t)]
+    rw [hsum_eq (fun s => bestResponseKernelMatrix K s t)]
     by_cases ht : t ∈ Q
     · simpa only [Matrix.vecMul, dotProduct, M, π, ht, dite_true] using congrFun hpQ_stat ⟨t, ht⟩
     · simp only [π, ht, dite_false]
-      refine sum_eq_zero fun s _ => mul_eq_zero_of_right _ ?_
-      simp only [bestResponseMatrix, div_eq_zero_iff, Nat.cast_eq_zero, card_eq_zero,
-        filter_eq_empty_iff]
-      exact Or.inl fun i _ heq => ht (heq ▸ pol.update_mem_of_isSinkEquilibrium hQ s.property i)
+      exact sum_eq_zero fun s _ => mul_eq_zero_of_right _ (hout ht)
+
+/-- **Deterministic specialization of `exists_isBestResponseKernelStationary_supported`**: for any
+sink equilibrium `Q` and lazy deterministic `BestResponsePolicy` `pol` on a finite game, there
+exists a stationary distribution `π` of `bestResponseMatrix pol.choose` with
+`∀ s, s ∉ Q → π s = 0`. -/
+theorem exists_isBestResponseStationary_supported (G : CostGame ι S)
+    (pol : G.BestResponsePolicy) {Q : Set (∀ i, S i)} (hQ : G.IsSinkEquilibrium Q) :
+    ∃ π : (∀ i, S i) → ℝ, IsBestResponseStationary pol.choose π ∧ ∀ s, s ∉ Q → π s = 0 :=
+  G.exists_isBestResponseKernelStationary_supported pol.isLazyBestResponseKernel hQ
 
 /-! ### Bounded unilateral externality and sink-equilibrium price of anarchy -/
 
@@ -333,65 +554,121 @@ theorem exists_isBestResponseStationary_supported [Nonempty ι] (G : CostGame ι
     G.socialCost (update s i a) - G.socialCost s ≤ α * G.cost i (update s i a) - G.cost i s
 
 /-- Stationarity balance for an arbitrary test function `f`: under any stationary distribution `π`
-of `bestResponseMatrix br`, the expected average one-step drift
+of `bestResponseKernelMatrix K`, the expected one-step kernel drift
+`∑ s, π s * ∑ i, (∑ a, K s i a * f (update s i a) - f s)` is zero. -/
+theorem IsBestResponseKernelStationary.sum_drift_eq_zero
+    {K : (∀ j, S j) → ∀ i, S i → ℝ} {π : (∀ i, S i) → ℝ}
+    (hπ : IsBestResponseKernelStationary K π) (f : (∀ i, S i) → ℝ) :
+    ∑ s, π s * ∑ i, (∑ a, K s i a * f (update s i a) - f s) = 0 := by
+  classical
+  by_cases h0 : Fintype.card ι = 0
+  · have : IsEmpty ι := Fintype.card_eq_zero_iff.1 h0
+    simp
+  · have hcard_pos : (0 : ℝ) < (Fintype.card ι : ℝ) := Nat.cast_pos.2 (Nat.pos_of_ne_zero h0)
+    have hrow (s : ∀ i, S i) : ∑ t, bestResponseKernelMatrix K s t * f t =
+        (∑ i : ι, ∑ a : S i, K s i a * f (update s i a)) / (Fintype.card ι : ℝ) := by
+      simp only [bestResponseKernelMatrix, h0, ↓reduceIte, div_mul_eq_mul_div, ← sum_div, sum_mul]
+      congr 1
+      rw [sum_comm]
+      refine sum_congr rfl fun i _ => ?_
+      rw [← sum_fiberwise_of_maps_to (g := fun a => update s i a) (t := univ)
+        (fun _ _ => mem_univ _)]
+      refine sum_congr rfl fun t _ => sum_congr rfl fun a ha => ?_
+      rw [(mem_filter.1 ha).2]
+    have hexp : ∑ s, π s * f s =
+        (∑ s, π s * ∑ i, ∑ a, K s i a * f (update s i a)) / (Fintype.card ι : ℝ) := by
+      calc ∑ s, π s * f s
+          = ∑ t, (π ᵥ* bestResponseKernelMatrix K) t * f t := by rw [hπ.stationary]
+        _ = ∑ s, π s * ∑ t, bestResponseKernelMatrix K s t * f t := by
+            sum_ring [Matrix.vecMul, dotProduct]
+        _ = (∑ s, π s * ∑ i, ∑ a, K s i a * f (update s i a)) / (Fintype.card ι : ℝ) := by
+            sum_ring [hrow]
+    have hmul := (eq_div_iff hcard_pos.ne').1 hexp
+    have hconst : ∑ s, π s * ∑ _i : ι, f s = (Fintype.card ι : ℝ) * ∑ s, π s * f s := by sum_ring
+    simp only [sum_sub_distrib, mul_sub]
+    linarith
+
+/-- Deterministic specialization of `IsBestResponseKernelStationary.sum_drift_eq_zero`: under any
+stationary distribution `π` of `bestResponseMatrix br`, the expected one-step drift
 `∑ s, π s * ∑ i, (f (update s i (br s i)) - f s)` is zero. -/
-theorem IsBestResponseStationary.sum_drift_eq_zero [Nonempty ι]
+theorem IsBestResponseStationary.sum_drift_eq_zero
     {br : (∀ j, S j) → ∀ i, S i} {π : (∀ i, S i) → ℝ}
     (hπ : IsBestResponseStationary br π) (f : (∀ i, S i) → ℝ) :
     ∑ s, π s * ∑ i, (f (update s i (br s i)) - f s) = 0 := by
   classical
-  have hcard_pos : (0 : ℝ) < (Fintype.card ι : ℝ) := Nat.cast_pos.2 Fintype.card_pos
-  have hrow (s : ∀ i, S i) : ∑ t, bestResponseMatrix br s t * f t =
-      (∑ i : ι, f (update s i (br s i))) / (Fintype.card ι : ℝ) := by
-    simp only [bestResponseMatrix, div_mul_eq_mul_div, ← sum_div]
-    refine congrArg (· / _) ?_
-    have hsplit (t : ∀ i, S i) : ((univ.filter fun i : ι => update s i (br s i) = t).card : ℝ) *
-        f t = ∑ i : ι, if update s i (br s i) = t then f t else 0 := by
-      simp [sum_ite]
-    simp_rw [hsplit]
-    rw [sum_comm]
-    exact sum_congr rfl fun i _ => by simp
-  have hexp : ∑ s, π s * f s =
-      (∑ s, π s * ∑ i, f (update s i (br s i))) / (Fintype.card ι : ℝ) := by
-    calc ∑ s, π s * f s
-        = ∑ t, (π ᵥ* bestResponseMatrix br) t * f t := by rw [hπ.stationary]
-      _ = ∑ s, π s * ∑ t, bestResponseMatrix br s t * f t := by sum_ring [Matrix.vecMul, dotProduct]
-      _ = (∑ s, π s * ∑ i, f (update s i (br s i))) / (Fintype.card ι : ℝ) := by sum_ring [hrow]
-  have hmul := (eq_div_iff hcard_pos.ne').1 hexp
-  have hconst : ∑ s, π s * ∑ _i : ι, f s = (Fintype.card ι : ℝ) * ∑ s, π s * f s := by sum_ring
-  simp only [sum_sub_distrib, mul_sub]
-  linarith
+  simpa only [diracBestResponseKernel, Pi.single_apply, ite_mul, one_mul, zero_mul, sum_ite_eq',
+    mem_univ, ↓reduceIte] using IsBestResponseKernelStationary.sum_drift_eq_zero hπ f
 
-/-- **Price of anarchy for sink equilibria via smoothness and bounded unilateral externalities**
-(after [GoemansMirrokniVetta2005]; [Roughgarden2007Routing], Remark 18.26, p. 477): if `G` is
-`(λ, μ)`-smooth and has bounded unilateral externality `α ≥ 0` with `α * μ < 1`, then every
-stationary distribution `π` of a best-response Markov chain has expected social cost at most
+/-- **Price of anarchy for randomized best-response dynamics via smoothness and bounded unilateral
+externalities** (independent smoothness formulation after [GoemansMirrokniVetta2005] and
+[Roughgarden2007Routing], §18.4.2 Remark 18.26, p. 477): if `G` is `(λ, μ)`-smooth and has bounded
+unilateral externality `α ≥ 0` with `α * μ < 1`, then every stationary distribution `π` of any
+best-response kernel `K` (`G.IsBestResponseKernel K`) has expected social cost at most
 `(α * λ) / (1 - α * μ)` times the social cost of every benchmark profile `s'`. -/
-theorem IsSmooth.expected_socialCost_le_of_isBestResponseStationary [Nonempty ι]
+theorem IsSmooth.expected_socialCost_le_of_isBestResponseKernelStationary
+    {G : CostGame ι S} {lam μ α : ℝ} (hSmooth : G.IsSmooth lam μ)
+    (hExt : G.HasBoundedUnilateralExternality α) (hα : 0 ≤ α) (hαμ : α * μ < 1)
+    {K : (∀ j, S j) → ∀ i, S i → ℝ} (hK : G.IsBestResponseKernel K)
+    {π : (∀ i, S i) → ℝ} (hπ : IsBestResponseKernelStationary K π) (s' : ∀ i, S i) :
+    ∑ s, π s * G.socialCost s ≤ (α * lam) / (1 - α * μ) * G.socialCost s' := by
+  have hmul_sum (s : ∀ i, S i) (i : ι) (c : ℝ) : c = ∑ a : S i, K s i a * c := by
+    rw [← sum_mul, (hK.isMixedStrategy s i).sum_eq_one, one_mul]
+  have hstep1 : 0 ≤ α * (∑ s, π s * ∑ i, ∑ a, K s i a * G.cost i (update s i a)) -
+      ∑ s, π s * G.socialCost s := by
+    have hinner (s : ∀ i, S i) (i : ι) :
+        ∑ a : S i, K s i a * G.socialCost (update s i a) - G.socialCost s ≤
+          α * (∑ a : S i, K s i a * G.cost i (update s i a)) - G.cost i s := by
+      rw [hmul_sum s i (G.socialCost s), hmul_sum s i (G.cost i s), mul_sum,
+        ← sum_sub_distrib, ← sum_sub_distrib]
+      refine sum_le_sum fun a _ => ?_
+      have hmul := mul_le_mul_of_nonneg_left (hExt s i a) ((hK.isMixedStrategy s i).nonneg a)
+      linarith
+    have hsum_le :
+        ∑ s, π s * ∑ i, (∑ a, K s i a * G.socialCost (update s i a) - G.socialCost s) ≤
+        ∑ s, π s * ∑ i, (α * (∑ a, K s i a * G.cost i (update s i a)) - G.cost i s) :=
+      sum_le_sum fun s _ => mul_le_mul_of_nonneg_left
+        (sum_le_sum fun i _ => hinner s i) (hπ.isMixedStrategy.nonneg s)
+    rw [hπ.sum_drift_eq_zero G.socialCost] at hsum_le
+    have hrhs : ∑ s, π s * ∑ i, (α * (∑ a, K s i a * G.cost i (update s i a)) - G.cost i s) =
+        α * (∑ s, π s * ∑ i, ∑ a, K s i a * G.cost i (update s i a)) -
+          ∑ s, π s * G.socialCost s := by
+      sum_ring [socialCost]
+    linarith
+  have hstep34 : ∑ s, π s * ∑ i, ∑ a, K s i a * G.cost i (update s i a) ≤
+      lam * G.socialCost s' + μ * ∑ s, π s * G.socialCost s := by
+    have hbr_le (s : ∀ i, S i) (i : ι) :
+        ∑ a : S i, K s i a * G.cost i (update s i a) ≤ G.cost i (update s i (s' i)) := by
+      rw [hmul_sum s i (G.cost i (update s i (s' i)))]
+      refine sum_le_sum fun a _ => ?_
+      rcases ((hK.isMixedStrategy s i).nonneg a).lt_or_eq with ha | ha
+      · exact mul_le_mul_of_nonneg_left (hK.supported_on_bestResponse s i a ha (s' i)) ha.le
+      · rw [← ha, zero_mul, zero_mul]
+    calc ∑ s, π s * ∑ i, ∑ a, K s i a * G.cost i (update s i a)
+        ≤ ∑ s, π s * (lam * G.socialCost s' + μ * G.socialCost s) :=
+          sum_le_sum fun s _ => mul_le_mul_of_nonneg_left
+            ((sum_le_sum fun i _ => hbr_le s i).trans (hSmooth s s'))
+            (hπ.isMixedStrategy.nonneg s)
+      _ = (∑ s, π s) * (lam * G.socialCost s') + μ * ∑ s, π s * G.socialCost s := by sum_ring
+      _ = lam * G.socialCost s' + μ * ∑ s, π s * G.socialCost s := by
+          rw [hπ.isMixedStrategy.sum_eq_one, one_mul]
+  rw [div_mul_eq_mul_div, le_div_iff₀ (sub_pos.2 hαμ)]
+  nlinarith [mul_le_mul_of_nonneg_left hstep34 hα]
+
+/-- **Deterministic tie-breaking specialization of
+`IsSmooth.expected_socialCost_le_of_isBestResponseKernelStationary`**: if `G` is `(λ, μ)`-smooth
+and has bounded unilateral externality `α ≥ 0` with `α * μ < 1`, then every stationary
+distribution `π` of the deterministic best-response Markov chain `bestResponseMatrix br` has
+expected social cost at most `(α * λ) / (1 - α * μ)` times the social cost of every benchmark
+profile `s'`. For randomized tie-breaking (such as `lazyUniformBestResponseKernel`), use
+`IsSmooth.expected_socialCost_le_of_isBestResponseKernelStationary`. -/
+theorem IsSmooth.expected_socialCost_le_of_isBestResponseStationary
     {G : CostGame ι S} {lam μ α : ℝ} (hSmooth : G.IsSmooth lam μ)
     (hExt : G.HasBoundedUnilateralExternality α) (hα : 0 ≤ α) (hαμ : α * μ < 1)
     {br : (∀ j, S j) → ∀ i, S i} (hbr : ∀ s i, G.IsBestResponse i s (br s i))
     {π : (∀ i, S i) → ℝ} (hπ : IsBestResponseStationary br π) (s' : ∀ i, S i) :
-    ∑ s, π s * G.socialCost s ≤ (α * lam) / (1 - α * μ) * G.socialCost s' := by
-  have hstep1 : 0 ≤ α * (∑ s, π s * ∑ i, G.cost i (update s i (br s i))) -
-      ∑ s, π s * G.socialCost s := by
-    rw [← show ∑ s, π s * ∑ i, (α * G.cost i (update s i (br s i)) - G.cost i s) =
-        α * (∑ s, π s * ∑ i, G.cost i (update s i (br s i))) - ∑ s, π s * G.socialCost s by
-      sum_ring [socialCost], ← hπ.sum_drift_eq_zero G.socialCost]
-    exact sum_le_sum fun s _ => mul_le_mul_of_nonneg_left
-      (sum_le_sum fun i _ => hExt s i (br s i)) (hπ.nonneg s)
-  have hstep34 : ∑ s, π s * ∑ i, G.cost i (update s i (br s i)) ≤
-      lam * G.socialCost s' + μ * ∑ s, π s * G.socialCost s := by
-    calc ∑ s, π s * ∑ i, G.cost i (update s i (br s i))
-        ≤ ∑ s, π s * (lam * G.socialCost s' + μ * G.socialCost s) :=
-          sum_le_sum fun s _ => mul_le_mul_of_nonneg_left
-            ((sum_le_sum fun i _ => hbr s i (s' i)).trans (hSmooth s s')) (hπ.nonneg s)
-      _ = lam * G.socialCost s' + μ * ∑ s, π s * G.socialCost s := by
-          have : ∑ s, π s * (lam * G.socialCost s' + μ * G.socialCost s) =
-              (∑ s, π s) * (lam * G.socialCost s') + μ * ∑ s, π s * G.socialCost s := by sum_ring
-          rw [this, hπ.sum_eq_one, one_mul]
-  rw [div_mul_eq_mul_div, le_div_iff₀ (sub_pos.2 hαμ)]
-  nlinarith [mul_le_mul_of_nonneg_left hstep34 hα]
+    ∑ s, π s * G.socialCost s ≤ (α * lam) / (1 - α * μ) * G.socialCost s' :=
+  hSmooth.expected_socialCost_le_of_isBestResponseKernelStationary hExt hα hαμ
+    (isBestResponseKernel_dirac hbr) hπ s'
 
 end MarkovChain
 

@@ -148,7 +148,7 @@ private theorem map_polyOfCode {p : ℕ} (hn : p.log2 = n) (hn0 : 0 < n) :
       X ^ n + ∑ j ∈ Finset.range n, C (p.testBit j) * X ^ j := by
   have hp0 : p ≠ 0 := by rintro rfl; simp at hn; omega
   ext k
-  simp only [coeff_map, coeff_polyOfCode, RingEquiv.toRingHom_eq_coe, RingHom.coe_coe,
+  simp only [coeff_map, coeff_polyOfCode, RingEquiv.toRingHom_eq_ofClass, RingHom.coe_ofClass,
     RingEquiv.apply_symm_apply, coeff_add, coeff_X_pow, finsetSum_coeff, coeff_C_mul]
   rcases lt_trichotomy k n with hk | rfl | hk
   · rw [Finset.sum_eq_single k (fun j _ hj => by simp [Ne.symm hj]) (by simp [hk])]

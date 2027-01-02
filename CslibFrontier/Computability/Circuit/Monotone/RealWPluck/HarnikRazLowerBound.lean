@@ -24,14 +24,17 @@ import Mathlib.Tactic.Ring
 /-!
 # Pointwise Advantage, Expectation, Randomized, and Size Lower Bounds for Harnik–Raz
 
-Defines the explicit `k`-dependent Harnik–Raz monotone Boolean function family `harnikRazFn k N`
-and uniform polynomial expectation `hrPolyExpect`, and proves non-asymptotic monotone real circuit
-lower bounds [HarnikRaz2000], [AlweissLovettWuZhang2021], [CavalarKumarRossman2022],
-[HrubesPudlak2018], [Pudlak1997], [Razborov1985]:
+Defines the computable `k`-dependent Harnik-Raz monotone Boolean function family `harnikRazFn k N`
+(over the canonical `BinaryField` power-basis encoding `hrGraph`, with computable decidability
+`decidableHarnikRazFn`; formal `NP` membership via a polynomial-time Turing-machine verifier is not
+proved in this module) and uniform polynomial expectation `hrPolyExpect`, and proves non-asymptotic
+monotone real circuit lower bounds [HarnikRaz2000], [AlweissLovettWuZhang2021],
+[CavalarKumarRossman2022], [HrubesPudlak2018], [Pudlak1997], [Razborov1985]:
 
-1. **Harnik–Raz monotone family (`harnikRazFn`, `harnikRazFn_mono`, `harnikRazFn_padToN_hrGraph`,
-   `not_harnikRazFn_empty`):** explicit monotone Boolean predicate accepting padded inputs that
-   contain a degree-`< hrD k ℓ` polynomial graph `hrGraph k ℓ P`.
+1. **Harnik-Raz monotone family (`harnikRazFn`, `decidableHarnikRazFn`, `harnikRazFn_mono`,
+   `harnikRazFn_padToN_hrGraph`, `not_harnikRazFn_empty`):** computable monotone Boolean predicate
+   accepting padded inputs that contain a degree-`< hrD k ℓ` `BinaryField` polynomial graph
+   `hrGraph k ℓ P`.
 2. **Pointwise threshold advantage (`harnikRaz_pointwise_advantage_kary`):** every fan-in-`k`
    monotone real circuit `C` of size `S` satisfies
    `Pr_P[C(Γ(P), 0) ≥ τ] - Pr_Y[C(Y, 0) ≥ τ] ≤ S · 4^{-ℓ}` at every real threshold `τ`.
@@ -50,8 +53,10 @@ lower bounds [HarnikRaz2000], [AlweissLovettWuZhang2021], [CavalarKumarRossman20
 
 * `Cslib.Circuits.Monotone.RealWPluck.hrPolyExpect`: uniform expectation over degree-`< hrD k ℓ`
   polynomials `P`.
-* `Cslib.Circuits.Monotone.RealWPluck.harnikRazFn`: explicit `k`-dependent Harnik–Raz monotone
-  Boolean function family on `Finset (Fin N)`.
+* `Cslib.Circuits.Monotone.RealWPluck.harnikRazFn`: computable `k`-dependent Harnik-Raz monotone
+  Boolean function family on `Finset (Fin N)` over `BinaryField`.
+* `Cslib.Circuits.Monotone.RealWPluck.decidableHarnikRazFn`: computable `Decidable` instance for
+  `harnikRazFn k N x`.
 
 ## Main results
 
@@ -92,7 +97,7 @@ namespace Cslib.Circuits.Monotone.RealWPluck
 open Cslib.Combinatorics.BernoulliSubset
 open scoped BigOperators
 
-/-! ### Uniform Polynomial Expectation and Explicit Harnik–Raz Monotone Function -/
+/-! ### Uniform Polynomial Expectation and Computable Harnik-Raz Monotone Function -/
 
 /-- Uniform expectation of `g` over degree-`< hrD k ℓ` polynomials
 `P : Fin (hrD k ℓ) → Fin (hrQ k ℓ)`. -/
@@ -100,15 +105,23 @@ open scoped BigOperators
     (g : (Fin (hrD k ℓ) → Fin (hrQ k ℓ)) → ℝ) : ℝ :=
   (∑ P : Fin (hrD k ℓ) → Fin (hrQ k ℓ), g P) / ((hrQ k ℓ : ℝ) ^ (hrD k ℓ))
 
-/-- Explicit `k`-dependent Harnik–Raz monotone Boolean function family on `N` variables: accepts
-`x : Finset (Fin N)` iff `k ≥ 2`, `N ≥ hrN k (max 10 k)`, and `x` contains the padded graph
-`padToN N (hrGraph k (hrEll k N) P)` of some degree-`< hrD k (hrEll k N)` polynomial `P`
-[HarnikRaz2000]. -/
+/-- Computable `k`-dependent Harnik-Raz monotone Boolean function family on `N` variables: accepts
+`x : Finset (Fin N)` iff `k ≥ 2`, `N ≥ hrN k (max 10 k)`, and `x` contains the padded
+`BinaryField`-encoded polynomial graph `padToN N (hrGraph k (hrEll k N) P)` of some
+degree-`< hrD k (hrEll k N)` polynomial `P` [HarnikRaz2000]. Computable decidability is witnessed
+by `decidableHarnikRazFn`; formal `NP` membership is not proved in this module. -/
 @[expose] def harnikRazFn (k N : ℕ) (x : Finset (Fin N)) : Prop :=
   if 2 ≤ k ∧ hrN k (max 10 k) ≤ N then
     ∃ P : Fin (hrD k (hrEll k N)) → Fin (hrQ k (hrEll k N)),
       padToN N (hrGraph k (hrEll k N) P) ⊆ x
   else False
+
+/-- Computable decidability of `harnikRazFn k N x` by finite search over degree-`< hrD k ℓ`
+polynomials in `BinaryField (hrBits k ℓ)`. -/
+instance decidableHarnikRazFn (k N : ℕ) (x : Finset (Fin N)) :
+    Decidable (harnikRazFn k N x) := by
+  unfold harnikRazFn
+  infer_instance
 
 /-- `harnikRazFn k N` is monotone with respect to subset inclusion. -/
 theorem harnikRazFn_mono {k N : ℕ} {x y : Finset (Fin N)} (hxy : x ⊆ y)

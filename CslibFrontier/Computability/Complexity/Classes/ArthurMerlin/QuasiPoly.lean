@@ -27,22 +27,25 @@ import Mathlib.Tactic.Ring
 /-!
 # Quasipolynomial Merlin–Arthur (`MAQP`), `QPSPACE`, and Shannon-Hard Space Languages
 
-This module develops the quasipolynomial Merlin–Arthur and space hierarchy on canonical
-`Turing.MultiTapeTM` and non-uniform De Morgan circuit (`SIZE` / `PPoly` / `QuasiPPoly`) models,
+This module develops the quasipolynomial Merlin-Arthur and space hierarchy on canonical
+`Turing.MultiTapeTM` and non-uniform De Morgan circuit (`SIZE` / `PPoly` / `QuasiPolySize`) models,
 supplying the uniform classes, Shannon-hard space lower bounds, and padding bridges supporting
-super-quasipolynomial Buhrman–Fortnow–Thierauf lower bounds such as `MAEXP ⊄ QP/poly`:
+super-quasipolynomial lower bounds against `QP/qpoly` (`SIZE(2^{polylog n})`, which strictly
+contains `QP/poly = DTIME(2^{polylog n})/poly`), such as `EXPSPACE ⊄ QP/qpoly`:
 
 1. **Uniform quasipolynomial classes:**
-   * `Cslib.Complexity.MAQP`: uniform quasipolynomial-time Merlin–Arthur
+   * `Cslib.Complexity.MAQP`: uniform quasipolynomial-time Merlin-Arthur
      `⋃ k, MATIME enc (fun n => 2 ^ (Nat.log 2 (n + 2)) ^ k)`.
    * `Cslib.Complexity.QPSPACE`: deterministic quasipolynomial space
      `⋃ k, DSPACE enc (fun n => 2 ^ (Nat.log 2 (n + 2)) ^ k)`.
-2. **Explicit Shannon-hard `QPSPACE` languages (`qShannonHardLanguage k`) & `EXPSPACE ⊄ QP/poly`:**
+2. **Explicit Shannon-hard `QPSPACE` languages (`qShannonHardLanguage k`) &
+   `EXPSPACE ⊄ QP/qpoly` (`SIZE(2^{polylog n})`):**
    at length `n`, evaluates on the first `m = (Nat.log 2 (n + 2)) ^ (k + 1)` bits the
    lexicographically first `m`-input truth table exceeding `2 ^ m / (m + 1)` De Morgan gates,
    yielding unconditional `not_QPSPACE_subset_PPolyOn` (`QPSPACE ⊄ P/poly`),
    `forall_exists_mem_QPSPACE_notMem_SIZE_quasipoly` (every fixed quasipolynomial exponent `k` is
-   defeated by a `QPSPACE` language), and `not_EXPSPACE_subset_QuasiPPolyOn` (`EXPSPACE ⊄ QP/poly`).
+   defeated by a `QPSPACE` language), and `not_EXPSPACE_subset_QuasiPolySizeOn`
+   (`EXPSPACE ⊄ QP/qpoly`, strictly stronger than `EXPSPACE ⊄ QP/poly`).
 3. **Padding bridges:**
    * `QPSPACE_subset_MAQP_of_PSPACE_subset_MAQP` and `EXPSPACE_subset_MAEXP_of_PSPACE_subset_MAQP`.
 
@@ -61,7 +64,7 @@ super-quasipolynomial Buhrman–Fortnow–Thierauf lower bounds such as `MAEXP �
   `Σ₃^P ⊆ PSPACE` membership for lexicographically-first hard truth-table languages.
 * `Cslib.Complexity.not_QPSPACE_subset_PPolyOn`,
   `Cslib.Complexity.forall_exists_mem_QPSPACE_notMem_SIZE_quasipoly`,
-  `Cslib.Complexity.not_EXPSPACE_subset_QuasiPPolyOn`.
+  `Cslib.Complexity.not_EXPSPACE_subset_QuasiPolySizeOn`.
 * `Cslib.Complexity.QPSPACE_subset_MAQP_of_PSPACE_subset_MAQP`,
   `Cslib.Complexity.EXPSPACE_subset_MAEXP_of_PSPACE_subset_MAQP`.
 
@@ -199,7 +202,7 @@ theorem PolyTimeReducible.mem_MAQP {β : Type} {encB : β ↪ List Bool} {B : Se
       omega)
     exact ⟨fun ha => hspec.1 ((hAB a).1 ha), fun ha => hspec.2 (mt (hAB a).2 ha)⟩
 
-/-! ### Shannon-hard `QPSPACE` languages (`QPSPACE ⊄ P/poly`, fixed-`k`, `EXPSPACE ⊄ QP/poly`) -/
+/-! ### Shannon-hard `QPSPACE` languages (`QPSPACE ⊄ P/poly`, fixed-`k`, `EXPSPACE ⊄ QP/qpoly`) -/
 
 /-- The truth-table arity `(Nat.log 2 (n + 2)) ^ (k + 1)` for `qShannonHardLanguage k`. -/
 private def qArity (k n : ℕ) : ℕ := (Nat.log 2 (n + 2)) ^ (k + 1)
@@ -377,8 +380,8 @@ theorem forall_exists_mem_QPSPACE_notMem_SIZE_quasipoly (k : ℕ) :
   ⟨qShannonHardLanguage k, qShannonHardLanguage_mem_QPSPACE k,
     qShannonHardLanguage_notMem_SIZE_quasipoly k⟩
 
-/-- **`shannonHardLanguage ∉ QP/poly`**: the explicit `EXPSPACE` Shannon-hard language defeats
-every quasipolynomial-size De Morgan circuit family. -/
+/-- **`shannonHardLanguage ∉ QP/qpoly` (`SIZE(2^{polylog n})`)**: the explicit `EXPSPACE`
+Shannon-hard language defeats every quasipolynomial-size De Morgan circuit family. -/
 theorem shannonHardLanguage_notMem_SIZE_quasipoly (c d k : ℕ) :
     shannonHardLanguage ∉ SIZE fun n => c * 2 ^ (d * (Nat.log 2 (n + 2)) ^ k) := by
   intro hSIZE
@@ -410,10 +413,12 @@ theorem shannonHardLanguage_notMem_SIZE_quasipoly (c d k : ℕ) :
     (Nat.le_div_iff_mul_le (Nat.succ_pos n)).mpr hlt.le
   omega
 
-/-- **`EXPSPACE ⊄ QP/poly`** unconditionally. -/
-theorem not_EXPSPACE_subset_QuasiPPolyOn : ¬ EXPSPACE encBits ⊆ QuasiPPolyOn encBits := by
+/-- **`EXPSPACE ⊄ QP/qpoly` (`SIZE(2^{polylog n})`)** unconditionally (strictly stronger than
+`EXPSPACE ⊄ QP/poly`). -/
+theorem not_EXPSPACE_subset_QuasiPolySizeOn : ¬ EXPSPACE encBits ⊆ QuasiPolySizeOn encBits := by
   intro hsub
-  obtain ⟨c, k, hSIZE⟩ := mem_QuasiPPolyOn_encBits_iff.mp (hsub shannonHardLanguage_mem_EXPSPACE)
+  obtain ⟨c, k, hSIZE⟩ :=
+    mem_QuasiPolySizeOn_encBits_iff.mp (hsub shannonHardLanguage_mem_EXPSPACE)
   exact shannonHardLanguage_notMem_SIZE_quasipoly c 1 k
     (by simpa only [one_mul] using hSIZE)
 

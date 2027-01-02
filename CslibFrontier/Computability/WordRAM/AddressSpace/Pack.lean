@@ -508,7 +508,7 @@ private theorem packAdapters_host_exit_at {b0 : ℕ} {L : Fin k → ℕ} {x₀ y
   refine ⟨⟨htf.le_fr, fun j => (hbelow _ (Nat.add_lt_add_left j.isLt b0)).trans (hhdr.2 j)⟩,
     fun a ha => hbelow a (Nat.lt_of_lt_of_le ha (Nat.le_add_right b0 k)),
     fun j => ?_, fun j hro => ?_, htf.slice_eq⟩
-  · have hyB := (hrel.frame.param_regs_eq hv (.inl j) (Set.mem_insert _ _)).trans (hld.base j)
+  · have hyB := (hrel.frame.param_regs_eq hv (.inl j) (Set.mem_insert_self _ _)).trans (hld.base j)
     have hyL :=
       (hrel.frame.param_regs_eq hv (.inl j) (Set.mem_insert_of_mem _ rfl)).trans (hld.len j)
     simpa only [packAdapters, fixedSlice, hyB, hyL] using hrel.views_eq (.inl j)

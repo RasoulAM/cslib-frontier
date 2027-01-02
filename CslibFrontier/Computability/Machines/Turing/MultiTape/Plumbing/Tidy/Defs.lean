@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Christian Reitwiessner and Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Christian Reitwiessner, Samuel Schlesinger
 -/
 
 module
@@ -36,6 +36,38 @@ public section
 namespace Turing.MultiTapeTM
 
 variable {k : ℕ} {Symbol State : Type*} {tm : MultiTapeTM k Symbol State}
+
+/-- Tidy computation is equivalent to a bounded path between blank word configurations. -/
+theorem computesTidily_iff {input output : List Symbol} {t s : ℕ} :
+    tm.ComputesTidilyInTimeAndSpace input output t s ↔
+      ∃ p : tm.RunPath input, p.head = wordsCfg input (some tm.q₀) (fun _ => []) [] ∧
+        p.last = wordsCfg input none (fun _ => []) output ∧ p.time ≤ t ∧ p.space ≤ s := by
+  have hblank (q : Option State) (out : List Symbol) :
+      ({ Tapes.init k input with output := out }).cfg q =
+        wordsCfg input q (fun _ => []) out := by
+    simp [Tapes.init, Tapes.cfg, wordsCfg]
+  constructor
+  · rintro ⟨cells, hs, h⟩
+    obtain ⟨(p : tm.RunPath input), hh, hl, ht, hc⟩ := SetRel.reachesWithin_iff.mp h
+    exact ⟨p, hh.trans (hblank _ []), hl.trans (hblank _ output), ht,
+      (p.space_le_sum_card (S := cells) hc).trans hs⟩
+  · rintro ⟨p, hh, hl, ht, hs⟩
+    exact ⟨p.visitedByTapeHead, hs, SetRel.reachesWithin_iff.mpr
+      ⟨p, hh.trans (hblank _ []).symm, hl.trans (hblank _ output).symm, ht,
+        fun c hc i => p.mem_visitedByTapeHead.mpr ⟨c, hc, rfl⟩⟩⟩
+
+/-- Tidy transformations start and finish with blank work tapes and the heads reset. -/
+theorem computesTidily_iff_transformsInSpace {input output : List Symbol} {t s : ℕ} :
+    tm.ComputesTidilyInTimeAndSpace input output t s ↔
+      TransformsInSpace tm (fun inp ws => inp = input ∧ ws = fun _ => [])
+        (fun _ _ ws' emitted => ws' = (fun _ => []) ∧ emitted = output) t s := by
+  rw [computesTidily_iff, transformsTapes_iff_nil_output]
+  constructor
+  · rintro hp _ _ ⟨rfl, rfl⟩
+    exact ⟨fun _ => [], output, ⟨rfl, rfl⟩, hp⟩
+  · intro h
+    obtain ⟨_, _, ⟨rfl, rfl⟩, hp⟩ := h input (fun _ => []) ⟨rfl, rfl⟩
+    exact hp
 
 /-- A tidy computation is a single run between `Turing.wordsCfg` configurations with
 blank work tapes, which emits the output, together with the space bound. -/

@@ -257,12 +257,13 @@ abbrev PQXDHEncCtx.encMsgSigIn (ctx : PQXDHEncCtx F S) :=
   encParamInput F Msg_Sig ctx.encMsgSig
 
 /-- Parameter-indexed bundle-authentication adversary input
-`(1^n, d, (pkSig, spk, s1, pqpk, s2))` for `ctx`. -/
+`(1^n, d, (ikB, pkSig, spk, s1, pqpk, s2))` for `ctx`. -/
 abbrev PQXDHEncCtx.encBundleAuthIn (ctx : PQXDHEncCtx F S) :=
   encParamInput F
-    (fun p => PK_Sig p × F.Carrier p.groupParameters × Sig p × PK_PQ p × Sig p)
-    (fun p => encProd (ctx.encPKSig p)
-      (encProd (ctx.encG p) (encProd (ctx.encSig p) (encProd (ctx.encPKPQ p) (ctx.encSig p)))))
+    (fun p => F.Carrier p.groupParameters × PK_Sig p × F.Carrier p.groupParameters ×
+      Sig p × PK_PQ p × Sig p)
+    (fun p => encProd (ctx.encG p) (encProd (ctx.encPKSig p)
+      (encProd (ctx.encG p) (encProd (ctx.encSig p) (encProd (ctx.encPKPQ p) (ctx.encSig p))))))
 
 /-- Bundle-authentication adversary output `PQXDHPrekeyBundle` encoding at `p` for `ctx`. -/
 abbrev PQXDHEncCtx.encBundleAuthOut (ctx : PQXDHEncCtx F S) (p : HandshakeParam F) :=
@@ -786,8 +787,8 @@ theorem isOraclePPTOn_pqxdhBundleAuthToEUFCMA
     (A : ∀ p, PQXDHBundleAuthAdversary
       (F.Carrier p.groupParameters) (PK_PQ p) (PK_Sig p) (Sig p))
     (hA : IsPPTOn ctx.encBundleAuthIn encBits (fun x =>
-      let (pkSig, spk, s1, pqpk, s2) := x.val
-      ctx.encBundleAuthOut x.param <$> A x.param pkSig spk s1 pqpk s2))
+      let (ikB, pkSig, spk, s1, pqpk, s2) := x.val
+      ctx.encBundleAuthOut x.param <$> A x.param ikB pkSig spk s1 pqpk s2))
     {Op : Type} [DecidableEq Op] [Finite Op] (opEncoding : Op ↪ List Bool)
     (c : ∀ p, OracleCodec Op (Msg_Sig p) fun _ => Sig p)
     (hEncQ : ComputableInPolyTime (fun x => (c x.param).encodeQuery x.val)
@@ -803,60 +804,63 @@ theorem isOraclePPTOn_pqxdhBundleAuthToEUFCMA
         (c x.param).toWord (fun _ => maxReply x.param) (fun _ => decSig x.param)
           ((S x.param).pqxdhBundleAuthToEUFCMA
             (F.familySampleExp x.param.secParam x.param.groupParameters) (A x.param) x.val)) := by
-  have hs := F.isPPTOn_familySampleExp
-    (encHandshakeParam_secParam_polyTime F .id')
-    (encHandshakeParam_groupParameters_polyTime F .id')
+  have hPrep := isPPTOn_prepend2Scalars F ctx.hKEMKeyGen
   have hProg : IsOraclePPTOn ctx.encPKSigIn encBits (fun x => do
-      let spkB ← ProbOracleComp.sample (F.familySampleExp x.param.secParam x.param.groupParameters)
+      let (ikB, spkB, (pqpkB, _)) ← ProbOracleComp.sample (do
+        let a ← F.familySampleExp x.param.secParam x.param.groupParameters
+        let b ← F.familySampleExp x.param.secParam x.param.groupParameters
+        let k ← (S x.param).pqKem.keyGen
+        return (a, b, k))
+      let ikBPub := ikB • (S x.param).g
       let spkBPub := spkB • (S x.param).g
-      let (pqpkB, _) ← ProbOracleComp.sample (S x.param).pqKem.keyGen
       let sigSPK ← (c x.param).queryWord (fun _ => maxReply x.param) (fun _ => decSig x.param)
         ((S x.param).encodeSPKMsg spkBPub)
       let sigPQPK ← (c x.param).queryWord (fun _ => maxReply x.param) (fun _ => decSig x.param)
         ((S x.param).encodePQPKMsg pqpkB)
-      let b' ← ProbOracleComp.sample (A x.param x.val spkBPub sigSPK pqpkB sigPQPK)
+      let b' ← ProbOracleComp.sample (A x.param ikBPub x.val spkBPub sigSPK pqpkB sigPQPK)
       if decide (b'.spkBPub ≠ spkBPub) then
         return ctx.encForgeOut x.param ((S x.param).encodeSPKMsg b'.spkBPub, b'.sigSPK)
       else
         return ctx.encForgeOut x.param ((S x.param).encodePQPKMsg b'.pqpkB, b'.sigPQPK)) := by
     have hp0 := encParamInput_param_polyTime F _ ctx.encPKSig .id'
-    refine IsOraclePPTOn.dsample (hs.preprocess hp0) fun s1 hspkB => ?_
+    refine IsOraclePPTOn.dsample (hPrep.preprocess hp0) fun s1 hdraw => ?_
     have hp1 := hp0.comp s1
-    refine IsOraclePPTOn.dsample (ctx.hKEMKeyGen.preprocess hp1) fun s2 hkem => ?_
+    have hgen1 := pqxdhGen ctx hp1
+    have hikPub1 := pqxdhSmul ctx hp1 (encProd_fst hdraw) hgen1
+    have hspkPub1 := pqxdhSmul ctx hp1 (encProd_fst (encProd_snd hdraw)) hgen1
+    have hpqpk1 := encProd_fst (encProd_snd (encProd_snd hdraw))
+    refine IsOraclePPTOn.dbind (isOraclePPTOn_pqxdhQueryWord c hEncQ decSig hDecSig maxReply
+      hMaxReply hp1 (ctx.hEncodeSPK.comp (encParamInput_mk_polyTime F _ _ hp1 hspkPub1)))
+      fun s2 hsig1 => ?_
     have hp2 := hp1.comp s2
-    have hspkPub2 := pqxdhSmul ctx hp2 (hspkB.comp s2) (pqxdhGen ctx hp2)
-    have hpqpk2 := encProd_fst hkem
     refine IsOraclePPTOn.dbind (isOraclePPTOn_pqxdhQueryWord c hEncQ decSig hDecSig maxReply
-      hMaxReply hp2 (ctx.hEncodeSPK.comp (encParamInput_mk_polyTime F _ _ hp2 hspkPub2)))
-      fun s3 hsig1 => ?_
+      hMaxReply hp2 (ctx.hEncodePQPK.comp (encParamInput_mk_polyTime F _ _ hp2 (hpqpk1.comp s2))))
+      fun s3 hsig2 => ?_
     have hp3 := hp2.comp s3
-    refine IsOraclePPTOn.dbind (isOraclePPTOn_pqxdhQueryWord c hEncQ decSig hDecSig maxReply
-      hMaxReply hp3 (ctx.hEncodePQPK.comp (encParamInput_mk_polyTime F _ _ hp3 (hpqpk2.comp s3))))
-      fun s4 hsig2 => ?_
+    have hpkSig3 := encParamInput_val_polyTime F _ ctx.encPKSig (s1.comp (s2.comp s3))
+    have hspkPub3 := hspkPub1.comp (s2.comp s3)
+    refine IsOraclePPTOn.dsample (hA.preprocess (encParamInput_mk_polyTime F _ _ hp3
+      (encProd_mk (hikPub1.comp (s2.comp s3)) (encProd_mk hpkSig3 (encProd_mk hspkPub3
+        (encProd_mk (hsig1.comp s3) (encProd_mk (hpqpk1.comp (s2.comp s3)) hsig2)))))))
+      fun s4 hout => ?_
     have hp4 := hp3.comp s4
-    have hpkSig4 := encParamInput_val_polyTime F _ ctx.encPKSig (s1.comp (s2.comp (s3.comp s4)))
-    have hspkPub4 := hspkPub2.comp (s3.comp s4)
-    refine IsOraclePPTOn.dsample (hA.preprocess (encParamInput_mk_polyTime F _ _ hp4
-      (encProd_mk hpkSig4 (encProd_mk hspkPub4
-        (encProd_mk (hsig1.comp s4) (encProd_mk (hpqpk2.comp (s3.comp s4)) hsig2))))))
-      fun s5 hout => ?_
-    have hp5 := hp4.comp s5
     have hr2 := encProd_snd (encProd_snd (hout.of_enc_eq fun _ => rfl))
     have hspk' := encProd_fst hr2
     have hsig1' := encProd_fst (encProd_snd hr2)
     have hr5 := encProd_snd (encProd_snd (encProd_snd hr2))
-    refine IsOraclePPTOn.cond (decide_ne_of_enc hspk' (hspkPub4.comp s5))
-      (encProd_mk (ctx.hEncodeSPK.comp (encParamInput_mk_polyTime F _ _ hp5 hspk'))
+    refine IsOraclePPTOn.cond (decide_ne_of_enc hspk' (hspkPub3.comp s4))
+      (encProd_mk (ctx.hEncodeSPK.comp (encParamInput_mk_polyTime F _ _ hp4 hspk'))
         hsig1').isOraclePPTOn
-      (encProd_mk (ctx.hEncodePQPK.comp (encParamInput_mk_polyTime F _ _ hp5 (encProd_fst hr5)))
+      (encProd_mk (ctx.hEncodePQPK.comp (encParamInput_mk_polyTime F _ _ hp4 (encProd_fst hr5)))
         (encProd_snd hr5)).isOraclePPTOn
   refine hProg.congr fun x State oracle s =>
     congrArg (fun prog => ProbOracleComp.runWith oracle prog s) ?_
   simp only [pqxdhBundleAuthToEUFCMA, OracleCodec.toWord_bind, OracleCodec.toWord_sample,
-    OracleCodec.toWord_query, map_bind]
-  refine congrArg (Bind.bind _) (funext fun spkB => congrArg (Bind.bind _) (funext fun _ =>
+    OracleCodec.toWord_query, ProbOracleComp.sample_bind, ProbOracleComp.sample_pure, bind_assoc,
+    pure_bind, map_bind]
+  refine congrArg (Bind.bind _) (funext fun ikB => congrArg (Bind.bind _) (funext fun spkB =>
     congrArg (Bind.bind _) (funext fun _ => congrArg (Bind.bind _) (funext fun _ =>
-      congrArg (Bind.bind _) (funext fun b' => ?_)))))
+      congrArg (Bind.bind _) (funext fun _ => congrArg (Bind.bind _) (funext fun b' => ?_))))))
   simp only [decide_eq_true_eq]
   split_ifs <;> simp only [OracleCodec.toWord_pure, map_pure]
 

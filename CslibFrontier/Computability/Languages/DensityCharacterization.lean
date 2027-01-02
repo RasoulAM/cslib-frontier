@@ -12,8 +12,8 @@ public import CslibFrontier.Foundations.Combinatorics.Words.Power
 import CslibFrontier.Computability.Languages.RegularLanguage
 import CslibFrontier.Foundations.Data.List.CommonPrefix
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
+import Mathlib.Algebra.Order.Antidiag.FinsuppEquiv
 import Mathlib.Data.Nat.Choose.Bounds
-import Mathlib.Data.Nat.Choose.Sum
 import Mathlib.Data.Set.Card.Arithmetic
 
 /-!
@@ -35,14 +35,17 @@ two loops starting with different letters. By induction on the number of such st
 from a state `q`, the language accepted from `q` is a finite union of languages
 `x y₁* z₁ ⋯ y_m* z_m`. If `q` has a loop `c`, every accepted word is `cᵉ v`, where `v` is a proper
 prefix of `c` or leaves `c` after a proper prefix `u` with a letter `b`; the state reached after
-`u b` cannot return to `q`. The words `cᵉ u b w` for different `e` are distinct, so a member of the
-union with `s + 1` stars yields `D` and `P > 0` with `(t + s).choose s ≤ ρ(D + P * t)` for all
-`t`. When the density is `O(nᵏ)` this bounds the number of stars by `k + 1`; otherwise it gives the
-lower bound of Theorem 3.10.
+`u b` cannot return to `q`. The words `cᵉ u b w` for different `e` are distinct, so the members are
+unambiguous: each word of a member determines its exponents. An unambiguous member with `s + 1`
+stars and loops `yᵢ` has `(t + s).choose s` distinct words of length `D + P * t`, `P = ∏ |yᵢ|`,
+one for each choice of exponents `tᵢ * (P / |yᵢ|)` with `∑ tᵢ = t`. When the density is `O(nᵏ)`
+this bounds the number of stars by `k + 1`; otherwise it gives the lower bound of Theorem 3.10.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.Language.starChain`: the language `x y₁* z₁ ⋯ y_m* z_m`.
+* `Cslib.ForMathlib.Language.starChainWord`: its word with given exponents.
+* `Cslib.ForMathlib.Language.StarChainUnambiguous`: each of its words determines the exponents.
 
 ## Main results
 
@@ -53,6 +56,8 @@ lower bound of Theorem 3.10.
 * `Cslib.ForMathlib.Language.IsRegular.exists_density_le_iff`: Theorem 3.6.
 * `Cslib.ForMathlib.Language.exists_density_le_and_isRegular_iff`: Theorem 3.6 as a
   characterization among all languages.
+* `Cslib.ForMathlib.Language.IsRegular.exists_iSup_starChain_unambiguous`: with a polynomially
+  bounded density, the members can be chosen unambiguous.
 * `Cslib.ForMathlib.Language.IsRegular.exists_density_le_or_exists_pow_le`: Theorem 3.10.
 * `Cslib.ForMathlib.Language.exists_isRegular_not_density_le_density_odd`: the lower bound of
   Theorem 3.10 holds only along an arithmetic progression.
@@ -118,6 +123,99 @@ private theorem mem_starChain_loop {c u x w : List α} {b : α} {l : List (List 
     refine ⟨e, (u ++ [b]) ++ v, ?_, by simp⟩
     rw [show u ++ b :: x = (u ++ [b]) ++ x by simp]
     exact mem_starChain_append.2 ⟨v, hv, rfl⟩
+
+/-- The word `x y₁^(e 0) z₁ ⋯ y_m^(e (m - 1)) z_m` of `x y₁* z₁ ⋯ y_m* z_m`. -/
+@[expose] def starChainWord : List α → List (List α × List α) → (ℕ → ℕ) → List α
+  | x, [], _ => x
+  | x, (y, z) :: l, e => x ++ wordPow y (e 0) ++ starChainWord z l fun i => e (i + 1)
+
+/-- `x y₁* z₁ ⋯ y_m* z_m` is unambiguous when each of its words determines the exponents. -/
+@[expose] def StarChainUnambiguous (x : List α) (l : List (List α × List α)) : Prop :=
+  ∀ e e', starChainWord x l e = starChainWord x l e' → ∀ i < l.length, e i = e' i
+
+/-- `x y₁^(e 0) z₁ ⋯` is a word of `x y₁* z₁ ⋯`. -/
+theorem starChainWord_mem (x : List α) (l : List (List α × List α)) (e : ℕ → ℕ) :
+    starChainWord x l e ∈ starChain x l := by
+  induction l generalizing x e with
+  | nil => rfl
+  | cons p l ih => exact mem_starChain_cons.2 ⟨e 0, _, ih _ _, rfl⟩
+
+/-- Every word of `x y₁* z₁ ⋯ y_m* z_m` is `x y₁^(e 0) z₁ ⋯ y_m^(e (m - 1)) z_m` for some `e`. -/
+theorem exists_eq_starChainWord {x w : List α} {l : List (List α × List α)}
+    (hw : w ∈ starChain x l) : ∃ e, w = starChainWord x l e := by
+  induction l generalizing x w with
+  | nil => exact ⟨0, hw⟩
+  | cons p l ih =>
+    obtain ⟨y, z⟩ := p
+    obtain ⟨e, v, hv, rfl⟩ := mem_starChain_cons.1 hw
+    obtain ⟨e', rfl⟩ := ih hv
+    exact ⟨fun | 0 => e | i + 1 => e' i, rfl⟩
+
+private theorem starChainWord_append_left (u x : List α) (l : List (List α × List α))
+    (e : ℕ → ℕ) : starChainWord (u ++ x) l e = u ++ starChainWord x l e := by
+  rcases l with _ | ⟨⟨y, z⟩, l⟩ <;> simp [starChainWord]
+
+/-- The length of `x y₁^(e 0) z₁ ⋯ y_m^(e (m - 1)) z_m` is that of `x z₁ ⋯ z_m` plus
+`∑ᵢ e i * |yᵢ₊₁|`. -/
+theorem length_starChainWord (x : List α) (l : List (List α × List α)) (e : ℕ → ℕ) :
+    (starChainWord x l e).length =
+      (starChainWord x l fun _ => 0).length + ∑ i : Fin l.length, e i * l[(i : ℕ)].1.length := by
+  induction l generalizing x e with
+  | nil => simp [starChainWord]
+  | cons p l ih =>
+    obtain ⟨y, z⟩ := p
+    simp only [starChainWord, List.length_append, wordPow_length]
+    rw [ih z fun i => e (i + 1)]
+    simp only [Fin.sum_univ_succ, List.length_cons, Fin.val_zero, Fin.val_succ,
+      List.getElem_cons_zero, List.getElem_cons_succ, zero_mul, add_zero]
+    ring
+
+/-- A loop `y` with `y = []` does not see its exponent. -/
+private theorem starChainWord_update {x : List α} {l : List (List α × List α)} {i : ℕ}
+    (hi : i < l.length) (h : l[i].1 = []) (e : ℕ → ℕ) (v : ℕ) :
+    starChainWord x l (Function.update e i v) = starChainWord x l e := by
+  induction l generalizing x e i with
+  | nil => simp at hi
+  | cons p l ih =>
+    obtain ⟨y, z⟩ := p
+    rcases i with _ | i
+    · obtain rfl : y = [] := h
+      simp only [starChainWord, wordPow_nil]
+      congr 2
+    · simp only [starChainWord, Function.update_of_ne (Nat.succ_ne_zero i).symm]
+      congr 1
+      exact (congrArg (starChainWord z l)
+        (Function.update_comp_eq_of_injective e Nat.succ_injective i v)).trans
+        (ih (by simpa using hi) h _)
+
+/-- The loops of an unambiguous `x y₁* z₁ ⋯ y_m* z_m` are nonempty. -/
+theorem StarChainUnambiguous.ne_nil {x : List α} {l : List (List α × List α)}
+    (hu : StarChainUnambiguous x l) {i : ℕ} (hi : i < l.length) : l[i].1 ≠ [] := fun h => by
+  simpa using hu _ _ (starChainWord_update hi h (fun _ => 0) 1) i hi
+
+private theorem starChainUnambiguous_append_left {x : List α} {l : List (List α × List α)}
+    (u : List α) (h : StarChainUnambiguous x l) : StarChainUnambiguous (u ++ x) l :=
+  fun e e' he => h e e' (by simpa [starChainWord_append_left] using he)
+
+private theorem starChainUnambiguous_single {c : List α} (hc : c ≠ []) (v : List α) :
+    StarChainUnambiguous [] [(c, v)] := by
+  intro e e' he i hi
+  obtain rfl : i = 0 := by simpa using hi
+  have := congrArg List.length he
+  simp only [starChainWord, List.length_append, wordPow_length] at this
+  exact Nat.eq_of_mul_eq_mul_right (List.length_pos_iff.2 hc) (by omega)
+
+private theorem starChainUnambiguous_loop {c u x : List α} {b : α} {l : List (List α × List α)}
+    (hcb : ∀ r r', u ++ b :: r ≠ c ++ r') (h : StarChainUnambiguous x l) :
+    StarChainUnambiguous [] ((c, u ++ b :: x) :: l) := by
+  intro e e' he i hi
+  have hsplit : u ++ b :: x = (u ++ [b]) ++ x := by simp
+  simp only [starChainWord, List.nil_append, hsplit, starChainWord_append_left] at he
+  obtain ⟨h0, hrest⟩ := wordPow_append_inj (v := u ++ [b]) (fun r r' => by simpa using hcb r r')
+    (by simpa only [List.append_assoc] using he)
+  rcases i with _ | i
+  · exact h0
+  · exact h _ _ hrest i (by simpa using hi)
 
 /-- Pairs `([], [])` at the end of the list do not change `x y₁* z₁ ⋯ y_m* z_m`. -/
 private theorem starChain_append_replicate (x : List α) (l : List (List α × List α)) (r : ℕ) :
@@ -200,7 +298,7 @@ theorem finite_setOf_mem_starChain (x : List α) (l : List (List α × List α))
       (setOf_mem_mul_subset _ _ n)
 
 /-- The density of a finite union is at most the sum of the densities. -/
-private theorem density_iSup_le {ι : Type*} [Fintype ι] (L : ι → _root_.Language α)
+theorem density_iSup_le {ι : Type*} [Fintype ι] (L : ι → _root_.Language α)
     (n : ℕ) : density (⨆ i, L i) n ≤ ∑ i, density (L i) n := by
   have : {w | w ∈ ⨆ i, L i ∧ w.length = n} = ⋃ i ∈ (univ : Finset ι),
       {w | w ∈ L i ∧ w.length = n} := by
@@ -255,13 +353,6 @@ private theorem pow_le_factorial_mul_choose (t s : ℕ) :
     (t + 1) ^ s ≤ s ! * (t + s).choose s :=
   (Nat.ascFactorial_eq_factorial_mul_choose t s) ▸ Nat.pow_succ_le_ascFactorial (t + 1) s
 
-/-- Hockey-stick identity `Nat.sum_Icc_choose` in the form used for the lower bounds. -/
-private theorem sum_range_choose_add (t s : ℕ) :
-    ∑ i ∈ range (t + 1), (i + s).choose s = (t + s + 1).choose (s + 1) := by
-  rw [← Nat.sum_Icc_choose, ← Finset.Ico_add_one_right_eq_Icc, Finset.sum_Ico_eq_sum_range,
-    show t + s + 1 - s = t + 1 by omega]
-  exact Finset.sum_congr rfl fun i _ => by rw [add_comm]
-
 /-- A lower bound `(t + s).choose s ≤ C * (D + P * t + 1) ^ k` for all `t` forces `s ≤ k`. -/
 private theorem not_forall_choose_le {k s : ℕ} (hks : k < s) (C D P : ℕ) :
     ¬∀ t, (t + s).choose s ≤ C * (D + P * t + 1) ^ k := by
@@ -283,106 +374,48 @@ private theorem not_forall_choose_le {k s : ℕ} (hks : k < s) (C D P : ℕ) :
 private def ChainGood (L : _root_.Language α) (p : List α × List (List α × List α)) : Prop :=
   ∀ s, p.2.length = s + 1 → ∃ D P, 0 < P ∧ ∀ t, (t + s).choose s ≤ density L (D + P * t)
 
-private theorem density_le_density_of_append_mem [Finite α] {L L' : _root_.Language α}
-    (u : List α) (h : ∀ w ∈ L', u ++ w ∈ L) (n : ℕ) :
-    density L' n ≤ density L (u.length + n) := by
-  rw [density, ← Set.ncard_image_of_injective {w | w ∈ L' ∧ w.length = n} (f := (u ++ ·))
-    (fun _ _ h => List.append_cancel_left h)]
-  refine Set.ncard_le_ncard ?_ (finite_setOf_mem_length_eq _ _)
-  rintro _ ⟨w, ⟨hw, rfl⟩, rfl⟩
-  exact ⟨h w hw, by simp⟩
-
-private theorem chainGood_prefix [Finite α] {L L' : _root_.Language α} (u : List α)
-    (h : ∀ w ∈ L', u ++ w ∈ L) {p : List α × List (List α × List α)} (hp : ChainGood L' p) :
-    ChainGood L (u ++ p.1, p.2) := by
+/-- An unambiguous member `x y₁* z₁ ⋯ y_{s+1}* z_{s+1}` of `L` gives the lower bound of
+`ChainGood`: with `P = ∏ |yᵢ|`, the exponents `tᵢ * (P / |yᵢ|)` with `∑ tᵢ = t` give
+`(t + s).choose s` distinct words of length `D + P * t`. -/
+private theorem chainGood_of_unambiguous [Finite α] {L : _root_.Language α} {x : List α}
+    {l : List (List α × List α)} (hu : StarChainUnambiguous x l) (hsub : starChain x l ≤ L) :
+    ChainGood L (x, l) := by
   intro s hs
-  obtain ⟨D, P, hP, hb⟩ := hp s hs
-  refine ⟨u.length + D, P, hP, fun t => (hb t).trans ?_⟩
-  rw [add_assoc]
-  exact density_le_density_of_append_mem u h _
-
-private theorem chainGood_single [Finite α] {L : _root_.Language α} {x y z : List α}
-    (hy : y ≠ []) (hsub : ∀ w ∈ starChain x [(y, z)], w ∈ L) : ChainGood L (x, [(y, z)]) := by
-  intro s hs
-  obtain rfl : s = 0 := by simpa using hs
-  refine ⟨x.length + z.length, y.length, List.length_pos_iff.2 hy, fun t => ?_⟩
-  rw [Nat.choose_zero_right]
-  refine (Set.ncard_pos (finite_setOf_mem_length_eq _ _)).2
-    ⟨x ++ wordPow y t ++ z, hsub _ (mem_starChain_cons.2 ⟨t, z, rfl, rfl⟩), ?_⟩
-  simp [wordPow_length]
-  ring
-
-/-- Summing the words `cᵉ u b w` over the exponents `e ∈ s`. -/
-private theorem sum_density_le_of_loop [Finite α] {L L' : _root_.Language α} {c u : List α}
-    {b : α} (hcb : ∀ r r', u ++ b :: r ≠ c ++ r')
-    (h : ∀ e, ∀ w ∈ L', wordPow c e ++ (u ++ b :: w) ∈ L) (s : Finset ℕ) (N : ℕ)
-    (hs : ∀ e ∈ s, e * c.length + u.length + 1 ≤ N) :
-    ∑ e ∈ s, density L' (N - (e * c.length + u.length + 1)) ≤ density L N := by
-  set f : ℕ → Set (List α) := fun e => (fun w => wordPow c e ++ (u ++ b :: w)) ''
-    {w | w ∈ L' ∧ w.length = N - (e * c.length + u.length + 1)}
-  have hinj : ∀ {e e' : ℕ} {w w' : List α},
-      wordPow c e ++ (u ++ b :: w) = wordPow c e' ++ (u ++ b :: w') → e = e' ∧ w = w' :=
-    fun hw => wordPow_append_inj (v := u ++ [b]) (fun r r' => by simpa using hcb r r')
-      (by simpa only [List.append_assoc, List.singleton_append] using hw)
-  have hcard : ∀ e, (f e).ncard = density L' (N - (e * c.length + u.length + 1)) := fun e =>
-    Set.ncard_image_of_injective _ fun _ _ hw => (hinj hw).2
-  have hdisj : (s : Set ℕ).PairwiseDisjoint f := by
-    intro e _ e' _ hne
-    refine Set.disjoint_left.2 ?_
-    rintro _ ⟨w, -, rfl⟩ ⟨w', -, hw⟩
-    exact hne (hinj hw).1.symm
-  have hsub : (⋃ e ∈ (s : Set ℕ), f e) ⊆ {w | w ∈ L ∧ w.length = N} := by
-    refine Set.iUnion₂_subset fun e he => ?_
-    rintro _ ⟨w, ⟨hw, hl⟩, rfl⟩
-    have := hs e he
-    refine ⟨h e w hw, ?_⟩
-    simp only [List.length_append, wordPow_length, List.length_cons, hl]
-    omega
-  calc ∑ e ∈ s, density L' (N - (e * c.length + u.length + 1)) = ∑ e ∈ s, (f e).ncard := by
-        simp only [hcard]
-    _ = (⋃ e ∈ (s : Set ℕ), f e).ncard := by
-        rw [(Finset.finite_toSet s).ncard_biUnion (fun e _ => (finite_setOf_mem_length_eq _ _).image
-          _) hdisj, finsum_mem_coe_finset]
-    _ ≤ density L N := Set.ncard_le_ncard hsub (finite_setOf_mem_length_eq _ _)
-
-/-- A union member reached through a loop `c` gains a star and the matching lower bound. -/
-private theorem chainGood_loop [Finite α] {L L' : _root_.Language α} {c u x' : List α} {b : α}
-    {l : List (List α × List α)} (hc : c ≠ []) (hcb : ∀ r r', u ++ b :: r ≠ c ++ r')
-    (h : ∀ e, ∀ w ∈ L', wordPow c e ++ (u ++ b :: w) ∈ L) (hsub : ∀ w ∈ starChain x' l, w ∈ L')
-    (hg : ChainGood L' (x', l)) : ChainGood L ([], (c, u ++ b :: x') :: l) := by
-  intro s hs
-  rcases s with _ | s
-  · obtain rfl : l = [] := List.length_eq_zero_iff.1 (by simpa using hs)
-    refine chainGood_single (x := []) (z := u ++ b :: x') hc (fun w hw => ?_) 0 (by simp)
-    obtain ⟨e, v, hv, rfl⟩ := mem_starChain_cons.1 hw
-    rw [Set.mem_singleton_iff.1 hv]
-    exact h e x' (hsub _ rfl)
-  obtain ⟨D, P, hP, hb⟩ := hg s (by simpa using hs)
-  refine ⟨u.length + 1 + D, P * c.length, Nat.mul_pos hP (List.length_pos_iff.2 hc), fun t => ?_⟩
-  have hsum := sum_density_le_of_loop hcb h ((range (t + 1)).image (P * ·))
-    (u.length + 1 + D + P * c.length * t) (by
-      simp only [Finset.mem_image, Finset.mem_range]
-      rintro _ ⟨i, hi, rfl⟩
-      have : P * i * c.length ≤ P * c.length * t := by
-        rw [mul_right_comm]; exact Nat.mul_le_mul_left _ (by omega)
-      omega)
-  rw [Finset.sum_image fun _ _ _ _ h => Nat.eq_of_mul_eq_mul_left hP h] at hsum
-  refine le_trans ?_ hsum
-  rw [show t + (s + 1) = t + s + 1 by omega, ← sum_range_choose_add, ← Finset.sum_range_reflect]
-  refine Finset.sum_le_sum fun i hi => ?_
-  have hi : i < t + 1 := Finset.mem_range.1 hi
-  have hlen : u.length + 1 + D + P * c.length * t - (P * i * c.length + u.length + 1) =
-      D + P * (c.length * (t + 1 - 1 - i)) := by
-    obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_lt_succ hi)
-    rw [show i + r + 1 - 1 - i = r by omega, Nat.sub_eq_iff_eq_add (by
-      have : P * i * c.length ≤ P * c.length * (i + r) := by
-        rw [mul_right_comm]; exact Nat.mul_le_mul_left _ (by omega)
-      omega)]
-    ring
-  rw [hlen]
-  refine le_trans ?_ (hb _)
-  exact Nat.choose_le_choose _ (by
-    have := Nat.le_mul_of_pos_left (t + 1 - 1 - i) (List.length_pos_iff.2 hc); omega)
+  change l.length = s + 1 at hs
+  set P := ∏ i : Fin l.length, l[(i : ℕ)].1.length
+  have hy : ∀ i : Fin l.length, 0 < l[(i : ℕ)].1.length := fun i =>
+    List.length_pos_iff.2 (hu.ne_nil i.isLt)
+  have hQ : ∀ i : Fin l.length, P / l[(i : ℕ)].1.length * l[(i : ℕ)].1.length = P := fun i =>
+    Nat.div_mul_cancel (Finset.dvd_prod_of_mem (fun i : Fin l.length => l[(i : ℕ)].1.length)
+      (mem_univ i))
+  let E : (Fin l.length →₀ ℕ) → ℕ → ℕ := fun f j =>
+    if h : j < l.length then f ⟨j, h⟩ * (P / l[j].1.length) else 0
+  refine ⟨(starChainWord x l fun _ => 0).length, P, Finset.prod_pos fun i _ => hy i, fun t => ?_⟩
+  have hlen : ∀ f ∈ univ.finsuppAntidiag t, (starChainWord x l (E f)).length =
+      (starChainWord x l fun _ => 0).length + P * t := fun f hf => by
+    rw [mem_finsuppAntidiag] at hf
+    rw [length_starChainWord, ← hf.1, Finset.mul_sum]
+    refine congrArg _ (Finset.sum_congr rfl fun i _ => ?_)
+    simp only [E, i.isLt, dite_true, Fin.eta]
+    rw [mul_assoc, hQ, mul_comm]
+  have hinj : Set.InjOn (fun f => starChainWord x l (E f))
+      ↑((univ : Finset (Fin l.length)).finsuppAntidiag t) :=
+    fun f _ f' _ h => Finsupp.ext fun i => by
+      have := hu _ _ h i i.isLt
+      simp only [E, i.isLt, dite_true, Fin.eta] at this
+      refine Nat.eq_of_mul_eq_mul_right (Nat.pos_of_ne_zero fun h0 => ?_) this
+      have := hQ i
+      rw [h0, zero_mul] at this
+      exact (Finset.prod_pos fun j _ => hy j).ne' this.symm
+  calc (t + s).choose s = ((univ : Finset (Fin l.length)).finsuppAntidiag t).card := by
+        rw [card_finsuppAntidiag_nat_eq_choose, card_univ, Fintype.card_fin, hs,
+          show s + 1 + t - 1 = t + s by omega, Nat.choose_symm_add]
+    _ = ((fun f => starChainWord x l (E f)) ''
+          ↑((univ : Finset (Fin l.length)).finsuppAntidiag t)).ncard := by
+        rw [hinj.ncard_image, Set.ncard_coe_finset]
+    _ ≤ _ := Set.ncard_le_ncard (by
+          rintro _ ⟨f, hf, rfl⟩
+          exact ⟨hsub (starChainWord_mem _ _ _), hlen f hf⟩) (finite_setOf_mem_length_eq _ _)
 
 end Language
 
@@ -392,10 +425,9 @@ open _root_.Cslib.ForMathlib.Language Cslib.Combinatorics.Words Finset
 
 variable {α σ : Type*} (M : _root_.DFA α σ)
 
-/-- The language accepted from `r` is the union of the members listed in `S`, each with the
-lower bound of `ChainGood`. -/
+/-- The language accepted from `r` is the union of the members listed in `S`, each unambiguous. -/
 private def Rep (r : σ) (S : List (List α × List (List α × List α))) : Prop :=
-  M.acceptsFrom r = ⨆ p ∈ S, starChain p.1 p.2 ∧ ∀ p ∈ S, ChainGood (M.acceptsFrom r) p
+  M.acceptsFrom r = ⨆ p ∈ S, starChain p.1 p.2 ∧ ∀ p ∈ S, StarChainUnambiguous p.1 p.2
 
 /-- Leaving a loop `c` at `q` after the prefix `c.take j` with a letter `b ≠ c[j]` leads to a
 state from which `q` cannot be reached. -/
@@ -437,9 +469,9 @@ private theorem Rep.exists_mem {r : σ} {S : List (List α × List (List α × L
 
 private theorem rep_of_forall {r : σ} {S : List (List α × List (List α × List α))}
     (h₁ : ∀ w, M.evalFrom r w ∈ M.accept → ∃ p ∈ S, w ∈ starChain p.1 p.2)
-    (h₂ : ∀ p ∈ S, ∀ w ∈ starChain p.1 p.2, M.evalFrom r w ∈ M.accept)
-    (h₃ : ∀ p ∈ S, ChainGood (M.acceptsFrom r) p) : Rep M r S := by
-  refine ⟨?_, h₃⟩
+    (h₂ : ∀ p ∈ S, (∀ w ∈ starChain p.1 p.2, M.evalFrom r w ∈ M.accept) ∧
+      StarChainUnambiguous p.1 p.2) : Rep M r S := by
+  refine ⟨?_, fun p hp => (h₂ p hp).2⟩
   ext w
   simp only [_root_.Language.mem_iSup]
   constructor
@@ -447,7 +479,7 @@ private theorem rep_of_forall {r : σ} {S : List (List α × List (List α × Li
     obtain ⟨p, hp, hw⟩ := h₁ w hw
     exact ⟨p, hp, hw⟩
   · rintro ⟨p, hp, hw⟩
-    exact h₂ p hp w hw
+    exact (h₂ p hp).1 w hw
 
 open Classical in
 /-- A state without a loop: the members of the union start with a letter `b` and continue with
@@ -457,28 +489,21 @@ private theorem exists_rep_of_noLoop [Finite α] (q : σ)
   have := Fintype.ofFinite α
   choose T hT using hT
   refine ⟨(if q ∈ M.accept then [([], [])] else []) ++
-    univ.toList.flatMap fun b => (T b).map fun p => ([b] ++ p.1, p.2), rep_of_forall M ?_ ?_ ?_⟩
+    univ.toList.flatMap fun b => (T b).map fun p => ([b] ++ p.1, p.2), rep_of_forall M ?_ ?_⟩
   · rintro (_ | ⟨b, w⟩) hw
     · exact ⟨([], []), by simpa using hw, rfl⟩
     · obtain ⟨p, hp, hw⟩ := Rep.exists_mem M (hT b) hw
       exact ⟨([b] ++ p.1, p.2), List.mem_append_right _ (List.mem_flatMap.2
         ⟨b, Finset.mem_toList.2 (Finset.mem_univ _), List.mem_map.2 ⟨p, hp, rfl⟩⟩),
         mem_starChain_append.2 ⟨w, hw, rfl⟩⟩
-  · intro p hp w hw
-    simp only [List.mem_append, List.mem_ite_nil_right, List.mem_singleton, List.mem_flatMap,
-      Finset.mem_toList, Finset.mem_univ, true_and, List.mem_map] at hp
-    rcases hp with ⟨hq, rfl⟩ | ⟨b, p, hp, rfl⟩
-    · rw [Set.mem_singleton_iff.1 hw]
-      exact hq
-    · obtain ⟨v, hv, rfl⟩ := mem_starChain_append.1 hw
-      exact Rep.mem M (hT b) hp hv
   · intro p hp
     simp only [List.mem_append, List.mem_ite_nil_right, List.mem_singleton, List.mem_flatMap,
       Finset.mem_toList, Finset.mem_univ, true_and, List.mem_map] at hp
-    rcases hp with ⟨-, rfl⟩ | ⟨b, p, hp, rfl⟩
-    · intro s hs
-      simp at hs
-    · exact chainGood_prefix [b] (fun w hw => hw) ((hT b).2 p hp)
+    rcases hp with ⟨hq, rfl⟩ | ⟨b, p, hp, rfl⟩
+    · exact ⟨fun w hw => Set.mem_singleton_iff.1 hw ▸ hq, fun e e' _ i hi => by simp at hi⟩
+    · refine ⟨fun w hw => ?_, starChainUnambiguous_append_left [b] ((hT b).2 p hp)⟩
+      obtain ⟨v, hv, rfl⟩ := mem_starChain_append.1 hw
+      exact Rep.mem M (hT b) hp hv
 
 open Classical in
 /-- The members of the union for a state `q` with a loop `c`. -/
@@ -544,7 +569,7 @@ private theorem exists_rep_of_loop [Finite α]
   have hexit : ∀ (u : List α) (b : α) (v : List α),
       M.evalFrom q (u ++ b :: v) = M.evalFrom (M.evalFrom q (u ++ [b])) v := fun u b v => by
     rw [← M.evalFrom_of_append, List.append_assoc, List.singleton_append]
-  refine ⟨loopChains M q c T, rep_of_forall M ?_ ?_ ?_⟩
+  refine ⟨loopChains M q c T, rep_of_forall M ?_ ?_⟩
   · intro w hw
     obtain ⟨e, v, rfl, hv⟩ := exists_eq_wordPow_append_not_prefix hc0 w
     rw [hpow] at hw
@@ -557,29 +582,20 @@ private theorem exists_rep_of_loop [Finite α]
       obtain ⟨p, hp, hw'⟩ := Rep.exists_mem M (hT _ hn) hw
       exact ⟨_, (mem_loopChains M).2 ⟨j, hj, .inr ⟨b, hn, p, hp, rfl⟩⟩,
         mem_starChain_loop.2 ⟨e, v', hw', rfl⟩⟩
-  · intro p hp w hw
-    obtain ⟨j, hj, ⟨hacc, rfl⟩ | ⟨b, hn, p', hp', rfl⟩⟩ := (mem_loopChains M).1 hp
-    · obtain ⟨e, v, hv, rfl⟩ := mem_starChain_cons.1 hw
-      rw [Set.mem_singleton_iff.1 hv, List.nil_append, hpow]
-      exact hacc
-    · obtain ⟨e, v, hv, rfl⟩ := mem_starChain_loop.1 hw
-      rw [hpow, hexit]
-      exact Rep.mem M (hT _ hn) hp' hv
   · intro p hp
     obtain ⟨j, hj, ⟨hacc, rfl⟩ | ⟨b, hn, p', hp', rfl⟩⟩ := (mem_loopChains M).1 hp
-    · refine chainGood_single hc0 fun w hw => ?_
+    · refine ⟨fun w hw => ?_, starChainUnambiguous_single hc0 _⟩
       obtain ⟨e, v, hv, rfl⟩ := mem_starChain_cons.1 hw
-      change M.evalFrom q _ ∈ M.accept
       rw [Set.mem_singleton_iff.1 hv, List.nil_append, hpow]
       exact hacc
-    · refine chainGood_loop hc0 (ne_of_not_return M hc hj hn) (fun e w hw => ?_)
-        (fun w hw => Rep.mem M (hT _ hn) hp' hw) ((hT _ hn).2 p' hp')
-      change M.evalFrom q _ ∈ M.accept
+    · refine ⟨fun w hw => ?_,
+        starChainUnambiguous_loop (ne_of_not_return M hc hj hn) ((hT _ hn).2 p' hp')⟩
+      obtain ⟨e, v, hv, rfl⟩ := mem_starChain_loop.1 hw
       rw [hpow, hexit]
-      exact hw
+      exact Rep.mem M (hT _ hn) hp' hv
 
 private theorem rep_nil {q : σ} (h : ¬∃ z, M.evalFrom q z ∈ M.accept) : Rep M q [] :=
-  rep_of_forall M (fun w hw => absurd ⟨w, hw⟩ h) (by simp) (by simp)
+  rep_of_forall M (fun w hw => absurd ⟨w, hw⟩ h) (by simp)
 
 /-- The induction on the number of states that are reachable from `M.eval x` and from which an
 accepting state can be reached. -/
@@ -637,6 +653,12 @@ private theorem iSup_mem_eq_iSup_fin (S : List (List α × List (List α × List
   · rintro ⟨i, hw⟩
     exact ⟨_, List.getElem_mem i.isLt, hw⟩
 
+private theorem chainGood_of_eq_iSup [Finite α] {L : _root_.Language α}
+    {S : List (List α × List (List α × List α))} (hS : L = ⨆ p ∈ S, starChain p.1 p.2)
+    (hU : ∀ p ∈ S, StarChainUnambiguous p.1 p.2) {p : List α × List (List α × List α)}
+    (hp : p ∈ S) : ChainGood L p :=
+  chainGood_of_unambiguous (hU p hp) (hS ▸ le_iSup₂ (f := fun p _ => starChain p.1 p.2) p hp)
+
 /-- **Theorem 3.6** [Yu1997, §3.5, p. 80]: a regular language over a finite alphabet has density
 `O(nᵏ)` if and only if it is a finite union of languages `x y₁* z₁ ⋯ y_{k+1}* z_{k+1}` with words
 `x, yᵢ, zᵢ`. The union is indexed by `Fin N`; member `i` is `starChain (x i) (l i)` with
@@ -648,12 +670,12 @@ theorem IsRegular.exists_density_le_iff [Finite α] {L : _root_.Language α} (hL
   constructor
   · rintro ⟨C, hC⟩
     obtain ⟨σ, _, M, rfl⟩ := hL
-    obtain ⟨S, hS, hG⟩ := DFA.exists_rep M
+    obtain ⟨S, hS, hU⟩ := DFA.exists_rep M
       (DFA.not_exists_loops_of_polynomiallyBounded M (PolynomiallyBounded.of_forall_le C k hC))
       _ [] le_rfl
     have hlen : ∀ p ∈ S, p.2.length ≤ k + 1 := fun p hp => by
       by_contra hlt
-      obtain ⟨D, P, -, hb⟩ := hG p hp (p.2.length - 1) (by omega)
+      obtain ⟨D, P, -, hb⟩ := chainGood_of_eq_iSup hS hU hp (p.2.length - 1) (by omega)
       exact not_forall_choose_le (by omega : k < p.2.length - 1) C D P
         fun t => (hb t).trans (hC _)
     refine ⟨S.length, fun i => S[i].1,
@@ -680,6 +702,20 @@ theorem exists_density_le_and_isRegular_iff [Finite α] {L : _root_.Language α}
     exact Cslib.Language.IsRegular.iSup fun i _ => isRegular_starChain (x i) (l i)
   exact ⟨(IsRegular.exists_density_le_iff hreg k).2 ⟨N, x, l, hl, rfl⟩, hreg⟩
 
+/-- A regular language over a finite alphabet with polynomially bounded density is a finite union
+of unambiguous languages `x y₁* z₁ ⋯ y_m* z_m`: a variant of Theorem 3.6 [Yu1997, §3.5, p. 80]
+that adds unambiguity, with no bound on the number of stars, used for the lower bound of
+Theorem 3.8 (h). -/
+theorem IsRegular.exists_iSup_starChain_unambiguous [Finite α] {L : _root_.Language α}
+    (hL : L.IsRegular) (hp : PolynomiallyBounded (density L)) :
+    ∃ (N : ℕ) (x : Fin N → List α) (l : Fin N → List (List α × List α)),
+      (∀ i, StarChainUnambiguous (x i) (l i)) ∧ L = ⨆ i, starChain (x i) (l i) := by
+  obtain ⟨σ, _, M, rfl⟩ := hL
+  obtain ⟨S, hS, hU⟩ :=
+    DFA.exists_rep M (DFA.not_exists_loops_of_polynomiallyBounded M hp) _ [] le_rfl
+  exact ⟨S.length, fun i => S[i].1, fun i => S[i].2, fun i => hU _ (List.getElem_mem i.isLt),
+    hS.trans (iSup_mem_eq_iSup_fin S)⟩
+
 /-- **Theorem 3.10** [Yu1997, §3.5, p. 82]: for every `k`, the density of a regular language over
 a finite alphabet is `O(nᵏ)` or grows like `n ^ (k + 1)` along an arithmetic progression: there are
 `D` and `P > 0` with `(t + 1) ^ (k + 1) ≤ (k + 1)! * ρ_L(D + P * t)` for all `t`. The chapter's
@@ -691,7 +727,7 @@ theorem IsRegular.exists_density_le_or_exists_pow_le [Finite α] {L : _root_.Lan
   by_cases hM : ∃ (x z y₁ y₂ : List α) (a b : α), a ≠ b ∧ M.evalFrom (M.eval x) z ∈ M.accept ∧
       M.evalFrom (M.eval x) (a :: y₁) = M.eval x ∧ M.evalFrom (M.eval x) (b :: y₂) = M.eval x
   swap
-  · obtain ⟨S, hS, hG⟩ := DFA.exists_rep M hM _ [] le_rfl
+  · obtain ⟨S, hS, hU⟩ := DFA.exists_rep M hM _ [] le_rfl
     by_cases hall : ∀ p ∈ S, p.2.length ≤ k + 1
     · refine .inl ⟨S.length, fun n => ?_⟩
       have h := density_iSup_starChain_le (fun i : Fin S.length => S[i].1) (fun i => S[i].2)
@@ -700,7 +736,7 @@ theorem IsRegular.exists_density_le_or_exists_pow_le [Finite α] {L : _root_.Lan
       exact h
     · push Not at hall
       obtain ⟨p, hp, hlt⟩ := hall
-      obtain ⟨D, P, hP, hb⟩ := hG p hp (p.2.length - 1) (by omega)
+      obtain ⟨D, P, hP, hb⟩ := chainGood_of_eq_iSup hS hU hp (p.2.length - 1) (by omega)
       refine .inr ⟨D, P, hP, fun t => (pow_le_factorial_mul_choose t (k + 1)).trans
         (Nat.mul_le_mul_left _ (le_trans ?_ (hb t)))⟩
       rw [← Nat.choose_symm_add, ← Nat.choose_symm_add]

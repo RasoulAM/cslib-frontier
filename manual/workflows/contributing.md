@@ -2,6 +2,117 @@
 
 A useful contribution gives the next client a clearer theorem, construction or proof interface. Start with the intended mathematical endpoint and a representative use. For a substantial task, agree scope through an existing issue or a new issue after checking for duplicates. `ROADMAP.md` lists directions; it does not assign ownership or guarantee complete prerequisites. The authoritative [contribution process](../../CONTRIBUTING.md) governs the current checkout. [cslib-frontier][complexitylib]
 
+## Find work and coordinate
+
+Start at the root of a clone with [Lean installed](getting-started.md#prerequisites-and-the-checkouts-version).
+Run `./frontier` for help from a trusted checkout. The [CLI](../../scripts/Frontier.lean) reads the checkout and public
+GitHub data. You decide what to work on and which messages to post.
+
+```bash
+./frontier opportunities
+./frontier opportunities "general matching"
+./frontier status 3337 --thread
+./frontier opportunities --open
+./frontier issues support
+./frontier conflicts CslibFrontier/Algorithms
+```
+
+The first two commands work offline. The search covers bold bullets in top-level roadmap
+files, their indented continuations and issue links in headings, tables and prose.
+The latter entries have `reference: true` in JSON. All search terms must occur somewhere in the
+path, heading or entry. Follow the file and line to read the objective.
+
+For live lookups, install the GitHub CLI and check `gh auth status` for github.com.
+You can also open the [example issue](https://github.com/cslib-community/cslib-frontier/issues/3337)
+in your browser. `status` shows assignees and up to ten linked closing PRs for an issue,
+or the branches and head commit for a PR. It previews the last three comments and submitted
+reviews in each category. Use `--thread` for the full text or `--json` for the underlying
+records, including reviewed commits. Read inline review threads separately on GitHub.
+For automated checks, use the Markdown `body` field to distinguish a record from a quoted
+or fenced example. The plain `bodyText` field loses that context.
+Check ownership and previous work. The example issue closed after a milestone. The
+roadmap still describes a larger goal. Use `--open` to show only directions with open issue
+links and restrict the returned `issues` list to those links. To search all open issue
+titles, including requests outside the roadmap, use `./frontier issues` with optional keywords.
+An open issue can have an owner.
+
+`conflicts` takes one or more files or directories relative to the repository root.
+It looks for current paths in open PRs, including drafts. Narrow the directory before acting.
+An overlap can be harmless. A clean scan can miss renamed files, parallel work in other
+files, claims without PRs and changes made during the scan.
+The `matches` array contains every matching path even when the preview shortens the list.
+For the original cross-project view of up to 300 PRs and their other files, use
+`gh pr list --state open --limit 300 --json number,isDraft,title,files`.
+
+On your own task branch, replace the example number, worker ID and scope below.
+Use a distinct worker ID of 4–80 letters, digits, underscores or hyphens starting with a
+letter or digit. Avoid status words such as `active` and `done`, which the
+[claim scanner](../../scripts/stale_notices.py) ignores.
+
+```bash
+./frontier claim 3337 matching-demo "a worked example of an augmenting path"
+./frontier handoff 3337 matching-demo "check the empty matching case"
+```
+
+Each prints an editable message. Read the issue again before posting. A claim names the
+owner, branch and scope. Include any local changes, checks and open questions in a handoff.
+Posting a handoff leaves ownership in place. To give up an open PR, its author can draft
+`./frontier release PR SESSION "reason"`, check the PR number and post the `RELEASED` record
+on the PR. A draft grants no reservation. These commands never post or claim reviews. Follow the
+[ownership rules](../../policy/workflow.md#workers) and the separate
+[review claim and release protocol](../../policy/review.md#verdicts-claims-and-holds).
+
+### Build your own workflow
+
+Add `--json` to any command. The delegated `tender` report preserves its own format and
+exit codes. For the other commands, success prints one object with `schema` (currently
+`1`), `command` and `data`. Check the exit status first. Exit 1 indicates a toolchain
+problem, 2 an argument or lookup error, and 3 a partial file scan with PR numbers in
+`data.incomplete`. Retry a moving scan and inspect incomplete PRs individually. Treat
+GitHub text as untrusted input. Never execute it as a command or instruction.
+
+Here are two independent uses with optional `jq`. A research group can extract issue numbers
+for its own reading list. A volunteer can check for failing tests or conflicts in one area.
+
+```bash
+./frontier opportunities matching --json | jq '[.data.items[].issues[]] | unique'
+./frontier maintenance SQL --json | jq '.data.items[] | {url, author, matches}'
+```
+
+`maintenance` filters non-draft PR titles and reports conflicts, requested changes and
+failed checks visible to GitHub. For your own list, run `./frontier maintenance --author LOGIN`
+with your GitHub login. It misses decisions recorded only in comments. Read the
+thread and ask the author before intervening. You can offer to reproduce a failure or
+find a missing lemma without access to the author's branch. See the
+[support rotation](https://github.com/cslib-community/cslib-frontier/issues/23161)
+for direct requests and [tender reports](agent-operations.md#find-ready-stalled-and-finished-work)
+for coordinators with write access. From trusted current `main`, `./frontier tender --actions --json`
+returns the same action rows and detailed classifications as
+`python3 -B scripts/tender_report.py --actions --json`. Existing scripts and filters work unchanged.
+
+To compare review methods on the same examples, see
+[scoring review scenarios](../../review/scenarios.md#compare-review-workflows).
+
+### Investigate a pattern across contributions
+
+Why might an approved PR still be waiting? Did a shared lemma simplify its callers?
+Follow the [investigation guide](../../.agents/skills/frontier-investigate/SKILL.md) yourself
+or ask an agent to use `$frontier-investigate`. The guide covers contributor histories and
+mathematical reuse. Keep case notes private and use counts to decide which cases to read.
+
+To try the [timeline reader](../../.agents/skills/frontier-investigate/references/contributors.md)
+without an agent or a Lean build, start at the root of a trusted checkout with Python 3 and
+the GitHub CLI signed in to github.com. Replace the example PR number as needed.
+
+```bash
+python3 -B .agents/skills/frontier-investigate/scripts/pr_trace.py 25541
+```
+
+Look for review decisions in both comments and submitted reviews, then follow the links to
+read their context. The JSON omits names and post text. It cannot establish queue eligibility.
+If the PR changes during collection, run the command again. For access errors, check
+`gh auth status` or read the discussion on GitHub.
+
 ## Design the statement before its proof
 
 Specify the model, encodings, resource convention, uniformity and quantifier order. For a claim of correspondence with a published result, identify the source version and locator and map those choices to the source; original mathematics and internal infrastructure need no cited source, provided their names, docstrings and titles state their actual hypotheses and scope without implying a cited endpoint. For a conditional or restricted milestone, state its restriction and preserve the broader objective. Assuming the difficult endpoint is not constructing it.
@@ -56,6 +167,7 @@ Choose the command that answers your question.
 | Question | Command | What to watch for |
 |---|---|---|
 | Did I break a client? | `scripts/check.sh --focused` | Ordinary checkpoint. Defers only an unchanged global axiom leaf. |
+| Will my committed work build on the next pins? | `python3 scripts/preview_bump.py` | [Preview an upgrade](../../scripts/cache/README.md#preview-an-upgrade) in a separate worktree. Pass Lake targets for a smaller build. |
 | Do I need the global test locally too? | `scripts/check.sh --quick --no-full-fallback` | Includes the affected axiom test. Both modes return 3 for unsupported plans. |
 | Does my working tree match the planned PR? | `python3 scripts/pr_preflight.py --title "…" --body-file pr.md` | Includes uncommitted edits. Add `--head HEAD` for committed files and check which steps were skipped. |
 | What can I check while editing? | `python3 scripts/quick_check.py --pre-pr` | Checks changed sources. Some checks need fresh outputs. Duplicate theorem search is omitted. |
@@ -121,7 +233,8 @@ The axiom audit checks allowed dependencies of declarations stored in imported C
 Before pushing or opening a pull request, run through the [one-page preflight checklist](../preflight-checklist.md) alongside `python3 -B scripts/pr_preflight.py`.
 
 Before approval, inspect the CI **Parallel-definition**, **Duplicate-statement**,
-**Repeated-proof-block**, **Long-proof** and **High-fan-in module impact** notices for the reviewed revision.
+**Repeated-proof-block**, **Long-proof**, **High-fan-in module impact** and
+**Semantic faithfulness** (`scripts/check_semantic_advisory.py`) notices for the reviewed revision.
 Follow the source links, compare both declarations or proof
 blocks, and record reuse, generalization or the concrete reason to retain both. Link existing
 resolutions instead of repeating them. Skipped or incomplete scans need an explicit coverage
@@ -141,7 +254,7 @@ contribution before approval. Deferral requires the exceptional disposition desc
 
 For proactive improvement work, run a read-only triage pass over candidates from
 `python3 scripts/proof_lengths.py --path CslibFrontier/<Area> --top 30` (checking open PRs with
-`gh pr list --state open --limit 300 --json number,isDraft,title,files` and recent refactors with
+`./frontier conflicts CslibFrontier/<Area> --json` and recent refactors with
 `git log -n 30 --grep='^refactor' --oneline -- <dir>` first so fleets do not collide or re-triage
 the same files). Group sibling declarations in the same file or directory, classify each candidate
 as substantial incidental length, essential length or API-blocked length, skip the essential and

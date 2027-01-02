@@ -22,6 +22,7 @@ import CslibFrontier.Privacy.DifferentialPrivacy.Laplace
 import CslibFrontier.Privacy.DifferentialPrivacy.LocalSensitivity
 import CslibFrontier.Privacy.DifferentialPrivacy.Multiparty
 import CslibFrontier.Privacy.DifferentialPrivacy.PackingCharacterization
+import CslibFrontier.Privacy.DifferentialPrivacy.PrivateMultiplicativeWeights
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivatePAC
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivateParities
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivateSQ
@@ -1567,6 +1568,135 @@ example :
   exact ⟨hpac, hprop, by norm_num, by norm_num⟩
 
 end CslibFrontierTests.Privacy.PrivateParities
+
+namespace CslibFrontierTests.Privacy.PrivateMultiplicativeWeights
+
+open Cslib Cslib.Privacy InformationTheory
+open scoped ENNReal
+
+/-- Non-vacuous witness for Claim 4.4 (`klDiv_mwUpdate_pmw_le`) on `Fin 2`: updating the uniform
+hypothesis on `q(w) = 1_{w = 0}` with `α = 1 / 2` strictly decreases KL divergence to `PMF.pure 0`
+by at least `15 / 512 · α² = 15 / 2048 > 0`, while the initial KL divergence is `log 2 > 0`. -/
+example :
+    letI : MeasurableSpace (Fin 2) := ⊤
+    let h := Probability.PMF.uniformOfFintype (Fin 2)
+    let p : PMF (Fin 2) := PMF.pure 0
+    let q : Fin 2 → ℝ := fun w => if w = 0 then 1 else 0
+    (klDiv p.toMeasure
+        (mwUpdate h q ((1 / 2 : ℝ) / 8)
+          (if Probability.PMF.expect h q < 1 then 1 else -1)).toMeasure).toReal +
+      15 / 512 * (1 / 2 : ℝ) ^ 2 ≤ (klDiv p.toMeasure h.toMeasure).toReal ∧
+    0 < (klDiv p.toMeasure h.toMeasure).toReal ∧ (0 : ℝ) < 15 / 512 * (1 / 2 : ℝ) ^ 2 := by
+  let : MeasurableSpace (Fin 2) := ⊤
+  have : MeasurableSingletonClass (Fin 2) := ⟨fun _ => trivial⟩
+  intro h p q
+  have hq : ∀ w, q w ∈ Set.Icc (0 : ℝ) 1 := fun w => by
+    fin_cases w <;> simp [q]
+  have hsupp : p.support ⊆ h.support := fun w _ =>
+    Probability.PMF.mem_support_uniformOfFintype w
+  have hqp : Probability.PMF.expect p q = 1 := by
+    simp [Probability.PMF.expect, p, q]
+  have hqh : Probability.PMF.expect h q = 1 / 2 := by
+    simp [Probability.PMF.expect, h, q, Probability.PMF.uniformOfFintype_apply]
+  have hkl_pos : 0 < (klDiv p.toMeasure h.toMeasure).toReal := by
+    rw [Probability.PMF.toReal_klDiv_toMeasure hsupp, Fin.sum_univ_two]
+    simp only [p, h, PMF.pure_apply, Probability.PMF.uniformOfFintype_apply, Fintype.card_fin]
+    norm_num [Real.log_pos]
+  have hdrop := klDiv_mwUpdate_pmw_le hsupp (fun w _ => hq w) (α := 1 / 2) (a := 1)
+    (by rw [hqp, hqh]; norm_num) (by rw [hqp]; norm_num)
+  exact ⟨by linarith, hkl_pos, by norm_num⟩
+
+/-- Witness for online prefix-causality (`pmwTuned_map_take`) and answer-length preservation
+(`pmwAnswers_length`) on `Fin 2` at the active-regime parameter tuple (`n = 100000`, verified to
+satisfy `pmwError < 1 / 2 < 1` in the witness below). -/
+example (x : Fin 100000 → Fin 2) :
+    let q₀ : Fin 2 → ℝ := fun w => if w = 0 then 1 else 0
+    let q₁ : Fin 2 → ℝ := fun w => if w = 1 then 1 else 0
+    (pmwTuned 2 1 (1 / 10) (1 / 10) (by norm_num) (by norm_num) (by norm_num) [q₀, q₁] x).map
+        (List.take 1) =
+      pmwTuned 2 1 (1 / 10) (1 / 10) (by norm_num) (by norm_num) (by norm_num) [q₀] x ∧
+    (pmwAnswers [q₀, q₁] (1 / 16) []).length = 2 :=
+  ⟨pmwTuned_map_take 2 1 (1 / 10) (1 / 10) (by norm_num) (by norm_num) (by norm_num) _ 1 x,
+    pmwAnswers_length _ _ _⟩
+
+/-- Non-vacuous end-to-end witness for Vadhan (2016) Theorem 4.3
+(`differentiallyPrivate_pmwQueryFamily` and `pmwQueryFamily_accuracy_standard`): at `|X| = 2`,
+`|Q| = 2`, `n = 100000`, `ε = 1`, `δ = 1 / 10`, `β = 1 / 10`, `pmwQueryFamily` is `(1, 1 / 10)`-DP,
+`pmwError < 1 / 2 < 1` (confirming `pmwTuned` runs the non-trivial `pmwMechanism` branch), and the
+standard `(log |X| · log (1 / δ)) ^ (1 / 4)` error bound is strictly below `1 / 2` with failure
+probability `1 / 10 < 1`. -/
+example :
+    let q : Fin 2 → Fin 2 → ℝ := fun j w => if w = j then 1 else 0
+    DifferentiallyPrivate HammingAdjacent
+      (pmwQueryFamily (ι := Fin 100000) 1 (1 / 10) (1 / 10)
+        (by norm_num) (by norm_num) (by norm_num) q)
+      1 (ENNReal.ofReal (1 / 10)) ∧
+    (∀ x : Fin 100000 → Fin 2,
+      (pmwQueryFamily (ι := Fin 100000) 1 (1 / 10) (1 / 10)
+        (by norm_num) (by norm_num) (by norm_num) q x).toOuterMeasure
+        {a | ∃ j, 41 * Real.sqrt (Real.sqrt (Real.log (Fintype.card (Fin 2)) *
+              Real.log (1 / (1 / 10 : ℝ))) *
+            Real.log (6 * (Fintype.card (Fin 2) : ℝ) / (1 / 10 : ℝ)) /
+            ((1 : ℝ) * Fintype.card (Fin 100000))) < |a j - queryAvg (q j) x|} ≤
+        ENNReal.ofReal (1 / 10)) ∧
+    pmwError (Fintype.card (Fin 2)) (Fintype.card (Fin 2)) (Fintype.card (Fin 100000))
+      1 (1 / 10) (1 / 10) < 1 / 2 ∧
+    41 * Real.sqrt (Real.sqrt (Real.log (Fintype.card (Fin 2)) *
+          Real.log (1 / (1 / 10 : ℝ))) *
+        Real.log (6 * (Fintype.card (Fin 2) : ℝ) / (1 / 10 : ℝ)) /
+        ((1 : ℝ) * Fintype.card (Fin 100000))) < 1 / 2 := by
+  intro q
+  have hq : ∀ j w, q j w ∈ Set.Icc (0 : ℝ) 1 := fun j w => by
+    fin_cases j <;> fin_cases w <;> simp [q]
+  have hexp1 : (2.7 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+  have hlog2 : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
+  have hlog10 : Real.log 10 ≤ 3 := by
+    rw [Real.log_le_iff_le_exp (by norm_num)]
+    have hpow : (2.7 : ℝ) ^ (3 : ℕ) ≤ Real.exp 3 := by
+      have := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2.7) hexp1.le 3
+      rwa [← Real.exp_natCast_mul, Nat.cast_ofNat, mul_one] at this
+    linarith [show (10 : ℝ) ≤ (2.7 : ℝ) ^ (3 : ℕ) by norm_num]
+  have hlog120 : Real.log 120 ≤ 5 := by
+    rw [Real.log_le_iff_le_exp (by norm_num)]
+    have hpow : (2.7 : ℝ) ^ (5 : ℕ) ≤ Real.exp 5 := by
+      have := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2.7) hexp1.le 5
+      rwa [← Real.exp_natCast_mul, Nat.cast_ofNat, mul_one] at this
+    linarith [show (120 : ℝ) ≤ (2.7 : ℝ) ^ (5 : ℕ) by norm_num]
+  have hε_le : (1 : ℝ) ≤ 8 * Real.log (1 / (1 / 10 : ℝ)) := by
+    have h1 : (1 : ℝ) ≤ Real.log 10 := by
+      rw [Real.le_log_iff_exp_le (by norm_num)]; linarith [Real.exp_one_lt_d9]
+    norm_num; linarith
+  have hstd : 41 * Real.sqrt (Real.sqrt (Real.log (Fintype.card (Fin 2)) *
+        Real.log (1 / (1 / 10 : ℝ))) *
+      Real.log (6 * (Fintype.card (Fin 2) : ℝ) / (1 / 10 : ℝ)) /
+      ((1 : ℝ) * Fintype.card (Fin 100000))) < 1 / 2 := by
+    simp only [Fintype.card_fin, Nat.cast_ofNat]
+    have hsq1 : Real.sqrt (Real.log 2 * Real.log (1 / (1 / 10 : ℝ))) ≤ 2 := by
+      rw [show (1 : ℝ) / (1 / 10 : ℝ) = 10 by norm_num]
+      refine (Real.sqrt_le_sqrt (show Real.log 2 * Real.log 10 ≤ 2 ^ 2 by
+        have h0 : 0 ≤ Real.log 2 := Real.log_nonneg (by norm_num)
+        nlinarith)).trans ?_
+      rw [Real.sqrt_sq zero_le_two]
+    have hinner : Real.sqrt (Real.log 2 * Real.log (1 / (1 / 10 : ℝ))) *
+        Real.log (6 * 2 / (1 / 10 : ℝ)) / (1 * 100000) ≤ 1 / 10000 := by
+      rw [show 6 * (2 : ℝ) / (1 / 10 : ℝ) = 120 by norm_num]
+      have h0 : 0 ≤ Real.log 120 := Real.log_nonneg (by norm_num)
+      have hs0 : 0 ≤ Real.sqrt (Real.log 2 * Real.log (1 / (1 / 10 : ℝ))) := Real.sqrt_nonneg _
+      nlinarith
+    have hsq2 : Real.sqrt (Real.sqrt (Real.log 2 * Real.log (1 / (1 / 10 : ℝ))) *
+        Real.log (6 * 2 / (1 / 10 : ℝ)) / (1 * 100000)) ≤ 1 / 100 := by
+      refine (Real.sqrt_le_sqrt hinner).trans ?_
+      rw [show (1 / 10000 : ℝ) = (1 / 100) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+    linarith
+  have herr : pmwError (Fintype.card (Fin 2)) (Fintype.card (Fin 2)) (Fintype.card (Fin 100000))
+      1 (1 / 10) (1 / 10) < 1 / 2 :=
+    (pmwError_le_standard _ _ _ (by norm_num) hε_le).trans_lt hstd
+  exact ⟨differentiallyPrivate_pmwQueryFamily (1 / 10) (by norm_num) (by norm_num) (by norm_num) hq,
+    fun x => pmwQueryFamily_accuracy_standard (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) hε_le hq x,
+    herr, hstd⟩
+
+end CslibFrontierTests.Privacy.PrivateMultiplicativeWeights
 
 /-!
 # Local sensitivity, Propose-Test-Release, and stability-based mode

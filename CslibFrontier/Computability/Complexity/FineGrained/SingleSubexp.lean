@@ -308,27 +308,8 @@ theorem ComputableInSingleSubexpTime.of_reduction {μA : α → ℕ} {μB : β �
     ComputableInSingleSubexpTime (g ∘ r) encIn encOut μA := by
   refine ComputableInSingleSubexpTime.mono_measure (μ := fun a => μB (r a)) hμ ?_
   obtain ⟨s, e, hnn, hs_o, hg_time⟩ := hg
-  obtain ⟨t, k, hgO, ht⟩ := hg_time.exists_computableInO
-  obtain ⟨d, _, hr'⟩ := hr.exists_degree
-  obtain ⟨l, hl⟩ := hr'.inO.length_le_time
-  refine ⟨s, d * (e + 1), hnn, hs_o,
-    (ComputableInTimeO.of_computableInO (hgO.comp hr'.inO) fun _ => le_rfl).mono
-      (1 + k * (2 * l + 1) ^ e + k) (fun a => ?_) fun _ => by positivity⟩
-  set P : ℝ := (((encIn a).length : ℝ) + 1) ^ d
-  set X : ℝ := (2 : ℝ) ^ s (μB (r a))
-  have hP : 1 ≤ P := one_le_pow₀ (le_add_of_nonneg_left (Nat.cast_nonneg _))
-  have hX : 1 ≤ X := Real.one_le_rpow (by norm_num) (hnn _)
-  have hn : ((encMid (r a)).length : ℝ) ≤ l * (P + 1) := by
-    dsimp only [P]
-    exact_mod_cast hl a
-  have hsum := reduction_add_time_le (C := 1) (Y := X)
-    hP hX (by norm_num) hn (by simp only [one_mul, le_rfl]) (ht (r a))
-  simp only [mul_one] at hsum
-  change ((((encIn a).length + 1) ^ d + t (r a) : ℕ) : ℝ) ≤ _
-  have hc_nn : (0 : ℝ) ≤ (1 + k * (2 * l + 1) ^ e + k : ℕ) := Nat.cast_nonneg _
-  push_cast at hc_nn ⊢
-  rw [pow_mul]
-  dsimp only [P, X] at hsum ⊢; linarith
+  obtain ⟨e', hcomp⟩ := hg_time.comp_polyTime (x := fun b => s (μB b)) hr (fun _ => hnn _)
+  exact ⟨s, e', hnn, hs_o, hcomp⟩
 
 /-- **Transfer along linear-parameter polynomial-time reductions (`SingleSubexp` decision).** -/
 theorem DecidableInSingleSubexpTime.of_reduction {A : Set α} {B : Set β}

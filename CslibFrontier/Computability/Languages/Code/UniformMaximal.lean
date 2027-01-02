@@ -118,7 +118,7 @@ theorem isMaximalUniformCode_iff :
   · rintro ⟨n, hn, rfl⟩
     refine ⟨⟨n, hn, fun _ h => h⟩, fun w hw hw0 ⟨m, _, hm⟩ => hw ?_⟩
     have h1 := hm (List.replicate n (w.head hw0)) (by simp)
-    have h2 := hm w (Set.mem_insert _ _)
+    have h2 := hm w (Set.mem_insert_self _ _)
     simp only [List.length_replicate] at h1
     exact h2.trans h1.symm
 
@@ -169,11 +169,12 @@ theorem IsMaximalUniformCode.isMaximalPrefixCode (h : IsMaximalUniformCode L) :
   rcases Nat.lt_or_gt_of_ne hw with hlt | hlt
   · have hmem : w ++ List.replicate (n - w.length) (w.head hw0) ∈ insert w {w | w.length = n} :=
       Or.inr (by simp; omega)
-    have := hpf w (Set.mem_insert _ _) _ hmem (List.prefix_append _ _)
+    have := hpf w (Set.mem_insert_self _ _) _ hmem (List.prefix_append _ _)
     have := congrArg List.length this
     simp at this
     omega
-  · have := hpf (w.take n) (Or.inr (by simp; omega)) w (Set.mem_insert _ _) (List.take_prefix _ _)
+  · have := hpf (w.take n) (Or.inr (by simp; omega)) w (Set.mem_insert_self _ _)
+      (List.take_prefix _ _)
     have := congrArg List.length this
     simp at this
     omega
@@ -191,7 +192,7 @@ theorem IsMaximalUniformCode.isMaximalCode (h : IsMaximalUniformCode L) : IsMaxi
   have hp := h.isMaximalPrefixCode
   refine ⟨hp.1.isUniquelyDecodable hp.2.1, fun w hw hud => ?_⟩
   obtain ⟨n, hn, rfl⟩ := isMaximalUniformCode_iff.mp h
-  have hw0 : w ≠ [] := fun h0 => hud.epsilon_notMem (h0 ▸ Set.mem_insert _ _)
+  have hw0 : w ≠ [] := fun h0 => hud.epsilon_notMem (h0 ▸ Set.mem_insert_self _ _)
   set z := (List.replicate n w).flatten
   have hz : z.length = (List.replicate w.length n).sum := by
     simp [z, Nat.mul_comm]
@@ -333,8 +334,8 @@ private theorem IsMaximalPrefixCode.cons_quotient {b : α} (h : IsMaximalPrefixC
       exacts [⟨z', by rw [hr.1]⟩, ⟨z', by rw [hr.1]⟩]
     have hz' : z' ∈ insert w {s | b :: s ∈ L} := Or.inr hz
     rcases hcomp with hp | hp
-    · rw [hpf _ hz' w (Set.mem_insert _ _) ((List.prefix_cons_inj b).mp hp)]
-    · rw [hpf w (Set.mem_insert _ _) _ hz' ((List.prefix_cons_inj b).mp hp)]
+    · rw [hpf _ hz' w (Set.mem_insert_self _ _) ((List.prefix_cons_inj b).mp hp)]
+    · rw [hpf w (Set.mem_insert_self _ _) _ hz' ((List.prefix_cons_inj b).mp hp)]
   rintro x (rfl | hx) y (rfl | hy) hxy
   · rfl
   · exact (key y hy (Or.inr hxy)).symm
@@ -518,9 +519,9 @@ private theorem IsOutfixFree.not_excluded [Finite α] (ho : IsOutfixFree L)
   | succ n ih =>
     rintro v E hn ⟨c, hc⟩ h
     obtain ⟨v', g, hg, h'⟩ := ho.excluded_step hmp hH hc h
-    refine ih v' (insert g E) ?_ ⟨g, Set.mem_insert _ _⟩ h'
+    refine ih v' (insert g E) ?_ ⟨g, Set.mem_insert_self _ _⟩ h'
     have := Set.ncard_lt_ncard (t := Eᶜ) ⟨Set.compl_subset_compl.mpr (Set.subset_insert g E),
-      fun h => h hg (Set.mem_insert g E)⟩
+      fun h => h hg (Set.mem_insert_self g E)⟩
     omega
 
 /-- Over a finite alphabet, if an outfix code that is a maximal prefix code contains a word

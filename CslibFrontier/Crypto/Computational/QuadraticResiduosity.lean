@@ -217,14 +217,14 @@ private theorem legendreSym_crt_fst (p q : ℕ) [Fact p.Prime] [Fact q.Prime]
     legendreSym p (x.val.val : ℤ) =
       legendreSym p (((unitsChineseRemainder hpq x).1 : ZMod p).val : ℤ) :=
   legendreSym_val_map (p := p) ((RingHom.fst (ZMod p) (ZMod q)).comp
-    (ZMod.chineseRemainder hpq : ZMod (p * q) →+* ZMod p × ZMod q)) x
+    (ZMod.chineseRemainder hpq).toRingHom) x
 
 private theorem legendreSym_crt_snd (p q : ℕ) [Fact p.Prime] [Fact q.Prime]
     (hpq : Nat.Coprime p q) (x : (ZMod (p * q))ˣ) :
     legendreSym q (x.val.val : ℤ) =
       legendreSym q (((unitsChineseRemainder hpq x).2 : ZMod q).val : ℤ) :=
   legendreSym_val_map (p := q) ((RingHom.snd (ZMod p) (ZMod q)).comp
-    (ZMod.chineseRemainder hpq : ZMod (p * q) →+* ZMod p × ZMod q)) x
+    (ZMod.chineseRemainder hpq).toRingHom) x
 
 private theorem isSquare_unit_iff_legendreSym (p : ℕ) [Fact p.Prime] (_hp : p ≠ 2)
     (u : (ZMod p)ˣ) :

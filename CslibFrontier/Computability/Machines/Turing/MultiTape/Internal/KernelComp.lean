@@ -11,7 +11,7 @@ module
 
 public import Mathlib.Basic.Finite.Sum
 public import Cslib.Foundations.Data.Fin.Tuple
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputFromTape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelFacts
@@ -90,7 +90,7 @@ theorem computesTidilyInTimeAndSpace_outputToWord
     {machine : MultiTapeMachine k₁ Symbol S₁ Empty Id}
     {input output : List Symbol} {time space : ℕ}
     (h : machine.toTM.ComputesTidilyInTimeAndSpace input output time space) :
-    MultiTapeTM.TransformsTapes machine.outputToWord.toTM
+    MultiTapeTM.TransformsInSpace machine.outputToWord.toTM
       (fun word tapes => word = input ∧ tapes = fun _ => [])
       (fun _ _ tapes' emitted =>
         tapes' = Function.update (fun _ => []) (Fin.last k₁) output ∧ emitted = [])
@@ -211,7 +211,7 @@ theorem transformsTapes_inputFromWord (mark : Symbol)
       path.head = Turing.wordsCfg word (some machine.initial) tapes₀ [] ∧
       path.last = Turing.wordsCfg word none tapes₁ emitted ∧
       path.time ≤ time ∧ path.space ≤ space) :
-    MultiTapeTM.TransformsTapes (machine.inputFromWord mark).toTM
+    MultiTapeTM.TransformsInSpace (machine.inputFromWord mark).toTM
       (fun _ tapes => tapes = Fin.append tapes₀ ![word, []])
       (fun _ _ tapes' out => tapes' = Fin.append tapes₁ ![word, []] ∧ out = emitted)
       (time + 4) (space + 2 * word.length + 2 * k₂ + 12) := by
@@ -252,12 +252,12 @@ theorem transformsTapes_inputFromWord_extendTapes (mark : Symbol)
     (h : machine.toTM.ComputesTidilyInTimeAndSpace input output time space)
     {embedding : Fin (k₂ + 2) ↪ Fin K} {value : Fin K}
     (hvalue : embedding (Fin.natAdd k₂ 0) = value) :
-    MultiTapeTM.TransformsTapes ((machine.inputFromWord mark).extendTapes embedding).toTM
+    MultiTapeTM.TransformsInSpace ((machine.inputFromWord mark).extendTapes embedding).toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value input)
       (fun _ tapes tapes' emitted => tapes' = tapes ∧ emitted = output)
       (time + 4)
       (space + 2 * (input.length + 2) + 2 * k₂ + 8 + (K - (k₂ + 2))) := by
-  have hbase : MultiTapeTM.TransformsTapes (machine.inputFromWord mark).toTM
+  have hbase : MultiTapeTM.TransformsInSpace (machine.inputFromWord mark).toTM
       (fun _ tapes => True ∧
         tapes = Function.update (fun _ => []) (Fin.natAdd k₂ 0) input)
       (fun _ tapes tapes' emitted =>
@@ -295,13 +295,13 @@ def comp (outer : MultiTapeMachine k₂ Symbol S₂ Empty Id)
 
 private theorem transformsTapes_clearWork_only {k : ℕ} (tape : Fin k)
     (word : List Symbol) :
-    MultiTapeTM.TransformsTapes
+    MultiTapeTM.TransformsInSpace
       ((clearWork Symbol).extendTapes (MultiTapeTM.tapeEmb tape)).toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) tape word)
       (fun _ _ tapes' emitted => tapes' = (fun _ => []) ∧ emitted = [])
       (3 * (word.length + 1)) (word.length + 1 + k) := by
   rw [toTM_extendTapes]
-  exact ((transformsTapes_clearWork (Symbol := Symbol) word).tapeEmb tape).imp
+  exact ((transformsInSpace_clearWork (Symbol := Symbol) word).tapeEmb tape).imp
     (fun _ _ htapes => by rw [htapes, Function.update_self])
     (fun _ tapes tapes' _ htapes ⟨value, ⟨hvalue, hemitted⟩, htapes'⟩ =>
       ⟨by rw [htapes', hvalue, htapes, Function.update_idem]; simp, hemitted⟩)
@@ -344,7 +344,7 @@ theorem computesTidilyInTimeAndSpace_comp
       le_rfl le_rfl).extendTapes_update Fin.castSuccEmb
   rw [show Fin.castSuccEmb (Fin.last tapeCount) = buffer by
     simp [buffer, Fin.ext_iff]] at hphase₁Raw
-  have hphase₁Machine : MultiTapeTM.TransformsTapes
+  have hphase₁Machine : MultiTapeTM.TransformsInSpace
       (((inner.extendTapes (Fin.castLEEmb (le_max_left k₁ k₂))).outputToWord.extendTapes
         Fin.castSuccEmb).toTM)
       (fun word tapes => word = input ∧ tapes = fun _ => [])
@@ -377,8 +377,9 @@ theorem computesTidilyInTimeAndSpace_comp
     le_rfl le_rfl
   have hphase₃ := transformsTapes_clearWork_only (Symbol := Symbol) buffer intermediate
   rw [comp, toTM_seq, toTM_seq]
-  refine (MultiTapeTM.transformsTapes_seq hphase₁Machine
-    (MultiTapeTM.transformsTapes_seq hphase₂ hphase₃
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
+  refine (MultiTapeTM.transformsInSpace_seq hphase₁Machine
+    (MultiTapeTM.transformsInSpace_seq hphase₂ hphase₃
       fun _ _ _ _ _ hpost => hpost.1)
     fun _ _ _ _ _ hpost => hpost.1).imp (fun _ _ h => h) ?_ (by omega) (by omega)
   rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨_, _, _, ⟨-, rfl⟩,
@@ -407,10 +408,10 @@ written to the work tape `Fin.natAdd (max k₁ k₂) 0`, run `tm₂` reading its
 
 /-- Clearing the only non-blank work tape leaves all work tapes blank. -/
 public theorem transformsTapes_clearWork_only {k : ℕ} (i : Fin k) (w : List Symbol) :
-    TransformsTapes ((clearWork Symbol).extendTapes (tapeEmb i))
+    TransformsInSpace ((clearWork Symbol).extendTapes (tapeEmb i))
       (fun _ ws => ws = Function.update (fun _ => []) i w)
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = []) (3 * (w.length + 1)) (w.length + 1 + k) :=
-  (transformsTapes_clearWork_tapeEmb i w).imp (fun _ _ hws => by rw [hws, Function.update_self])
+  (transformsInSpace_clearWork_tapeEmb i w).imp (fun _ _ hws => by rw [hws, Function.update_self])
     (fun _ _ _ _ hws ⟨hws', he⟩ => ⟨by simp [hws', hws], he⟩) le_rfl le_rfl
 
 /-- If `tm₁` computes `w` from `x` tidily and `tm₂` computes `y` from `w` tidily, then
@@ -451,7 +452,8 @@ public theorem ComputesTidilyInTimeAndSpace.comp {tm₁ : MultiTapeTM k₁ Symbo
     le_rfl le_rfl
   -- phase 3: clear `A`
   have hp₃ := transformsTapes_clearWork_only (Symbol := Symbol) A w
-  refine (transformsTapes_seq hp₁ (transformsTapes_seq hp₂ hp₃ fun _ _ _ _ _ hQ => hQ.1)
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
+  refine (transformsInSpace_seq hp₁ (transformsInSpace_seq hp₂ hp₃ fun _ _ _ _ _ hQ => hQ.1)
     fun _ _ _ _ _ hQ => hQ.1).imp (fun _ _ h => h) ?_ (by omega) (by omega)
   rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨_, _, _, ⟨-, rfl⟩, ⟨hws, rfl⟩, rfl⟩, rfl⟩
   exact ⟨hws, by simp⟩

@@ -91,20 +91,20 @@ theorem mem_support_keyGen_k21 (n : ℕ) :
 
 example (n : ℕ) (m : Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encrypt n (encProd encNat encNat (21, 20)) m)).support) :
-    decrypt (encProd encNat encNat (3, 7)) ct = m :=
+    decrypt (encProd encNat encNat (3, 7)) ct = some m :=
   decrypt_encrypt (gen := constKeyGen) (mem_support_keyGen_k21 n) m hct
 
 example (n : ℕ) {ct₁ ct₂ : List Bool}
     (hct₁ : ct₁ ∈ (ProbComp.eval (encrypt n (encProd encNat encNat (21, 20)) true)).support)
     (hct₂ : ct₂ ∈ (ProbComp.eval (encrypt n (encProd encNat encNat (21, 20)) true)).support) :
     decrypt (encProd encNat encNat (3, 7))
-      (mulCiphertexts (encProd encNat encNat (21, 20)) ct₁ ct₂) = false :=
+      (mulCiphertexts (encProd encNat encNat (21, 20)) ct₁ ct₂) = some false :=
   decrypt_mulCiphertexts (gen := constKeyGen) (mem_support_keyGen_k21 n) hct₁ hct₂
 
 example (n : ℕ) {cts : List (List Bool)}
     (hcts : cts ∈ (ProbComp.eval
       (encryptBits n (encProd encNat encNat (21, 20)) [true, false, true, true])).support) :
-    decryptBits (encProd encNat encNat (3, 7)) cts = [true, false, true, true] :=
+    decryptBits (encProd encNat encNat (3, 7)) cts = some [true, false, true, true] :=
   decryptBits_encryptBits (gen := constKeyGen) (mem_support_keyGen_k21 n)
     [true, false, true, true] hcts
 
@@ -118,13 +118,16 @@ example (n : ℕ) {cts₁ cts₂ cts₃ : List (List Bool)}
     (hcts₃ : cts₃ ∈ (ProbComp.eval
       (encryptBits n (encProd encNat encNat (21, 20)) [true, true])).support) :
     decryptBits (encProd encNat encNat (3, 7))
-      (xorCiphertexts (encProd encNat encNat (21, 20)) cts₁ cts₂) = [false, true, true, false] ∧
+      (xorCiphertexts (encProd encNat encNat (21, 20)) cts₁ cts₂) =
+      some [false, true, true, false] ∧
     decryptBits (encProd encNat encNat (3, 7))
-      (xorCiphertexts (encProd encNat encNat (21, 20)) cts₁ cts₃) = [false, true] :=
+      (xorCiphertexts (encProd encNat encNat (21, 20)) cts₁ cts₃) = some [false, true] :=
   ⟨decryptBits_xorCiphertexts (gen := constKeyGen) (mem_support_keyGen_k21 n) hcts₁ hcts₂,
    decryptBits_xorCiphertexts (gen := constKeyGen) (mem_support_keyGen_k21 n) hcts₁ hcts₃⟩
 
-/-- Exercise 15.11 exact distributional XOR homomorphism and re-randomization on `k21`. -/
+/-- Abstract ideal-sampler (`idealEncrypt`) exact distributional XOR homomorphism and
+re-randomization on `k21` (not the implemented fair-bit sampler `encrypt`; see
+`encrypt_vs_idealEncrypt_homomorphism_witnesses` below for the real-vs-ideal distinction). -/
 example (b₁ b₂ : Bool) :
     (do
       let ct₁ ← idealEncrypt k21.modulus k21.zUnit b₁
@@ -144,6 +147,79 @@ example (m : Bool) :
   have hpk : (21, 20) = (k21.modulus, k21.zUnit.val.val) := Prod.ext rfl k21.val_zUnit.symm
   rw [hpk]
   exact rerandomize_idealEncrypt_eq k21.modulus k21.zUnit 1 m
+
+/-- Positive and negative regression witnesses for the real fair-bit `encrypt` vs abstract
+`idealEncrypt` XOR homomorphism distinction on both Blum key `k21` (`N = 21 = 3 * 7`, `z = 20`)
+and non-Blum modulus `d15` (`N = 15 = 3 * 5`, `z = 2 ∈ QNR_{15}^{+1}`):
+- Positive: `encrypt` is within `1 / 2 ^ (n + 1)` of `idealEncrypt`, and `mulCiphertexts`
+  satisfies `1 / 2 ^ n` statistical XOR homomorphism (both for one fixed supported ciphertext,
+  covering re-randomization at `b₂ = false`, and for two independent encryptions) alongside exact
+  distributional equality for `idealEncrypt`.
+- Negative: the actual fair-bit sampler `encrypt` strictly loses mass at the fallback ciphertext
+  and provably refutes exact distributional XOR homomorphism at every `n : ℕ` and all `b₁ b₂`. -/
+theorem encrypt_vs_idealEncrypt_homomorphism_witnesses (n : ℕ) (b₁ b₂ : Bool) {ct₁ : List Bool}
+    (hct₁ : ct₁ ∈ (ProbComp.eval (encrypt n (encProd encNat encNat (21, 20)) b₁)).support) :
+    let pk21 := encProd encNat encNat (21, 20)
+    let pk15 := encProd encNat encNat (15, 2)
+    CloseTo (ProbComp.eval (encrypt n pk21 b₁))
+      (idealEncrypt k21.modulus k21.zUnit b₁) ↑(1 / 2 ^ (n + 1) : ℝ≥0) ∧
+    CloseTo ((ProbComp.eval (encrypt n pk21 b₂)).map (mulCiphertexts pk21 ct₁))
+      (ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂))) ↑(1 / 2 ^ n : ℝ≥0) ∧
+    CloseTo (ProbComp.eval (do
+        let c₁ ← encrypt n pk21 b₁
+        let c₂ ← encrypt n pk21 b₂
+        return mulCiphertexts pk21 c₁ c₂))
+      (ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂))) ↑(1 / 2 ^ n : ℝ≥0) ∧
+    (ProbComp.eval (do
+        let c₁ ← encrypt n pk21 b₁
+        let c₂ ← encrypt n pk21 b₂
+        return mulCiphertexts pk21 c₁ c₂))
+      (encNat (ciphertext 21 20 (b₁ ^^ b₂) 1)) <
+      (ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂)))
+        (encNat (ciphertext 21 20 (b₁ ^^ b₂) 1)) ∧
+    ProbComp.eval (do
+        let c₁ ← encrypt n pk21 b₁
+        let c₂ ← encrypt n pk21 b₂
+        return mulCiphertexts pk21 c₁ c₂) ≠
+      ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂)) ∧
+    CloseTo (ProbComp.eval (do
+        let c₁ ← encrypt n pk15 b₁
+        let c₂ ← encrypt n pk15 b₂
+        return mulCiphertexts pk15 c₁ c₂))
+      (ProbComp.eval (encrypt n pk15 (b₁ ^^ b₂))) ↑(1 / 2 ^ n : ℝ≥0) ∧
+    ProbComp.eval (do
+        let c₁ ← encrypt n pk15 b₁
+        let c₂ ← encrypt n pk15 b₂
+        return mulCiphertexts pk15 c₁ c₂) ≠
+      ProbComp.eval (encrypt n pk15 (b₁ ^^ b₂)) := by
+  let z15 : (ZMod (d15.p * d15.q))ˣ := ZMod.unitOfCoprime 2 (by decide)
+  have hz21 : k21.zUnit.val.val = 20 := k21.val_zUnit
+  have hz15 : z15.val.val = 2 := by
+    change ((2 : ℕ) : ZMod 15).val = 2
+    exact ZMod.val_natCast_of_lt (by decide)
+  have hpk21 : encProd encNat encNat (21, 20) =
+      encProd encNat encNat (d21.p * d21.q, k21.zUnit.val.val) := by
+    rw [hz21]
+    rfl
+  have hpk15 : encProd encNat encNat (15, 2) =
+      encProd encNat encNat (d15.p * d15.q, z15.val.val) := by
+    rw [hz15]
+    rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hpk21]
+    exact closeTo_encrypt_idealEncrypt d21 n k21.zUnit b₁
+  · rw [hpk21] at hct₁ ⊢
+    exact closeTo_mulCiphertexts_encrypt d21 n k21.zUnit b₁ b₂ hct₁
+  · rw [hpk21]
+    exact closeTo_mulCiphertexts d21 n k21.zUnit b₁ b₂
+  · rw [hpk21, ← hz21]
+    exact eval_mulCiphertexts_encrypt_apply_fallback_lt d21 n k21.zUnit b₁ b₂
+  · rw [hpk21]
+    exact eval_mulCiphertexts_encrypt_ne_encrypt d21 n k21.zUnit b₁ b₂
+  · rw [hpk15]
+    exact closeTo_mulCiphertexts d15 n z15 b₁ b₂
+  · rw [hpk15]
+    exact eval_mulCiphertexts_encrypt_ne_encrypt d15 n z15 b₁ b₂
 
 /- ### Blum-modulus key generation on the constant modulus `21` -/
 
@@ -167,7 +243,7 @@ example : IsPPTOn encUnary (encProd encBits encBits) (blumKeyGen constBlumGen) :
 example (n : ℕ) {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (blumKeyGen constBlumGen n)).support) (m : Bool)
     {ct : List Bool} (hct : ct ∈ (ProbComp.eval (encrypt n keys.1 m)).support) :
-    decrypt keys.2 ct = m :=
+    decrypt keys.2 ct = some m :=
   decrypt_encrypt_blumKeyGen (isBlum_constBlumGen n) hkeys m hct
 
 /- ### Non-vacuity and bad-`z` insecurity witnesses at `N = 21` -/
@@ -352,15 +428,20 @@ theorem nonBlum_boundary_checks_65 :
 
 /-- Separation against `blumKeyGen` at `N = 65 = 5 * 13`: because `64 = 8 ^ 2` is a quadratic
 residue modulo `65`, **every** ciphertext produced by `encrypt n (blumPublicKey 65) true` decrypts
-under `sk = ⟨5, 13⟩` to `false` (`blumKeyGen` fails decryption with probability `1` on `true`). -/
+under `sk = ⟨5, 13⟩` to `some false` (`blumKeyGen` fails decryption with probability `1` on
+`true`). -/
 theorem blumKeyGen_fails_decrypt_65 (n : ℕ) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encrypt n (blumPublicKey (d65.p * d65.q)) true)).support) :
-    decrypt (encProd encNat encNat (d65.p, d65.q)) ct = false := by
+    decrypt (encProd encNat encNat (d65.p, d65.q)) ct = some false := by
   have hpk : blumPublicKey (d65.p * d65.q) = encProd encNat encNat (65, 64) := rfl
+  have hvpk : validPublicKey (encProd encNat encNat (65, 64)) = true := by decide
   rw [hpk] at hct
-  obtain ⟨r, hr, rfl⟩ := exists_of_mem_support_encrypt rfl hct
-  change decrypt (encProd encNat encNat (5, 13)) (encNat (ciphertext 65 64 true r)) = false
-  rw [decrypt_encProd]
+  obtain ⟨r, hr, rfl⟩ := exists_of_mem_support_encrypt rfl hvpk hct
+  have hvc := validCiphertext_ciphertext (by decide : 1 < 65) (by decide : Nat.Coprime 64 65)
+    hr true
+  rw [validCiphertext_encNat, decide_eq_true_eq] at hvc
+  rw [decrypt_encProd (validSecretKey_modulusDesc d65) hvc.2.1 hvc.2.2]
+  congr 1
   have h64 : ((64 : ℕ) : ZMod 65) = (8 : ZMod 65) ^ 2 := by decide
   have h8_cop : Nat.Coprime 8 65 := by decide
   let u : (ZMod 65)ˣ := ZMod.unitOfCoprime (8 * r) (h8_cop.mul_left hr)
@@ -380,7 +461,7 @@ and `textbookKeyGen constNonBlumGen` achieves `1 / 2 ^ n` statistical closeness 
 and `1 / 2 ^ n` statistical round-trip correctness at every `n : ℕ`. -/
 theorem textbookKeyGen_succeeds_65 (n : ℕ) (m : Bool) (bits : List Bool) :
     (∀ ct ∈ (ProbComp.eval (encrypt n (textbookPublicKey 5 13 3 2) m)).support,
-      decrypt (encProd encNat encNat (5, 13)) ct = m) ∧
+      decrypt (encProd encNat encNat (5, 13)) ct = some m) ∧
     (∀ ct ∈ (ProbComp.eval (encryptWord n (textbookPublicKey 5 13 3 2) bits)).support,
       decryptWord (encProd encNat encNat (5, 13)) ct = some bits) ∧
     CloseTo ((ProbComp.eval (textbookKeyGen constNonBlumGen n)).map Prod.fst)
@@ -400,7 +481,7 @@ theorem textbookKeyGen_succeeds_65 (n : ℕ) (m : Bool) (bits : List Bool) :
 
 /-- Concrete check of `length_textbookPublicKey_le`, `KeyDesc.ofNonresidues` projections and
 `KeyDesc.decryptNat_ciphertext` under ordinary `module` import, `crtCombine_lt`, and
-`toOuterMeasure_not_isNonresidueModPrime_le` on `(5, 13)`. -/
+`eval_sampleNonresidueModPrime_none_le` on `(5, 13)`. -/
 theorem ofNonresidues_and_bound_checks_65 (n : ℕ) (z_p z_q : ℕ) {r : ℕ} (hr : r.Coprime 65)
     (m : Bool) :
     (textbookPublicKey 5 13 z_p z_q).length ≤ 25 ∧
@@ -409,8 +490,7 @@ theorem ofNonresidues_and_bound_checks_65 (n : ℕ) (z_p z_q : ℕ) {r : ℕ} (h
     decryptNat 5 13
       (ciphertext 65 (crtCombine 5 13 (3 % 5) 2 (BinaryGcd.modInv 5 13)) m r) = m ∧
     crtCombine 5 13 (z_p % 5) z_q (BinaryGcd.modInv 5 13) < 65 ∧
-    (ProbComp.eval (sampleNonresidueModPrime n 5)).toOuterMeasure
-      {a | isNonresidueModPrime 5 a = false} ≤ ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
+    (ProbComp.eval (sampleNonresidueModPrime n 5)) none ≤ ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
   have : Fact (Nat.Prime 5) := ⟨by norm_num⟩
   let k := KeyDesc.ofNonresidues d65 (z_p := 3) (z_q := 2) (by decide) (by decide)
   exact ⟨length_textbookPublicKey_le (B := 4) (by decide) (by decide) (by decide) (by decide)
@@ -419,7 +499,7 @@ theorem ofNonresidues_and_bound_checks_65 (n : ℕ) (z_p z_q : ℕ) {r : ℕ} (h
     (KeyDesc.ofNonresidues_z d65 _ _).trans crtCombine_5_13_eq_28,
     k.decryptNat_ciphertext hr m,
     crtCombine_lt (Nat.mod_lt _ (by decide)) (by decide) _ _,
-    toOuterMeasure_not_isNonresidueModPrime_le (by decide) n⟩
+    eval_sampleNonresidueModPrime_none_le (by decide) n⟩
 
 /- ### Single-bit and multi-bit textbook Goldwasser–Micali security clients -/
 
@@ -537,13 +617,12 @@ theorem decryptWord_concrete_21 :
         [encNat (ciphertext 21 20 true 5),
          encNat (ciphertext 21 20 false 5),
          encNat (ciphertext 21 20 true 11)]) = some [true, false, true] := by
-  simp only [decryptWord_encList, decryptBits, List.map_cons, List.map_nil, decrypt_encProd]
-  decide
+  decide +kernel
 
-/-- Concrete canonical-framing validation witnesses for `decryptWord` and `bitwiseReEncrypt`:
-valid framed ciphertexts accept (including the empty ciphertext `[]` and an explicit trailing empty
-frame `++ [false]`), while replacing the final frame terminator `false` with `true` (same bit
-length, strictly distinct), appending a trailing `[true]`, or truncating to `[true, false]` are
+/-- Concrete canonical-framing and per-bit validation witnesses for `decryptWord` and
+`bitwiseReEncrypt`: valid framed ciphertexts accept (including the empty ciphertext `[]`), while
+replacing the final frame terminator `false` with `true`, appending `[true]`, appending an empty
+frame `[false]` (`encNat 0`, rejected by validated `decrypt`), or truncating to `[true, false]` are
 rejected with `none`. -/
 theorem decryptWord_and_bitwiseReEncrypt_framing_witnesses_21 :
     let sk := encProd encNat encNat (3, 7)
@@ -558,8 +637,9 @@ theorem decryptWord_and_bitwiseReEncrypt_framing_witnesses_21 :
     ctFlipped.length = ct.length ∧
     decryptWord sk ctFlipped = none ∧
     decryptWord sk (ct ++ [true]) = none ∧
-    decryptWord sk (ct ++ [false]) = some [true, false, decrypt sk []] ∧
+    decryptWord sk (ct ++ [false]) = none ∧
     decryptWord sk [true, false] = none ∧
+    decryptWord [] [] = none ∧
     bitwiseReEncrypt reEnc [] ct = some ct ∧
     bitwiseReEncrypt reEnc [] ctFlipped = none ∧
     bitwiseReEncrypt reEnc [] (ct ++ [true]) = none ∧
@@ -694,7 +774,7 @@ theorem bitwise_boundary_witnesses (n : ℕ) :
       (Encryption.game emptyKeyGen leakBitEncrypt
         (bitwiseToSingle (validBoundedWords fun _ => 2) leakBitEncrypt (fun _ => 2)
           shortWordAdv)) n = 1 / 4 := by
-  refine ⟨by rw [decryptWord_encList]; rfl, ?_, ?_, ?_⟩
+  refine ⟨by rw [decryptWord_encList]; decide, ?_, ?_, ?_⟩
   · simp [Encryption.advantage, gameOn, validBoundedWords, emptyKeyGen, mismatchLenAdv]
   · simp [Encryption.advantage, gameOn, validBoundedWords, emptyKeyGen, bothWordAdv]
   · have h := advantage_bitwiseEncrypt_eq (validBoundedWords fun _ => 2) emptyKeyGen
@@ -1104,8 +1184,7 @@ private theorem indcpa_concrete_blumBoundedWitnessGen
       PolynomiallyBounded b.profile → Negligible fun n => ε n b) :
     INDCPA (blumKeyGen blumBoundedWitnessGen) encrypt :=
   indcpa_blumGoldwasserMicali_of_controlWithin
-    (fun n d hd => (blumBoundedWitnessGen_spec n d hd).1)
-    (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.1) hQR hneg
+    (fun n d hd => (blumBoundedWitnessGen_spec n d hd).1) hQR hneg
 
 private theorem indcpaWordControlWithin_textbookBoundedWitnessGen
     {ε : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
@@ -1122,9 +1201,8 @@ private theorem indcpaWordControlWithin_textbookBoundedWitnessGen
           encryptWord adversary true n))
       (Encryption.WithinStageControl encBits)
       fun n B => 2 * ε n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) +
-        (10 * 2 + 2 : ℝ≥0) / 2 ^ n :=
-  indcpaWordControlWithin_textbookGoldwasserMicali (fun _ => 2) (ComputableInPolyTime.const 2)
-    (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.1) hQR
+        (2 + 2 : ℝ≥0) / 2 ^ n :=
+  indcpaWordControlWithin_textbookGoldwasserMicali (fun _ => 2) (ComputableInPolyTime.const 2) hQR
 
 private theorem indcpaOn_concrete_textbookBoundedWitnessGen
     {ε : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
@@ -1136,13 +1214,12 @@ private theorem indcpaOn_concrete_textbookBoundedWitnessGen
       PolynomiallyBounded b.profile → Negligible fun n => ε n b) :
     INDCPAOn (validBoundedWords fun _ => 2) encBits
       (textbookKeyGen blumBoundedWitnessGen) encryptWord :=
-  indcpaOn_validBoundedWords_textbookGoldwasserMicali_of_controlWithin
-    (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.1) hQR hneg
+  indcpaOn_validBoundedWords_textbookGoldwasserMicali_of_controlWithin hQR hneg
     (ComputableInPolyTime.const 2)
 
 private theorem concrete_tail_regimes_check :
-    (12 : ℝ≥0) / 2 ^ 4 < 1 ∧ (20 : ℝ≥0) / 2 ^ 5 < 1 ∧
-      (10 * 2 + 2 : ℝ≥0) / 2 ^ 5 < 1 := by
+    (3 : ℝ≥0) / 2 ^ 2 < 1 ∧ (2 : ℝ≥0) / 2 ^ 2 < 1 ∧
+      (2 + 2 : ℝ≥0) / 2 ^ 3 < 1 := by
   norm_num
 
 private theorem fixedBlumModulus_d21_checks :
@@ -1153,10 +1230,10 @@ private theorem fixedBlumModulus_d21_checks :
           ProbComp.eval (Encryption.game (blumKeyGen fun _ => pure d21) encrypt adversary false n))
         (fun adversary n =>
           ProbComp.eval (Encryption.game (blumKeyGen fun _ => pure d21) encrypt adversary true n))
-        (Encryption.WithinStageControl encBool) (fun n _ => (20 : ℝ≥0) / 2 ^ n) :=
+        (Encryption.WithinStageControl encBool) (fun n _ => (2 : ℝ≥0) / 2 ^ n) :=
   ⟨advantage_fixedModulusAdv_blum_eq_one (Or.inl rfl) 0,
     not_indcpaControlWithin_blumGoldwasserMicali_fixedModulus (Or.inl rfl)
-      fun _ _ _ => ⟨5, by norm_num⟩⟩
+      fun _ _ _ => ⟨2, by norm_num⟩⟩
 
 private theorem fixedTextbookModulus_d15_checks :
     (1 : ℝ≥0) - 2 / 2 ^ 2 ≤ Encryption.advantage
@@ -1177,9 +1254,8 @@ private noncomputable def mixedNonBlumGen : ℕ → ProbComp ModulusDesc :=
 
 private theorem nonBlum_boundary_checks :
     Game.succProbability (fixedKeyDecryptErrorGame d65 (d65.p * d65.q - 1) alwaysTrueMsg 0) = 1 ∧
-      ((d65.p + d65.q - 1 : ℕ) : ℝ≥0) / (d65.p * d65.q) - 2 / 2 ^ 4 ≤
-        Encryption.advantage (Encryption.game (blumKeyGen fun _ => pure d65) encrypt ctEqOneAdv) 4 ∧
-      ¬ Encryption.INDCPA (blumKeyGen fun _ => pure d65) encrypt ∧
+      Encryption.INDCPA (blumKeyGen fun _ => pure d65) encrypt ∧
+      ¬ Encryption.INDCPA (blumKeyGen fun _ => pure d21) encrypt ∧
       Encryption.advantage (Encryption.game (blumKeyGen mixedNonBlumGen) encrypt
         jacobiAttackAdversary) 0 = 1 ∧
       ¬ Encryption.INDCPA (blumKeyGen mixedNonBlumGen) encrypt := by
@@ -1189,10 +1265,109 @@ private theorem nonBlum_boundary_checks :
     rcases hd with ⟨b, _, rfl⟩
     cases b <;> decide
   exact ⟨succProbability_fixedBlumDecryptErrorGame_of_mod_four_one_one d65 rfl rfl 0,
-    advantage_ctEqOneAdv_blum_ge d65 4,
-    not_indcpa_blumGoldwasserMicali_fixedModulus d65,
+    indcpa_blumGoldwasserMicali_of_mod_four_one_one rfl rfl,
+    not_indcpa_blumGoldwasserMicali_fixedModulus (Or.inl rfl),
     advantage_blumGame_jacobiAttackAdversary_eq_one (hne 0),
     not_indcpa_blumGoldwasserMicali_of_mod_four_ne hne⟩
+
+/- ### Fail-closed validation and textbook key-generation anti-regression checks -/
+
+/-- Validation and fail-closed checks for `decrypt`, `mulCiphertexts`, and `encrypt` on `N = 21`:
+rejects `encNat 0`, multiples of `p` (`3`), unreduced `≥ N` values (`4 + 21`), trailing-zero
+non-canonical bitstrings (`encNat 4 ++ [false]`), malformed secret keys (`[]`, `[false]`,
+`[false, false]`), and malformed public keys (`[]`). -/
+theorem validation_and_failClosed_checks_21 (n : ℕ) (m : Bool) :
+    let pk := encProd encNat encNat (21, 20)
+    let sk := encProd encNat encNat (3, 7)
+    let ct := encNat (ciphertext 21 20 false 5)
+    decrypt sk ct = some false ∧
+    decrypt sk (encNat 0) = none ∧
+    decrypt sk (encNat 3) = none ∧
+    decrypt sk (encNat (4 + 21)) = none ∧
+    decrypt sk (ct ++ [false]) = none ∧
+    decrypt [] ct = none ∧
+    decrypt [false] ct = none ∧
+    decrypt [false, false] ct = none ∧
+    mulCiphertexts pk ct (encNat 0) = [] ∧
+    decrypt sk (mulCiphertexts pk ct (encNat 0)) = none ∧
+    mulCiphertexts pk ct (ct ++ [false]) = [] ∧
+    mulCiphertexts [] ct ct = [] ∧
+    encrypt n [] m = pure [] := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide,
+    encrypt_of_validPublicKey_false n validPublicKey_nil m⟩
+
+private theorem none_mem_support_sampleNonresidueModPrime (n p : ℕ) :
+    none ∈ (ProbComp.eval (sampleNonresidueModPrime n p)).support := by
+  rw [sampleNonresidueModPrime, ProbComp.eval_sampleSeededTrials, PMF.mem_support_iff,
+    BlockRejectionSpec.runTrials_none]
+  refine pow_ne_zero _ ?_
+  rw [BlockRejectionSpec.rejectProb, ← PMF.mem_support_iff, BlockRejectionSpec.singleLaw,
+    PMF.mem_support_map_iff]
+  refine ⟨List.ofFn fun _ : Fin (encNat p).length => false, ?_, ?_⟩
+  · rw [BitString.uniformList, PMF.mem_support_map_iff]
+    refine ⟨fun _ => false, ?_, rfl⟩
+    rw [PMF.mem_support_iff, PMF.uniformOfFintype_apply]
+    exact ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)
+  · have hzero : BitString.binaryValue (List.replicate p.bits.length false) = 0 := by
+      simpa [BitString.binaryValue] using
+        BitString.binaryValue_replicate_false_append p.bits.length []
+    have hf : isNonresidueModPrime p 0 = false := by simp [isNonresidueModPrime]
+    simp [natPredRejectionSpec, List.ofFn_const, hzero, hf]
+
+/-- Fail-closed textbook key-generation checks: `isNonresidueModPrime p 1 = false` and
+`some 1 ∉ (sampleNonresidueModPrime n p).support` for all `n, p`; `none` is reachable in
+`sampleNonresidueModPrime`; every `some keys` emitted by `textbookKeyGenOpt` is a genuine
+`KeyDesc` with deterministic decryption; and no `(N, 1)` or Jacobi-negative key lies in
+`textbookKeyGen` support. -/
+theorem textbookKeyGen_failClosed_checks (gen : ℕ → ProbComp ModulusDesc) (n p : ℕ) :
+    isNonresidueModPrime p 1 = false ∧
+    some 1 ∉ (ProbComp.eval (sampleNonresidueModPrime n p)).support ∧
+    none ∈ (ProbComp.eval (sampleNonresidueModPrime n p)).support ∧
+    (ProbComp.eval (textbookKeyGenOpt gen n)) none ≤ ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) ∧
+    (∀ keys, some keys ∈ (ProbComp.eval (textbookKeyGenOpt gen n)).support →
+      ∀ m ct, ct ∈ (ProbComp.eval (encrypt n keys.1 m)).support → decrypt keys.2 ct = some m) ∧
+    (∀ d : ModulusDesc,
+      (encProd encNat encNat (d.p * d.q, 1), encProd encNat encNat (d.p, d.q)) ∉
+        (ProbComp.eval (textbookKeyGen gen n)).support) ∧
+    (∀ keys ∈ (ProbComp.eval (textbookKeyGen gen n)).support,
+      keys = ([], []) ∨
+        ∃ k : KeyDesc,
+          keys = (encProd encNat encNat (k.modulus, k.z), encProd encNat encNat (k.p, k.q))) := by
+  refine ⟨isNonresidueModPrime_one p,
+    fun h => by
+      have ht := isNonresidueModPrime_of_some_mem_support_sampleNonresidueModPrime h
+      simp at ht,
+    none_mem_support_sampleNonresidueModPrime n p,
+    eval_textbookKeyGenOpt_none_le gen n,
+    fun _ hkeys m _ hct => decrypt_encrypt_of_some_mem_support_textbookKeyGenOpt hkeys m hct,
+    fun d hmem => ?_,
+    fun keys hkeys => ?_⟩
+  · rcases exists_of_mem_support_textbookKeyGen hmem with heq | ⟨d', _, z_p, z_q, hp, hq, heq⟩
+    · have hnil := (Prod.ext_iff.mp heq).1
+      simp [encProd_apply, delimit] at hnil
+    · have hpk := (Prod.ext_iff.mp heq).1
+      have hpair := (encProd encNat encNat).injective hpk
+      let hk := KeyDesc.ofNonresidues d' hp hq
+      have hz1 : hk.z = 1 := (Prod.ext_iff.mp hpair).2.symm
+      exact hk.not_isSquare_zUnit ⟨1, Units.ext (ZMod.val_injective hk.modulus <| by
+        have : Fact (1 < hk.modulus) := ⟨hk.one_lt_modulus⟩
+        rw [mul_one, Units.val_one, hk.val_zUnit, hz1, ZMod.val_one])⟩
+  · rcases exists_of_mem_support_textbookKeyGen hkeys with rfl | ⟨d, _, z_p, z_q, hp, hq, rfl⟩
+    · exact Or.inl rfl
+    · exact Or.inr ⟨KeyDesc.ofNonresidues d hp hq, rfl⟩
+
+/-- Direct checks exercising `closeTo_sampleUnitMod`, `decrypt_eq_none_iff`, and
+`mulCiphertexts_eq_nil_of_invalid`. -/
+theorem sampleUnitMod_and_helper_checks (n : ℕ) :
+    CloseTo (ProbComp.eval (sampleUnitMod n (d21.p * d21.q)))
+      ((PMF.uniformOfFintype (ZMod (d21.p * d21.q))ˣ).map fun u => u.val.val)
+      ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) ∧
+    (decrypt [] [] = none) ∧
+    (mulCiphertexts [] [] [] = []) :=
+  ⟨closeTo_sampleUnitMod d21 n,
+   (decrypt_eq_none_iff [] []).mpr (Or.inl validSecretKey_nil),
+   mulCiphertexts_eq_nil_of_invalid (by simp [validPublicKey_nil])⟩
 
 /- ### Hoisted finite-control overheads for textbook Goldwasser-Micali -/
 
@@ -1201,12 +1376,6 @@ private def d17_19 : ModulusDesc :=
 
 private noncomputable def textbookShiftedGen (n : ℕ) : ProbComp ModulusDesc :=
   blumBoundedWitnessGen (n + (M₀ + 4))
-
-private theorem size_textbookShiftedGen (n : ℕ) :
-    ∀ d ∈ (ProbComp.eval (textbookShiftedGen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size := by
-  intro d hd
-  have h := (blumBoundedWitnessGen_spec (n + (M₀ + 4)) d hd).2.1
-  omega
 
 private theorem blumBoundedWitnessGen_ne_shifted :
     blumBoundedWitnessGen ≠ textbookShiftedGen := by
@@ -1224,19 +1393,6 @@ private theorem blumBoundedWitnessGen_ne_shifted :
 private noncomputable def textbookHybridFixedGen (n : ℕ) : ProbComp ModulusDesc :=
   if n ≤ 5 then pure d17_19 else blumBoundedWitnessGen n
 
-private theorem size_textbookHybridFixedGen (n : ℕ) :
-    ∀ d ∈ (ProbComp.eval (textbookHybridFixedGen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size := by
-  intro d hd
-  by_cases h5 : n ≤ 5
-  · simp only [textbookHybridFixedGen, h5, ↓reduceIte, ProbComp.eval_pure, PMF.support_pure,
-      Set.mem_singleton_iff] at hd
-    subst hd
-    have hp : d17_19.p.size = 5 := by decide
-    have hq : d17_19.q.size = 5 := by decide
-    omega
-  · simp only [textbookHybridFixedGen, h5, ↓reduceIte] at hd
-    exact (blumBoundedWitnessGen_spec n d hd).2.1
-
 private theorem advantage_fixedModulusAdv_textbookHybridFixedGen_five :
     (1 : ℝ≥0) - 2 / 2 ^ 5 ≤
       Encryption.advantage
@@ -1250,24 +1406,40 @@ private theorem advantage_fixedModulusAdv_textbookHybridFixedGen_five :
     rw [← Game.closeTo_iff_advantage_le]
     have heq : ProbComp.eval (Encryption.game (textbookKeyGen textbookHybridFixedGen) encrypt
           (fixedModulusAdv d17_19) bit 5) =
-        ProbComp.eval (do
+        (ProbComp.eval (do
           let keys ← textbookKeyGen textbookHybridFixedGen 5
           let ct ← encrypt 5 keys.1 bit
-          return decrypt keys.2 ct) := by
-      simp only [Encryption.game, Encryption.gameOn, fixedModulusAdv, pmf_norm, ↓reduceIte]
+          return decrypt keys.2 ct)).map (·.getD false) := by
+      simp only [Encryption.game, Encryption.gameOn, fixedModulusAdv, pmf_norm, ↓reduceIte,
+        PMF.map, Function.comp_def]
       refine PMF.ext fun b => ?_
-      simp only [PMF.bind_apply]
+      rw [PMF.bind_apply, PMF.bind_apply]
       refine tsum_congr fun keys => ?_
       by_cases h0 : (ProbComp.eval (textbookKeyGen textbookHybridFixedGen 5)) keys = 0
       · simp only [h0, zero_mul]
-      · obtain ⟨d', hd', _, _, rfl⟩ := exists_of_mem_support_textbookKeyGen h0
-        simp only [textbookHybridFixedGen, Nat.le_refl, ↓reduceIte, ProbComp.eval_pure,
-          PMF.support_pure, Set.mem_singleton_iff] at hd'
-        subst hd'
-        refine congrArg (_ * ·) ?_
-        cases bit <;> simp only [Bool.false_eq_true, ↓reduceIte]
+      · refine congrArg (fun p : PMF Bool =>
+          (ProbComp.eval (textbookKeyGen textbookHybridFixedGen 5)) keys * p b) ?_
+        rcases exists_of_mem_support_textbookKeyGen h0 with
+          rfl | ⟨d', hd', _, _, _, _, rfl⟩
+        · have hct : encrypt 5 [] bit = pure [] :=
+            encrypt_of_validPublicKey_false 5 validPublicKey_nil bit
+          have hnone1 : decrypt (encProd encNat encNat (d17_19.p, d17_19.q)) [] = none :=
+            (decrypt_eq_none_iff _ _).mpr (Or.inr (validCiphertext_nil _))
+          have hnone2 : decrypt [] [] = none :=
+            (decrypt_eq_none_iff _ _).mpr (Or.inl validSecretKey_nil)
+          cases bit <;>
+            simp only [Bool.false_eq_true, ↓reduceIte, hct, ProbComp.eval_pure, PMF.pure_bind,
+              hnone1, hnone2, Option.getD_none]
+        · simp only [textbookHybridFixedGen, Nat.le_refl, ↓reduceIte, ProbComp.eval_pure,
+            PMF.support_pure, Set.mem_singleton_iff] at hd'
+          subst hd'
+          cases bit <;> rfl
     rw [heq]
-    exact closeTo_decrypt_encrypt_textbookKeyGen textbookHybridFixedGen 5 bit
+    have hpure : PMF.map (·.getD false) (PMF.pure (some bit)) = PMF.pure bit := by
+      rw [PMF.map, PMF.pure_bind]
+      rfl
+    simpa only [hpure] using
+      (closeTo_decrypt_encrypt_textbookKeyGen textbookHybridFixedGen 5 bit).map (·.getD false)
   have h1 : (1 : ℝ≥0) ≤
       1 / 2 ^ 5 + (Encryption.advantage
         (Encryption.game (textbookKeyGen textbookHybridFixedGen) encrypt
@@ -1313,7 +1485,7 @@ example :
             (Encryption.WithinStageControl encBool)
             (fun n B' =>
               2 * εS₁ n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B') +
-                12 / 2 ^ n)) ∧
+                3 / 2 ^ n)) ∧
         (Game.IndistinguishableWithin
           (fun D n => qrRealGame (fun k => ProbComp.eval (textbookShiftedGen k)) D n)
           (fun D n => qrIdealGame (fun k => ProbComp.eval (textbookShiftedGen k)) D n)
@@ -1326,16 +1498,16 @@ example :
             (Encryption.WithinStageControl encBool)
             (fun n B' =>
               2 * εS₂ n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B') +
-                12 / 2 ^ n)) ∧
+                3 / 2 ^ n)) ∧
         (ε₁ 5 (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) ≤ 1 / 4 →
           2 * εS₁ 5 (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) +
-            12 / 2 ^ 5 < 1)) ∧
+            3 / 2 ^ 5 < 1)) ∧
       (∃ B : Encryption.StageControlProfile,
         let S := B.choose.states + B.guess.states + sGlue + 1
         let εS : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0 :=
           fun _ b => if b.states < S then 1 / 8 else 1
         sGlue < S ∧
-        2 * εS 5 (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 12 / 2 ^ 5 < 1 ∧
+        2 * εS 5 (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 3 / 2 ^ 5 < 1 ∧
         ¬ Game.IndistinguishableWithin
           (fun D n => qrRealGame (fun k => ProbComp.eval (textbookHybridFixedGen k)) D n)
           (fun D n => qrIdealGame (fun k => ProbComp.eval (textbookHybridFixedGen k)) D n)
@@ -1346,13 +1518,12 @@ example :
     Bf, by omega, ?_, fun hQR => ?_⟩
   · intro S εS₁ εS₂
     refine ⟨by omega, fun hQR₁ => ?_, fun hQR₂ => ?_, fun hle => ?_⟩
-    · refine hconc (ε := εS₁) (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.1)
-        fun n b D hw => ?_
+    · refine hconc (ε := εS₁) fun n b D hw => ?_
       dsimp only [εS₁]
       split_ifs
       · exact hQR₁ n b D hw
       · exact Game.advantage_le_one _ _
-    · refine hconc (ε := εS₂) size_textbookShiftedGen fun n b D hw => ?_
+    · refine hconc (ε := εS₂) fun n b D hw => ?_
       dsimp only [εS₂]
       split_ifs
       · exact hQR₂ n b D hw
@@ -1362,15 +1533,15 @@ example :
       dsimp only [εS₁]
       simp only [hst, ↓reduceIte]
       calc
-        2 * ε₁ 5 (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 12 / 2 ^ 5
-          ≤ 2 * (1 / 4 : ℝ≥0) + 12 / 2 ^ 5 :=
+        2 * ε₁ 5 (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 3 / 2 ^ 5
+          ≤ 2 * (1 / 4 : ℝ≥0) + 3 / 2 ^ 5 :=
             add_le_add (mul_le_mul_of_nonneg_left hle zero_le) le_rfl
         _ < 1 := by norm_num
   · have hst : (Encryption.twoStageWrapperControlProfile kGlue sGlue c d Bf).states <
         Bf.choose.states + Bf.guess.states + sGlue + 1 := Nat.lt_succ_self _
     simp only [hst, ↓reduceIte]
     norm_num
-  · have hup := hconc size_textbookHybridFixedGen hQR 5 Bf (fixedModulusAdv d17_19) (hwB 5)
+  · have hup := hconc hQR 5 Bf (fixedModulusAdv d17_19) (hwB 5)
     have hst : (Encryption.twoStageWrapperControlProfile kGlue sGlue c d Bf).states <
         Bf.choose.states + Bf.guess.states + sGlue + 1 := Nat.lt_succ_self _
     simp only [hst, ↓reduceIte] at hup
@@ -1411,7 +1582,7 @@ example :
               (fun n tC => Encryption.stageGuessControlLen c d tC (maxLen₁ n)))
             (fun n B' =>
               2 * εS₁ n (Encryption.twoStageWrapperControlBudget kGlue sGlue c d B' (maxLen₁ n)) +
-                12 / 2 ^ n)) ∧
+                3 / 2 ^ n)) ∧
         (Game.IndistinguishableWithin
           (fun D n => qrRealGame (fun k => ProbComp.eval (textbookShiftedGen k)) D n)
           (fun D n => qrIdealGame (fun k => ProbComp.eval (textbookShiftedGen k)) D n)
@@ -1427,17 +1598,17 @@ example :
               (fun n tC => Encryption.stageGuessControlLen c d tC (maxLen₂ n)))
             (fun n B' =>
               2 * εS₂ n (Encryption.twoStageWrapperControlBudget kGlue sGlue c d B' (maxLen₂ n)) +
-                12 / 2 ^ n)) ∧
+                3 / 2 ^ n)) ∧
         (ε₁ 5 (Encryption.twoStageWrapperControlBudget kGlue sGlue c d B (maxLen₁ 5)) ≤ 1 / 4 →
           2 * εS₁ 5 (Encryption.twoStageWrapperControlBudget kGlue sGlue c d B (maxLen₁ 5)) +
-            12 / 2 ^ 5 < 1)) ∧
+            3 / 2 ^ 5 < 1)) ∧
       (∀ maxLen : ℕ → ℕ, ∃ B : Encryption.StageControlBudgets,
         let S := B.choose.states + B.guess.states + sGlue + 1
         let εS : ℕ → Probability.StageControlBudget → ℝ≥0 :=
           fun _ b => if b.states < S then 1 / 8 else 1
         sGlue < S ∧
         2 * εS 5 (Encryption.twoStageWrapperControlBudget kGlue sGlue c d B (maxLen 5)) +
-          12 / 2 ^ 5 < 1 ∧
+          3 / 2 ^ 5 < 1 ∧
         ¬ Game.IndistinguishableWithin
           (fun D n => qrRealGame (fun k => ProbComp.eval (textbookHybridFixedGen k)) D n)
           (fun D n => qrIdealGame (fun k => ProbComp.eval (textbookHybridFixedGen k)) D n)
@@ -1452,13 +1623,12 @@ example :
     fun B ε₁ ε₂ => ?_, fun maxLen => ?_⟩
   · intro maxLen₁ maxLen₂ S εS₁ εS₂
     refine ⟨by omega, fun hQR₁ => ?_, fun hQR₂ => ?_, fun hle => ?_⟩
-    · refine hup (maxLen := maxLen₁) (ε := εS₁)
-        (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.1) fun n b D hw => ?_
+    · refine hup (maxLen := maxLen₁) (ε := εS₁) fun n b D hw => ?_
       dsimp only [εS₁]
       split_ifs
       · exact hQR₁ n b D hw
       · exact Game.advantage_le_one _ _
-    · refine hup (maxLen := maxLen₂) (ε := εS₂) size_textbookShiftedGen fun n b D hw => ?_
+    · refine hup (maxLen := maxLen₂) (ε := εS₂) fun n b D hw => ?_
       dsimp only [εS₂]
       split_ifs
       · exact hQR₂ n b D hw
@@ -1469,8 +1639,8 @@ example :
       simp only [hst, ↓reduceIte]
       calc
         2 * ε₁ 5 (Encryption.twoStageWrapperControlBudget kGlue sGlue c d B (maxLen₁ 5)) +
-            12 / 2 ^ 5
-          ≤ 2 * (1 / 4 : ℝ≥0) + 12 / 2 ^ 5 :=
+            3 / 2 ^ 5
+          ≤ 2 * (1 / 4 : ℝ≥0) + 3 / 2 ^ 5 :=
             add_le_add (mul_le_mul_of_nonneg_left hle zero_le) le_rfl
         _ < 1 := by norm_num
   · let tC := (Finset.range (Probability.ControlTime.gluePoly c d (maxLen 5) + 1)).sup
@@ -1492,7 +1662,7 @@ example :
           Bup.choose.states + Bup.guess.states + sGlue + 1 := Nat.lt_succ_self _
       simp only [hst, ↓reduceIte]
       norm_num
-    · have hbd := hup size_textbookHybridFixedGen hQR 5 Bup (fixedModulusAdv d17_19) hAup
+    · have hbd := hup hQR 5 Bup (fixedModulusAdv d17_19) hAup
       have hst : (Encryption.twoStageWrapperControlBudget kGlue sGlue c d Bup (maxLen 5)).states <
           Bup.choose.states + Bup.guess.states + sGlue + 1 := Nat.lt_succ_self _
       simp only [hst, ↓reduceIte] at hbd

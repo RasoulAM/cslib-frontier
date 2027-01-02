@@ -573,7 +573,7 @@ theorem pluckerEmbed_smul_matrixSL {n k : ℕ} (g : Matrix.SpecialLinearGroup (F
     (W : Grassmannian K (Fin n → K) k) :
     pluckerEmbed K (Fin n → K) k (g • W) =
       matrixSLToExteriorPower K n k g • pluckerEmbed K (Fin n → K) k W := by
-  have hg : (g • W) = g.toLin'_equiv • W := Grassmannian.ext (by
+  have hg : (g • W) = g.toLin'Equiv • W := Grassmannian.ext (by
     simp only [Grassmannian.submodule_smul]
     rfl)
   rw [hg, matrixSLToExteriorPower_eq, pluckerEmbed_smul_SL]

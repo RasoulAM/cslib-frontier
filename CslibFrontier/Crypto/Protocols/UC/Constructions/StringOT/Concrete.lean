@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteSecurity
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.Realize
 public import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSessionConcrete
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
@@ -27,10 +28,11 @@ This module equips the unconditional dynamic-SID bit-OT-to-string-OT protocol `s
 static corruption patterns (`∅`, `{0}`, `{0, 1}`, `{1}`), honest-run completeness call budgets,
 and a corrupted-receiver zero-error impossibility witness:
 
-1. **Exact call budgets (`isBounded_stringOTSim`, `isBounded_stringOTProtocol`):**
-   `stringOTSim len` makes at most `8` calls per activation, `(fotFixedLen len).toProtocol` makes
-   `0` calls per activation (`fotFixedLen_polyBounded`), and `stringOTProtocol len` makes at most
-   `8 * len κ + 3 * κ + 6` calls per activation for an arbitrary length schedule `len`.
+1. **Exact call budgets (`isBounded_stringOTSim`, `isExtQueryBounded_stringOTSim`):**
+   `stringOTSim len` makes at most `8` total calls and `4` external queries per activation,
+   `(fotFixedLen len).toProtocol` makes `0` calls per activation (`fotFixedLen_polyBounded`), and
+   `stringOTProtocol len` makes at most `2` calls per activation for an arbitrary length schedule
+   `len` (`isBounded_stringOTProtocol` in `StringOT.Protocol`).
 2. **Exact `0`-error vs. statistical `(2 : ℝ≥0)⁻¹ ^ (κ + 1)` regimes:**
    Whenever `0 ∈ C ∨ 1 ∉ C` (covering `BothHonest`, `CorruptSender`, and
    `BothCorrupt`), simulation and single/dynamic multi-session composition hold with `0` error.
@@ -73,7 +75,8 @@ surjectivity via `Classical.propDecidable`), so no ITM polynomial-time equivalen
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.isBounded_stringOTSim`,
-  `Cslib.Crypto.Protocols.UC.isBounded_stringOTProtocol`: pointwise call-budget bounds.
+  `Cslib.Crypto.Protocols.UC.isExtQueryBounded_stringOTSim`: pointwise total-call (`8`) and
+  external-query (`4`) budgets for `stringOTSim len`.
 * `Cslib.Crypto.Protocols.UC.stringOT_exact_dummy_indistinguishableWithin`,
   `Cslib.Crypto.Protocols.UC.stringOT_exact_indistinguishableWithin`,
   `Cslib.Crypto.Protocols.UC.stringOT_exact_compose_dummy_indistinguishableWithin`,
@@ -131,15 +134,33 @@ theorem isBounded_stringOTSim (len : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)
     ((stringOTSim len) κ C).IsBounded 8 := by
   simpa only [Polynomial.eval_ofNat] using stringOTSim_polyBounded len κ C
 
-/-- Pointwise per-activation call budget `8 * len κ + 3 * κ + 6` for `stringOTProtocol len`,
-holding for an arbitrary length schedule `len : ℕ → ℕ`. -/
-theorem isBounded_stringOTProtocol (len : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
-    (stringOTProtocol len κ C).IsBounded (8 * len κ + 3 * κ + 6) := by
-  simpa only [stringOTProtocol, composeDyn, Polynomial.eval_add, Polynomial.eval_mul,
-    Polynomial.eval_C, Polynomial.eval_X, Polynomial.eval_ofNat,
-    show stringOTHybrid (fun _ => len κ) κ C = stringOTHybrid len κ C from rfl] using
-    stringOTProtocol_polyBounded (len := fun _ => len κ) (pLen := Polynomial.C (len κ))
-      (fun _ => by simp) κ C
+/-- Tight per-activation external-query budget `4` for `stringOTSim len κ C` (private bitstring
+and fiber samples cost `0`). -/
+theorem isExtQueryBounded_stringOTSim (len : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
+    (stringOTSim len κ C).IsExtQueryBounded 4 := by
+  have hst : ProbOracleComp.IsQueryBounded StringOT.queryIdealStatus 1 :=
+    StringOT.queryIdealStatus_isQueryBounded.of_le fun q => by cases q <;> simp
+  have hext b : ProbOracleComp.IsQueryBounded (StringOT.extractIdealMsg b) 3 :=
+    (StringOT.extractIdealMsg_isQueryBounded b).of_le fun q => by cases q <;> simp
+  have hq : ∀ {α : Type} {p : ProbOracleComp StringOT.IdealNetSpec α}
+      {k : α → ProbOracleComp StringOT.IdealNetSpec
+        (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR ×
+          StringOT.StringOTSimState (stringOTCount len κ))} {n r : ℕ},
+      ProbOracleComp.IsQueryBounded p n →
+      (∀ a, ProbOracleComp.IsQueryBounded (k a) (r - n)) → n ≤ r →
+      ProbOracleComp.IsQueryBounded (p >>= k) r := fun hp hk hle =>
+    (hp.bind hk).mono (by omega)
+  intro q (s : StringOT.StringOTSimState (stringOTCount len κ))
+  rcases q with _ | (⟨⟩ | ⟨⟩ | _ | ⟨⟩) | ⟨sid, _ | (⟨⟩ | ⟨⟩ | ⟨⟩)⟩ <;>
+    dsimp only [stringOTSim, StateT.run, StringOT.simReadCipher, StringOT.simReadCipherCorruptRecv,
+      StringOT.simDeliverCipher, StringOT.simDeliverSub, StringOT.simDeliverSubCorruptRecv] <;>
+    repeat (first
+      | with_reducible exact OracleComp.IsCostBounded.pure _ _
+      | with_reducible refine hq hst (fun _ => ?_) (by omega)
+      | with_reducible refine hq (hext _) (fun _ => ?_) (by omega)
+      | with_reducible refine hq (ProbOracleComp.IsQueryBounded.query _) (fun _ => ?_) (by omega)
+      | with_reducible refine hq (ProbOracleComp.IsQueryBounded.sample _) (fun _ => ?_) (by omega)
+      | split)
 
 /-! ### 2. Two-regime concrete UC security (`Game.IndistinguishableWithin`) -/
 
@@ -582,7 +603,7 @@ noncomputable def stringOTDisjointCheckEnv (κ : ℕ) :
   return disjointCipher (3 * κ + 9) r
 
 /-- `UCTest` pairing `C = {1}` with `stringOTDisjointCheckEnv κ`. -/
-noncomputable def stringOTDisjointCheckTest (κ : ℕ) (z : List Bool) :
+@[expose] noncomputable def stringOTDisjointCheckTest (κ : ℕ) (z : List Bool) :
     UCTest 2 (OTInput (List Bool)) (OTOutput (List Bool))
       (RoutedNetQ 2 (OTInput (List Bool)) StringOTCompNetQ)
       (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR) :=
@@ -600,7 +621,7 @@ noncomputable def stringOTDisjointExtractEnv (κ : ℕ) :
   return otGuessMatch m0 m1 res
 
 /-- `UCTest` pairing `C = {1}` with `stringOTDisjointExtractEnv κ`. -/
-noncomputable def stringOTDisjointExtractTest (κ : ℕ) (z : List Bool) :
+@[expose] noncomputable def stringOTDisjointExtractTest (κ : ℕ) (z : List Bool) :
     UCTest 2 (OTInput (List Bool)) (OTOutput (List Bool))
       (RoutedNetQ 2 (OTInput (List Bool)) StringOTCompNetQ)
       (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR) :=

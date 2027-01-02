@@ -11,8 +11,8 @@ public import CslibFrontier.Init
 public import Mathlib.Computability.Language
 public import CslibFrontier.Computability.Languages.StarFree
 public import CslibFrontier.Foundations.Combinatorics.Words.Primitive
+import CslibFrontier.Foundations.Data.List.Period
 import CslibFrontier.Logics.SecondOrder.WordMSO.Schutzenberger
-import Mathlib.Data.List.PeriodicityLemma
 import Mathlib.Data.Set.Finite.List
 import Mathlib.NumberTheory.FrobeniusNumber
 
@@ -46,6 +46,7 @@ public section
 open scoped Computability
 
 open Cslib.Combinatorics.Words
+open Cslib.ForMathlib.List (eq_of_hasPeriod_of_prefix)
 
 namespace Cslib.Language
 
@@ -187,28 +188,6 @@ theorem exists_finite_subset_kstar_eq_of_unary {a : α} {L : _root_.Language α}
 
 /-! ### Stars of primitive words are star-free (Theorem 2.5, "if" half) -/
 
-private theorem hasPeriod_wordPow (k : ℕ) (w : List α) : (wordPow w k).HasPeriod w.length := by
-  cases k with
-  | zero => exact List.hasPeriod_empty _
-  | succ k =>
-    unfold List.HasPeriod
-    rw [wordPow_succ', List.take_left' rfl, List.prefix_append_right_inj, ← wordPow_succ']
-    exact ⟨w, (wordPow_succ w k).symm⟩
-
-/-- Two words with period `|w|`, the same length, and the common prefix `w ≠ ε` are equal. -/
-private theorem eq_of_hasPeriod {w u v : List α} (hw : w ≠ []) (hu : u.HasPeriod w.length)
-    (hv : v.HasPeriod w.length) (hwu : w <+: u) (hwv : w <+: v)
-    (hlen : u.length = v.length) : u = v := by
-  apply List.ext_getElem?
-  intro i
-  by_cases hi : i < u.length
-  · rw [← hu.getElem?_mod _ _ _ hi, ← hv.getElem?_mod _ _ _ (hlen ▸ hi)]
-    have hm : i % w.length < w.length := Nat.mod_lt _ (List.length_pos_iff.mpr hw)
-    obtain ⟨t, rfl⟩ := hwu
-    obtain ⟨t', rfl⟩ := hwv
-    rw [List.getElem?_append_left hm, List.getElem?_append_left hm]
-  · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
-
 /-- The words of length `n + 1` whose first and last letters differ. -/
 private def badWindows (n : ℕ) : _root_.Language α := {y | y.length = n + 1 ∧ y[0]? ≠ y[n]?}
 
@@ -286,7 +265,7 @@ theorem isStarFree_kstar_of_isPrimitive [Finite α] {w : List α} (hp : IsPrimit
           by_contra hr
           exact hp.2 _ (Nat.pos_of_ne_zero hr) (Nat.mod_lt _ hn0) hrot
         obtain ⟨q, hq⟩ := Nat.dvd_of_mod_eq_zero hr
-        refine ⟨q + 1, eq_of_hasPeriod hw hper (hasPeriod_wordPow (q + 1) w)
+        refine ⟨q + 1, eq_of_hasPeriod_of_prefix hw hper (hasPeriod_wordPow (q + 1) w)
           (List.prefix_append _ _) ⟨wordPow w q, (wordPow_succ' w q).symm⟩ ?_⟩
         rw [show (List.replicate (q + 1) w).flatten = wordPow w (q + 1) from rfl, wordPow_length,
           List.length_append, hq]

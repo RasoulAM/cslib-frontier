@@ -8,26 +8,26 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.MachineLearning.PACLearning.GrowthFunction
+public import CslibFrontier.MachineLearning.PACLearning.Permissible
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.MeasureTheory.Constructions.Pi
 import CslibFrontier.MachineLearning.PACLearning.DoubleSample
 import CslibFrontier.Probability.Chernoff
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.Product.MapMeasure
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Probability.ProbabilityMassFunction.Constructions
 
-/-! # The ε-net theorem on countable domains
+/-! # The ε-net theorem on measurable and countable domains
 
 Let `G` be a class of Boolean functions on a domain `Z` and `μ` a probability measure on `Z`. A
 sample `S : Fin m → Z` is an *ε-net* for `G` under `μ` if every `g ∈ G` with
 `μ {g = true} ≥ ε` takes the value `true` at some sample point
 [HausslerWelzl1987; ShalevShwartzBenDavid2014, Section 28.3]. The ε-net theorem says that `m`
 i.i.d. samples fail to be an ε-net with probability at most `2 Π_G(2m) 2^(-εm/2)` once
-`εm ≥ 8`, where `Π_G` is the growth function [ShalevShwartzBenDavid2014, Section 28.3; see also
-BlumerEhrenfeuchtHausslerWarmuth1989]. With Sauer's lemma this gives the sample size
+`εm ≥ 8`, where `Π_G` is the growth function [ShalevShwartzBenDavid2014, Section 28.3,
+Theorem 28.3; see also BlumerEhrenfeuchtHausslerWarmuth1989]. With Sauer's lemma this gives the
+sample size
 
 `m ≥ (8 / ε) (d log (48 / ε) + log (4 / δ))`
 
@@ -37,17 +37,17 @@ constants differ from those of the cited sources but have the same form.
 The proof is the double-sample symmetrization argument. If some `g` with `μ {g = true} ≥ ε` misses
 the first sample, then by the Chernoff lower tail a second independent sample has at least
 `εm / 2` points with `g = true` with probability at least `1 / 2`. So the bad event has probability
-at most twice that of the *double-sample event*: some `g ∈ G` is `false` on the first sample and
-`true` on at least `k = ⌈εm / 2⌉` points of the second. Swapping any set of coordinates between
-the two samples preserves the product measure. For a fixed double sample, at most
-`Π_G(2m) 2^(m - k)` of the `2^m` swaps land in the double-sample event, because each realized
-labeling of the `2m` points is compatible with at most `2^(m - k)` swaps. The measure-theoretic
-steps of this argument (the ghost sample and swap averaging) are in `DoubleSample.lean`.
+at most twice that of the *double-sample event* (`doubleSampleEvent G m k` from `Permissible.lean`):
+some `g ∈ G` is `false` on the first sample and `true` on at least `k = ⌈εm / 2⌉` points of the
+second. Swapping any set of coordinates between the two samples preserves the product measure. For
+a fixed double sample, at most `Π_G(2m) 2^(m - k)` of the `2^m` swaps land in the double-sample
+event, because each realized labeling of the `2m` points is compatible with at most `2^(m - k)`
+swaps. The measure-theoretic steps of this argument (the ghost sample and swap averaging) are in
+`DoubleSample.lean`.
 
-The domain is assumed countable with measurable singletons, so every set of samples is measurable.
-Over general domains the theorem needs a measurability hypothesis on the class (the
-"well-behaved" classes of [BlumerEhrenfeuchtHausslerWarmuth1989]); that case is not formalized
-here.
+The theorems hold on any `MeasurableSpace Z` under `HasMeasurableDoubleSample G`
+(`Permissible.lean`), and specialize immediately to countable domains with measurable singletons
+via `hasMeasurableDoubleSample_of_countable_domain`.
 
 ## Main definitions
 
@@ -56,22 +56,29 @@ here.
 
 ## Main results
 
-- `measure_pi_not_isEpsNet_mul_two_pow_le`: **the ε-net theorem**, in growth-function form:
+- `measure_doubleSampleEvent_mul_two_pow_le`: symmetrization bound for a measurable
+  `doubleSampleEvent G m k`.
+- `measure_pi_not_isEpsNet_mul_two_pow_le_of_hasMeasurableDoubleSample`,
+  `measure_pi_not_isEpsNet_mul_two_pow_le`: **the ε-net theorem**, in growth-function form:
   `μ^m {S not an ε-net} * 2 ^ ⌈εm/2⌉ ≤ 2 Π_G(2m)` when `8 ≤ εm`.
-- `measure_pi_not_isEpsNet_le_of_growthFunction_le`: the failure probability is at most `δ`
+- `measure_pi_not_isEpsNet_le_of_growthFunction_le_of_hasMeasurableDoubleSample`,
+  `measure_pi_not_isEpsNet_le_of_growthFunction_le`: the failure probability is at most `δ`
   when `2 Π_G(2m) ≤ δ 2 ^ ⌈εm/2⌉`.
 - `le_of_vcSampleSize_le`, `growthFunction_le_of_vcSampleSize_le`: the explicit sample size
   achieves this when every set shattered by `G` has at most `d` points.
-- `measure_pi_not_isEpsNet_le_of_vcSampleSize_le`: the ε-net theorem with the explicit sample
+- `measure_pi_not_isEpsNet_le_of_vcSampleSize_le_of_hasMeasurableDoubleSample`,
+  `measure_pi_not_isEpsNet_le_of_vcSampleSize_le`: the ε-net theorem with the explicit sample
   size.
 
 ## References
 
 * [D. Haussler, E. Welzl, *ε-nets and simplex range queries*][HausslerWelzl1987]
 * [A. Blumer, A. Ehrenfeucht, D. Haussler, M. K. Warmuth, *Learnability and the
-  Vapnik–Chervonenkis dimension*][BlumerEhrenfeuchtHausslerWarmuth1989]
+  Vapnik-Chervonenkis dimension*][BlumerEhrenfeuchtHausslerWarmuth1989]
 * [S. Shalev-Shwartz, S. Ben-David, *Understanding Machine Learning: From Theory to
   Algorithms*][ShalevShwartzBenDavid2014]
+* Directly imports `CslibFrontier` probability helpers co-authored by Edward Lockhart
+  (`CslibFrontier/Probability/Chernoff.lean`).
 -/
 
 public section
@@ -122,13 +129,6 @@ private theorem card_filter_swap_mul_two_pow_le {m k : ℕ} (a b : Fin m → Boo
 
 variable {Z : Type*}
 
-/-- The double-sample event: some `g ∈ G` is `false` on the first sample and `true` on at least
-`k` points of the second. -/
-private def doubleSampleEvent (G : ConceptClass Z Bool) (m k : ℕ) :
-    Set ((Fin m → Z) × (Fin m → Z)) :=
-  {z | ∃ g ∈ G, (∀ i, g (z.1 i) = false) ∧
-    k ≤ (Finset.univ.filter fun i => g (z.2 i) = true).card}
-
 open Classical in
 /-- For a fixed double sample, at most `Π_G(2m) 2 ^ (m - k)` swaps land in the double-sample
 event. -/
@@ -146,7 +146,7 @@ private theorem card_filter_swapSamples_mem_mul_two_pow_le (G : ConceptClass Z B
           (if σ i then w (Fin.castAdd m i) else w (Fin.natAdd m i)) = true).card
   have hcover : (Finset.univ.filter fun σ : Fin m → Bool =>
         swapSamples σ z ∈ doubleSampleEvent G m k) ⊆ R.biUnion fib := fun σ hσ => by
-    obtain ⟨g, hg, h1, h2⟩ := (Finset.mem_filter.1 hσ).2
+    obtain ⟨g, hg, h1, h2⟩ := mem_doubleSampleEvent_iff.1 (Finset.mem_filter.1 hσ).2
     refine Finset.mem_biUnion.2 ⟨fun j => g (x j),
       (Set.Finite.mem_toFinset _).2 (mem_restriction.2 ⟨g, hg, fun _ => rfl⟩),
       Finset.mem_filter.2 ⟨Finset.mem_univ _, fun i => ?_, ?_⟩⟩
@@ -222,34 +222,30 @@ theorem not_isEpsNet_iff {μ : Measure Z} {G : ConceptClass Z Bool} {ε : ℝ} {
       ∃ g ∈ G, ENNReal.ofReal ε ≤ μ {z | g z = true} ∧ ∀ i, g (S i) = false := by
   simp only [IsEpsNet, not_forall, not_exists, Bool.not_eq_true, exists_prop]
 
-end EpsNet
-
-/-! ### The ε-net theorem -/
-
-variable [MeasurableSpace Z] [MeasurableSingletonClass Z] [Countable Z]
+/-! ### The ε-net theorem on arbitrary measurable domains -/
 
 /-- Lower tail for the number of points of `m` i.i.d. samples in an event of probability at
-least `ε`: if `8 ≤ ε m`, fewer than `ε m / 2` of them fall in the event with probability at most
-`1 / 2`. -/
+least `ε`: if `g` is measurable and `8 ≤ ε m`, fewer than `ε m / 2` of them fall in the event
+with probability at most `1 / 2`. -/
 private theorem measure_pi_card_lt_le_half (μ : Measure Z) [IsProbabilityMeasure μ]
-    (g : Z → Bool) {ε : ℝ} (hε : ENNReal.ofReal ε ≤ μ {z | g z = true}) {m : ℕ}
-    (hm : 8 ≤ ε * m) :
+    {g : Z → Bool} (hg : Measurable g) {ε : ℝ} (hε : ENNReal.ofReal ε ≤ μ {z | g z = true})
+    {m : ℕ} (hm : 8 ≤ ε * m) :
     Measure.pi (fun _ : Fin m => μ)
         {T | ((Finset.univ.filter fun i => g (T i) = true).card : ℝ) < ε * m / 2} ≤ 1 / 2 := by
   classical
   set q : PMF Bool := (μ.map g).toPMF
   set score : Fin m → Bool → ℝ := fun _ b => if b = true then 1 else 0
+  have hmeas_g : Measurable (fun (T : Fin m → Z) i => g (T i)) :=
+    measurable_pi_iff.2 fun i => hg.comp (measurable_pi_apply i)
   have hmap : (Measure.pi fun _ : Fin m => μ).map (fun T i => g (T i)) =
       (Cslib.Probability.PMF.pi fun _ : Fin m => q).toMeasure :=
-    Cslib.Probability.PMF.map_measurePi_eq_toMeasure_pi _ fun _ =>
-      (measurable_of_countable g).aemeasurable
+    Cslib.Probability.PMF.map_measurePi_eq_toMeasure_pi _ fun _ => hg.aemeasurable
   change Measure.pi _ ((fun T i => g (T i)) ⁻¹'
     {b : Fin m → Bool | ((Finset.univ.filter fun i => b i = true).card : ℝ) < ε * m / 2}) ≤ _
-  rw [← Measure.map_apply (measurable_of_countable _) (Set.toFinite _).measurableSet, hmap,
+  rw [← Measure.map_apply hmeas_g (Set.toFinite _).measurableSet, hmap,
     PMF.toMeasure_apply_eq_toOuterMeasure]
   have hqt : q true = μ {z | g z = true} :=
-    (Measure.toPMF_apply _ _).trans
-      (Measure.map_apply (measurable_of_countable g) (measurableSet_singleton _))
+    (Measure.toPMF_apply _ _).trans (Measure.map_apply hg (measurableSet_singleton _))
   have hmean : ε * m ≤ ∑ i : Fin m, ∑ a, (q a).toReal * score i a := by
     have hεq : ε ≤ (q true).toReal := by
       rw [hqt]
@@ -271,25 +267,28 @@ private theorem measure_pi_card_lt_le_half (μ : Measure Z) [IsProbabilityMeasur
   ennreal_to_real
   linarith [hch, hexp]
 
-/-- Symmetrization: the double-sample event has probability at most `Π_G(2m) / 2 ^ k`. -/
-private theorem measure_doubleSampleEvent_mul_two_pow_le (μ : Measure Z)
-    [IsProbabilityMeasure μ] (G : ConceptClass Z Bool) (m k : ℕ) :
+/-- Symmetrization: on an arbitrary measurable space, if `doubleSampleEvent G m k` is measurable
+then it has `μ^m × μ^m` measure at most `Π_G(2m) / 2 ^ k`. -/
+theorem measure_doubleSampleEvent_mul_two_pow_le (μ : Measure Z) [IsProbabilityMeasure μ]
+    {G : ConceptClass Z Bool} {m k : ℕ} (hmeas : MeasurableSet (doubleSampleEvent G m k)) :
     (Measure.pi (fun _ : Fin m => μ)).prod (Measure.pi fun _ : Fin m => μ)
         (doubleSampleEvent G m k) * 2 ^ k ≤ growthFunction G (m + m) := by
   classical
   have h0 : (2 : ℝ≥0∞) ^ k ≠ 0 := pow_ne_zero _ two_ne_zero
   have ht : (2 : ℝ≥0∞) ^ k ≠ ⊤ := ENNReal.pow_ne_top ENNReal.ofNat_ne_top
   rw [← ENNReal.le_div_iff_mul_le (.inl h0) (.inl ht)]
-  refine measure_prod_le_of_card_filter_swapSamples_mem_le μ .of_discrete _ fun z => ?_
+  refine measure_prod_le_of_card_filter_swapSamples_mem_le μ hmeas _ fun z => ?_
   rw [← ENNReal.mul_le_mul_iff_left h0 ht, mul_assoc, ENNReal.div_mul_cancel h0 ht,
     mul_comm ((2 : ℝ≥0∞) ^ m)]
   exact_mod_cast card_filter_swapSamples_mem_mul_two_pow_le G k z
 
-/-- **The ε-net theorem** on a countable domain [ShalevShwartzBenDavid2014, Section 28.3; see
-also BlumerEhrenfeuchtHausslerWarmuth1989]: if `8 ≤ εm`, then `m` i.i.d. samples from `μ` fail to
-be an ε-net for `G` with probability at most `2 Π_G(2m) / 2 ^ ⌈εm/2⌉`. -/
-theorem measure_pi_not_isEpsNet_mul_two_pow_le (μ : Measure Z) [IsProbabilityMeasure μ]
-    (G : ConceptClass Z Bool) {ε : ℝ} {m : ℕ} (hm : 8 ≤ ε * m) :
+/-- **The ε-net theorem** on an arbitrary measurable domain [ShalevShwartzBenDavid2014,
+Section 28.3, Theorem 28.3; see also BlumerEhrenfeuchtHausslerWarmuth1989]: if `G` has measurable
+double-sample events and `8 ≤ εm`, then `m` i.i.d. samples from `μ` fail to be an ε-net for `G`
+with probability at most `2 Π_G(2m) / 2 ^ ⌈εm/2⌉`. -/
+theorem measure_pi_not_isEpsNet_mul_two_pow_le_of_hasMeasurableDoubleSample (μ : Measure Z)
+    [IsProbabilityMeasure μ] {G : ConceptClass Z Bool} (hG : HasMeasurableDoubleSample G)
+    {ε : ℝ} {m : ℕ} (hm : 8 ≤ ε * m) :
     Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsNet μ G ε S} * 2 ^ ⌈ε * m / 2⌉₊ ≤
       2 * growthFunction G (m + m) := by
   classical
@@ -298,29 +297,35 @@ theorem measure_pi_not_isEpsNet_mul_two_pow_le (μ : Measure Z) [IsProbabilityMe
   have hfib : ∀ S ∈ {S : Fin m → Z | ¬ IsEpsNet μ G ε S},
       1 / 2 ≤ ν (Prod.mk S ⁻¹' doubleSampleEvent G m k) := fun S hS => by
     obtain ⟨g, hg, hgε, hgS⟩ := not_isEpsNet_iff.1 hS
+    have hmeas_good :
+        MeasurableSet {T : Fin m → Z | k ≤ (Finset.univ.filter fun i => g (T i) = true).card} :=
+      measurableSet_eval_pi_bool (hG.measurable g hg)
+        {b | k ≤ (Finset.univ.filter fun i => b i = true).card}
     have hsub : {T : Fin m → Z | ((Finset.univ.filter fun i => g (T i) = true).card : ℝ) <
           ε * m / 2} = {T | k ≤ (Finset.univ.filter fun i => g (T i) = true).card}ᶜ :=
       Set.ext fun _ => by simp only [Set.mem_compl_iff, Set.mem_ofPred_eq, not_le, k, Nat.lt_ceil]
     have hlow : 1 - ν {T | k ≤ (Finset.univ.filter fun i => g (T i) = true).card} ≤ 1 / 2 := by
-      rw [← prob_compl_eq_one_sub .of_discrete, ← hsub]
-      exact measure_pi_card_lt_le_half μ g hgε hm
+      rw [← prob_compl_eq_one_sub hmeas_good, ← hsub]
+      exact measure_pi_card_lt_le_half μ (hG.measurable g hg) hgε hm
     refine (ENNReal.le_of_add_le_add_left (a := 1 / 2) (by simp)
       ((ENNReal.add_halves 1).trans_le (tsub_le_iff_right.1 hlow))).trans
       (measure_mono (s := {T : Fin m → Z | k ≤ (Finset.univ.filter fun i => g (T i) = true).card})
-        fun _ hT => ⟨g, hg, hgS, hT⟩)
+        fun _ hT => mem_doubleSampleEvent_iff.2 ⟨g, hg, hgS, hT⟩)
   calc ν {S | ¬ IsEpsNet μ G ε S} * 2 ^ k
       ≤ 2 * (ν.prod ν (doubleSampleEvent G m k)) * 2 ^ k := by
         gcongr
-        exact measure_le_two_mul_measure_prod ν ν _ .of_discrete hfib
+        exact measure_le_two_mul_measure_prod ν ν _ (hG.measurableSet_doubleSampleEvent m k) hfib
     _ ≤ 2 * growthFunction G (m + m) := by
         rw [mul_assoc]
         gcongr
-        exact measure_doubleSampleEvent_mul_two_pow_le μ G m k
+        exact measure_doubleSampleEvent_mul_two_pow_le μ (hG.measurableSet_doubleSampleEvent m k)
 
-/-- The ε-net theorem in `δ` form: if `8 ≤ εm` and `2 Π_G(2m) ≤ δ 2 ^ ⌈εm/2⌉`, then `m` i.i.d.
-samples fail to be an ε-net with probability at most `δ`. -/
-theorem measure_pi_not_isEpsNet_le_of_growthFunction_le (μ : Measure Z) [IsProbabilityMeasure μ]
-    (G : ConceptClass Z Bool) {ε δ : ℝ} {m : ℕ} (hm : 8 ≤ ε * m)
+/-- The ε-net theorem in `δ` form on an arbitrary measurable domain: if `G` has measurable
+double-sample events, `8 ≤ εm`, and `2 Π_G(2m) ≤ δ 2 ^ ⌈εm/2⌉`, then `m` i.i.d. samples fail to
+be an ε-net with probability at most `δ`. -/
+theorem measure_pi_not_isEpsNet_le_of_growthFunction_le_of_hasMeasurableDoubleSample
+    (μ : Measure Z) [IsProbabilityMeasure μ] {G : ConceptClass Z Bool}
+    (hGmeas : HasMeasurableDoubleSample G) {ε δ : ℝ} {m : ℕ} (hm : 8 ≤ ε * m)
     (hG : 2 * (growthFunction G (m + m) : ℝ) ≤ δ * 2 ^ ⌈ε * m / 2⌉₊) :
     Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsNet μ G ε S} ≤ ENNReal.ofReal δ := by
   have h2 : (2 : ℝ≥0∞) * growthFunction G (m + m) ≤ ENNReal.ofReal δ * 2 ^ ⌈ε * m / 2⌉₊ := by
@@ -329,7 +334,60 @@ theorem measure_pi_not_isEpsNet_le_of_growthFunction_le (μ : Measure Z) [IsProb
       ENNReal.ofReal_pow zero_le_two] using ENNReal.ofReal_le_ofReal hG
   exact (ENNReal.mul_le_mul_iff_left (pow_ne_zero _ two_ne_zero)
     (ENNReal.pow_ne_top ENNReal.ofNat_ne_top)).1
-    ((measure_pi_not_isEpsNet_mul_two_pow_le μ G hm).trans h2)
+    ((measure_pi_not_isEpsNet_mul_two_pow_le_of_hasMeasurableDoubleSample μ hGmeas hm).trans h2)
+
+/-- **The ε-net theorem with an explicit sample size** on an arbitrary measurable domain
+[BlumerEhrenfeuchtHausslerWarmuth1989; ShalevShwartzBenDavid2014, Section 28.3, Theorem 28.3]: if
+`G` has measurable double-sample events, every finite set shattered by `G` has at most `d` points,
+and `m ≥ (8 / ε) (d log (48 / ε) + log (4 / δ))`, then `m` i.i.d. samples fail to be an ε-net for
+`G` with probability at most `δ`. The constants differ from those of the cited sources but have
+the same form. -/
+theorem measure_pi_not_isEpsNet_le_of_vcSampleSize_le_of_hasMeasurableDoubleSample
+    (μ : Measure Z) [IsProbabilityMeasure μ] {G : ConceptClass Z Bool}
+    (hGmeas : HasMeasurableDoubleSample G) {d : ℕ}
+    (hG : ∀ W : Finset Z, SetShatters G ↑W → W.card ≤ d) {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
+    {m : ℕ} (hm : vcSampleSize d ε δ ≤ m) :
+    Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsNet μ G ε S} ≤ ENNReal.ofReal δ := by
+  rcases le_or_gt 1 δ with hδ1 | hδ1
+  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hδ1)
+  rcases le_or_gt ε 1 with hε1 | hε1
+  · obtain ⟨h8, hgrowth⟩ := growthFunction_le_of_vcSampleSize_le hG hε hε1 hδ hδ1.le hm
+    exact measure_pi_not_isEpsNet_le_of_growthFunction_le_of_hasMeasurableDoubleSample μ hGmeas
+      h8 hgrowth
+  · have hemp : {S : Fin m → Z | ¬ IsEpsNet μ G ε S} = ∅ := by
+      ext S
+      simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_not]
+      intro g _ hge
+      have hle : μ {z | g z = true} ≤ ENNReal.ofReal 1 := by
+        simpa only [ENNReal.ofReal_one] using prob_le_one (μ := μ)
+      exact absurd (hge.trans hle) (not_le_of_gt ((ENNReal.ofReal_lt_ofReal_iff hε).2 hε1))
+    rw [hemp, measure_empty]
+    exact bot_le
+
+end EpsNet
+
+/-! ### The ε-net theorem on countable domains -/
+
+variable [MeasurableSpace Z] [MeasurableSingletonClass Z] [Countable Z]
+
+/-- **The ε-net theorem** on a countable domain [ShalevShwartzBenDavid2014, Section 28.3; see
+also BlumerEhrenfeuchtHausslerWarmuth1989]: if `8 ≤ εm`, then `m` i.i.d. samples from `μ` fail to
+be an ε-net for `G` with probability at most `2 Π_G(2m) / 2 ^ ⌈εm/2⌉`. -/
+theorem measure_pi_not_isEpsNet_mul_two_pow_le (μ : Measure Z) [IsProbabilityMeasure μ]
+    (G : ConceptClass Z Bool) {ε : ℝ} {m : ℕ} (hm : 8 ≤ ε * m) :
+    Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsNet μ G ε S} * 2 ^ ⌈ε * m / 2⌉₊ ≤
+      2 * growthFunction G (m + m) :=
+  measure_pi_not_isEpsNet_mul_two_pow_le_of_hasMeasurableDoubleSample μ
+    (hasMeasurableDoubleSample_of_countable_domain G) hm
+
+/-- The ε-net theorem in `δ` form: if `8 ≤ εm` and `2 Π_G(2m) ≤ δ 2 ^ ⌈εm/2⌉`, then `m` i.i.d.
+samples fail to be an ε-net with probability at most `δ`. -/
+theorem measure_pi_not_isEpsNet_le_of_growthFunction_le (μ : Measure Z) [IsProbabilityMeasure μ]
+    (G : ConceptClass Z Bool) {ε δ : ℝ} {m : ℕ} (hm : 8 ≤ ε * m)
+    (hG : 2 * (growthFunction G (m + m) : ℝ) ≤ δ * 2 ^ ⌈ε * m / 2⌉₊) :
+    Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsNet μ G ε S} ≤ ENNReal.ofReal δ :=
+  measure_pi_not_isEpsNet_le_of_growthFunction_le_of_hasMeasurableDoubleSample μ
+    (hasMeasurableDoubleSample_of_countable_domain G) hm hG
 
 /-- **The ε-net theorem with an explicit sample size** on a countable domain
 [BlumerEhrenfeuchtHausslerWarmuth1989; ShalevShwartzBenDavid2014, Section 28.3]: if every finite

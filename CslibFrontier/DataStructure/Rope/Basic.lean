@@ -76,7 +76,7 @@ universe u v
 
 namespace Cslib.DataStructure
 
-open Cslib.ForMathlib.List (flatten_toChunks length_pos_and_le_of_mem_toChunks)
+open Cslib.ForMathlib.List (length_pos_and_le_of_mem_toChunks)
 
 /-- A raw rope over `α`: the empty rope, a leaf holding a chunk, or an internal node caching its
 length and height. Well-formedness is the separate predicate `Rope.IsWF`. -/
@@ -432,7 +432,7 @@ theorem isWF_singleton {B : ℕ} (hB : 1 ≤ B) (x : α) : IsWF B (singleton x) 
 
 /-- Bulk construction represents its input. -/
 @[simp] theorem toList_ofList (B : ℕ) (xs : List α) : (ofList B xs).toList = xs := by
-  rw [← flatten_chunks, chunks_ofList, flatten_toChunks]
+  rw [← flatten_chunks, chunks_ofList, List.flatten_toChunks]
 
 /-- Joining leaf records with the balanced fold computes both cached fields correctly. -/
 theorem cacheCorrect_foldChunks (cs : List (List α)) :

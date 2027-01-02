@@ -541,7 +541,7 @@ def map {S : Type*} [CommRing S] (φ : R →+* S) (r : ℕ) : Truncated R r →+
     ((mk r).toRingHom.comp (Polynomial.mapRingHom φ)) fun _ hp => by
       obtain ⟨q, rfl⟩ := Ideal.mem_span_singleton.mp hp
       simp only [map_mul, RingHom.comp_apply, coe_mapRingHom, Polynomial.map_pow, Polynomial.map_X,
-        AlgHom.toRingHom_eq_coe, RingHom.coe_coe]
+        AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass]
       rw [mk_X_pow_eq_zero_of_le le_rfl, zero_mul]
 
 @[simp]

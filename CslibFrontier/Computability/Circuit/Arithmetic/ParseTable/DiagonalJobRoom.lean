@@ -97,6 +97,13 @@ def diagonalJobLength {K D : Type} [Fintype D] (T : BlockTables K D)
   orbitJobLength T depth Wd baseMax (wc + 1) (diagonalWindowLength rV wc low) card digits
     ((2 ^ T.degrees.headD T.port + 2 ^ T.degrees.headD T.port) * (qDir + 2 ^ qDir))
 
+/-- The job length is at least four times the base bound. -/
+theorem four_mul_le_diagonalJobLength {K D : Type} [Fintype D] (T : BlockTables K D)
+    (depth Wd baseMax rV wc low card digits qDir : ℕ) :
+    4 * baseMax ≤ diagonalJobLength T depth Wd baseMax rV wc low card digits qDir := by
+  unfold diagonalJobLength orbitJobLength
+  omega
+
 /-- The position divisor of a shrinking history is at most its halo factor:
 `divisor (j :: js) = fiberCount j * divisor js` is at most the first summand of
 `shrinkFactor (j :: js)`. -/

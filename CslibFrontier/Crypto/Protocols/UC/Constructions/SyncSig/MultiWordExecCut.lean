@@ -343,18 +343,6 @@ theorem injectedSize_multiSyncSigSim_step_le {n : ℕ} [NeZero n] (S : WordSigna
       omega
     · exact (OracleComp.eq_of_mem_supportWith_pure hy) ▸ Nat.le_add_right _ _
 
-private def gateMultiSim {n : ℕ} [NeZero n] (S : WordSignatureScheme) (rounds : ℕ)
-    (cap : ℕ → ℕ) (b : ℕ) :
-    ExecAdversary n (MultiSyncSigIn n) (SyncSigOut n (List Bool))
-      (MultiSyncSigBackQ n) (SyncSigBackR n (List Bool))
-      (MultiSyncSigRealQ n) (SyncSigRealR n) := fun κ C =>
-  { State := MultiSyncSigSimState S n κ
-    init := (multiSyncSigSim S n rounds cap κ C).init
-    handle := fun q st =>
-      if ((multiSyncSigRealNetPort n).query q).length + 1 ≤ b then
-        ((multiSyncSigSim S n rounds cap κ C).handle q).run st
-      else pure (.inl none, st) }
-
 private theorem hasPolyRequestCost_absorbAdversary_multiSyncSigSim (S : WordSignatureScheme)
     (n : ℕ) [NeZero n] (rounds : ℕ) (cap : ℕ → ℕ) (C : Finset (Fin n))
     (Z : Environment n (MultiSyncSigIn n) (SyncSigOut n (List Bool))
@@ -362,63 +350,18 @@ private theorem hasPolyRequestCost_absorbAdversary_multiSyncSigSim (S : WordSign
     (hZ : HasPolyRequestCost (multiSyncSigPartyPort n) (multiSyncSigRealNetPort n) Z) :
     HasPolyRequestCost (multiSyncSigPartyPort n) (multiSyncSigIdealNetPort n)
       (absorbAdversary C (multiSyncSigSim S n rounds cap) Z) := by
-  obtain ⟨B, hB, hZB⟩ := hZ
-  let mStep (p : ℕ × List Bool) : ℕ :=
-    (n * (n + 4) + (B p * 2) * (B p * 2 + 2 * n + 5) + 2) * (B p + 2)
-  refine ⟨fun p => B p * max 1 (mStep p), by realize_ppt [mStep], fun κ z => ?_⟩
-  let b := B (κ, z)
-  let realP := multiSyncSigRealNetPort n
-  let sim := multiSyncSigSim S n rounds cap
-  let gate := gateMultiSim (n := n) S rounds cap b
-  have hrun : ∀ {α : Type} {prog : ProbOracleComp (MultiSyncSigExecSpec n) α} {k : ℕ},
-      OracleComp.IsCostBounded (WordInterface.exec (multiSyncSigPartyPort n) realP).requestCost
-        prog k → k ≤ b → ∀ st : MultiSyncSigSimState S n κ,
-      (liftAdversary (gate κ C)).runFrom prog st = (liftAdversary (sim κ C)).runFrom prog st := by
-    intro α prog k hk
-    induction hk with
-    | pure _ _ => exact fun _ _ => rfl
-    | liftBind op cont k _ ih =>
-      intro hkb st
-      rcases op with _ | q
-      · exact congrArg (PFunctor.FreeM.liftBind _) (funext fun a => ih a hkb st)
-      · have hhd : ((liftAdversary (Out := SyncSigOut n (List Bool)) (gate κ C)).handle q).run st =
-            ((liftAdversary (Out := SyncSigOut n (List Bool)) (sim κ C)).handle q).run st := by
-          rcases q with _ | rq
-          · rfl
-          · exact congrArg (Machine.liftRightProgram _)
-              (ite_eq_left (Nat.le_trans (Nat.le_add_left _ k) hkb))
-        exact (Machine.runFrom_bind (liftAdversary (gate κ C))
-            (ProbOracleComp.query q) cont st).trans
-          ((congrArg₂ Bind.bind
-            ((Machine.runFrom_query (liftAdversary (gate κ C)) q st).trans
-              (hhd.trans (Machine.runFrom_query (liftAdversary (sim κ C)) q st).symm))
-            (funext fun r => ih r.1 ((Nat.le_add_right _ _).trans hkb) r.2)).trans
-            (Machine.runFrom_bind (liftAdversary (sim κ C))
-              (ProbOracleComp.query q) cont st).symm)
-  have heq : absorbAdversary C gate Z κ z = absorbAdversary C sim Z κ z :=
-    congrArg (_ >>= ·) (funext fun st => congrArg (Prod.fst <$> ·) (hrun (hZB κ z) le_rfl st))
-  rw [← heq]
-  refine isCostBounded_absorbAdversary_of_growth (multiSyncSigPartyPort n)
-    (multiSyncSigIdealNetPort n) realP gate C Z κ z b 2 (b * 2) (mStep (κ, z))
-    MultiSyncSigSimState.injectedSize (fun st hst => ?_) (fun q st hst => ?_) (hZB κ z)
-  · obtain ⟨_, -, hEq⟩ := (PMF.mem_support_map_iff _ _ (st : MultiSyncSigSimState S n κ)).mp
-      (ProbComp.eval_map _ _ ▸ hst)
-    have hz0 : MultiSyncSigSimState.injectedSize st = 0 :=
-      congrArg MultiSyncSigSimState.injectedSize hEq.symm
-    exact hz0.symm ▸ Nat.zero_add _ |>.le
-  · by_cases hq : (realP.query q).length + 1 ≤ b
-    · have h1 : ((gate κ C).handle q).run st = ((sim κ C).handle q).run st := ite_eq_left hq
-      exact ⟨Eq.mpr (congrArg (fun c => OracleComp.IsCostBounded _ c _) h1)
-          ((isCostBounded_multiSyncSigSim S rounds cap κ C q st).mono (Nat.mul_le_mul
-            (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul hst
-              (Nat.add_le_add_right (Nat.add_le_add_right hst (2 * n)) 5)) _) 2)
-            (Nat.succ_le_succ (Nat.le_succ_of_le hq)))),
-        fun y hy => injectedSize_multiSyncSigSim_step_le S rounds cap κ C q st y
-          (Eq.mp (congrArg (fun c => y ∈ OracleComp.support c) h1) hy)⟩
-    · have h1 : ((gate κ C).handle q).run st = pure (.inl none, st) := ite_eq_right hq
-      exact ⟨Eq.mpr (congrArg (fun c => OracleComp.IsCostBounded _ c _) h1) (.pure _ _),
-        fun y hy => (OracleComp.eq_of_mem_supportWith_pure
-          (Eq.mp (congrArg (fun c => y ∈ OracleComp.support c) h1) hy)) ▸ Nat.le_add_right _ _⟩
+  let mStep (b : ℕ) : ℕ := (n * (n + 4) + (b * 2) * (b * 2 + 2 * n + 5) + 2) * (b + 2)
+  refine hasPolyRequestCost_absorb_of_growth (multiSyncSigPartyPort n) (multiSyncSigIdealNetPort n)
+    (multiSyncSigRealNetPort n) (multiSyncSigSim S n rounds cap)
+    (fun _ _ s => MultiSyncSigSimState.injectedSize s) (fun _ _ st hst => by
+      obtain ⟨_, -, hEq⟩ := (PMF.mem_support_map_iff _ _ st).mp (ProbComp.eval_map _ _ ▸ hst)
+      exact congrArg MultiSyncSigSimState.injectedSize hEq.symm)
+    2 mStep (by realize_ppt [mStep]) (fun b κ C' q st hst hq =>
+      ⟨(isCostBounded_multiSyncSigSim S rounds cap κ C' q st).mono (Nat.mul_le_mul
+          (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul hst
+            (Nat.add_le_add_right (Nat.add_le_add_right hst (2 * n)) 5)) _) 2)
+          (Nat.succ_le_succ (Nat.succ_le_succ hq))),
+        fun y hy => injectedSize_multiSyncSigSim_step_le S rounds cap κ C' q st y hy⟩) C hZ
 
 /-! ### Cap-hypothesis-free `ProtocolCap` and `ExecCap` -/
 
@@ -664,7 +607,7 @@ private theorem fSyncSigWord_onInput_le {n rounds B I0 Smax : ℕ} [NeZero n]
       (by
         simp only [IdealFunctionality.toProtocol, fSyncSigWord, StateT.run,
           ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _)
+        exact Set.mem_singleton_self _)
       hcor hps (show ((syncSigPartyPort n).query (i, x)).length + 1 ≤ B by omega)⟩
   · exact ⟨hcor, Nat.zero_le _, Nat.le_add_right _ _⟩
 
@@ -730,7 +673,7 @@ theorem protocolCap_fMultiSyncSigWord_of_cost (n : ℕ) [NeZero n] (rounds : ℕ
         (by
           simp only [IdealFunctionality.toProtocol, fSyncSigWord, StateT.run,
             ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-          exact Set.mem_singleton _)
+          exact Set.mem_singleton_self _)
         hcor hps (show ((syncSigBackPort n).query bq).length + 1 ≤ B (e.secParam, e.aux) by omega)
       exact ⟨hcor, Nat.succ_le_succ (hr.trans (Nat.le_add_right _ 10)), hg⟩
     · exact ⟨hcor, (Nat.succ_le_succ (length_syncSigBackReject_le bq)).trans

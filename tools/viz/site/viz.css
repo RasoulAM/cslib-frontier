@@ -165,9 +165,10 @@ input[type="search"] { flex: 1; min-width: 220px; }
   }
 }
 @media (max-width: 900px) { .detail { position: static; max-height: none; } }
-#tokei, #what-changed, #growth-section, #growth, #charts, .gallery figure[id], #scorecard {
+#tokei, #what-changed, #growth-section, #growth, #charts, .gallery figure[id], #scorecard, #participation {
   scroll-margin-top: calc(var(--viz-bar-h, 54px) + var(--csf-bar-h, 0px) + 12px);
 }
+#participation summary { margin-top: 10px; cursor: pointer; color: var(--link); }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }

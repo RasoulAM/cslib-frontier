@@ -7,10 +7,9 @@ Usage:
     python3 scripts/queue_freeze.py admit NUMBER PR --by ID --reason TEXT
     python3 scripts/queue_freeze.py release NUMBER --by ID --reason TEXT
 
-A change that invalidates every build cache, such as a pin bump, cannot land while other pull
-requests keep entering the merge queue: each of them is written for the old `main`, and each can
-break the one cold build that the landing needs (policy/review.md, "Queue freeze"). A freeze makes
-`scripts/queue_pr.py` refuse every other pull request until the landing is over.
+Pin bumps normally use ordinary queue order. Start a freeze only on an explicit, recorded
+maintainer decision for this landing (policy/review.md, "Queue freeze"). During a freeze,
+`scripts/queue_pr.py` refuses new entries except the holder and admitted fixes.
 
 A freeze is held by an open pull request or issue, the *holder*, that carries the label
 `queue-freeze` and has, in its comments, a record line from an account with write access:
@@ -118,8 +117,8 @@ def fetch_comments(owner: str, name: str, number: int) -> list[ReviewPost]:
 
 
 def _from_maintainer(by: str, author: str) -> bool:
-    return (by in queue_pr.MAINTAINER_IDS
-            and author.lower() == queue_pr.MAINTAINER_LOGIN.lower())
+    return (gh_records.is_maintainer_hold_owner(by)
+            and gh_records.is_maintainer_login(author))
 
 
 def _time(value: str) -> datetime.datetime | None:
@@ -322,9 +321,9 @@ def release(owner: str, name: str, number: int, by: str, reason: str,
     owners = freeze_owners(fetch_comments(owner, name, number), now)
     if not owners:
         raise GhError(f"no freeze is in force on #{number}; nothing was posted")
-    if by not in owners and by not in queue_pr.MAINTAINER_IDS:
+    if by not in owners and not gh_records.is_maintainer_hold_owner(by):
         raise GhError(f"the freeze on #{number} is owned by `{'`, `'.join(sorted(owners))}`; "
-                      "only an owner, or the maintainer from the maintainer's own account, can "
+                      "only an owner, or a maintainer from their own account, can "
                       "release it. Nothing was posted")
     line = f"FREEZE-RELEASED by={by} reason={reason}"
     _comment(owner, name, number, line)
@@ -375,9 +374,9 @@ def _reason(value: str) -> str:
 
 
 def _until(value: str) -> str:
-    if (not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z", value)
+    if (not re.fullmatch(queue_pr.RECORD_TIME, value)
             or _time(value) is None):
-        raise argparse.ArgumentTypeError("a UTC time written YYYY-MM-DDTHH:MMZ")
+        raise argparse.ArgumentTypeError("a UTC time written YYYY-MM-DDTHH:MMZ (optional :SS)")
     return value
 
 

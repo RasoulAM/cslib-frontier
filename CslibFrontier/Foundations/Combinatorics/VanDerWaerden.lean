@@ -332,13 +332,13 @@ private theorem slice_splits_nonpos_roots {n : ℕ} {p : MvPolynomial (Fin (n + 
       fun j => (hx j).le
   have hg_ne : g ≠ 0 := fun h0 => by
     have hpos := eval_pos_of_coeff_nonneg hnn hp0 (x := Fin.cons 1 x) (Fin.cases one_pos hx)
-    rw [eval_eq_eval_mv_eval'] at hpos
+    rw [eval_eq_eval_mv_eval] at hpos
     change 0 < g.eval 1 at hpos
     rw [h0, Polynomial.eval_zero] at hpos
     exact lt_irrefl 0 hpos
   have hg_eq : g = Cslib.RealStable.mvLine p 0 (Fin.cons 0 x) :=
     Polynomial.funext fun t => by
-      rw [← eval_eq_eval_mv_eval' x t p, Cslib.RealStable.eval_mvLine]
+      rw [← eval_eq_eval_mv_eval x t p, Cslib.RealStable.eval_mvLine]
       exact congrArg (MvPolynomial.eval · p) (funext fun i => by cases i using Fin.cases <;> simp)
   refine ⟨hg_ne, hg_eq ▸ Cslib.RealStable.splits_of_upperHalf_ne_zero
     (Cslib.RealStable.mvLine_upperHalf_ne_zero hs 0 (Fin.cons 0 x) (hg_eq ▸ hg_ne)), fun r hr => ?_⟩
@@ -492,7 +492,7 @@ theorem capacity_step_of_degree_le {n D : ℕ} {p : MvPolynomial (Fin (n + 1)) �
       omega, map_zero]
   have hbound (t : ℝ) (ht : 0 < t) : (p.capacity * ∏ j, x j) * t ≤ g.eval t := by
     have hcap := capacity_le_div_prod hnn (x := Fin.cons t x) (Fin.cases ht hx)
-    rw [eval_eq_eval_mv_eval', Fin.prod_univ_succ, Fin.cons_zero] at hcap
+    rw [eval_eq_eval_mv_eval, Fin.prod_univ_succ, Fin.cons_zero] at hcap
     simp only [Fin.cons_succ] at hcap
     linarith [(le_div_iff₀ (mul_pos ht (Finset.prod_pos fun j _ => hx j))).1 hcap]
   have hgurv := univariate_gurvits (m := D) (c := p.capacity * ∏ j, x j)

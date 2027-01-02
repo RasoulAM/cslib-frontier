@@ -671,7 +671,7 @@ def _find_repo_root(
     for anc in (start, *start.parents):
         if limit is not None and anc != limit and not anc.is_relative_to(limit):
             break
-        if (anc / "references.bib").is_file() and (
+        if ((anc / "references.bib").is_file() or (anc / "bib").is_dir()) and (
             (anc / "lakefile.toml").is_file() or (anc / "CslibFrontier").is_dir()
         ):
             return anc

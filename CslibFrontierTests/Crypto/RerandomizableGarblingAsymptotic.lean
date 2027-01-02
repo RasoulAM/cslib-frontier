@@ -7,17 +7,11 @@ Authors: Phillipp Schoppmann, Karn Seth
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Probabilistic.PPT.Cases
-import CslibFrontier.Crypto.Computational.TwoStage
-import CslibFrontier.Crypto.Game
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Crypto.Primitives.Garbling.Rerandomizable
 import CslibFrontier.Crypto.Primitives.Garbling.RerandomizableAsymptotic
 import CslibFrontier.Probability.BitString.List
 import CslibFrontier.Tactic.PPT
-import Mathlib.Data.ZMod.Defs
-import Mathlib.Tactic.Ring
 
 /-!
 # Rerandomizable garbling finite and asymptotic tests
@@ -29,18 +23,23 @@ set_option linter.privateModule false
 ## Asymptotic rerandomizable garbling tests
 
 Positive and negative nonvacuity tests for `Cslib.Crypto.Garbling.WordRerandomizableGarbling`
-and the asymptotic explainability reductions of
+and the asymptotic explainability results of
 `CslibFrontier.Crypto.Primitives.Garbling.RerandomizableAsymptotic`:
 
 * `xorToyFamily`: a 1-input XOR-parity projective garbling scheme over `(k + 1)`-bit labels and
-  coins that is correct, efficient, admits polynomial-time invertible randomness composition, and
-  satisfies unconditional zero-advantage rerandomization privacy, triggering both
-  `explainGbSecure_of_rerandPrivacy` and `explainRerandSecure_of_rerandPrivacy`.
+  coins that is correct, efficient, admits invertible randomness composition, and satisfies
+  unconditional zero-advantage rerandomization privacy, triggering
+  `explainGbSecure_of_rerandPrivacy` and `explainRerandSecure`.
 * `leakyRerandFamily`: a correct, efficient, invertible-composition family whose `rerand` is the
   identity on the circuit and emits the zero permutation, together with explicit uniform
   strict-PPT distinguishers attaining advantage `1 / 2` in both `rerandWordExperiment` and
-  `explainGbWordExperiment` and verifying exact advantage transfer across
-  `explainGbReductionWord`.
+  `explainGbWordExperiment` (verifying exact advantage transfer across `explainGbReductionWord`),
+  while still satisfying exact zero advantage in `explainRerandWordExperiment` under `leakyRC` and
+  `leakyInvertible`.
+* `constExplainRerandRC`: a non-invertible randomness composition for `leakyRerandFamily` whose
+  `explainRerand` outputs the all-zero bit string, together with an explicit uniform strict-PPT
+  distinguisher attaining advantage `1 / 2` in `explainRerandWordExperiment` (proving the game is
+  non-vacuous and falsifiable without `WordInvertible`).
 -/
 
 section
@@ -368,46 +367,31 @@ theorem xorToyFamily_explainGbSecure :
     xorToyFamily_isEfficient xorToyFamily_rerandPrivacy
 
 theorem xorToyFamily_explainRerandSecure :
-    ∀ {σ : Type} (encσ : σ ↪ List Bool),
+    ∀ {σ : Type}
+      (Adm : (ℕ → TwoStage Unit (Query Bool) (Option WordExplainRerandView) Bool σ) → Prop),
       Game.Indistinguishable
         (fun A k => ProbComp.eval (xorToyFamily.explainRerandWordExperiment xorToyRC k (A k) true))
         (fun A k => ProbComp.eval (xorToyFamily.explainRerandWordExperiment xorToyRC k (A k) false))
-        (TwoStage.IsPPT encUnit (encQuery Bool encBool)
-          (encSilentOption encWordExplainRerandView) encBool encσ) :=
-  xorToyFamily.explainRerandSecure_of_rerandPrivacy encBool xorToyRC xorToyInvertible
-    xorToyFamily_isEfficient
-    (xorWords_poly.comp ((ComputableInPolyTime.fst _ _).comp (ComputableInPolyTime.snd _ _)
-      |>.prod ((ComputableInPolyTime.snd _ _).comp (ComputableInPolyTime.snd _ _)))
-      |>.comp (ComputableInPolyTime.snd _ _))
-    (fun _ _ p q L _ _ _ => (xorWords_assoc L p q).symm)
-    xorToyFamily_rerandPrivacy
+        Adm :=
+  fun Adm => xorToyFamily.explainRerandSecure xorToyRC xorToyInvertible Adm
 
--- Direct PPT certificates on finite `toFinite` slices for all three explainability reductions
--- (using single-stage PPT distinguishers and unfolding the exposed `encFiniteRerandView`).
+-- Direct word-level exact-law equality for `explainRerandWordExperiment`.
+example (k : ℕ) {σ : Type}
+    (A : TwoStage Unit (Query Bool) (Option WordExplainRerandView) Bool σ) :
+    ProbComp.eval (xorToyFamily.explainRerandWordExperiment xorToyRC k A true) =
+      ProbComp.eval (xorToyFamily.explainRerandWordExperiment xorToyRC k A false) :=
+  xorToyFamily.eval_explainRerandWordExperiment xorToyRC xorToyInvertible k A
+
+-- Direct PPT certificate on finite `toFinite` slices for `explainGbReduction`
+-- (using a single-stage PPT distinguisher and unfolding the exposed `encFiniteRerandView`).
 example {σ : Type} {encσ : σ ↪ List Bool}
     {D₁ : ℕ → σ → WordExplainGbView → ProbComp Bool}
-    {D₂ : ℕ → σ → WordExplainRerandView → ProbComp Bool}
     (hD₁ : IsPPTOn (encProd encUnary (encProd encσ encWordExplainGbView)) encBool
-      (fun p => D₁ p.1 p.2.1 p.2.2))
-    (hD₂ : IsPPTOn (encProd encUnary (encProd encσ encWordExplainRerandView)) encBool
-      (fun p => D₂ p.1 p.2.1 p.2.2)) :
+      (fun p => D₁ p.1 p.2.1 p.2.2)) :
     IsPPTOn (xorToyFamily.encFiniteRerandView encBool encσ) encBool
-        (fun ⟨k, f, st, v⟩ => (xorToyFamily.toFinite k f).explainGbReduction ()
-          (fun view => D₁ k st (xorToyFamily.toWordExplainGbView view)) v) ∧
-      IsPPTOn (xorToyFamily.encFiniteRerandView encBool encσ) encBool
-        (fun ⟨k, f, st, v⟩ => (xorToyFamily.toFinite k f).explainRerandReductionLeft
-          (xorToyFamily.toFiniteInvertible xorToyInvertible k f) ()
-          (fun view => D₂ k st (xorToyFamily.toWordExplainRerandView view)) v) ∧
-      IsPPTOn (xorToyFamily.encFiniteRerandView encBool encσ) encBool
-        (fun ⟨k, f, st, v⟩ => (xorToyFamily.toFinite k f).explainRerandReductionRight ()
-          (fun view => D₂ k st (xorToyFamily.toWordExplainRerandView view)) v) :=
-  ⟨xorToyFamily.isPPTOn_explainGbReduction xorToyFamily_isEfficient hD₁,
-    xorToyFamily.isPPTOn_explainRerandReductionLeft xorToyRC xorToyInvertible
-      xorToyFamily_isEfficient
-      (xorWords_poly.comp ((ComputableInPolyTime.fst _ _).comp (ComputableInPolyTime.snd _ _)
-        |>.prod ((ComputableInPolyTime.snd _ _).comp (ComputableInPolyTime.snd _ _)))
-        |>.comp (ComputableInPolyTime.snd _ _)) hD₂,
-    xorToyFamily.isPPTOn_explainRerandReductionRight xorToyFamily_isEfficient hD₂⟩
+      (fun ⟨k, f, st, v⟩ => (xorToyFamily.toFinite k f).explainGbReduction ()
+        (fun view => D₁ k st (xorToyFamily.toWordExplainGbView view)) v) :=
+  xorToyFamily.isPPTOn_explainGbReduction xorToyFamily_isEfficient hD₁
 
 example {σ : Type} (encσ : σ ↪ List Bool) (k : ℕ) (f : Bool) (st : σ)
     (v : (xorToyFamily.toFinite k f).RerandView) :
@@ -827,23 +811,147 @@ theorem leakyExplainGb_reduction_advantage_eq (k : ℕ) :
   rw [hL, hR]
   exact leakyExplainGb_advantage_eq k
 
+-- Even though `leakyRerandFamily` fails rerandomization privacy with advantage `1 / 2`,
+-- its invertible composition `(leakyRC, leakyInvertible)` still yields zero explainable-
+-- rerandomization advantage for every unbounded two-stage distinguisher.
+theorem leakyRerand_explainRerand_advantage_eq_zero (k : ℕ) {σ : Type}
+    (A : TwoStage Unit (Query Unit) (Option WordExplainRerandView) Bool σ) :
+    Game.advantage
+        (ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment leakyRC k A true))
+        (ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment leakyRC k A false)) =
+      0 :=
+  leakyRerandFamily.explainRerandWordAdvantage_eq_zero leakyRC leakyInvertible k A
+
+/-- Non-invertible randomness composition for `leakyRerandFamily` whose `explainRerand` always
+outputs the all-zero bit string, witnessing falsifiability of `explainRerandWordExperiment`. -/
+def constExplainRerandRC : leakyRerandFamily.RandomnessComposition where
+  explainGb := leakyRC.explainGb
+  explainRerand k _ _ _ := List.replicate (k + 1) false
+  explainGb_length := leakyRC.explainGb_length
+  explainRerand_length _ _ _ _ _ _ := List.length_replicate
+  gb_explainGb_circuit := leakyRC.gb_explainGb_circuit
+  gb_explainGb_labels := leakyRC.gb_explainGb_labels
+  rerand_explainRerand_circuit := leakyRC.rerand_explainRerand_circuit
+  rerand_explainRerand_perm := leakyRC.rerand_explainRerand_perm
+
+theorem not_wordInvertible_constExplainRerandRC :
+    ¬ Nonempty (leakyRerandFamily.WordInvertible constExplainRerandRC) := by
+  rintro ⟨hinv⟩
+  have hinj := hinv.explainRerand_inj 0 () [false] [true] [false] rfl rfl rfl rfl
+  cases hinj
+
+/-- Explicit uniform strict-PPT adversary breaking `explainRerandWordExperiment` for
+`constExplainRerandRC` with advantage `1 / 2`. -/
+def constExplainRerandDistinguisher :
+    ℕ → TwoStage Unit (Query Unit) (Option WordExplainRerandView) Bool Unit :=
+  fun _ =>
+    { choose := fun _ => pure ({ fn := (), input := [false] }, ())
+      guess := fun _ opt =>
+        pure (opt.elim false fun v => v.coins.headD false == false) }
+
+theorem isPPT_constExplainRerandDistinguisher :
+    TwoStage.IsPPT encUnit (encQuery Unit encUnit) (encSilentOption encWordExplainRerandView)
+      encBool encUnit constExplainRerandDistinguisher where
+  choose := by
+    dsimp only [constExplainRerandDistinguisher]
+    ppt
+  guess := by
+    dsimp only [constExplainRerandDistinguisher]
+    let EIn := encProd encUnary (encProd encUnit (encSilentOption encWordExplainRerandView))
+    have hOpt : ComputableInPolyTime
+        (fun x : ℕ × Unit × Option WordExplainRerandView => x.2.2) EIn
+        (encSilentOption encWordExplainRerandView) := by fun_prop
+    have hDet : ComputableInPolyTime
+        (fun p : (ℕ × Unit × Option WordExplainRerandView) × WordExplainRerandView =>
+          p.2.coins.headD false == false)
+        (encProd EIn encWordExplainRerandView) encBool :=
+      ComputableInPolyTime.beq (bitsHeadD_poly.comp (by fun_prop))
+        (ComputableInPolyTime.const false)
+    have hNone : IsPPTOn EIn encBool (fun _ => pure false) := by ppt
+    let onSome : ℕ × Unit × Option WordExplainRerandView → WordExplainRerandView → ProbComp Bool :=
+      fun _ v => pure (v.coins.headD false == false)
+    have hSome : IsPPTOn (encProd EIn encWordExplainRerandView) encBool
+        (fun p => onSome p.1 p.2) := by
+      dsimp only [onSome]
+      ppt
+    refine (IsPPTOn.optionElim hOpt hNone hSome).congr fun x => ?_
+    rcases x with ⟨_, _, _ | _⟩ <;> rfl
+
+theorem constExplainRerand_advantage_eq (k : ℕ) :
+    Game.advantage
+        (ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment constExplainRerandRC k
+          (constExplainRerandDistinguisher k) true))
+        (ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment constExplainRerandRC k
+          (constExplainRerandDistinguisher k) false)) =
+      1 / 2 := by
+  have h1 :
+      Game.succProbability
+          (ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment constExplainRerandRC k
+            (constExplainRerandDistinguisher k) true)) = 1 := by
+    dsimp only [WordRerandomizableGarbling.explainRerandWordExperiment,
+      WordRerandomizableGarbling.explainRerandWordView, constExplainRerandDistinguisher,
+      leakyRerandFamily, constExplainRerandRC]
+    simp only [Game.succProbability, List.length_singleton, ↓reduceIte, bind_assoc, pure_bind,
+      ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList, Option.elim,
+      List.replicate_succ, List.headD_cons, beq_self_eq_true, PMF.bind_const, PMF.pure_apply_self,
+      ENNReal.toNNReal_one]
+  have h2 :
+      Game.succProbability
+          (ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment constExplainRerandRC k
+            (constExplainRerandDistinguisher k) false)) = 1 / 2 := by
+    dsimp only [WordRerandomizableGarbling.explainRerandWordExperiment,
+      WordRerandomizableGarbling.explainRerandWordView, constExplainRerandDistinguisher,
+      leakyRerandFamily]
+    simp only [Game.succProbability, List.length_singleton, ↓reduceIte, Bool.false_eq_true,
+      bind_assoc, pure_bind, ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList,
+      Option.elim, PMF.bind_const, uniformList_headD_beq_eq_half k false, one_div,
+      ENNReal.toNNReal_inv, ENNReal.toNNReal_ofNat]
+  apply NNReal.eq
+  rw [Game.coe_advantage, h1, h2]
+  norm_num
+
+theorem constExplainRerand_not_indistinguishable :
+    ¬ Game.Indistinguishable
+        (fun A k =>
+          ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment constExplainRerandRC k
+            (A k) true))
+        (fun A k =>
+          ProbComp.eval (leakyRerandFamily.explainRerandWordExperiment constExplainRerandRC k
+            (A k) false))
+        (TwoStage.IsPPT encUnit (encQuery Unit encUnit)
+          (encSilentOption encWordExplainRerandView) encBool encUnit) := by
+  intro h
+  have hneg := h constExplainRerandDistinguisher isPPT_constExplainRerandDistinguisher
+  simp_rw [constExplainRerand_advantage_eq] at hneg
+  exact not_negligible_const (by norm_num) hneg
+
 end CslibFrontierTests.Crypto.RerandomizableGarblingAsymptotic
 
 end
 
 /-! ## Rerandomizable garbling: checked instances
 
-A one-input toy scheme over `ZMod 3` computing `f xor x₀`: garbling with coins `r` puts the
-labels `r` and `r + 1` on the input wire and publishes `[f] - r`; rerandomizing with coins `r'`
-shifts the circuit by `-r'` and every label by `r'`. It is correct, satisfies randomness
-composition with additive explanations, carries the inverse data of
-`RandomnessComposition.Invertible`, and its label action respects composition, so the hypotheses
-of both reductions are satisfiable. Its explanation maps are bijective in the second argument,
-so rerandomization privacy and fixed-coin explainability hold with zero error. -/
+Four single-instance witnesses for `Cslib.Crypto.Garbling.RerandomizableGarbling`:
+
+* `toy`: a one-input scheme over `ZMod 3` computing `f xor x₀` with additive explanations that are
+  bijective in both arguments, satisfying `explainGbAdvantage_eq`, `eval_explainRerandRealView`,
+  `explainRerandAdvantage_eq_zero`, and the zero-error bijectivity lemmas (`eval_rerandRealView`,
+  `eval_explainGbFixedRealView`, `eval_explainRerandFixedRealView`).
+* `nonBijSecondArg`: a positive witness over `RerandCoins = Bool × Bool` whose `explainRerand` is
+  not bijective in its second argument and whose fixed-coin explainable-rerandomization advantage
+  is `1 / 2`, yet whose sampled-coin real and ideal explainable-rerandomization views have
+  identical distributions (advantage `0` for every unbounded distinguisher).
+* `nonCompAct`: a positive witness whose permutation action violates `comp`-compatibility
+  (`comp p q := p`), yet whose sampled-coin real and ideal explainable-rerandomization views still
+  have identical distributions (`eval_explainRerandRealView`, `explainRerandAdvantage_eq_zero`).
+* `constExplainRerand`: a negative (failing-instance) witness over `RerandCoins = Bool` with
+  identity `rerand` and constant `explainRerand _ _ = false` (so `Invertible` fails), attaining
+  advantage `1 / 2` in `explainRerandRealExperiment` versus `explainRerandIdealExperiment`. -/
 
 namespace CslibFrontierTests.RerandomizableGarbling
 
 open Cslib Cslib.Crypto Cslib.Crypto.Garbling Cslib.Crypto.Garbling.RerandomizableGarbling
+open Cslib.Probability
 
 /-- The toy scheme. The garbled circuit `[f] - r` together with the label `r + x₀` determines
 `f xor x₀`, and nothing else is published. -/
@@ -902,7 +1010,7 @@ example (p q L : ZMod 3) : toy.act (toy.comp p q) L = toy.act q (toy.act p L) :=
   change L + (p + q) = L + p + q
   ring
 
--- Both reductions apply to the toy scheme.
+-- Both `explainGbAdvantage_eq` and unconditional `eval_explainRerandRealView` apply to `toy`.
 example (f : Bool) (x : Fin 1 → Bool)
     (D : toy.ExplainGbView → ProbComp Bool) :
     Game.advantage (ProbComp.eval (toy.explainGbRealExperiment toyRC f x D))
@@ -913,18 +1021,12 @@ example (f : Bool) (x : Fin 1 → Bool)
 
 example (f : Bool) (x : Fin 1 → Bool)
     (D : toy.ExplainRerandView → ProbComp Bool) :
-    Game.advantage (ProbComp.eval (toy.explainRerandRealExperiment toyRC f x D))
-        (ProbComp.eval (toy.explainRerandIdealExperiment f x D)) ≤
-      Game.advantage
-          (ProbComp.eval (toy.rerandRealExperiment f x
-            (toy.explainRerandReductionLeft toyInvertible f D)))
-          (ProbComp.eval (toy.rerandIdealExperiment f x
-            (toy.explainRerandReductionLeft toyInvertible f D))) +
-        Game.advantage
-          (ProbComp.eval (toy.rerandRealExperiment f x (toy.explainRerandReductionRight f D)))
-          (ProbComp.eval (toy.rerandIdealExperiment f x (toy.explainRerandReductionRight f D))) :=
-  explainRerandAdvantage_le toyRC toyInvertible
-    (fun p q L => show L + (p + q) = L + p + q by ring) f x D
+    ProbComp.eval (toy.explainRerandRealView toyRC f x) =
+        ProbComp.eval (toy.explainRerandIdealView f x) ∧
+      Game.advantage (ProbComp.eval (toy.explainRerandRealExperiment toyRC f x D))
+          (ProbComp.eval (toy.explainRerandIdealExperiment f x D)) = 0 :=
+  ⟨eval_explainRerandRealView toyRC toyInvertible f x,
+    explainRerandAdvantage_eq_zero toyRC toyInvertible f x D⟩
 
 -- Rerandomization privacy holds with zero error.
 example (f : Bool) (x : Fin 1 → Bool) :
@@ -939,5 +1041,249 @@ example (f : Bool) (x : Fin 1 → Bool) (r r₁ : ZMod 3) :
         ProbComp.eval (toy.explainRerandFixedIdealView f x r r₁) :=
   ⟨eval_explainGbFixedRealView toyRC f x r (Equiv.addLeft r).bijective,
     eval_explainRerandFixedRealView toyRC f x r r₁ (Equiv.addLeft r₁).bijective⟩
+
+/-! ### Positive witness without second-argument bijectivity -/
+
+/-- A scheme over `RerandCoins = Bool × Bool` whose `rerand` ignores the second coin bit and
+whose `explainRerand (a₁, b₁) (a₂, _) = (xor a₁ a₂, b₁)` is bijective in its first argument but
+not its second. -/
+abbrev nonBijSecondArg : RerandomizableGarbling Unit 1 where
+  GC := Bool × Bool
+  Label := Bool
+  Perm := Bool
+  Coins := Bool × Bool
+  RerandCoins := Bool × Bool
+  Out := Bool
+  evalFn _ x := x 0
+  garble _ r := { circuit := r, labels := fun _ => (r.1, !r.1) }
+  rerand gc r' := { circuit := (xor gc.1 r'.1, gc.2), perm := fun _ => r'.1 }
+  act p L := xor p L
+  comp p q := xor p q
+  evaluate gc X := xor gc.1 (X 0)
+
+theorem nonBijSecondArg_correct : nonBijSecondArg.Correct := by
+  intro f x r
+  revert f x r
+  decide
+
+private theorem nonBijSecondArg_garble_explainGb (f : Unit) (r r' : Bool × Bool) :
+    nonBijSecondArg.garble f (xor r.1 r'.1, r.2) =
+      nonBijSecondArg.rerandGarbled (nonBijSecondArg.garble f r) r' := by
+  rcases r with ⟨a, b⟩
+  rcases r' with ⟨a', b'⟩
+  refine Garbled.ext rfl (funext fun _ => Prod.ext ?_ ?_) <;>
+    cases a <;> cases a' <;> rfl
+
+private theorem nonBijSecondArg_rerand_explainRerand (f : Unit) (r r₁ r₂ : Bool × Bool) :
+    nonBijSecondArg.rerand (nonBijSecondArg.garble f r).circuit (xor r₁.1 r₂.1, r₁.2) =
+      nonBijSecondArg.rerandTwice (nonBijSecondArg.garble f r).circuit r₁ r₂ := by
+  rcases r with ⟨a, b⟩
+  rcases r₁ with ⟨a₁, b₁⟩
+  rcases r₂ with ⟨a₂, b₂⟩
+  refine Rerandomized.ext ?_ rfl
+  cases a <;> cases a₁ <;> cases a₂ <;> rfl
+
+/-- Randomness composition for `nonBijSecondArg` whose `explainRerand` ignores its second
+argument's second bit. -/
+def nonBijSecondArgRC : nonBijSecondArg.RandomnessComposition where
+  explainGb r r' := (xor r.1 r'.1, r.2)
+  explainRerand r₁ r₂ := (xor r₁.1 r₂.1, r₁.2)
+  garble_explainGb := nonBijSecondArg_garble_explainGb
+  rerand_explainRerand := nonBijSecondArg_rerand_explainRerand
+
+private theorem nonBijSecondArg_pair_xor_cancel (r r' : Bool × Bool) :
+    (xor (xor r.1 r'.1) r'.1, r.2) = r := by
+  rcases r with ⟨a, b⟩
+  rcases r' with ⟨a', b'⟩
+  cases a <;> cases a' <;> rfl
+
+private theorem nonBijSecondArg_explainRerand_bij (r₂ : Bool × Bool) :
+    Function.Bijective (nonBijSecondArgRC.explainRerand · r₂) :=
+  Function.bijective_iff_has_inverse.mpr
+    ⟨fun r₁ => (xor r₁.1 r₂.1, r₁.2),
+      fun r₁ => nonBijSecondArg_pair_xor_cancel r₁ r₂,
+      fun r₁ => nonBijSecondArg_pair_xor_cancel r₁ r₂⟩
+
+/-- Invertible composition data for `nonBijSecondArgRC`. -/
+def nonBijSecondArgInvertible : nonBijSecondArgRC.Invertible where
+  unexplainGb r r' := (xor r.1 r'.1, r.2)
+  unexplainGb_explainGb := nonBijSecondArg_pair_xor_cancel
+  explainGb_unexplainGb := nonBijSecondArg_pair_xor_cancel
+  explainRerand_bijective := nonBijSecondArg_explainRerand_bij
+  invRerand := Equiv.refl (Bool × Bool)
+  rerand_invRerand := nonBijSecondArg_pair_xor_cancel
+  act_invRerand _ r' _ L := by
+    rcases r' with ⟨a', b'⟩
+    cases a' <;> cases L <;> rfl
+
+theorem nonBijSecondArg_not_bijective_snd :
+    ¬ Function.Bijective (nonBijSecondArgRC.explainRerand (false, false)) := by
+  intro hbij
+  have heq : (false, false) = (false, true) := hbij.1 rfl
+  cases heq
+
+-- Sampled-coin views agree identically and have advantage `0` for every unbounded distinguisher,
+-- even though `explainRerand` is not bijective in its second argument.
+theorem nonBijSecondArg_sampled_advantage_eq_zero (x : Fin 1 → Bool)
+    (D : nonBijSecondArg.ExplainRerandView → ProbComp Bool) :
+    ProbComp.eval (nonBijSecondArg.explainRerandRealView nonBijSecondArgRC () x) =
+        ProbComp.eval (nonBijSecondArg.explainRerandIdealView () x) ∧
+      Game.advantage
+          (ProbComp.eval (nonBijSecondArg.explainRerandRealExperiment nonBijSecondArgRC () x D))
+          (ProbComp.eval (nonBijSecondArg.explainRerandIdealExperiment () x D)) = 0 :=
+  ⟨eval_explainRerandRealView nonBijSecondArgRC nonBijSecondArgInvertible () x,
+    explainRerandAdvantage_eq_zero nonBijSecondArgRC nonBijSecondArgInvertible () x D⟩
+
+-- By contrast, with fixed coins `r = r₁ = (false, false)`, the fixed-coin advantage is `1 / 2`.
+theorem nonBijSecondArg_fixed_advantage_eq_half (x : Fin 1 → Bool) :
+    let D : nonBijSecondArg.ExplainRerandView → ProbComp Bool := fun v => pure (!v.coins.2)
+    Game.advantage
+        (ProbComp.eval (nonBijSecondArg.explainRerandFixedRealView nonBijSecondArgRC () x
+          (false, false) (false, false) >>= D))
+        (ProbComp.eval (nonBijSecondArg.explainRerandFixedIdealView () x
+          (false, false) (false, false) >>= D)) = 1 / 2 := by
+  intro D
+  have h1 :
+      Game.succProbability (ProbComp.eval (nonBijSecondArg.explainRerandFixedRealView
+        nonBijSecondArgRC () x (false, false) (false, false) >>= D)) = 1 := by
+    simp only [Game.succProbability, explainRerandFixedRealView, nonBijSecondArgRC, D,
+      ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_bind, PMF.pure_bind,
+      Bool.not_false, PMF.bind_const, PMF.pure_apply_self, ENNReal.toNNReal_one]
+  have h2 :
+      Game.succProbability (ProbComp.eval (nonBijSecondArg.explainRerandFixedIdealView () x
+        (false, false) (false, false) >>= D)) = 1 / 2 := by
+    simp only [Game.succProbability, explainRerandFixedIdealView, D, ProbComp.eval_bind,
+      ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_bind, PMF.pure_bind, PMF.bind_apply,
+      PMF.pure_apply, PMF.uniformOfFintype_apply, tsum_fintype, Fintype.sum_prod_type,
+      Fintype.sum_bool, Fintype.card_prod, Fintype.card_bool]
+    norm_num
+    rw [← two_mul (4⁻¹ : ENNReal)]
+    simp only [ENNReal.toNNReal_mul, ENNReal.toNNReal_inv, ENNReal.toNNReal_ofNat]
+    norm_num
+  apply NNReal.eq
+  rw [Game.coe_advantage, h1, h2]
+  norm_num
+
+/-! ### Positive witness without `comp`-compatible `act` -/
+
+/-- A scheme over `Coins = RerandCoins = Bool` with `act p L = xor p L` and `comp p _ = p`,
+violating `comp`-compatibility of `act` while still admitting invertible randomness composition
+and exact sampled-coin explainable rerandomization. -/
+abbrev nonCompAct : RerandomizableGarbling Unit 1 where
+  GC := Unit
+  Label := Bool
+  Perm := Bool
+  Coins := Bool
+  RerandCoins := Bool
+  Out := Unit
+  evalFn _ _ := ()
+  garble _ r := { circuit := (), labels := fun _ => (r, !r) }
+  rerand _ r' := { circuit := (), perm := fun _ => r' }
+  act p L := xor p L
+  comp p _ := p
+  evaluate _ _ := ()
+
+theorem nonCompAct_correct : nonCompAct.Correct :=
+  fun _ _ _ => rfl
+
+/-- Invertible randomness composition for `nonCompAct` with `explainGb = xor` and
+`explainRerand r₁ _ = r₁`. -/
+def nonCompActRC : nonCompAct.RandomnessComposition where
+  explainGb r r' := xor r r'
+  explainRerand r₁ _ := r₁
+  garble_explainGb _ r r' := by
+    refine Garbled.ext rfl (funext fun _ => Prod.ext ?_ ?_) <;> cases r <;> cases r' <;> rfl
+  rerand_explainRerand _ _ _ _ := rfl
+
+/-- Invertible composition data for `nonCompActRC`. -/
+def nonCompActInvertible : nonCompActRC.Invertible where
+  unexplainGb r r' := xor r r'
+  unexplainGb_explainGb r r' := by cases r <;> cases r' <;> rfl
+  explainGb_unexplainGb r r' := by cases r <;> cases r' <;> rfl
+  explainRerand_bijective _ := Function.bijective_id
+  invRerand := Equiv.refl Bool
+  rerand_invRerand _ _ := rfl
+  act_invRerand _ r' _ L := by cases r' <;> cases L <;> rfl
+
+theorem nonCompAct_not_hcomp :
+    ¬ ∀ (p q L : Bool),
+      nonCompAct.act (nonCompAct.comp p q) L = nonCompAct.act q (nonCompAct.act p L) := by
+  intro h
+  have hbad := h true true false
+  cases hbad
+
+theorem nonCompAct_sampled_advantage_eq_zero (x : Fin 1 → Bool)
+    (D : nonCompAct.ExplainRerandView → ProbComp Bool) :
+    ProbComp.eval (nonCompAct.explainRerandRealView nonCompActRC () x) =
+        ProbComp.eval (nonCompAct.explainRerandIdealView () x) ∧
+      Game.advantage
+          (ProbComp.eval (nonCompAct.explainRerandRealExperiment nonCompActRC () x D))
+          (ProbComp.eval (nonCompAct.explainRerandIdealExperiment () x D)) = 0 :=
+  ⟨eval_explainRerandRealView nonCompActRC nonCompActInvertible () x,
+    explainRerandAdvantage_eq_zero nonCompActRC nonCompActInvertible () x D⟩
+
+/-! ### Negative (failing-instance) witness without `Invertible` -/
+
+/-- A correct scheme over `RerandCoins = Bool` with identity `rerand` and constant
+`explainRerand _ _ = false`, showing that `explainRerandRealExperiment` is falsifiable without
+`Invertible`. -/
+abbrev constExplainRerand : RerandomizableGarbling Unit 1 where
+  GC := Bool
+  Label := Bool
+  Perm := Unit
+  Coins := Bool
+  RerandCoins := Bool
+  Out := Bool
+  evalFn _ x := x 0
+  garble _ r := { circuit := r, labels := fun _ => (r, !r) }
+  rerand gc _ := { circuit := gc, perm := fun _ => () }
+  act _ L := L
+  comp _ _ := ()
+  evaluate gc X := xor gc (X 0)
+
+theorem constExplainRerand_correct : constExplainRerand.Correct := by
+  intro f x r
+  revert f x r
+  decide
+
+/-- Non-invertible randomness composition for `constExplainRerand` with constant
+`explainRerand _ _ = false`. -/
+def constExplainRerandRC : constExplainRerand.RandomnessComposition where
+  explainGb r _ := r
+  explainRerand _ _ := false
+  garble_explainGb _ _ _ := rfl
+  rerand_explainRerand _ _ _ _ := rfl
+
+theorem constExplainRerand_not_invertible : ¬ Nonempty constExplainRerandRC.Invertible := by
+  rintro ⟨hinv⟩
+  have hfalse : false = true := (hinv.explainRerand_bijective false).1 rfl
+  cases hfalse
+
+theorem constExplainRerand_explainRerand_advantage_eq_half (x : Fin 1 → Bool) :
+    let D : constExplainRerand.ExplainRerandView → ProbComp Bool := fun v => pure (!v.coins)
+    Game.advantage
+        (ProbComp.eval (constExplainRerand.explainRerandRealExperiment constExplainRerandRC () x D))
+        (ProbComp.eval (constExplainRerand.explainRerandIdealExperiment () x D)) = 1 / 2 := by
+  intro D
+  have h1 :
+      Game.succProbability (ProbComp.eval (constExplainRerand.explainRerandRealExperiment
+        constExplainRerandRC () x D)) = 1 := by
+    simp only [Game.succProbability, explainRerandRealExperiment, explainRerandRealView,
+      explainRerandFixedRealView, constExplainRerandRC, D, ProbComp.eval_bind, ProbComp.eval_pure,
+      ProbComp.eval_uniform, PMF.bind_bind, PMF.pure_bind, Bool.not_false, PMF.bind_const,
+      PMF.pure_apply_self, ENNReal.toNNReal_one]
+  have h2 :
+      Game.succProbability (ProbComp.eval (constExplainRerand.explainRerandIdealExperiment () x
+        D)) = 1 / 2 := by
+    simp only [Game.succProbability, explainRerandIdealExperiment, explainRerandIdealView,
+      explainRerandFixedIdealView, D, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
+      PMF.bind_bind, PMF.pure_bind, PMF.bind_const, PMF.bind_apply, PMF.pure_apply,
+      PMF.uniformOfFintype_apply, tsum_fintype, Fintype.sum_bool, Fintype.card_bool]
+    norm_num
+    simp only [ENNReal.toNNReal_ofNat]
+    norm_num
+  apply NNReal.eq
+  rw [Game.coe_advantage, h1, h2]
+  norm_num
 
 end CslibFrontierTests.RerandomizableGarbling

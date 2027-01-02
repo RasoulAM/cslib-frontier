@@ -56,7 +56,9 @@ results that use it, by an arbitrary satisfying assignment `σ`.
 * `Cslib.Crypto.Garbling.SwitchSystem.Satisfies`: satisfying assignments.
 * `Cslib.Crypto.Garbling.SwitchSystem.WellFormed`: definition before use, single assignment.
 * `Cslib.Crypto.Garbling.SwitchSystem.sweep`, `Cslib.Crypto.Garbling.SwitchSystem.solve`:
-  propagation.
+  propagation, backed in compiled code by `Vector`-materialized `@[csimp]` implementations
+  (`sweepGatesImpl`, `sweepImpl`, `solveImpl`) reusing shared wire-vector operations
+  (`wireVecGet`, `wireVecSet`, `wireVecOfFn`, `wireVecIterate`).
 * `Cslib.Crypto.Garbling.SwitchSystem.controls`: the control bit of each gate under an
   assignment.
 
@@ -67,6 +69,10 @@ results that use it, by an arbitrary satisfying assignment `σ`.
   agreement with a satisfying assignment.
 * `Cslib.Crypto.Garbling.SwitchSystem.solve_sound`: propagation agrees with every satisfying
   assignment.
+* `Cslib.Crypto.Garbling.SwitchSystem.sweepGates_eq_sweepGatesImpl`,
+  `Cslib.Crypto.Garbling.SwitchSystem.sweep_eq_sweepImpl`,
+  `Cslib.Crypto.Garbling.SwitchSystem.solve_eq_solveImpl`: unconditional `@[csimp]`
+  compiler-replacement equalities eliminating thunk stacking during propagation.
 
 ## References
 
@@ -200,6 +206,92 @@ wire is written at most once. -/
 @[expose] def WellFormed (S : SwitchSystem n m N R) : Prop :=
   WellFormedFrom (Set.range Sum.inl) S.gates
 
+/-- Read wire `w` from a flat `(n + N)`-element `Vector` storing input wires first and internal
+wires after. -/
+@[expose, inline] def wireVecGet {α : Type} (v : Vector α (n + N)) : Fin n ⊕ Fin N → α
+  | .inl i => v[i.val]'(Nat.lt_of_lt_of_le i.isLt (Nat.le_add_right n N))
+  | .inr j => v[n + j.val]'(Nat.add_lt_add_left j.isLt n)
+
+/-- Update wire `w` in a flat `(n + N)`-element wire `Vector` (in place when uniquely owned). -/
+@[expose, inline] def wireVecSet {α : Type} (v : Vector α (n + N)) :
+    Fin n ⊕ Fin N → α → Vector α (n + N)
+  | .inl i, a => v.set i.val a (Nat.lt_of_lt_of_le i.isLt (Nat.le_add_right n N))
+  | .inr j, a => v.set (n + j.val) a (Nat.add_lt_add_left j.isLt n)
+
+/-- Materialize a wire map `Fin n ⊕ Fin N → α` into a flat `(n + N)`-element `Vector`. -/
+@[expose, inline] def wireVecOfFn {α : Type} (st : Fin n ⊕ Fin N → α) : Vector α (n + N) :=
+  Vector.ofFn (Fin.addCases (fun i => st (.inl i)) (fun j => st (.inr j)))
+
+/-- Reading back a materialized wire `Vector` recovers the original wire map. -/
+@[simp] theorem wireVecGet_ofFn {α : Type} (st : Fin n ⊕ Fin N → α) :
+    wireVecGet (wireVecOfFn st) = st := by
+  funext w
+  cases w with
+  | inl i =>
+    simp only [wireVecGet, wireVecOfFn, Vector.getElem_ofFn]
+    exact Fin.addCases_left (motive := fun _ => α) (left := fun k => st (.inl k))
+      (right := fun k => st (.inr k)) i
+  | inr j =>
+    simp only [wireVecGet, wireVecOfFn, Vector.getElem_ofFn]
+    exact Fin.addCases_right (motive := fun _ => α) (left := fun k => st (.inl k))
+      (right := fun k => st (.inr k)) j
+
+/-- Updating a flat wire `Vector` corresponds to `Function.update` on the induced wire map. -/
+@[simp] theorem wireVecGet_set {α : Type} (v : Vector α (n + N)) (w : Fin n ⊕ Fin N) (a : α) :
+    wireVecGet (wireVecSet v w a) = Function.update (wireVecGet v) w a := by
+  funext u
+  cases u with
+  | inl i =>
+    cases w with
+    | inl i' =>
+      by_cases h : i = i'
+      · subst h
+        simp [wireVecGet, wireVecSet]
+      · have hne : i'.val ≠ i.val := fun heq => h (Fin.ext heq.symm)
+        simp [wireVecGet, wireVecSet, Function.update, h, hne]
+    | inr j' =>
+      have hne : n + j'.val ≠ i.val := by omega
+      simp [wireVecGet, wireVecSet, Function.update, hne]
+  | inr j =>
+    cases w with
+    | inl i' =>
+      have hne : i'.val ≠ n + j.val := by omega
+      simp [wireVecGet, wireVecSet, Function.update, hne]
+    | inr j' =>
+      by_cases h : j = j'
+      · subst h
+        simp [wireVecGet, wireVecSet]
+      · have hne : j'.val ≠ j.val := fun heq => h (Fin.ext heq.symm)
+        simp [wireVecGet, wireVecSet, Function.update, h, hne]
+
+/-- Iterate a `Vector`-backed wire-state sweep step up to `k` times, exiting early as soon as a
+sweep reports no wire updates (`changed = false`). -/
+@[expose] def wireVecIterate {α : Type} (step : Vector α (n + N) → Vector α (n + N) × Bool) :
+    ℕ → Vector α (n + N) → Vector α (n + N)
+  | 0, v => v
+  | k + 1, v =>
+    let res := step v
+    if res.2 then wireVecIterate step k res.1 else res.1
+
+/-- `wireVecIterate` agrees with `f^[k]` whenever `step` refines `f` and leaves `v` unchanged when
+reporting `changed = false`. -/
+theorem wireVecIterate_eq {α : Type} {f : (Fin n ⊕ Fin N → α) → (Fin n ⊕ Fin N → α)}
+    {step : Vector α (n + N) → Vector α (n + N) × Bool}
+    (hstep : ∀ v, wireVecGet (step v).1 = f (wireVecGet v))
+    (hfix : ∀ v, (step v).2 = false → (step v).1 = v) :
+    ∀ (k : ℕ) (v : Vector α (n + N)),
+      wireVecGet (wireVecIterate step k v) = f^[k] (wireVecGet v)
+  | 0, _ => rfl
+  | k + 1, v => by
+    dsimp only [wireVecIterate]
+    rw [Function.iterate_succ_apply]
+    split_ifs with hch
+    · exact (wireVecIterate_eq hstep hfix k (step v).1).trans (by rw [hstep])
+    · have hfalse : (step v).2 = false := Bool.eq_false_iff.mpr hch
+      have hsame : (step v).1 = v := hfix v hfalse
+      have hf : f (wireVecGet v) = wireVecGet v := by rw [← hstep v, hsame]
+      rw [hsame, hf, Function.iterate_fixed hf]
+
 /-- The propagation state holding the input and nothing else. -/
 @[expose] def initState (x : Fin n → R) : Fin n ⊕ Fin N → Option R :=
   Sum.elim (fun i => some (x i)) fun _ => none
@@ -210,15 +302,146 @@ wire is written at most once. -/
   | [], st => st
   | g :: gs, st => sweepGates gs (g.propagate st)
 
+private def propagatePairVec (v : Vector (Option R) (n + N)) (u w : Fin n ⊕ Fin N) :
+    Vector (Option R) (n + N) × Bool :=
+  match wireVecGet v u, wireVecGet v w with
+  | some a, none => (wireVecSet v w (some a), true)
+  | none, some a => (wireVecSet v u (some a), true)
+  | _, _ => (v, false)
+
+private def propagateVec [Semiring R] [DecidableEq R] (v : Vector (Option R) (n + N)) :
+    SwitchGate n N R → Vector (Option R) (n + N) × Bool
+  | .affine terms b y =>
+    match wireVecGet v (.inr y) with
+    | some _ => (v, false)
+    | none =>
+      match SwitchGate.knownSum (wireVecGet v) terms with
+      | some s => (wireVecSet v (.inr y) (some (s + b)), true)
+      | none => (v, false)
+  | .switch x y c =>
+    if wireVecGet v c = some 0 then propagatePairVec v x (.inr y) else (v, false)
+  | .join x y => propagatePairVec v x y
+
+private def sweepGatesVecAux [Semiring R] [DecidableEq R] :
+    List (SwitchGate n N R) → Vector (Option R) (n + N) → Bool →
+      Vector (Option R) (n + N) × Bool
+  | [], v, ch => (v, ch)
+  | g :: gs, v, ch =>
+    let res := propagateVec v g
+    sweepGatesVecAux gs res.1 (ch || res.2)
+
+private theorem propagatePairVec_spec (v : Vector (Option R) (n + N)) (u w : Fin n ⊕ Fin N) :
+    wireVecGet (propagatePairVec v u w).1 =
+      (match wireVecGet v u, wireVecGet v w with
+        | some a, none => Function.update (wireVecGet v) w (some a)
+        | none, some a => Function.update (wireVecGet v) u (some a)
+        | _, _ => wireVecGet v) ∧
+      ((propagatePairVec v u w).2 = false → (propagatePairVec v u w).1 = v) := by
+  unfold propagatePairVec
+  cases wireVecGet v u <;> cases wireVecGet v w <;> simp
+
+private theorem propagateVec_spec [Semiring R] [DecidableEq R]
+    (v : Vector (Option R) (n + N)) (g : SwitchGate n N R) :
+    wireVecGet (propagateVec v g).1 = g.propagate (wireVecGet v) ∧
+      ((propagateVec v g).2 = false → (propagateVec v g).1 = v) := by
+  cases g with
+  | affine terms b y =>
+    simp only [propagateVec, SwitchGate.propagate]
+    cases wireVecGet v (.inr y) with
+    | some _ => simp
+    | none =>
+      cases SwitchGate.knownSum (wireVecGet v) terms <;> simp
+  | switch x y c =>
+    simp only [propagateVec, SwitchGate.propagate]
+    split_ifs
+    · exact propagatePairVec_spec v x (.inr y)
+    · exact ⟨rfl, fun _ => rfl⟩
+  | join x y =>
+    exact propagatePairVec_spec v x y
+
+private theorem sweepGatesVecAux_spec [Semiring R] [DecidableEq R] :
+    ∀ (gs : List (SwitchGate n N R)) (v : Vector (Option R) (n + N)) (ch : Bool),
+      wireVecGet (sweepGatesVecAux gs v ch).1 = sweepGates gs (wireVecGet v) ∧
+        ((sweepGatesVecAux gs v ch).2 = false →
+          (sweepGatesVecAux gs v ch).1 = v ∧ ch = false)
+  | [], _, _ => ⟨rfl, fun h => ⟨rfl, h⟩⟩
+  | g :: gs, v, ch => by
+    obtain ⟨h1, h2⟩ := propagateVec_spec v g
+    obtain ⟨ih1, ih2⟩ :=
+      sweepGatesVecAux_spec gs (propagateVec v g).1 (ch || (propagateVec v g).2)
+    refine ⟨by simpa only [sweepGatesVecAux, sweepGates, h1] using ih1, fun h => ?_⟩
+    obtain ⟨hv, hch⟩ := ih2 h
+    simp only [Bool.or_eq_false_iff] at hch
+    exact ⟨hv.trans (h2 hch.2), hch.1⟩
+
+/-- Single-pass `Vector`-materialized propagation for `sweepGates`, updating wire states in place
+without stacking closures. Kept unexposed and `@[noinline]` so `@[macro_inline]` callers bind the
+materialized wire table once. -/
+@[noinline] def sweepGatesVec [Semiring R] [DecidableEq R]
+    (gs : List (SwitchGate n N R)) (st : Fin n ⊕ Fin N → Option R) : Vector (Option R) (n + N) :=
+  (sweepGatesVecAux gs (wireVecOfFn st) false).1
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `sweepGates` (wired via
+`@[csimp]`). Binds `sweepGatesVec gs st` once before serving `O(1)` wire lookups. -/
+@[expose, macro_inline] def sweepGatesImpl [Semiring R] [DecidableEq R]
+    (gs : List (SwitchGate n N R)) (st : Fin n ⊕ Fin N → Option R) : Fin n ⊕ Fin N → Option R :=
+  have vec := sweepGatesVec gs st
+  fun w => wireVecGet vec w
+
+/-- Unconditional `@[csimp]` replacement of `sweepGates` by its closure-sharing `Vector`-backed
+implementation `sweepGatesImpl`. -/
+@[csimp] theorem sweepGates_eq_sweepGatesImpl : @sweepGates = @sweepGatesImpl := by
+  funext n N R _ _ gs st
+  change sweepGates gs st = wireVecGet (sweepGatesVec gs st)
+  rw [sweepGatesVec, (sweepGatesVecAux_spec gs (wireVecOfFn st) false).1, wireVecGet_ofFn]
+
 /-- One propagation sweep through all gates of `S`. -/
 @[expose] def sweep [Semiring R] [DecidableEq R] (S : SwitchSystem n m N R)
     (st : Fin n ⊕ Fin N → Option R) : Fin n ⊕ Fin N → Option R :=
   sweepGates S.gates st
 
+/-- Closure-sharing `Vector`-backed compiler implementation of `sweep` (wired via `@[csimp]`).
+Binds `sweepGatesVec S.gates st` once before serving `O(1)` wire lookups. -/
+@[expose, macro_inline] def sweepImpl [Semiring R] [DecidableEq R] (S : SwitchSystem n m N R)
+    (st : Fin n ⊕ Fin N → Option R) : Fin n ⊕ Fin N → Option R :=
+  have vec := sweepGatesVec S.gates st
+  fun w => wireVecGet vec w
+
+/-- Unconditional `@[csimp]` replacement of `sweep` by its closure-sharing `Vector`-backed
+implementation `sweepImpl`. -/
+@[csimp] theorem sweep_eq_sweepImpl : @sweep = @sweepImpl := by
+  funext n N R m _ _ S st
+  rw [sweep, sweepGates_eq_sweepGatesImpl]
+  rfl
+
 /-- Propagation from the input: one sweep per wire. -/
 @[expose] def solve [Semiring R] [DecidableEq R] (S : SwitchSystem n m N R) (x : Fin n → R) :
     Fin n ⊕ Fin N → Option R :=
   S.sweep^[n + N] (initState x)
+
+/-- `Vector`-materialized propagation solver for `solve`: materializes `initState x` once and
+iterates `sweepGatesVecAux` in place for up to `n + N` sweeps with fixed-point early exit. Kept
+unexposed and `@[noinline]` so `@[macro_inline]` callers bind the solved wire table once. -/
+@[noinline] def solveVec [Semiring R] [DecidableEq R] (S : SwitchSystem n m N R)
+    (x : Fin n → R) : Vector (Option R) (n + N) :=
+  wireVecIterate (fun v => sweepGatesVecAux S.gates v false) (n + N) (wireVecOfFn (initState x))
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `solve` (wired via `@[csimp]`).
+Binds `solveVec S x` once before serving `O(1)` wire lookups. -/
+@[expose, macro_inline] def solveImpl [Semiring R] [DecidableEq R] (S : SwitchSystem n m N R)
+    (x : Fin n → R) : Fin n ⊕ Fin N → Option R :=
+  have vec := solveVec S x
+  fun w => wireVecGet vec w
+
+/-- Unconditional `@[csimp]` replacement of `solve` by its closure-sharing `Vector`-backed
+implementation `solveImpl`. -/
+@[csimp] theorem solve_eq_solveImpl : @solve = @solveImpl := by
+  funext n N R m _ _ S x
+  change S.sweep^[n + N] (initState x) = wireVecGet (solveVec S x)
+  rw [solveVec,
+    wireVecIterate_eq (f := S.sweep) (fun v => (sweepGatesVecAux_spec S.gates v false).1)
+      (fun v h => ((sweepGatesVecAux_spec S.gates v false).2 h).1),
+    wireVecGet_ofFn]
 
 /-! ### Soundness of propagation -/
 

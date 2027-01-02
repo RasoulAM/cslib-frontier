@@ -601,7 +601,7 @@ private theorem not_isValidLattice_top_real : ¬ IsValidLattice (⊤ : Submodule
   intro h
   have hopen : IsOpen ({(0 : (⊤ : Submodule ℤ ℝ))} : Set (⊤ : Submodule ℤ ℝ)) :=
     @isOpen_discrete _ _ h.discrete _
-  obtain ⟨ε, hεpos, hball⟩ := Metric.isOpen_iff.mp hopen 0 (Set.mem_singleton 0)
+  obtain ⟨ε, hεpos, hball⟩ := Metric.isOpen_iff.mp hopen 0 (Set.mem_singleton_self 0)
   have hpt : (⟨ε / 2, Submodule.mem_top⟩ : (⊤ : Submodule ℤ ℝ)) ∈ Metric.ball 0 ε := by
     rw [Metric.mem_ball, Subtype.dist_eq, Real.dist_eq]
     simp [abs_of_pos (half_pos hεpos), half_lt_self hεpos]
@@ -1028,16 +1028,72 @@ example : ¬ Game.SuccWithin (sisEll2FixedGame 3 1 2 (Real.sqrt 2))
 private def toyChallengeEncode : ZMod 5 ↪ (Fin 1 → ZMod 5) :=
   ⟨fun c _ => c, fun _ _ h => congrFun h 0⟩
 
-/-- Unconditional `0`-query guessing lower bound refuting non-constant `ε κ Q = Q / 5` at
-`Q = 0` (`0 < 1 / 5`) under query-bounded adversaries. -/
+/-- `0`-query guessing lower bound refuting non-constant `ε κ Q = Q / 5` at `Q = 0` (`0 < 1 / 5`)
+using the nonzero challenge `z₀ = ![1]` (`c₀ = 1`) under query-bounded adversaries. -/
 example (matrices : PMF (Matrix (Fin 1) (Fin 2) (Fin 1 → ZMod 5))) :
     ¬ Game.SuccWithin
         (ModuleSIS.SelfTarget.selfTargetGame (some ∘ toyChallengeEncode) 1 matrices (PMF.pure ()))
         (fun (_ Q : ℕ) adv => ∀ A s, (adv A s).IsQueryBounded Q)
         (fun _ Q => (Q : ℝ≥0) / 5) :=
   ModuleSIS.SelfTarget.not_selfTarget_succWithin_of_zeroQueryGuess (some ∘ toyChallengeEncode) 1
-    matrices (PMF.pure ()) 3 0 0 (congrArg some (funext fun _ => rfl))
-    ModuleSIS.SelfTarget.isQueryBounded_zeroQueryGuessAdversary (by norm_num)
+    matrices (PMF.pure ()) 3 0 ![1] (fun j => Fin.eq_zero j ▸ by decide) 1
+    (congrArg some (funext fun j => Fin.eq_zero j ▸ rfl))
+    (ModuleSIS.SelfTarget.isQueryBounded_zeroQueryGuessAdversary ![1]) (by norm_num)
+
+/-- Challenge expansion into `{-1, 1} ⊆ Fin 1 → ZMod 5` with `0 ∉ Im(nonzeroBoolExpand)`, modeling
+a positive-weight challenge ball `B_τ` (`τ > 0`). -/
+private def nonzeroBoolExpand : Bool → Option (Fin 1 → ZMod 5)
+  | false => some ![-1]
+  | true => some ![1]
+
+/-- Positive witness (`0 ∉ Im(nonzeroBoolExpand)`, `radius = 1`): `zeroQueryGuessAdversary ![1]`
+uses a nonzero witness and attains `1 / 2 ≤ succProbability`, refuting any `SuccWithin` bound with
+`ε κ 0 < 1 / 2`. -/
+example (matrices : PMF (Matrix (Fin 1) (Fin 2) (Fin 1 → ZMod 5))) :
+    (∀ c, nonzeroBoolExpand c ≠ some 0) ∧
+      (![1] : Fin 1 → ℤ) ≠ 0 ∧
+      ((1 / 2 : ℝ≥0) ≤ Game.succProbability
+        (ModuleSIS.SelfTarget.selfTargetGame nonzeroBoolExpand 1 matrices (PMF.pure ())
+          (ModuleSIS.SelfTarget.zeroQueryGuessAdversary ![1]) 0)) ∧
+      ¬ Game.SuccWithin
+          (ModuleSIS.SelfTarget.selfTargetGame nonzeroBoolExpand 1 matrices (PMF.pure ()))
+          (fun (_ Q : ℕ) adv => ∀ A s, (adv A s).IsQueryBounded Q)
+          (fun _ Q => (Q : ℝ≥0) / 2) := by
+  have hzero : ∀ c, nonzeroBoolExpand c ≠ some 0 := by
+    intro c hc
+    cases c
+    · exact absurd (congrFun (Option.some.inj hc) 0) (by decide)
+    · exact absurd (congrFun (Option.some.inj hc) 0) (by decide)
+  have hne : (![1] : Fin 1 → ℤ) ≠ 0 := fun h => absurd (congrFun h 0) (by decide)
+  have hbd : ∀ j : Fin 1, |(![1] : Fin 1 → ℤ) j| ≤ (1 : ℕ) := by
+    intro j
+    rw [Fin.eq_zero j]
+    decide
+  have hexp : nonzeroBoolExpand true = some (fun j => ((![1] : Fin 1 → ℤ) j : ZMod 5)) := by
+    refine congrArg some (funext fun j => ?_)
+    rw [Fin.eq_zero j]
+    rfl
+  refine ⟨hzero, hne, ?_, ?_⟩
+  · simpa [Fintype.card_bool] using
+      ModuleSIS.SelfTarget.inv_card_le_succProbability_selfTargetGame_zeroQueryGuess
+        nonzeroBoolExpand 1 matrices (PMF.pure ()) ![1] hbd true hexp 0
+  · exact ModuleSIS.SelfTarget.not_selfTarget_succWithin_of_zeroQueryGuess
+      nonzeroBoolExpand 1 matrices (PMF.pure ()) 0 0 ![1] hbd true hexp
+      (ModuleSIS.SelfTarget.isQueryBounded_zeroQueryGuessAdversary ![1]) (by norm_num)
+
+/-- Negative witness (`0 ∉ Im(nonzeroBoolExpand)`, `radius = 0`): because `0` is outside the image
+of `nonzeroBoolExpand`, every adversary has exact success probability `0` at `radius = 0`. -/
+example (matrices : PMF (Matrix (Fin 1) (Fin 2) (Fin 1 → ZMod 5)))
+    (adv : ModuleSIS.SelfTarget.Adversary 1 1 1 5 Bool Unit) (κ : ℕ) :
+    Game.succProbability
+      (ModuleSIS.SelfTarget.selfTargetGame nonzeroBoolExpand 0 matrices (PMF.pure ()) adv κ) = 0 :=
+  ModuleSIS.SelfTarget.succProbability_selfTargetGame_zero_radius_eq_zero
+    nonzeroBoolExpand
+    (fun c hc => by
+      cases c
+      · exact absurd (congrFun (Option.some.inj hc) 0) (by decide)
+      · exact absurd (congrFun (Option.some.inj hc) 0) (by decide))
+    matrices (PMF.pure ()) adv κ
 
 open ModuleSIS.SelfTarget in
 private theorem not_selfTarget_oneQuery_succWithin_zeroMat {d k n q : ℕ} [NeZero q]
@@ -1614,7 +1670,8 @@ private theorem norm_gs_mat2 : ∀ j : Fin 2, ‖gramSchmidt ℝ (intCol mat2) j
         rw [heq]
         exact Submodule.smul_mem _ _ (Submodule.subset_span ⟨0, by decide, rfl⟩)
       · rw [Submodule.mem_orthogonal]
-        refine fun x hx => Submodule.span_induction (p := fun y _ => inner ℝ y e1 = 0) ?_ (by simp)
+        refine fun x hx => Submodule.span_induction (motive := fun y _ => inner ℝ y e1 = 0)
+          ?_ (by simp)
           (fun _ _ _ _ ha hb => by rw [inner_add_left, ha, hb, add_zero])
           (fun a _ _ hy => by rw [inner_smul_left, hy, mul_zero]) hx
         rintro _ ⟨i, hi, rfl⟩

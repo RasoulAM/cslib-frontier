@@ -11,7 +11,7 @@ import CslibFrontier.Crypto.Computational.BlumGoldwasser.Concrete
 import Mathlib.NumberTheory.LSeries.PrimesInAP
 
 /-!
-# Tests for Concrete Blum–Goldwasser Security and Breaks
+# Tests for Concrete Blum-Goldwasser Security and Breaks
 
 Exercises the concrete declarations in
 `CslibFrontier.Crypto.Computational.BlumGoldwasser.Security` (`eval_gameOn_blumGoldwasser`,
@@ -19,8 +19,8 @@ Exercises the concrete declarations in
 `CslibFrontier.Crypto.Computational.BlumGoldwasser.Concrete`, including concrete `< 1` bounds on an
 explicit `4`-bit Blum modulus (`p = 11`, `q = 19`) at `n = 4, k = 0` and for arbitrary `n` via
 `Nat.forall_exists_prime_gt_and_modEq`, `k = 0` sharpness and `0`-query fixed-modulus breaks on
-`N = 21` and `N = 77`, and the exact `5 / 8` partial-leakage break of `partialStateOneAdv` on
-`N = 21` at `n = 0`.
+`N = 21` and `N = 77`, zero-advantage verification for `partialStateOneAdv` on `N = 21` at `n = 0`,
+and validation and seed-sampling regression checks for `decrypt`, `decryptNat`, and `encrypt`.
 -/
 
 set_option linter.privateModule false
@@ -129,15 +129,21 @@ example :
       _root_.PMF.bind_const]
   · rw [eval_gameOn_blumGoldwasser]
     simp only [constGen21, constFalseAdv, ProbComp.eval_pure, _root_.PMF.pure_bind,
-      validMessages, List.length_replicate, and_self,
-      decide_true, ↓reduceIte, _root_.PMF.bind_const]
+      validMessages, List.length_replicate, and_self, decide_true, ↓reduceIte]
+    refine (congrArg (_root_.PMF.bind _) (funext fun seed? => ?_)).trans
+      (_root_.PMF.bind_const _ _)
+    cases seed?
+    · exact _root_.PMF.bind_const _ _
+    · refine (congrArg (_root_.PMF.bind _) (funext fun mask? => ?_)).trans
+        (_root_.PMF.bind_const _ _)
+      cases mask? <;> rfl
 
 /-! ### 2. Fixed-modulus breaks (`N = 21` and `N = 77`), `k = 0` sharpness, and refutation -/
 
 example :
     WordAdversary.IsPPT (fixedModulusAdv d21 4) ∧
-    (∀ n, Encryption.advantage (gameOn (validMessages 4) (keyGen constGen21) encrypt
-      (fixedModulusAdv d21 4)) n = 1) ∧
+    (∀ n, 1 - 1 / 2 ^ (n + 2) ≤ Encryption.advantage (gameOn (validMessages 4) (keyGen constGen21)
+      encrypt (fixedModulusAdv d21 4)) n) ∧
     ¬ INDCPAOn (validMessages 4) encBits (keyGen constGen21) encrypt ∧
     Encryption.advantage (gameOn (validMessages 0) (keyGen constGen21) encrypt
       (fixedModulusAdv d21 0)) 0 = 0 := by
@@ -149,73 +155,260 @@ example :
     List.replicate_zero, ite_self, Game.advantage_self]
 
 example :
-    (ProbComp.eval (gameOn (validMessages 2) (keyGen constGen77) encrypt
-      (fixedModulusAdv d77 2) true 0)) true = 1 ∧
+    99 / 100 < Encryption.advantage (gameOn (validMessages 2) (keyGen constGen77) encrypt
+      (fixedModulusAdv d77 2)) 5 ∧
     ¬ Game.IndistinguishableWithin
       (fun A m => ProbComp.eval
         (gameOn (validMessages 2) (keyGen constGen77) encrypt A false m))
       (fun A m => ProbComp.eval
         (gameOn (validMessages 2) (keyGen constGen77) encrypt A true m))
       queryWithin (fun _ _ => 99 / 100) := by
-  refine ⟨?_, ?_⟩
-  · unfold constGen77
-    rw [eval_gameOn_fixedModulusAdv (d := d77) (k := 2) (by decide) true 0]
-    simp
-  · refine Game.IndistinguishableWithin.not_of_lt 0 0 (fixedModulusAdv d77 2)
-      (fun _ _ _ _ => ⟨OracleComp.IsCostBounded.pure _ 0, OracleComp.IsCostBounded.pure _ 0⟩) ?_
+  have hgt : (99 / 100 : ℝ≥0) < Encryption.advantage
+      (gameOn (validMessages 2) (keyGen constGen77) encrypt (fixedModulusAdv d77 2)) 5 := by
     unfold constGen77
-    rw [← Encryption.advantage, advantage_gameOn_fixedModulusAdv (d := d77) (k := 2) (by decide) 0]
+    refine lt_of_lt_of_le ?_ (advantage_gameOn_fixedModulusAdv (d := d77) (k := 2) (by decide) 5)
+    have h128 : (1 / 2 ^ (5 + 2) : ℝ≥0) ≤ 1 := by
+      rw [← NNReal.coe_le_coe]
+      push_cast
+      norm_num
+    rw [← NNReal.coe_lt_coe, NNReal.coe_sub h128]
+    push_cast
     norm_num
+  refine ⟨hgt, Game.IndistinguishableWithin.not_of_lt 5 0 (fixedModulusAdv d77 2)
+    (fun _ _ _ _ => ⟨OracleComp.IsCostBounded.pure _ 0, OracleComp.IsCostBounded.pure _ 0⟩) hgt⟩
 
-/-! ### 3. Exact `5 / 8` partial-leakage witness on the unablated scheme (`N = 21`, `n = 0`) -/
-
-private theorem advantage_partialStateOneAdv_d21_zero :
-    Encryption.advantage (gameOn (validMessages 1) (keyGen constGen21) encrypt
-      partialStateOneAdv) 0 = 5 / 8 := by
-  rw [advantage_gameOn_partialStateOneAdv]
-  dsimp only [constGen21]
-  rw [ProbComp.eval_pure, _root_.PMF.pure_bind]
-  have hlen : (encNat d21.modulus).length = 5 := by decide
-  rw [hlen, zero_add, ProbComp.eval_sampleModNat, _root_.PMF.map_comp]
-  apply NNReal.eq
-  have hreal : (Game.succProbability ((Probability.PMF.uniformOfFintype (Fin (2 ^ 5))).map
-      (fun x : Fin (2 ^ 5) => decide (powMod d21.modulus (unitOrOne d21.modulus
-        (x.val % d21.modulus)) 2 = 1))) : ℝ) = 5 / 8 := by
-    change (((Probability.PMF.uniformOfFintype (Fin (2 ^ 5))).map _) true).toReal = 5 / 8
-    rw [Probability.PMF.toReal_uniformOfFintype_map_apply_true, Finset.dens_eq_card_div_card]
-    have hcard : ({x : Fin (2 ^ 5) | decide (powMod d21.modulus (unitOrOne d21.modulus
-        (x.val % d21.modulus)) 2 = 1) = true} : Finset (Fin (2 ^ 5))).card = 20 := by
-      decide
-    rw [hcard, Fintype.card_fin]
-    norm_num
-  simpa only [Function.comp_def, NNReal.coe_div, NNReal.coe_ofNat] using hreal
+/-! ### 3. Zero-advantage check for `partialStateOneAdv` (`N = 21`, `n = 0`) -/
 
 example :
     WordAdversary.IsPPT partialStateOneAdv ∧
     ProbComp.eval (gameOn (validMessages 1) (keyGen constGen21) encrypt
       partialStateOneAdv false 0) = _root_.PMF.pure false ∧
-    Game.succProbability ((ProbComp.eval (constGen21 0)).bind fun d =>
-      (ProbComp.eval (ProbComp.sampleModNat (0 + (encNat d.modulus).length) d.modulus)).map
-        fun r => decide (powMod d.modulus (unitOrOne d.modulus r) 2 = 1)) = 5 / 8 ∧
-    ((ProbComp.eval (gameOn (validMessages 1) (keyGen constGen21) encrypt
-      partialStateOneAdv true 0) true).toNNReal : ℝ) = 5 / 8 ∧
-    ¬ Game.IndistinguishableWithin
-      (fun A m => ProbComp.eval
-        (gameOn (validMessages 1) (keyGen constGen21) encrypt A false m))
-      (fun A m => ProbComp.eval
-        (gameOn (validMessages 1) (keyGen constGen21) encrypt A true m))
-      queryWithin (fun _ _ => 1 / 2) := by
-  refine ⟨isPPT_partialStateOneAdv, eval_gameOn_partialStateOneAdv_false constGen21 0, ?_, ?_, ?_⟩
-  · rw [← advantage_gameOn_partialStateOneAdv constGen21 0]
-    exact advantage_partialStateOneAdv_d21_zero
-  · have hsucc : Game.succProbability (ProbComp.eval (gameOn (validMessages 1) (keyGen constGen21)
-        encrypt partialStateOneAdv true 0)) = 5 / 8 := by
-      rw [eval_gameOn_partialStateOneAdv_true, ← advantage_gameOn_partialStateOneAdv constGen21 0]
-      exact advantage_partialStateOneAdv_d21_zero
-    simpa [Game.succProbability] using congrArg ((↑) : ℝ≥0 → ℝ) hsucc
-  · refine Game.IndistinguishableWithin.not_of_lt 0 0 partialStateOneAdv
-      (fun _ _ _ _ => ⟨OracleComp.IsCostBounded.pure _ 0, OracleComp.IsCostBounded.pure _ 0⟩) ?_
-    rw [← Encryption.advantage, advantage_partialStateOneAdv_d21_zero]
-    norm_num
+    ProbComp.eval (gameOn (validMessages 1) (keyGen constGen21) encrypt
+      partialStateOneAdv true 0) = _root_.PMF.pure false ∧
+    Encryption.advantage (gameOn (validMessages 1) (keyGen constGen21) encrypt
+      partialStateOneAdv) 0 = 0 :=
+  ⟨isPPT_partialStateOneAdv,
+    eval_gameOn_partialStateOneAdv_false constGen21 0,
+    eval_gameOn_partialStateOneAdv_true constGen21 0,
+    advantage_gameOn_partialStateOneAdv constGen21 0⟩
+
+/-! ### 4. Validation and seed-sampling regression tests -/
+
+private def malleatedDelimit : List Bool → List Bool
+  | [] => [true]
+  | b :: w => true :: b :: malleatedDelimit w
+
+/-- Decryption rejects zero/one/modulus/unreduced final states and empty/all-zero masks across
+every `BlumDesc`. -/
+example (d : BlumDesc) (mask ctBits : List Bool) (finalState k : ℕ) (hk : 1 ≤ k) :
+    let sk := encProd encNat encNat (d.p, d.q)
+    decrypt sk (encProd encBits (encProd encNat encBits) (mask, 0, ctBits)) = none ∧
+    decrypt sk (encProd encBits (encProd encNat encBits) (mask, 1, ctBits)) = none ∧
+    decrypt sk (encProd encBits (encProd encNat encBits) (mask, d.modulus, ctBits)) = none ∧
+    decrypt sk (encProd encBits (encProd encNat encBits)
+      (mask, finalState + k * d.modulus, ctBits)) = none ∧
+    decrypt sk (encProd encBits (encProd encNat encBits) ([], finalState, ctBits)) = none ∧
+    decrypt sk (encProd encBits (encProd encNat encBits)
+      (List.replicate (encNat d.modulus).length false, finalState, ctBits)) = none := by
+  intro sk
+  have hof : ∀ n : ℕ, ofBits n.bits = n := Nat.foldr_bit_bits
+  have hmul : d.modulus ≤ finalState + k * d.modulus := by
+    have : d.modulus ≤ k * d.modulus := Nat.le_mul_of_pos_left _ hk
+    omega
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [sk, encProd_apply, encNat_apply, encBits_apply, ofBits]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [sk, encProd_apply, encNat_apply, encBits_apply, hof, show ofBits [true] = 1 by decide]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [sk, encProd_apply, encNat_apply, encBits_apply, hof, BlumDesc.modulus]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp only [sk, encProd_apply, encNat_apply, encBits_apply, undelimit_delimit_append,
+      dropDelimited_delimit_append, hof]
+    intro h
+    exact absurd h.2.2.2.2.2.2.2.2.1 (not_lt.mpr hmul)
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [sk, encProd_apply, encBits_apply]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [sk, encProd_apply, encBits_apply]
+
+/-- Decryption rejects malleated ciphertext framing, empty ciphertexts, and malformed secret
+keys. -/
+example (sk mask ct : List Bool) (finalState : ℕ) :
+    let ctM := delimit mask ++ malleatedDelimit (encNat finalState)
+    decrypt sk ctM = none ∧
+    decrypt sk [] = none ∧
+    decrypt [] ct = none ∧
+    decrypt [true] ct = none ∧
+    decrypt [false] ct = none ∧
+    decrypt (encProd encNat encNat (3, 3)) ct = none ∧
+    decrypt (encProd encNat encNat (5, 7)) ct = none := by
+  intro ctM
+  have hof : ∀ n : ℕ, ofBits n.bits = n := Nat.foldr_bit_bits
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    intro h
+    have hct := h.2.1
+    have hne : ∀ w : List Bool, malleatedDelimit w ≠ delimit w := fun w => by
+      induction w with
+      | nil => decide
+      | cons b w ih =>
+        intro heq
+        simp only [malleatedDelimit, delimit_cons, List.cons.injEq, true_and] at heq
+        exact ih heq
+    have hund : ∀ w : List Bool, undelimit (malleatedDelimit w) = w := fun w => by
+      induction w with
+      | nil => rfl
+      | cons b w ih => simp [malleatedDelimit, ih]
+    have hdrop : ∀ w : List Bool, dropDelimited (malleatedDelimit w) = [] := fun w => by
+      induction w with
+      | nil => rfl
+      | cons b w ih => simp [malleatedDelimit, ih]
+    simp only [ctM, undelimit_delimit_append, dropDelimited_delimit_append, hund, hdrop,
+      encNat_apply, hof, encProd_apply, encBits_apply, List.append_nil] at hct
+    exact hne (encNat finalState) (List.append_cancel_left hct.symm)
+  · exact decrypt_nil sk
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [ofBits]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [ofBits]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [ofBits]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [encProd_apply, encNat_apply, hof]
+  · rw [decrypt_eq_none_iff]
+    dsimp only
+    simp [encProd_apply, encNat_apply, hof]
+
+/-- Concrete `N = 21` and `N = 77` boundary tests: prime-factor non-units and non-QR units are
+rejected, while genuine quadratic-residue stream ciphertexts round-trip cleanly. -/
+example :
+    let sk21 := encProd encNat encNat (3, 7)
+    let mask21 : List Bool := [false, true, false, false, false]
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 0, [false])) = none ∧
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 1, [false])) = none ∧
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 3, [false])) = none ∧
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 7, [false])) = none ∧
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 14, [false])) = none ∧
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 20, [false])) = none ∧
+    decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, 21, [false])) = none ∧
+    (let res := bgStream 21 mask21 (powMod 21 2 2) [true, false, true]
+     decrypt sk21 (encProd encBits (encProd encNat encBits) (mask21, res.1, res.2)) =
+       some [true, false, true]) ∧
+    (let sk77 := encProd encNat encNat (7, 11)
+     let mask77 : List Bool := [true, false, true, false, false, false, true]
+     decrypt sk77 (encProd encBits (encProd encNat encBits) (mask77, 7, [true])) = none ∧
+     decrypt sk77 (encProd encBits (encProd encNat encBits) (mask77, 11, [true])) = none ∧
+     decrypt sk77 (encProd encBits (encProd encNat encBits) (mask77, 76, [true])) = none ∧
+     let res := bgStream 77 mask77 (powMod 77 3 2) [false, true, true]
+     decrypt sk77 (encProd encBits (encProd encNat encBits) (mask77, res.1, res.2)) =
+       some [false, true, true]) := by
+  decide
+
+/-- Validated `encrypt` excludes `finalState = 1` seed collapse and all-zero masks across every
+`BlumDesc`. -/
+example (d : BlumDesc) (n : ℕ) (m mask cs : List Bool) (fs : ℕ) :
+    encProd encBits (encProd encNat encBits) (mask, 1, m.map (· ^^ mask.headD false)) ∉
+      (ProbComp.eval (encrypt n (encNat d.modulus) m)).support ∧
+    encProd encBits (encProd encNat encBits)
+      (List.replicate (encNat d.modulus).length false, fs, cs) ∉
+      (ProbComp.eval (encrypt n (encNat d.modulus) m)).support := by
+  have hne_enc : ∀ (a : List Bool) (b : ℕ) (c : List Bool),
+      encProd encBits (encProd encNat encBits) (a, b, c) ≠ [] := fun a b c h => by
+    have hlen := congrArg List.length h
+    rw [length_encProd] at hlen
+    simp at hlen
+  refine ⟨?_, ?_⟩
+  · intro hct
+    obtain ⟨r, mask', _, _, hsq, _, _, heq⟩ :=
+      exists_of_mem_support_encrypt hct (hne_enc _ _ _)
+    have hinj := (encProd encBits (encProd encNat encBits)).injective heq
+    have hfs1 : (bgStream d.modulus mask' (powMod d.modulus r 2) m).1 = 1 :=
+      (congrArg (fun x => x.2.1) hinj).symm
+    exact bgStream_fst_ne_one ⟨⟨d.hp, d.hp3⟩, ⟨d.hq, d.hq3⟩, d.hpq⟩ mask' hsq m hfs1
+  · intro hct
+    obtain ⟨_, mask', _, _, _, _, hmnz, heq⟩ :=
+      exists_of_mem_support_encrypt hct (hne_enc _ _ _)
+    have hmeq : List.replicate (encNat d.modulus).length false = mask' :=
+      congrArg Prod.fst ((encProd encBits (encProd encNat encBits)).injective heq)
+    rw [← hmeq] at hmnz
+    simp at hmnz
+
+/-- Validated `encrypt` fails closed (`pure []`) on malformed or non-canonical public keys and does
+not alias `encNat d.modulus` with trailing-zero extensions. -/
+example (d : BlumDesc) (n : ℕ) (m : List Bool) :
+    encrypt n (encNat 0) m = pure [] ∧
+    encrypt n (encNat 1) m = pure [] ∧
+    encrypt n (encNat 20) m = pure [] ∧
+    encrypt n (encNat 22) m = pure [] ∧
+    encrypt n [false] m = pure [] ∧
+    encrypt n [false, false] m = pure [] ∧
+    encrypt n (encNat d.modulus ++ [false]) m = pure [] ∧
+    encrypt n (encNat d.modulus ++ [false]) m ≠ encrypt n (encNat d.modulus) m := by
+  have hnil : encrypt n (encNat d.modulus ++ [false]) m = pure [] := by
+    refine encrypt_eq_pure_nil_of_not_isValidBlumPublicKey ?_ m
+    have hbit : ofBits (encNat d.modulus ++ [false]) = d.modulus := by
+      have hof : ofBits (encNat d.modulus) = d.modulus := Nat.foldr_bit_bits d.modulus
+      rw [← hof]
+      simp [ofBits, Nat.bit]
+    have hne : encNat d.modulus ≠ encNat d.modulus ++ [false] := fun h => by
+      have := congrArg List.length h
+      simp at this
+    dsimp only [isValidBlumPublicKey]
+    rw [hbit, beq_false_of_ne hne]
+    rfl
+  refine ⟨encrypt_eq_pure_nil_of_not_isValidBlumPublicKey (by decide) m,
+    encrypt_eq_pure_nil_of_not_isValidBlumPublicKey (by decide) m,
+    encrypt_eq_pure_nil_of_not_isValidBlumPublicKey (by decide) m,
+    encrypt_eq_pure_nil_of_not_isValidBlumPublicKey (by decide) m,
+    encrypt_eq_pure_nil_of_not_isValidBlumPublicKey (by decide) m,
+    encrypt_eq_pure_nil_of_not_isValidBlumPublicKey (by decide) m, hnil, ?_⟩
+  intro heq
+  rw [hnil] at heq
+  have hab := encrypt_abort_prob_le d n m
+  rw [← heq] at hab
+  have h1 : Game.succProbability ((ProbComp.eval (pure ([] : List Bool))).map (· == [])) = 1 := by
+    simp [Game.succProbability]
+  rw [h1] at hab
+  have hlt : (1 / 2 ^ (n + 2) : ℝ≥0) < 1 := by
+    rw [← NNReal.coe_lt_coe]
+    push_cast
+    have h4 : (4 : ℝ) ≤ (2 : ℝ) ^ (n + 2) := by
+      calc (4 : ℝ) = (2 : ℝ) ^ 2 := by norm_num
+        _ ≤ (2 : ℝ) ^ (n + 2) := by exact_mod_cast Nat.pow_le_pow_right (by decide) (by omega)
+    rw [div_lt_one (by positivity)]
+    linarith
+  exact not_le_of_gt hlt hab
+
+/-- Concrete `isValidSeed` boundary checks on `N = 21` and `N = 77`: zero, trivial square roots of
+unity (`1`, `N - 1`, nontrivial roots of `1`), non-units, and out-of-range values are rejected,
+while genuine non-degenerate units are accepted. -/
+example :
+    isValidSeed 21 0 = false ∧
+    isValidSeed 21 1 = false ∧
+    isValidSeed 21 2 = true ∧
+    isValidSeed 21 3 = false ∧
+    isValidSeed 21 7 = false ∧
+    isValidSeed 21 8 = false ∧
+    isValidSeed 21 13 = false ∧
+    isValidSeed 21 20 = false ∧
+    isValidSeed 21 21 = false ∧
+    isValidSeed 77 1 = false ∧
+    isValidSeed 77 3 = true ∧
+    isValidSeed 77 34 = false ∧
+    isValidSeed 77 43 = false ∧
+    isValidSeed 77 76 = false := by
+  decide
 
 end CslibFrontierTests.Crypto.ConcreteBlumGoldwasser

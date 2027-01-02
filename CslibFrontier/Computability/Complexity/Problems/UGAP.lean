@@ -81,6 +81,8 @@ position), `UGAP` here omits a separate vertex list, uses explicit arbitrary bin
   `2 * |E| + 2` vertices.
 * `Cslib.Complexity.UGAPInstance.ofUSTCON`: structural conversion from an adjacency-matrix
   `USTCONInstance` to a binary edge-list `UGAPInstance`.
+* `Cslib.Complexity.UGAPInstance.ofUSTCONImpl`: direct upper-triangular scan compiled backend for
+  `Cslib.Complexity.UGAPInstance.ofUSTCON`.
 
 ## Main results
 
@@ -91,6 +93,9 @@ position), `UGAP` here omits a separate vertex list, uses explicit arbitrary bin
 * `Cslib.Complexity.UGAPInstance.ofUSTCON_mem_iff`,
   `Cslib.Complexity.UGAPInstance.computableInLogSpace_ofUSTCON`: correctness and logspace
   computability of the adjacency-matrix-to-edge-list conversion.
+* `Cslib.Complexity.UGAPInstance.ofUSTCON_eq_ofUSTCONImpl`: unconditional `@[csimp]` refinement
+  equating `Cslib.Complexity.UGAPInstance.ofUSTCON` with
+  `Cslib.Complexity.UGAPInstance.ofUSTCONImpl`.
 * `Cslib.Complexity.UGAP_logSpaceReducible_USTCON`,
   `Cslib.Complexity.USTCON_logSpaceReducible_UGAP`: original bidirectional structural logspace
   many-one reductions between edge-list `UGAP` and adjacency-matrix `USTCON`.
@@ -457,6 +462,84 @@ theorem computableInLogSpace_ofUSTCON :
       encUSTCON encEdgeList :=
     (hn.unaryMul hn).flatMap_range_of_logSpace hstep
   exact (hedges.pair (hs.pair ht)).congr fun _ => rfl
+
+/-- Direct upper-triangular scan backend for `ofUSTCON`: traverses pairs `(u, v)` with
+`0 ≤ u < v < I.n` via `Fin.foldr`, querying `I.adj u v` directly without building
+`I.toSTCONInstance.matrix` or calling `List.getD`. -/
+def ofUSTCONImpl (I : USTCONInstance) : UGAPInstance where
+  edges :=
+    let adj := I.adj
+    Fin.foldr I.n (fun u acc =>
+      let u1 := u.val + 1
+      Fin.foldr (I.n - u1) (fun d acc =>
+        let v : Fin I.n := ⟨u1 + d.val, Nat.add_lt_of_lt_sub' d.isLt⟩
+        if adj u v then (u.val, v.val) :: acc else acc) acc) []
+  s := I.s.val
+  t := I.t.val
+
+/-- Unconditional `@[csimp]` refinement replacing `ofUSTCON` at runtime with the direct
+upper-triangular scan `ofUSTCONImpl`. -/
+@[csimp]
+theorem ofUSTCON_eq_ofUSTCONImpl : @ofUSTCON = @ofUSTCONImpl := by
+  funext I
+  refine UGAPInstance.ext ?_ rfl rfl
+  let step (k : ℕ) : List (ℕ × ℕ) :=
+    if k / I.n < k % I.n && I.toSTCONInstance.matrix.getD k false then
+      [(k / I.n, k % I.n)]
+    else []
+  let row (u : Fin I.n) : List (ℕ × ℕ) :=
+    (List.finRange (I.n - (u.val + 1))).flatMap fun d =>
+      let v : Fin I.n := ⟨u.val + 1 + d.val, Nat.add_lt_of_lt_sub' d.isLt⟩
+      if I.adj u v then [(u.val, v.val)] else []
+  have hfin (m : ℕ) : (List.finRange m).map Fin.val = List.range m :=
+    List.ext_getElem (by simp only [List.length_map, List.length_finRange, List.length_range])
+      fun _ _ _ => by
+        simp only [List.getElem_map, List.getElem_finRange, List.getElem_range, Fin.val_cast]
+  have hrange : ∀ m, (List.range m).flatMap (fun u => (List.range I.n).map (u * I.n + ·)) =
+      List.range (m * I.n) := by
+    intro m
+    induction m with
+    | zero => simp only [Nat.zero_mul, List.range_zero, List.flatMap_nil]
+    | succ m ih =>
+      rw [List.range_succ, List.flatMap_append, ih, List.flatMap_singleton, Nat.succ_mul,
+        List.range_add]
+  have hinner (u : Fin I.n) (acc : List (ℕ × ℕ)) :
+      Fin.foldr (I.n - (u.val + 1)) (fun d acc =>
+        let v : Fin I.n := ⟨u.val + 1 + d.val, Nat.add_lt_of_lt_sub' d.isLt⟩
+        if I.adj u v then (u.val, v.val) :: acc else acc) acc = row u ++ acc := by
+    dsimp only [row]
+    rw [Fin.foldr_eq_finRange_foldr, List.flatMap_def, ← List.foldr_append_eq_append]
+    congr 1
+    funext d acc
+    split_ifs <;> rfl
+  change (List.range (I.n * I.n)).flatMap step = _
+  simp only [ofUSTCONImpl, hinner, Fin.foldr_eq_finRange_foldr, List.foldr_append_eq_append,
+    List.append_nil, ← List.flatMap_def]
+  rw [← hrange I.n, List.flatMap_assoc, ← hfin I.n, List.flatMap_map]
+  refine List.flatMap_congr fun u _ => ?_
+  have hdm (v : ℕ) (hv : v < I.n) :
+      (u.val * I.n + v) / I.n = u.val ∧ (u.val * I.n + v) % I.n = v :=
+    ⟨by rw [Nat.mul_comm, Nat.mul_add_div I.n_pos, Nat.div_eq_of_lt hv, Nat.add_zero],
+      by rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hv]⟩
+  have hsplit : List.range I.n =
+      List.range (u.val + 1) ++ (List.range (I.n - (u.val + 1))).map (u.val + 1 + ·) := by
+    rw [← List.range_add, Nat.add_sub_of_le u.isLt]
+  rw [List.flatMap_map, hfin, hsplit, List.flatMap_append]
+  have hpre : (List.range (u.val + 1)).flatMap (fun v => step (u.val * I.n + v)) = [] :=
+    List.flatMap_eq_nil_iff.2 fun v hv => by
+      have hv' : v < u.val + 1 := List.mem_range.1 hv
+      obtain ⟨hdiv, hmod⟩ := hdm v (lt_of_lt_of_le hv' u.isLt)
+      simp only [step, hdiv, hmod, show ¬ u.val < v by omega, decide_false, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte]
+  rw [hpre, List.nil_append, ← hfin (I.n - (u.val + 1)), List.map_map, List.flatMap_map]
+  refine List.flatMap_congr fun d _ => ?_
+  have hv : u.val + 1 + d.val < I.n := Nat.add_lt_of_lt_sub' d.isLt
+  obtain ⟨hdiv, hmod⟩ := hdm (u.val + 1 + d.val) hv
+  have hbit : I.toSTCONInstance.matrix.getD (u.val * I.n + (u.val + 1 + d.val)) false =
+      I.adj u ⟨u.val + 1 + d.val, hv⟩ :=
+    I.toSTCONInstance.getD_matrix u ⟨u.val + 1 + d.val, hv⟩
+  simp only [Function.comp_apply, step, hdiv, hmod, hbit,
+    show u.val < u.val + 1 + d.val by omega, decide_true, Bool.true_and]
 
 end UGAPInstance
 

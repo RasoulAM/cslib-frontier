@@ -272,24 +272,28 @@ section BinTreePeeling
 variable {V E : Type*}
 
 /-- An optional binary partition tree `o` partitions `Y` (or is `none` when `Y = ∅`), with every
-subtree edge cut in `G` bounded by `C`. -/
-def HasBoundedBinTree (G : Multigraph V E) (C : ℝ) (Y : Set V) : Option (BinTree V) → Prop
+subtree edge cut in `G` bounded by `C`. The finite edge type ensures that natural cardinalities
+count every cut edge. -/
+-- Finiteness restricts the public domain; `ncard` itself does not require it.
+@[nolint unusedArguments]
+def HasBoundedBinTree [Finite E] (G : Multigraph V E) (C : ℝ) (Y : Set V) :
+    Option (BinTree V) → Prop
   | none => Y = ∅
   | some t => t.IsPartition Y ∧ ∀ S, t.IsSubtreeSet S → ((G.edgeCut S).ncard : ℝ) ≤ C
 
 /-- `HasBoundedBinTree` at `none` asserts that `Y` is empty. -/
-@[simp] theorem hasBoundedBinTree_none_iff {G : Multigraph V E} {C : ℝ} {Y : Set V} :
+@[simp] theorem hasBoundedBinTree_none_iff [Finite E] {G : Multigraph V E} {C : ℝ} {Y : Set V} :
     HasBoundedBinTree G C Y none ↔ Y = ∅ := by
   rfl
 
 /-- `HasBoundedBinTree` at `some t` asserts `t.IsPartition Y` and the subtree cut bound `C`. -/
-@[simp] theorem hasBoundedBinTree_some_iff {G : Multigraph V E} {C : ℝ} {Y : Set V}
+@[simp] theorem hasBoundedBinTree_some_iff [Finite E] {G : Multigraph V E} {C : ℝ} {Y : Set V}
     {t : BinTree V} :
     HasBoundedBinTree G C Y (some t) ↔
       t.IsPartition Y ∧ ∀ S, t.IsSubtreeSet S → ((G.edgeCut S).ncard : ℝ) ≤ C := by
   rfl
 
-private theorem HasBoundedBinTree.toIsPartition {G : Multigraph V E} {C : ℝ} {Y : Set V}
+private theorem HasBoundedBinTree.toIsPartition [Finite E] {G : Multigraph V E} {C : ℝ} {Y : Set V}
     {o : Option (BinTree V)} :
     HasBoundedBinTree G C Y o → match o with | none => Y = ∅ | some t => t.IsPartition Y := by
   cases o with
@@ -298,7 +302,7 @@ private theorem HasBoundedBinTree.toIsPartition {G : Multigraph V E} {C : ℝ} {
 
 /-- Joins two `HasBoundedBinTree` trees for disjoint subsets `Y₁` and `Y₂` with subtree edge cuts
 bounded by `C` into one for `Y = Y₁ ∪ Y₂`, given `|G.edgeCut Y| ≤ C`. -/
-theorem joinOpt_isPartition_cut {G : Multigraph V E} {C : ℝ}
+theorem joinOpt_isPartition_cut [Finite E] {G : Multigraph V E} {C : ℝ}
     {Y₁ Y₂ Y : Set V} (hdisj : Disjoint Y₁ Y₂) (hunion : Y₁ ∪ Y₂ = Y)
     (hcutY : ((G.edgeCut Y).ncard : ℝ) ≤ C) {o₁ o₂ : Option (BinTree V)}
     (ho₁ : HasBoundedBinTree G C Y₁ o₁) (ho₂ : HasBoundedBinTree G C Y₂ o₂) :
@@ -432,6 +436,62 @@ theorem exists_binTree_of_subset [Finite V] [Finite E] {G : Multigraph V E}
     have : 3 * stepAlpha 4 (11 / 25) ≤ (134 / 1000 : ℝ) := by norm_num [stepAlpha]
     linarith
   exact exists_binTree_iter hloop h3 hq hρ₀ hρ hstrad large hβ 4 le_rfl hpeel Y hY hcutY
+
+/-- Negative infinite-edge regression guard: `HasBoundedBinTree` rejects multigraphs with an
+infinite edge type (where `Set.ncard` returns `0` on infinite edge cuts). -/
+private example :
+    let G : Multigraph Bool ℕ := ⟨fun _ => false, fun _ => true⟩
+    (G.edgeCut {false}).Infinite ∧ (G.edgeCut {false}).ncard = 0 := by
+  intro G
+  have hcut : G.edgeCut {false} = Set.univ := by
+    ext e
+    simp [Multigraph.edgeCut, G]
+  fail_if_success have : Prop :=
+    HasBoundedBinTree G 0 Set.univ (some (.node (.leaf false) (.leaf true)))
+  exact ⟨hcut ▸ Set.infinite_univ, hcut ▸ Set.Infinite.ncard Set.infinite_univ⟩
+
+/-- Positive and negative finite-edge witnesses: on three parallel edges between `false` and
+`true`, the two-leaf tree satisfies `HasBoundedBinTree` at cap `3` and fails at cap `2`. -/
+private example :
+    let G : Multigraph Bool (Fin 3) := ⟨fun _ => false, fun _ => true⟩
+    let t : BinTree Bool := .node (.leaf false) (.leaf true)
+    HasBoundedBinTree G 3 Set.univ (some t) ∧ ¬ HasBoundedBinTree G 2 Set.univ (some t) := by
+  intro G t
+  have hpart : t.IsPartition Set.univ := by
+    have hunion : ({false} : Set Bool) ∪ {true} = Set.univ := by
+      ext b
+      cases b <;> simp
+    simpa [hunion] using BinTree.isPartition_node
+      (BinTree.isPartition_leaf false) (BinTree.isPartition_leaf true) (by simp)
+  have hcutF : (G.edgeCut {false}).ncard = 3 := by
+    have h : G.edgeCut {false} = Set.univ := by
+      ext e
+      simp [Multigraph.edgeCut, G]
+    rw [h, Set.ncard_univ, Nat.card_eq_fintype_card, Fintype.card_fin]
+  have hcutT : (G.edgeCut {true}).ncard = 3 := by
+    have h : G.edgeCut {true} = Set.univ := by
+      ext e
+      simp [Multigraph.edgeCut, G]
+    rw [h, Set.ncard_univ, Nat.card_eq_fintype_card, Fintype.card_fin]
+  have hsubF : t.IsSubtreeSet {false} := by
+    simpa [t] using
+      BinTree.IsSubtreeSet.left (r := .leaf true) (BinTree.IsSubtreeSet.here (.leaf false))
+  refine ⟨⟨hpart, fun S hS => ?_⟩, fun h2 => ?_⟩
+  · dsimp only [t] at hS
+    cases hS with
+    | here =>
+      have hu : (BinTree.node (.leaf false) (.leaf true)).leafSet = Set.univ := hpart.2
+      rw [hu, Multigraph.edgeCut_univ, ncard_empty, Nat.cast_zero]
+      norm_num
+    | left hl =>
+      cases hl with
+      | here => simp [hcutF]
+    | right hr =>
+      cases hr with
+      | here => simp [hcutT]
+  · have hle := h2.2 {false} hsubF
+    rw [hcutF] at hle
+    norm_num at hle
 
 end BinTreePeeling
 

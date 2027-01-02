@@ -173,7 +173,6 @@ admits debit `2` (respecting the cross-branch guard when enabled). -/
 private lemma eval_challengeLoop_debit2_true {preRounds : ℕ}
     (adv : UnlinkAdversary CommitKey PK Context C Nullifier Proof Sig Unit preRounds 1)
     (hbound : 3 ≤ bound) (pk : PK) (ctx : Context) (mkSig : Target → Sig)
-    (hmksig : ∀ t, S.verify pk t (mkSig t) = true)
     (hchoose : ∀ st, adv.chooseChallenge 0 st = pure ⟨2, ()⟩)
     (hfin : ∀ st nf d cPrime pi,
       adv.finalizeChallenge 0 st nf d cPrime pi = pure ⟨0, mkSig (tag cPrime 0), ()⟩)
@@ -214,7 +213,7 @@ private lemma eval_challengeLoop_debit2_true {preRounds : ℕ}
     simp [← hnote_com, hnote_sig, hsum_ge, hsum_lt, hnote_bal, hnote_ref, h2]
   rw [bind_realProofOracle_valid Com tag S bound sys ck hv]
   peel_binds piC
-  simp [hfin, hmksig, hguess, runWith_norm, pmf_norm, (Nat.zero_lt_of_lt h2).ne']
+  simp [hfin, hguess, runWith_norm, pmf_norm]
 
 /-- Helper showing a `challengeLoopOracle` debit-`2` call aborts immediately (`PMF.pure false`)
 whenever `balAct + refAct < 2` or `(guardBoth = true ∧ balOther + refOther < 2)`. -/
@@ -291,7 +290,7 @@ theorem balancePartitionInit_unguarded_advantage_eq_one
     refine eval_balancePartitionInit_eq Com nfGen tag S bound sys hbound pk ctx mkSig hmksig
       false false true fun ck nf0 r0 => ?_
     refine (eval_challengeLoop_debit2_true Com nfGen tag S bound sys adv hbound pk ctx mkSig
-      hmksig (fun _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ => rfl) ck false
+      (fun _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ => rfl) ck false
       ⟨nf0, 2, r0, Com.eval ck ⟨nf0, ctx, 2⟩ r0, 0,
         mkSig (tag (Com.eval ck ⟨nf0, ctx, 2⟩ r0) 0)⟩
       1 0 le_rfl h0 (fun h => Bool.noConfusion h) (fun h => Bool.noConfusion h) rfl
@@ -430,7 +429,7 @@ theorem balancePartitionRefund_unguarded_advantage_eq_one
       cases b
       · simp only [preLoopOracle, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
         refine (eval_challengeLoop_debit2_true Com nfGen tag S bound sys adv (by omega) pk ctx
-          mkSig hmksig (fun _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ => rfl) ck false
+          mkSig (fun _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ => rfl) ck false
           ⟨nf0', 1, r0', _, 2, _⟩ 1 0 (Nat.le_succ 2) h1 (fun h => Bool.noConfusion h)
           (fun h => Bool.noConfusion h) rfl h1 h2 (hmksig _)).trans ?_
         simp only [PMF.bind_const]

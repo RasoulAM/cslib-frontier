@@ -53,7 +53,8 @@ formalization below is our own reading of p. 534, in the style of the deletion c
   negative checks: `11` is not an output of `substitution 1 2` on `00`, and `000` is not an
   output of `insertion 1 2` on `0`.
 
-`ChannelsSIDCorrecting` proves Theorem 4.2 (p. 535) for SID channels that only substitute.
+`ChannelsSIDCorrecting` proves Theorem 4.2 (p. 535) for SID channels that only substitute, and
+`ChannelsSIDDecide` for all SID channels.
 -/
 
 @[expose] public section
@@ -97,6 +98,12 @@ instance : Inhabited (SIDEdit α) := ⟨{}⟩
 
 @[simp]
 theorem ins_default : (default : SIDEdit α).ins = [] := rfl
+
+@[simp]
+theorem del_default : (default : SIDEdit α).del = false := rfl
+
+@[simp]
+theorem sub_default : (default : SIDEdit α).sub = none := rfl
 
 /-- The output for the input symbol `a`. -/
 def apply (x : SIDEdit α) (a : α) : List α :=

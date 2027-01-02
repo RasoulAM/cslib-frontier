@@ -15,34 +15,42 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
 /-!
-# BGV Digit Extraction and Bootstrapping with Chen–Han Optimal Lifting Polynomials
+# BGV Digit Extraction and Bootstrapping with Chen-Han Lifting Polynomials
 
 Instantiates the generic BGV digit-extraction and full-polynomial bootstrapping framework in
-`CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean` with the optimal-degree Chen–Han
+`CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean` with the falling-factorial Newton
 lowest-digit-retention polynomials `Cslib.ForMathlib.Polynomial.chenHanLiftPoly` from
-`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean` (background: [ChenHan2018]):
+`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean` (realizing the degree bound
+`(ℓ - 1) * (p - 1) + 1` of [ChenHan2018], Section 3.2, Lemma 3, and proved degree-minimal in
+`ChenHan.lean`):
 
 1. **Digit extraction** (`bgvDigitExtractChenHan`, `bgvDigitExtractChenHan_zero`,
    `bgvDigitExtractChenHanNoise`, `bgvDigitExtractChenHan_phase_and_noise_le`,
    `bgvDigitExtractChenHanNoise_le_beigelTarui`): iterates `r` digit-stripping steps via
-   `bgvDigitExtractWith (chenHanLiftPoly p)` at the optimal degree `(ℓ - 1) * (p - 1) + 1`,
-   guarding `hq`, `hrlk`, and `he_rlk` sharply on `r ≠ 0 →`.
+   `bgvDigitExtractWith (chenHanLiftPoly p)` at degree `(ℓ - 1) * (p - 1) + 1`, guarding `hq`,
+   `hrlk`, and `he_rlk` sharply on `r ≠ 0 →`, together with a library-original noise comparison
+   against the [BeigelTarui1994]-based `bgvDigitExtractNoise`.
 2. **Full-polynomial bootstrapping** (`bgvBootstrapChenHan`, `bgvBootstrapChenHanNoise`,
    `bgvBootstrapChenHan_phase_and_noise_le`, `bgvBootstrapChenHan_decrypt_eq`,
    `bgvBootstrapChenHanNoise_le_beigelTarui`): instantiates `bgvBootstrapWith` and
    `bgvBootstrapNoiseWith` with `chenHanLiftPoly p` and `(ℓ - 1) * (p - 1) + 1`, proving exact
    decryption under `hmargin`, `Nat.Coprime p Q`, and `2 * bgvBootstrapChenHanNoise ... < Q`, plus
-   universal noise dominance over Beigel–Tarui `bgvBootstrapNoise`.
+   library-original universal noise dominance over the [BeigelTarui1994]-based `bgvBootstrapNoise`
+   ([ChenHan2018] contains no degree lower bound or Beigel-Tarui comparison).
 
 ## Scope
 
 Deterministic algebraic and worst-case `ℓ_∞` noise bounds for prime-power plaintext moduli
 `p ^ e` with `r` noise-extraction digits and target ciphertext modulus `Q` satisfying
-`Nat.Coprime p Q`, reusing `bgvDigitExtractWith` and `bgvBootstrapWith`. As in
-`CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean`, the modulus-switching margin `hmargin`
-is unsatisfiable at `r = 0` when `0 < q₀` (and at `p = 2, r = 1`); packed-slot `CoeffToSlot` /
-`SlotToCoeff`, RNS/NTT execution, probabilistic noise tails, and circular-security reductions are
-out of scope.
+`Nat.Coprime p Q`, reusing `bgvDigitExtractWith` and `bgvBootstrapWith`. Only the existence of
+degree `≤ (ℓ - 1) * (p - 1) + 1` lowest-digit-removal polynomials ([ChenHan2018], Section 3.2,
+Lemma 3) and their FV/BGV bootstrapping application are from [ChenHan2018]; the explicit
+falling-factorial Newton construction, degree minimality in `ChenHan.lean`, and noise comparisons
+against `bgvDigitExtractNoise` / `bgvBootstrapNoise` are library-original. As in
+`CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean`, the modulus-switching margin
+`hmargin` is unsatisfiable at `r = 0` when `0 < q₀` (and at `p = 2, r = 1`); packed-slot
+`CoeffToSlot` / `SlotToCoeff`, RNS/NTT execution, probabilistic noise tails, and circular-security
+reductions are out of scope.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -51,24 +59,24 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHan`: `r`-step BGV digit extraction instantiated with
   `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHanNoise`: computable worst-case `ℓ_∞` noise bound
-  for `bgvDigitExtractChenHan` at the optimal degree `(ℓ - 1) * (p - 1) + 1`.
+  for `bgvDigitExtractChenHan` at degree `(ℓ - 1) * (p - 1) + 1` (proved minimal in `ChenHan.lean`).
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHan`: full-polynomial BGV bootstrapping instantiated with
   `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHanNoise`: computable worst-case `ℓ_∞` noise bound for
-  `bgvBootstrapChenHan` at the optimal degree `(ℓ - 1) * (p - 1) + 1`.
+  `bgvBootstrapChenHan` at degree `(ℓ - 1) * (p - 1) + 1` (proved minimal in `ChenHan.lean`).
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHan_zero`: zero-step identity.
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHan_phase_and_noise_le`: phase invariant and `ℓ_∞`
   noise bound for `bgvDigitExtractChenHan`.
-* `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHanNoise_le_beigelTarui`:
+* `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHanNoise_le_beigelTarui`: library-original comparison
   `bgvDigitExtractChenHanNoise ≤ bgvDigitExtractNoise` for all `p ≠ 1` and all `e, r`.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHan_phase_and_noise_le`: full-polynomial phase invariant
   and `ℓ_∞` noise bound for `bgvBootstrapChenHan`.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHan_decrypt_eq`: exact decryption correctness for
   `bgvBootstrapChenHan`.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHanNoise_le_beigelTarui`:
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHanNoise_le_beigelTarui`: library-original comparison
   `bgvBootstrapChenHanNoise ≤ bgvBootstrapNoise` for all `p, e, r`.
 
 ## References
@@ -76,7 +84,14 @@ No `CslibFrontierResults/` entry is claimed.
 Background references only.
 
 * [H. Chen and K. Han, *Homomorphic Lower Digits Removal and Improved FHE
-  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315–337, Springer, 2018.
+  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315-337, Springer, 2018; Cryptology
+  ePrint Archive, Report 2018/067, Section 3.2, Lemma 3: existence of lowest-digit-removal
+  polynomials of degree at most `(ℓ - 1) * (p - 1) + 1` and FV/BGV bootstrapping background (no
+  degree lower bound or Beigel-Tarui comparison).
+* [R. Beigel and J. Tarui, *On ACC*][BeigelTarui1994], Computational Complexity 4(4), pp. 350-366,
+  1994: background for `bgvDigitExtractNoise` and `bgvBootstrapNoise` compared in
+  `bgvDigitExtractChenHanNoise_le_beigelTarui` and `bgvBootstrapChenHanNoise_le_beigelTarui` (not
+  cited in [ChenHan2018]).
 -/
 
 public section
@@ -85,22 +100,22 @@ namespace Cslib.Crypto.RLWE.BGV
 
 open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial
 
-/-! ### 1. Chen–Han Optimal-Degree BGV Digit Extraction -/
+/-! ### 1. Chen-Han BGV Digit Extraction -/
 
-/-- `r`-step BGV digit extraction instantiated with the optimal-degree Chen–Han lifting polynomials
-`chenHanLiftPoly p`. -/
+/-- `r`-step BGV digit extraction instantiated with the lifting polynomials `chenHanLiftPoly p` of
+degree at most `(ℓ - 1) * (p - 1) + 1` at precision `p ^ ℓ`. -/
 @[expose] noncomputable def bgvDigitExtractChenHan {d Q : ℕ} (p e b ksLen : ℕ)
     (rlk : KeySwitchKey d Q ksLen) : ℕ → Ciphertext d Q → Ciphertext d Q :=
   bgvDigitExtractWith (chenHanLiftPoly p) p e b ksLen rlk
 
-/-- Zero-step Chen–Han BGV digit extraction is the identity on ciphertexts. -/
+/-- Zero-step Chen-Han BGV digit extraction is the identity on ciphertexts. -/
 @[simp] theorem bgvDigitExtractChenHan_zero {d Q : ℕ} (p e b ksLen : ℕ)
     (rlk : KeySwitchKey d Q ksLen) (ct : Ciphertext d Q) :
     bgvDigitExtractChenHan p e b ksLen rlk 0 ct = ct :=
   bgvDigitExtractWith_zero (chenHanLiftPoly p) p e b ksLen rlk ct
 
-/-- Computable worst-case `ℓ_∞` noise bound for `bgvDigitExtractChenHan` at the optimal Chen–Han
-degree `(ℓ - 1) * (p - 1) + 1`. -/
+/-- Computable worst-case `ℓ_∞` noise bound for `bgvDigitExtractChenHan` at degree
+`(ℓ - 1) * (p - 1) + 1`. -/
 @[expose] def bgvDigitExtractChenHanNoise (d p e T_max b ksLen kskBd : ℕ) : ℕ → ℕ → ℕ :=
   bgvDigitExtractNoiseWith (fun ℓ => (ℓ - 1) * (p - 1) + 1) d p e T_max b ksLen kskBd
 
@@ -152,8 +167,8 @@ private theorem chenHan_deg_le_beigelTarui {p ℓ : ℕ} (hp : 2 ≤ p) (hℓ : 
   have h2 : 1 ≤ ℓ * (p - 1) := Nat.mul_pos (by omega) (by omega)
   omega
 
-/-- For all `p ≠ 1` and all `e, r`, Chen–Han BGV digit extraction has a worst-case `ℓ_∞` noise
-bound no larger than `bgvDigitExtractNoise`. -/
+/-- Library-original noise comparison: for all `p ≠ 1` and all `e, r`, Chen-Han BGV digit extraction
+has a worst-case `ℓ_∞` noise bound no larger than the Beigel-Tarui-based `bgvDigitExtractNoise`. -/
 theorem bgvDigitExtractChenHanNoise_le_beigelTarui {d p e T_max b ksLen kskBd : ℕ}
     (hp : p ≠ 1) (r B : ℕ) :
     bgvDigitExtractChenHanNoise d p e T_max b ksLen kskBd r B ≤
@@ -166,7 +181,7 @@ theorem bgvDigitExtractChenHanNoise_le_beigelTarui {d p e T_max b ksLen kskBd : 
     exact bgvDigitExtractNoiseWith_mono
       (fun ℓ hℓ => chenHan_deg_le_beigelTarui (by omega) (by omega)) r le_rfl
 
-/-! ### 2. Chen–Han Optimal-Degree Full-Polynomial BGV Bootstrapping -/
+/-! ### 2. Chen-Han Full-Polynomial BGV Bootstrapping -/
 
 /-- Full-polynomial BGV bootstrapping instantiated with `chenHanLiftPoly p`. -/
 @[expose] noncomputable def bgvBootstrapChenHan {d q_in q₀ Q : ℕ} (p e r b ksLen : ℕ)
@@ -174,8 +189,8 @@ theorem bgvDigitExtractChenHanNoise_le_beigelTarui {d p e T_max b ksLen kskBd : 
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   bgvBootstrapWith (q₀ := q₀) (chenHanLiftPoly p) p e r b ksLen rlk bk ct_in
 
-/-- Computable worst-case `ℓ_∞` noise bound for `bgvBootstrapChenHan` at the optimal Chen–Han
-degree `(ℓ - 1) * (p - 1) + 1`. -/
+/-- Computable worst-case `ℓ_∞` noise bound for `bgvBootstrapChenHan` at degree
+`(ℓ - 1) * (p - 1) + 1`. -/
 @[expose] def bgvBootstrapChenHanNoise (d p e r b ksLen kskBd B_bk q₀ : ℕ) : ℕ :=
   bgvBootstrapNoiseWith (fun ℓ => (ℓ - 1) * (p - 1) + 1) d p e r b ksLen kskBd B_bk q₀
 
@@ -252,9 +267,10 @@ theorem bgvBootstrapChenHan_decrypt_eq {d q_in q₀ Q p e r b ksLen kskBd B_s B_
     hmod hcop hQ_len s_in s_out hs_in rlk e_rlk hrlk he_rlk bk e_bk hbk he_bk
     ct_in v_in m hph hm hv_in hmargin hQ
 
-/-- For all `p, e, r`, Chen–Han full-polynomial BGV bootstrapping achieves a worst-case `ℓ_∞`
-noise bound no larger than Beigel–Tarui `bgvBootstrapNoise` (`p = 0` divides by `0`, `p = 1` zeroes
-the `ZMod 1` factor, and `2 ≤ p` follows from `chenHan_deg_le_beigelTarui`). -/
+/-- Library-original noise comparison: for all `p, e, r`, Chen-Han full-polynomial BGV
+bootstrapping achieves a worst-case `ℓ_∞` noise bound no larger than the Beigel-Tarui-based
+`bgvBootstrapNoise` (`p = 0` divides by `0`, `p = 1` zeroes the `ZMod 1` factor, and `2 ≤ p` follows
+from `chenHan_deg_le_beigelTarui`). -/
 theorem bgvBootstrapChenHanNoise_le_beigelTarui {d p e r b ksLen kskBd B_bk q₀ : ℕ} :
     bgvBootstrapChenHanNoise d p e r b ksLen kskBd B_bk q₀ ≤
       bgvBootstrapNoise d p e r b ksLen kskBd B_bk q₀ := by

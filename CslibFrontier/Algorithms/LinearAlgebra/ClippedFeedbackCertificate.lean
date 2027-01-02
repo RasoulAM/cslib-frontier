@@ -227,8 +227,8 @@ theorem isStorage_of_check (h : c.check G g = true) :
     rw [mulVec_mulVec, hPB, ← mulVec_mulVec, dotProduct_mulVec, vecMul_transpose]
     simp only [dotProduct, mulVec_diagonal]
     exact Finset.sum_congr rfl fun k _ => by ring
-  have hPs : ((ofLists n n c.P).map ((↑) : ℚ → ℝ))ᵀ = (ofLists n n c.P).map (↑) := by
-    simpa using (c.storage.posDef_of_checkPosDef hP).isHermitian.eq
+  have hPs : ((ofLists n n c.P).map ((↑) : ℚ → ℝ))ᵀ = (ofLists n n c.P).map (↑) :=
+    (c.storage.posDef_of_checkPosDef hP).isHermitian.isSymm.eq
   rw [sub_mulVec, ← mulVec_mulVec, ← mulVec_mulVec, mulVec_sub, dotProduct_sub, hγ,
     dotProduct_mulVec, ← mulVec_transpose, hPs, sub_eq_add_neg]
   refine lt_of_eq_of_lt (congrArg₂ (· + -·) rfl (Finset.sum_congr rfl fun k _ => ?_)) h

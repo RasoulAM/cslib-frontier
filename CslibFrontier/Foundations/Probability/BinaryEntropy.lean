@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
+public import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
@@ -30,6 +31,8 @@ single proof.
 
 ## Main results
 
+* `Cslib.Probability.qaryEntropy_lt_tangent`: strict concavity in tangent form.
+
 * `Cslib.Probability.binaryEntropy_zero`, `Cslib.Probability.binaryEntropy_one`,
   `Cslib.Probability.binaryEntropy_two_inv`, `Cslib.Probability.binaryEntropy_symm`: normalization
   and reflection symmetry of base-2 binary entropy.
@@ -38,15 +41,66 @@ single proof.
   binary entropy gap `Real.log 2 - Real.binEntropy p` in nats.
 * `Cslib.Probability.binaryEntropy_le_one_sub_sq_div_four`: elementary base-2 quadratic bound
   `binaryEntropy p ≤ 1 - (2 * p - 1) ^ 2 / 4`.
+* `Cslib.Probability.binEntropy_le_four_mul_sqrt_mul_one_sub`: unconditional square-root upper
+  bound `Real.binEntropy x ≤ 4 * Real.sqrt (x * (1 - x))` in nats.
 -/
 
 public section
 
 namespace Cslib.Probability
 
+open Real Set in
+/-- The q-ary entropy graph is strictly below any interior tangent at every other
+point of the probability interval [Roth2006], Problem 4.31(3), p. 133. -/
+theorem qaryEntropy_lt_tangent {q : ℕ} {θ x : ℝ} (hθ : θ ∈ Set.Ioo 0 1)
+    (hx : x ∈ Set.Icc 0 1) (hne : x ≠ θ) :
+    qaryEntropy q x < qaryEntropy q θ + deriv (qaryEntropy q) θ * (x - θ) := by
+  have hd := hasDerivAt_qaryEntropy (q := q) hθ.1.ne' hθ.2.ne
+  rw [hd.deriv]
+  rcases lt_or_gt_of_ne hne with h | h
+  · have hs := strictConcaveOn_qaryEntropy.lt_slope_of_hasDerivAt hx (Ioo_subset_Icc_self hθ) h hd
+    rw [slope_def_field, lt_div_iff₀ (sub_pos.mpr h)] at hs
+    linarith
+  · have hs := strictConcaveOn_qaryEntropy.slope_lt_of_hasDerivAt (Ioo_subset_Icc_self hθ) hx h hd
+    rw [slope_def_field, div_lt_iff₀ (sub_pos.mpr h)] at hs
+    linarith
+
+
 /-- Base-2 binary entropy `H₂(p) = (-p log₂ p - (1 - p) log₂ (1 - p))`. -/
 @[expose] noncomputable def binaryEntropy (p : ℝ) : ℝ :=
   Real.binEntropy p / Real.log 2
+
+private lemma deriv_binaryEntropy :
+    deriv binaryEntropy = fun p => (Real.log (1 - p) - Real.log p) / Real.log 2 := by
+  funext p
+  unfold binaryEntropy
+  rw [deriv_div_const, Real.deriv_binEntropy]
+
+open Filter Topology Real in
+/-- The slope of binary entropy in bits tends to positive infinity from the right at zero
+([PolyanskiyWu2025], Example 1.1, p. 9). -/
+theorem tendsto_deriv_binaryEntropy_zero :
+    Tendsto (deriv binaryEntropy) (𝓝[>] 0) atTop := by
+  have h : Tendsto (fun x : ℝ => log (1 - x)) (𝓝[>] 0) (𝓝 (log (1 - 0))) :=
+    ((continuousAt_const.sub continuousAt_id).log (by norm_num)).continuousWithinAt
+  simpa only [deriv_binaryEntropy, sub_eq_add_neg,
+    Function.comp_def] using (h.add_atTop (tendsto_neg_atBot_atTop.comp
+      tendsto_log_nhdsGT_zero)).atTop_div_const (log_pos (by norm_num : (1 : ℝ) < 2))
+
+open Filter Topology Real in
+/-- The slope of binary entropy in bits tends to negative infinity from the left at one
+([PolyanskiyWu2025], Example 1.1, p. 9). -/
+theorem tendsto_deriv_binaryEntropy_one :
+    Tendsto (deriv binaryEntropy) (𝓝[<] 1) atBot := by
+  have h : Tendsto (fun x : ℝ => 1 - x) (𝓝[<] 1) (𝓝[>] 0) := by
+    refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+    · simpa only [sub_self, id_eq] using
+        (tendsto_const_nhds (x := (1 : ℝ))).sub
+          (tendsto_id.mono_left (nhdsWithin_le_nhds (a := (1 : ℝ)) (s := Set.Iio 1)))
+    · exact eventually_mem_nhdsWithin.mono fun _ hx => sub_pos.mpr hx
+  simpa only [deriv_binaryEntropy, Function.comp_def,
+    sub_sub_cancel, ← neg_div, neg_sub] using
+    tendsto_neg_atTop_atBot.comp (tendsto_deriv_binaryEntropy_zero.comp h)
 
 /-- `binaryEntropy 0 = 0`. -/
 @[simp, scoped grind =]
@@ -156,15 +210,53 @@ theorem binaryEntropy_le_one_sub_sq_div_four {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p 
   rw [binaryEntropy, div_le_iff₀ hlog2_pos]
   nlinarith [sq_nonneg (2 * p - 1)]
 
+/-- **Square-root upper bound on binary entropy (in nats)**: for all `x : ℝ`,
+`Real.binEntropy x ≤ 4 * Real.sqrt (x * (1 - x))`. -/
+theorem binEntropy_le_four_mul_sqrt_mul_one_sub (x : ℝ) :
+    Real.binEntropy x ≤ 4 * Real.sqrt (x * (1 - x)) := by
+  have hneg {t : ℝ} (ht : t < 0) : Real.binEntropy t ≤ 0 := by
+    rw [Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, Real.negMulLog, Real.negMulLog,
+      ← Real.log_neg_eq_log]
+    have hle : Real.log (-t) ≤ Real.log (1 - t) := Real.log_le_log (by linarith) (by linarith)
+    have hnn : 0 ≤ Real.log (1 - t) := Real.log_nonneg (by linarith)
+    nlinarith
+  rcases lt_or_ge x 0 with hx0 | hx0
+  · exact (hneg hx0).trans (by positivity)
+  rcases lt_or_ge 1 x with hx1 | hx1
+  · have hsym : Real.binEntropy x = Real.binEntropy (1 - x) := by
+      rw [Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub,
+        Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, sub_sub_cancel, add_comm]
+    exact (hsym.trans_le (hneg (by linarith))).trans (by positivity)
+  have hterm {t : ℝ} (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
+      -t * Real.log t ≤ 2 * Real.sqrt (t * (1 - t)) := by
+    rcases ht0.eq_or_lt with rfl | htpos
+    · simp
+    have hlog := Real.log_le_sub_one_of_pos (inv_pos.2 (Real.sqrt_pos.2 htpos))
+    rw [Real.log_inv, Real.log_sqrt ht0] at hlog
+    have hmul := mul_le_mul_of_nonneg_left hlog (by positivity : 0 ≤ 2 * t)
+    have hinv : t * (Real.sqrt t)⁻¹ = Real.sqrt t := by
+      rw [← div_eq_mul_inv, div_eq_iff (Real.sqrt_pos.2 htpos).ne', Real.mul_self_sqrt ht0]
+    nlinarith [hmul, hinv, Real.sq_sqrt ht0, Real.sq_sqrt (mul_nonneg ht0 (sub_nonneg.2 ht1)),
+      Real.sqrt_nonneg t, Real.sqrt_nonneg (t * (1 - t)),
+      mul_nonneg ht0 (show 0 ≤ Real.sqrt t - t by
+        nlinarith [Real.sq_sqrt ht0, Real.sqrt_nonneg t])]
+  rw [Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, Real.negMulLog, Real.negMulLog]
+  have hb := hterm (sub_nonneg.2 hx1) (by linarith)
+  rw [show (1 - x) * (1 - (1 - x)) = x * (1 - x) by ring] at hb
+  linarith [hterm hx0 hx1, hb]
+
 /-! ### Non-vacuity and boundary witnesses -/
 
-/-- Exact tightness at `p = 2⁻¹` and strict slack at `p = 3 / 4` and `p = 0`. -/
+/-- Exact tightness at `p = 2⁻¹` and strict slack at `p = 3 / 4`, `p = 0`, and outside `[0, 1]`. -/
 private example :
     binaryEntropy 0 = 0 ∧
     binaryEntropy (2 : ℝ)⁻¹ = 1 ∧
     binaryEntropy 1 = 0 ∧
-    binaryEntropy (3 / 4 : ℝ) ≤ 15 / 16 := by
-  refine ⟨by simp, by simp, by simp, ?_⟩
+    binaryEntropy (3 / 4 : ℝ) ≤ 15 / 16 ∧
+    Real.binEntropy (-1 : ℝ) ≤ 4 * Real.sqrt ((-1 : ℝ) * (1 - (-1))) ∧
+    Real.binEntropy (2 : ℝ) ≤ 4 * Real.sqrt ((2 : ℝ) * (1 - 2)) := by
+  refine ⟨by simp, by simp, by simp, ?_,
+    binEntropy_le_four_mul_sqrt_mul_one_sub (-1), binEntropy_le_four_mul_sqrt_mul_one_sub 2⟩
   have h := binaryEntropy_le_one_sub_sq_div_four (p := (3 / 4 : ℝ)) (by norm_num) (by norm_num)
   linarith
 

@@ -11,8 +11,8 @@ public import Cslib.Computability.Circuit.Basic
 public import CslibFrontier.Init
 public import Mathlib.Data.ZMod.Basic
 import Cslib.Computability.Circuit.Depth
+import CslibFrontier.Foundations.Data.BitString.ZModTwo
 import CslibFrontier.Foundations.Data.ConfigSpace
-import Mathlib.FieldTheory.Finite.Basic
 
 /-!
 # Complete 256-function `NC⁰_3` partition and deterministic Tier-I `Avoid`
@@ -66,6 +66,8 @@ row-echelon algorithm (which performs at most `n + 1` row-echelon insertions; lo
   `Cslib.Circuits.Circuit (Cslib.Circuits.fullSignature 3 (ZMod 2))`.
 * `Cslib.KrawtchoukRigidity.solveTier1Avoid`: executable sorted row-echelon affine-fiber
   rank-climbing `Avoid` solver.
+* `Cslib.KrawtchoukRigidity.solveTier1AvoidVec`, `Cslib.KrawtchoukRigidity.solveTier1AvoidImpl`:
+  compiled materialized flat-array backend and `@[csimp]` implementation of `solveTier1Avoid`.
 
 ## Main results
 
@@ -90,6 +92,8 @@ row-echelon algorithm (which performs at most `n + 1` row-echelon insertions; lo
   `Cslib.KrawtchoukRigidity.solveTier1Avoid_not_mem_range_toCircuit`: unconditional soundness of
   `solveTier1Avoid` for all mixed Tier-I circuits with `n + 1 ≤ m` (including via canonical
   `Cslib.Circuits.Circuit.eval`).
+* `Cslib.KrawtchoukRigidity.solveTier1Avoid_eq_solveTier1AvoidImpl`: unconditional `@[csimp]`
+  bridge proving `@solveTier1Avoid = @solveTier1AvoidImpl`.
 -/
 
 public section
@@ -926,5 +930,275 @@ theorem solveTier1Avoid_not_mem_range_toCircuit {n m : ℕ} (C : NC03Circuit n m
     (hm : n + 1 ≤ m) (hT1 : ∀ i : Fin m, tierOfJunta3 (C.gates i).tt = .tierI) :
     solveTier1Avoid C ∉ Set.range (C.toCircuit.eval Cslib.Circuits.fullInterpretation) :=
   funext C.toCircuit_eval ▸ solveTier1Avoid_not_mem_range C hm hT1
+
+/-! ### Materialized flat-array `@[csimp]` implementation for `solveTier1Avoid` -/
+
+/-- Flat-array row-echelon equation storing the coefficient vector in an `Array Bool`. -/
+private structure EchelonRowImpl (n : ℕ) : Type where
+  /-- Smallest index `u : Fin n` with nonzero coefficient. -/
+  piv : Fin n
+  /-- Materialized Boolean coefficient array of length `n`. -/
+  coeff : Array Bool
+  /-- Right-hand side bit. -/
+  rhs : Bool
+
+/-- Flat-array affine equation `(coeff, rhs)` returned by `liftEq3Impl` and `reduceEqImpl`. -/
+private structure EqImpl : Type where
+  /-- Materialized Boolean coefficient array. -/
+  coeff : Array Bool
+  /-- Right-hand side bit. -/
+  rhs : Bool
+
+/-- Flat-array counterpart of `InsertOutcome`. -/
+private inductive InsertOutcomeImpl (n : ℕ) : Type
+  | inconsistent
+  | redundant
+  | extended (basis : List (EchelonRowImpl n))
+
+private def arrToVec {n : ℕ} (c : Array Bool) : Fin n → ZMod 2 :=
+  fun u => ((c.getD u.val false).toNat : ZMod 2)
+
+private def EchelonRowImpl.toRow {n : ℕ} (row : EchelonRowImpl n) : EchelonRow n :=
+  ⟨row.piv, arrToVec row.coeff, (row.rhs.toNat : ZMod 2)⟩
+
+private def InsertOutcomeImpl.toOutcome {n : ℕ} : InsertOutcomeImpl n → InsertOutcome n
+  | .inconsistent => .inconsistent
+  | .redundant => .redundant
+  | .extended basis => .extended (basis.map EchelonRowImpl.toRow)
+
+/-- Conditionally flip entry `i` of `c` in place when `b = true`. -/
+@[inline] private def xorAt (c : Array Bool) (i : ℕ) (b : Bool) : Array Bool :=
+  if b then c.modify i (!·) else c
+
+/-- XOR `row` into `c` in place over indices `0 .. k - 1`. -/
+private def addRowImpl (row : Array Bool) : ℕ → Array Bool → Array Bool
+  | 0, c => c
+  | k + 1, c => addRowImpl row k (xorAt c k (row.getD k false))
+
+/-- Materialized `O(n)` counterpart of `liftEq3` using `Array.replicate` and in-place
+`Array.modify`. -/
+private def liftEq3Impl {n : ℕ} (w : Fin 3 → Fin n) (e : Nat × ZMod 2) : EqImpl :=
+  let c0 := Array.replicate n false
+  let c1 := xorAt c0 (w 0).val ((e.1 &&& 1) == 1)
+  let c2 := xorAt c1 (w 1).val (((e.1 >>> 1) &&& 1) == 1)
+  let c3 := xorAt c2 (w 2).val (((e.1 >>> 2) &&& 1) == 1)
+  ⟨c3, e.2 == 1⟩
+
+/-- Tail-recursive flat-array counterpart of `reduceEq`, mutating `c` in place. -/
+private def reduceEqImpl {n : ℕ} :
+    List (EchelonRowImpl n) → Array Bool → Bool → EqImpl
+  | [], c, r => ⟨c, r⟩
+  | row :: rest, c, r =>
+      if c.getD row.piv.val false then
+        reduceEqImpl rest (addRowImpl row.coeff c.size c) (xor r row.rhs)
+      else
+        reduceEqImpl rest c r
+
+/-- Tail-recursive scan from `i` to `n - 1` finding the first nonzero entry of `c`. -/
+private def firstNonzeroImpl (n : ℕ) (c : Array Bool) (i : ℕ) : Option (Fin n) :=
+  if hi : i < n then
+    if c.getD i false then some ⟨i, hi⟩ else firstNonzeroImpl n c (i + 1)
+  else
+    none
+termination_by n - i
+
+/-- Tail-recursive insertion of a flat-array echelon row into a pivot-sorted list. -/
+private def insertSortedRowImplAux {n : ℕ} (row : EchelonRowImpl n)
+    (acc : List (EchelonRowImpl n)) : List (EchelonRowImpl n) → List (EchelonRowImpl n)
+  | [] => acc.reverseAux [row]
+  | h :: t =>
+      if row.piv < h.piv then acc.reverseAux (row :: h :: t)
+      else insertSortedRowImplAux row (h :: acc) t
+
+/-- Tail-recursive flat-array counterpart of `insertEqsGo`, lifting each 3-variable equation on
+demand. -/
+private def insertEqsGoImpl {n : ℕ} (w : Fin 3 → Fin n) (cur : List (EchelonRowImpl n))
+    (grew : Bool) : List (Nat × ZMod 2) → InsertOutcomeImpl n
+  | [] => if grew then .extended cur else .redundant
+  | e :: rest =>
+      let lifted := liftEq3Impl w e
+      let reduced := reduceEqImpl cur lifted.coeff lifted.rhs
+      match firstNonzeroImpl n reduced.coeff 0 with
+      | none =>
+          if reduced.rhs then .inconsistent else insertEqsGoImpl w cur grew rest
+      | some p =>
+          insertEqsGoImpl w
+            (insertSortedRowImplAux ⟨p, reduced.coeff, reduced.rhs⟩ [] cur) true rest
+
+/-- Tail-recursive flat-array counterpart of `solveTier1AvoidAux`, updating `y` in place. -/
+private def solveTier1AvoidArr {n m : ℕ} (C : NC03Circuit n m) :
+    (i : ℕ) → List (EchelonRowImpl n) → Vector (ZMod 2) m → Vector (ZMod 2) m
+  | i, E, y =>
+      if hi : i < m then
+        let g := C.gates ⟨i, hi⟩
+        match fiberSpec3 g.tt with
+        | none => y
+        | some (.impossible r) => y.set i r hi
+        | some (.affine r eqs3) =>
+            match insertEqsGoImpl g.wires E false eqs3 with
+            | .inconsistent => y.set i r hi
+            | .redundant => y.set i (r + 1) hi
+            | .extended E' =>
+                solveTier1AvoidArr C (i + 1) E' (y.set i r hi)
+      else
+        y
+termination_by i _ _ => m - i
+
+/-- Compiled materialized flat-array `Vector` backend for `solveTier1Avoid`.
+Stores each echelon basis row in an `Array Bool`, performs `O(n)` in-place row XOR reductions, and
+updates the output `Vector (ZMod 2) m` in place once per circuit `C`. -/
+@[noinline] def solveTier1AvoidVec {n m : ℕ} (C : NC03Circuit n m) : Vector (ZMod 2) m :=
+  solveTier1AvoidArr C 0 [] (Vector.replicate m 0)
+
+/-- Compiled materialized flat-array implementation of `solveTier1Avoid` (wired via `@[csimp]`).
+Binds `solveTier1AvoidVec C` once before projecting output coordinates `j : Fin m` in `O(1)` so
+repeated coordinate lookups share a single solve. Across `module` boundaries, this wrapper unfolds
+by `rfl` to `fun j => (solveTier1AvoidVec C)[j.val]`, while `solveTier1AvoidVec` remains unexposed
+and opaque to `rfl`, preventing kernel reduction into the private vector worker. -/
+@[expose, macro_inline] def solveTier1AvoidImpl {n m : ℕ} (C : NC03Circuit n m) :
+    Fin m → ZMod 2 :=
+  have tbl : Vector (ZMod 2) m := solveTier1AvoidVec C
+  fun j => tbl[j.val]
+
+open scoped Cslib.BitString in
+private theorem decide_toNat_zmod2_ne_zero (b : Bool) :
+    decide ((b.toNat : ZMod 2) ≠ 0) = b := by
+  cases b <;> grind
+
+private theorem xorAt_size (c : Array Bool) (i : ℕ) (b : Bool) : (xorAt c i b).size = c.size := by
+  cases b <;> simp only [xorAt, Bool.false_eq_true, ↓reduceIte, Array.size_modify]
+
+private theorem xorAt_getD (c : Array Bool) (i u : ℕ) : ∀ (b : Bool), u < c.size →
+    (xorAt c i b).getD u false = xor (c.getD u false) (if i = u then b else false)
+  | false, _ => by simp only [xorAt, Bool.false_eq_true, ↓reduceIte, ite_self, Bool.xor_false]
+  | true, hu => by
+    simp only [xorAt, ↓reduceIte, Array.getD_eq_getD_getElem?, Array.getElem?_modify,
+      Array.getElem?_eq_getElem hu]
+    split_ifs <;> simp only [Option.map_some, Option.getD_some, Bool.xor_true, Bool.xor_false]
+
+private theorem addRowImpl_spec (row : Array Bool) : ∀ (k : ℕ) (c : Array Bool),
+    (addRowImpl row k c).size = c.size ∧
+      ∀ u, u < c.size → (addRowImpl row k c).getD u false =
+        if u < k then xor (c.getD u false) (row.getD u false) else c.getD u false
+  | 0, _ => ⟨rfl, fun _ _ => by simp only [addRowImpl, Nat.not_lt_zero, ↓reduceIte]⟩
+  | k + 1, c => by
+      obtain ⟨hsz, hget⟩ := addRowImpl_spec row k (xorAt c k (row.getD k false))
+      refine ⟨by rw [addRowImpl, hsz, xorAt_size], fun u hu => ?_⟩
+      rw [addRowImpl, hget u ((xorAt_size c k _).symm ▸ hu), xorAt_getD c k u _ hu]
+      by_cases h : u = k
+      · simp only [h, lt_irrefl, ↓reduceIte, Nat.lt_succ_self]
+      · simp only [Ne.symm h, ↓reduceIte, Bool.xor_false, Nat.lt_succ_iff_lt_or_eq, h, or_false]
+
+private theorem liftEq3Impl_spec {n : ℕ} (w : Fin 3 → Fin n) : ∀ e : Nat × ZMod 2,
+    (liftEq3Impl w e).coeff.size = n ∧
+      arrToVec (liftEq3Impl w e).coeff = (liftEq3 w e).1 ∧
+      ((liftEq3Impl w e).rhs.toNat : ZMod 2) = (liftEq3 w e).2
+  | ⟨m, r⟩ => by
+    refine ⟨by simp only [liftEq3Impl, xorAt_size, Array.size_replicate], funext fun u => ?_,
+      by fin_cases r <;> rfl⟩
+    simp only [arrToVec, liftEq3Impl, liftEq3, Fin.sum_univ_three, xorAt_getD, xorAt_size,
+      Array.size_replicate, u.isLt]
+    simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, u.isLt, ↓reduceIte,
+      Option.getD_some, Bool.false_xor, Cslib.BitString.natCast_toNat_eq_bitEquiv_symm,
+      Cslib.BitString.bitEquiv_symm_xor, apply_ite (⇑Cslib.BitString.bitEquiv.symm),
+      Cslib.BitString.bitEquiv_symm_false, maskToVec3, Fin.isValue, Fin.val_zero, Fin.val_one,
+      Fin.val_two, Nat.shiftRight_zero, Fin.ext_iff]
+    simp only [Cslib.BitString.bitEquiv_symm_apply, Cslib.BitString.bitVal]
+
+private theorem reduceEqImpl_spec {n : ℕ} :
+    ∀ (E : List (EchelonRowImpl n)) (c : Array Bool), c.size = n → ∀ r : Bool,
+      let res := reduceEqImpl E c r
+      let spec := reduceEq (E.map EchelonRowImpl.toRow) (arrToVec c) (r.toNat : ZMod 2)
+      res.coeff.size = n ∧ arrToVec res.coeff = spec.1 ∧ (res.rhs.toNat : ZMod 2) = spec.2
+  | [], _, hc, _ => ⟨hc, rfl, rfl⟩
+  | row :: rest, c, hc, r => by
+    simp only [reduceEqImpl, List.map_cons, reduceEq, List.foldl_cons, EchelonRowImpl.toRow]
+    cases hb : c.getD row.piv.val false
+    · simpa only [reduceEq, arrToVec, hb, Bool.false_eq_true, Bool.toNat_false, Nat.cast_zero,
+        zero_ne_one, ↓reduceIte] using reduceEqImpl_spec rest c hc r
+    · obtain ⟨hsz, hget⟩ := addRowImpl_spec row.coeff c.size c
+      have hfun : arrToVec (addRowImpl row.coeff c.size c) =
+          fun u : Fin n => arrToVec c u + arrToVec row.coeff u := funext fun u => by
+        have hu : u.val < c.size := hc.symm ▸ u.isLt
+        simp only [arrToVec, hget u.val hu, hu, ↓reduceIte,
+          Cslib.BitString.natCast_toNat_eq_bitEquiv_symm, Cslib.BitString.bitEquiv_symm_xor]
+      simp only [arrToVec, hb, Bool.toNat_true, Nat.cast_one, ↓reduceIte]
+      simpa only [reduceEq, arrToVec, hfun, Cslib.BitString.natCast_toNat_eq_bitEquiv_symm,
+        Cslib.BitString.bitEquiv_symm_xor] using
+        reduceEqImpl_spec rest _ (hsz.trans hc) (xor r row.rhs)
+
+private theorem firstNonzeroImpl_eq (n : ℕ) (c : Array Bool) (i : ℕ) :
+    firstNonzeroImpl n c i = ((List.finRange n).drop i).find? fun u => c.getD u.val false := by
+  unfold firstNonzeroImpl
+  by_cases hi : i < n
+  · rw [List.drop_eq_getElem_cons (by simpa only [List.length_finRange] using hi)]
+    cases hb : c.getD i false <;> simp only [List.getElem_finRange, List.find?_cons, Fin.cast_mk,
+      hi, ↓reduceDIte, hb, Bool.false_eq_true, ↓reduceIte, firstNonzeroImpl_eq n c (i + 1)]
+  · simp [hi, List.drop_of_length_le, Nat.le_of_not_lt hi]
+termination_by n - i
+
+private theorem insertSortedRowImplAux_map {n : ℕ} (row : EchelonRowImpl n)
+    (acc : List (EchelonRowImpl n)) : ∀ E : List (EchelonRowImpl n),
+    (insertSortedRowImplAux row acc E).map EchelonRowImpl.toRow =
+      acc.reverse.map EchelonRowImpl.toRow ++
+        insertSortedRow row.toRow (E.map EchelonRowImpl.toRow)
+  | [] => by simp [insertSortedRowImplAux, List.reverseAux_eq, insertSortedRow]
+  | h :: t => by
+    simp only [insertSortedRowImplAux, List.map_cons, insertSortedRow, EchelonRowImpl.toRow]
+    split_ifs
+    · simp [List.reverseAux_eq, EchelonRowImpl.toRow]
+    · simpa [EchelonRowImpl.toRow] using insertSortedRowImplAux_map row (h :: acc) t
+
+private theorem insertEqsGoImpl_spec {n : ℕ} (w : Fin 3 → Fin n)
+    (cur : List (EchelonRowImpl n)) (grew : Bool) : ∀ rest : List (Nat × ZMod 2),
+    (insertEqsGoImpl w cur grew rest).toOutcome =
+      insertEqsGo (cur.map EchelonRowImpl.toRow) grew (rest.map (liftEq3 w))
+  | [] => by cases grew <;> rfl
+  | e :: rest => by
+    obtain ⟨hl_sz, hl_c, hl_r⟩ := liftEq3Impl_spec w e
+    obtain ⟨_, hr_c, hr_r⟩ := reduceEqImpl_spec cur _ hl_sz (liftEq3Impl w e).rhs
+    set red := reduceEqImpl cur (liftEq3Impl w e).coeff (liftEq3Impl w e).rhs
+    rw [hl_c, hl_r] at hr_c hr_r
+    simp only [insertEqsGoImpl, List.map_cons, insertEqsGo, firstNonzeroImpl_eq, firstNonzero,
+      List.drop_zero, ← hr_c, arrToVec, decide_toNat_zmod2_ne_zero]
+    cases (List.finRange n).find? fun u => red.coeff.getD u.val false with
+    | none =>
+      cases hr : red.rhs <;> simp only [hr, Bool.toNat_false, Bool.toNat_true, Nat.cast_zero,
+        Nat.cast_one, Bool.false_eq_true, ↓reduceIte] at hr_r ⊢
+      · simpa only [← hr_r, ↓reduceIte] using insertEqsGoImpl_spec w cur grew rest
+      · simp only [← hr_r, one_ne_zero, ↓reduceIte, InsertOutcomeImpl.toOutcome]
+    | some p =>
+      simpa only [insertSortedRowImplAux_map, List.reverse_nil, List.map_nil, List.nil_append,
+        EchelonRowImpl.toRow, hr_c, hr_r] using
+        insertEqsGoImpl_spec w (insertSortedRowImplAux ⟨p, red.coeff, red.rhs⟩ [] cur) true rest
+
+private theorem solveTier1AvoidArr_eq {n m : ℕ} (C : NC03Circuit n m)
+    (i : ℕ) (E : List (EchelonRowImpl n)) (y : Vector (ZMod 2) m) :
+    (fun j : Fin m => (solveTier1AvoidArr C i E y)[j.val]) =
+      solveTier1AvoidAux C i (E.map EchelonRowImpl.toRow) (fun j => y[j.val]) := by
+  have hupd (hi : i < m) (v : ZMod 2) : (fun j : Fin m => (y.set i v hi)[j.val]) =
+      Function.update (fun j => y[j.val]) ⟨i, hi⟩ v := funext fun j => by
+    simp only [Vector.getElem_set, Function.update_apply, Fin.ext_iff, eq_comm]
+  unfold solveTier1AvoidArr solveTier1AvoidAux
+  split_ifs with hi
+  · dsimp only
+    rcases fiberSpec3 (C.gates ⟨i, hi⟩).tt with _ | (r | ⟨r, eqs3⟩)
+    · rfl
+    · exact hupd hi r
+    · have hins := insertEqsGoImpl_spec (C.gates ⟨i, hi⟩).wires E false eqs3
+      cases ho : insertEqsGoImpl (C.gates ⟨i, hi⟩).wires E false eqs3 <;>
+        simp only [ho, InsertOutcomeImpl.toOutcome] at hins ⊢ <;> simp only [insertEqs, ← hins]
+      · exact hupd hi r
+      · exact hupd hi (r + 1)
+      · simpa only [hupd hi r] using solveTier1AvoidArr_eq C (i + 1) _ (y.set i r hi)
+  · rfl
+termination_by m - i
+
+/-- Unconditional `@[csimp]` bridge replacing `solveTier1Avoid` with `solveTier1AvoidImpl` in
+compiled code. -/
+@[csimp] theorem solveTier1Avoid_eq_solveTier1AvoidImpl :
+    @solveTier1Avoid = @solveTier1AvoidImpl := funext fun _ => funext fun _ => funext fun C => by
+  simpa only [solveTier1Avoid, solveTier1AvoidImpl, solveTier1AvoidVec, List.map_nil,
+    Vector.getElem_replicate] using (solveTier1AvoidArr_eq C 0 [] (Vector.replicate _ 0)).symm
 
 end Cslib.KrawtchoukRigidity

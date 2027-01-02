@@ -97,7 +97,7 @@ with a function of degree at most `D`. -/
 theorem exists_mem_lowDegree_forall_weight_le_eq (D : ℕ) (f : BitString n → R) :
     ∃ q ∈ lowDegree R (Fin n) D, ∀ x, weight x ≤ D → q x = f x :=
   Submodule.span_induction (s := monomial R '' {S | #S ≤ Fintype.card (Fin n)})
-    (p := fun f _ => ∃ q ∈ lowDegree R (Fin n) D, ∀ x, weight x ≤ D → q x = f x)
+    (motive := fun f _ => ∃ q ∈ lowDegree R (Fin n) D, ∀ x, weight x ≤ D → q x = f x)
     (fun _ ⟨S, _, hS⟩ => hS ▸ if h : #S ≤ D then
       ⟨monomial R S, monomial_mem_lowDegree h, fun _ _ => rfl⟩
     else ⟨0, zero_mem _, fun x hx => by

@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Query
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Crypto.Protocols.UC.PPT.FiniteNetwork
+import CslibFrontier.Crypto.Protocols.UC.PullAdvance
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.QueryCount.QueriesSatisfy
 import CslibFrontier.Probability.PMF.Bind
@@ -360,41 +361,6 @@ theorem absorbAdversary_compSim {n : ℕ} {In Out Q₀ R₀ Q₁ R₁ Q R : Type
   dsimp only [absorbAdversary, compSim, liftAdversary]
   rw [Machine.liftRight_comp, Machine.link_comp]
 
-private theorem liftAdversary_runFrom_sample {n : ℕ} {In Out NQ NR Q R α : Type}
-    (M : Machine (netSpec NQ NR) (netSpec Q R)) (m' : ℕ)
-    (cont : Fin (m' + 1) → ProbOracleComp (execSpec n In Out Q R) α) (s : M.State) :
-    (liftAdversary (Out := Out) M).runFrom (OracleComp.query (Sum.inl m') >>= cont) s =
-      ProbOracleComp.sample (.unifFin m') >>= fun u =>
-        (liftAdversary (Out := Out) M).runFrom (cont u) s := by
-  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
-  let sL : LA.State := s
-  exact (Machine.runFrom_bind LA (ProbOracleComp.sample (.unifFin m')) cont sL).trans
-    (by rw [Machine.runFrom_sample, bind_map_left])
-
-private theorem liftAdversary_runFrom_inl {n : ℕ} {In Out NQ NR Q R α : Type}
-    (M : Machine (netSpec NQ NR) (netSpec Q R)) (pq : Fin n × In)
-    (cont : Option Out → ProbOracleComp (execSpec n In Out Q R) α) (s : M.State) :
-    (liftAdversary (Out := Out) M).runFrom (OracleComp.query (Sum.inr (.inl pq)) >>= cont) s =
-      ProbOracleComp.query (Sum.inl pq) >>= fun r =>
-        (liftAdversary (Out := Out) M).runFrom (cont r) s := by
-  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
-  let sL : LA.State := s
-  have hL : (LA.handle (.inl pq)).run sL =
-      (fun a => (a, sL)) <$> ProbOracleComp.query (Sum.inl pq) := liftAdversary_handle_inl M pq s
-  exact (Machine.runFrom_bind LA (ProbOracleComp.query (.inl pq)) cont sL).trans
-    (by rw [Machine.runFrom_query, hL, bind_map_left])
-
-private theorem liftAdversary_runFrom_inr {n : ℕ} {In Out NQ NR Q R α : Type}
-    (M : Machine (netSpec NQ NR) (netSpec Q R)) (qc : Q)
-    (cont : R → ProbOracleComp (execSpec n In Out Q R) α) (s : M.State) :
-    (liftAdversary (Out := Out) M).runFrom (OracleComp.query (Sum.inr (.inr qc)) >>= cont) s =
-      Machine.liftRightProgram (partySpec n In Out) ((M.handle qc).run s) >>= fun y =>
-        (liftAdversary (Out := Out) M).runFrom (cont y.1) y.2 := by
-  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
-  let sL : LA.State := s
-  exact (Machine.runFrom_bind LA (ProbOracleComp.query (.inr qc)) cont sL).trans
-    (congrArg (· >>= _) (Machine.runFrom_query LA (.inr qc) sL))
-
 private theorem isCostBounded_absorbAdversary_aux {n : ℕ} {In Out NQ NR Q R : Type}
     (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR) (control : WordPort Q R)
     (A : Adversary n Q R NQ NR) (C : Finset (Fin n)) (Z : Environment n In Out Q R)
@@ -425,7 +391,7 @@ private theorem isCostBounded_absorbAdversary_aux {n : ℕ} {In Out NQ NR Q R : 
           simpa only [WordInterface.requestCost, Sum.elim_inl, Nat.add_zero] using hkB
         have hs' : inv k s := by
           simpa only [WordInterface.requestCost, Sum.elim_inl, Nat.add_zero] using hs
-        exact (liftAdversary_runFrom_sample (Out := Out) (A κ C) m' cont s).symm ▸
+        exact (machine_runFrom_sample (liftAdversary (Out := Out) (A κ C)) m' cont s).symm ▸
           ((ProbOracleComp.isCostBounded_sample (spec := protocolSpec n In Out NQ NR)
             (fun q => (iI.request q).length + 1) _).bind fun u => ih u hk' s hs').mono
             (Nat.zero_add _).le

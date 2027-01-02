@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Graph
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Encoding
+import CslibFrontier.Computability.Complexity.Problems.NCL.Instance.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Tactic.PolyTime
 
@@ -16,7 +17,8 @@ import CslibFrontier.Tactic.PolyTime
 # Polynomial-time extraction of NCL incidence multigraphs
 
 Scan the explicit vertex ports and enumerate at most their total count of edges. Binary edge
-counts are capped by this unary list-length bound before constructing a range.
+counts are capped by this unary list-length bound before constructing a range, and invalid graph
+data failing `AndOrGraph.checkValid` return the constant non-planar fallback graph.
 
 ## Main results
 
@@ -46,13 +48,8 @@ theorem computableInPolyTime_incidenceGraph :
   have hn : ComputableInPolyTime (fun g : AndOrGraph =>
       (g.vertices.flatMap Vertex.ports).length) encAndOrGraph encUnary := by polytime
   have hm : ComputableInPolyTime (fun g : AndOrGraph =>
-      if g.edgeCount ≤ (g.vertices.flatMap Vertex.ports).length then
-        min (g.vertices.flatMap Vertex.ports).length g.edgeCount else 0)
+      min (g.vertices.flatMap Vertex.ports).length g.edgeCount)
       encAndOrGraph encUnary := by polytime
-  have hm' : ComputableInPolyTime (fun g : AndOrGraph =>
-      if g.edgeCount ≤ (g.vertices.flatMap Vertex.ports).length then g.edgeCount else 0)
-      encAndOrGraph encUnary :=
-    hm.of_enc_eq fun g => congrArg encUnary (by split_ifs <;> omega)
   have hv : ComputableInPolyTime (fun g : AndOrGraph => List.range g.vertices.length)
       encAndOrGraph (encList encNat) := by
     simpa only [Function.comp_def, List.map_id'] using

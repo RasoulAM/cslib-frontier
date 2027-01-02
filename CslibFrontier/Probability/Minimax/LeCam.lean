@@ -260,14 +260,6 @@ end Finite
 
 section BernoulliMinimax
 
-/-- Support of `coin p` is all of `Bool` whenever `0 < p` and `p < 1`. -/
-theorem mem_support_coin_of_Ioo {p : I} (hp0 : 0 < (p : ℝ)) (hp1 : (p : ℝ) < 1) (b : Bool) :
-    b ∈ (coin p).support := by
-  rw [PMF.mem_support_iff, coin_apply]
-  cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, ne_eq, ENNReal.ofReal_eq_zero, not_le]
-  · linarith
-  · exact hp0
-
 /-- KL divergence between symmetric `δ`-perturbed fair coins `1/2 ± δ` (`|δ| ≤ 1/6`) is at most
 `18 · δ²` nats, proved via `KL ≤ χ²`. Shared by Le Cam and `d`-dimensional Assouad rates. -/
 theorem toReal_klDiv_coin_perturbed_le {δ : ℝ} (hδ : |δ| ≤ 1 / 6)

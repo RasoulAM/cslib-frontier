@@ -47,7 +47,8 @@ probabilities on `s.powersetCard r`:
    probability used by `Cslib.Complexity.PPSZ` (`Placement`, `Frozen`, `Unique`) and
    `Cslib.Circuits.Monotone.RealWPluck`.
 2. **Weighted Harris–FKG correlation inequality** (`harris_antitone_mul_le`,
-   `harris_monotone_mul_le`, `bernProb_mul_le_of_monotone`, `prod_le_bernProb_forall`,
+   `harris_monotone_mul_le`, `bernProb_mul_le_of_monotone`, `bernProb_mul_le_of_antitone`,
+   `prod_le_bernProb_forall`, `prod_one_sub_le_bernProb_avoid`,
    `harris_bernoulli_avoid_ge`): proved via Mathlib's `Finset.four_functions_theorem`, showing that
    on any finite set `s` (without `[Finite α]`) any two real-valued functions antitone (or monotone)
    on `s.powerset` are positively correlated under `Bern(p)^⊗s` (`0 ≤ p ≤ 1`), yielding both the
@@ -90,7 +91,9 @@ probabilities on `s.powersetCard r`:
 * `Cslib.Combinatorics.BernoulliSubset.harris_antitone_mul_le`,
   `Cslib.Combinatorics.BernoulliSubset.harris_monotone_mul_le`,
   `Cslib.Combinatorics.BernoulliSubset.bernProb_mul_le_of_monotone`,
+  `Cslib.Combinatorics.BernoulliSubset.bernProb_mul_le_of_antitone`,
   `Cslib.Combinatorics.BernoulliSubset.prod_le_bernProb_forall`,
+  `Cslib.Combinatorics.BernoulliSubset.prod_one_sub_le_bernProb_avoid`,
   `Cslib.Combinatorics.BernoulliSubset.harris_bernoulli_avoid_ge`: weighted Harris–FKG correlation
   inequalities and exponential avoidance bound.
 * `Cslib.Combinatorics.BernoulliSubset.sliceProb_le_of_le`,
@@ -114,6 +117,7 @@ probabilities on `s.powersetCard r`:
   process*][Harris1960]
 * [N. Alon and J. H. Spencer, *The Probabilistic Method*][AlonSpencer2016], 4th ed. (2016),
   Theorems 6.2.1 (pp. 93–94), 6.3.2 (p. 96), and 8.7.2 (p. 143; model/Δ p. 128).
+* Directly imports in-repo module `Foundations.Data.Nat.Choose` authored by Aviv Bar Natan.
 -/
 
 public section
@@ -738,22 +742,39 @@ theorem harris_monotone_mul_le (s : Finset α) {p : ℝ} (hp0 : 0 ≤ p) (hp1 : 
     simpa only [neg_one_mul] using bernExpect_mul_const s p (-1) u
   simpa only [hneg, neg_mul_neg] using h
 
+/-- Pointwise monotonicity of `{0, 1}` indicators under implication. -/
+private theorem ite_one_zero_le_of_imp {P Q : Prop} {dP : Decidable P} {dQ : Decidable Q}
+    (h : P → Q) :
+    @ite ℝ P dP 1 0 ≤ @ite ℝ Q dQ 1 0 := by
+  split_ifs with h1 h2
+  · exact le_rfl
+  · exact absurd (h h1) h2
+  · norm_num
+  · exact le_rfl
+
 /-- **Harris inequality for increasing events**: under `Bern(p)^⊗s` (`0 ≤ p ≤ 1`), any two
 monotone events are positively correlated. -/
 theorem bernProb_mul_le_of_monotone (s : Finset α) {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1)
     {P Q : Finset α → Prop} (hP : Monotone P) (hQ : Monotone Q) :
     bernProb s p P * bernProb s p Q ≤ bernProb s p fun R => P R ∧ Q R := by
   classical
-  have hmono : ∀ (E : Finset α → Prop), Monotone E →
-      ∀ ⦃R₁ R₂ : Finset α⦄, R₁ ⊆ s → R₂ ⊆ s → R₁ ⊆ R₂ →
-        (if E R₁ then (1 : ℝ) else 0) ≤ if E R₂ then 1 else 0 := fun E hE R₁ _ _ _ h12 => by
-    by_cases h1 : E R₁
-    · simp only [h1, hE h12 h1, ↓reduceIte, le_refl]
-    · simp only [h1, ↓reduceIte]
-      split_ifs <;> norm_num
-  refine (harris_monotone_mul_le s hp0 hp1 (hmono P hP) (hmono Q hQ)).trans_eq ?_
-  exact bernExpect_congr fun R _ => by
-    by_cases h1 : P R <;> by_cases h2 : Q R <;> simp [h1, h2]
+  exact (harris_monotone_mul_le s hp0 hp1
+    (fun _ _ _ _ h12 => ite_one_zero_le_of_imp (hP h12))
+    (fun _ _ _ _ h12 => ite_one_zero_le_of_imp (hQ h12))).trans_eq
+    (bernExpect_congr fun R _ => by by_cases h1 : P R <;> by_cases h2 : Q R <;> simp [h1, h2])
+
+/-- **Harris inequality for decreasing events**: under `Bern(p)^⊗s` (`0 ≤ p ≤ 1`), any two
+antitone events on `s.powerset` are positively correlated. -/
+theorem bernProb_mul_le_of_antitone {s : Finset α} {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1)
+    {P Q : Finset α → Prop}
+    (hP : ∀ ⦃R₁ R₂ : Finset α⦄, R₁ ⊆ s → R₂ ⊆ s → R₁ ⊆ R₂ → P R₂ → P R₁)
+    (hQ : ∀ ⦃R₁ R₂ : Finset α⦄, R₁ ⊆ s → R₂ ⊆ s → R₁ ⊆ R₂ → Q R₂ → Q R₁) :
+    bernProb s p P * bernProb s p Q ≤ bernProb s p fun R => P R ∧ Q R := by
+  classical
+  exact (harris_antitone_mul_le s hp0 hp1
+    (fun _ _ h₁ h₂ h12 => ite_one_zero_le_of_imp (hP h₁ h₂ h12))
+    (fun _ _ h₁ h₂ h12 => ite_one_zero_le_of_imp (hQ h₁ h₂ h12))).trans_eq
+    (bernExpect_congr fun R _ => by by_cases h1 : P R <;> by_cases h2 : Q R <;> simp [h1, h2])
 
 /-- Harris negative correlation between a decreasing event and an increasing event on `s.powerset`:
 under `Bern(p)^⊗s` (`0 ≤ p ≤ 1`), if `P` is antitone on `s.powerset` and `Q` is monotone on
@@ -764,19 +785,11 @@ private theorem bernProb_and_le_mul_of_antitone_monotone (s : Finset α) {p : �
     (hQ : ∀ ⦃R₁ R₂ : Finset α⦄, R₁ ⊆ s → R₂ ⊆ s → R₁ ⊆ R₂ → Q R₁ → Q R₂) :
     bernProb s p (fun R => P R ∧ Q R) ≤ bernProb s p P * bernProb s p Q := by
   classical
-  have hind : ∀ {E : Finset α → Prop},
-      (∀ ⦃R₁ R₂ : Finset α⦄, R₁ ⊆ s → R₂ ⊆ s → R₁ ⊆ R₂ → E R₁ → E R₂) →
-      ∀ ⦃R₁ R₂ : Finset α⦄, R₁ ⊆ s → R₂ ⊆ s → R₁ ⊆ R₂ →
-        (if E R₁ then (1 : ℝ) else 0) ≤ if E R₂ then 1 else 0 := fun hE _ _ h₁ h₂ h12 => by
-    split_ifs with h1 h2
-    · exact le_rfl
-    · exact (h2 (hE h₁ h₂ h12 h1)).elim
-    · norm_num
-    · exact le_rfl
   have hcorr : bernProb s p (fun R => ¬P R) * bernProb s p Q ≤
       bernProb s p (fun R => ¬P R ∧ Q R) :=
-    (harris_monotone_mul_le s hp0 hp1 (hind fun _ _ h₁ h₂ h12 h1 h2 => h1 (hP h₁ h₂ h12 h2))
-      (hind hQ)).trans_eq <|
+    (harris_monotone_mul_le s hp0 hp1
+      (fun _ _ h₁ h₂ h12 => ite_one_zero_le_of_imp fun h1 h2 => h1 (hP h₁ h₂ h12 h2))
+      (fun _ _ h₁ h₂ h12 => ite_one_zero_le_of_imp (hQ h₁ h₂ h12))).trans_eq <|
       bernExpect_congr fun R _ => by by_cases h1 : P R <;> by_cases h2 : Q R <;> simp [h1, h2]
   have hsplit : bernProb s p (fun R => P R ∧ Q R) + bernProb s p (fun R => ¬P R ∧ Q R) =
       bernProb s p Q := by
@@ -807,41 +820,60 @@ theorem prod_le_bernProb_forall (s : Finset α) {p : ℝ} (hp0 : 0 ≤ p) (hp1 :
       _ = bernProb s p fun R => ∀ i ∈ insert a I, E i R :=
           bernProb_congr fun _ _ => by simp
 
+/-- **Harris product lower bound** for avoiding a finite family of subsets under `Bern(p)^⊗s`
+(`0 ≤ p ≤ 1`). -/
+theorem prod_one_sub_le_bernProb_avoid {ι : Type*} {s : Finset α} {I : Finset ι}
+    {S : ι → Finset α} {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) :
+    ∏ i ∈ I, (1 - p ^ #(S i)) ≤ bernProb s p (fun R => ∀ i ∈ I, ¬ S i ⊆ R) := by
+  classical
+  induction I using Finset.induction_on with
+  | empty =>
+    rw [prod_empty, bernProb_congr (Q := fun _ => True) fun _ _ => by simp, bernProb_true]
+  | insert a I ha ih =>
+    rw [prod_insert ha]
+    have hfac0 : 0 ≤ 1 - p ^ #(S a) := sub_nonneg.mpr (pow_le_one₀ hp0 hp1)
+    by_cases haS : S a ⊆ s
+    · have hcorr := bernProb_mul_le_of_antitone (s := s) hp0 hp1
+        (P := fun R => ¬ S a ⊆ R) (Q := fun R => ∀ i ∈ I, ¬ S i ⊆ R)
+        (fun _ _ _ _ h12 h hsub => h (hsub.trans h12))
+        (fun _ _ _ _ h12 h i hi hsub => h i hi (hsub.trans h12))
+      rw [bernProb_compl, bernProb_subset haS] at hcorr
+      exact (mul_le_mul_of_nonneg_left ih hfac0).trans
+        (hcorr.trans_eq (bernProb_congr fun R _ => by simp only [mem_insert, forall_eq_or_imp]))
+    · have heq : bernProb s p (fun R => ∀ i ∈ I, ¬ S i ⊆ R) =
+          bernProb s p (fun R => ∀ i ∈ insert a I, ¬ S i ⊆ R) :=
+        bernProb_congr fun R hR =>
+          ⟨fun h i hi => (mem_insert.mp hi).elim (fun e => fun hs => haS ((e ▸ hs).trans hR)) (h i),
+            fun h i hi => h i (mem_insert_of_mem hi)⟩
+      exact (mul_le_of_le_one_left (prod_nonneg fun _ _ => sub_nonneg.mpr (pow_le_one₀ hp0 hp1))
+        (sub_le_self 1 (pow_nonneg hp0 _))).trans (ih.trans_eq heq)
+
 /-- **Harris product & exponential lower bound for avoiding a list of nonempty sets**
 (iterated from `harris_antitone_mul_le`, cf. [Harris1960]): for `0 ≤ p ≤ 1 / 2` and a list `ℬ` of
 nonempty subsets of `s`,
 `exp (-2 * ∑ B ∈ ℬ, p ^ #B) ≤ ∏ B ∈ ℬ, (1 - p ^ #B) ≤ bernProb s p (∀ B ∈ ℬ, ¬ B ⊆ R)`. -/
 theorem harris_bernoulli_avoid_ge (s : Finset α)
     (ℬ : List (Finset α)) {p : ℝ} (hp0 : 0 ≤ p) (hp_half : p ≤ 1 / 2)
-    (hsub : ∀ B ∈ ℬ, B ⊆ s) (hne : ∀ B ∈ ℬ, B.Nonempty) :
+    (_hsub : ∀ B ∈ ℬ, B ⊆ s) (hne : ∀ B ∈ ℬ, B.Nonempty) :
     Real.exp (-2 * (ℬ.map fun B => p ^ B.card).sum) ≤
       bernProb s p (fun R => ∀ B ∈ ℬ, ¬ B ⊆ R) := by
   classical
   have hp1 : p ≤ 1 := by linarith
   have hprod : (ℬ.map fun B => 1 - p ^ B.card).prod ≤
       bernProb s p (fun R => ∀ B ∈ ℬ, ¬ B ⊆ R) := by
-    induction ℬ with
-    | nil =>
-      rw [List.map_nil, List.prod_nil, bernProb_congr (Q := fun _ => True) fun _ _ => by simp,
-        bernProb_true]
-    | cons B t ih =>
-      rw [List.map_cons, List.prod_cons]
-      have htail := ih (fun B' hB' => hsub B' (List.mem_cons_of_mem B hB'))
-        (fun B' hB' => hne B' (List.mem_cons_of_mem B hB'))
-      have hneg := bernProb_and_le_mul_of_antitone_monotone s hp0 hp1
-        (P := fun R => ∀ B' ∈ t, ¬ B' ⊆ R) (Q := fun R => B ⊆ R)
-        (fun _ _ _ _ h hR B' hB' hsub' => hR B' hB' (hsub'.trans h))
-        (fun _ _ _ _ h hsub' => hsub'.trans h)
-      have hsplit : bernProb s p (fun R => ∀ B' ∈ B :: t, ¬ B' ⊆ R) +
-          bernProb s p (fun R => (∀ B' ∈ t, ¬ B' ⊆ R) ∧ B ⊆ R) =
-          bernProb s p (fun R => ∀ B' ∈ t, ¬ B' ⊆ R) := by
-        rw [bernProb, bernProb, ← bernExpect_add]
-        exact bernExpect_congr fun R _ => by
-          by_cases hB : B ⊆ R <;> by_cases ht : ∀ B' ∈ t, ¬ B' ⊆ R <;> simp [hB, ht]
-      rw [bernProb_subset (hsub B List.mem_cons_self)] at hneg
-      nlinarith [sub_nonneg.mpr (pow_le_one₀ hp0 hp1 : p ^ B.card ≤ 1)]
+    have h := prod_one_sub_le_bernProb_avoid (s := s) (I := (univ : Finset (Fin ℬ.length)))
+      (S := ℬ.get) hp0 hp1
+    rw [show (∏ i : Fin ℬ.length, (1 - p ^ #(ℬ.get i))) =
+        (ℬ.map fun B => 1 - p ^ B.card).prod by
+      conv_rhs => rw [← List.ofFn_get ℬ, List.map_ofFn, Fin.prod_ofFn]
+      rfl] at h
+    exact h.trans_eq (bernProb_congr fun R _ =>
+      ⟨fun hR B hB =>
+        let ⟨i, hi⟩ := List.mem_iff_get.mp hB
+        hi ▸ hR i (mem_univ i),
+        fun hR i _ => hR _ (List.get_mem ℬ i)⟩)
   refine le_trans ?_ hprod
-  clear hsub hprod
+  clear _hsub hprod
   induction ℬ with
   | nil => simp only [List.map_nil, List.sum_nil, mul_zero, Real.exp_zero, List.prod_nil, le_refl]
   | cons B t ih =>

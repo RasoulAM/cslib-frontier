@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Matthew Doty. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Matthew Doty
+Authors: Matthew Doty, Brandon Weeks
 -/
 
 module
@@ -27,11 +27,16 @@ induction on `Fin n`, splitting off the first coordinate with `MeasurableEquiv.p
 
 ## Main results
 
-* `Cslib.Probability.klDiv_map_measurableEquiv`: `klDiv` is invariant under a measurable
-  equivalence.
+* `Cslib.Probability.klDiv_map_measurableEmbedding`: `klDiv` is invariant under a measurable
+  embedding.
 * `Cslib.Probability.klDiv_prod`: `klDiv (μ.prod ν) (μ'.prod ν') = klDiv μ μ' + klDiv ν ν'`.
 * `Cslib.Probability.klDiv_pi`: the divergence of finite products is the sum of the coordinate
   divergences.
+
+## References
+
+* [PolyanskiyWu2025], CUP prepublication 2024-08-16, Theorem 2.16(d)
+  and Corollary 2.18, pp. 33–35.
 -/
 
 public section
@@ -43,13 +48,19 @@ open scoped ENNReal
 
 variable {α β : Type*} {mα : MeasurableSpace α} {mβ : MeasurableSpace β}
 
-/-- The Kullback–Leibler divergence is invariant under a measurable equivalence. -/
-theorem klDiv_map_measurableEquiv (e : α ≃ᵐ β) (μ ν : Measure α) [IsFiniteMeasure μ]
-    [IsFiniteMeasure ν] : klDiv (μ.map e) (ν.map e) = klDiv μ ν := by
-  refine le_antisymm (klDiv_map_le μ ν e.measurable) ?_
-  calc klDiv μ ν = klDiv ((μ.map e).map e.symm) ((ν.map e).map e.symm) := by
-        rw [e.map_symm_map, e.map_symm_map]
-    _ ≤ klDiv (μ.map e) (ν.map e) := klDiv_map_le _ _ e.symm.measurable
+/-- Divergence is preserved by a measurable embedding. Between standard Borel
+spaces this includes every measurable injection by `Measurable.measurableEmbedding`. -/
+theorem klDiv_map_measurableEmbedding {f : α → β} (hf : MeasurableEmbedding f)
+    (μ ν : Measure α) [IsFiniteMeasure μ] [IsFiniteMeasure ν] :
+    klDiv (μ.map f) (ν.map f) = klDiv μ ν := by
+  cases isEmpty_or_nonempty α with
+  | inl h => simp [show μ = ν from Subsingleton.elim _ _]
+  | inr h =>
+    refine le_antisymm (klDiv_map_le μ ν hf.measurable) ?_
+    have he := klDiv_map_le (μ.map f) (ν.map f) hf.measurable_invFun
+    rwa [Measure.map_map hf.measurable_invFun hf.measurable,
+      Measure.map_map hf.measurable_invFun hf.measurable, hf.leftInverse_invFun.id,
+      Measure.map_id, Measure.map_id] at he
 
 /-- **Tensorization** of the Kullback–Leibler divergence for binary products of probability
 measures: `klDiv (μ.prod ν) (μ'.prod ν') = klDiv μ μ' + klDiv ν ν'`. -/
@@ -60,7 +71,7 @@ theorem klDiv_prod (μ μ' : Measure α) (ν ν' : Measure β) [IsProbabilityMea
   simp only [Measure.compProd_const] at hchain
   rw [hchain]
   congr 1
-  rw [← klDiv_map_measurableEquiv MeasurableEquiv.prodComm]
+  rw [← klDiv_map_measurableEmbedding MeasurableEquiv.prodComm.measurableEmbedding]
   change klDiv ((μ.prod ν).map Prod.swap) ((μ.prod ν').map Prod.swap) = _
   rw [Measure.prod_swap, Measure.prod_swap, ← Measure.compProd_const, ← Measure.compProd_const,
     klDiv_compProd_left]
@@ -75,7 +86,7 @@ theorem klDiv_pi : ∀ {n : ℕ} {α : Fin n → Type*} [∀ i, MeasurableSpace 
     rw [Measure.pi_of_empty μ, Measure.pi_of_empty ν, klDiv_self]
     simp
   | n + 1, α, _, μ, ν, _, _ => by
-    rw [← klDiv_map_measurableEquiv (MeasurableEquiv.piFinSuccAbove α 0),
+    rw [← klDiv_map_measurableEmbedding (MeasurableEquiv.piFinSuccAbove α 0).measurableEmbedding,
       (measurePreserving_piFinSuccAbove μ 0).map_eq,
       (measurePreserving_piFinSuccAbove ν 0).map_eq, klDiv_prod, klDiv_pi, Fin.sum_univ_succ]
     rfl

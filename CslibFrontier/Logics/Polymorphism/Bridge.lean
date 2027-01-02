@@ -60,6 +60,13 @@ CSP reduction soundness or tractability algorithms are outside the scope of this
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.IsCongBridge.symm`: reversing a congruence bridge via
+  `SetRel.inv` yields a congruence bridge in the opposite direction.
+* `Cslib.Logic.Polymorphism.IdemAlg.isCongBridge_of_surjHom`: graph congruence bridge induced by a
+  surjective homomorphism `f : A → B` and a proper congruence `τ ≠ Set.univ` on `B`.
+* `Cslib.Logic.Polymorphism.IdemAlg.sInter_strictCovers_subset_coordClose`: the intersection of
+  all strict subalgebra extensions of a subalgebra `R` lies inside its coordinate closure under any
+  congruence not contained in `conAt R i₀`.
 * `Cslib.Logic.Polymorphism.IdemAlg.isMeetIrredCong_conAt_of_isCriticalRel_isRectangularAt`:
   every rectangular coordinate congruence `conAt R i` of a critical relation `R` is
   meet-irreducible.
@@ -130,6 +137,46 @@ structure IsCongBridge {sig : AlgSig.{w}} {α : Type u} {β : Type v}
   swap : ∀ a₁ a₂ b₁ b₂, ((a₁, a₂), (b₁, b₂)) ∈ δ → ((a₂, a₁), (b₂, b₁)) ∈ δ
   /-- `δ` contains at least one entry with `(a₁, a₂) ∉ σ₁`. -/
   nontrivial : ∃ a₁ a₂ b₁ b₂, ((a₁, a₂), (b₁, b₂)) ∈ δ ∧ (a₁, a₂) ∉ σ₁
+
+/-- Reversing a congruence bridge `δ` via `SetRel.inv` yields a congruence bridge between
+`(B, τ)` and `(A, σ)`. -/
+theorem IsCongBridge.symm {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} {σ : SetRel α α} {τ : SetRel β β}
+    {δ : SetRel (α × α) (β × β)} (hδ : IsCongBridge A B σ τ δ) : IsCongBridge B A τ σ δ.inv :=
+  let ⟨a, a', b, b', hm, hn⟩ := hδ.nontrivial
+  ⟨isSubalg_inv hδ.isSubalg,
+    fun _ _ _ _ _ _ _ _ r i j k l => hδ.saturated _ _ _ _ _ _ _ _ r k l i j,
+    fun _ _ _ _ r => (hδ.mem_iff _ _ _ _ r).symm, hδ.diag_right, hδ.diag_left,
+    fun _ _ _ _ r => hδ.swap _ _ _ _ r,
+    ⟨b, b', a, a', hm, fun hb => hn ((hδ.mem_iff _ _ _ _ hm).mpr hb)⟩⟩
+
+/-- Graph congruence bridge induced by a surjective homomorphism `f : A → B` and a proper
+congruence `τ ≠ Set.univ` on `B`. -/
+theorem isCongBridge_of_surjHom {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hsurj : Function.Surjective f) {τ : SetRel β β} (hτ : B.IsCong τ) (hne : τ ≠ Set.univ) :
+    IsCongBridge A B {p : α × α | (f p.1, f p.2) ∈ τ} τ
+      {q : (α × α) × (β × β) |
+        match q with | ((a₁, a₂), (b₁, b₂)) => (f a₁, b₁) ∈ τ ∧ (f a₂, b₂) ∈ τ} := by
+  obtain ⟨⟨b₁, b₂⟩, hb⟩ := Set.nonempty_compl.mpr hne
+  obtain ⟨a₁, rfl⟩ := hsurj b₁
+  obtain ⟨a₂, rfl⟩ := hsurj b₂
+  refine ⟨fun _ g x hx => ⟨?_, ?_⟩, ?_, ?_, ?_, ?_, fun _ _ _ _ h => ⟨h.2, h.1⟩,
+    ⟨a₁, a₂, f a₁, f a₂, ⟨hτ.1.refl _, hτ.1.refl _⟩, hb⟩⟩
+  · change (f (A.op g (fun i => (x i).1.1)), B.op g (fun i => (x i).2.1)) ∈ τ
+    rw [hf]; exact hτ.2.op_mem g (fun i => (f (x i).1.1, (x i).2.1)) fun i => (hx i).1
+  · change (f (A.op g (fun i => (x i).1.2)), B.op g (fun i => (x i).2.2)) ∈ τ
+    rw [hf]; exact hτ.2.op_mem g (fun i => (f (x i).1.2, (x i).2.2)) fun i => (hx i).2
+  · intro _ _ _ _ _ _ _ _ h ha₁ ha₂ hb₁ hb₂
+    exact ⟨hτ.1.trans (hτ.1.symm ha₁) (hτ.1.trans h.1 hb₁),
+      hτ.1.trans (hτ.1.symm ha₂) (hτ.1.trans h.2 hb₂)⟩
+  · intro _ _ _ _ h
+    exact ⟨fun ha => hτ.1.trans (hτ.1.symm h.1) (hτ.1.trans ha h.2),
+      fun hb' => hτ.1.trans h.1 (hτ.1.trans hb' (hτ.1.symm h.2))⟩
+  · intro a; exact ⟨f a, hτ.1.refl _, hτ.1.refl _⟩
+  · intro b; obtain ⟨a, rfl⟩ := hsurj b; exact ⟨a, hτ.1.refl _, hτ.1.refl _⟩
 
 /-- Along surjective homomorphisms `f₁ : A → C₁` and `f₂ : B → C₂` with kernels `σ₁` and `σ₂`,
 a relation `δ` pulling back `δ'` is a `(σ₁, σ₂)`-congruence bridge iff `δ'` is an
@@ -236,11 +283,6 @@ end
 
 /-! ### Coordinate closure and finite meet-irreducible covers -/
 
-/-- The universal relation `Set.univ` is a congruence of every idempotent algebra. -/
-private theorem isCong_univ {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) :
-    A.IsCong (Set.univ : SetRel α α) :=
-  ⟨⟨fun _ => trivial, fun _ => trivial, fun _ _ => trivial⟩, isSubalg_univ _⟩
-
 /-- Coordinate-`i` closure of `R ⊆ ∀ k, α k` under a binary relation `θ` on `α i`, obtained by
 specializing `relClose` to `θ` at `i` and `SetRel.id` elsewhere. -/
 private def coordClose {ι : Type u} [DecidableEq ι] {α : ι → Type v}
@@ -324,6 +366,20 @@ private theorem coordClose_inter_eq_of_isRectangularAt {ι : Type u} [DecidableE
 
 public section
 
+/-- The intersection of all strict subalgebra extensions lies inside the coordinate closure at any
+congruence not contained in the coordinate kernel. -/
+theorem sInter_strictCovers_subset_coordClose {sig : AlgSig.{w}} {ι : Type u} [DecidableEq ι]
+    {α : ι → Type v} (A : ∀ i, IdemAlg sig (α i)) {R : Set (∀ i, α i)}
+    (hRsub : (IdemAlg.pi A).IsSubalg R) (i₀ : ι) {σstar : SetRel (α i₀) (α i₀)}
+    (hσs : (A i₀).IsCong σstar) (hnot : ¬ σstar ⊆ conAt R i₀) :
+    ⋂₀ {R' | (IdemAlg.pi A).IsSubalg R' ∧ R ⊂ R'} ⊆
+      {t | ∃ a : α i₀, Function.update t i₀ a ∈ R ∧ (a, t i₀) ∈ σstar} := by
+  have hne : R ≠ coordClose R i₀ σstar := fun h => hnot <|
+    (coordClose_eq_self_iff hσs.1.refl (fun h' => hσs.1.symm h')).mp h.symm
+  exact fun t ht => mem_coordClose.mp (ht (coordClose R i₀ σstar)
+    ⟨isSubalg_coordClose hRsub hσs.2,
+      Set.ssubset_iff_subset_ne.mpr ⟨subset_coordClose hσs.1.refl, hne⟩⟩)
+
 /-- If `R` is a critical relation rectangular at coordinate `i`, then its coordinate congruence
 `conAt R i` is meet-irreducible in the congruence lattice of `A i`. -/
 theorem isMeetIrredCong_conAt_of_isCriticalRel_isRectangularAt {sig : AlgSig.{w}}
@@ -351,12 +407,8 @@ theorem exists_unique_cover_of_isMeetIrredCong {sig : AlgSig.{w}}
     {σ : SetRel α α} (hσ : A.IsMeetIrredCong σ) :
     ∃! σstar : SetRel α α, A.IsCong σstar ∧ σ ⊂ σstar ∧
       ∀ θ : SetRel α α, A.IsCong θ → σ ⊂ θ → σstar ⊆ θ := by
-  have hinter : ∀ (θ₁ θ₂ : SetRel α α), A.IsCong θ₁ → A.IsCong θ₂ → A.IsCong (θ₁ ∩ θ₂) :=
-    fun _ _ h1 h2 =>
-      ⟨⟨fun a => ⟨h1.1.refl a, h2.1.refl a⟩, fun h => ⟨h1.1.symm h.1, h2.1.symm h.2⟩,
-        fun hab hbc => ⟨h1.1.trans hab.1 hbc.1, h2.1.trans hab.2 hbc.2⟩⟩, h1.2.inter h2.2⟩
   let _ : SemilatticeInf {θ : SetRel α α // A.IsCong θ} :=
-    Subtype.semilatticeInf fun θ₁ θ₂ h1 h2 => hinter θ₁ θ₂ h1 h2
+    Subtype.semilatticeInf fun _ _ h1 h2 => h1.inter h2
   have hσ_irr : InfIrred (⟨σ, hσ.1⟩ : {θ : SetRel α α // A.IsCong θ}) :=
     ⟨fun hmax => hσ.2.1 (Set.Subset.antisymm (Set.subset_univ _)
       (hmax (b := ⟨Set.univ, isCong_univ A⟩) (Set.subset_univ _))),
@@ -513,6 +565,36 @@ private theorem leftProj_eq_univ_of_simple_baf_cf {sig : AlgSig}
 
 public section
 
+/-- Relational composition `δ₁.comp δ₂` of two congruence bridges across a reflexive middle
+relation `σ₂` is a congruence bridge whenever `δ₁.comp δ₂` contains a pair whose left component
+lies outside `σ₁`. -/
+theorem IsCongBridge.comp {sig : AlgSig.{w}} {α β γ : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} {C : IdemAlg sig γ}
+    {σ₁ : SetRel α α} {σ₂ : SetRel β β} {σ₃ : SetRel γ γ}
+    (hσ₂ : ∀ b : β, (b, b) ∈ σ₂)
+    {δ₁ : SetRel (α × α) (β × β)} {δ₂ : SetRel (β × β) (γ × γ)}
+    (hδ₁ : IsCongBridge A B σ₁ σ₂ δ₁) (hδ₂ : IsCongBridge B C σ₂ σ₃ δ₂)
+    (hnontriv : ∃ a₁ a₂ c₁ c₂, ((a₁, a₂), (c₁, c₂)) ∈ δ₁.comp δ₂ ∧ (a₁, a₂) ∉ σ₁) :
+    IsCongBridge A C σ₁ σ₃ (δ₁.comp δ₂) where
+  isSubalg := isSubalg_comp hδ₁.isSubalg hδ₂.isSubalg
+  saturated a₁ a₂ a₁' a₂' c₁ c₂ c₁' c₂' := fun ⟨⟨b₁, b₂⟩, h1, h2⟩ ha₁ ha₂ hc₁ hc₂ =>
+    ⟨(b₁, b₂),
+      hδ₁.saturated a₁ a₂ a₁' a₂' b₁ b₂ b₁ b₂ h1 ha₁ ha₂ (hσ₂ b₁) (hσ₂ b₂),
+      hδ₂.saturated b₁ b₂ b₁ b₂ c₁ c₂ c₁' c₂' h2 (hσ₂ b₁) (hσ₂ b₂) hc₁ hc₂⟩
+  mem_iff a₁ a₂ c₁ c₂ := fun ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
+    (hδ₁.mem_iff a₁ a₂ b₁ b₂ h1).trans (hδ₂.mem_iff b₁ b₂ c₁ c₂ h2)
+  diag_left a :=
+    let ⟨b, hb⟩ := hδ₁.diag_left a
+    let ⟨c, hc⟩ := hδ₂.diag_left b
+    ⟨c, ⟨(b, b), hb, hc⟩⟩
+  diag_right c :=
+    let ⟨b, hb⟩ := hδ₂.diag_right c
+    let ⟨a, ha⟩ := hδ₁.diag_right b
+    ⟨a, ⟨(b, b), ha, hb⟩⟩
+  swap a₁ a₂ c₁ c₂ := fun ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
+    ⟨(b₂, b₁), hδ₁.swap a₁ a₂ b₁ b₂ h1, hδ₂.swap b₁ b₂ c₁ c₂ h2⟩
+  nontrivial := hnontriv
+
 /-- Relational composition `δ₁.comp δ₂` of two congruence bridges across a finite simple,
 binary-absorption-free, central-free, Taylor quotient `B / σ₂` is a congruence bridge. -/
 theorem IsCongBridge.comp_of_simple_binAbs_centralFree {sig : AlgSig}
@@ -526,33 +608,10 @@ theorem IsCongBridge.comp_of_simple_binAbs_centralFree {sig : AlgSig}
     (ht : hσ₂.quotAlg.HasTaylorTerm)
     {δ₁ : SetRel (α × α) (β × β)} {δ₂ : SetRel (β × β) (γ × γ)}
     (hδ₁ : IsCongBridge A B σ₁ σ₂ δ₁) (hδ₂ : IsCongBridge B C σ₂ σ₃ δ₂) :
-    IsCongBridge A C σ₁ σ₃ (δ₁.comp δ₂) := by
-  refine
-    { isSubalg := fun _ f x hx => ?_
-      saturated := fun a₁ a₂ a₁' a₂' c₁ c₂ c₁' c₂' ⟨⟨b₁, b₂⟩, h1, h2⟩ ha₁ ha₂ hc₁ hc₂ =>
-        ⟨(b₁, b₂),
-          hδ₁.saturated a₁ a₂ a₁' a₂' b₁ b₂ b₁ b₂ h1 ha₁ ha₂ (hσ₂.1.refl b₁) (hσ₂.1.refl b₂),
-          hδ₂.saturated b₁ b₂ b₁ b₂ c₁ c₂ c₁' c₂' h2 (hσ₂.1.refl b₁) (hσ₂.1.refl b₂) hc₁ hc₂⟩
-      mem_iff := fun a₁ a₂ c₁ c₂ ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
-        (hδ₁.mem_iff a₁ a₂ b₁ b₂ h1).trans (hδ₂.mem_iff b₁ b₂ c₁ c₂ h2)
-      diag_left := fun a =>
-        let ⟨b, hb⟩ := hδ₁.diag_left a
-        let ⟨c, hc⟩ := hδ₂.diag_left b
-        ⟨c, ⟨(b, b), hb, hc⟩⟩
-      diag_right := fun c =>
-        let ⟨b, hb⟩ := hδ₂.diag_right c
-        let ⟨a, ha⟩ := hδ₁.diag_right b
-        ⟨a, ⟨(b, b), ha, hb⟩⟩
-      swap := fun a₁ a₂ c₁ c₂ ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
-        ⟨(b₂, b₁), hδ₁.swap a₁ a₂ b₁ b₂ h1, hδ₂.swap b₁ b₂ c₁ c₂ h2⟩
-      nontrivial := ?_ }
-  · choose b hb₁ hb₂ using hx
-    exact ⟨(B.prod B).op f b,
-      hδ₁.isSubalg.op_mem f (fun i => ((x i).1, b i)) hb₁,
-      hδ₂.isSubalg.op_mem f (fun i => (b i, (x i).2)) hb₂⟩
-  · obtain ⟨a₁, a₂, b₁, b₂, h1, hnot⟩ := hδ₁.nontrivial
-    obtain ⟨c₁, c₂, h2⟩ := leftProj_eq_univ_of_simple_baf_cf hσ₂ hsimp hBAF hCF ht hδ₂ b₁ b₂
-    exact ⟨a₁, a₂, c₁, c₂, ⟨(b₁, b₂), h1, h2⟩, hnot⟩
+    IsCongBridge A C σ₁ σ₃ (δ₁.comp δ₂) :=
+  let ⟨a₁, a₂, b₁, b₂, h1, hnot⟩ := hδ₁.nontrivial
+  let ⟨c₁, c₂, h2⟩ := leftProj_eq_univ_of_simple_baf_cf hσ₂ hsimp hBAF hCF ht hδ₂ b₁ b₂
+  hδ₁.comp hσ₂.1.refl hδ₂ ⟨a₁, a₂, c₁, c₂, ⟨(b₁, b₂), h1, h2⟩, hnot⟩
 
 end
 

@@ -70,6 +70,12 @@ DATA_JSON_RE = re.compile(
     re.DOTALL,
 )
 
+VIEWPORT_META_RE = re.compile(
+    r"""<meta\b(?=[^>]*\bname\s*=\s*(["'])viewport\1)[^>]*>""",
+    re.IGNORECASE,
+)
+VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1"/>'
+
 DOCGEN_SHELL_PAGES = (
     "api.html",
     "search.html",
@@ -2706,7 +2712,14 @@ def load_declaration_index(docs: Path) -> tuple[dict[str, str], dict[str, int]]:
 def load_bibliography_keys(docs: Path, repo: Path) -> set[str]:
     docs_bib = docs / "references.bib"
     if docs_bib.is_file():
-        return set(bib_loader.load_bibliography_keys(repo, bib_path=docs_bib, bib_dir=repo / "bib"))
+        shard_dir = repo / "bib"
+        return set(
+            bib_loader.load_bibliography_keys(
+                repo,
+                bib_path=docs_bib,
+                bib_dir=shard_dir if shard_dir.is_dir() else None,
+            )
+        )
     return set(bib_loader.load_bibliography_keys(repo))
 
 
@@ -2816,6 +2829,26 @@ def render_topbar(
     )
 
 
+def normalize_viewport_meta(markup: str) -> str:
+    """Keep one responsive viewport directive without restricting user zoom."""
+    found = False
+
+    def replacement(_: re.Match[str]) -> str:
+        nonlocal found
+        if found:
+            return ""
+        found = True
+        return VIEWPORT_META
+
+    updated = VIEWPORT_META_RE.sub(replacement, markup)
+    if found:
+        return updated
+    head_open = re.search(r"<head\b[^>]*>", updated, re.IGNORECASE)
+    if head_open is None:
+        return updated
+    return updated[:head_open.end()] + VIEWPORT_META + updated[head_open.end():]
+
+
 def render_head_injection(root: str) -> str:
     theme_boot = (
         "(function(){try{var t=localStorage.getItem('viz-theme')||localStorage.getItem('theme');"
@@ -2845,6 +2878,7 @@ def inject_shell_into_page(
     original = page.read_text(encoding="utf-8")
     cleaned = SHELL_HEAD_BLOCK_RE.sub("", original)
     cleaned = SHELL_BAR_BLOCK_RE.sub("", cleaned)
+    cleaned = normalize_viewport_meta(cleaned)
 
     head_close = re.search(r"</head>", cleaned, re.IGNORECASE)
     body_open = re.search(r"<body\b[^>]*>", cleaned, re.IGNORECASE)

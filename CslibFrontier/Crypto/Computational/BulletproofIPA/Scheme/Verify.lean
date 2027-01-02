@@ -43,6 +43,8 @@ with a canonical encoding membership predicate `cm : CanonicalElemMembership F`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.ipaVerifyWord_eq_true_iff`: raw-word soundness and
   completeness equivalence linking `ipaVerifyWord` on untrusted `(P, pf)` to canonical encodings
   accepted by `Protocols.BulletproofIPA.ipaVerify`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.ipaVerifyWord_eq_false_of_g_nil`: `ipaVerifyWord` rejects any
+  generator word with an empty `g`-generator list.
 * `Cslib.Crypto.PrimeOrderGroupFamily.computableInPolyTime_ipaVerifyWordUnchecked_on`: uniform
   `ComputableInPolyTime` certificate for `ipaVerifyWordUnchecked` on valid generator and round
   encodings.
@@ -419,6 +421,13 @@ theorem ipaVerifyWord_eq_true_iff (cm : CanonicalElemMembership F) (d : F.Desc) 
     exact ⟨target, pf', hP, hpf, hunchecked⟩
   · rintro ⟨target, pf', rfl, rfl, hv⟩
     rw [F.ipaVerifyWord_toWord cm d gens target xs pf', hv]
+
+/-- `ipaVerifyWord` rejects any generator word with an empty `g`-generator list. -/
+theorem ipaVerifyWord_eq_false_of_g_nil (cm : CanonicalElemMembership F) (d : F.Desc)
+    (gens : IPAGensWord) (P : List Bool) (xs : List ℕ) (pf : IPAProofWord)
+    (hg : gens.g = []) :
+    F.ipaVerifyWord cm d gens P xs pf = false := by
+  simp [ipaVerifyWord, ipaVerifyWordUnchecked, ipaVerifyOkLen, hg]
 
 /-! ## Verifier polynomial-time certification -/
 

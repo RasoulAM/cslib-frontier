@@ -13,7 +13,7 @@ public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.SeedT
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.TreeModel
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Ports
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.WaitEntries
-public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRehash.Base
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.StepCost
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.LoopGeom
 
 /-!

@@ -516,7 +516,7 @@ private theorem canReach_drop_all_msgs (s : TwoPCState P) :
     (twoPCLts coord votes).CanReach s { s with msgs := 0 } := by
   obtain ⟨st, yv, sn, al, ms⟩ := s
   induction ms using Multiset.induction_on with
-  | empty => exact LTS.CanReach.refl _ _
+  | zero => exact LTS.CanReach.refl _ _
   | @cons m ms ih => exact LTS.CanReach.stepL (μ := .dropMsg m) (by simp [twoPCLts, twoPCStep?]) ih
 
 private theorem canReach_crash_set :

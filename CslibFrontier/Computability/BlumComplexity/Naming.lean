@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.BlumComplexity.Basic
+import CslibFrontier.Computability.BlumComplexity.BoundedEval
 import CslibFrontier.Computability.BlumComplexity.Cancellation
 import Mathlib.Data.List.GetD
 import Mathlib.Order.Filter.Finite
@@ -78,9 +79,9 @@ argument (quiet-set stabilization).
 
 ## Main results
 
-* `Cslib.BlumComplexity.BlumMeasure.partrec_name`: the names are uniformly partial recursive.
 * `Cslib.BlumComplexity.BlumMeasure.computablePred_mem_name`: the graph of `Φ.name i` is
   decidable, uniformly in `i`.
+* `Cslib.BlumComplexity.BlumMeasure.partrec_name`: the names are uniformly partial recursive.
 * `Cslib.BlumComplexity.BlumMeasure.dom_name`: `Φ.name i x` is defined wherever `φ_i x` is.
 * `Cslib.BlumComplexity.BlumMeasure.eventually_cost_le_name_iff`: for a total `φ_i = t` with name
   `t'`, every program halts within `t` almost everywhere if and only if it halts within `t'` almost
@@ -108,53 +109,23 @@ namespace Naming
 
 /-! ### Bounded halting -/
 
-/-- Program `c` halts on `y` within cost `b`. -/
-private def Halts (c : Code) (y b : ℕ) : Prop := ∃ m ∈ Φ.cost c y, m ≤ b
-
 private theorem halts_mono {Φ : BlumMeasure} {c : Code} {y b b' : ℕ} (h : Halts Φ c y b)
     (hb : b ≤ b') : Halts Φ c y b' :=
   let ⟨m, hm, hmb⟩ := h
   ⟨m, hm, hmb.trans hb⟩
 
-private theorem computablePred_halts {α : Type*} [Primcodable α] {c : α → Code} {y b : α → ℕ}
-    (hc : Computable c) (hy : Computable y) (hb : Computable b) :
-    ComputablePred fun a => Halts Φ (c a) (y a) (b a) :=
-  Φ.computablePred_cost_le.comp ((hc.pair hy).pair hb)
-
-private theorem dom_eval_of_halts {Φ : BlumMeasure} {c : Code} {y b : ℕ} (h : Halts Φ c y b) :
-    (c.eval y).Dom := by
-  obtain ⟨m, hm, -⟩ := h
-  exact (Φ.dom_cost_iff c y).1 (Part.dom_iff_mem.2 ⟨m, hm⟩)
-
 /-- The output of `c` on `y` if `c` halts on `y` within cost `b`, and `0` otherwise. -/
 private noncomputable def gv (c : Code) (y b : ℕ) : ℕ :=
-  @dite _ (Halts Φ c y b) (Classical.dec _) (fun h => (c.eval y).get (dom_eval_of_halts h))
-    fun _ => 0
-
-private theorem gv_mem {Φ : BlumMeasure} {c : Code} {y b : ℕ} (h : Halts Φ c y b) :
-    gv Φ c y b ∈ c.eval y := by
-  simpa only [gv, h, ↓reduceDIte] using Part.get_mem _
+  (Φ.evalWithin c y b).getD 0
 
 private theorem gv_eq_of_mem {Φ : BlumMeasure} {c : Code} {y b v : ℕ} (h : Halts Φ c y b)
-    (hv : v ∈ c.eval y) : gv Φ c y b = v :=
-  Part.mem_unique (gv_mem h) hv
-
-private theorem computable_gv' : Computable fun q : Code × ℕ × ℕ => gv Φ q.1 q.2.1 q.2.2 := by
-  obtain ⟨f, hf, hfp⟩ := ComputablePred.computable_iff.1
-    (computablePred_halts Φ Computable.fst (Computable.fst.comp Computable.snd)
-      (Computable.snd.comp Computable.snd))
-  refine (Partrec.cond hf (Code.eval_part.comp Computable.fst (Computable.fst.comp Computable.snd))
-    (Partrec.const' (Part.some 0))).of_eq_tot fun q => ?_
-  have hq : Halts Φ q.1 q.2.1 q.2.2 ↔ f q = true :=
-    (congrFun hfp q).to_iff
-  cases hfq : f q with
-  | true => exact gv_mem (hq.2 hfq)
-  | false => simp [gv, mt hq.1 (by simp [hfq])]
+    (hv : v ∈ c.eval y) : gv Φ c y b = v := by
+  simp only [gv, evalWithin_eq_some_iff.2 ⟨h, hv⟩, Option.getD_some]
 
 private theorem computable_gv {α : Type*} [Primcodable α] {c : α → Code} {y b : α → ℕ}
     (hc : Computable c) (hy : Computable y) (hb : Computable b) :
     Computable fun a => gv Φ (c a) (y a) (b a) :=
-  (computable_gv' Φ).comp (hc.pair (hy.pair hb))
+  Computable.option_getD (Φ.computable_evalWithin hc hy hb) (Computable.const 0)
 
 /-! ### The construction
 
@@ -171,8 +142,9 @@ private def Triggers (i : Code) (e y s : ℕ) : Prop :=
   y ≤ s ∧ Halts Φ i y s ∧ ¬Halts Φ (ofNat Code e) y (gv Φ i y s)
 
 private theorem gv_mono {Φ : BlumMeasure} {i : Code} {y s s' : ℕ} (h : Halts Φ i y s)
-    (hs : s ≤ s') : gv Φ i y s' = gv Φ i y s :=
-  gv_eq_of_mem (halts_mono h hs) (gv_mem h)
+    (hs : s ≤ s') : gv Φ i y s' = gv Φ i y s := by
+  have hv := Part.get_mem h.dom_eval
+  exact (gv_eq_of_mem (halts_mono h hs) hv).trans (gv_eq_of_mem h hv).symm
 
 private theorem triggers_mono {Φ : BlumMeasure} {i : Code} {e y s s' : ℕ} (h : Triggers Φ i e y s)
     (hs : s ≤ s') : Triggers Φ i e y s' :=
@@ -636,16 +608,6 @@ private theorem mem_name {i : Code} {x v : ℕ} :
 
 variable (Φ)
 
-/-- The names are uniformly partial recursive. -/
-theorem partrec_name : Partrec₂ Φ.name := by
-  have hd : Computable₂ fun (q : Code × ℕ) (z : ℕ) =>
-      @decide (Defd Φ q.1 q.2 z) (Classical.dec _) :=
-    (@ComputablePred.decide _ _ _ (fun _ => Classical.dec _)
-      (computablePred_defd Φ (Computable.fst.comp Computable.fst)
-        (Computable.snd.comp Computable.fst) Computable.snd)).to₂
-  exact (Partrec.rfind hd.partrec₂).map (computable_val Φ (Computable.fst.comp Computable.fst)
-    (Computable.snd.comp Computable.fst) Computable.snd).to₂
-
 /-- Input argument `q.2.1` in a graph-membership triple `(code, x, y)`. -/
 abbrev nameInput (q : Code × ℕ × ℕ) : ℕ := q.2.1
 
@@ -670,6 +632,16 @@ theorem computablePred_mem_name :
   rw [mem_name]
   exact ⟨fun ⟨z, _, hz⟩ => ⟨z, hz⟩, fun ⟨z, hd, hv⟩ =>
     ⟨z, Nat.lt_succ_of_le ((le_val (Φ := Φ) _ _ z).trans_eq hv), hd, hv⟩⟩
+
+/-- The names are uniformly partial recursive. -/
+theorem partrec_name : Partrec₂ Φ.name := by
+  have hreindex : Computable (fun q : (Code × ℕ) × ℕ => (q.1.1, q.1.2, q.2)) :=
+    (Computable.fst.comp Computable.fst).pair
+      ((Computable.snd.comp Computable.fst).pair Computable.snd)
+  apply ForMathlib.Partrec.of_computablePred_mem (f := fun q : Code × ℕ => Φ.name q.1 q.2)
+  refine (Φ.computablePred_mem_name.comp hreindex).of_eq ?_
+  rintro ⟨⟨i, x⟩, z⟩
+  rfl
 
 variable {Φ}
 

@@ -59,10 +59,7 @@ register_result "cakepb-clique-bounds-of-check" where
     Cslib.Logic.PL.VeriPB.Graph.clique_bounds_of_checkClique,
     Cslib.Logic.PL.VeriPB.Graph.cliqueNum_eq_of_checkClique
   ]
-  review := .externalAgentReviewed
-  reviewNote := "reviewer-agy-7675. Outside-fleet source check: \
-    https://github.com/cslib-community/cslib-frontier/pull/7675#pullrequestreview-6015059703 \
-    Audit baseline commit 62ab06197790."
+  review := .recorded
   scope := "Pure functional statements: if the Lean VeriPB checker accepts a proof text \
     against the printed OPB encoding of G (or of the graph read from a DIMACS text) with a \
     BOUNDS conclusion that convConcl (CakePB's conv_concl) turns into (l, u), then every \
@@ -71,4 +68,5 @@ register_result "cakepb-clique-bounds-of-check" where
     Figure 5 (main_semantics) is a theorem about the compiled x64 machine code, its file and \
     command-line I/O and its output strings, none of which is covered. The DIMACS reader \
     accepts some files that CakePB's parse_dimacs rejects (blank lines, comment words \
-    starting with c, digit separators)."
+    starting with c, digit separators), and enforces the declared header edge count m (which \
+    CakePB's parse_dimacs ignores)."

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.WordRAM.Copy
 public import CslibFrontier.DataStructure.BTree.Height
 public import CslibFrontier.DataStructure.BTree.Lookup
+public import CslibFrontier.DataStructure.BTree.MinMax
 public import Mathlib.Order.Interval.Finset.Nat
 
 import CslibFrontier.Tactic.NatFarkas
@@ -47,6 +48,7 @@ proactive top-down node splitting (`memSplitRoot`, `memSplitChild`) and leaf/int
 * `BTree.WordRAM.ValidNode`, `BTree.WordRAM.SortedNode`: structural and strict key-order
   predicates on an allocated subtree.
 * `BTree.WordRAM.slotCount`: within-node strict lower-key count computed by a counting loop.
+* `BTree.WordRAM.descendLeaf`: the leaf reached by descending to a chosen child at every level.
 * `BTree.WordRAM.shiftArrRight`: backward-shift memory transformer.
 * `BTree.WordRAM.memInitSingle`, `BTree.WordRAM.memOverwriteVal`,
   `BTree.WordRAM.memInsertLeaf`, `BTree.WordRAM.memCopyUpper`, `BTree.WordRAM.memSplitRoot`,
@@ -56,6 +58,9 @@ proactive top-down node splitting (`memSplitRoot`, `memSplitChild`) and leaf/int
 
 * `BTree.WordRAM.ValidNode.congr_mem`, `BTree.WordRAM.SortedNode.congr_mem`: disjoint-node memory
   framing for `ValidNode`, `SortedNode`, `readTree`, and `readNodeSet`.
+* `BTree.WordRAM.min?_readTree`, `BTree.WordRAM.max?_readTree`: `BTree.min?` and `BTree.max?` of
+  a valid decoded subtree are the first entry of its leftmost leaf and the last entry of its
+  rightmost leaf, in `toList` order.
 * `BTree.WordRAM.SortedNode.isSortedAssoc`, `BTree.WordRAM.ValidNode.isWF`: any valid sorted node
   at `2 ≤ t` decodes to a well-formed `BTree.IsWF t` tree of height `l + 1`.
 * `BTree.WordRAM.slotCount_spec`, `BTree.WordRAM.lookup_readTree_eq_some`,
@@ -646,6 +651,66 @@ theorem lookup_readTree_succ_eq_child {l base t : ℕ} {mem : ℕ → ℕ} {u sl
           ((hsort_c.lookup_eq_some_iff (v := p.2)).mpr (by rwa [← h]))
       · exact (lt_trans (hgt slot le_rfl (by nat_farkas))
           (hs.key_lt_child (by nat_farkas) hj_gt hj hpj)).ne'
+
+/-! ### Extreme entries -/
+
+/-- Index of the leaf reached from node `u` of a subtree of height `l + 1` by descending to child
+`pick v` at every interior node `v`. -/
+@[expose] def descendLeaf (pick : ℕ → ℕ) : ℕ → ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+  | 0, _, _, _, u => u
+  | l + 1, base, t, mem, u => descendLeaf pick l base t mem (childAt base t mem u (pick u))
+
+/-- The leaf reached by `descendLeaf` is one of the nodes of the subtree. -/
+theorem descendLeaf_mem_readNodeSet {pick : ℕ → ℕ} {base t : ℕ} {mem : ℕ → ℕ}
+    (hpick : ∀ v, pick v ≤ numKeys base t mem v) (l u : ℕ) :
+    descendLeaf pick l base t mem u ∈ readNodeSet l base t mem u := by
+  induction l generalizing u with
+  | zero => exact self_mem_readNodeSet 0 base t mem u
+  | succ l ih =>
+    exact child_subset_readNodeSet l base t mem u _ (Nat.lt_succ_of_le (hpick u)) (ih _)
+
+/-- The leaf reached by `descendLeaf` in a valid subtree is a valid leaf. -/
+theorem ValidNode.descendLeaf {pick : ℕ → ℕ} {l base t : ℕ} {mem : ℕ → ℕ} {u : ℕ}
+    (hpick : ∀ v, pick v ≤ numKeys base t mem v) (hv : ValidNode l base t mem u) :
+    ValidNode 0 base t mem (descendLeaf pick l base t mem u) := by
+  induction l generalizing u with
+  | zero => exact hv
+  | succ l ih => exact ih (hv.child_valid (Nat.lt_succ_of_le (hpick u)))
+
+/-- The first entry of a valid subtree, in `toList` order, is the first entry of its leftmost
+leaf. -/
+theorem min?_readTree {l base t : ℕ} {mem : ℕ → ℕ} {u : ℕ} (hv : ValidNode l base t mem u) :
+    BTree.min? (readTree l base t mem u) =
+      some (keyAt base t mem (descendLeaf (fun _ => 0) l base t mem u) 0,
+        valAt base t mem (descendLeaf (fun _ => 0) l base t mem u) 0) := by
+  induction l generalizing u with
+  | zero =>
+    obtain ⟨m, hm⟩ := Nat.exists_eq_add_of_le' hv.numKeys_pos
+    simp [readTree, descendLeaf, hm, List.ofFn_succ]
+  | succ l ih =>
+    simp [readTree, descendLeaf, ih (hv.child_valid (Nat.succ_pos _))]
+
+/-- The last entry of a valid subtree, in `toList` order, is the last entry of its rightmost
+leaf. -/
+theorem max?_readTree {l base t : ℕ} {mem : ℕ → ℕ} {u : ℕ} (hv : ValidNode l base t mem u) :
+    BTree.max? (readTree l base t mem u) =
+      some (keyAt base t mem (descendLeaf (numKeys base t mem) l base t mem u)
+          (numKeys base t mem (descendLeaf (numKeys base t mem) l base t mem u) - 1),
+        valAt base t mem (descendLeaf (numKeys base t mem) l base t mem u)
+          (numKeys base t mem (descendLeaf (numKeys base t mem) l base t mem u) - 1)) := by
+  induction l generalizing u with
+  | zero =>
+    obtain ⟨m, hm⟩ := Nat.exists_eq_add_of_le' hv.numKeys_pos
+    rw [BTree.max?_eq, toList_readTree_zero]
+    simp only [descendLeaf, hm, List.ofFn_succ_last]
+    simp
+  | succ l ih =>
+    obtain ⟨m, hm⟩ := Nat.exists_eq_add_of_le' hv.numKeys_pos
+    have hc := ih (hv.child_valid (j := numKeys base t mem u) (Nat.lt_succ_self _))
+    rw [BTree.max?_eq] at hc ⊢
+    simp only [readTree, BTree.toList_node, hm, List.ofFn_succ_last, BTree.toListRest_append,
+      descendLeaf] at hc ⊢
+    simp [BTree.toListRest_eq_flatMap, List.getLast?_cons, hc]
 
 /-! ## 6. Generic backward-shift and insertion-reindexing helpers -/
 

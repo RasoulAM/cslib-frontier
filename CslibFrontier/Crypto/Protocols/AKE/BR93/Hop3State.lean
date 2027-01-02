@@ -94,38 +94,42 @@ theorem isTargetPair_eq_of_mono (iStar jStar : ℕ) (s s' : BR93State) (ht : s.t
 
 /-- BR93 challenger variant that draws Alice's `iStar`-th exponent from `dA`, Bob's `jStar`-th
 exponent from `dB`, and (when `ideal = true`) the `Test` challenge key from `dC`. -/
-@[expose] noncomputable def simPreChallenger (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+@[expose] noncomputable def simPreChallenger (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (iStar jStar : ℕ) (ideal : Bool)
-    (dA dB dC : PMF (ZMod (F.order d))) :
+    (dA dB : PMF ℕ) (dC : PMF (ZMod (F.order d))) :
     BR93Op × List Bool → StateT BR93State PMF (List Bool) :=
   fun (op, req) s =>
     match op with
     | .sendInit =>
       let dExp : PMF ℕ :=
-        if s.alice.length == iStar then dA.map ZMod.val else ProbComp.eval (F.sampleExp n d)
+        if s.alice.length == iStar then dA
+        else ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)
       dExp.bind fun a =>
         let shareX := F.smul (d, a, F.encode d (F.generator d))
         let payload := encSignedDHAuthPayload (.init pkA pkB shareX)
         (ProbComp.eval (S.sign skA payload)).map fun sigA =>
           let msg1 := encSignedShareMsg ⟨shareX, sigA⟩
-          let slot : BR93Slot := ⟨encNat a, msg1, [], shareX, [], .running, [], false⟩
+          let slot : BR93Slot := ⟨encNat a, msg1, shareX, [], .running, [], false⟩
           (msg1, { s with alice := s.alice ++ [slot] })
     | .sendRespond =>
       let w := decSignedShareMsg.decode req
       if encSignedShareMsg w == req &&
+          F.isElem (d, w.share) && (w.share != F.encode d 0) &&
           S.verify pkA (encSignedDHAuthPayload (.init pkA pkB w.share)) w.sig then
         if !(s.alice.any fun a => a.share1 == w.share) then
           PMF.pure (encRespondReply ⟨[], false⟩, s)
         else
           let dExp : PMF ℕ :=
-            if s.bob.length == jStar then dB.map ZMod.val else ProbComp.eval (F.sampleExp n d)
+            if s.bob.length == jStar then dB
+            else ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)
           dExp.bind fun b =>
             let shareY := F.smul (d, b, F.encode d (F.generator d))
             let payload := encSignedDHAuthPayload (.respond pkA pkB w.share shareY)
             (ProbComp.eval (S.sign skB payload)).map fun sigB =>
               let msg2 := encSignedShareMsg ⟨shareY, sigB⟩
               let key := F.smul (d, b, w.share)
-              let slot : BR93Slot := ⟨[], req, msg2, w.share, shareY, .finished, key, false⟩
+              let slot : BR93Slot := ⟨[], req, w.share, shareY, .finished, key, false⟩
               (encRespondReply ⟨msg2, true⟩, { s with bob := s.bob ++ [slot] })
       else
         PMF.pure (encRespondReply ⟨[], false⟩, s)
@@ -154,11 +158,11 @@ inductive BR93StateStep (uOpt vOpt : Option (List Bool)) (iStar jStar : ℕ) :
       (hTarget : s.bob.length = jStar → ∀ v, vOpt = some v → slot.share2 = v) :
       BR93StateStep uOpt vOpt iStar jStar .sendRespond s { s with bob := s.bob ++ [slot] }
   /-- Finishing an initiator slot with an authenticated responder share. -/
-  | finishAlice (s : BR93State) (idx : ℕ) (slot : BR93Slot) (msg2 share2 key : List Bool)
+  | finishAlice (s : BR93State) (idx : ℕ) (slot : BR93Slot) (share2 key : List Bool)
       (hget : s.alice[idx]? = some slot) (hRun : slot.phase = .running)
       (hAuth : (s.bob.any fun b =>
         b.share1 == (decSignedShareMsg.decode slot.msg1).share && b.share2 == share2) = true) :
-      BR93StateStep uOpt vOpt iStar jStar .sendFinish s (s.finishSlot idx slot msg2 share2 key)
+      BR93StateStep uOpt vOpt iStar jStar .sendFinish s (s.finishSlot idx slot share2 key)
   /-- Revealing a finished non-tested, non-partner slot. -/
   | reveal (s : BR93State) (role : Role) (idx : ℕ) (slot : BR93Slot)
       (hget : s.getSlot role idx = some slot) (hFin : slot.phase = .finished)
@@ -182,14 +186,14 @@ private theorem corruptStep_step {uOpt vOpt : Option (List Bool)} {iStar jStar :
     (s : BR93State) (req : List Bool) :
     BR93StateStep uOpt vOpt iStar jStar .corrupt s (s.corruptStep false [] [] req).2 := by
   simp only [BR93State.corruptStep]
-  cases ht : s.tested with
-  | true =>
-    simp only [↓reduceIte]
+  by_cases hnoop : (s.tested || !(encRole (decRole.decode req) == req)) = true
+  · rw [ite_eq_left hnoop]
     exact .noop _ _
-  | false =>
+  · rw [ite_eq_right hnoop]
+    have ht : s.tested = false := by grind
     have hc := BR93StateStep.corrupt (uOpt := uOpt) (vOpt := vOpt) (iStar := iStar)
       (jStar := jStar) s (decRole.decode req) ht
-    cases hr : decRole.decode req <;> simpa [ht, hr] using hc
+    cases hr : decRole.decode req <;> simpa [hr] using hc
 
 private theorem revealStep_step {uOpt vOpt : Option (List Bool)} {iStar jStar : ℕ}
     (s : BR93State) (req : List Bool) :
@@ -199,12 +203,12 @@ private theorem revealStep_step {uOpt vOpt : Option (List Bool)} {iStar jStar : 
   · exact .reveal s _ _ slot hget hfin hntp
 
 /-- Every supported step of `simPreChallenger` satisfies `BR93StateStep`. -/
-theorem simPreChallenger_step (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem simPreChallenger_step (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (iStar jStar : ℕ) (ideal : Bool)
-    (dA dB dC : PMF (ZMod (F.order d))) (uOpt vOpt : Option (List Bool))
-    (hA : ∀ u, uOpt = some u → ∀ a ∈ (dA.map ZMod.val).support,
+    (dA dB : PMF ℕ) (dC : PMF (ZMod (F.order d))) (uOpt vOpt : Option (List Bool))
+    (hA : ∀ u, uOpt = some u → ∀ a ∈ dA.support,
       F.smul (d, a, F.encode d (F.generator d)) = u)
-    (hB : ∀ v, vOpt = some v → ∀ b ∈ (dB.map ZMod.val).support,
+    (hB : ∀ v, vOpt = some v → ∀ b ∈ dB.support,
       F.smul (d, b, F.encode d (F.generator d)) = v)
     (q : BR93Op × List Bool) (s : BR93State) (a : List Bool) (s' : BR93State)
     (hm : (a, s') ∈
@@ -226,20 +230,24 @@ theorem simPreChallenger_step (F : PrimeOrderGroupFamily) (S : WordSignatureSche
     · supp_cases hm
       exact .noop _ _
     · supp_cases hm with ⟨b, hb, sigB, _, rfl, rfl⟩
-      exact .appendBob s _ (by grind) rfl rfl fun _ v hv =>
-        hB v hv b ((PMF.mem_support_map_iff _ _ _).mpr hb)
+      exact .appendBob s _ (by grind) rfl rfl fun _ v hv => hB v hv b hb
     · supp_cases hm with ⟨b, _, sigB, _, rfl, rfl⟩
       exact .appendBob s _ (by grind) rfl rfl fun h => absurd (beq_iff_eq.mpr h) hj
     · supp_cases hm
       exact .noop _ _
   | sendFinish =>
     simp only [simPreChallenger, simBR93Challenger] at hm
-    cases hget : s.alice[(decBR93FinishReq.decode req).sessionIdx]? <;> simp only [hget] at hm
-    · supp_cases hm
+    by_cases hcan : (encBR93FinishReq (decBR93FinishReq.decode req) == req) = true
+    · rw [ite_eq_left hcan] at hm
+      cases hget : s.alice[(decBR93FinishReq.decode req).sessionIdx]? <;> simp only [hget] at hm
+      · supp_cases hm
+        exact .noop _ _
+      · split_ifs at hm with hrun _ _ <;> supp_cases hm <;> first
+          | exact .finishAlice s _ _ _ _ hget (beq_iff_eq.mp hrun) (by grind)
+          | exact .noop _ _
+    · rw [ite_eq_right hcan] at hm
+      supp_cases hm
       exact .noop _ _
-    · split_ifs at hm with hrun _ _ <;> supp_cases hm <;> first
-        | exact .finishAlice s _ _ _ _ _ hget (beq_iff_eq.mp hrun) (by grind)
-        | exact .noop _ _
   | reveal =>
     simp only [simPreChallenger, simBR93Challenger, PMF.mem_support_pure_iff] at hm
     rw [show s' = (s.revealStep req).2 from congrArg Prod.snd hm]
@@ -261,14 +269,15 @@ theorem simPreChallenger_step (F : PrimeOrderGroupFamily) (S : WordSignatureSche
       have hs' : s' = s'' := by
         cases ideal <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm <;> supp_cases hm <;> rfl
       subst hs'
-      obtain ⟨htf, _, _, hget, hfin, hnr, hnp, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
+      obtain ⟨htf, _, _, _, hget, hfin, hnr, hnp, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
       exact .test s _ _ slot htf hget hfin hnr hnp
 
 /-- Every supported step of `ddhSimHandler` satisfies `BR93StateStep` on `.st` and preserves
 `aborted = true`. -/
-private theorem ddhSimHandler_step (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (ctx : DDHSimCtx F) (q : BR93Op × List Bool) (ds : DDHSimState) (a : List Bool)
-    (ds' : DDHSimState) (hm : (a, ds') ∈ (ProbComp.eval (ddhSimHandler F S ctx q ds)).support) :
+private theorem ddhSimHandler_step (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
+    (ctx : DDHSimCtx F.toPrimeOrderGroupFamily) (q : BR93Op × List Bool) (ds : DDHSimState)
+    (a : List Bool) (ds' : DDHSimState)
+    (hm : (a, ds') ∈ (ProbComp.eval (ddhSimHandler F S ctx q ds)).support) :
     (ds.aborted = true → ds'.aborted = true) ∧
       BR93StateStep (some ctx.uWord) (some ctx.vWord) ctx.iStar ctx.jStar q.1 ds.st ds'.st := by
   by_cases hab : ds.aborted = true
@@ -291,20 +300,30 @@ private theorem ddhSimHandler_step (F : PrimeOrderGroupFamily) (S : WordSignatur
         | exact .noop _ _
         | exact .appendBob ds.st _ (by grind) rfl rfl fun _ _ hv => Option.some.inj hv
         | exact .appendBob ds.st _ (by grind) rfl rfl fun h => absurd h hj
-    · cases hget : ds.st.alice[(decBR93FinishReq.decode req).sessionIdx]? <;>
-        simp only [hget] at hm
-      · supp_cases hm
+    · by_cases hcan : encBR93FinishReq (decBR93FinishReq.decode req) = req
+      · rw [ite_eq_left hcan] at hm
+        cases hget : ds.st.alice[(decBR93FinishReq.decode req).sessionIdx]? <;>
+          simp only [hget] at hm
+        · supp_cases hm
+          exact .noop _ _
+        · split_ifs at hm with hrun hok <;> supp_cases hm <;> first
+            | exact .finishAlice ds.st _ _ _ _ hget hrun (by grind)
+            | exact .noop _ _
+      · rw [ite_eq_right hcan] at hm
+        supp_cases hm
         exact .noop _ _
-      · split_ifs at hm with hrun hok <;> supp_cases hm <;> first
-          | exact .finishAlice ds.st _ _ _ _ _ hget hrun (by grind)
-          | exact .noop _ _
-    · cases hget : ds.st.getSlot (decBR93SessionRef.decode req).role
-          (decBR93SessionRef.decode req).sessionIdx <;> simp only [hget] at hm
-      · supp_cases hm
+    · by_cases hcan : encBR93SessionRef (decBR93SessionRef.decode req) = req
+      · rw [ite_eq_left hcan] at hm
+        cases hget : ds.st.getSlot (decBR93SessionRef.decode req).role
+            (decBR93SessionRef.decode req).sessionIdx <;> simp only [hget] at hm
+        · supp_cases hm
+          exact .noop _ _
+        · split_ifs at hm <;> supp_cases hm <;> first
+            | exact revealStep_step ds.st req
+            | exact .noop _ _
+      · rw [ite_eq_right hcan] at hm
+        supp_cases hm
         exact .noop _ _
-      · split_ifs at hm <;> supp_cases hm <;> first
-          | exact revealStep_step ds.st req
-          | exact .noop _ _
     · supp_cases hm
       exact corruptStep_step ds.st req
     · cases htc : ds.st.testCheck req with
@@ -316,7 +335,7 @@ private theorem ddhSimHandler_step (F : PrimeOrderGroupFamily) (S : WordSignatur
         rcases p with ⟨slot, st'⟩
         simp only [htc] at hm
         supp_cases hm
-        obtain ⟨htf, _, _, hget, hfin, hnr, hnp, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
+        obtain ⟨htf, _, _, _, hget, hfin, hnr, hnp, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
         exact .test ds.st _ _ slot htf hget hfin hnr hnp
 
 /-! ### Unified monotonicity and reachability invariants -/
@@ -350,8 +369,8 @@ theorem BR93StateStep.mono {uOpt vOpt : Option (List Bool)} {iStar jStar : ℕ} 
       fun k hk => ⟨hk, rfl, fun h => ⟨rfl, h⟩, id⟩, fun k hk => ⟨by simp [Nat.lt_succ_of_lt hk],
         by rw [List.getElem_append_left hk], by rw [List.getElem_append_left hk],
         fun hr => by rwa [List.getElem_append_left hk]⟩⟩
-  | finishAlice s idx slot msg2 share2 key hget hrun _ =>
-    obtain ⟨hlen, hbob, hT, hTR, hTI, hAt⟩ := BR93State.finishSlot_preserves hget msg2 share2 key
+  | finishAlice s idx slot share2 key hget hrun _ =>
+    obtain ⟨hlen, hbob, hT, hTR, hTI, hAt⟩ := BR93State.finishSlot_preserves hget share2 key
     refine ⟨⟨hlen.ge, fun _ => hlen⟩, ⟨hbob ▸ le_rfl, fun _ => congrArg List.length hbob⟩,
       fun ht => ⟨hT ▸ ht, hTR, hTI⟩, fun k hk => ?_, fun k hk => ⟨hbob ▸ hk,
         by simp [hbob], by simp [hbob], fun hr => by simpa [hbob] using hr⟩⟩
@@ -402,9 +421,9 @@ theorem BR93StateStep.tested_eq_of_ne_test {uOpt vOpt : Option (List Bool)} {iSt
   | noop | appendAlice | appendBob | finishAlice => rfl
 
 /-- Unified structural monotonicity of `simPreChallenger`. -/
-theorem simPreChallenger_step_mono (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem simPreChallenger_step_mono (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (iStar jStar : ℕ) (ideal : Bool)
-    (dA dB dC : PMF (ZMod (F.order d))) (q : BR93Op × List Bool) (s : BR93State)
+    (dA dB : PMF ℕ) (dC : PMF (ZMod (F.order d))) (q : BR93Op × List Bool) (s : BR93State)
     (a : List Bool) (s' : BR93State)
     (hm : (a, s') ∈
       (simPreChallenger F S n d pkA skA pkB skB iStar jStar ideal dA dB dC q s).support) :
@@ -423,9 +442,10 @@ theorem simPreChallenger_step_mono (F : PrimeOrderGroupFamily) (S : WordSignatur
     (fun _ h => by cases h) (fun _ h => by cases h) q s a s' hm).mono
 
 /-- Unified structural monotonicity of `ddhSimHandler`. -/
-theorem ddhSimHandler_step_mono (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (ctx : DDHSimCtx F) (q : BR93Op × List Bool) (ds : DDHSimState) (a : List Bool)
-    (ds' : DDHSimState) (hm : (a, ds') ∈ (ProbComp.eval (ddhSimHandler F S ctx q ds)).support) :
+theorem ddhSimHandler_step_mono (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
+    (ctx : DDHSimCtx F.toPrimeOrderGroupFamily) (q : BR93Op × List Bool) (ds : DDHSimState)
+    (a : List Bool) (ds' : DDHSimState)
+    (hm : (a, ds') ∈ (ProbComp.eval (ddhSimHandler F S ctx q ds)).support) :
     (ds.aborted = true → ds'.aborted = true) ∧
     ds.st.alice.length ≤ ds'.st.alice.length ∧ ds.st.bob.length ≤ ds'.st.bob.length ∧
     (ds.st.tested = true →
@@ -510,8 +530,8 @@ private theorem BR93StateStep.getSlot_eq_of_tested {uOpt vOpt : Option (List Boo
         show (Role.right == Role.left) = false from rfl, Bool.false_eq_true, ↓reduceIte] at hg ⊢
     · exact hg
     · exact (List.getElem?_append_left (List.getElem?_eq_some_iff.mp hg).1).trans hg
-  | finishAlice s idx slot msg2 share2 key hget hRun _ =>
-    obtain ⟨_, hbob, hT, hTR, hTI, _⟩ := BR93State.finishSlot_preserves hget msg2 share2 key
+  | finishAlice s idx slot share2 key hget hRun _ =>
+    obtain ⟨_, hbob, hT, hTR, hTI, _⟩ := BR93State.finishSlot_preserves hget share2 key
     obtain ⟨tsl, hg, hf⟩ := hTest (hT ▸ ht)
     refine ⟨tsl, ?_, hf, fun _ => hg⟩
     rw [hTR, hTI]
@@ -561,8 +581,8 @@ theorem BR93StateStep.ddhAuthInv {uOpt vOpt : Option (List Bool)} {iStar jStar :
     rcases List.mem_append.mp hb with hb | hb
     · exact hBobA b hb
     · exact List.mem_singleton.mp hb ▸ hAuth
-  | finishAlice s idx slot msg2 share2 key hget _ hAuth =>
-    obtain ⟨hlen, hbob, _, _, _, hAt⟩ := BR93State.finishSlot_preserves hget msg2 share2 key
+  | finishAlice s idx slot share2 key hget _ hAuth =>
+    obtain ⟨hlen, hbob, _, _, _, hAt⟩ := BR93State.finishSlot_preserves hget share2 key
     have hw1 : (decSignedShareMsg.decode slot.msg1).share = slot.share1 :=
       (hAliA slot (List.mem_of_getElem? hget)).1
     refine ⟨fun b hb => ?_, fun sl hsl => ?_, hTest'⟩
@@ -663,8 +683,8 @@ theorem BR93StateStep.br93AuthInv {uWord vWord : List Bool} {iStar jStar : ℕ} 
         cases hr : s.testRole <;> simpa [BR93State.hasPartnerRevealed, hr, hRev] using htnp,
       fun b hb =>
         (List.mem_append.mp hb).elim (hBobFin b) (fun hm => List.mem_singleton.mp hm ▸ hFin)⟩
-  | finishAlice s idx slot msg2 share2 key hget hRun _ =>
-    obtain ⟨hlen, hbob, hT, hTR, _, hAt⟩ := BR93State.finishSlot_preserves hget msg2 share2 key
+  | finishAlice s idx slot share2 key hget hRun _ =>
+    obtain ⟨hlen, hbob, hT, hTR, _, hAt⟩ := BR93State.finishSlot_preserves hget share2 key
     refine ⟨hBase.1, fun sl hsl => ⟨(hBase.2.1 sl hsl).1, ?_, (hBase.2.1 sl hsl).2⟩,
       fun hi => (hAt iStar (hlen ▸ hi)).2.1.trans (hAiU (hlen ▸ hi)), hBjV,
       fun ht => hPres ht hT fun tsl _ htnp => ?_, hBobFin⟩
@@ -715,30 +735,32 @@ theorem BR93StateStep.br93AuthInv {uWord vWord : List Bool} {iStar jStar : ℕ} 
         simp only [BR93State.getSlot, BR93State.slots, hr, beq_self_eq_true, ↓reduceIte] at hg0
         simpa [hr, hg0, BR93Slot.matchesPartner] using hNotTP
 
-/-- `br93AuthInv` is preserved by `simPreChallenger (pure α) (pure β) (pure γ)`. -/
-theorem br93AuthInv_pres_pre (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+/-- `br93AuthInv` is preserved by `simPreChallenger (pure x) (pure y) (pure γ)`. -/
+theorem br93AuthInv_pres_pre (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (iStar jStar : ℕ) (ideal : Bool)
-    (α β γ : ZMod (F.order d)) (q : BR93Op × List Bool) (s : BR93State)
-    (hinv : br93AuthInv (F.encode d (α • F.generator d)) (F.encode d (β • F.generator d))
-      iStar jStar s) (a : List Bool) (s' : BR93State)
+    (x y : ℕ) (γ : ZMod (F.order d)) (q : BR93Op × List Bool) (s : BR93State)
+    (hinv : br93AuthInv (F.encode d ((x : ZMod (F.order d)) • F.generator d))
+      (F.encode d ((y : ZMod (F.order d)) • F.generator d)) iStar jStar s)
+    (a : List Bool) (s' : BR93State)
     (hm : (a, s') ∈ (simPreChallenger F S n d pkA skA pkB skB iStar jStar ideal
-      (PMF.pure α) (PMF.pure β) (PMF.pure γ) q s).support) :
-    br93AuthInv (F.encode d (α • F.generator d)) (F.encode d (β • F.generator d))
-      iStar jStar s' :=
-  (simPreChallenger_step F S n d pkA skA pkB skB iStar jStar ideal (PMF.pure α) (PMF.pure β)
-    (PMF.pure γ) (some (F.encode d (α • F.generator d))) (some (F.encode d (β • F.generator d)))
-    (fun u hu x hx => by
-      supp_cases hx
-      rw [← Option.some.inj hu, F.smul_encode, ZMod.natCast_zmod_val])
-    (fun v hv x hx => by
-      supp_cases hx
-      rw [← Option.some.inj hv, F.smul_encode, ZMod.natCast_zmod_val])
+      (PMF.pure x) (PMF.pure y) (PMF.pure γ) q s).support) :
+    br93AuthInv (F.encode d ((x : ZMod (F.order d)) • F.generator d))
+      (F.encode d ((y : ZMod (F.order d)) • F.generator d)) iStar jStar s' :=
+  (simPreChallenger_step F S n d pkA skA pkB skB iStar jStar ideal (PMF.pure x) (PMF.pure y)
+    (PMF.pure γ) (some (F.encode d ((x : ZMod (F.order d)) • F.generator d)))
+    (some (F.encode d ((y : ZMod (F.order d)) • F.generator d)))
+    (fun u hu e he => by
+      supp_cases he
+      rw [← Option.some.inj hu, F.smul_encode])
+    (fun v hv e he => by
+      supp_cases he
+      rw [← Option.some.inj hv, F.smul_encode])
     q s a s' hm).br93AuthInv hinv
 
 /-- `ddhAuthInv` is preserved by `ddhSimHandler`. -/
-theorem ddhAuthInv_pres (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (ctx : DDHSimCtx F) (q : BR93Op × List Bool) (ds : DDHSimState) (hinv : ddhAuthInv ds.st)
-    (a : List Bool) (ds' : DDHSimState)
+theorem ddhAuthInv_pres (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
+    (ctx : DDHSimCtx F.toPrimeOrderGroupFamily) (q : BR93Op × List Bool) (ds : DDHSimState)
+    (hinv : ddhAuthInv ds.st) (a : List Bool) (ds' : DDHSimState)
     (hm : (a, ds') ∈ (ProbComp.eval (ddhSimHandler F S ctx q ds)).support) :
     ddhAuthInv ds'.st :=
   (ddhSimHandler_step F S ctx q ds a ds' hm).2.ddhAuthInv hinv

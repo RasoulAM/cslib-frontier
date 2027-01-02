@@ -7,16 +7,9 @@ Authors: Samuel Schlesinger, Karn Seth
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.FAEST.Conversion
 import CslibFrontier.Crypto.Protocols.VOLE.Concrete
 import CslibFrontier.Crypto.Protocols.VOLE.PRGLeafEquivocation
-import CslibFrontier.Crypto.Protocols.VOLE.PRGLeafSeparation
-import CslibFrontier.Crypto.Protocols.VOLE.ROExtractor
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
-import CslibFrontier.Languages.Probabilistic.Norm
-import Mathlib.Algebra.CharP.Two
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.NormNum
 
 /-!
 # VOLE PRG leaf equivocation, separation, and higher-degree soundness tests
@@ -730,5 +723,34 @@ example :
   intro hinj
   have h01 : (0 : Fin (2 ^ 4)) = (1 : Fin (2 ^ 4)) := hinj (by simp [faestChallengeF])
   exact absurd h01 (by decide)
+
+-- Concrete `BinaryField 4` (`|F| = |C_qs| = 16`, `t = 4`, `d_zk = 9`) instantiation of
+-- `qsScalarBatchCheck_succWithin` on a randomized adversary mixing valid and invalid witnesses
+-- (strict `< 1` soundness bound `4 / 16 + 9 / 16 = 13 / 16 < 1`, no external `hfalse` hypothesis).
+example :
+    let idxOfC := BinaryField.equivFin (w := 4) (by decide)
+    let mixAdv : QSScalarBatchAdv (BinaryField 4) Unit Bool 4 4 9 4 :=
+      ⟨PMF.uniformOfFintype Bool, fun _ => (), fun _ _ _ => false,
+        fun b i => if i = 0 then b else false, fun _ _ _ => 0⟩
+    Cslib.Crypto.Game.succProbability
+        (qsScalarBatchCheckGame 9 decTwoBit twoBitRel idxOfC beta4 betaW1 wirePos2
+          twoBitConstraints mixAdv) ≤
+      (4 : ℝ≥0) / (Fintype.card (BinaryField 4) : ℝ≥0) +
+        (9 : ℝ≥0) / (Fintype.card (BinaryField 4) : ℝ≥0) ∧
+    (4 : ℝ≥0) / (Fintype.card (BinaryField 4) : ℝ≥0) +
+      (9 : ℝ≥0) / (Fintype.card (BinaryField 4) : ℝ≥0) < 1 := by
+  intro idxOfC mixAdv
+  have hinj : Function.Injective (fun c : BinaryField 4 => faestChallengeF beta4 (idxOfC c)) :=
+    faestChallengeF_beta4_injective.comp idxOfC.injective
+  refine ⟨qsScalarBatchCheck_succWithin (Adversary := Unit) (Resource := Unit)
+      (F := fun _ => BinaryField 4) (C_qs := fun _ => BinaryField 4) (S := fun _ => Bool)
+      (d := fun _ => 4) (rowLen := fun _ => 4) (n := fun _ => 2) (wBits := fun _ => 1)
+      (t := fun _ => 4) (fun _ => 9) (fun _ => decTwoBit) twoBitRel (fun _ => idxOfC)
+      (fun _ => beta4) (fun _ => hinj) (fun _ => betaW1) (fun _ => wirePos2)
+      (fun _ => twoBitConstraints) (fun _ => twoBitConstraints_deg)
+      (fun _ => twoBitConstraints_encode) (fun _ _ => mixAdv) (fun _ _ _ => True)
+      0 () () trivial, ?_⟩
+  rw [BinaryField.card (w := 4) (by decide)]
+  exact NNReal.coe_lt_coe.mp (by norm_num)
 
 end CslibFrontierTests.Crypto.VOLEHigherDegreeSoundness

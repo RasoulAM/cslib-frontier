@@ -10,7 +10,7 @@ module
 -- (unsubmitted).
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
 
 /-! # Basic semantic facts for tidy machine runs
 
@@ -51,7 +51,8 @@ theorem length_output_le (h : tm.ComputesTidilyInTimeAndSpace input output t s) 
 theorem extendTapes {k' : ℕ} (h : tm.ComputesTidilyInTimeAndSpace input output t s)
     (e : Fin k ↪ Fin k') :
     (tm.extendTapes e).ComputesTidilyInTimeAndSpace input output t (s + (k' - k)) := by
-  refine (TransformsTapes.extendTapes h e).imp (fun _ _ ⟨hin, hws⟩ => ⟨hin, by subst hws; rfl⟩)
+  rw [computesTidily_iff_transformsInSpace] at h ⊢
+  refine (TransformsInSpace.extendTapes h e).imp (fun _ _ ⟨hin, hws⟩ => ⟨hin, by subst hws; rfl⟩)
     (fun _ _ _ _ ⟨_, hws⟩ ⟨⟨hv, hout⟩, hx⟩ => ⟨funext fun l => ?_, hout⟩) le_rfl le_rfl
   by_cases hl : l ∈ Set.range e
   · obtain ⟨j, rfl⟩ := hl

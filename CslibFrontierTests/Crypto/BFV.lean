@@ -9,8 +9,10 @@ module
 
 import CslibFrontier.Crypto.Computational.RLWE.BFV.CompareNoise
 import CslibFrontier.Crypto.Computational.RLWE.BFV.Concrete
+import CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledNative
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.SlotBatching
 import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.BitonicSort
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Concrete
 import CslibFrontier.Crypto.Game.Eval
@@ -47,6 +49,13 @@ External-module witnesses for `CslibFrontier.Crypto.Computational.RLWE.BFV`:
    scalar witnesses over unsplit prime `t = 3, d = 2` (and composite `t = 9` affine `bfvSelect`),
    plus fail-closed (`succProbability = 1`) zero-noise boundary witnesses at odd composite `t = 9`
    (`bfvEq`, `bfvSign`, `bfvLt`) and out-of-half-range prime `t = 5` (`bfvLt`).
+7. **Canonical public-key word decryption** (`section PublicKeyCanonicalDecryptTests`): positive
+   and fail-closed negative witnesses for `phaseWordResidues`, `bfvDecryptWord`, `bgvDecryptWord`,
+   `bfvSlotDecryptWord`, and `bgvSlotDecryptWord`.
+8. **Native leveled BFV DAG circuit evaluation** (`section BFVLeveledNativeTests`): active
+   multi-output shared-DAG witness exercising all four gate types (`add`, `mul`, `const`,
+   `automorph`) with fan-out at least 2, boundary cases (`d = 0`, `q = 0`, `q = 1`, `t = 0`,
+   `t = 1`, `m = 0`, `g = 0`, `o = 0`, `n = 0`), and closed `≠` guard-separation witnesses.
 -/
 
 set_option linter.privateModule false
@@ -1308,5 +1317,387 @@ example :
   rw [hdec, ite_eq_right (by decide)]
 
 end BFVCompareNoiseWitnesses
+
+/-! ### Public-Key Canonical Word Decryption Tests -/
+
+section PublicKeyCanonicalDecryptTests
+
+open Cslib.Crypto.RLWE.PublicKey
+
+private def altDelimit : List Bool → List Bool
+  | [] => [true]
+  | b :: w => true :: b :: altDelimit w
+
+private theorem altDelimit_ne_delimit : ∀ w : List Bool, altDelimit w ≠ delimit w
+  | [] => by decide
+  | _ :: w => fun h => by
+    simp only [altDelimit, delimit_cons, List.cons.injEq, true_and] at h
+    exact altDelimit_ne_delimit w h
+
+private theorem undelimit_altDelimit : ∀ w : List Bool, undelimit (altDelimit w) = w
+  | [] => rfl
+  | _ :: w => by
+    simp only [altDelimit, undelimit_true_cons_cons, undelimit_altDelimit w]
+
+private theorem dropDelimited_altDelimit : ∀ w : List Bool, dropDelimited (altDelimit w) = []
+  | [] => rfl
+  | _ :: w => by
+    simp only [altDelimit, dropDelimited_true_cons_cons, dropDelimited_altDelimit w]
+
+private theorem frames_encList_altDelimit (pre : List ℕ) (last : ℕ) :
+    frames (encList encNat pre ++ altDelimit (encNat last)) = pre.map encNat ++ [encNat last] := by
+  induction pre with
+  | nil =>
+    have hne : altDelimit (encNat last) ≠ [] := by
+      cases encNat last <;> simp [altDelimit]
+    rw [encList_nil, List.nil_append, frames_of_ne_nil hne, undelimit_altDelimit,
+      dropDelimited_altDelimit, frames_nil, List.map_nil, List.nil_append]
+  | cons x xs ih =>
+    rw [encList_cons, List.append_assoc, frames_delimit_append, ih, List.map_cons,
+      List.cons_append]
+
+/-- Universal fail-closed rejection of ciphertexts carrying trailing body residues, unreduced body
+residues, non-canonical framing, or the empty word across `phaseWordResidues`, `bfvDecryptWord`,
+`bgvDecryptWord`, `bfvSlotDecryptWord`, and `bgvSlotDecryptWord`. -/
+example (d t q ζ : ℕ) (sk matW : List Bool) (b0 : ℕ) (bs : List ℕ)
+    (g k : ℕ) (hlen : (b0 :: bs).length = d) (hk : 1 ≤ k) :
+    let bList := b0 :: bs
+    let ctTrail := encProd encBits (encList encNat) (matW, bList ++ [g])
+    let ctUnred := encProd encBits (encList encNat) (matW, (b0 + k * q) :: bs)
+    let hb : bList ≠ [] := List.cons_ne_nil b0 bs
+    let ctFrame := delimit matW ++
+      (encList encNat bList.dropLast ++ altDelimit (encNat (bList.getLast hb)))
+    phaseWordResidues d q sk ctTrail = none ∧
+    bfvDecryptWord d t q sk ctTrail = none ∧
+    bgvDecryptWord d t q sk ctTrail = none ∧
+    bfvSlotDecryptWord d t q ζ sk ctTrail = none ∧
+    bgvSlotDecryptWord d t q ζ sk ctTrail = none ∧
+    phaseWordResidues d q sk ctUnred = none ∧
+    bfvDecryptWord d t q sk ctUnred = none ∧
+    bgvDecryptWord d t q sk ctUnred = none ∧
+    bfvSlotDecryptWord d t q ζ sk ctUnred = none ∧
+    bgvSlotDecryptWord d t q ζ sk ctUnred = none ∧
+    phaseWordResidues d q sk ctFrame = none ∧
+    bfvDecryptWord d t q sk ctFrame = none ∧
+    bgvDecryptWord d t q sk ctFrame = none ∧
+    bfvSlotDecryptWord d t q ζ sk ctFrame = none ∧
+    bgvSlotDecryptWord d t q ζ sk ctFrame = none ∧
+    phaseWordResidues d q sk [] = none ∧
+    bfvDecryptWord d t q sk [] = none ∧
+    bgvDecryptWord d t q sk [] = none ∧
+    bfvSlotDecryptWord d t q ζ sk [] = none ∧
+    bgvSlotDecryptWord d t q ζ sk [] = none := by
+  intro bList ctTrail ctUnred hb ctFrame
+  have htrail : validPKWord d q ctTrail = false := by
+    simp only [validPKWord, ctTrail, Decoder.decode_enc, Bool.and_eq_false_iff,
+      beq_eq_false_iff_ne]
+    left
+    right
+    simp only [bList, List.length_append, List.length_singleton]
+    omega
+  have hunred : validPKWord d q ctUnred = false := by
+    have hle : q ≤ k * q := by simpa using Nat.mul_le_mul_right q hk
+    simp only [validPKWord, ctUnred, Decoder.decode_enc, List.all_cons, Bool.and_eq_false_iff]
+    right
+    left
+    exact decide_eq_false (by omega)
+  have hframe : validPKWord d q ctFrame = false := by
+    have hsplit : bList = bList.dropLast ++ [bList.getLast hb] :=
+      (List.dropLast_append_getLast hb).symm
+    have hof : ∀ n : ℕ, ofBits n.bits = n := fun n => by
+      simpa [Decoder.nat] using Decoder.nat.decode_enc n
+    have hdecB : ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode ctFrame).2 =
+        bList := by
+      simp only [Decoder.pair, Decoder.list, Decoder.nat, ctFrame, dropDelimited_delimit_append,
+        frames_encList_altDelimit]
+      rw [List.map_append, List.map_map]
+      conv_rhs => rw [hsplit]
+      simp [Function.comp_def, hof]
+    simp only [validPKWord, hdecB, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    left
+    intro h
+    have hdrop := congrArg dropDelimited h
+    simp only [ctWord, encodeRLWEBatchResidues, encProd_apply, List.flatten_singleton, ctFrame,
+      dropDelimited_delimit_append] at hdrop
+    have henc : encList encNat bList =
+        encList encNat bList.dropLast ++ delimit (encNat (bList.getLast hb)) := by
+      conv_lhs => rw [hsplit]
+      simp [encList_append]
+    rw [henc] at hdrop
+    exact altDelimit_ne_delimit _ (List.append_cancel_left hdrop).symm
+  simp only [phaseWordResidues_eq_none_iff, bfvDecryptWord_eq_none_iff, bgvDecryptWord_eq_none_iff,
+    bfvSlotDecryptWord_eq_none_iff, bgvSlotDecryptWord_eq_none_iff, validPKWord_nil, htrail,
+    hunred, hframe, or_true, and_self]
+
+/-- Universal fail-closed rejection of malformed secret keys (`[]`, `[true]`, `[false]` for
+`2 ≤ d`, wrong-length, unreduced), short bodies, and `q = 0`, alongside positive round-trip and
+non-negacyclic matrix rejection at `d = 2, t = 3, q = 97`. -/
+example (d t q : ℕ) (hd : 2 ≤ d) (ct : List Bool) (s0 : ℕ) (ss : List ℕ)
+    (k : ℕ) (hk : 1 ≤ k) :
+    phaseWordResidues d q [] ct = none ∧
+    phaseWordResidues d q [true] ct = none ∧
+    phaseWordResidues d q [false] ct = none ∧
+    bfvDecryptWord d t q [] ct = none ∧
+    bgvDecryptWord d t q [true] ct = none ∧
+    phaseWordResidues d q (encList encNat ((s0 + k * q) :: ss)) ct = none ∧
+    phaseWordResidues d 0 (encList encNat (List.replicate d 0)) ct = none := by
+  have hnil : validMsgWord d q [] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [] = [] := by simp [Decoder.list, frames_nil]
+    simp only [validMsgWord, hdec, List.length_nil, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    right
+    omega
+  have htrue : validMsgWord d q [true] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [true] = [0] := by
+      simp [Decoder.list, Decoder.nat, frames_of_ne_nil (by decide : ([true] : List Bool) ≠ []),
+        ofBits]
+    simp only [validMsgWord, hdec, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    left
+    rw [encList_cons, encList_nil, List.append_nil]
+    cases encNat 0 with
+    | nil => decide
+    | cons _ _ => simp [delimit_cons]
+  have hfalse : validMsgWord d q [false] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [false] = [0] := by
+      simp [Decoder.list, Decoder.nat, frames_of_ne_nil (by decide : ([false] : List Bool) ≠ []),
+        ofBits]
+    simp only [validMsgWord, hdec, List.length_singleton, Bool.and_eq_false_iff,
+      beq_eq_false_iff_ne]
+    left
+    right
+    omega
+  have hunred : validMsgWord d q (encList encNat ((s0 + k * q) :: ss)) = false := by
+    have hle : q ≤ k * q := by simpa using Nat.mul_le_mul_right q hk
+    simp only [validMsgWord, Decoder.decode_enc, List.all_cons, Bool.and_eq_false_iff]
+    right
+    left
+    exact decide_eq_false (by omega)
+  have hq0 : validMsgWord d 0 (encList encNat (List.replicate d 0)) = false := by
+    rcases Nat.exists_eq_succ_of_ne_zero (by omega : d ≠ 0) with ⟨d', rfl⟩
+    simp only [validMsgWord, Decoder.decode_enc, List.replicate_succ, List.all_cons,
+      Bool.and_eq_false_iff]
+    right
+    left
+    decide
+  simp only [phaseWordResidues_eq_none_iff, bfvDecryptWord_eq_none_iff, bgvDecryptWord_eq_none_iff,
+    hnil, htrue, hfalse, hunred, hq0, true_or, and_self]
+
+/-- Concrete discriminating check at `d = 2, t = 3, q = 97`: honest ciphertext returns `some`
+(differing from `none`), while a non-negacyclic matrix word and a short body list return `none`. -/
+example :
+    let ct : Ciphertext 2 97 := ⟨Negacyclic.ofCoeffs ![5, 7], Negacyclic.ofCoeffs ![10, 20]⟩
+    let sk := encList encNat [1, 2]
+    let ctBadMat := encProd encBits (encList encNat)
+      (encList (encList encNat) [[5, 7], [0, 0]], [10, 20])
+    let ctShort := encProd encBits (encList encNat)
+      (encList (encList encNat) (rotMatrixResidues 2 97 [5, 7]), [10])
+    (phaseWordResidues 2 97 sk (encodeCiphertext ct)).isSome = true ∧
+    (bfvDecryptWord 2 3 97 sk (encodeCiphertext ct)).isSome = true ∧
+    (bgvDecryptWord 2 3 97 sk (encodeCiphertext ct)).isSome = true ∧
+    phaseWordResidues 2 97 sk ctBadMat = none ∧
+    phaseWordResidues 2 97 sk ctShort = none := by
+  intro ct sk ctBadMat ctShort
+  have hsk : validMsgWord 2 97 sk = true := validMsgWord_encList (d := 2) (q := 97) rfl (by decide)
+  have hbadMat : validPKWord 2 97 ctBadMat = false := by
+    refine Bool.eq_false_iff.mpr fun h => ?_
+    obtain ⟨c, hc⟩ := (validPKWord_eq_true_iff ctBadMat).mp h
+    rw [← ctWord_eq] at hc
+    have hp := (encProd encBits (encList encNat)).injective hc
+    have hmat : rotMatrixResidues 2 97 (polyResidues c.mask.coeffs) = [[5, 7], [0, 0]] := by
+      have hm := (encList (encList encNat)).injective (Prod.mk.inj hp).1
+      simpa [ctWord, encodeRLWEBatchResidues] using hm
+    have h00 : ((rotMatrixResidues 2 97 (polyResidues c.mask.coeffs)).getD 0 []).getD 0 0 = 5 := by
+      rw [hmat]
+      rfl
+    have h11 : ((rotMatrixResidues 2 97 (polyResidues c.mask.coeffs)).getD 1 []).getD 1 0 = 0 := by
+      rw [hmat]
+      rfl
+    have heq :
+        ((rotMatrixResidues 2 97 (polyResidues c.mask.coeffs)).getD 0 []).getD 0 0 =
+          ((rotMatrixResidues 2 97 (polyResidues c.mask.coeffs)).getD 1 []).getD 1 0 := by
+      simp [rotMatrixResidues]
+    omega
+  have hshort : validPKWord 2 97 ctShort = false := by
+    simp only [validPKWord, ctShort, Decoder.decode_enc, Bool.and_eq_false_iff,
+      beq_eq_false_iff_ne]
+    left
+    right
+    decide
+  refine ⟨?_, ?_, ?_, by simp only [phaseWordResidues_eq_none_iff, hbadMat, or_true],
+    by simp only [phaseWordResidues_eq_none_iff, hshort, or_true]⟩
+  · rw [phaseWordResidues_eq [1, 2] hsk ct]
+    rfl
+  · rw [bfvDecryptWord_eq [1, 2] hsk ct]
+    rfl
+  · rw [bgvDecryptWord_eq [1, 2] hsk ct]
+    rfl
+
+end PublicKeyCanonicalDecryptTests
+
+section BFVLeveledNativeTests
+
+open Cslib.Circuits
+
+/-- Shared 5-gate 3-output DAG over `d = 2`, `t = 3`, `m = 1`:
+gate 0: `p = x₀ * x₁` (fan-out 3: read by gate 2, gate 4, and output 2);
+gate 1: `c = 1`;
+gate 2: `s = p + c`;
+gate 3: `τ₃(s)` (output 0, separating `-X ≢ X` modulo `3`);
+gate 4: `p + p` (output 1, live duplicate-operand fan-out). -/
+private def leveledSharedDag : Circuit (circuitSignature 2 3 1) 2 3 :=
+  let p0 := Program.empty.gate ⟨CircuitOp.arith .mul, ![Wire.input 0, Wire.input 1]⟩
+  let p1 := p0.gate ⟨CircuitOp.arith (.const 1), Fin.elim0⟩
+  let p2 := p1.gate ⟨CircuitOp.arith .add, ![Wire.gate 0, Wire.gate 1]⟩
+  let p3 := p2.gate ⟨CircuitOp.automorph 0, ![Wire.gate 2]⟩
+  let p4 := p3.gate ⟨CircuitOp.arith .add, ![Wire.gate 0, Wire.gate 0]⟩
+  ⟨p4, ![Wire.gate 3, Wire.gate 4, Wire.gate 0]⟩
+
+/-- Active shared-DAG multi-output witness exercising `add`, `mul`, `const`, and `automorph` with
+distinct non-identity inputs `x₀ = 1 + X`, `x₁ = 2 + 2 X` and all 5 gates live at `d = 2`, `t = 3`,
+`q = 4096` (`4096 % 3 = 1 ≠ 0`), `b = 4`, `ksLen = 3`, pinned to distinct nonzero residue outputs
+`[[1, 2], [0, 2], [0, 1]]` via `bfvEvalCircuitResidues_eq`,
+`bfvEvalCircuitDecryptResidues_eq_plain`, and `bfvEncryptEvalDecryptCircuitResidues_eq_plain`. -/
+example :
+    let P : LeveledParams 4096 := ⟨4, 3, 1, 1, by norm_num⟩
+    let auts : Fin 1 → {k : ℕ // Odd k ∧ k.Coprime 2} := fun _ => ⟨3, by decide, by decide⟩
+    let s : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, -1]
+    let sq : Negacyclic (ZMod 4096) 2 := castPoly s
+    let keyA : Fin 3 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![5, 7]
+    let keyE : Fin 3 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let rlk : KeySwitchKey 2 4096 3 := kskEncrypt 4 sq (sq ^ 2) keyA keyE
+    let autk : Fin 1 → KeySwitchKey 2 4096 3 := fun _ =>
+      kskEncrypt 4 sq (galoisAutomorph 3 (by decide) sq) keyA keyE
+    let aIn : Fin 2 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![11, 13]
+    let vIn : Fin 2 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let inputs : Fin 2 → Negacyclic (ZMod 3) 2 :=
+      ![Negacyclic.ofCoeffs ![1, 1], Negacyclic.ofCoeffs ![2, 2]]
+    let cts : Fin 2 → Ciphertext 2 4096 := fun i => encrypt 3 sq (aIn i) (vIn i) (inputs i)
+    let keys := bfvLeveledEvalKeysResidues P auts rlk autk
+    let circ := bfvCircuitResidues leveledSharedDag
+    bfvEvalCircuitResidues 2 3 4096 keys circ (List.ofFn fun i => ctResidues (cts i)) =
+        List.ofFn (fun j => ctResidues (leveledSharedDag.eval
+          (ctInterpretation P auts rlk autk) cts j)) ∧
+      bfvEvalCircuitDecryptResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+          (List.ofFn fun i => ctResidues (cts i)) = [[1, 2], [0, 2], [0, 1]] ∧
+      bfvEncryptEvalDecryptCircuitResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+          (List.ofFn fun i => polyResidues (aIn i).coeffs)
+          (List.ofFn fun i => List.ofFn (vIn i).coeffs)
+          (List.ofFn fun i => polyResidues (inputs i).coeffs) = [[1, 2], [0, 2], [0, 1]] := by
+  intro P auts s sq keyA keyE rlk autk aIn vIn inputs cts keys circ
+  have hkeys : (3 : ℕ) ≠ 0 → (2 : ℕ) ≠ 0 → (3 : ℕ) ≠ 1 →
+      P.ValidKeys auts s rlk keyE autk (fun _ => keyE) := fun _ _ _ =>
+    ⟨fun i => by fin_cases i <;> decide, isKSK_kskEncrypt _ _ _ _ _,
+      fun _ i => by fin_cases i <;> decide,
+      fun _ => isKSK_kskEncrypt _ _ _ _ _,
+      fun _ _ i => by fin_cases i <;> decide⟩
+  have hdec : (3 : ℕ) ≠ 0 → (2 : ℕ) ≠ 0 → (3 : ℕ) ≠ 1 →
+      ∀ j : Fin 3,
+        2 * (3 * leveledSharedDag.eval (noiseInterpretation P) (fun _ => 1) j +
+          (4096 % 3) * (3 - 1)) < 4096 := fun _ _ _ j => by fin_cases j <;> decide +kernel
+  have hplain : List.ofFn (fun j =>
+      polyResidues (leveledSharedDag.eval (plainInterpretation auts) inputs j).coeffs) =
+      [[1, 2], [0, 2], [0, 1]] := by decide +kernel
+  have heq_ct := bfvEvalCircuitResidues_eq P auts rlk autk leveledSharedDag cts
+    (fun _ _ _ => by decide)
+  have heq_dec : bfvEvalCircuitDecryptResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+      (List.ofFn fun i => ctResidues (cts i)) = [[1, 2], [0, 2], [0, 1]] := by
+    rw [bfvEvalCircuitDecryptResidues_eq_plain P auts hkeys
+      (fun _ _ _ idx => ⟨vIn idx, phase_encrypt 3 sq (aIn idx) (vIn idx) (inputs idx),
+        fun i => by fin_cases i <;> decide⟩) leveledSharedDag (fun _ _ => by decide) hdec, hplain]
+  have heq_e2e : bfvEncryptEvalDecryptCircuitResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+      (List.ofFn fun i => polyResidues (aIn i).coeffs)
+      (List.ofFn fun i => List.ofFn (vIn i).coeffs)
+      (List.ofFn fun i => polyResidues (inputs i).coeffs) = [[1, 2], [0, 2], [0, 1]] := by
+    rw [bfvEncryptEvalDecryptCircuitResidues_eq_plain P auts hkeys aIn vIn inputs
+      (fun _ => 1) (fun _ _ _ _ i => by fin_cases i <;> decide) leveledSharedDag
+      (fun _ _ => by decide) hdec, hplain]
+  exact ⟨heq_ct, heq_dec, heq_e2e⟩
+
+/-- Direct kernel evaluation of `bfvEvalCircuitDecryptResidues` on `leveledSharedDag` without
+rewriting through the equivalence theorems. -/
+example :
+    let P : LeveledParams 4096 := ⟨4, 3, 1, 1, by norm_num⟩
+    let auts : Fin 1 → {k : ℕ // Odd k ∧ k.Coprime 2} := fun _ => ⟨3, by decide, by decide⟩
+    let sq : Negacyclic (ZMod 4096) 2 := castPoly (Negacyclic.ofCoeffs ![1, -1])
+    let keyA : Fin 3 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![5, 7]
+    let keyE : Fin 3 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let rlk : KeySwitchKey 2 4096 3 := kskEncrypt 4 sq (sq ^ 2) keyA keyE
+    let autk : Fin 1 → KeySwitchKey 2 4096 3 := fun _ =>
+      kskEncrypt 4 sq (galoisAutomorph 3 (by decide) sq) keyA keyE
+    let aIn : Fin 2 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![11, 13]
+    let vIn : Fin 2 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let inputs : Fin 2 → Negacyclic (ZMod 3) 2 :=
+      ![Negacyclic.ofCoeffs ![1, 1], Negacyclic.ofCoeffs ![2, 2]]
+    let cts : Fin 2 → Ciphertext 2 4096 := fun i => encrypt 3 sq (aIn i) (vIn i) (inputs i)
+    bfvEvalCircuitDecryptResidues 2 3 4096 (bfvLeveledEvalKeysResidues P auts rlk autk)
+      (bfvCircuitResidues leveledSharedDag) (polyResidues sq.coeffs)
+      (List.ofFn fun i => ctResidues (cts i)) = [[1, 2], [0, 2], [0, 1]] := by
+  decide +kernel
+
+/-- Boundary checks covering `d = 0`, `q = 0`, `q = 1`, `t = 0`, `t = 1`, `m = 0`, `g = 0`,
+`o = 0`, `n = 0`, and `tag ≥ 3` with missing `auts`/`autk` entries defaulting to `(1, [])`. -/
+example :
+    let zKeys : BFVLeveledEvalKeysResidues := ⟨1, 1, [([0], [0])], [], []⟩
+    let emptyCirc : BFVCircuitResidues := ⟨[], []⟩
+    let idCirc : BFVCircuitResidues := ⟨[], [0]⟩
+    bfvEvalCircuitDecryptResidues 0 2 17 ⟨0, 0, [], [], []⟩ idCirc [] [([], [])] = [[]] ∧
+      bfvEvalCircuitDecryptResidues 1 2 0 zKeys idCirc [0] [([0], [1])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 2 1 zKeys idCirc [0] [([0], [0])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 0 17 zKeys idCirc [0] [([0], [5])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 1 17 zKeys idCirc [0] [([0], [5])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 2 17 zKeys emptyCirc [0] [] = [] ∧
+      bfvEvalCircuitDecryptResidues 1 2 17 zKeys idCirc [0] [] = [[0]] ∧
+      bfvEvalGateResidues 1 3 17 zKeys [([2], [3])] ⟨9, 0, 0, 5, []⟩ = ([0], [3]) := by
+  decide
+
+/-- Guard separation witnesses (`≠`):
+1. `q = 0` on an `add` gate separates `bfvEvalCircuitResidues` from `ctInterpretation`;
+2. `q = 0` on an `automorph` gate separates `bfvEvalCircuitResidues` from `ctInterpretation`;
+3. `t = 0` with `d = 1, o = 1, q = 2` satisfies `hdec` yet separates decrypt from plaintext;
+4. violating `hdec` (`d = 1, o = 1, t = 2, q = 8, B = 3`) separates decrypt from plaintext. -/
+example :
+    let P0 : LeveledParams 0 := ⟨0, 0, 0, 0, by decide⟩
+    let auts : Fin 1 → {k : ℕ // Odd k ∧ k.Coprime 1} := fun _ => ⟨1, by decide, by decide⟩
+    let rlk0 : KeySwitchKey 1 0 0 := ⟨Fin.elim0⟩
+    let autk0 : Fin 1 → KeySwitchKey 1 0 0 := fun _ => ⟨Fin.elim0⟩
+    let addC : Circuit (circuitSignature 1 2 1) 2 1 :=
+      ⟨Program.empty.gate ⟨CircuitOp.arith .add, ![Wire.input 0, Wire.input 1]⟩,
+        fun _ => Wire.gate 0⟩
+    let autC : Circuit (circuitSignature 1 2 1) 1 1 :=
+      ⟨Program.empty.gate ⟨CircuitOp.automorph 0, ![Wire.input 0]⟩, fun _ => Wire.gate 0⟩
+    let cts2 : Fin 2 → Ciphertext 1 0 := fun _ => ⟨0, 1⟩
+    let cts1 : Fin 1 → Ciphertext 1 0 := fun _ => ⟨0, 1⟩
+    let P2 : LeveledParams 2 := ⟨1, 1, 0, 0, by decide⟩
+    let P8 : LeveledParams 8 := ⟨1, 3, 0, 0, by decide⟩
+    let idT0 : Circuit (circuitSignature 1 0 0) 1 1 := Circuit.wiring _ id
+    let idT2 : Circuit (circuitSignature 1 2 0) 1 1 := Circuit.wiring _ id
+    let inT0 : Fin 1 → Negacyclic (ZMod 0) 1 := fun _ => 1
+    let ctT0 : Fin 1 → Ciphertext 1 2 := fun _ => encrypt 0 0 0 0 1
+    let ctT2 : Fin 1 → Ciphertext 1 8 := fun _ => encrypt 2 0 0 (Negacyclic.ofCoeffs fun _ => 3) 0
+    bfvEvalCircuitResidues 1 2 0 (bfvLeveledEvalKeysResidues P0 auts rlk0 autk0)
+        (bfvCircuitResidues addC) (List.ofFn fun i => ctResidues (cts2 i)) ≠
+      List.ofFn (fun j => ctResidues (addC.eval (ctInterpretation P0 auts rlk0 autk0) cts2 j)) ∧
+    bfvEvalCircuitResidues 1 2 0 (bfvLeveledEvalKeysResidues P0 auts rlk0 autk0)
+        (bfvCircuitResidues autC) (List.ofFn fun i => ctResidues (cts1 i)) ≠
+      List.ofFn (fun j => ctResidues (autC.eval (ctInterpretation P0 auts rlk0 autk0) cts1 j)) ∧
+    (2 * (0 * idT0.eval (noiseInterpretation P2) (fun _ => 0) 0 + (2 % 0) * (0 - 1)) < 2 ∧
+      bfvEvalCircuitDecryptResidues 1 0 2
+          (bfvLeveledEvalKeysResidues (d := 1) P2 Fin.elim0 ⟨fun _ => ⟨0, 0⟩⟩ Fin.elim0)
+          (bfvCircuitResidues idT0) (polyResidues (0 : Negacyclic (ZMod 2) 1).coeffs)
+          (List.ofFn fun i => ctResidues (ctT0 i)) ≠
+        List.ofFn (fun j =>
+          polyResidues (idT0.eval (plainInterpretation Fin.elim0) inT0 j).coeffs)) ∧
+    (¬ 2 * (2 * 3 + (8 % 2) * (2 - 1)) < 8 ∧
+      bfvEvalCircuitDecryptResidues 1 2 8
+          (bfvLeveledEvalKeysResidues (d := 1) P8 Fin.elim0 ⟨fun _ => ⟨0, 0⟩⟩ Fin.elim0)
+          (bfvCircuitResidues idT2) (polyResidues (0 : Negacyclic (ZMod 8) 1).coeffs)
+          (List.ofFn fun i => ctResidues (ctT2 i)) ≠
+        List.ofFn (fun j =>
+          polyResidues (idT2.eval (plainInterpretation Fin.elim0) (fun _ => 0) j).coeffs)) := by
+  decide +kernel
+
+end BFVLeveledNativeTests
 
 end CslibFrontierTests.Crypto.BFV

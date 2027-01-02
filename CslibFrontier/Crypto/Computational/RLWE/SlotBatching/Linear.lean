@@ -11,8 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.BSGS
 public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching
 public import CslibFrontier.Init
 
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
 
 /-!
 # Packed BFV/BGV Rotate-and-Sum and BSGS Diagonal Linear Transforms
@@ -84,8 +83,9 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SlotBatching.totalSum_phase_and_noise_le`: unified `η`-scaled phase and
   key-switching noise bounds for `rowSum` and `totalSum`.
 * `Cslib.Crypto.RLWE.SlotBatching.bsgsDiag_phase_and_noise_le`,
-  `Cslib.Crypto.RLWE.SlotBatching.fullLinear_phase_and_noise_le`: unified `η`-scaled phase and
-  key-switching noise bounds for `bsgsDiag` and `fullLinear`.
+  `Cslib.Crypto.RLWE.SlotBatching.fullLinear_zero_ct`,
+  `Cslib.Crypto.RLWE.SlotBatching.fullLinear_phase_and_noise_le`: zero-collapse lemma and unified
+  `η`-scaled phase and key-switching noise bounds for `bsgsDiag` and `fullLinear`.
 * `Cslib.Crypto.RLWE.SlotBatching.abs_add_swap_le`: `ℓ_∞` coefficient bound `2 * B` for
   `p + τ_{2 * 2 ^ m - 1} p`.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_rowSum_poly`: plaintext column-rotation sum equals
@@ -137,7 +137,8 @@ public section
 
 namespace Cslib.Crypto.RLWE.SlotBatching
 
-open Cslib Cslib.Crypto.RLWE
+open Cslib
+open Cslib.Crypto.RLWE hiding automorphKeySwitchVec
 
 /-! ### Homomorphic Rotate-and-Sum and BSGS Definitions -/
 
@@ -159,81 +160,42 @@ swap `τ_{2 * 2 ^ m - 1}` (at `m = 0`, it runs 1 key switch at `τ_1` and adds i
   let s := rowSum b ℓ rotPow2 ct
   s + automorphKeySwitch b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) swapKey s
 
-private def polyToVec {R : Type*} {d : ℕ} (p : Negacyclic R d) : Vector R d :=
-  Vector.ofFn p.coeffs
-
-private def vecToPoly {R : Type*} {d : ℕ} (v : Vector R d) : Negacyclic R d :=
-  Negacyclic.ofCoeffs fun i => v[i.val]
-
-private theorem vecToPoly_polyToVec {R : Type*} {d : ℕ} (p : Negacyclic R d) :
-    vecToPoly (polyToVec p) = p := by
-  ext i
-  simp [vecToPoly, polyToVec]
-
-private def ctToVecPair {d q : ℕ} (ct : Ciphertext d q) :
-    Vector (ZMod q) d × Vector (ZMod q) d :=
-  (polyToVec ct.mask, polyToVec ct.body)
-
-private def vecPairToCt {d q : ℕ} (p : Vector (ZMod q) d × Vector (ZMod q) d) :
-    Ciphertext d q :=
-  ⟨vecToPoly p.1, vecToPoly p.2⟩
-
-private theorem vecPairToCt_ctToVecPair {d q : ℕ} (ct : Ciphertext d q) :
-    vecPairToCt (ctToVecPair ct) = ct := by
-  ext <;> simp [vecPairToCt, ctToVecPair, vecToPoly_polyToVec]
-
-private def addVecPair {d q : ℕ}
-    (a b : Vector (ZMod q) d × Vector (ZMod q) d) :
-    Vector (ZMod q) d × Vector (ZMod q) d :=
-  (Vector.ofFn fun i => a.1[i.val] + b.1[i.val],
-   Vector.ofFn fun i => a.2[i.val] + b.2[i.val])
-
-private theorem vecPairToCt_addVecPair {d q : ℕ}
-    (a b : Vector (ZMod q) d × Vector (ZMod q) d) :
-    vecPairToCt (addVecPair a b) = vecPairToCt a + vecPairToCt b := by
-  ext i <;> simp [vecPairToCt, addVecPair, vecToPoly]
-
 private theorem mapAut_powMod_five {m q : ℕ} (e : ℕ) (ct : Ciphertext (2 ^ m) q) :
     ct.mapAut (Nat.powMod 5 e (2 * 2 ^ m)) (odd_powMod_five m e) =
       ct.mapAut (5 ^ e) (Odd.pow odd_five) :=
   Ciphertext.ext (galoisAutomorph_powMod_five e ct.mask) (galoisAutomorph_powMod_five e ct.body)
 
 private def automorphKeySwitchVec {d q : ℕ} (b ℓ : ℕ) (k : ℕ) (hk : Odd k)
-    (ksk : KeySwitchKey d q ℓ)
-    (acc : Vector (ZMod q) d × Vector (ZMod q) d) :
-    Vector (ZMod q) d × Vector (ZMod q) d :=
-  let ctAut := ctToVecPair ((vecPairToCt acc).mapAut k hk)
+    (ksk : KeySwitchKey d q ℓ) (acc : CtVec d q) : CtVec d q :=
+  let ctAut := ctToVec ((vecToCt acc).mapAut k hk)
   let digits : Vector (Vector ℤ d) ℓ :=
     Vector.ofFn fun j => polyToVec (polyDecomp b ℓ (vecToPoly ctAut.1) j)
-  let entries : Vector (Vector (ZMod q) d × Vector (ZMod q) d) ℓ :=
-    Vector.ofFn fun j => ctToVecPair (ksk.entries j)
-  ctToVecPair
+  let entries : Vector (CtVec d q) ℓ :=
+    Vector.ofFn fun j => ctToVec (ksk.entries j)
+  ctToVec
     (keySwitchWith
-      ⟨fun j => vecPairToCt entries[j.val]⟩
+      ⟨fun j => vecToCt entries[j.val]⟩
       (fun j => vecToPoly digits[j.val])
-      (vecPairToCt ctAut))
+      (vecToCt ctAut))
 
-private theorem vecPairToCt_automorphKeySwitchVec {d q : ℕ} (b ℓ : ℕ) (k : ℕ) (hk : Odd k)
-    (ksk : KeySwitchKey d q ℓ) (acc : Vector (ZMod q) d × Vector (ZMod q) d) :
-    vecPairToCt (automorphKeySwitchVec b ℓ k hk ksk acc) =
-      automorphKeySwitch b ℓ k hk ksk (vecPairToCt acc) := by
+private theorem vecToCt_slotAutomorphKeySwitch {d q : ℕ} (b ℓ : ℕ) (k : ℕ) (hk : Odd k)
+    (ksk : KeySwitchKey d q ℓ) (acc : CtVec d q) :
+    vecToCt (automorphKeySwitchVec b ℓ k hk ksk acc) =
+      automorphKeySwitch b ℓ k hk ksk (vecToCt acc) := by
   simp only [automorphKeySwitchVec, automorphKeySwitch, keySwitch,
-    vecPairToCt_ctToVecPair, Vector.getElem_ofFn, Fin.eta]
-  simp only [ctToVecPair, vecToPoly_polyToVec]
+    vecToCt_ctToVec, Vector.getElem_ofFn, Fin.eta]
+  simp only [ctToVec, vecToCt, vecToPoly_polyToVec]
 
 private def rowSumStepVec {m q : ℕ} (b ℓ : ℕ)
     (rotPow2 : Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ)
-    (acc : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m))
-    (r : Fin (m - 1)) :
-    Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) :=
+    (acc : CtVec (2 ^ m) q) (r : Fin (m - 1)) : CtVec (2 ^ m) q :=
   let k := Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m)
-  addVecPair acc (automorphKeySwitchVec b ℓ k (odd_powMod_five m (2 ^ r.val)) (rotPow2 r) acc)
+  ctVecAdd acc (automorphKeySwitchVec b ℓ k (odd_powMod_five m (2 ^ r.val)) (rotPow2 r) acc)
 
 private def rowSumVec {m q : ℕ} (b ℓ : ℕ)
     (rotPow2 : Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ)
-    (ct : Ciphertext (2 ^ m) q) :
-    Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) :=
-  Fin.foldl (m - 1) (rowSumStepVec b ℓ rotPow2) (ctToVecPair ct)
+    (ct : Ciphertext (2 ^ m) q) : CtVec (2 ^ m) q :=
+  Fin.foldl (m - 1) (rowSumStepVec b ℓ rotPow2) (ctToVec ct)
 
 /-- Materialized `Vector`-backed compiler implementation of `rowSum`: maintains `(mask, body)` as
 `Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)` across all `m - 1` doubling steps and reduces
@@ -241,16 +203,16 @@ each Galois exponent `5 ^ (2 ^ r.val)` modulo `2 * 2 ^ m` via `Nat.powMod`. -/
 def rowSumImpl {m q : ℕ} (b ℓ : ℕ)
     (rotPow2 : Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ)
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
-  vecPairToCt (rowSumVec b ℓ rotPow2 ct)
+  vecToCt (rowSumVec b ℓ rotPow2 ct)
 
 /-- Compiled code replaces `rowSum` with `rowSumImpl`, preventing exponential `Negacyclic` closure
 trees and unreduced `5 ^ (2 ^ r)` powers across the `m - 1` doubling steps. -/
 @[csimp] theorem rowSum_eq_rowSumImpl : @rowSum = @rowSumImpl := by
   funext m q b ℓ rotPow2 ct
   rw [rowSum, rowSumImpl, rowSumVec, Fin.foldl_eq_finRange_foldl, Fin.foldl_eq_finRange_foldl]
-  conv_lhs => rw [← vecPairToCt_ctToVecPair ct]
-  exact List.foldl_hom vecPairToCt fun acc r => by
-    simp only [rowSumStepVec, vecPairToCt_addVecPair, vecPairToCt_automorphKeySwitchVec,
+  conv_lhs => rw [← vecToCt_ctToVec ct]
+  exact List.foldl_hom vecToCt fun acc r => by
+    simp only [rowSumStepVec, vecToCt_ctVecAdd, vecToCt_slotAutomorphKeySwitch,
       automorphKeySwitch, mapAut_powMod_five]
 
 /-- Materialized `Vector`-backed compiler implementation of `totalSum`: runs `rowSumVec` and
@@ -260,8 +222,8 @@ def totalSumImpl {m q : ℕ} (b ℓ : ℕ)
     (swapKey : KeySwitchKey (2 ^ m) q ℓ)
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
   let s := rowSumVec b ℓ rotPow2 ct
-  vecPairToCt
-    (addVecPair s
+  vecToCt
+    (ctVecAdd s
       (automorphKeySwitchVec b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) swapKey s))
 
 /-- Compiled code replaces `totalSum` with `totalSumImpl`, reusing `rowSumVec` and materializing
@@ -269,7 +231,7 @@ the final row-swap key switch into `Vector (ZMod q) (2 ^ m)`. -/
 @[csimp] theorem totalSum_eq_totalSumImpl : @totalSum = @totalSumImpl := by
   funext m q b ℓ rotPow2 swapKey ct
   rw [totalSum, rowSum_eq_rowSumImpl]
-  simp only [totalSumImpl, rowSumImpl, vecPairToCt_addVecPair, vecPairToCt_automorphKeySwitchVec]
+  simp only [totalSumImpl, rowSumImpl, vecToCt_ctVecAdd, vecToCt_slotAutomorphKeySwitch]
 
 /-- Key-switching noise multiplier `n₂ * (n₁ - 1) * d * B_d + (n₂ - 1)` for `bsgsDiag`. -/
 @[expose] def bsgsKsFactor (d n₁ n₂ B_d : ℕ) : ℕ :=
@@ -294,6 +256,17 @@ swapped-row `bsgsDiag` applied after `τ_{2 * 2 ^ m - 1}`. -/
   bsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagSame ct +
     bsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagCross
       (automorphKeySwitch b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) swapKey ct)
+
+/-- `fullLinear` maps the zero ciphertext `⟨0, 0⟩` to `⟨0, 0⟩`. -/
+theorem fullLinear_zero_ct {m q b ℓ n₁ n₂ : ℕ}
+    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
+    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
+    (swapKey : KeySwitchKey (2 ^ m) q ℓ)
+    (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) :
+    fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ⟨0, 0⟩ = ⟨0, 0⟩ := by
+  apply Ciphertext.ext <;>
+    simp [fullLinear, bsgsDiag, rotStep, automorphKeySwitch, keySwitch, keySwitchWith,
+      Ciphertext.mapAut, Ciphertext.mulConst]
 
 /-! ### Private Algebraic and Norm Helpers -/
 

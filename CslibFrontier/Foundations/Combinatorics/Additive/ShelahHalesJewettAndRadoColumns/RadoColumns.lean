@@ -407,7 +407,7 @@ private theorem rado_singleEquation_mp {t : ℕ} {a : Fin t → ℤ}
   by_cases hu0 : uMin.val = 0
   · exact hP0 uMin hu0 0
   · have hzero : (fun _ : Fin 1 => ∑ j ∈ P uMin, (a j : ℚ)) = 0 := by
-      refine Submodule.span_induction (p := fun w _ => w = 0) ?_ rfl
+      refine Submodule.span_induction (motive := fun w _ => w = 0) ?_ rfl
         (fun _ _ _ _ a b => by simp [a, b]) (fun _ _ _ h => by simp [h]) (hPspan uMin (by omega))
       rintro _ ⟨j, hj, rfl⟩
       obtain ⟨v, hv, hjv⟩ := mem_biUnion.mp hj

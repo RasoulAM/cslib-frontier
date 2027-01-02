@@ -21,10 +21,10 @@ import Mathlib.Data.ZMod.Basic -- shake: keep
 # Shared Concrete Building Blocks for Silent-VOLE
 
 Provides the concrete definitions and Layer-2 multi-tree SPVOLE reductions over a commutative ring
-`F` (with no `CharP F 2` restriction; `svSender_multiTree_advantage_le` additionally requires a
-finite ring with bijection `leafEquiv : BitString κ ≃ F`, forcing dyadic cardinality
-`|F| = 2 ^ κ`, matching `BitRingFamily` and `ExecSPVOLEFamily`'s exact-width `R.bitLen n = n` in
-the uniform modules) shared by
+`F` (with no `CharP F 2` restriction; `svSender_multiTree_advantage_le` accepts any finite ring `F`
+and leaf map `leaf : BitString κ → F` whose uniform pushforward is `εLeaf`-close to
+`PMF.uniformOfFintype F`, adding `t * εLeaf` to the bound, with `εLeaf = 0` for any dyadic
+bit-prefix projection or bijection) shared by
 `CslibFrontier/Crypto/Protocols/VOLE/SilentVOLE/UniformBase.lean`,
 `CslibFrontier/Crypto/Protocols/VOLE/SilentVOLE/MultiTree.lean`, Forward Silent-VOLE, and
 Reverse-Gilboa Silent-VOLE ([BoyleCouteauGilboaIshaiKohlScholl2019]; [BoyleCGIKS2019]):
@@ -193,6 +193,30 @@ theorem advantage_bind_le_tsum_step {α : Type*} (p : PMF α) (g₁ g₂ : α �
   exact ⟨(Game.coe_advantage_bind_le_tsum p g₁ g₂).trans
     (tsum_le_tsum fun a => mul_le_mul_right (ENNReal.coe_le_coe.mpr (h a).1) _), hB⟩
 
+/-- For any `PMF p` and uniformly bounded `f : α → ℝ≥0`, `fun a => (p a).toNNReal * f a` is
+summable. -/
+theorem summable_pmf_toNNReal_mul_of_le {α : Type*} (p : PMF α) (f : α → ℝ≥0) {B : ℝ≥0}
+    (hf : ∀ a, f a ≤ B) : Summable fun a => (p a).toNNReal * f a := by
+  have hB : ∑' a, p a * (f a : ℝ≥0∞) ≤ B :=
+    (tsum_le_tsum fun a => mul_le_mul_right (ENNReal.coe_le_coe.mpr (hf a)) _).trans_eq
+      (by rw [ENNReal.tsum_mul_right, p.tsum_coe, one_mul])
+  simpa only [Function.comp_def, ENNReal.toNNReal_mul, ENNReal.toNNReal_coe] using
+    ENNReal.summable_toNNReal_of_tsum_ne_top (ne_top_of_le_ne_top ENNReal.coe_ne_top hB)
+
+/-- Pulls an additive constant `c` out of a summable `PMF` expectation in `ℝ≥0`. -/
+theorem tsum_pmf_mul_add_const {α : Type*} (p : PMF α) (f : α → ℝ≥0)
+    (hs : Summable fun a => (p a).toNNReal * f a) (c : ℝ≥0) :
+    (∑' a, (p a).toNNReal * (f a + c)) = (∑' a, (p a).toNNReal * f a) + c := by
+  have hc : Summable fun a => (p a).toNNReal * c :=
+    summable_pmf_toNNReal_mul_of_le p (fun _ => c) (fun _ => le_rfl)
+  have hsumc : (∑' a, (p a).toNNReal * c) = c := by
+    apply ENNReal.coe_injective
+    rw [ENNReal.coe_tsum hc]
+    simp_rw [ENNReal.coe_mul, ENNReal.coe_toNNReal (p.apply_ne_top _)]
+    rw [ENNReal.tsum_mul_right, p.tsum_coe, one_mul]
+  simp_rw [mul_add]
+  rw [hs.tsum_add hc, hsumc]
+
 /-- Finite average of `ℝ≥0` quantities each bounded by `B` is at most `B`. -/
 theorem avg_le_of_le {α : Type*} [Fintype α] (f : α → ℝ≥0) (B : ℝ≥0)
     (hf : ∀ a, f a ≤ B) : (∑ a : α, f a) / Fintype.card α ≤ B :=
@@ -353,12 +377,15 @@ theorem spvole_multiTree_compress_fail_le
       spvoleExec_correct_prob G2 leaf ot2 (hwBase i) (α i)).trans_eq (by simp)
 
 /-- **Shared Layer-2 multi-tree corrupted-sender bound:** over any finite commutative ring `F`
-equipped with a leaf bijection `leafEquiv : BitString κ ≃ F` (forcing `|F| = 2 ^ κ`) and valid
-base correlations `hwBase : ∀ i, wBase i = uBase i * Δ + vBase i`, replacing `t` real SPVOLE
-trees by `t` `spvoleSenderSim` trees costs at most the sum over `j` of OT2-receiver advantage
-(`svToLayer2OTRecvDist`) plus selective PPRF advantage (`svToLayer2PPRFDist`). -/
+with leaf map `leaf : BitString κ → F` whose uniform pushforward is `εLeaf`-close to
+`PMF.uniformOfFintype F` and valid base correlations `hwBase`, replacing `t` real SPVOLE trees by
+`t` `spvoleSenderSim` trees costs at most the sum over `j` of OT2-receiver advantage
+(`svToLayer2OTRecvDist`) plus selective PPRF advantage (`svToLayer2PPRFDist`), plus `t * εLeaf`. -/
 theorem svSender_multiTree_advantage_le [Fintype F]
-    (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leafEquiv : BitString κ ≃ F)
+    (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leaf : BitString κ → F)
+    {εLeaf : ℝ≥0}
+    (hleaf : CloseTo ((PMF.uniformOfFintype (BitString κ)).map leaf)
+      (PMF.uniformOfFintype F) εLeaf)
     (ot2 : BaseOTScheme dPprf (BitString κ) TrS2 TrR2)
     (simOT2R : (Fin dPprf → Bool) → (Fin dPprf → BitString κ) → ProbComp TrR2)
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F)
@@ -366,26 +393,28 @@ theorem svSender_multiTree_advantage_le [Fintype F]
     (hwBase : ∀ i, wBase i = uBase i * Δ + vBase i)
     (D : VOLECorrelation F m × (Fin t → SPVOLESenderView κ dPprf F TrR2) → ProbComp Bool) :
     Game.advantage
-      (ProbComp.eval (OracleComp.pi (svSenderTreeReal G2 leafEquiv ot2 α uBase vBase wBase) >>=
+      (ProbComp.eval (OracleComp.pi (svSenderTreeReal G2 leaf ot2 α uBase vBase wBase) >>=
         fun xs => D (svSenderCompress H Δ α uBase xs)))
-      (ProbComp.eval (OracleComp.pi (svSenderTreeSim G2 leafEquiv simOT2R Δ α uBase vBase) >>=
+      (ProbComp.eval (OracleComp.pi (svSenderTreeSim G2 leaf simOT2R Δ α uBase vBase) >>=
         fun xs => D (svSenderCompress H Δ α uBase xs))) ≤
-      ∑ j : Fin t,
+      (∑ j : Fin t,
         ((∑ s : BitString κ,
             ot2.corruptReceiverAdvantage simOT2R (spvoleLevelSums G2 dPprf s) (fun l => !(α j l))
-              (svToLayer2OTRecvDist G2 leafEquiv ot2 simOT2R H Δ α uBase vBase wBase D j s)) /
+              (svToLayer2OTRecvDist G2 leaf ot2 simOT2R H Δ α uBase vBase wBase D j s)) /
           Fintype.card (BitString κ) +
         Game.advantage
           ((pprfRealDist G2 (α j)).bind fun p =>
-            ProbComp.eval (svToLayer2PPRFDist G2 leafEquiv ot2 simOT2R H Δ α uBase vBase wBase
+            ProbComp.eval (svToLayer2PPRFDist G2 leaf ot2 simOT2R H Δ α uBase vBase wBase
               D j p))
           ((pprfIdealDist G2 (α j)).bind fun p =>
-            ProbComp.eval (svToLayer2PPRFDist G2 leafEquiv ot2 simOT2R H Δ α uBase vBase wBase
-              D j p))) := by
-  refine (Game.advantage_pi_le_sum _ _ _).trans (Finset.sum_le_sum fun j _ => ?_)
-  simpa only [svSenderTreeReal, svSenderTreeSim, svToLayer2OTRecvDist, svToLayer2PPRFDist,
-    bind_assoc, pure_bind] using
-    spvoleExec_corruptSenderAdvantage_le G2 leafEquiv ot2 simOT2R (hwBase j) (α j) _
+            ProbComp.eval (svToLayer2PPRFDist G2 leaf ot2 simOT2R H Δ α uBase vBase wBase
+              D j p)))) + (t : ℝ≥0) * εLeaf := by
+  refine (Game.advantage_pi_le_sum _ _ _).trans ?_
+  rw [show (t : ℝ≥0) * εLeaf = ∑ _ : Fin t, εLeaf by simp, ← Finset.sum_add_distrib]
+  exact Finset.sum_le_sum fun j _ => by
+    simpa only [svSenderTreeReal, svSenderTreeSim, svToLayer2OTRecvDist, svToLayer2PPRFDist,
+      bind_assoc, pure_bind] using
+      spvoleExec_corruptSenderAdvantage_le G2 leaf hleaf ot2 simOT2R (hwBase j) (α j) _
 
 /-- **Shared Layer-2 multi-tree corrupted-receiver bound:** over any commutative ring `F` with
 valid base correlations `hwBase : ∀ i, wBase i = uBase i * Δ + vBase i`, replacing `t` real
@@ -473,7 +502,11 @@ private example (D_S : VOLECorrelation (ZMod 2) 2 ×
     fun _ _ _ => by simp [ot2, BaseOTScheme.corruptSenderAdvantage, idealBaseOTScheme]
   have hpprf : ∀ x : BitString 0, pprfRealDist G2 x = pprfIdealDist G2 x := fun x => by
     simp [pprfRealDist, pprfIdealDist, ggmPuncture, GGM.evalBits_zero, PMF.bind_const]
-  refine ⟨le_antisymm ((svSender_multiTree_advantage_le G2 leafEquiv ot2 _ H 1 α 1 0 1
+  have hleaf : CloseTo ((PMF.uniformOfFintype (BitString 1)).map leafEquiv)
+      (PMF.uniformOfFintype (ZMod 2)) ((0 : ℝ≥0) : ℝ≥0∞) := by
+    rw [PMF.uniformOfFintype_map_equiv leafEquiv, ENNReal.coe_zero]
+    exact CloseTo.refl _
+  refine ⟨le_antisymm ((svSender_multiTree_advantage_le G2 leafEquiv hleaf ot2 _ H 1 α 1 0 1
       (fun _ => by simp) D_S).trans_eq (by simp [hotR, hpprf])) zero_le,
     le_antisymm ((svRecv_multiTree_advantage_le G2 leafEquiv ot2 _ H 1 α 1 0 1
       (fun _ => by simp) D_R).trans_eq (by simp [hotS])) zero_le⟩

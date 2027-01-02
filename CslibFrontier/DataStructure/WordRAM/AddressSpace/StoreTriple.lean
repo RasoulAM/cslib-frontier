@@ -326,7 +326,7 @@ private example :
   have hft : Memory.FramedTriple 0 ⟨(s false).mem, (s false).frontier⟩
       (Memory.write 0 0) 1 {0} (fun _ s' => s'.frontier = 1) :=
     Memory.FramedTriple.write (w := 0) (s := ⟨fun _ => 0, 1⟩) (S := {0})
-      (a := 0) (v := 0) Nat.zero_lt_one (fits_zero 0) (Set.mem_singleton 0) rfl
+      (a := 0) (v := 0) Nat.zero_lt_one (fits_zero 0) (Set.mem_singleton_self 0) rfl
   have hof := StoreTriple.of_framedTriple (σ := sig) (w := 0) (s := s) false rfl rfl
     (fun _ _ => fits_zero 0) hft (fun _ _ hf => hf.le)
   obtain ⟨hv, hc, hms, hoth, -, -⟩ := storeTriple_iff.mp hof

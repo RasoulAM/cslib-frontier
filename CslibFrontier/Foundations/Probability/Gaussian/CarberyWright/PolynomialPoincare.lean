@@ -304,7 +304,7 @@ private theorem eval_condExpZeroPoly {n : ℕ} (p : MvPolynomial (Fin (n + 1)) �
   let P := MvPolynomial.finSuccEquiv ℝ n p
   have hpt (t : ℝ) : MvPolynomial.eval (Fin.cons t s) p =
       ∑ k ∈ P.support, MvPolynomial.eval s (P.coeff k) * t ^ k := by
-    rw [MvPolynomial.eval_eq_eval_mv_eval' s t p]
+    rw [MvPolynomial.eval_eq_eval_mv_eval s t p]
     conv_lhs =>
       rw [← (MvPolynomial.finSuccEquiv ℝ n p).sum_monomial_eq, Polynomial.sum_def,
         Polynomial.map_sum, eval_finsetSum]
@@ -334,7 +334,7 @@ private theorem eval_pderiv_condExpZeroPoly {n : ℕ} (p : MvPolynomial (Fin (n 
     exact hk rfl
   have hpt (t : ℝ) : MvPolynomial.eval (Fin.cons t s) (MvPolynomial.pderiv i.succ p) =
       ∑ k ∈ P.support, MvPolynomial.eval s (MvPolynomial.pderiv i (P.coeff k)) * t ^ k := by
-    rw [MvPolynomial.eval_eq_eval_mv_eval' s t]
+    rw [MvPolynomial.eval_eq_eval_mv_eval s t]
     conv_lhs =>
       rw [← (MvPolynomial.finSuccEquiv ℝ n (MvPolynomial.pderiv i.succ p)).sum_monomial_eq,
         Polynomial.sum_def, Polynomial.map_sum, eval_finsetSum]
@@ -398,7 +398,7 @@ private theorem integral_sq_pderiv_condExpZeroPoly_le {n : ℕ} (p : MvPolynomia
           (MvPolynomial.finSuccEquiv ℝ n (MvPolynomial.pderiv i.succ p))
         have hQi (t : ℝ) : Qi.eval t =
             MvPolynomial.eval (Fin.cons t (Fin.tail x)) (MvPolynomial.pderiv i.succ p) :=
-          (MvPolynomial.eval_eq_eval_mv_eval' (Fin.tail x) t _).symm
+          (MvPolynomial.eval_eq_eval_mv_eval (Fin.tail x) t _).symm
         have hCS := sq_integral_mul_le (P := gaussianReal 0 1)
           (f := fun t => MvPolynomial.eval (Fin.cons t (Fin.tail x)) (MvPolynomial.pderiv i.succ p))
           (g := fun _ => (1 : ℝ))
@@ -447,7 +447,7 @@ theorem poincare_gaussian_mv : ∀ {n : ℕ} (p : MvPolynomial (Fin n) ℝ),
             ∂gaussianReal 0 1 + (MvPolynomial.eval (Fin.tail x) q - μ) ^ 2 := by
       have hps (t : ℝ) : (Polynomial.map (MvPolynomial.eval (Fin.tail x)) P).eval t =
           MvPolynomial.eval (Fin.cons t (Fin.tail x)) p :=
-        (MvPolynomial.eval_eq_eval_mv_eval' (Fin.tail x) t p).symm
+        (MvPolynomial.eval_eq_eval_mv_eval (Fin.tail x) t p).symm
       have hmean : ∫ u, (Polynomial.map (MvPolynomial.eval (Fin.tail x)) P).eval u
           ∂gaussianReal 0 1 = MvPolynomial.eval (Fin.tail x) q := by
         simp_rw [hps]
@@ -480,7 +480,7 @@ theorem poincare_gaussian_mv : ∀ {n : ℕ} (p : MvPolynomial (Fin n) ℝ),
         fun x => (poincare_gaussian_univ _).trans_eq (integral_congr_ae (ae_of_all _ fun t => by
           dsimp only
           rw [Polynomial.derivative_map, ← finSuccEquiv_pderiv_zero,
-            ← MvPolynomial.eval_eq_eval_mv_eval' (Fin.tail x) t
+            ← MvPolynomial.eval_eq_eval_mv_eval (Fin.tail x) t
               (MvPolynomial.pderiv 0 p)]))).trans_eq
         (integral_update_zero_pi_gaussianReal hp0_sq_int)
     have hterm2_le : ∫ x, (MvPolynomial.eval (Fin.tail x) q - μ) ^ 2 ∂gaussMeasure (n + 1) ≤

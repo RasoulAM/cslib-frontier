@@ -61,7 +61,10 @@ abbrev encSearchParams := encProd encUnary (encProd encUnary encUnary)
 /-- Three binary words, representing one independent sample triple. -/
 abbrev KMTriplet := List Bool × List Bool × List Bool
 
-private abbrev encWords := encProd encBits (encProd encBits encBits)
+/-- Framing encoding for a sample triple of binary words. -/
+abbrev encKMTriplet := encProd encBits (encProd encBits encBits)
+
+private abbrev encWords := encKMTriplet
 
 /-- Sample three independent uniform n-bit words. -/
 noncomputable def sampleWords (n : ℕ) : ProbComp KMTriplet := do
@@ -341,38 +344,78 @@ private def labelFirst (t : KMTriplet) : FunctionOracleComp Unit (List Bool × B
   let a ← List.take 1 <$> ProbOracleComp.query ((), t.1)
   pure (t.1, a.headD false)
 
+/-- Deterministic query stage of `querySpectrum`: given a supplied list of triples `ts`, runs
+`boundedBuckets` via `queryData` and labels the first word of each triple with `labelFirst`. -/
+def querySpectrumFrom (n d : ℕ) (ts : List KMTriplet) :
+    FunctionOracleComp Unit (List (List Bool) × List (List Bool × Bool)) := do
+  let masks ← boundedBuckets <$> queryData readSign n d ts
+  let rows ← ts.mapM labelFirst
+  pure (masks, rows)
+
 /-- Run the same search and retain the first point of each triple with its label
 for empirical estimation on the selected masks. -/
 noncomputable def querySpectrum (n d m : ℕ) :
     FunctionOracleComp Unit (List (List Bool) × List (List Bool × Bool)) := do
   let ts ← ProbOracleComp.sample (OracleComp.replicate m (sampleWords n))
-  let masks ← boundedBuckets <$> queryData readSign n d ts
-  let rows ← ts.mapM labelFirst
-  pure (masks, rows)
+  querySpectrumFrom n d ts
+
+/-- The deterministic query stage `querySpectrumFrom` runs in polynomial time in unary `(n, d)`
+and the supplied triple list `ts`. -/
+theorem isOraclePPTOn_querySpectrumFrom :
+    IsOraclePPTOn (encProd (encProd encUnary encUnary) (encList encKMTriplet))
+      (encProd (encList encBits) (encList (encProd encBits encBool)))
+      (fun p => querySpectrumFrom p.1.1 p.1.2 p.2) := by
+  have hread : IsOraclePPTOn (Operation := Unit) encBits encBits
+      (fun x => List.take 1 <$> ProbOracleComp.query ((), x)) :=
+    IsOraclePPTOn.query_take () (by realize_ppt) (by realize_ppt)
+  have hl : IsOraclePPTOn encWords (encProd encBits encBool) labelFirst := by
+    unfold encWords encKMTriplet
+    realize_ppt [labelFirst]
+  have hqd : IsOraclePPTOn (encProd (encProd encUnary encUnary) (encList encKMTriplet))
+      (encList encBits)
+      (fun p => boundedBuckets <$> queryData readSign p.1.1 p.1.2 p.2) :=
+    ((isOraclePPTOn_queryData readSign_poly).map computableInPolyTime_boundedBuckets).preprocess
+      (prepare := fun p : (ℕ × ℕ) × List KMTriplet => ((p.1.1, p.1.2, 0), p.2))
+      (by unfold encSearchParams encWords; realize_ppt)
+  unfold querySpectrumFrom
+  apply IsOraclePPTOn.bind_with (middle := encList encBits) hqd
+  apply IsOraclePPTOn.bind_with (middle := encList (encProd encBits encBool))
+  · apply IsOraclePPTOn.mapMWith (item := encKMTriplet)
+    · realize_ppt
+    · apply hl.preprocess (prepare := Prod.snd)
+      unfold encWords
+      realize_ppt
+  · realize_ppt
 
 /-- The additional batch of membership queries preserves the polynomial clock. -/
 theorem isOraclePPTOn_querySpectrum :
     IsOraclePPTOn encSearchParams
       (encProd (encList encBits) (encList (encProd encBits encBool)))
       (fun p => querySpectrum p.1 p.2.1 p.2.2) := by
-  have hread : IsOraclePPTOn (Operation := Unit) encBits encBits
-      (fun x => List.take 1 <$> ProbOracleComp.query ((), x)) :=
-    IsOraclePPTOn.query_take () (by realize_ppt) (by realize_ppt)
-  have hl : IsOraclePPTOn encWords (encProd encBits encBool) labelFirst := by
-    unfold encWords
-    realize_ppt [labelFirst]
   unfold querySpectrum
-  apply IsOraclePPTOn.bind_with (middle := encList encWords)
-  · unfold encWords
+  apply IsOraclePPTOn.bind_with (middle := encList encKMTriplet)
+  · unfold encKMTriplet
     realize_ppt [sampleWords]
-  · apply IsOraclePPTOn.bind_with (middle := encList encBits)
-    · exact (isOraclePPTOn_queryData readSign_poly).map computableInPolyTime_boundedBuckets
-    · apply IsOraclePPTOn.bind_with (middle := (encList (encProd encBits encBool)))
-      · apply IsOraclePPTOn.mapMWith (item := encWords)
-        · realize_ppt
-        · apply hl.preprocess (prepare := Prod.snd)
-          realize_ppt
-      · realize_ppt
+  · exact isOraclePPTOn_querySpectrumFrom.preprocess
+      (prepare := fun p : (ℕ × ℕ × ℕ) × List KMTriplet => ((p.1.1, p.1.2.1), p.2))
+      (by unfold encSearchParams; realize_ppt)
+
+/-- Running `querySpectrumFrom` on a supplied `ω : Fin m → KMTriple (Fin n)` is completely
+deterministic (`pure`) and yields the exact `boundedBuckets` output and labeled first points. -/
+theorem run_querySpectrumFrom (f : BooleanFunction n) (d : ℕ)
+    (ω : Fin m → KMTriple (Fin n)) :
+    (querySpectrumFrom n d (List.ofFn fun j => tripleWords (ω j))).run (membershipOracle f) =
+      pure (boundedBuckets (bucketInput (rationalSigns f) ω d (List.finRange n).reverse),
+        List.ofFn fun j => (List.ofFn (ω j).1, f (ω j).1)) := by
+  have hdata :
+      (queryData readSign n d (List.ofFn fun j => tripleWords (ω j))).run (membershipOracle f) =
+        pure (bucketInput (rationalSigns f) ω d (List.finRange n).reverse) :=
+    run_queryData (o := fun x => [f x]) (readSign_correct f m) d ω
+  simp only [querySpectrumFrom, ProbOracleComp.run_bind, ProbOracleComp.run_map, hdata, map_pure,
+    pure_bind, ProbOracleComp.run_mapM, labelFirst, ProbOracleComp.run_query, membershipOracle,
+    ProbOracleComp.run_pure, List.mapM_pure, List.map_ofFn, Function.comp_def]
+  simp only [tripleWords, Prod.map, ofList_ofFn]
+  rfl
 
 /-- Joint law of the list and the labeled points, without an independence assumption. -/
 theorem eval_querySpectrum (f : BooleanFunction n) (d m : ℕ) :
@@ -382,15 +425,7 @@ theorem eval_querySpectrum (f : BooleanFunction n) (d m : ℕ) :
           List.ofFn fun j => (List.ofFn (ω j).1, f (ω j).1)) := by
   rw [querySpectrum, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
     ProbComp.eval_bind, ProbComp.eval_replicate_of_uniform m _ _ (eval_sampleWords n)]
-  have hdata (ω : Fin m → KMTriple (Fin n)) :
-      (queryData readSign n d (List.ofFn fun j => tripleWords (ω j))).run (membershipOracle f) =
-        pure (bucketInput (rationalSigns f) ω d (List.finRange n).reverse) :=
-    run_queryData (o := fun x => [f x]) (readSign_correct f m) d ω
-  simp only [PMF.bind_map, Function.comp_def, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-    hdata, map_pure, pure_bind, ProbOracleComp.run_mapM, labelFirst,
-    ProbOracleComp.run_query, membershipOracle, ProbOracleComp.run_pure, List.mapM_pure,
-    List.map_ofFn, ProbComp.eval_pure]
-  simp only [tripleWords, Prod.map, ofList_ofFn]
+  simp only [PMF.bind_map, Function.comp_def, run_querySpectrumFrom, ProbComp.eval_pure]
   rfl
 
 /-- A polynomial number of samples suffices for accuracy at every prefix and for

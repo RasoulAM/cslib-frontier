@@ -7,9 +7,11 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import Mathlib.Data.List.Sort
 import CslibFrontier.Crypto.Primitives.KDF.HKDF
 import CslibFrontier.Crypto.Protocols.Messaging.DoubleRatchet
 import CslibFrontier.Crypto.Protocols.Messaging.MLS
+import CslibFrontier.Crypto.Protocols.Messaging.TreeKEM.Unmerged
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.SuppCases
 
@@ -88,9 +90,9 @@ private def leafCarol : LeafIndex 2 := ⟨2, by decide⟩
 
 private def initPubTree : PublicRatchetTree 2 ℕ :=
   ⟨fun p =>
-    if p = leafPos leafAlice then ⟨some 101⟩
-    else if p = leafPos leafBob then ⟨some 102⟩
-    else if p = leafPos leafCarol then ⟨some 103⟩
+    if p = leafPos leafAlice then ⟨some 101, []⟩
+    else if p = leafPos leafBob then ⟨some 102, []⟩
+    else if p = leafPos leafCarol then ⟨some 103, []⟩
     else PublicTreeNode.blank⟩
 
 private def mkLeafPriv (ℓ : LeafIndex 2) (s0 : ℕ) : MemberPrivateState 2 ℕ :=
@@ -112,11 +114,11 @@ private def toyHashTree (t : PublicRatchetTree 2 ℕ) : ℕ :=
   ((t.node (rootPos 2)).publicKey).getD 10
 
 private def toyHashTranscript (prev : ℕ) (u : UpdatePath 2 ℕ ℕ) : ℕ :=
-  prev + u.pathPublicKeys 2 (by decide)
+  prev + (u.pathPublicKeys 2 (by decide)).getD 0
 
 private def initCtx : GroupContext ℕ ℕ ℕ := ⟨42, 0, 10, 20⟩
 private def ctx1 : GroupContext ℕ ℕ ℕ := ⟨42, 1, 125, 145⟩
-private def ctx2 : GroupContext ℕ ℕ ℕ := ⟨42, 2, 129, 274⟩
+private def ctx2 : GroupContext ℕ ℕ ℕ := ⟨42, 2, 119, 264⟩
 
 private def mlsAlice0 : MLSMemberState 2 ℕ ℕ ℕ ℕ ℕ ℕ := ⟨aliceSt0, initCtx, 7, 0, 0⟩
 private def mlsBob0 : MLSMemberState 2 ℕ ℕ ℕ ℕ ℕ ℕ := ⟨bobSt0, initCtx, 7, 0, 0⟩
@@ -129,16 +131,16 @@ private def mlsCarol0 : MLSMemberState 2 ℕ ℕ ℕ ℕ ℕ ℕ := ⟨carolSt0,
 private def aliceUpd1 : UpdatePath 2 ℕ ℕ where
   sender := leafAlice
   pathPublicKeys
-    | 0, _ => 105
-    | 1, _ => 115
-    | _, _ => 125
+    | 0, _ => some 105
+    | 1, _ => some 115
+    | _, _ => some 125
   copathCiphertexts
     | 0, _ => [⟨leafPos leafBob, 117⟩]
     | _, _ => [⟨leafPos leafCarol, 128⟩]
 
 private def aliceSt1 : MemberState 2 ℕ ℕ :=
   ⟨applyUpdatePathPublic initPubTree aliceUpd1,
-    applyUpdateSenderPrivate toyTreeKEMScheme leafAlice 5⟩
+    applyUpdateSenderPrivate toyTreeKEMScheme leafAlice (pathMask initPubTree leafAlice) 5⟩
 
 /-- Epoch-1 positive witness: Bob and Carol process Alice's commit, recover `commitSecret = 32`,
 update their public ratchet trees to match Alice's new public keys (`105`, `115`, `125`), and
@@ -168,18 +170,17 @@ theorem treeKEM_epoch1_receiver_state_updates :
   decide
 
 -- Concrete Epoch-2 UpdatePath from Carol (`s0 = 9`) on the UPDATED epoch-1 tree:
--- path secrets: level 0 = 9 (pk 109), level 1 = 19 (pk 119), level 2 = 29 (pk 129), commit = 36.
--- copath(Carol, 0) = leaf Dave (blank -> []); copath(Carol, 1) = (1, 0) (NOW populated with pk 115
--- from Alice's epoch-1 commit!) -> ct = 115 + 29 = 144.
+-- Dave is absent, so the first parent is skipped. Carol advances once to the root.
+-- The root key is 119, the commit secret is 26, and the ciphertext for Alice and Bob is 134.
 private def carolUpd2 : UpdatePath 2 ℕ ℕ where
   sender := leafCarol
   pathPublicKeys
-    | 0, _ => 109
-    | 1, _ => 119
-    | _, _ => 129
+    | 0, _ => some 109
+    | 1, _ => none
+    | _, _ => some 119
   copathCiphertexts
     | 0, _ => []
-    | _, _ => [⟨directNode leafBob 1 (by decide), 144⟩]
+    | _, _ => [⟨directNode leafBob 1 (by decide), 134⟩]
 
 /-- Two-epoch MLS chained agreement witness: Bob processes Alice's epoch-1 MLS commit into
 `mlsBob1` (updating tree, shared level-1 private key, hash-verified `GroupContext`, and
@@ -196,26 +197,138 @@ theorem mls_twoEpoch_chained_receiver_update :
         | none => false
         | some mlsBob2 =>
           let expected1 := toyMLSSchedule.deriveEpoch 7 32 ctx1
-          let expected2 := toyMLSSchedule.deriveEpoch expected1.nextInitSecret 36 ctx2
+          let expected2 := toyMLSSchedule.deriveEpoch expected1.nextInitSecret 26 ctx2
           decide (mlsBob1.context = ctx1 ∧
             mlsBob2.context = ctx2 ∧
             mlsBob1.currentAppSecret = expected1.applicationSecret ∧
             mlsCarol1.currentAppSecret = expected1.applicationSecret ∧
             mlsBob2.currentAppSecret = expected2.applicationSecret ∧
             (mlsBob2.memberState.tree.node (leafPos leafCarol)).publicKey = some 109 ∧
-            (mlsBob2.memberState.tree.node (rootPos 2)).publicKey = some 129)
+            (mlsBob2.memberState.tree.node (directNode leafCarol 1 (by decide))).isBlank ∧
+            (mlsBob2.memberState.tree.node (rootPos 2)).publicKey = some 119)
       | _, _ => false) = true := by
   decide
+
+-- RFC 9420 §4.1.1, Figure 10, immediately before B joins.
+private def beforeB : PublicRatchetTree 3 ℕ :=
+  ⟨fun p =>
+    if p.level = 2 ∧ p.offset = 0 then ⟨some 20, []⟩
+    else if p.level = 1 ∧ p.offset = 2 then ⟨some 12, []⟩
+    else if p.level = 0 ∧ p.offset ∈ [0, 3, 4, 5, 7] then ⟨some p.offset, []⟩
+    else PublicTreeNode.blank⟩
+
+private theorem beforeB_empty (p : NodePos 3) : (beforeB.node p).unmergedLeaves = [] := by
+  unfold beforeB
+  dsimp only
+  split_ifs <;> rfl
+
+private example {tree : PublicRatchetTree 3 ℕ} (upd : UpdatePath 3 ℕ ℕ)
+    (ha : applyAddPublic beforeB ⟨1, by decide⟩ 1 = some tree) :
+    ValidUnmerged (applyRemovePublic (applyUpdatePathPublic tree upd) ⟨1, by decide⟩) := by
+  have ht : ValidUnmerged beforeB := validUnmerged_of_empty beforeB_empty
+  exact ((ht.add ha).update upd).remove _
+
+private example :
+    let b : LeafIndex 3 := ⟨1, by decide⟩
+    let x := directNode b 2 (by decide)
+    let y := directNode (⟨4, by decide⟩ : LeafIndex 3) 1 (by decide)
+    let h := leafPos (⟨7, by decide⟩ : LeafIndex 3)
+    let tree := (applyAddPublic beforeB b 1).getD beforeB
+    tree.node x = ⟨some 20, [b]⟩ ∧
+      resolution tree x = [x, leafPos b] ∧
+      resolution tree (leafPos ⟨2, by decide⟩) = [] ∧
+      resolution tree (leafPos ⟨6, by decide⟩) = [] ∧
+      resolution tree (rootPos 3) = [x, leafPos b, y, h] ∧
+      (applyAddPublic tree b 11).isNone ∧
+      ((applyRemovePublic tree b).node x).unmergedLeaves = [] := by
+  simp only [applyAddPublic, PublicTreeNode.recordAdd, beforeB_empty, List.orderedInsert_nil]
+  decide
+
+-- Insert a lower index second to distinguish ordered insertion from appending.
+private example :
+    let b : LeafIndex 3 := ⟨1, by decide⟩
+    let c : LeafIndex 3 := ⟨2, by decide⟩
+    let x := directNode b 2 (by decide)
+    let t := (applyAddPublic beforeB c 2).getD beforeB
+    let tree := (applyAddPublic t b 1).getD t
+    resolution tree x = [x, leafPos b, leafPos c] := by
+  intro b c x t tree
+  have ht : (t.node x).unmergedLeaves = [c] := by
+    simp only [t, applyAddPublic, PublicTreeNode.recordAdd, beforeB_empty, List.orderedInsert_nil]
+    decide
+  have hb : tree.node x = (t.node x).recordAdd b := by
+    have hv : (t.node (leafPos b)).isBlank = true := by decide
+    simp only [tree, applyAddPublic, hv, ↓reduceIte, Option.getD_some,
+      show x ≠ leafPos b by decide]
+    exact ite_eq_left rfl
+  have hn : (t.node x).isBlank = false := by decide
+  have hpop : (tree.node x).isBlank = false := by
+    rw [hb]
+    exact hn
+  rw [resolution_of_isBlank_false _ hpop, populatedResolution, hb]
+  simp only [PublicTreeNode.recordAdd, hn, Bool.false_eq_true, ↓reduceIte, ht,
+    List.orderedInsert_cons, show b.val ≤ c.val by decide]
+  decide
+
+-- Bob joins below Alice's existing key 115. Carol skips her blank sibling and
+-- encrypts to the parent for Alice followed by Bob's own leaf for Bob.
+private def beforeBob : PublicRatchetTree 2 ℕ :=
+  ⟨fun p => if p = leafPos leafBob then PublicTreeNode.blank else aliceSt1.tree.node p⟩
+
+private theorem beforeBob_empty (p : NodePos 2) : (beforeBob.node p).unmergedLeaves = [] := by
+  simp only [beforeBob, aliceSt1, applyUpdatePathPublic, initPubTree]
+  split_ifs <;> rfl
+
+private def afterBobJoins : PublicRatchetTree 2 ℕ :=
+  (applyAddPublic beforeBob leafBob 102).getD beforeBob
+
+private def joinedState (priv : MemberPrivateState 2 ℕ) : MLSMemberState 2 ℕ ℕ ℕ ℕ ℕ ℕ :=
+  ⟨⟨afterBobJoins, priv⟩, ctx1, 7, 0, 0⟩
+
+private example :
+    let x := directNode leafAlice 1 (by decide)
+    let tree := afterBobJoins
+    filteredDirectPath tree leafCarol = [rootPos 2] ∧
+    resolution tree x = [x, leafPos leafBob] ∧
+    ((applyUpdatePublic toyTreeKEMScheme tree leafCarol 9).node (rootPos 2)).unmergedLeaves = [] ∧
+    (treeKEMProcessCommit toyTreeKEMScheme ⟨tree, bobSt0.priv⟩ carolUpd2).isNone := by
+  simp only [afterBobJoins, applyAddPublic, PublicTreeNode.recordAdd, beforeBob_empty,
+    List.orderedInsert_nil]
+  decide
+
+private example :
+    ProbComp.eval (do
+      let some (carol, c, ctx) ← mlsCommitEpoch toyTreeKEMScheme toyMLSSchedule toyHashTree
+        toyHashTranscript (joinedState carolSt0.priv) 9 | return false
+      let process (p : MemberPrivateState 2 ℕ) := mlsProcessCommit toyTreeKEMScheme
+        toyMLSSchedule toyHashTree toyHashTranscript (joinedState p) c.updatePath ctx
+      let some alice := process aliceSt1.priv | return false
+      let some bob := process bobSt0.priv | return false
+      let targets := c.updatePath.copathCiphertexts 1 (by decide)
+      return decide (c.commitSecret = 26 ∧ ctx = ctx2 ∧
+        extractPathPublicKeys c.updatePath = [109, 119] ∧
+        (c.updatePath.copathCiphertexts 0 (by decide)).isEmpty ∧
+        targets.map (·.targetPos) = [directNode leafAlice 1 (by decide), leafPos leafBob] ∧
+        targets.map (·.ciphertext) = [134, 121] ∧
+        (carol.memberState.priv.directSecret 1 (by decide)).isNone ∧
+        (alice.memberState.priv.directSecret 1 (by decide)).isSome ∧
+        (bob.memberState.priv.directSecret 1 (by decide)).isNone ∧
+        alice.currentAppSecret = carol.currentAppSecret ∧
+        bob.currentAppSecret = carol.currentAppSecret)) = PMF.pure true := by
+  simp only [joinedState, afterBobJoins, applyAddPublic, PublicTreeNode.recordAdd,
+    beforeBob_empty, List.orderedInsert_nil]
+  change ProbComp.eval (pure true) = PMF.pure true
+  exact ProbComp.eval_pure true
 
 /-- Positive `UpdatePath.pathPublicKeys` sensitivity: two commits differing ONLY in the sender's
 non-shared leaf `pathPublicKeys 0 _` are both accepted by Bob and yield distinct updated public
 trees at `leafPos leafAlice`. -/
 theorem treeKEM_pathPublicKeys_updates_public_tree :
     let updA : UpdatePath 2 ℕ ℕ :=
-      ⟨leafAlice, fun k hk => if k = 0 then 901 else aliceUpd1.pathPublicKeys k hk,
+      ⟨leafAlice, fun k hk => if k = 0 then some 901 else aliceUpd1.pathPublicKeys k hk,
         aliceUpd1.copathCiphertexts⟩
     let updB : UpdatePath 2 ℕ ℕ :=
-      ⟨leafAlice, fun k hk => if k = 0 then 902 else aliceUpd1.pathPublicKeys k hk,
+      ⟨leafAlice, fun k hk => if k = 0 then some 902 else aliceUpd1.pathPublicKeys k hk,
         aliceUpd1.copathCiphertexts⟩
     (match treeKEMProcessCommit toyTreeKEMScheme bobSt0 updA,
            treeKEMProcessCommit toyTreeKEMScheme bobSt0 updB with
@@ -238,10 +351,10 @@ theorem treeKEM_pathPublicKeys_updates_public_tree :
    wrong-`treeHash`, and wrong-`confirmedTranscriptHash` `GroupContext`s. -/
 theorem treeKEM_mls_invalid_commits_rejected :
     let tamperedUpd : UpdatePath 2 ℕ ℕ :=
-      ⟨leafAlice, fun k hk => if k = 2 then 999 else aliceUpd1.pathPublicKeys k hk,
+      ⟨leafAlice, fun k hk => if k = 2 then some 999 else aliceUpd1.pathPublicKeys k hk,
         aliceUpd1.copathCiphertexts⟩
     let postRemoveUpd : UpdatePath 2 ℕ ℕ :=
-      ⟨leafAlice, aliceUpd1.pathPublicKeys,
+      ⟨leafAlice, fun k hk => if k = 2 then none else aliceUpd1.pathPublicKeys k hk,
         fun k _ => if k = 0 then [⟨leafPos leafBob, 117⟩] else []⟩
     let rootTargetUpd : UpdatePath 2 ℕ ℕ :=
       ⟨leafAlice, aliceUpd1.pathPublicKeys,
@@ -253,7 +366,7 @@ theorem treeKEM_mls_invalid_commits_rejected :
     let carolPrivWithNode11 : MemberPrivateState 2 ℕ :=
       ⟨leafCarol, fun k _ => if k = 0 then some ⟨3⟩ else if k = 1 then some ⟨15⟩ else none⟩
     let activeCarolWithNode11St : MemberState 2 ℕ ℕ :=
-      ⟨⟨fun p => if p = directNode leafCarol 1 (by decide) then ⟨some 115⟩
+      ⟨⟨fun p => if p = directNode leafCarol 1 (by decide) then ⟨some 115, []⟩
           else initPubTree.node p⟩, carolPrivWithNode11⟩
     let populatedAncestorBlankCarolSt : MemberState 2 ℕ ℕ :=
       ⟨⟨fun p => if p = leafPos leafCarol then PublicTreeNode.blank
@@ -268,7 +381,7 @@ theorem treeKEM_mls_invalid_commits_rejected :
     (treeKEMProcessCommit toyTreeKEMScheme bobSt0 tamperedUpd).isNone = true ∧
     (treeKEMProcessCommit toyTreeKEMScheme staleCarolSt postRemoveUpd).isNone = true ∧
     (treeKEMProcessCommit toyTreeKEMScheme staleCarolSt aliceUpd1).isNone = true ∧
-    (staleCarolAfterUpdateSt.tree.node (rootPos 2)).isBlank = false ∧
+    (staleCarolAfterUpdateSt.tree.node (rootPos 2)).isBlank = true ∧
     (treeKEMProcessCommit toyTreeKEMScheme staleCarolAfterUpdateSt aliceUpd1).isNone = true ∧
     (treeKEMProcessCommit toyTreeKEMScheme activeCarolWithNode11St updToNode11).isSome = true ∧
     (treeKEMProcessCommit toyTreeKEMScheme populatedAncestorBlankCarolSt updToNode11).isNone =
@@ -303,7 +416,8 @@ theorem toyTreeKEM_agreement_instantiated (s0 : ℕ)
       nextBobSt.tree = nextAliceSt.tree ∧
       MemberInvariant toyTreeKEMScheme nextBobSt.tree nextBobSt.priv) ∧
     MemberInvariant toyTreeKEMScheme nextAliceSt.tree nextAliceSt.priv := by
-  have hinvBob : MemberInvariant toyTreeKEMScheme bobSt0.tree bobSt0.priv := ⟨fun k hk pk hpk => by
+  have hinvBob : MemberInvariant toyTreeKEMScheme bobSt0.tree bobSt0.priv :=
+    ⟨fun k hk pk hpk _ => by
     have hk3 : k = 0 ∨ k = 1 ∨ k = 2 := by omega
     rcases hk3 with rfl | rfl | rfl
     · have hval :
@@ -333,8 +447,7 @@ private def fullHashTree2 (t : PublicRatchetTree 2 ℕ) : List (Option ℕ) :=
 
 private def fullHashTranscript2 (prev : List (ℕ × List ℕ)) (u : UpdatePath 2 ℕ ℕ) :
     List (ℕ × List ℕ) :=
-  (u.sender.val, [u.pathPublicKeys 0 (by decide), u.pathPublicKeys 1 (by decide),
-    u.pathPublicKeys 2 (by decide)]) :: prev
+  (u.sender.val, extractPathPublicKeys u) :: prev
 
 /-- Removed-sender commit & resurrection rejection plus full-tree `GroupContext` binding witness:
 1. After removing `leafCarol` via `applyRemovePublic` and `applyRemovePrivate`, Carol's
@@ -374,11 +487,11 @@ theorem removed_sender_and_nonshared_leaf_tamper_rejected :
       ⟨⟨tree4, populatedCopathMemberPriv toyTreeKEMScheme (by decide : leafAlice ≠ leafDave)
           (fun k _ => k + 1) (fun ℓ => ℓ.val + 1)⟩, ctx0, 7, 0, 0⟩
     let honestAliceUpd4 : UpdatePath 2 ℕ ℕ :=
-      ⟨leafAlice, fun k _ => 105 + 10 * k,
+      ⟨leafAlice, fun k _ => some (105 + 10 * k),
         fun k _ => if k = 0 then [⟨copathNode leafAlice 0 (by decide), 116⟩]
           else [⟨copathNode leafAlice 1 (by decide), 127⟩]⟩
     let tamperedLeaf0Upd4 : UpdatePath 2 ℕ ℕ :=
-      ⟨leafAlice, fun k hk => if k = 0 then 999 else honestAliceUpd4.pathPublicKeys k hk,
+      ⟨leafAlice, fun k hk => if k = 0 then some 999 else honestAliceUpd4.pathPublicKeys k hk,
         honestAliceUpd4.copathCiphertexts⟩
     let expectedNextCtx4 : GroupContext ℕ (List (Option ℕ)) (List (ℕ × List ℕ)) :=
       ⟨42, 1, fullHashTree2 (applyUpdatePathPublic tree4 honestAliceUpd4),
@@ -479,7 +592,7 @@ theorem wordTreeKEMScheme_strictLen_and_domainSep_witness :
     let S := wordTreeKEMScheme strictLenEncaps strictLenDecaps strictLenDeriveKP
       xorTwoBitTreeKDF xorTwoBitTreeKDF_len 2
     let s0 : { s : List Bool // s.length = 2 } := ⟨[false, false], rfl⟩
-    let badTree : PublicRatchetTree 1 (List Bool) := ⟨fun _ => ⟨some [false, true, false]⟩⟩
+    let badTree : PublicRatchetTree 1 (List Bool) := ⟨fun _ => ⟨some [false, true, false], []⟩⟩
     let badPriv : MemberPrivateState 1 (List Bool) :=
       ⟨⟨1, by decide⟩, fun _ _ => some ⟨[true, false]⟩⟩
     let SUnlinked := wordTreeKEMScheme strictLenEncaps strictLenDecaps
@@ -492,7 +605,8 @@ theorem wordTreeKEMScheme_strictLen_and_domainSep_witness :
     ((SUnlinked.deriveKeyPair ⟨[true, false], rfl⟩).1).tail = [true, false] := by
   refine ⟨strictLenWordTreeKEMScheme_correct 2,
     by decide, by decide, by decide, fun hinv => ?_, by decide⟩
-  obtain ⟨ns, sec, _, hkp⟩ := hinv.directKeyConsistent 0 (by decide) [false, true, false] rfl
+  obtain ⟨ns, sec, _, hkp⟩ :=
+    hinv.directKeyConsistent 0 (by decide) [false, true, false] rfl (.inl rfl)
   have hhead := congrArg List.head? (congrArg Prod.fst hkp)
   simp [wordTreeKEMScheme] at hhead
 

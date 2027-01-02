@@ -70,7 +70,7 @@ private theorem natCast_choose_char_pow_mul {R : Type*} [CommRing R] {p : ℕ} [
   have hpoly : expand R (p ^ i) ((X + 1 : R[X]) ^ c) = (X + 1 : R[X]) ^ (p ^ i * c) := by
     rw [map_pow, map_add, expand_X, map_one, pow_mul]
     congr 1
-    simpa only [one_pow] using (add_pow_char_pow (X : R[X]) 1 p i).symm
+    simpa only [one_pow] using (add_pow_char_pow p i (X : R[X]) 1).symm
   have hcoeff := congrArg (fun P : R[X] => P.coeff b) hpoly
   rw [coeff_expand hp_pos, coeff_X_add_one_pow] at hcoeff
   simpa only [coeff_X_add_one_pow] using hcoeff.symm
@@ -159,7 +159,7 @@ private theorem taylor_expand_card {F : Type*} [Field F] [Fintype F] (α : F) (a
   have : CharP F (ringChar F) := ringChar.charP F
   obtain ⟨n, _, hn⟩ := FiniteField.card F (ringChar F)
   have hpow : (X + C α : F[X]) ^ Fintype.card F = X ^ Fintype.card F + C α := by
-    rw [hn, add_pow_char_pow _ _ (ringChar F) n, ← C_pow, ← hn, FiniteField.pow_card]
+    rw [hn, add_pow_char_pow (ringChar F) n _ _, ← C_pow, ← hn, FiniteField.pow_card]
   rw [taylor_apply, expand_eq_comp_X_pow, comp_assoc, X_pow_comp, hpow,
     expand_eq_comp_X_pow, taylor_apply, comp_assoc, add_comp, X_comp, C_comp]
 

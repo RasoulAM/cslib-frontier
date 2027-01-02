@@ -580,7 +580,7 @@ private theorem card_le_of_comm [Finite G] [MulAction G Ω] [IsQuasiPreprimitive
   obtain ⟨l, hl, hlen⟩ := exists_list_closure_eq_top (G := N)
   have hl' : closure {a | a ∈ l.map N.subtype} = N := by
     have hmap := congrArg (map N.subtype) hl
-    rw [MonoidHom.map_closure, ← MonoidHom.range_eq_map, range_subtype] at hmap
+    rw [Subgroup.map_closure, ← MonoidHom.range_eq_map, range_subtype] at hmap
     exact (congrArg closure (by ext a; simp)).trans hmap
   set F : stabilizer G x → (Fin l.length → N) := fun g i => MulAut.conjNormal (g : G) (l.get i)
   have hF : Function.Injective F := fun g g' he => Subtype.ext <|

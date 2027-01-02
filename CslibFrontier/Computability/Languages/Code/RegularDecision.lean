@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Computability.MyhillNerodeMinimalDFAAndS
 public import Mathlib.Data.Fintype.Option
 public import Mathlib.Data.Fintype.Prod
 public import Mathlib.InformationTheory.Coding.UniquelyDecodable
+public import CslibFrontier.Foundations.Computability.DFAMarkedCycle
 
 /-!
 # Deciding whether a regular language is a code
@@ -25,7 +26,8 @@ The decision reduces unique decodability to nonemptiness of a product automaton.
 of a word into codewords is encoded by marking the last letter of every factor.
 A finite automaton reads such marked words and checks that each marked factor is accepted by
 `M`. Two copies of it read the two marking tracks of a word over `α × Bool × Bool`, and a third
-component records whether the tracks ever differ (`pairDFA M`). A language without the empty word
+component, the mark tracker `Cslib.ForMathlib.DFA.markSeenDFA` of the letters with different
+marks, records whether the tracks ever differ (`pairDFA M`). A language without the empty word
 is a code exactly when `pairDFA M` accepts nothing (`isUniquelyDecodable_accepts_iff`).
 
 Nonemptiness is decided by computing the reachable states (`DFA.reachFinset`) and testing
@@ -33,7 +35,11 @@ whether any is accepting.
 
 ## Main definitions
 
+* `Cslib.Language.markFirst`, `Cslib.Language.markLast`: flag the first, respectively last,
+  letter of a word.
 * `Cslib.Language.pairDFA`: the automaton of pairs of distinct cut-marked factorizations.
+* `Cslib.Language.reverseDFA`: a DFA for the reversed language, by the subset construction on
+  the reversed transitions (`accepts_reverseDFA`).
 
 ## Main results
 
@@ -57,14 +63,36 @@ universe u v
 
 variable {α : Type u} {σ : Type v}
 
+/-- `markFirst w` pairs each letter of `w` with a flag that is `true` exactly at the first letter.
+Concatenating `markFirst` over a list of nonempty words flags where each word starts. -/
+@[expose] def markFirst : List α → List (α × Bool)
+  | [] => []
+  | a :: t => (a, true) :: t.map (·, false)
+
+@[simp] theorem markFirst_nil : markFirst ([] : List α) = [] := rfl
+
+@[simp] theorem markFirst_cons (a : α) (t : List α) :
+    markFirst (a :: t) = (a, true) :: t.map (·, false) := rfl
+
 /-- Mark every letter of a word with whether it is the last letter. -/
 def markLast : List α → List (α × Bool)
   | [] => []
   | a :: t => (a, t.isEmpty) :: markLast t
 
+/-- Marking the empty word gives the empty word. -/
+@[simp] theorem markLast_nil : markLast ([] : List α) = [] := by simp [markLast]
+
+/-- Marking a nonempty word marks its first letter iff it is the last. -/
+theorem markLast_cons (a : α) (t : List α) :
+    markLast (a :: t) = (a, t.isEmpty) :: markLast t := by simp [markLast]
+
 /-- A factorization written as one word, with the last letter of each factor marked `true`. -/
 def encodeCuts (L : List (List α)) : List (α × Bool) :=
   (L.map markLast).flatten
+
+/-- The encoding concatenates the marked factors. -/
+theorem encodeCuts_def (L : List (List α)) : encodeCuts L = (L.map markLast).flatten := by
+  rw [encodeCuts]
 
 /-- The empty factorization is encoded by the empty word. -/
 @[simp] theorem encodeCuts_nil : encodeCuts ([] : List (List α)) = [] := by
@@ -88,7 +116,8 @@ theorem map_fst_encodeCuts (L : List (List α)) :
   | nil => rfl
   | cons u L ih => simp [map_fst_markLast, ih]
 
-private theorem markLast_ne_nil {u : List α} (hu : u ≠ []) : markLast u ≠ [] := by
+/-- Marking a nonempty word gives a nonempty word. -/
+theorem markLast_ne_nil {u : List α} (hu : u ≠ []) : markLast u ≠ [] := by
   cases u with
   | nil => exact absurd rfl hu
   | cons a t => simp [markLast]
@@ -185,6 +214,12 @@ private theorem encodeCuts_injective {L₁ L₂ : List (List α)} (h₁ : ∀ u 
     obtain ⟨rfl, ht⟩ := markLast_append_inj (h₁ u (by simp)) (h₂ u' (by simp)) h
     rw [ih (fun v hv => h₁ v (by simp [hv])) (fun v hv => h₂ v (by simp [hv])) ht]
 
+/-- The mark of a letter of `α × Bool × Bool` on the first track. -/
+abbrev trackMark₁ (x : α × Bool × Bool) : Bool := x.2.1
+
+/-- The mark of a letter of `α × Bool × Bool` on the second track. -/
+abbrev trackMark₂ (x : α × Bool × Bool) : Bool := x.2.2
+
 variable (M : DFA α σ) [DecidablePred (· ∈ M.accept)]
 
 /-- The automaton of pairs of distinct cut-marked factorizations of the same word over
@@ -202,11 +237,10 @@ where
         else some (some (M.step (o.getD M.start) a))
       start := some none
       accept := {some none} }
-  /-- Record whether the marking tracks ever differ. -/
+  /-- Record whether the marking tracks ever differ: the mark tracker `markSeenDFA` of the
+  letters with different marks. -/
   divergeDFA : DFA (α × Bool × Bool) (ULift.{v} Bool) :=
-    { step := fun d (_, left, right) => ⟨d.down || left != right⟩
-      start := ⟨false⟩
-      accept := {⟨true⟩} }
+    Cslib.ForMathlib.DFA.markSeenDFA fun x => trackMark₁ x != trackMark₂ x
 
 /-- The dead state of `pairDFA.cutDFA M` is absorbing. -/
 theorem cutDFA_evalFrom_none (z : List (α × Bool)) :
@@ -353,29 +387,21 @@ theorem cutDFA_evalFrom_markLast_append_encodeCuts (o : Option σ) {s : List α}
   simp only [hacc, ↓reduceIte]
   exact cutDFA_evalFrom_encodeCuts M hY
 
-private theorem divergeDFA_evalFrom (d : ULift.{v} Bool) (z : List (α × Bool × Bool)) :
-    ((pairDFA.divergeDFA.{u, v} (α := α)).evalFrom d z).down = true ↔
-      d.down = true ∨ ∃ x ∈ z, (let (_, left, right) := x; left ≠ right) := by
-  induction z generalizing d with
-  | nil => simp
-  | cons x z ih =>
-    obtain ⟨a, left, right⟩ := x
-    rw [DFA.evalFrom_cons, ih]
-    simp only [pairDFA.divergeDFA, Bool.or_eq_true, bne_iff_ne, List.mem_cons, exists_eq_or_imp]
-    tauto
-
 private theorem mem_accepts_pairDFA {z : List (α × Bool × Bool)} :
     z ∈ (pairDFA M).accepts ↔ z.map (fun (a, left, _) => (a, left)) ∈ (pairDFA.cutDFA M).accepts ∧
       z.map (fun (a, _, right) => (a, right)) ∈ (pairDFA.cutDFA M).accepts ∧
       ∃ x ∈ z, (let (_, left, right) := x; left ≠ right) := by
   have hd : z ∈ (pairDFA.divergeDFA : DFA (α × Bool × Bool) (ULift.{v} Bool)).accepts ↔
       ∃ x ∈ z, (let (_, left, right) := x; left ≠ right) := by
-    have := divergeDFA_evalFrom (α := α) (d := (⟨false⟩ : ULift.{v} Bool)) z
-    simp only [Bool.false_eq_true, false_or] at this
-    rw [← this]
+    have := show (pairDFA.divergeDFA.{u, v} (α := α)).evalFrom ⟨false⟩ z = _ from
+      Cslib.ForMathlib.DFA.markSeenDFA_evalFrom _ false z
     change (pairDFA.divergeDFA.{u, v} (α := α)).evalFrom ⟨false⟩ z ∈
       ({⟨true⟩} : Set (ULift.{v} Bool)) ↔ _
-    rw [Set.mem_singleton_iff, ULift.ext_iff]
+    rw [this, Set.mem_singleton_iff, ULift.up.injEq, Bool.false_or, decide_eq_true_eq,
+      List.countP_pos_iff]
+    refine exists_congr fun x => and_congr_right fun _ => ?_
+    obtain ⟨a, l, r⟩ := x
+    simp
   rw [pairDFA, DFA.accepts_inter, Language.mem_inf, DFA.accepts_inter, Language.mem_inf,
     DFA.accepts_comap, DFA.accepts_comap, hd, and_assoc]
   rfl
@@ -456,5 +482,39 @@ instance instDecidableIsUniquelyDecodableAccepts [Fintype α] [Fintype σ] [Deci
 private example : IsUniquelyDecodable
     ({ step := fun _ _ => (), start := (), accept := ∅ } : DFA Unit Unit).accepts := by
   decide
+
+/-! ### The reversal automaton -/
+
+/-- The reversal automaton of `M`: the subset construction on the reversed transitions. A state
+is a set of states of `M`; it starts at the accepting states of `M` and accepts when it contains
+the start state of `M`. -/
+def reverseDFA [Fintype σ] [DecidableEq σ] : DFA α (Finset σ) where
+  step S a := Finset.univ.filter fun p => M.step p a ∈ S
+  start := Finset.univ.filter (· ∈ M.accept)
+  accept := {S | M.start ∈ S}
+
+instance instDecidableMemAcceptReverseDFA [Fintype σ] [DecidableEq σ] :
+    DecidablePred (· ∈ (reverseDFA M).accept) :=
+  fun S => inferInstanceAs (Decidable (M.start ∈ S))
+
+/-- From `S`, `reverseDFA M` reaches on `w` the set of states from which `M` reaches `S` on the
+reversal of `w`. -/
+theorem reverseDFA_evalFrom [Fintype σ] [DecidableEq σ] (S : Finset σ) (w : List α) :
+    (reverseDFA M).evalFrom S w = Finset.univ.filter fun p => M.evalFrom p w.reverse ∈ S := by
+  induction w generalizing S with
+  | nil =>
+    ext p
+    exact (Finset.mem_filter_univ p).symm
+  | cons a w ih =>
+    rw [DFA.evalFrom_cons, ih]
+    ext p
+    simp [reverseDFA, DFA.evalFrom_append_singleton]
+
+/-- `reverseDFA M` accepts the reversal of the language of `M`. -/
+theorem accepts_reverseDFA [Fintype σ] [DecidableEq σ] :
+    (reverseDFA M).accepts = M.accepts.reverse := by
+  ext w
+  rw [DFA.mem_accepts, DFA.eval, reverseDFA_evalFrom, Language.mem_reverse, DFA.mem_accepts]
+  simp [reverseDFA, DFA.eval]
 
 end Cslib.Language

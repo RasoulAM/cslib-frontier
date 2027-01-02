@@ -905,9 +905,9 @@ theorem multiStage_composition_separation {n : ℕ} {H : Type}
     ((simPrefixFreeMD iv (stopBitDecode (n := n))).QueryBounded 1 ∧
       ∀ D : IndiffDistinguisher {m : List (BitString n) // m ≠ []} H
         (H × BitString (n + 1)) H,
-        D.CostBounded mdIndiffCountH qH →
+        D.CostBounded indiffCountH qH →
         ProbOracleComp.QueriesSatisfy (mdIndiffPayloadLenLe maxLen) D →
-        D.CostBounded mdIndiffCountP qF →
+        D.CostBounded indiffCountP qF →
         indiffAdvantage
           (prefixFreeMDConstruction iv
             (fun m : {m : List (BitString n) // m ≠ []} => stopBitEncode m.val))
@@ -985,9 +985,9 @@ private example :
 private example :
     (∀ D : IndiffDistinguisher {m : List (BitString 7) // m ≠ []} (BitString 8)
         (BitString 8 × BitString 8) (BitString 8),
-      D.CostBounded mdIndiffCountH 1 →
+      D.CostBounded indiffCountH 1 →
       ProbOracleComp.QueriesSatisfy (mdIndiffPayloadLenLe 3) D →
-      D.CostBounded mdIndiffCountP 3 →
+      D.CostBounded indiffCountP 3 →
       indiffAdvantage
         (prefixFreeMDConstruction (0 : BitString 8)
           (fun m : {m : List (BitString 7) // m ≠ []} => stopBitEncode m.val))

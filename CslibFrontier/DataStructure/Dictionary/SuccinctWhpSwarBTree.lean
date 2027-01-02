@@ -48,9 +48,13 @@ standard arithmetic and bitwise word operations (`+`, `-`, `*`, `/`, `%`, `&&&`,
   operations (built on `Cslib.DataStructure.laneGet` in
   `CslibFrontier/DataStructure/PackedLane.lean` and `Cslib.BitString.swarOnes` in
   `CslibFrontier/Foundations/Data/Nat/Bitwise/SwarOnes.lean`).
-* `Cslib.DataStructure.Dictionary.SuccinctWhp.BTreeNode`, `NodeSplit`, `BTreeSlice`,
-  `splitFullNode`, `finishLeafInsert`, `btreeLookup`, `btreeInsert`, `btreeDelete`, `btreeUpdate`,
-  `hMaxBTree`: pure bounded-depth top-down split-only SWAR B+-tree operations.
+* `Cslib.DataStructure.Dictionary.SuccinctWhp.BTreeNode`, `NodeSplit`, `BTreeNodeCache`,
+  `BTreeNodeBacking`, `BTreeSlice`, `BTreeSlice.ofNodes`, `splitFullNode`, `finishLeafInsert`,
+  `btreeLookup`, `btreeInsert`, `btreeDelete`, `btreeUpdate`, `hMaxBTree`: pure bounded-depth
+  top-down split-only SWAR B+-tree operations, with kernel-proved `@[csimp]` `Array BTreeNode`
+  runtime implementations (`emptyBTreeSliceImpl`, `ensureRootSliceImpl`, `btreeLookupImpl`,
+  `btreeDeleteImpl`, `btreeUpdateImpl`, `splitRootIfFullImpl`, `descendSplitToLeafImpl`,
+  `finishLeafInsertImpl`, `btreeInsertImpl`).
 
 ## Main results
 
@@ -71,6 +75,31 @@ standard arithmetic and bitwise word operations (`+`, `-`, `*`, `/`, `%`, `&&&`,
 * `Cslib.DataStructure.Dictionary.SuccinctWhp.BTreeSlice.ext`,
   `Cslib.DataStructure.Dictionary.SuccinctWhp.ensureRootSlice_idem`: field-wise extensionality and
   idempotence of `ensureRootSlice`.
+* `Cslib.DataStructure.Dictionary.SuccinctWhp.emptyBTreeSlice_eq_emptyBTreeSliceImpl`,
+  `ensureRootSlice_eq_ensureRootSliceImpl`, `btreeLookup_eq_btreeLookupImpl`,
+  `btreeDelete_eq_btreeDeleteImpl`, `btreeUpdate_eq_btreeUpdateImpl`,
+  `splitRootIfFull_eq_splitRootIfFullImpl`, `descendSplitToLeaf_eq_descendSplitToLeafImpl`,
+  `finishLeafInsert_eq_finishLeafInsertImpl`, `btreeInsert_eq_btreeInsertImpl`: unconditional
+  `@[csimp]` equivalences routing compiled execution to `O(1)` `Array BTreeNode` node access.
+
+## Runtime array backing and memory tradeoff
+
+Each `BTreeSlice` carries an instance-implicit `BTreeNodeBacking alloc nodes` field backed by a
+proof-irrelevant quotient over `Option (Array BTreeNode)`. Staying within the cached `@[csimp]`
+operations (`btreeLookup`, `btreeInsert`, `btreeUpdate`, `btreeDelete`) reads nodes in `O(1)` via
+array indexing and updates the backing array in place when uniquely referenced (`RC = 1`), giving
+`O(log n)` time per operation (`O(n log n)` for `n` insertions) with `O(1)` closure allocation per
+write.
+
+To preserve `BTreeSlice`'s public fields (`alloc`, `root`, `nodes`) and extensionality while
+keeping `RC = 1` exclusivity on the backing array (`raw.arr`), each mutating `*Impl` operation
+still chains a `Function.update` closure onto the non-erased `BTreeSlice.nodes` field. Thus `m`
+total mutations (including overwrites, updates, and deletions on a small tree) retain a
+`Theta(m)`-deep `Function.update` closure chain in heap memory, and any direct `sl.nodes i` read,
+out-of-bounds `rawGet` fallback (`i >= alloc`), or post-cache-drop `ensureRaw` (`rawOfFn`)
+re-hydration (e.g., after `BTreeSlice.ofNodes` or a record update altering `alloc` or `nodes`,
+which invalidates the cache via `instCoeDepBTreeNodeBacking`, whereas `{ sl with root := ... }`
+preserves the cache) traverses that `Theta(m)` chain.
 
 ## References
 
@@ -421,6 +450,52 @@ theorem metaCount_mkNodeMeta (b : Bool) (cnt : ℕ) :
     metaCount (mkNodeMeta b cnt) = cnt := by
   cases b <;> simp only [metaCount, mkNodeMeta, Bool.false_eq_true, ↓reduceIte] <;> omega
 
+/-- Raw array backing witnessing that `arr` caches `nodes` on `0 .. alloc - 1`. -/
+private structure NodeArrRaw (alloc : ℕ) (nodes : ℕ → BTreeNode) where
+  arr : Array BTreeNode
+  size_eq : arr.size = alloc
+  get_eq : ∀ i (hi : i < alloc), arr[i]'(size_eq ▸ hi) = nodes i
+
+/-- Proof-irrelevant quotient wrapping an optional `Array BTreeNode` cache of `nodes` on
+`0 .. alloc - 1`. At runtime `Quot.mk` erases directly to the underlying `Option`. -/
+def BTreeNodeCache (alloc : ℕ) (nodes : ℕ → BTreeNode) : Type :=
+  Quot (fun (_ _ : Option (NodeArrRaw alloc nodes)) => True)
+
+/-- Default uncached `BTreeNodeCache` value for arbitrary `(alloc, nodes)`. -/
+def BTreeNodeCache.none (alloc : ℕ) (nodes : ℕ → BTreeNode) : BTreeNodeCache alloc nodes :=
+  Quot.mk _ Option.none
+
+/-- Proof-irrelevant optional `Array BTreeNode` cache carried by `BTreeSlice` for `O(1)` runtime
+node reads and in-place mutations while preserving extensionality on `(alloc, root, nodes)`. -/
+class BTreeNodeBacking (alloc : ℕ) (nodes : ℕ → BTreeNode) : Type where
+  /-- Proof-irrelevant optional `Array BTreeNode` cache on `0 .. alloc - 1`. -/
+  cache : BTreeNodeCache alloc nodes
+
+/-- Default uncached `BTreeNodeBacking` instance for arbitrary `(alloc, nodes)`. -/
+instance instBTreeNodeBacking (alloc : ℕ) (nodes : ℕ → BTreeNode) :
+    BTreeNodeBacking alloc nodes :=
+  ⟨BTreeNodeCache.none alloc nodes⟩
+
+/-- Cache-invalidating coercion between `BTreeNodeBacking` indices so record updates
+`{ sl with ... }` that alter `alloc` or `nodes` soundly drop any stale array cache (while updates
+changing only `root`, such as `{ sl with root := ... }`, preserve `sl.backing`). -/
+instance instCoeDepBTreeNodeBacking {a₁ a₂ : ℕ} {n₁ n₂ : ℕ → BTreeNode}
+    (h : BTreeNodeBacking a₁ n₁) :
+    CoeDep (BTreeNodeBacking a₁ n₁) h (BTreeNodeBacking a₂ n₂) where
+  coe := instBTreeNodeBacking a₂ n₂
+
+/-- Any two `BTreeNodeBacking` values at the same `(alloc, nodes)` are equal. -/
+instance instSubsingletonBTreeNodeBacking (alloc : ℕ) (nodes : ℕ → BTreeNode) :
+    Subsingleton (BTreeNodeBacking alloc nodes) where
+  allEq a b := by
+    rcases a with ⟨ca⟩
+    rcases b with ⟨cb⟩
+    congr 1
+    induction ca using Quot.ind with
+    | _ x =>
+      induction cb using Quot.ind with
+      | _ y => exact Quot.sound trivial
+
 /-- Pure state of a single SWAR B+-tree slice (`alloc` allocated nodes `0 .. alloc - 1`, `root`
 index, and node map `nodes`). -/
 structure BTreeSlice where
@@ -430,14 +505,34 @@ structure BTreeSlice where
   root : ℕ
   /-- Node array indexed by `0 .. alloc - 1`. -/
   nodes : ℕ → BTreeNode
+  /-- Proof-irrelevant optional `Array BTreeNode` backing cache for `O(1)` runtime access. -/
+  [backing : BTreeNodeBacking alloc nodes]
 
 /-- Extensionality lemma for `BTreeSlice`. -/
 theorem BTreeSlice.ext {a b : BTreeSlice} (ha : a.alloc = b.alloc) (hr : a.root = b.root)
     (hn : ∀ v, a.nodes v = b.nodes v) : a = b := by
-  cases a
-  cases b
-  simp only [BTreeSlice.mk.injEq]
-  exact ⟨ha, hr, funext hn⟩
+  cases a with
+  | @mk aa ar an ab =>
+    cases b with
+    | @mk ba br bn bb =>
+      dsimp only at ha hr hn
+      subst ha hr
+      obtain rfl : an = bn := funext hn
+      exact congrArg _ (Subsingleton.elim ab bb)
+
+/-- Construct an uncached `BTreeSlice` from `(alloc, root, nodes)` without exposing the
+proof-irrelevant `backing` argument to congruence tactics. -/
+abbrev BTreeSlice.ofNodes (alloc root : ℕ) (nodes : ℕ → BTreeNode) : BTreeSlice :=
+  @BTreeSlice.mk alloc root nodes (instBTreeNodeBacking alloc nodes)
+
+/-- Congruence lemma allowing `simp` to rewrite `alloc`, `root`, and `nodes` inside
+`BTreeSlice.mk` despite the dependent proof-irrelevant `backing` field. -/
+@[congr]
+theorem BTreeSlice.mk_congr {a₁ a₂ r₁ r₂ : ℕ} {n₁ n₂ : ℕ → BTreeNode}
+    [b₁ : BTreeNodeBacking a₁ n₁]
+    (ha : a₁ = a₂) (hr : r₁ = r₂) (hn : n₁ = n₂) :
+    @BTreeSlice.mk a₁ r₁ n₁ b₁ = @BTreeSlice.mk a₂ r₂ n₂ (instBTreeNodeBacking a₂ n₂) :=
+  BTreeSlice.ext ha hr (congrFun hn)
 
 /-- Empty initialized 1-leaf `BTreeSlice` (`alloc = 1`, `root = 0`, empty leaf at `0`). -/
 @[expose] def emptyBTreeSlice : BTreeSlice where
@@ -820,6 +915,491 @@ theorem ValidSubtree.two_mul_pow_height_sub_one_le_leafCount {isRoot : Bool}
       hht i ▸ (hcs i).2.pow_height_le_leafCount_nonroot
     simp only [card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_id] at hsum
     exact (Nat.mul_le_mul_right _ (by cases isRoot <;> simp at hdeg <;> omega)).trans hsum
+
+/-! ## Section 4: `Array BTreeNode`-backed `@[csimp]` runtime operations
+
+Each mutating `*Impl` operation updates the uniquely referenced `raw.arr` in place (`O(1)` array
+access/update, `O(log n)` per cached op, `O(n log n)` for `n` inserts) while still chaining an
+`O(1)` `Function.update` closure onto the non-erased `BTreeSlice.nodes` field so `BTreeSlice`'s
+public fields remain intact without aliasing `raw.arr`. Consequently `m` mutations retain a
+`Theta(m)`-deep closure chain in `BTreeSlice.nodes`, traversed on direct `sl.nodes i` reads,
+out-of-bounds `rawGet` fallbacks (`i >= alloc`), or post-cache-drop `ensureRaw` (`rawOfFn`)
+re-hydrations. -/
+
+private def mkCachedSlice (alloc root : ℕ) (nodes : ℕ → BTreeNode)
+    (raw : NodeArrRaw alloc nodes) : BTreeSlice :=
+  @BTreeSlice.mk alloc root nodes ⟨Quot.mk _ (some raw)⟩
+
+private theorem mkCachedSlice_eq (alloc root : ℕ) (nodes : ℕ → BTreeNode)
+    (raw : NodeArrRaw alloc nodes) :
+    mkCachedSlice alloc root nodes raw = ⟨alloc, root, nodes⟩ :=
+  BTreeSlice.ext rfl rfl fun _ => rfl
+
+private def rawGet {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    (i : ℕ) : BTreeNode :=
+  if h : i < raw.arr.size then raw.arr[i] else nodes i
+
+private theorem rawGet_eq {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    (i : ℕ) : rawGet raw i = nodes i := by
+  unfold rawGet
+  split_ifs with h
+  · exact raw.get_eq i (raw.size_eq ▸ h)
+  · rfl
+
+private theorem rawSet_get_lt {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    {idx : ℕ} (h : idx < raw.arr.size) (nd : BTreeNode) (i : ℕ) (hi : i < alloc) :
+    (raw.arr.set idx nd h)[i]'(((Array.size_set ..).trans raw.size_eq).symm ▸ hi) =
+      Function.update nodes idx nd i := by
+  simp only [Array.getElem_set]
+  split_ifs with heq
+  · subst heq
+    simp [Function.update_self]
+  · rw [Function.update_of_ne (Ne.symm heq)]
+    exact raw.get_eq i hi
+
+private theorem rawSet_get_ge {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    {idx : ℕ} (h : ¬idx < raw.arr.size) (nd : BTreeNode) (i : ℕ) (hi : i < alloc) :
+    raw.arr[i]'(raw.size_eq.symm ▸ hi) = Function.update nodes idx nd i := by
+  have hne : i ≠ idx := by
+    have := raw.size_eq
+    omega
+  rw [Function.update_of_ne hne]
+  exact raw.get_eq i hi
+
+private def rawSet {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    (idx : ℕ) (nd : BTreeNode) : NodeArrRaw alloc (Function.update nodes idx nd) :=
+  if h : idx < raw.arr.size then
+    ⟨raw.arr.set idx nd h, (Array.size_set ..).trans raw.size_eq, rawSet_get_lt raw h nd⟩
+  else
+    ⟨raw.arr, raw.size_eq, rawSet_get_ge raw h nd⟩
+
+private theorem rawPush_get {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    (nd : BTreeNode) (i : ℕ) (hi : i < alloc + 1) :
+    (raw.arr.push nd)[i]'(((Array.size_push ..).trans (congrArg (· + 1) raw.size_eq)).symm ▸ hi) =
+      Function.update nodes alloc nd i := by
+  rw [Array.getElem_push]
+  split_ifs with hlt
+  · have hlt' : i < alloc := raw.size_eq ▸ hlt
+    rw [Function.update_of_ne hlt'.ne]
+    exact raw.get_eq i hlt'
+  · have heq : i = alloc := by
+      have := raw.size_eq
+      omega
+    subst heq
+    simp [Function.update_self]
+
+private def rawPush {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes)
+    (nd : BTreeNode) : NodeArrRaw (alloc + 1) (Function.update nodes alloc nd) :=
+  ⟨raw.arr.push nd, (Array.size_push ..).trans (congrArg (· + 1) raw.size_eq),
+    rawPush_get raw nd⟩
+
+private def rawOfFn (alloc : ℕ) (nodes : ℕ → BTreeNode) : NodeArrRaw alloc nodes :=
+  ⟨Array.ofFn (n := alloc) fun i => nodes i.val, by simp, fun i hi => by simp⟩
+
+@[inline] private def ensureRaw {alloc : ℕ} {nodes : ℕ → BTreeNode} :
+    Option (NodeArrRaw alloc nodes) → NodeArrRaw alloc nodes
+  | some raw => raw
+  | none => rawOfFn alloc nodes
+
+private def rawSingle (nd : BTreeNode) (nodes : ℕ → BTreeNode) :
+    NodeArrRaw 1 (Function.update nodes 0 nd) :=
+  ⟨#[nd], rfl, fun i hi => by
+    obtain rfl : i = 0 := by omega
+    simp [Function.update_self]⟩
+
+private def descendRaw (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (raw : NodeArrRaw alloc nodes) : ℕ → ℕ → ℕ → ℕ
+  | 0, cur, _ => cur
+  | fuel + 1, cur, q =>
+    let nd := rawGet raw cur
+    if metaIsLeaf nd.metaWord then cur
+    else
+      let r := swarRank fpBits (2 * tMin) (metaCount nd.metaWord) q nd.keysWord
+      descendRaw fpBits W_val tMin raw fuel (laneGet W_val nd.valsWord r) q
+
+private theorem descendRaw_eq (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (raw : NodeArrRaw alloc nodes) :
+    ∀ fuel cur q,
+      descendRaw fpBits W_val tMin raw fuel cur q =
+        descendToLeaf fpBits W_val tMin nodes fuel cur q
+  | 0, _, _ => rfl
+  | fuel + 1, cur, q => by
+    simp only [descendRaw, descendToLeaf, rawGet_eq]
+    split_ifs
+    · rfl
+    · exact descendRaw_eq fpBits W_val tMin raw fuel _ q
+
+private def lookupRaw (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (o : Option (NodeArrRaw alloc nodes)) (root q : ℕ) : Option ℕ :=
+  let W_key := fpBits + 2
+  match o with
+  | some raw =>
+    let leafIdx := descendRaw fpBits W_val tMin raw hMaxBTree root q
+    let nd := rawGet raw leafIdx
+    let cnt := metaCount nd.metaWord
+    let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+    if r < cnt && laneGet W_key nd.keysWord r == q then
+      some (laneGet W_val nd.valsWord r)
+    else none
+  | none =>
+    let leafIdx := descendToLeaf fpBits W_val tMin nodes hMaxBTree root q
+    let nd := nodes leafIdx
+    let cnt := metaCount nd.metaWord
+    let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+    if r < cnt && laneGet W_key nd.keysWord r == q then
+      some (laneGet W_val nd.valsWord r)
+    else none
+
+private theorem lookupRaw_eq (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (o : Option (NodeArrRaw alloc nodes)) (root q : ℕ) :
+    lookupRaw fpBits W_val tMin o root q =
+      let W_key := fpBits + 2
+      let leafIdx := descendToLeaf fpBits W_val tMin nodes hMaxBTree root q
+      let nd := nodes leafIdx
+      let cnt := metaCount nd.metaWord
+      let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+      if r < cnt && laneGet W_key nd.keysWord r == q then
+        some (laneGet W_val nd.valsWord r)
+      else none := by
+  cases o <;> simp only [lookupRaw, descendRaw_eq, rawGet_eq]
+
+private def modifyLeafRaw (fpBits W_val tMin : ℕ) (mk : BTreeNode → ℕ → BTreeNode)
+    {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes) (root q : ℕ) :
+    BTreeSlice :=
+  let W_key := fpBits + 2
+  let leafIdx := descendRaw fpBits W_val tMin raw hMaxBTree root q
+  let nd := rawGet raw leafIdx
+  let cnt := metaCount nd.metaWord
+  let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+  if r < cnt && laneGet W_key nd.keysWord r == q then
+    mkCachedSlice alloc root _ (rawSet raw leafIdx (mk nd r))
+  else
+    mkCachedSlice alloc root nodes raw
+
+private theorem modifyLeafRaw_eq (fpBits W_val tMin : ℕ) (mk : BTreeNode → ℕ → BTreeNode)
+    {alloc : ℕ} {nodes : ℕ → BTreeNode} (raw : NodeArrRaw alloc nodes) (root q : ℕ) :
+    modifyLeafRaw fpBits W_val tMin mk raw root q =
+      let W_key := fpBits + 2
+      let leafIdx := descendToLeaf fpBits W_val tMin nodes hMaxBTree root q
+      let nd := nodes leafIdx
+      let cnt := metaCount nd.metaWord
+      let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+      if r < cnt && laneGet W_key nd.keysWord r == q then
+        ⟨alloc, root, Function.update nodes leafIdx (mk nd r)⟩
+      else
+        ⟨alloc, root, nodes⟩ := by
+  simp only [modifyLeafRaw, mkCachedSlice_eq, descendRaw_eq, rawGet_eq]
+
+private def modifyLeafImpl (fpBits W_val tMin : ℕ) (mk : BTreeNode → ℕ → BTreeNode)
+    (sl : BTreeSlice) (q : ℕ) : BTreeSlice :=
+  if sl.alloc = 0 then sl
+  else
+    match sl with
+    | @BTreeSlice.mk _ root _ ⟨cache⟩ =>
+      Quot.lift (fun o => modifyLeafRaw fpBits W_val tMin mk (ensureRaw o) root q)
+        (fun a b _ => (modifyLeafRaw_eq fpBits W_val tMin mk (ensureRaw a) root q).trans
+          (modifyLeafRaw_eq fpBits W_val tMin mk (ensureRaw b) root q).symm)
+        cache
+
+private theorem modifyLeafImpl_eq (fpBits W_val tMin : ℕ) (mk : BTreeNode → ℕ → BTreeNode)
+    (sl : BTreeSlice) (q : ℕ) :
+    modifyLeafImpl fpBits W_val tMin mk sl q =
+      if sl.alloc = 0 then sl
+      else
+        let W_key := fpBits + 2
+        let leafIdx := descendToLeaf fpBits W_val tMin sl.nodes hMaxBTree sl.root q
+        let nd := sl.nodes leafIdx
+        let cnt := metaCount nd.metaWord
+        let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+        if r < cnt && laneGet W_key nd.keysWord r == q then
+          { sl with nodes := Function.update sl.nodes leafIdx (mk nd r) }
+        else sl := by
+  cases sl with
+  | @mk alloc root nodes backing =>
+    cases backing with
+    | mk cache =>
+      dsimp only [modifyLeafImpl]
+      by_cases h0 : alloc = 0
+      · simp only [h0, ↓reduceIte]
+      · simp only [h0, ↓reduceIte]
+        induction cache using Quot.ind with
+        | _ o =>
+          dsimp only
+          rw [modifyLeafRaw_eq]
+          dsimp only
+          split_ifs
+          · exact BTreeSlice.ext rfl rfl fun _ => rfl
+          · exact BTreeSlice.ext rfl rfl fun _ => rfl
+
+private def splitRootRaw (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (raw : NodeArrRaw alloc nodes) (root : ℕ) : BTreeSlice :=
+  let rootNd := rawGet raw root
+  if metaCount rootNd.metaWord == 2 * tMin - 1 then
+    let ⟨leftNd, sep, rightNd⟩ := splitFullNode fpBits W_val tMin rootNd
+    let leftIdx := alloc
+    let rightIdx := alloc + 1
+    let newVals := leftIdx + (rightIdx <<< W_val)
+    let newRootNd : BTreeNode := ⟨mkNodeMeta false 1, sep, newVals⟩
+    let raw1 := rawPush raw leftNd
+    let raw2 := rawPush raw1 rightNd
+    let raw3 := rawSet raw2 root newRootNd
+    mkCachedSlice (alloc + 2) root _ raw3
+  else
+    mkCachedSlice alloc root nodes raw
+
+private theorem splitRootRaw_eq (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (raw : NodeArrRaw alloc nodes) (root : ℕ) :
+    splitRootRaw fpBits W_val tMin raw root =
+      splitRootIfFull fpBits W_val tMin ⟨alloc, root, nodes⟩ := by
+  simp only [splitRootRaw, splitRootIfFull, mkCachedSlice_eq, rawGet_eq]
+
+private def descendSplitRaw (fpBits W_val tMin : ℕ) :
+    ℕ → (alloc : ℕ) → (root : ℕ) → (nodes : ℕ → BTreeNode) →
+    NodeArrRaw alloc nodes → ℕ → ℕ → BTreeSlice × ℕ
+  | 0, alloc, root, nodes, raw, cur, _ => (mkCachedSlice alloc root nodes raw, cur)
+  | fuel + 1, alloc, root, nodes, raw, cur, q =>
+    let nd := rawGet raw cur
+    if metaIsLeaf nd.metaWord then (mkCachedSlice alloc root nodes raw, cur)
+    else
+      let W_key := fpBits + 2
+      let cnt := metaCount nd.metaWord
+      let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+      let childIdx := laneGet W_val nd.valsWord r
+      let childNd := rawGet raw childIdx
+      if metaCount childNd.metaWord == 2 * tMin - 1 then
+        let ⟨leftNd, sep, rightNd⟩ := splitFullNode fpBits W_val tMin childNd
+        let rightIdx := alloc
+        let parentNd' : BTreeNode :=
+          ⟨mkNodeMeta false (cnt + 1),
+            wordInsertAt W_key r sep nd.keysWord,
+            wordInsertAt W_val (r + 1) rightIdx nd.valsWord⟩
+        let raw1 := rawSet raw childIdx leftNd
+        let raw2 := rawPush raw1 rightNd
+        let raw3 := rawSet raw2 cur parentNd'
+        let nextChild := if sep < q then rightIdx else childIdx
+        descendSplitRaw fpBits W_val tMin fuel (alloc + 1) root _ raw3 nextChild q
+      else
+        descendSplitRaw fpBits W_val tMin fuel alloc root nodes raw childIdx q
+
+private theorem descendSplitRaw_eq (fpBits W_val tMin : ℕ) :
+    ∀ (fuel alloc root : ℕ) (nodes : ℕ → BTreeNode) (raw : NodeArrRaw alloc nodes) (cur q : ℕ),
+      descendSplitRaw fpBits W_val tMin fuel alloc root nodes raw cur q =
+        descendSplitToLeaf fpBits W_val tMin fuel ⟨alloc, root, nodes⟩ cur q
+  | 0, alloc, root, nodes, raw, cur, _ => by
+    simp only [descendSplitRaw, descendSplitToLeaf, mkCachedSlice_eq]
+  | fuel + 1, alloc, root, nodes, raw, cur, q => by
+    unfold descendSplitRaw descendSplitToLeaf
+    simp only [rawGet_eq, mkCachedSlice_eq]
+    split_ifs <;> simp only [descendSplitRaw_eq, rawGet_eq]
+
+private def finishLeafRaw (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (raw : NodeArrRaw alloc nodes) (root leafIdx q val : ℕ) : BTreeSlice :=
+  let W_key := fpBits + 2
+  let leafNd := rawGet raw leafIdx
+  let cnt := metaCount leafNd.metaWord
+  let r := swarRank fpBits (2 * tMin) cnt q leafNd.keysWord
+  if r < cnt && laneGet W_key leafNd.keysWord r == q then
+    let leafNd' : BTreeNode :=
+      ⟨leafNd.metaWord, leafNd.keysWord, wordUpdateAt W_val r val leafNd.valsWord⟩
+    mkCachedSlice alloc root _ (rawSet raw leafIdx leafNd')
+  else
+    let leafNd' : BTreeNode :=
+      ⟨mkNodeMeta true (cnt + 1),
+        wordInsertAt W_key r q leafNd.keysWord,
+        wordInsertAt W_val r val leafNd.valsWord⟩
+    mkCachedSlice alloc root _ (rawSet raw leafIdx leafNd')
+
+private theorem finishLeafRaw_eq (fpBits W_val tMin : ℕ) {alloc : ℕ} {nodes : ℕ → BTreeNode}
+    (raw : NodeArrRaw alloc nodes) (root leafIdx q val : ℕ) :
+    finishLeafRaw fpBits W_val tMin raw root leafIdx q val =
+      finishLeafInsert fpBits W_val tMin ⟨alloc, root, nodes⟩ leafIdx q val := by
+  simp only [finishLeafRaw, finishLeafInsert, mkCachedSlice_eq, rawGet_eq]
+
+/-- Array-backed compiled implementation of `emptyBTreeSlice` (wired via `@[csimp]`). -/
+def emptyBTreeSliceImpl : BTreeSlice :=
+  mkCachedSlice 1 0 (fun _ => ⟨mkNodeMeta true 0, 0, 0⟩)
+    ⟨#[⟨mkNodeMeta true 0, 0, 0⟩], rfl, fun i hi => by
+      obtain rfl : i = 0 := by omega
+      rfl⟩
+
+/-- Unconditional `@[csimp]` replacement wiring `emptyBTreeSlice` to `emptyBTreeSliceImpl`. -/
+@[csimp]
+theorem emptyBTreeSlice_eq_emptyBTreeSliceImpl :
+    @emptyBTreeSlice = @emptyBTreeSliceImpl :=
+  BTreeSlice.ext rfl rfl fun _ => rfl
+
+/-- Array-backed compiled implementation of `ensureRootSlice` (wired via `@[csimp]`). -/
+def ensureRootSliceImpl (sl : BTreeSlice) : BTreeSlice :=
+  if sl.alloc = 0 then
+    mkCachedSlice 1 0 _ (rawSingle ⟨mkNodeMeta true 0, 0, 0⟩ sl.nodes)
+  else sl
+
+/-- Unconditional `@[csimp]` replacement wiring `ensureRootSlice` to `ensureRootSliceImpl`. -/
+@[csimp]
+theorem ensureRootSlice_eq_ensureRootSliceImpl :
+    @ensureRootSlice = @ensureRootSliceImpl := by
+  funext sl
+  unfold ensureRootSlice ensureRootSliceImpl
+  split_ifs
+  · exact (mkCachedSlice_eq 1 0 _ _).symm
+  · rfl
+
+/-- Array-backed compiled implementation of `btreeLookup` (wired via `@[csimp]`). -/
+def btreeLookupImpl (fpBits W_val tMin : ℕ) (sl : BTreeSlice) (q : ℕ) : Option ℕ :=
+  if sl.alloc = 0 then none
+  else
+    match sl with
+    | @BTreeSlice.mk _ root _ ⟨cache⟩ =>
+      Quot.lift (fun o => lookupRaw fpBits W_val tMin o root q)
+        (fun a b _ => (lookupRaw_eq fpBits W_val tMin a root q).trans
+          (lookupRaw_eq fpBits W_val tMin b root q).symm)
+        cache
+
+/-- Unconditional `@[csimp]` replacement wiring `btreeLookup` to `btreeLookupImpl`. -/
+@[csimp]
+theorem btreeLookup_eq_btreeLookupImpl :
+    @btreeLookup = @btreeLookupImpl := by
+  funext fpBits W_val tMin sl q
+  cases sl with
+  | @mk alloc root nodes backing =>
+    cases backing with
+    | mk cache =>
+      unfold btreeLookup btreeLookupImpl
+      split_ifs
+      · rfl
+      · induction cache using Quot.ind with
+        | _ o => exact (lookupRaw_eq fpBits W_val tMin o root q).symm
+
+/-- Array-backed compiled implementation of `btreeDelete` (wired via `@[csimp]`). -/
+def btreeDeleteImpl (fpBits W_val tMin : ℕ) (sl : BTreeSlice) (q : ℕ) : BTreeSlice :=
+  modifyLeafImpl fpBits W_val tMin
+    (fun nd r => ⟨mkNodeMeta true (metaCount nd.metaWord - 1),
+      wordDeleteAt (fpBits + 2) r nd.keysWord, wordDeleteAt W_val r nd.valsWord⟩)
+    sl q
+
+/-- Unconditional `@[csimp]` replacement wiring `btreeDelete` to `btreeDeleteImpl`. -/
+@[csimp]
+theorem btreeDelete_eq_btreeDeleteImpl :
+    @btreeDelete = @btreeDeleteImpl := by
+  funext fpBits W_val tMin sl q
+  unfold btreeDelete btreeDeleteImpl
+  exact (modifyLeafImpl_eq fpBits W_val tMin
+    (fun nd r => ⟨mkNodeMeta true (metaCount nd.metaWord - 1),
+      wordDeleteAt (fpBits + 2) r nd.keysWord, wordDeleteAt W_val r nd.valsWord⟩)
+    sl q).symm
+
+/-- Array-backed compiled implementation of `btreeUpdate` (wired via `@[csimp]`). -/
+def btreeUpdateImpl (fpBits W_val tMin : ℕ) (sl : BTreeSlice) (q newVal : ℕ) : BTreeSlice :=
+  modifyLeafImpl fpBits W_val tMin
+    (fun nd r => ⟨nd.metaWord, nd.keysWord, wordUpdateAt W_val r newVal nd.valsWord⟩)
+    sl q
+
+/-- Unconditional `@[csimp]` replacement wiring `btreeUpdate` to `btreeUpdateImpl`. -/
+@[csimp]
+theorem btreeUpdate_eq_btreeUpdateImpl :
+    @btreeUpdate = @btreeUpdateImpl := by
+  funext fpBits W_val tMin sl q newVal
+  unfold btreeUpdate btreeUpdateImpl
+  exact (modifyLeafImpl_eq fpBits W_val tMin
+    (fun nd r => ⟨nd.metaWord, nd.keysWord, wordUpdateAt W_val r newVal nd.valsWord⟩)
+    sl q).symm
+
+/-- Array-backed compiled implementation of `splitRootIfFull` (wired via `@[csimp]`). -/
+def splitRootIfFullImpl (fpBits W_val tMin : ℕ) (sl : BTreeSlice) : BTreeSlice :=
+  match sl with
+  | @BTreeSlice.mk _ root _ ⟨cache⟩ =>
+    Quot.lift (fun o => splitRootRaw fpBits W_val tMin (ensureRaw o) root)
+      (fun a b _ => (splitRootRaw_eq fpBits W_val tMin (ensureRaw a) root).trans
+        (splitRootRaw_eq fpBits W_val tMin (ensureRaw b) root).symm)
+      cache
+
+/-- Unconditional `@[csimp]` replacement wiring `splitRootIfFull` to `splitRootIfFullImpl`. -/
+@[csimp]
+theorem splitRootIfFull_eq_splitRootIfFullImpl :
+    @splitRootIfFull = @splitRootIfFullImpl := by
+  funext fpBits W_val tMin sl
+  cases sl with
+  | @mk alloc root nodes backing =>
+    cases backing with
+    | mk cache =>
+      dsimp only [splitRootIfFullImpl]
+      induction cache using Quot.ind with
+      | _ o =>
+        dsimp only
+        rw [splitRootRaw_eq]
+        exact congrArg (splitRootIfFull fpBits W_val tMin) (BTreeSlice.ext rfl rfl fun _ => rfl)
+
+/-- Array-backed compiled implementation of `descendSplitToLeaf` (wired via `@[csimp]`). -/
+def descendSplitToLeafImpl (fpBits W_val tMin : ℕ) (fuel : ℕ) (sl : BTreeSlice)
+    (cur q : ℕ) : BTreeSlice × ℕ :=
+  match sl with
+  | @BTreeSlice.mk alloc root nodes ⟨cache⟩ =>
+    Quot.lift (fun o => descendSplitRaw fpBits W_val tMin fuel alloc root nodes (ensureRaw o) cur q)
+      (fun a b _ =>
+        (descendSplitRaw_eq fpBits W_val tMin fuel alloc root nodes (ensureRaw a) cur q).trans
+        (descendSplitRaw_eq fpBits W_val tMin fuel alloc root nodes (ensureRaw b) cur q).symm)
+      cache
+
+/-- Unconditional `@[csimp]` replacement wiring `descendSplitToLeaf` to
+`descendSplitToLeafImpl`. -/
+@[csimp]
+theorem descendSplitToLeaf_eq_descendSplitToLeafImpl :
+    @descendSplitToLeaf = @descendSplitToLeafImpl := by
+  funext fpBits W_val tMin fuel sl cur q
+  cases sl with
+  | @mk alloc root nodes backing =>
+    cases backing with
+    | mk cache =>
+      dsimp only [descendSplitToLeafImpl]
+      induction cache using Quot.ind with
+      | _ o =>
+        dsimp only
+        rw [descendSplitRaw_eq]
+        exact congrArg (fun s => descendSplitToLeaf fpBits W_val tMin fuel s cur q)
+          (BTreeSlice.ext rfl rfl fun _ => rfl)
+
+/-- Array-backed compiled implementation of `finishLeafInsert` (wired via `@[csimp]`). -/
+def finishLeafInsertImpl (fpBits W_val tMin : ℕ) (sl : BTreeSlice) (leafIdx q val : ℕ) :
+    BTreeSlice :=
+  match sl with
+  | @BTreeSlice.mk _ root _ ⟨cache⟩ =>
+    Quot.lift (fun o => finishLeafRaw fpBits W_val tMin (ensureRaw o) root leafIdx q val)
+      (fun a b _ => (finishLeafRaw_eq fpBits W_val tMin (ensureRaw a) root leafIdx q val).trans
+        (finishLeafRaw_eq fpBits W_val tMin (ensureRaw b) root leafIdx q val).symm)
+      cache
+
+/-- Unconditional `@[csimp]` replacement wiring `finishLeafInsert` to `finishLeafInsertImpl`. -/
+@[csimp]
+theorem finishLeafInsert_eq_finishLeafInsertImpl :
+    @finishLeafInsert = @finishLeafInsertImpl := by
+  funext fpBits W_val tMin sl leafIdx q val
+  cases sl with
+  | @mk alloc root nodes backing =>
+    cases backing with
+    | mk cache =>
+      dsimp only [finishLeafInsertImpl]
+      induction cache using Quot.ind with
+      | _ o =>
+        dsimp only
+        rw [finishLeafRaw_eq]
+        exact congrArg (fun s => finishLeafInsert fpBits W_val tMin s leafIdx q val)
+          (BTreeSlice.ext rfl rfl fun _ => rfl)
+
+/-- Array-backed compiled implementation of `btreeInsert` (wired via `@[csimp]`). -/
+def btreeInsertImpl (fpBits W_val tMin : ℕ) (sl : BTreeSlice) (q val : ℕ) : BTreeSlice :=
+  let sl0 := ensureRootSliceImpl sl
+  let sl1 := splitRootIfFullImpl fpBits W_val tMin sl0
+  let p := descendSplitToLeafImpl fpBits W_val tMin hMaxBTree sl1 sl1.root q
+  finishLeafInsertImpl fpBits W_val tMin p.1 p.2 q val
+
+/-- Unconditional `@[csimp]` replacement wiring `btreeInsert` to `btreeInsertImpl`. -/
+@[csimp]
+theorem btreeInsert_eq_btreeInsertImpl :
+    @btreeInsert = @btreeInsertImpl := by
+  funext fpBits W_val tMin sl q val
+  simp only [btreeInsert, btreeInsertImpl, ensureRootSlice_eq_ensureRootSliceImpl,
+    splitRootIfFull_eq_splitRootIfFullImpl, descendSplitToLeaf_eq_descendSplitToLeafImpl,
+    finishLeafInsert_eq_finishLeafInsertImpl]
 
 end Cslib.DataStructure.Dictionary.SuccinctWhp
 

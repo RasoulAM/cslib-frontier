@@ -21,6 +21,7 @@ public import Mathlib.Data.Rat.Cast.Defs
 public import Mathlib.Data.Rat.Cast.Order
 public import Mathlib.Data.Rat.Defs
 
+import CslibFrontier.Foundations.Order.FiniteBounds
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -271,41 +272,16 @@ private theorem exists_rat_between_fm_bounds {α : Type*} (L U : List α)
     ∃ y : ℚ, (∀ l ∈ L, fmRel (isStrict l) (loVal l) y) ∧
       (∀ u ∈ U, fmRel (isStrict u) y (hiVal u)) := by
   let _ : DecidableEq α := Classical.decEq α
-  by_cases hL : L.toFinset.Nonempty
-  · obtain ⟨l₀, hl₀L, hl₀_max⟩ := Finset.exists_max_image L.toFinset loVal hL
-    have hl₀ : l₀ ∈ L := List.mem_toFinset.mp hl₀L
-    by_cases hU : U.toFinset.Nonempty
-    · obtain ⟨u₀, hu₀U, hu₀_min⟩ := Finset.exists_min_image U.toFinset hiVal hU
-      have hu₀ : u₀ ∈ U := List.mem_toFinset.mp hu₀U
-      by_cases hlt : loVal l₀ < hiVal u₀
-      · refine ⟨(loVal l₀ + hiVal u₀) / 2, fun l hl => fmRel_of_lt ?_,
-          fun u hu => fmRel_of_lt ?_⟩
-        · linarith [hl₀_max l (List.mem_toFinset.mpr hl)]
-        · linarith [hu₀_min u (List.mem_toFinset.mpr hu)]
-      · have heq : loVal l₀ = hiVal u₀ :=
-          le_antisymm (fmRel_le (hpair l₀ hl₀ u₀ hu₀)) (not_lt.mp hlt)
-        refine ⟨loVal l₀, fun l hl => ?_, fun u hu => ?_⟩
-        · cases hls : isStrict l
-          · exact hl₀_max l (List.mem_toFinset.mpr hl)
-          · have hp := hpair l hl u₀ hu₀
-            simpa only [hls, Bool.true_or, fmRel_true, heq] using hp
-        · cases hus : isStrict u
-          · exact heq.le.trans (hu₀_min u (List.mem_toFinset.mpr hu))
-          · have hp := hpair l₀ hl₀ u hu
-            simpa only [hus, Bool.or_true, fmRel_true] using hp
-    · rw [Finset.not_nonempty_iff_eq_empty] at hU
-      refine ⟨loVal l₀ + 1,
-        fun l hl => fmRel_of_lt (by linarith [hl₀_max l (List.mem_toFinset.mpr hl)]),
-        fun u hu => (Finset.notMem_empty u (hU ▸ List.mem_toFinset.mpr hu)).elim⟩
-  · rw [Finset.not_nonempty_iff_eq_empty] at hL
-    by_cases hU : U.toFinset.Nonempty
-    · obtain ⟨u₀, _, hu₀_min⟩ := Finset.exists_min_image U.toFinset hiVal hU
-      refine ⟨hiVal u₀ - 1,
-        fun l hl => (Finset.notMem_empty l (hL ▸ List.mem_toFinset.mpr hl)).elim,
-        fun u hu => fmRel_of_lt (by linarith [hu₀_min u (List.mem_toFinset.mpr hu)])⟩
-    · rw [Finset.not_nonempty_iff_eq_empty] at hU
-      exact ⟨0, fun l hl => (Finset.notMem_empty l (hL ▸ List.mem_toFinset.mpr hl)).elim,
-        fun u hu => (Finset.notMem_empty u (hU ▸ List.mem_toFinset.mpr hu)).elim⟩
+  obtain ⟨y, hlo, hhi⟩ :=
+    Cslib.ForMathlib.Finset.exists_between_of_pairwise_mixed
+      L.toFinset U.toFinset loVal hiVal isStrict isStrict (by
+        intro l hl u hu
+        simpa only [fmRel] using
+          hpair l (List.mem_toFinset.mp hl) u (List.mem_toFinset.mp hu))
+  exact ⟨y, fun l hl => by
+      simpa only [fmRel] using hlo l (List.mem_toFinset.mpr hl),
+    fun u hu => by
+      simpa only [fmRel] using hhi u (List.mem_toFinset.mpr hu)⟩
 
 private theorem fmSat_elimLast_iff {n : ℕ} (cs : List (FMConstraint (n + 1)))
     (x' : Fin n → ℚ) :

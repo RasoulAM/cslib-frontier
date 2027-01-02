@@ -73,7 +73,7 @@ intermediate fixed-instance concrete reduction lemmas for the Distributed Aggreg
    - **Corruption, adaptivity, and oracle model (`#18410`):**
      - **Static & semi-honest:** the single-corrupt-aggregator coalition
        `I = Finset.univ.erase j₀` is fixed before `E.keyGen`, and both aggregators run `v.runPrep`
-       and `v.aggregate` honestly (matching `VDAF.IsTPrivate`).
+       and `v.aggregate` honestly (matching `VDAF.IsStaticSemiHonestHonestClientTPrivate`).
      - **Non-adaptive & honest-client-only:** `uploads` and `batchPlan` are fixed before `pkHon`,
        shares, or prior batch outputs; every upload is honestly sharded via `v.shard`, all
        collected reports carry valid measurements, and uncollected reports are never prepared (no
@@ -84,13 +84,14 @@ intermediate fixed-instance concrete reduction lemmas for the Distributed Aggreg
        adversary, separated below from active 1-query CCA via an AAD-ignoring OTP witness).
      - **Fresh-per-batch `verifyKey` (`#18410`):** `dapSingleUploadMultiBatchTranscript` and
        `dapRealMultiBatchTranscript` sample an independent `vk ← v.sampleVerifyKey` per batch in
-       `batchPlan`, matching single-batch `VDAF.Basic.IsTPrivate` and `VDAF.Prio3`'s per-batch
-       `query_rand` rather than a single task-wide `verifyKey` shared across batches (task-wide
-       shared-`vk` multi-batch privacy remains open under `#18410` and is separated below by an
-       explicit negative witness).
+       `batchPlan`, matching single-batch `VDAF.IsStaticSemiHonestHonestClientTPrivate` and
+       `VDAF.Prio3`'s per-batch `query_rand` rather than a single task-wide `verifyKey` shared
+       across batches (task-wide shared-`vk` multi-batch privacy remains open under `#18410` and is
+       separated below by an explicit negative witness).
      - **Computationally unbounded IT simulators & transcript efficiency:** `(sim, simUpload)` are
-       computationally unbounded information-theoretic simulators inherited from `VDAF.IsTPrivate`
-       / `hUploadPriv`. For fair-coin 2-aggregator VDAFs,
+       computationally unbounded information-theoretic simulators inherited from
+       `VDAF.IsStaticSemiHonestHonestClientTPrivate` / `hUploadPriv`. For fair-coin 2-aggregator
+       VDAFs,
        `isPPTOn_dapSingleUploadMultiBatchTranscript` certifies
        `dapSingleUploadMultiBatchTranscript` uniformly in encoded `(uploads, batchPlan)`.
        For `VDAF.prio3SingleChallengeCore` (`#18077`, intermediate single-challenge IT core, not
@@ -102,7 +103,8 @@ intermediate fixed-instance concrete reduction lemmas for the Distributed Aggreg
      `List.nodup_flatten` implies collected and uncollected reports partition `uploads` disjointly,
      so `eval_dapSingleUploadMultiBatchTranscript_eq_real` equates the single-upload distribution
      with independent sharding (`dapRealMultiBatchTranscript`). For any 2-aggregator VDAF `v`
-     satisfying `v.IsTPrivate 1 valid aggFn` and single-report upload shard privacy,
+     satisfying `v.IsStaticSemiHonestHonestClientTPrivate 1 valid aggFn` and single-report upload
+     shard privacy,
      `dap_staticSemiHonest_passive_freshVk_privacy_le` produces unbounded IT simulators
      `(sim, simUpload)` (independent of HPKE primitives, encodings, `uploads`, `batchPlan`, and
      passive distinguisher `D`) bounding the advantage by a sum over all `uploads.length` reports
@@ -1184,9 +1186,9 @@ private def dapUncollectedOfSharded (I : Finset (Fin 2)) (j₀ : Fin 2)
 /-- Real **single-upload**, fresh-per-batch-`verifyKey` multi-batch 2-aggregator DAP transcript
 sampler: every client in `uploads` shards its measurement **once** into `tbl`; each batch
 `(aggParam, batchIds)` in `batchPlan` samples a fresh per-batch `vk ← v.sampleVerifyKey` (matching
-`VDAF.Basic.IsTPrivate` / `VDAF.Prio3`'s per-batch `query_rand`, rather than a task-wide
-`verifyKey` shared across batches; gap with `VDAF.BatchCoalitionView.verifyKey` tracked in
-`#18410`) and prepares the already-uploaded shares selected by `batchIds`; and every uncollected
+`VDAF.IsStaticSemiHonestHonestClientTPrivate` / `VDAF.Prio3`'s per-batch `query_rand`, rather than
+a task-wide `verifyKey` shared across batches; gap with `VDAF.BatchCoalitionView.verifyKey` tracked
+in `#18410`) and prepares the already-uploaded shares selected by `batchIds`; and every uncollected
 report in `dapUncollectedReports uploads batchPlan` exposes its `DAPUploadView` (`publicShare` and
 `I.restrict inputShares`) together with its encrypted honest-aggregator share (`j₀`). -/
 def dapSingleUploadMultiBatchTranscript
@@ -2124,15 +2126,16 @@ with strictly semi-honest execution of `v.runPrep` and `v.aggregate`; (2) non-ad
 and `batchPlan` with honest-client-only sharding (all collected reports satisfy `valid`, and
 uncollected reports are never prepared); (3) passive 0-oracle distinguisher `D` (CPA-level only:
 `dapMultiReportHpkeRed` issues `0` decryption queries in both phases); (4) fresh per-batch
-`verifyKey` (`query_rand`) matching `VDAF.Basic.IsTPrivate`, not task-wide shared-`verifyKey`
-multi-batch privacy (`#18410`); (5) computationally unbounded IT simulators `(sim, simUpload)`;
-and (6) a fixed-instance concrete bound lemma (not an asymptotic `Negligible` security theorem). -/
+`verifyKey` (`query_rand`) matching `VDAF.IsStaticSemiHonestHonestClientTPrivate`, not task-wide
+shared-`verifyKey` multi-batch privacy (`#18410`); (5) computationally unbounded IT simulators
+`(sim, simUpload)`; and (6) a fixed-instance concrete bound lemma (not an asymptotic `Negligible`
+security theorem). -/
 theorem dap_staticSemiHonest_passive_freshVk_privacy_le
     (v : VDAF 2 Measurement AggParam VerifyKey Nonce PublicShare InputShare
       PrepState PrepShare PrepMessage OutShare AggShare Aggregate)
     (valid : AggParam → Measurement → Prop) (validUpload : Measurement → Prop)
     (aggFn : AggParam → List Measurement → Aggregate)
-    (hPriv : v.IsTPrivate 1 valid aggFn)
+    (hPriv : v.IsStaticSemiHonestHonestClientTPrivate 1 valid aggFn)
     (I : Finset (Fin 2)) (j₀ : Fin 2) (hI : I = Finset.univ.erase j₀)
     (hUploadPriv : ∃ simUpload : Nonce → ProbComp (DAPUploadView PublicShare InputShare I),
       ∀ (m : Measurement) (nonce : Nonce), validUpload m →

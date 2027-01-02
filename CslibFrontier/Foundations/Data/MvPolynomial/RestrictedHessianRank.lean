@@ -295,7 +295,7 @@ theorem hessianRankOn_mul_le_two {K : Type*} [Field K] {ι : Type*} [Fintype ι]
     rw [hEq]
     exact Submodule.add_mem _
       (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_of_mem _ rfl)))
-      (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
+      (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
   refine (Submodule.finrank_mono hSub).trans ?_
   classical
   let s : Finset (Module.Dual K W) := {φ₁, φ₂}

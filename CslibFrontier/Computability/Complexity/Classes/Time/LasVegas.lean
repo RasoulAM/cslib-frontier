@@ -174,7 +174,7 @@ theorem exists_mem_ZTIME_pow_of_mem_ZPP {A : Set α} (hA : A ∈ ZPP enc) :
       rw [PMF.toOuterMeasure_apply_singleton, ProbComp.eval_map,
         Probability.PMF.map_apply_of_injective _ fun v₁ v₂ h => by simpa using encode.injective h]
       exact toOuterMeasure_none_le hA a
-    have hloop := tsum_toOuterMeasure_compl_iterateWhile_le true (Set.mem_singleton w₀) hretry
+    have hloop := tsum_toOuterMeasure_compl_iterateWhile_le true (Set.mem_singleton_self w₀) hretry
       hanswer hsupport hq (by rintro w (rfl | rfl) <;> exact hlen a _)
     rw [ENNReal.one_sub_inv_two, inv_inv] at hloop
     -- preparing the first word only shifts the clock

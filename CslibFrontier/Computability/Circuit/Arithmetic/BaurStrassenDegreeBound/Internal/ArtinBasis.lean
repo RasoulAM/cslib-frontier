@@ -270,7 +270,7 @@ private theorem artinTower_span (K : Type*) [CommRing K] [IsDomain K] {n k : ℕ
       rfl
     rw [hsum_y]
     refine Submodule.sum_mem _ fun r _ => ?_
-    refine Submodule.span_induction (p := fun u _ => u * xk ^ r.val ∈
+    refine Submodule.span_induction (motive := fun u _ => u * xk ^ r.val ∈
         Submodule.span E (Set.range (artinMonomK K n (k + 1)))) ?_ (by simp)
       (fun _ _ _ _ hu hv => by
         rw [add_mul]
@@ -359,7 +359,7 @@ private theorem artinMonom_linearIndependent_symmSubfield (K : Type*) [CommRing 
     · exact (hφG_alg σ _).trans (congrArg _ (MvPolynomial.rename_esymm (Fin n) K (j + 1) σ))
   let monom (α : (i : Fin n) → Fin (n - i)) : F := ∏ i : Fin n, algebraMap R F (X i) ^ (α i : ℕ)
   have hspan_top : ⊤ ≤ Submodule.span S (Set.range monom) := fun z _ => by
-    refine Submodule.span_induction (p := fun u _ => u ∈ Submodule.span S (Set.range monom))
+    refine Submodule.span_induction (motive := fun u _ => u ∈ Submodule.span S (Set.range monom))
       ?_ (Submodule.zero_mem _) (fun _ _ _ _ => Submodule.add_mem _)
       (fun c _ _ hu => Submodule.smul_mem _ ⟨c.val, hE_le_S c.property⟩ hu)
       (artinTower_span K le_rfl z (artinTower_top K n z))

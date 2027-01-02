@@ -45,6 +45,7 @@ jobs:
       origin: ${{ steps.select.outputs.origin }}
       tooling: ${{ steps.select.outputs.tooling }}
       cold_cache: ${{ steps.cold-cache.outputs.needed }}
+      bump_base: ${{ steps.bump-base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,26 @@ jobs:
         env:
           FORCE_FULL_CI: ${{ vars.FORCE_FULL_CI }}
         run: python3 -B scripts/ci/select_checks.py
+      # Ask only for the common ancestor. The API can truncate its list of files.
+      # The first parent of a repair PR merge is the actual bump/next tip it contains.
+      # If the comparison fails, the compatibility tests and full build still run.
+      - id: bump-base
+        if: >-
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next') ||
+          (github.event_name == 'pull_request' && github.base_ref == 'bump/next' &&
+           github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$GITHUB_SHA
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            head=$(git rev-parse HEAD^1)
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$head?per_page=1" --jq .merge_base_commit.sha)
+          [[ $base =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
       - id: cold-cache
         if: >-
           steps.select.outputs.lean == 'true' &&
@@ -364,7 +385,7 @@ jobs:
       snapshot-key: ${{ steps.save-build.outcome == 'success' && steps.lake-cache.outputs.cache-primary-key || '' }}
     permissions:
       contents: read
-      # Each consumer reads only successful main merge-group build artifacts.
+      # Only validated merge-group handoffs and successful main or bump publications.
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -641,9 +662,10 @@ jobs:
       # when no build snapshot matched these pins and no handoff was installed; on same-repo
       # `pull_request` targeting `main` and `merge_group` it runs only when `.lake/packages`,
       # build snapshots, and handoffs all missed AND `scripts/cache/restore.py --require-pin-change`
-      # confirms `lean-toolchain` or `lake-manifest.json` changed relative to the base commit
-      # (failing closed when the base or `git diff` is unavailable), so non-bump PRs and merge
-      # groups never touch the bump bucket. Fork PRs are excluded explicitly by `head.repo.full_name`
+      # verifies a change to `lean-toolchain` or `lake-manifest.json`. A group queued behind
+      # the upgrade may already have the new pins in its base. Only main queue builds can
+      # trace that change back through one queue window (#25803). Missing history or a
+      # failed diff cannot establish a change. Fork PRs are excluded by `head.repo.full_name`
       # (and receive no repository variables). A miss, a closed bucket (403), a malformed mapping or
       # a timeout whose processes were confirmed stopped costs time and nothing else: the script
       # exits 0 for all of them. It exits 125 only when it could not confirm that its downloader
@@ -694,6 +716,9 @@ jobs:
             fi
             BASE=${BASE:-$RECORDED_BASE}
             args+=(--require-pin-change="$BASE")
+            if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+              args+=(--include-queued-bump)
+            fi
           fi
           status=0
           python3 -B scripts/cache/restore.py "${args[@]}" || status=$?
@@ -704,6 +729,31 @@ jobs:
         run: |
           echo "::error title=Unconfirmed cache process shutdown::The bump-cache download may still be running; rerun the job."
           exit 125
+      # Landing jobs use the dedicated lookup above. The daily branch and its repair
+      # PRs try the bump bucket in remote-cache. Require an explicit miss either way.
+      # Keep GitHub credentials out of the network reader. Exit 125 stops the job.
+      - name: Recover a missed bump cache from the verified Actions publication
+        id: bump-publication
+        if: >-
+          ((steps.bump-cache.outcome == 'success' && steps.bump-cache.outputs.bump-miss == 'true') ||
+           (steps.remote-cache.outcome == 'success' && steps.remote-cache.outputs.bump-miss == 'true' &&
+            vars.BUMP_CACHE_BUCKET != '' &&
+            steps.lake-cache.outputs.cache-matched-key == '' &&
+            steps.legacy-lake-cache.outputs.cache-matched-key == '' &&
+            steps.lake-cache-fallback.outputs.cache-matched-key == '' &&
+            ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next') ||
+             (github.event_name == 'pull_request' && github.base_ref == 'bump/next' &&
+              github.event.pull_request.head.repo.full_name == github.repository)))) &&
+          steps.remote-cache.outputs.restored != 'true' && steps.pr-publication.outputs.restored != 'true' &&
+          steps.lake-volume.outputs.hit != 'true' && steps.packages-cache.outputs.cache-hit != 'true' &&
+          vars.DISABLE_BUILD_HANDOFF != 'true' && vars.DISABLE_BUILD_HANDOFF != '1' &&
+          (github.event_name != 'pull_request' ||
+            (vars.DISABLE_PR_BUILD_HANDOFF != 'true' && vars.DISABLE_PR_BUILD_HANDOFF != '1'))
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -B scripts/cache_handoff.py restore --bump-publication
       # Preserve the main-targeting bump path on package misses. Upper layers can still
       # carry pre-bump pins and miss *both* caches (#17412, #17413).
       - name: Fail fast on total PR cache miss
@@ -786,6 +836,16 @@ jobs:
             echo "has_private_changes=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+      # Stop on a broken bump before paying for the whole library. Use the same checkout
+      # and strict flags so the next build reuses these outputs and still checks every target.
+      - name: "lake build (bump/next compatibility)"
+        if: >-
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next') ||
+          (github.event_name == 'pull_request' && github.base_ref == 'bump/next' &&
+           github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          BUMP_BASE: ${{ needs.select-checks.outputs.bump_base }}
+        run: python3 -B scripts/ci/bump_preflight.py
       # Build the library, the `CslibFrontierTests` library test driver, and the Lean helper
       # executables in one Lake DAG so ready test modules backfill idle cores while long-pole
       # library stragglers finish. Pull requests, pushes and manual runs build every target, so
@@ -840,6 +900,7 @@ jobs:
       # `queue_pr.py --wait`. Candidates also go to the job summary and appear as notices; the step
       # never fails the job. See scripts/parallel_defs.py.
       - name: "Parallel-definition and duplicate-statement notices (advisory)"
+        id: parallel-defs-advisory
         if: github.event_name == 'pull_request'
         continue-on-error: true
         timeout-minutes: 10
@@ -849,6 +910,7 @@ jobs:
           SIG_FASTLANE_PRIVATE_CHANGES: ${{ steps.sig-fastlane-prep.outputs.has_private_changes == 'true' || steps.sig-fastlane-certify.outputs.has_private_changes == 'true' }}
         run: |
           SUMMARY_COPY="$RUNNER_TEMP/lean-advisory-notices.md"
+          SCAN_TIMEOUT_SEC="${PARALLEL_DEFS_TIMEOUT_SEC:-480}"
           if [ "${SIG_FASTLANE_CERTIFIED:-}" = "true" ] && [ "${SIG_FASTLANE_PRIVATE_CHANGES:-}" != "true" ]; then
             exit 0
           fi
@@ -871,20 +933,42 @@ jobs:
           fi
           if [ "${SIG_FASTLANE_CERTIFIED:-}" = "true" ]; then
             thms_status=0
-            python3 -B scripts/parallel_defs.py --theorems --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || thms_status=$?
+            timeout -k 30 "$SCAN_TIMEOUT_SEC" python3 -B scripts/parallel_defs.py --theorems --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || thms_status=$?
             if [ "$thms_status" -ne 0 ]; then
               status=$thms_status
-              record_incomplete "$(printf '\n**Incomplete advisory check:** `parallel_defs.py --theorems` exited with status %s.\n' "$thms_status")"
+              if [ "$thms_status" -eq 124 ] || [ "$thms_status" -eq 137 ]; then
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --theorems` exceeded its %ss time budget (exit %s); duplication scan did not finish.\n' "$SCAN_TIMEOUT_SEC" "$thms_status")"
+              else
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --theorems` exited with status %s.\n' "$thms_status")"
+              fi
             fi
           else
             both_status=0
-            python3 -B scripts/parallel_defs.py --both --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || both_status=$?
+            timeout -k 30 "$SCAN_TIMEOUT_SEC" python3 -B scripts/parallel_defs.py --both --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || both_status=$?
             if [ "$both_status" -ne 0 ]; then
               status=$both_status
-              record_incomplete "$(printf '\n**Incomplete advisory check:** `parallel_defs.py --both` exited with status %s.\n' "$both_status")"
+              if [ "$both_status" -eq 124 ] || [ "$both_status" -eq 137 ]; then
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --both` exceeded its %ss time budget (exit %s); duplication scan did not finish.\n' "$SCAN_TIMEOUT_SEC" "$both_status")"
+              else
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --both` exited with status %s.\n' "$both_status")"
+              fi
             fi
           fi
           exit "$status"
+      - name: "Record interrupted duplication advisory"
+        if: github.event_name == 'pull_request' && steps.parallel-defs-advisory.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          SUMMARY_COPY="$RUNNER_TEMP/lean-advisory-notices.md"
+          if ! grep -Fq "### Parallel-definition and duplicate-statement notices (incomplete)" "$SUMMARY_COPY" 2>/dev/null; then
+            msg=$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** the duplication scan step did not complete cleanly (timed out or interrupted before writing its report).\n')
+            printf '%s\n' "$msg" >> "$SUMMARY_COPY"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            printf '%s\n' "$msg"
+          fi
       # Advisory only: Lean-native tactic adoption and proof-hygiene checks on added or modified
       # lines in `CslibFrontier/`, appended to the same `lean-advisory-notices` artifact right
       # before upload. See scripts/frontier_lint.py and scripts/FrontierLint.lean.
@@ -966,7 +1050,7 @@ jobs:
           command -v lake
           command -v lean
           test -d .lake/packages
-          TIDY_USAGE_NATIVE=1 python3 -B scripts/ci/run_python_tests.py --workers 4 --modules scripts/test_check_tidy_surface.py scripts/test_check_security_premises.py scripts/test_check_reduction_witnesses.py scripts/test_check_hardness_assumptions.py scripts/test_parallel_defs.py scripts/test_check_init_imports.py scripts/test_check_axioms.py scripts/test_barrel_gen.py scripts/test_run_linter.py scripts/test_frontier_lint.py scripts/test_lint_style.py scripts/test_lean_outputs.py scripts/test_tidy_usage.py scripts/test_check_sig_unchanged.py scripts/test_sig_fastlane.py
+          TIDY_USAGE_NATIVE=1 python3 -B scripts/ci/run_python_tests.py --workers 4 --modules scripts/test_check_tidy_surface.py scripts/test_check_security_premises.py scripts/test_check_reduction_witnesses.py scripts/test_check_hardness_assumptions.py scripts/test_parallel_defs.py scripts/test_check_init_imports.py scripts/test_check_axioms.py scripts/test_barrel_gen.py scripts/test_run_linter.py scripts/test_frontier_lint.py scripts/test_frontier_cli.py scripts/test_lint_style.py scripts/test_lean_outputs.py scripts/test_tidy_usage.py scripts/test_check_sig_unchanged.py scripts/test_sig_fastlane.py
       # The source-only job skips live tests without binaries. Require all five before unittest.
       - name: Test command-line tools
         if: needs.select-checks.outputs.tooling == 'true'
@@ -1133,6 +1217,7 @@ jobs:
           always() && steps.mathlib-cache.outcome != 'failure' &&
           steps.ancestor-handoff.outputs.exit-status != '125' &&
           steps.remote-cache.outputs.exit-status != '125' && steps.bump-cache.outputs.exit-status != '125' &&
+          steps.bump-publication.outcome != 'failure' &&
           steps.lake-volume.outputs.attached == 'true'
         continue-on-error: true
         run: python3 -B scripts/ci/lake_volume.py detach
@@ -1141,6 +1226,7 @@ jobs:
           !cancelled() && steps.mathlib-cache.outcome != 'failure' &&
           steps.ancestor-handoff.outputs.exit-status != '125' &&
           steps.remote-cache.outputs.exit-status != '125' && steps.bump-cache.outputs.exit-status != '125' &&
+          steps.bump-publication.outcome != 'failure' &&
           steps.disk-sample.outcome == 'success'
         continue-on-error: true
         run: python3 -B scripts/ci/runner_disk.py report
@@ -1357,6 +1443,16 @@ jobs:
         run: |
           BASE=$(bash scripts/ci/comparison_base.sh)
           python3 -B scripts/check_hub_impact.py --base "$BASE" --github
+      # Advisory only: deterministic pure-Python semantic faithfulness checks on newly added or
+      # modified Lean declarations (exit 0 by default; --strict opt-in).
+      - name: "Semantic faithfulness notices (advisory)"
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          RECORDED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BASE=$(bash scripts/ci/comparison_base.sh)
+          python3 -B scripts/check_semantic_advisory.py --base "$BASE" --github
       # Advisory only: backticked Lean names in the PR description that the checked-out merge
       # commit does not declare (`--fetch-deps` shallow-fetches package and core sources only when
       # local sources leave unresolved tokens).

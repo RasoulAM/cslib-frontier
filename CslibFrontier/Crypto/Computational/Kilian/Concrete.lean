@@ -32,8 +32,9 @@ tightness witness `constLeafKilianProver` against `equivVerifier` (`Soundness`).
   total `P.answer` calls per key, at most `2 ^ mBits * n * kilianRewindAttempts p n κ mBits`) and
   independent extraction amplification rounds.
 * `Cslib.Crypto.kilianExtractionFailGame`: failure event game for `kilianAmplifiedExtractionGame`.
-* `Cslib.Crypto.equivVerifier`, `Cslib.Crypto.constLeafKilianProver`: 1-coin PCP verifier with
-  soundness error `1 / 2` and honest constant-leaf prover witnessing exact `(1 / 2) ^ n` soundness.
+* `Cslib.Crypto.equivVerifier`, `Cslib.Crypto.constLeafKilianProver`: complete 1-coin, 1-query
+  PCP verifier for `{false}` with soundness error `1 / 2` and honest constant-leaf prover
+  witnessing exact `(1 / 2) ^ n` soundness.
 
 ## Main results
 
@@ -44,9 +45,10 @@ tightness witness `constLeafKilianProver` against `equivVerifier` (`Soundness`).
   `succProbability_kilianRawAcceptGame_le_calibrated`) without `1 ≤ n` side conditions.
 * `Cslib.Crypto.succWithin_kilianExtractionFailGame`: `Game.SuccWithin` bound pushing amplified
   extraction failure below `(1 / 2) ^ r n`.
-* `Cslib.Crypto.equivVerifier_sound`, `Cslib.Crypto.succProbability_kilianSoundnessGame_constLeaf`:
-  `1 / 2` PCP soundness of `equivVerifier` and exact `(1 / 2) ^ n` Kilian soundness probability for
-  `constLeafKilianProver H b`.
+* `Cslib.Crypto.equivVerifier_tableVerifier_false`, `Cslib.Crypto.equivVerifier_sound`,
+  `Cslib.Crypto.succProbability_kilianSoundnessGame_constLeaf`: perfect completeness on
+  `false ∈ {false}`, `1 / 2` PCP soundness of `equivVerifier` outside `{false}`, and exact
+  `(1 / 2) ^ n` Kilian soundness probability for `constLeafKilianProver H b`.
 
 ## References
 
@@ -248,12 +250,35 @@ theorem succWithin_kilianExtractionFailGame {α : Type}
 
 /-! ### Tight `(1 / 2) ^ n` soundness witness -/
 
-/-- 1-coin 1-query PCP verifier over `Bool` accepting iff the opened leaf equals `ρ[0]!`:
-every fixed proof agrees with at most one of `[false], [true]`, giving soundness error `1 / 2`. -/
+/-- Complete 1-coin, 1-query PCP verifier over `Bool` for `{false}`: on `false`, accepts iff the
+opened leaf is `true` (so table `[true]` achieves perfect completeness while `[false]` is rejected);
+on `true`, accepts iff the opened leaf equals `ρ[0]!`, so every fixed proof agrees with at most one
+of `[false], [true]`, giving soundness error `1 / 2`. -/
 @[expose] def equivVerifier : PCPVerifier Bool where
   coins _ := 1
   queries _ := [0]
-  verdict := fun x => decide (x.answers = x.random)
+  verdict := fun x =>
+    if !x.input then decide (x.answers = [true]) else decide (x.answers = x.random)
+
+/-- `equivVerifier` accepts the compact witness table `[true]` on `false ∈ {false}` (perfect
+completeness). -/
+theorem equivVerifier_tableVerifier_false :
+    equivVerifier.tableVerifier (false, [true]) = true := by
+  decide
+
+/-- `equivVerifier` characterizes `{false}` via `tableVerifier`: `false` accepts `[true]` (while
+rejecting `[false]`), whereas `true` rejects every table. -/
+theorem equivVerifier_mem_iff_exists_tableVerifier (x : Bool) :
+    x ∈ ({false} : Set Bool) ↔ ∃ table, equivVerifier.tableVerifier (x, table) = true := by
+  cases x with
+  | false => exact ⟨fun _ => ⟨[true], equivVerifier_tableVerifier_false⟩, fun _ => rfl⟩
+  | true =>
+    refine ⟨fun h => False.elim (by simp at h), fun ⟨table, htab⟩ => False.elim ?_⟩
+    have h0 := List.all_eq_true.mp htab [false] (BitString.mem_enumList.mpr rfl)
+    have h1 := List.all_eq_true.mp htab [true] (BitString.mem_enumList.mpr rfl)
+    simp only [equivVerifier, Bool.not_true, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq,
+      List.map_cons, List.map_nil, List.cons.injEq, and_true] at h0 h1
+    exact Bool.false_ne_true (h0.symm.trans h1)
 
 /-- `equivVerifier` has PCP soundness error `1 / 2` outside `{false}`. -/
 theorem equivVerifier_sound :
@@ -264,7 +289,7 @@ theorem equivVerifier_sound :
   subst hx'
   have hcard : equivVerifier.acceptCount true π ≤ 1 := by
     unfold PCPVerifier.acceptCount acceptCount equivVerifier PCPVerifier.accepts PCPVerifier.answers
-    simp only [List.map_singleton, decide_eq_true_eq]
+    simp only [List.map_singleton, Bool.not_true, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq]
     refine Finset.card_le_one.mpr fun a ha b hb => ?_
     simp only [Finset.mem_filter, Finset.mem_univ, true_and] at ha hb
     have ha0 : a 0 = π.getD 0 false := by simpa using congrArg List.head? ha.symm
@@ -350,8 +375,7 @@ private theorem kilianVerify_constLeaf_eq {H : List Bool → List Bool → List 
           List.zip_cons_cons, List.zip_nil_right, List.all_cons, List.all_nil, Bool.and_true,
           MerkleOpening.verify]
         rw [hmv, Bool.true_and, hpos0]
-        simp [kilianTable, equivVerifier, Complexity.PCPVerifier.queryTable, BitString.enumList,
-          eq_comm]
+        cases b <;> cases c <;> decide
       | cons _ _ => simp at hlen1
   have hall : (∀ ρ ∈ ρs, ρ = [b]) ↔ ρs = List.replicate n [b] := by
     simp [List.eq_replicate_iff, hρs_len]

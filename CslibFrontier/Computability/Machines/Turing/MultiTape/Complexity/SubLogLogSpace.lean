@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import Cslib.Computability.Machines.Turing.MultiTape.Space
+public import Cslib.Computability.Machines.Turing.MultiTape.Space.Basic
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Computability.DFA

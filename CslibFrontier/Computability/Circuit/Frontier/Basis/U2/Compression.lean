@@ -288,8 +288,8 @@ private theorem cleanWire_merge_wire {c : Circuit σ m_in m_out} {I : Interpreta
     CleanWire I (S₁ ∪ S₂) := by
   classical
   obtain ⟨f, hint⟩ := ncard_eq_one.mp h1
-  have hf₁ : f ∈ (graph c).edgeCut S₁ := (hint.symm ▸ mem_singleton f).1
-  have hf₂ : f ∈ (graph c).edgeCut S₂ := (hint.symm ▸ mem_singleton f).2
+  have hf₁ : f ∈ (graph c).edgeCut S₁ := (hint.symm ▸ mem_singleton_self f).1
+  have hf₂ : f ∈ (graph c).edgeCut S₂ := (hint.symm ▸ mem_singleton_self f).2
   wlog htgt₁ : tgt f ∈ S₁ generalizing S₁ S₂ with h
   · rw [union_comm]
     refine h hd.symm hw₂ hw₁ (by rwa [inter_comm]) (by rwa [inter_comm]) hf₂ hf₁ ?_
@@ -299,9 +299,9 @@ private theorem cleanWire_merge_wire {c : Circuit σ m_in m_out} {I : Interpreta
     by_contra fun hn => hf₂ (iff_of_false hn (disjoint_left.mp hd htgt₁))
   obtain ⟨w₁, neg₁, hcl₁, hne₁, hs₁, hsrc₁, -, hsd₁, hrl₁⟩ := hw₁.exists_other hf₁
   obtain ⟨w₂, neg₂, hcl₂, hne₂, hs₂, -, htgt₂, hsd₂, hrl₂⟩ := hw₂.exists_other hf₂
-  have hw₂_cut₂ : w₂ ∈ (graph c).edgeCut S₂ := (hs₂.symm ▸ mem_singleton w₂).1
+  have hw₂_cut₂ : w₂ ∈ (graph c).edgeCut S₂ := (hs₂.symm ▸ mem_singleton_self w₂).1
   have hne : w₂ ≠ w₁ := fun heq => hne₂ <|
-    mem_singleton_iff.mp (hint ▸ (⟨heq ▸ (hs₁.symm ▸ mem_singleton w₁).1, hw₂_cut₂⟩ :
+    mem_singleton_iff.mp (hint ▸ (⟨heq ▸ (hs₁.symm ▸ mem_singleton_self w₁).1, hw₂_cut₂⟩ :
       w₂ ∈ (graph c).edgeCut S₁ ∩ (graph c).edgeCut S₂))
   have hcut_u : (graph c).edgeCut (S₁ ∪ S₂) = {w₂, w₁} := by
     rw [(edgeCut_union_of_inter_singleton hd hint).1, hs₁, hs₂]
@@ -327,11 +327,11 @@ private theorem cleanWire_merge_block3 {c : Circuit σ m_in m_out} {I : Interpre
     CleanBlock3 I (S₁ ∪ S₂) := by
   classical
   obtain ⟨f, hint⟩ := ncard_eq_one.mp h1
-  have hf₁ : f ∈ (graph c).edgeCut S₁ := (hint.symm ▸ mem_singleton f).1
-  have hf_cut₂ : f ∈ (graph c).edgeCut S₂ := (hint.symm ▸ mem_singleton f).2
+  have hf₁ : f ∈ (graph c).edgeCut S₁ := (hint.symm ▸ mem_singleton_self f).1
+  have hf_cut₂ : f ∈ (graph c).edgeCut S₂ := (hint.symm ▸ mem_singleton_self f).2
   obtain ⟨w', neg, hcl₁, hw'_ne_f, hs₁, hsrc₁, htgt₁, hwire_sd, hwire_rl'⟩ := hw₁.exists_other hf₁
   obtain ⟨hcl₂, hnc₂, hpin₂⟩ := hb₂
-  have hw'_cut₁ : w' ∈ (graph c).edgeCut S₁ := (hs₁.symm ▸ mem_singleton w').1
+  have hw'_cut₁ : w' ∈ (graph c).edgeCut S₁ := (hs₁.symm ▸ mem_singleton_self w').1
   have hw'_not_cut₂ : w' ∉ (graph c).edgeCut S₂ := fun hm =>
     hw'_ne_f (mem_singleton_iff.mp
       (hint ▸ (⟨hw'_cut₁, hm⟩ : w' ∈ (graph c).edgeCut S₁ ∩ (graph c).edgeCut S₂)))
@@ -445,8 +445,8 @@ private theorem cleanBlock3_singleton {c : Circuit σ m_in m_out} {I : Interpret
   have hpair {a b : Edge c} (hdiff : ({e0, e1, e2} : Set (Edge c)) \ {e} = {a, b}) :
       (p = a ∧ q = b) ∨ (p = b ∧ q = a) := by
     rw [hcut, hdiff] at hrem
-    have hp : p ∈ ({a, b} : Set (Edge c)) := hrem.symm ▸ mem_insert p {q}
-    have hq : q ∈ ({a, b} : Set (Edge c)) := hrem.symm ▸ mem_insert_of_mem p (mem_singleton q)
+    have hp : p ∈ ({a, b} : Set (Edge c)) := hrem.symm ▸ mem_insert_self p {q}
+    have hq : q ∈ ({a, b} : Set (Edge c)) := hrem.symm ▸ mem_insert_of_mem p (mem_singleton_self q)
     simp only [mem_insert_iff, mem_singleton_iff] at hp hq
     grind
   have mk {P : (Bool → Bool → Bool → Bool) → Prop}

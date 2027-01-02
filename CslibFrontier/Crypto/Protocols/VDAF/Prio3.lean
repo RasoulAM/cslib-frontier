@@ -93,9 +93,10 @@ background context (locators not verified).
   `s ≥ 1`, with zero disagreement error and invalid-acceptance error bounded by `flp.soundnessError`
   (`(2 * numMul) / (|F| - numMul)`).
 * `Cslib.Crypto.Protocols.VDAF.prio3SingleChallengeCore_semiHonest_privacy`: exact
-  `(s - 1)`-privacy (`IsTPrivate`) against any static semi-honest coalition of up to `s - 1`
-  aggregators, even when observing all preparation transcripts and all aggregators' final aggregate
-  shares.
+  honest-client-only static semi-honest `(s - 1)`-privacy
+  (`IsStaticSemiHonestHonestClientTPrivate`) against any static semi-honest coalition of up to
+  `s - 1` aggregators, even when observing all preparation transcripts and all aggregators' final
+  aggregate shares.
 * `Cslib.Crypto.Protocols.VDAF.uncheckedPrio3SingleChallengeCore_robustness_attack_advantage_one`:
   checked negative attack witness showing that omitting the FLP `decide` check lets a malicious
   client inject any invalid measurement with acceptance probability `= 1`.
@@ -683,15 +684,15 @@ private theorem prio3_simBatch_eq_real (flp : FLP F inputLen numMul)
       simp only [combineSimOne, realOneOut, hpub, hout, List.sum_cons]
 
 /-- Intermediate single-challenge IT core step (falls short of full computational CFRG `Prio3`,
-tracked in `#18077`): information-theoretic static semi-honest `(s - 1)`-privacy for
-`prio3SingleChallengeCore` (requiring `[NeZero s]` to avoid `0 - 1 = 0` truncation). For every
+tracked in `#18077`): information-theoretic honest-client-only static semi-honest `(s - 1)`-privacy
+for `prio3SingleChallengeCore` (requiring `[NeZero s]` to avoid `0 - 1 = 0` truncation). For every
 static semi-honest coalition `I` of at most `s - 1` corrupted aggregators, the joint distribution
 of the shared challenge `r`, all per-report coalition views (including every honest aggregator's
 broadcast preparation shares), and all aggregators' final aggregate shares is perfectly
 simulatable from the report count and aggregate sum alone. -/
 theorem prio3SingleChallengeCore_semiHonest_privacy (flp : FLP F inputLen numMul)
     (truncate : (Fin inputLen → F) →+ Agg) (s : ℕ) [NeZero s] :
-    (prio3SingleChallengeCore flp truncate s).IsTPrivate (s - 1)
+    (prio3SingleChallengeCore flp truncate s).IsStaticSemiHonestHonestClientTPrivate (s - 1)
       (fun _ x => flp.circuit.Valid x)
       (fun _ ms => (ms.map truncate).sum) := by
   intro I hI
@@ -821,7 +822,7 @@ private example :
     v.IsSingleReportRobust (fun _ x => flp.circuit.Valid x)
       (fun _ ms => (ms.map (evalZeroHom (F := ZMod 17) (n := 1))).sum)
       (prio3ValidReport flp) prio3Refine flp.soundnessError ∧
-    v.IsTPrivate 1 (fun _ x => flp.circuit.Valid x)
+    v.IsStaticSemiHonestHonestClientTPrivate 1 (fun _ x => flp.circuit.Valid x)
       (fun _ ms => (ms.map (evalZeroHom (F := ZMod 17) (n := 1))).sum) ∧
     ∃ inShares : Fin 2 → Prio3InputShare (ZMod 17) 1 1,
       ¬ prio3ValidReport flp () () () inShares ∧

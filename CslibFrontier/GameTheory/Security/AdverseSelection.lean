@@ -12,12 +12,7 @@ public import CslibFrontier.GameTheory.Strategic.Dominance
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 import CslibFrontier.Foundations.Data.Finset.Expect
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Finset.Max
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Informational asymmetries in security: hidden-action deterrence and markets for lemons
@@ -41,19 +36,23 @@ analyze two foundational forms of informational asymmetry in information securit
      observation at the unavoidable expected out-of-pocket cost `safeProb * d > 0` borne even by
      careful agents.
 
-2. **Hidden information — Akerlof's "Market for Lemons" (§25.3.2, p. 638; [Akerlof1970]):**
+2. **Hidden information - Akerlof's "Market for Lemons" (§25.3.2, p. 638; [Akerlof1970]):**
    * A general finite-type adverse-selection market `LemonsMarket τ` with seller supply, buyer
-     valuations, seller reservation prices, and rational-expectation competitive equilibria
-     `IsAdverseSelectionEq`.
+     valuations, seller reservation prices, relaxed seller-optimal buyer-individually-rational
+     outcomes `IsBuyerIROutcome` (`0 < ∑ t, q t → p ≤ avgBuyerVal q`), and rational-expectation
+     competitive equilibria `IsAdverseSelectionEq` (extending `IsBuyerIROutcome` with competitive
+     zero-profit market clearing `0 < ∑ t, q t → p = avgBuyerVal q` and no-trade buyer
+     rationality).
    * **Two-type sharp phase transition**: whenever pooled average buyer valuation `v_avg` lies
      strictly below high-quality seller reservation `c_H` (with `v_L < v_H`, `c_L < c_H`,
-     `0 < w_L`), every adverse-selection equilibrium completely excludes high-quality goods
-     (`q 1 = 0`), collapses the price to `≤ v_L`, and incurs strict social-surplus loss
-     `w_H * (v_H - c_H)`; conversely, pooling full trade at `p = v_avg` is an equilibrium iff
-     `c_H ≤ v_avg`.
+     `0 < w_L`), every buyer-individually-rational outcome (and in particular every competitive
+     equilibrium `IsAdverseSelectionEq`) completely excludes high-quality goods (`q 1 = 0`),
+     collapses the price to `≤ v_L` (and `= v_L` under zero-profit clearing), and incurs strict
+     social-surplus loss `w_H * (v_H - c_H)`; conversely, pooling full trade at `p = v_avg` is a
+     competitive equilibrium iff `c_H ≤ v_avg`.
    * **General `n`-tier cascading unraveling**: if every prefix tier above `k₀` has prefix average
      buyer valuation strictly below its reservation price, every tier above `k₀` is driven out of
-     every adverse-selection equilibrium.
+     every buyer-individually-rational outcome (and hence every competitive equilibrium).
    * **Continuous uniform collapse**: on `[0, qMax]` with seller reservation `θ` and buyer
      valuation `α * θ`, the normalized interval-integral expected buyer valuation over participating
      sellers `[0, min p qMax]` equals `α * (min p qMax / 2)`, so `α < 2` precludes trade at every
@@ -68,8 +67,9 @@ analyze two foundational forms of informational asymmetry in information securit
 * `Cslib.GameTheory.DeductibleSpec`, `DeductibleSpec.agentExpectedCost`: moral-hazard deductible
   contract model (§25.3.1, p. 637).
 * `Cslib.GameTheory.LemonsMarket`, `LemonsMarket.avgBuyerVal`, `LemonsMarket.socialSurplus`,
-  `LemonsMarket.IsAdverseSelectionEq`, `Cslib.GameTheory.twoTypeLemonsMarket`: finite-type
-  adverse-selection market model (§25.3.2, p. 638; [Akerlof1970]).
+  `LemonsMarket.IsBuyerIROutcome`, `LemonsMarket.IsAdverseSelectionEq`,
+  `Cslib.GameTheory.twoTypeLemonsMarket`: finite-type adverse-selection market model (§25.3.2,
+  p. 638; [Akerlof1970]).
 
 ## Main results
 
@@ -82,7 +82,9 @@ analyze two foundational forms of informational asymmetry in information securit
 * `Cslib.GameTheory.DeductibleSpec.inducesCare_iff`,
   `Cslib.GameTheory.DeductibleSpec.unavoidable_careful_cost`: exact minimal incentive-compatible
   deductible and unavoidable cost borne by careful agents (§25.3.1, p. 637).
-* `Cslib.GameTheory.LemonsMarket.fullInfo_socialSurplus_le`: full-trade efficiency benchmark.
+* `Cslib.GameTheory.LemonsMarket.IsAdverseSelectionEq.price_nonneg`,
+  `Cslib.GameTheory.LemonsMarket.fullInfo_socialSurplus_le`: equilibrium price nonnegativity under
+  nonnegative valuations and full-trade efficiency benchmark.
 * `Cslib.GameTheory.twoType_unraveling_of_pooledVal_lt`,
   `Cslib.GameTheory.twoType_lemonsOnly_eq`,
   `Cslib.GameTheory.twoType_pooling_eq_iff`: sharp two-type Akerlof unraveling and pooling
@@ -400,11 +402,17 @@ variable {τ : Type*} [Fintype τ] (M : LemonsMarket τ)
 @[expose] def socialSurplus (q : τ → ℝ) : ℝ :=
   ∑ t, q t * (M.buyerVal t - M.sellerRes t)
 
-/-- A posted market price `p` and traded quantities `q : τ → ℝ` form an **adverse-selection
-equilibrium** under hidden quality if every type sells feasibly (`0 ≤ q t ≤ supply t`), types with
-`sellerRes t < p` sell their entire supply, types with `p < sellerRes t` do not sell, and whenever
-positive trade occurs (`0 < ∑ t, q t`), the market price does not exceed `avgBuyerVal q`. -/
-structure IsAdverseSelectionEq (p : ℝ) (q : τ → ℝ) : Prop where
+/-- A posted market price `p` and traded quantities `q : τ → ℝ` form a seller-optimal,
+**buyer-individually-rational outcome** under hidden quality if every type sells feasibly
+(`0 ≤ q t ≤ supply t`), types with `sellerRes t < p` sell their entire supply, types with
+`p < sellerRes t` do not sell, and whenever positive trade occurs (`0 < ∑ t, q t`), the market
+price does not exceed `avgBuyerVal q`.
+
+This relaxed predicate allows strictly positive buyer profit (`p < avgBuyerVal q`) and
+unconstrained no-trade prices; see `LemonsMarket.IsAdverseSelectionEq` for rational-expectation
+competitive equilibria. Unraveling theorems are stated for `IsBuyerIROutcome` so they hold both
+for competitive equilibria and for any relaxed buyer-individually-rational outcome. -/
+structure IsBuyerIROutcome (p : ℝ) (q : τ → ℝ) : Prop where
   /-- Traded quantity of each type is nonnegative. -/
   nonneg : ∀ t, 0 ≤ q t
   /-- Traded quantity of each type does not exceed available supply. -/
@@ -413,8 +421,41 @@ structure IsAdverseSelectionEq (p : ℝ) (q : τ → ℝ) : Prop where
   sellerFull : ∀ t, M.sellerRes t < p → q t = M.supply t
   /-- Every type strictly above market price withdraws from the market. -/
   sellerZero : ∀ t, p < M.sellerRes t → q t = 0
-  /-- Buyers are rational under hidden quality: positive trade requires `p ≤ avgBuyerVal q`. -/
+  /-- Buyers are individually rational under hidden quality: positive trade requires
+  `p ≤ avgBuyerVal q`. -/
   buyerRat : 0 < ∑ t, q t → p ≤ M.avgBuyerVal q
+
+/-- A posted market price `p` and traded quantities `q : τ → ℝ` form a rational-expectation
+competitive **adverse-selection equilibrium** under hidden quality if they satisfy
+`LemonsMarket.IsBuyerIROutcome` together with:
+1. **Competitive zero-profit clearing**: whenever positive trade occurs (`0 < ∑ t, q t`), buyers
+   earn zero expected profit (`p = avgBuyerVal q`).
+2. **No-trade buyer rationality**: whenever a nonempty-supply market has zero total trade
+   (`∑ t, q t = 0`), some supplied type `t` (`0 < supply t`) has `buyerVal t ≤ p`, so an
+   off-equilibrium buyer belief supported on supplied types justifies zero demand at price `p`. -/
+structure IsAdverseSelectionEq (p : ℝ) (q : τ → ℝ) : Prop extends
+    M.IsBuyerIROutcome p q where
+  /-- Competitive zero-profit market clearing: positive trade requires `p = avgBuyerVal q`. -/
+  buyerZeroProfit : 0 < ∑ t, q t → p = M.avgBuyerVal q
+  /-- Competitive no-trade buyer rationality: zero trade in a nonempty-supply market requires some
+  supplied type to have buyer valuation at most `p`. -/
+  noTradeBuyerClear :
+    ∑ t, q t = 0 → (∃ t, 0 < M.supply t) → ∃ t, 0 < M.supply t ∧ M.buyerVal t ≤ p
+
+/-- In any competitive adverse-selection equilibrium of a nonempty-supply market whose supplied
+types have nonnegative buyer valuations, the equilibrium price is nonnegative. -/
+theorem IsAdverseSelectionEq.price_nonneg {M : LemonsMarket τ} {p : ℝ} {q : τ → ℝ}
+    (hEq : M.IsAdverseSelectionEq p q) (hSup : ∃ t, 0 < M.supply t)
+    (hVal : ∀ t, 0 < M.supply t → 0 ≤ M.buyerVal t) : 0 ≤ p := by
+  have hsum_nn : 0 ≤ ∑ t, q t := sum_nonneg fun t _ => hEq.nonneg t
+  rcases hsum_nn.eq_or_lt with hzero | hpos
+  · obtain ⟨t, htSup, htVal⟩ := hEq.noTradeBuyerClear hzero.symm hSup
+    exact (hVal t htSup).trans htVal
+  · rw [hEq.buyerZeroProfit hpos, avgBuyerVal]
+    refine div_nonneg (sum_nonneg fun t _ => ?_) hpos.le
+    rcases (hEq.nonneg t).eq_or_lt with hqt | hqt
+    · rw [← hqt, zero_mul]
+    · exact mul_nonneg hqt.le (hVal t (hqt.trans_le (hEq.le_supply t)))
 
 /-- **Full-information efficiency benchmark**: when `sellerRes t ≤ buyerVal t` for every type `t`,
 trading full supply `q = M.supply` maximizes `socialSurplus` over all feasible allocations. -/
@@ -437,7 +478,8 @@ private theorem weightedAvg_le_fullTop {A W v q s : ℝ}
 `Fin (n + 1)` with positive supplies `0 < supply k`, nondecreasing buyer valuations
 `Monotone buyerVal`, and strictly increasing seller reservations `StrictMono sellerRes`, suppose
 every tier `k > k₀` has prefix average buyer valuation (over all tiers `j ≤ k`) strictly below
-`sellerRes k`. Then in *every* adverse-selection equilibrium `(p, q)`, all tiers `k > k₀` are
+`sellerRes k`. Then in *every* buyer-individually-rational outcome `(p, q)` (`IsBuyerIROutcome`,
+and in particular every competitive equilibrium `IsAdverseSelectionEq`), all tiers `k > k₀` are
 completely driven out of the market (`q k = 0`). -/
 theorem multiTier_unraveling_of_prefix_avg_lt {n : ℕ} (M : LemonsMarket (Fin (n + 1)))
     (hSup : ∀ k, 0 < M.supply k) (hVal : Monotone M.buyerVal) (hRes : StrictMono M.sellerRes)
@@ -445,7 +487,7 @@ theorem multiTier_unraveling_of_prefix_avg_lt {n : ℕ} (M : LemonsMarket (Fin (
     (hUnravel : ∀ k : Fin (n + 1), k₀ < k →
       (∑ j ∈ univ.filter (· ≤ k), M.supply j * M.buyerVal j) /
         (∑ j ∈ univ.filter (· ≤ k), M.supply j) < M.sellerRes k)
-    {p : ℝ} {q : Fin (n + 1) → ℝ} (hEq : M.IsAdverseSelectionEq p q) :
+    {p : ℝ} {q : Fin (n + 1) → ℝ} (hEq : M.IsBuyerIROutcome p q) :
     ∀ k, k₀ < k → q k = 0 := by
   by_contra h
   push Not at h
@@ -524,7 +566,8 @@ quality / secure product; [Akerlof1970]; [AndersonMooreNagarajaOzment2007], §25
 /-- **Akerlof two-type unraveling theorem** ([Akerlof1970]; [AndersonMooreNagarajaOzment2007],
 §25.3.2, p. 638): when pooled average buyer valuation `(w_L * v_L + w_H * v_H) / (w_L + w_H)` is
 strictly below high-quality seller reservation `c_H` (with `0 < w_L`, `v_L < v_H`, `c_L < c_H`),
-in *every* adverse-selection equilibrium `(p, q)`:
+in *every* buyer-individually-rational outcome `(p, q)` (`IsBuyerIROutcome`, and in particular
+every competitive equilibrium `IsAdverseSelectionEq`):
 1. High-quality goods are completely excluded (`q 1 = 0`).
 2. Whenever any trade occurs, the market price collapses to at most `v_L` (`p ≤ v_L`).
 3. If `c_L ≤ v_L`, equilibrium social surplus is at least `w_H * (v_H - c_H)` below
@@ -533,7 +576,7 @@ theorem twoType_unraveling_of_pooledVal_lt {w_L w_H v_L v_H c_L c_H : ℝ}
     (hwL : 0 < w_L) (hv : v_L < v_H) (hc : c_L < c_H)
     (hPool : (w_L * v_L + w_H * v_H) / (w_L + w_H) < c_H)
     {p : ℝ} {q : Fin 2 → ℝ}
-    (hEq : (twoTypeLemonsMarket w_L w_H v_L v_H c_L c_H).IsAdverseSelectionEq p q) :
+    (hEq : (twoTypeLemonsMarket w_L w_H v_L v_H c_L c_H).IsBuyerIROutcome p q) :
     q 1 = 0 ∧
     (0 < ∑ t, q t → p ≤ v_L) ∧
     (c_L ≤ v_L →
@@ -577,9 +620,10 @@ theorem twoType_unraveling_of_pooledVal_lt {w_L w_H v_L v_H c_L c_H : ℝ}
     nlinarith [mul_le_mul_of_nonneg_right hq0_le (sub_nonneg.mpr hcL)]
   exact ⟨hq1_zero, hp_collapse, hsurplus⟩
 
-/-- **Lemons-only positive-trade equilibrium** ([Akerlof1970]; [AndersonMooreNagarajaOzment2007],
-§25.3.2, p. 638): when `c_L ≤ v_L < c_H`, trading only lemons at price `p = v_L` forms an
-adverse-selection equilibrium with exact buyer break-even `avgBuyerVal = v_L`. -/
+/-- **Lemons-only positive-trade competitive equilibrium** ([Akerlof1970];
+[AndersonMooreNagarajaOzment2007], §25.3.2, p. 638): when `c_L ≤ v_L < c_H`, trading only lemons
+at price `p = v_L` forms a competitive adverse-selection equilibrium with exact buyer break-even
+`avgBuyerVal = v_L`. -/
 theorem twoType_lemonsOnly_eq {w_L w_H v_L v_H c_L c_H : ℝ}
     (hwL : 0 < w_L) (hwH : 0 ≤ w_H) (hcL : c_L ≤ v_L) (hSep : v_L < c_H) :
     (twoTypeLemonsMarket w_L w_H v_L v_H c_L c_H).IsAdverseSelectionEq v_L ![w_L, 0] ∧
@@ -588,7 +632,8 @@ theorem twoType_lemonsOnly_eq {w_L w_H v_L v_H c_L c_H : ℝ}
     simp only [LemonsMarket.avgBuyerVal, Fin.sum_univ_two, twoTypeLemonsMarket,
       Matrix.cons_val_zero, Matrix.cons_val_one, zero_mul, add_zero]
     exact mul_div_cancel_left₀ v_L hwL.ne'
-  refine ⟨⟨fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun _ => havg.ge⟩, havg⟩
+  refine ⟨⟨⟨fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun _ => havg.ge⟩,
+    fun _ => havg.symm, fun hzero _ => ?_⟩, havg⟩
   · fin_cases t
     · exact hwL.le
     · exact le_rfl
@@ -601,10 +646,13 @@ theorem twoType_lemonsOnly_eq {w_L w_H v_L v_H c_L c_H : ℝ}
   · fin_cases t
     · exact fun hlt => (hlt.not_ge hcL).elim
     · exact fun _ => rfl
+  · simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, add_zero] at hzero
+    exact (hwL.ne' hzero).elim
 
-/-- **Sharp two-type pooling threshold**: with `0 < w_L`, `0 < w_H`, and `c_L ≤ c_H`, full-trade
-pooling at the pooled average buyer valuation `p = (w_L * v_L + w_H * v_H) / (w_L + w_H)` is an
-adverse-selection equilibrium if and only if `c_H ≤ (w_L * v_L + w_H * v_H) / (w_L + w_H)`. -/
+/-- **Sharp two-type competitive pooling threshold**: with `0 < w_L`, `0 < w_H`, and `c_L ≤ c_H`,
+full-trade pooling at the pooled average buyer valuation `p = (w_L * v_L + w_H * v_H) / (w_L + w_H)`
+is a competitive adverse-selection equilibrium if and only if
+`c_H ≤ (w_L * v_L + w_H * v_H) / (w_L + w_H)`. -/
 theorem twoType_pooling_eq_iff {w_L w_H v_L v_H c_L c_H : ℝ}
     (hwL : 0 < w_L) (hwH : 0 < w_H) (hc : c_L ≤ c_H) :
     (twoTypeLemonsMarket w_L w_H v_L v_H c_L c_H).IsAdverseSelectionEq
@@ -618,7 +666,8 @@ theorem twoType_pooling_eq_iff {w_L w_H v_L v_H c_L c_H : ℝ}
     by_contra hlt
     exact hwH.ne' (hEq.sellerZero 1 (lt_of_not_ge hlt))
   · intro hle
-    refine ⟨fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun _ => havg.ge⟩
+    refine ⟨⟨fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun _ => havg.ge⟩,
+      fun _ => havg.symm, fun hzero _ => ?_⟩
     · fin_cases t
       · exact hwL.le
       · exact hwH.le
@@ -627,6 +676,8 @@ theorem twoType_pooling_eq_iff {w_L w_H v_L v_H c_L c_H : ℝ}
     · fin_cases t
       · exact fun hlt => (hlt.not_ge (hc.trans hle)).elim
       · exact fun hlt => (hlt.not_ge hle).elim
+    · simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one] at hzero
+      exact ((add_pos hwL hwH).ne' hzero).elim
 
 /-- On `[0, qMax]` with uniform seller quality `θ`, seller reservation `θ`, and buyer valuation
 `α * θ`, the average buyer valuation over participating sellers `θ ∈ [0, min p qMax]` (via

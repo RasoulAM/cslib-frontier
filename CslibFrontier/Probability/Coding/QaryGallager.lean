@@ -312,7 +312,8 @@ private theorem gallagerRateExponent_qarySymmetric_of_le_critical_interior
   have hn := mul_nonneg (show 0 ≤ 1 + ρ by linarith [hρ.1]) h0
   linarith
 
-private theorem gallagerRateExponent_qarySymmetric_of_le_critical
+/-- The Gallager parameter one attains the optimized exponent below the critical rate. -/
+theorem gallagerRateExponent_qarySymmetric_of_le_critical
     (hp : p ∈ Set.Icc 0 1) (R : ℝ)
     (hR : R ≤ Real.log (Fintype.card F) -
       Real.qaryEntropy (Fintype.card F) (gallagerCriticalCrossover (Fintype.card F) p)) :
@@ -373,6 +374,72 @@ private theorem gallagerRateExponent_qarySymmetric_of_entropy_rate
     have hcancel : τ * (Real.log (Fintype.card F) -
         Real.qaryEntropy (Fintype.card F) θ) = τ * R := rfl
     rwa [hcancel, add_sub_cancel_right] at hm
+
+/-- The explicit upper-branch optimizing Gallager parameter of
+[Roth2006], Example 4.7, pp. 145–146. The input is the inverse-entropy
+crossover `θ`, and the rate is measured in nats. -/
+theorem gallagerRateExponent_qarySymmetric_eq_at_log_ratio
+    (hp : p ∈ Set.Ioo 0 (1 - 1 / (Fintype.card F : ℝ))) {θ : ℝ}
+    (hθ : θ ∈ Set.Icc p (gallagerCriticalCrossover (Fintype.card F) p)) :
+    let q := Fintype.card F
+    let R := Real.log q - Real.qaryEntropy q θ
+    let ρ := Real.log (p / ((q - 1 : ℝ) * (1 - p))) /
+      Real.log (θ / ((q - 1 : ℝ) * (1 - θ))) - 1
+    let W := qarySymmetric (F := F) ⟨hp.1.le, hp.2.le.trans (sub_le_self _ (by positivity))⟩
+    ρ ∈ Set.Icc (0 : ℝ) 1 ∧
+      gallagerRateExponent W R = gallagerExponent W (uniformOfFintype F) ρ - ρ * R := by
+  dsimp only
+  let q := Fintype.card F
+  let R := Real.log q - Real.qaryEntropy q θ
+  have hq : 2 ≤ q := Fintype.one_lt_card
+  have hq' : 1 < (q : ℝ) := by exact_mod_cast (show 1 < q from hq)
+  have hp' : p ∈ Set.Ioo (0 : ℝ) 1 :=
+    ⟨hp.1, hp.2.trans_le (sub_le_self _ (by positivity))⟩
+  have hθ' : θ ∈ Set.Ioo (0 : ℝ) 1 :=
+    ⟨hp.1.trans_le hθ.1, hθ.2.trans_lt (tiltedCrossover_mem q hq hp' 1).2⟩
+  have ht : θ ∈ (tiltedCrossover q p) '' Set.Icc 0 1 := by
+    apply intermediate_value_Icc zero_le_one (continuousOn_tiltedCrossover hq hp')
+    rwa [tiltedCrossover_zero hq]
+  obtain ⟨τ, hτ, hτθ⟩ := ht
+  have hq1 : 0 < (q - 1 : ℝ) := sub_pos.mpr hq'
+  let u := p / ((q - 1 : ℝ) * (1 - p))
+  let w := θ / ((q - 1 : ℝ) * (1 - θ))
+  have hu : 0 < u := div_pos hp.1 (mul_pos hq1 (sub_pos.mpr hp'.2))
+  have hu1 : u < 1 := by
+    apply (div_lt_one (mul_pos hq1 (sub_pos.mpr hp'.2))).mpr
+    have hq0 : 0 < (q : ℝ) := by positivity
+    have h := (lt_sub_iff_add_lt.mp hp.2)
+    have h' := mul_lt_mul_of_pos_right h hq0
+    rw [add_mul, one_div, inv_mul_cancel₀ hq0.ne', one_mul] at h'
+    nlinarith
+  have hrpow : w = u ^ (1 / (1 + τ)) := by
+    have ha : 0 < (1 - p) ^ (1 / (1 + τ)) :=
+      Real.rpow_pos_of_pos (sub_pos.mpr hp'.2) _
+    have hb : 0 < (p / (q - 1 : ℝ)) ^ (1 / (1 + τ)) :=
+      Real.rpow_pos_of_pos (div_pos hp.1 hq1) _
+    dsimp only [w, u]
+    rw [← div_div θ, ← div_div p,
+      Real.div_rpow (div_nonneg hp.1.le hq1.le) (sub_nonneg.mpr hp'.2.le)]
+    rw [← hτθ]
+    unfold tiltedCrossover
+    dsimp only
+    field_simp [hq1.ne', ha.ne', (add_pos ha (mul_pos hq1 hb)).ne']
+    ring_nf
+    exact mul_inv_cancel₀ (Real.rpow_pos_of_pos (sub_pos.mpr hp'.2) _).ne'
+  have hτden : 1 + τ ≠ 0 := by linarith [hτ.1]
+  have hlog : Real.log w = Real.log u / (1 + τ) := by
+    rw [hrpow, Real.log_rpow hu]
+    ring
+  have hτeq : Real.log u / Real.log w - 1 = τ := by
+    rw [hlog]
+    field_simp [(Real.log_neg hu hu1).ne, hτden]
+    ring
+  change Real.log u / Real.log w - 1 ∈ Set.Icc (0 : ℝ) 1 ∧ _
+  rw [hτeq]
+  refine ⟨hτ, ?_⟩
+  rw [gallagerRateExponent_qarySymmetric_of_entropy_rate hp' hθ,
+    qaryGallager_variational hp' hτ.1 hθ', hτθ, Cslib.Probability.binaryKL_self,
+    mul_zero, sub_zero, add_sub_cancel_right]
 
 private theorem tiltedCrossover_le_entropy_peak {q : ℕ} (hq : 2 ≤ q) {p : ℝ}
     (hp : p ∈ Set.Ioo 0 1) (hle : p ≤ 1 - 1 / (q : ℝ)) {ρ : ℝ} (hρ : 0 ≤ ρ) :

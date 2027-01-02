@@ -916,7 +916,7 @@ theorem correct_le_of_reference [Fintype St] {ε : ℝ} (Q : Fin k → Fin n)
       _ ≤ ∑ y : Fin k → Bool, (ProbComp.eval (P.run (D y) Q) y).toReal :=
           Finset.sum_le_sum fun y _ => by simpa only [hD y] using hcorr (D y) Q
   have hpos : (0 : ℝ) < 2 ^ k := by positivity
-  rw [div_add' _ _ _ hpos.ne', le_div_iff₀ hpos]
+  rw [div_add _ _ _ hpos.ne', le_div_iff₀ hpos]
   linarith
 
 variable {P} in

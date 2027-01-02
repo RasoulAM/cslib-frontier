@@ -56,10 +56,13 @@ on the canonical `RealAccThrCircuit` and `AccThrCircuit` representations from
 This module proves the circuit-class definitions, normal form, inclusions, non-vacuity witnesses,
 and polynomial padding transfer unconditionally. The faster-than-brute-force `ACC⁰[m] ∘ THR`
 satisfiability algorithm (`exists_accThrSAT_decider`) is proved in
-`CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ThrSAT`, and the unconditional lower
-bounds `NQuasiP ⊄ quasiPoly(ACC⁰ ∘ THR)` and `NQuasiP ⊄ ACC⁰ ∘ THR` ([MurrayWilliams2018],
-Theorem 1.3; `not_forall_NQuasiP_quasiPoly_ACC0Thr`, `not_forall_NQuasiP_mem_ACC0Thr`) are proved
-in `CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.NQuasiPNotACC0Thr`. The
+`CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ThrSAT`. The unconditional fixed-exponent
+lower bound (for every fixed exponent `κ`, `NQuasiP` has no constant-top-depth `ACC⁰[m] ∘ THR`
+circuits of size `2 ^ (c * (log₂ n + 1) ^ κ)`, with the hard language depending on `κ`, rather
+than `NQuasiP ⊄ QuasiACC0Thr`) and the polynomial-size separation `NQuasiP ⊄ ACC⁰ ∘ THR`
+([MurrayWilliams2018], Theorem 1.3; `not_forall_NQuasiP_quasiPoly_ACC0Thr`,
+`not_forall_NQuasiP_mem_ACC0Thr`) are proved in
+`CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.NQuasiPNotACC0Thr`. The
 `NEXP ⊄ QuasiACC⁰ ∘ THR` separation ([Williams2014Thr], Theorem 1.3) is not stated separately in
 this module.
 

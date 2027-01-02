@@ -16,7 +16,7 @@ public import CslibFrontier.Computability.Streaming.GraphStream
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.InformationTheory.Hamming
 import CslibFrontier.Foundations.Data.Hamming
-import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -189,49 +189,20 @@ theorem solvesOneWayGapHamming_of_solves_freqMoment {σ : Type*} {N b k : ℕ} {
   let thresh : ℝ := if k = 0 then (3 / 2 : ℝ) * N else ((2 ^ k + 2 : ℝ) / 2) * N
   let accept : ℝ → Bool := fun ans =>
     if k = 0 then decide (ans ≤ thresh) else decide (thresh ≤ ans)
-  let toOneWay : Algorithm σ (Fin N × Bool) ℝ →
-      (BitString N → BitString b) × (BitString b → BitString N → Bool) := fun A =>
-    if hA : A.SpaceLE N b then
-      let enc := Classical.choose hA
-      haveI : Nonempty σ := ⟨A.init⟩
-      (fun u => enc (A.state (graphStream u)),
-       fun m v => accept (A.output (A.stateFrom (Function.invFunOn enc (A.reachable N) m)
-         (graphStream v))))
-    else
-      (fun _ _ => false, fun _ _ => false)
-  have hsim : ∀ A ∈ μ.support, ∀ u v : BitString N,
-      (toOneWay A).2 ((toOneWay A).1 u) v = accept (A.run (graphStream u ++ graphStream v)) := by
-    intro A hA u v
-    have hsp : A.SpaceLE N b := hspace A hA
-    simp only [toOneWay, dite_eq_left hsp]
-    have : Nonempty σ := ⟨A.init⟩
-    have henc : Set.InjOn (Classical.choose hsp) (A.reachable N) := Classical.choose_spec hsp
-    have hmem : A.state (graphStream u) ∈ A.reachable N :=
-      A.state_mem_reachable (length_graphStream u).le
-    rw [henc.leftInvOn_invFunOn hmem, Algorithm.run, Algorithm.state_append]
+  obtain ⟨ν, hν⟩ := μ.exists_oneWay_of_spaceLE hspace graphStream graphStream accept
   have hprob_le : ∀ (u v : BitString N) (target : Bool),
       (∀ ans : ℝ, |ans - freqMoment k (graphStream u ++ graphStream v)| ≤
         ε * freqMoment k (graphStream u ++ graphStream v) → accept ans = target) →
-      ((μ.map toOneWay).toOuterMeasure {p | p.2 (p.1 u) v ≠ target}).toReal ≤ δ := by
+      (ν.toOuterMeasure {p | p.2 (p.1 u) v ≠ target}).toReal ≤ δ := by
     intro u v target htarget
     have hlen : (graphStream u ++ graphStream v).length ≤ 2 * N := by
       simp only [List.length_append, length_graphStream]
       omega
     refine le_trans ?_ (hμ (graphStream u ++ graphStream v) hlen)
-    rw [PMF.toOuterMeasure_map_apply, Randomized.errorProb]
-    refine ENNReal.toReal_mono (Probability.PMF.toOuterMeasure_ne_top _ _) ?_
-    rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
-    refine tsum_le_tsum fun A => ?_
-    by_cases hA : A ∈ μ.support
-    · by_cases hmem : A ∈ toOneWay ⁻¹' {p | p.2 (p.1 u) v ≠ target}
-      · rw [Set.indicator_of_mem hmem, Set.indicator_of_mem]
-        intro hgood
-        exact hmem ((hsim A hA u v).trans (htarget (A.run _) hgood))
-      · rw [Set.indicator_of_notMem hmem]
-        exact zero_le
-    · have h0 : μ A = 0 := by rwa [PMF.mem_support_iff, not_not] at hA
-      simp only [Set.indicator, h0, ite_self, le_refl]
-  exact ⟨μ.map toOneWay,
+    rw [hν u v (length_graphStream u).le (fun z => z ≠ target), Randomized.errorProb]
+    exact Probability.PMF.toOuterMeasure_toReal_mono_on_support μ fun A _ hbad hgood =>
+      hbad (htarget (A.run _) hgood)
+  exact ⟨ν,
     fun u v hsmall => hprob_le u v true fun ans hans =>
       (freqMoment_graphStream_sep hk hε0 hε1 hgap u v ans hans).1 hsmall,
     fun u v hbig => hprob_le u v false fun ans hans =>

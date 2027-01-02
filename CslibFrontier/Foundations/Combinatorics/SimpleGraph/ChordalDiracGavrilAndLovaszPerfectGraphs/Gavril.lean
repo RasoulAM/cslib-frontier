@@ -43,9 +43,12 @@ open Cslib.ForMathlib.SimpleGraph (IsChordal)
 
 universe u
 
-/-- A finite vertex set `U` forms a nonempty connected subtree of `T`. -/
+/-- A finite vertex set `U` forms a nonempty connected subtree of `T`: `U` is nonempty,
+internally connected by walks in `T`, and `T.induce (U : Set W)` is acyclic. -/
 @[expose] def IsSubtreeFinset {W : Type*} (T : SimpleGraph W) (U : Finset W) : Prop :=
-  U.Nonempty ∧ ∀ x ∈ U, ∀ y ∈ U, ∃ p : T.Walk x y, ∀ z ∈ p.support, z ∈ U
+  U.Nonempty ∧
+    (∀ x ∈ U, ∀ y ∈ U, ∃ p : T.Walk x y, ∀ z ∈ p.support, z ∈ U) ∧
+    (T.induce (U : Set W)).IsAcyclic
 
 /-- F. Gavril (1974) representation of `G` as the intersection graph of nonempty connected subtrees
 of a finite tree `T` on `Fin m`. -/
@@ -76,7 +79,7 @@ private theorem min_depth_mem_of_inter {W : Type*} {T : SimpleGraph W} (hT : T.I
   have htop_on_path {U : Finset W} (hU : IsSubtreeFinset T U) {t : W} (ht : t ∈ U)
       (hmin : ∀ x ∈ U, (hT.pathTo r t).length ≤ (hT.pathTo r x).length) {w : W} (hw : w ∈ U) :
       t ∈ (hT.pathTo r w).support := by
-    obtain ⟨q, hq⟩ := hU.2 w hw t ht
+    obtain ⟨q, hq⟩ := hU.2.1 w hw t ht
     clear ht hw
     induction q with
     | nil => exact SimpleGraph.Walk.start_mem_support _
@@ -90,7 +93,7 @@ private theorem min_depth_mem_of_inter {W : Type*} {T : SimpleGraph W} (hT : T.I
   have h2 := htop_on_path h₂ ht₂ hmin₂ hz₂
   rcases (SimpleGraph.Walk.mem_support_append_iff _ _).1
       (((hT.pathTo r z).take_spec h2).symm ▸ htop_on_path h₁ ht₁ hmin₁ hz₁) with htake | hdrop
-  · obtain ⟨q, hq⟩ := h₂.2 z hz₂ t₂ ht₂
+  · obtain ⟨q, hq⟩ := h₂.2.1 z hz₂ t₂ ht₂
     exact hq t₁ (q.support_bypass_subset_support
       (hT.eq_pathTo t₂ q.bypass_isPath ▸
         hT.eq_pathTo t₂ ((hT.isPath_pathTo r z).takeUntil h2) ▸ htake))
@@ -119,21 +122,24 @@ theorem helly_subtrees_of_isTree {W : Type*} [DecidableEq W] {T : SimpleGraph W}
       (hi₀ j (Finset.mem_univ j)) (Finset.mem_inter.1 hz).1 (Finset.mem_inter.1 hz).2⟩
 
 private theorem isSubtreeFinset_image {W₁ W₂ : Type*} [DecidableEq W₂] {T₁ : SimpleGraph W₁}
-    {T₂ : SimpleGraph W₂} (f : T₁ →g T₂) {U : Finset W₁} (hU : IsSubtreeFinset T₁ U) :
+    {T₂ : SimpleGraph W₂} (hT₂ : T₂.IsAcyclic) (f : T₁ →g T₂) {U : Finset W₁}
+    (hU : IsSubtreeFinset T₁ U) :
     IsSubtreeFinset T₂ (U.image f) :=
   ⟨hU.1.image f, fun _ hx _ hy => by
     obtain ⟨a, ha, rfl⟩ := Finset.mem_image.1 hx
     obtain ⟨b, hb, rfl⟩ := Finset.mem_image.1 hy
-    obtain ⟨q, hq⟩ := hU.2 a ha b hb
+    obtain ⟨q, hq⟩ := hU.2.1 a ha b hb
     exact ⟨q.map f, fun z hz => Finset.mem_image.2 <|
-      (List.mem_map.1 (q.support_map f ▸ hz)).imp fun z' ⟨h1, h2⟩ => ⟨hq z' h1, h2⟩⟩⟩
+      (List.mem_map.1 (q.support_map f ▸ hz)).imp fun z' ⟨h1, h2⟩ => ⟨hq z' h1, h2⟩⟩,
+    hT₂.induce _⟩
 
 private theorem isSubtreeFinset_insert_adj {W : Type*} [DecidableEq W] {T : SimpleGraph W}
-    {U : Finset W} (hU : IsSubtreeFinset T U) {x w : W} (hw : w ∈ U) (hxw : T.Adj x w) :
+    (hT : T.IsAcyclic) {U : Finset W} (hU : IsSubtreeFinset T U) {x w : W} (hw : w ∈ U)
+    (hxw : T.Adj x w) :
     IsSubtreeFinset T (insert x U) := by
   have hfrom {b : W} (hb : b ∈ insert x U) : ∃ p : T.Walk x b, ∀ z ∈ p.support, z ∈ insert x U :=
     (Finset.mem_insert.1 hb).elim (fun h => h ▸ ⟨.nil, by simp⟩) fun hb' =>
-      let ⟨q, hq⟩ := hU.2 w hw b hb'
+      let ⟨q, hq⟩ := hU.2.1 w hw b hb'
       ⟨.cons hxw q, fun z hz => (List.mem_cons.1 hz).elim (· ▸ Finset.mem_insert_self _ _)
         fun h => Finset.mem_insert_of_mem (hq z h)⟩
   exact ⟨Finset.insert_nonempty _ _, fun a ha b hb =>
@@ -141,7 +147,7 @@ private theorem isSubtreeFinset_insert_adj {W : Type*} [DecidableEq W] {T : Simp
     let ⟨pb, hpb⟩ := hfrom hb
     ⟨pa.reverse.append pb, fun z hz => ((pa.reverse.mem_support_append_iff pb).1 hz).elim
       (fun h => hpa z (by simpa only [SimpleGraph.Walk.support_reverse, List.mem_reverse] using h))
-      (hpb z)⟩⟩
+      (hpb z)⟩, hT.induce _⟩
 
 /-- Attaching a fresh leaf `Fin.last m` adjacent to `w₀.castSucc` in a tree `T'` on `Fin m`
 yields a tree on `Fin (m + 1)` into which `T'` embeds via `Fin.castSucc`. -/
@@ -191,50 +197,43 @@ theorem gavril_chordal_iff_subtree_intersection {V : Type u} [Finite V] (G : Sim
         obtain ⟨w₀, hw₀⟩ : ∃ w₀ : Fin m, ∀ u : {u : W // u ≠ v₀}, H.Adj v₀ u.val → w₀ ∈ S' u :=
           (isEmpty_or_nonempty {u : {u : W // u ≠ v₀} // H.Adj v₀ u.val}).elim
             (fun hE => hT'.connected.nonempty.elim fun w => ⟨w, fun u hu => hE.elim ⟨u, hu⟩⟩)
-            fun hN => by
-              obtain ⟨w₀, hw₀⟩ := helly_subtrees_of_isTree hT'
-                (fun u : {u : {u : W // u ≠ v₀} // H.Adj v₀ u.val} => S' u.val)
-                (fun u => hS'_sub u.val) fun u₁ u₂ => (eq_or_ne u₁.val u₂.val).elim
-                  (fun h => by simpa only [h, Finset.inter_self] using (hS'_sub u₂.val).1)
-                  fun h => (hS'_adj _ _ h).1 <| hv₀_simp.2 _ (Finset.mem_univ _) _
-                    (Finset.mem_univ _) u₁.prop u₂.prop (mt Subtype.ext h)
-              exact ⟨w₀, fun u hu => hw₀ ⟨u, hu⟩⟩
+            fun _ => (helly_subtrees_of_isTree hT'
+              (fun u : {u : {u : W // u ≠ v₀} // H.Adj v₀ u.val} => S' u.val)
+              (fun u => hS'_sub u.val) fun u₁ u₂ => (eq_or_ne u₁.val u₂.val).elim
+                (fun h => by simpa only [h, Finset.inter_self] using (hS'_sub u₂.val).1)
+                fun h => (hS'_adj _ _ h).1 <| hv₀_simp.2 _ (Finset.mem_univ _) _
+                  (Finset.mem_univ _) u₁.prop u₂.prop (mt Subtype.ext h)).imp
+              fun _ hw u hu => hw ⟨u, hu⟩
         obtain ⟨T, hT, ⟨emb, hemb⟩, hadj_leaf⟩ := exists_tree_attach_leaf hT' w₀
         let S (v : W) : Finset (Fin (m + 1)) :=
           if hv : v = v₀ then {Fin.last m}
           else if H.Adj v₀ v then insert (Fin.last m) ((S' ⟨v, hv⟩).image emb)
           else (S' ⟨v, hv⟩).image emb
         have hmem_last (x : W) : Fin.last m ∈ S x ↔ x = v₀ ∨ H.Adj v₀ x := by
-          dsimp only [S]
-          split_ifs <;> grind [Fin.castSucc_ne_last]
+          grind [Fin.castSucc_ne_last]
         have hcast_iff {x : W} (hx : x ≠ v₀) (a : Fin m) : a.castSucc ∈ S x ↔ a ∈ S' ⟨x, hx⟩ := by
-          simp only [S, hx, ↓reduceDIte]
-          split_ifs <;> simp [hemb, Fin.castSucc_ne_last, Fin.castSucc_inj]
+          grind [Fin.castSucc_ne_last, Fin.castSucc_inj]
         refine ⟨m + 1, T, hT, S, fun v => ?_, fun u v huv => ?_⟩
         · dsimp only [S]
           split_ifs with hv hadj
-          · refine ⟨Finset.singleton_nonempty _, fun x hx y hy => ?_⟩
+          · refine ⟨Finset.singleton_nonempty _, fun x hx y hy => ?_, hT.isAcyclic.induce _⟩
             rcases Finset.mem_singleton.1 hx, Finset.mem_singleton.1 hy with ⟨rfl, rfl⟩
             exact ⟨.nil, fun z hz => by simpa using hz⟩
-          · exact isSubtreeFinset_insert_adj (isSubtreeFinset_image emb (hS'_sub ⟨v, hv⟩))
+          · exact isSubtreeFinset_insert_adj hT.isAcyclic
+              (isSubtreeFinset_image hT.isAcyclic emb (hS'_sub ⟨v, hv⟩))
               (hemb w₀ ▸ Finset.mem_image_of_mem emb (hw₀ ⟨v, hv⟩ hadj)) hadj_leaf
-          · exact isSubtreeFinset_image emb (hS'_sub ⟨v, hv⟩)
-        · refine ⟨fun h => ?_, fun ⟨w, hw⟩ => ?_⟩
-          · by_cases hu : u = v₀
-            · exact ⟨Fin.last m, by simp [hmem_last, hu, hu ▸ h]⟩
-            · by_cases hv : v = v₀
-              · exact ⟨Fin.last m, by simp [hmem_last, hv, (hv ▸ h).symm]⟩
-              · obtain ⟨a, ha⟩ := (hS'_adj ⟨u, hu⟩ ⟨v, hv⟩ (mt (congrArg Subtype.val) huv)).1 h
-                exact ⟨a.castSucc, Finset.mem_inter.2 ⟨(hcast_iff hu a).2 (Finset.mem_inter.1 ha).1,
-                  (hcast_iff hv a).2 (Finset.mem_inter.1 ha).2⟩⟩
-          · refine Fin.lastCases (fun hw' => ?_) (fun a ha => ?_) w (Finset.mem_inter.1 hw)
-            · rcases (hmem_last u).1 hw'.1, (hmem_last v).1 hw'.2 with ⟨rfl | hu, rfl | hv⟩ <;>
-                first | exact absurd rfl huv | exact hv | exact hu.symm
-                      | exact hv₀_simp.2 _ (Finset.mem_univ _) _ (Finset.mem_univ _) hu hv huv
-            · have hne {x : W} (hx : a.castSucc ∈ S x) : x ≠ v₀ := fun h => by
-                simp [S, h, Fin.castSucc_ne_last] at hx
-              exact (hS'_adj ⟨u, hne ha.1⟩ ⟨v, hne ha.2⟩ (mt (congrArg Subtype.val) huv)).2
-                ⟨a, Finset.mem_inter.2 ⟨(hcast_iff _ a).1 ha.1, (hcast_iff _ a).1 ha.2⟩⟩
+          · exact isSubtreeFinset_image hT.isAcyclic emb (hS'_sub ⟨v, hv⟩)
+        · refine ⟨fun h => if hu : u = v₀ then ⟨Fin.last m, by simp [hmem_last, hu, hu ▸ h]⟩
+            else if hv : v = v₀ then ⟨Fin.last m, by simp [hmem_last, hv, (hv ▸ h).symm]⟩
+            else let ⟨a, ha⟩ := (hS'_adj ⟨u, hu⟩ ⟨v, hv⟩ (mt (congrArg Subtype.val) huv)).1 h
+              ⟨a.castSucc, by simp [hcast_iff, hu, hv, Finset.mem_inter.1 ha]⟩, fun ⟨w, hw⟩ => ?_⟩
+          refine Fin.lastCases (fun hw' => ?_) (fun a ha => ?_) w (Finset.mem_inter.1 hw)
+          · rcases (hmem_last u).1 hw'.1, (hmem_last v).1 hw'.2 with ⟨rfl | hu, rfl | hv⟩ <;>
+              first | exact absurd rfl huv | exact hv | exact hu.symm
+                    | exact hv₀_simp.2 _ (Finset.mem_univ _) _ (Finset.mem_univ _) hu hv huv
+          · have hne {x : W} (hx : a.castSucc ∈ S x) : x ≠ v₀ := by grind [Fin.castSucc_ne_last]
+            exact (hS'_adj ⟨u, hne ha.1⟩ ⟨v, hne ha.2⟩ (mt (congrArg Subtype.val) huv)).2
+              ⟨a, Finset.mem_inter.2 ⟨(hcast_iff _ a).1 ha.1, (hcast_iff _ a).1 ha.2⟩⟩
     exact hmain (Fintype.card V) V G rfl
   · rintro ⟨m, T, hT, S, hS_sub, hS_adj⟩
     rw [(dirac_fulkerson_gross_chordal_iff G).2]

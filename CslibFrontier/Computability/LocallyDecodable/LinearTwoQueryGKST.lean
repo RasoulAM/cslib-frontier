@@ -12,11 +12,11 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 import CslibFrontier.Foundations.Combinatorics.Additive.MatchingCut
+import CslibFrontier.Foundations.Data.BitString.ZModTwo
 import CslibFrontier.Foundations.Data.ZMod.Two
 import CslibFrontier.Foundations.Data.ZMod.TwoSum
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.UniformEval
-import Mathlib.Algebra.Field.ZMod
 
 /-!
 # Exponential Lower Bound for 2-Query `𝔽₂`-Linear Locally Decodable Codes (GKST)
@@ -64,6 +64,7 @@ open scoped BigOperators
 
 namespace Cslib.Code
 
+open Cslib.BitString (bitEquiv bitEquiv_add bitEquiv_symm_xor)
 open Cslib.Combinatorics.Additive Cslib.Probability
 
 variable {ι P : Type}
@@ -73,57 +74,42 @@ coordinatewise Boolean XOR (`Bool.xor`). -/
 @[expose] def IsXorLinear (C : (ι → Bool) → P → Bool) : Prop :=
   ∀ (x y : ι → Bool) (p : P), C (fun i => xor (x i) (y i)) p = xor (C x p) (C y p)
 
-private def boolToZMod2 (b : Bool) : ZMod 2 :=
-  if b then 1 else 0
-
-private def zmod2ToBool (a : ZMod 2) : Bool :=
-  decide (a = 1)
-
-private theorem boolToZMod2_xor (a b : Bool) :
-    boolToZMod2 (xor a b) = boolToZMod2 a + boolToZMod2 b := by
-  cases a <;> cases b <;> decide
-
-private theorem zmod2ToBool_add (a b : ZMod 2) :
-    zmod2ToBool (a + b) = xor (zmod2ToBool a) (zmod2ToBool b) := by
-  revert a b
-  decide
-
 /-- Codeword coordinate `p` lifted to a `ZMod 2`-linear functional on `ι → ZMod 2`. -/
 private def coordLinearMap {C : (ι → Bool) → P → Bool} (hC : IsXorLinear C) (p : P) :
     (ι → ZMod 2) →ₗ[ZMod 2] ZMod 2 where
-  toFun v := boolToZMod2 (C (fun i => zmod2ToBool (v i)) p)
+  toFun v := bitEquiv.symm (C (fun i => bitEquiv (v i)) p)
   map_add' u v := by
-    simp_rw [Pi.add_apply, zmod2ToBool_add]
-    rw [hC, boolToZMod2_xor]
+    simp_rw [Pi.add_apply, bitEquiv_add]
+    rw [hC, bitEquiv_symm_xor]
   map_smul' r v := by
     rcases eq_or_ne r 0 with rfl | hr
     · have h0 := hC (fun _ => false) (fun _ => false) p
       have hf : C (fun _ => false) p = false := by
         cases h : C (fun _ => false) p <;> simp [h] at h0
         rfl
-      have harg : (fun i => zmod2ToBool (((0 : ZMod 2) • v) i)) = fun _ => false := by
+      have harg : (fun i => bitEquiv (((0 : ZMod 2) • v) i)) = fun _ => false := by
         ext i
-        simp [zmod2ToBool]
-      change boolToZMod2 (C (fun i => zmod2ToBool (((0 : ZMod 2) • v) i)) p) = 0 * _
+        simp [Bool.zero_eq_false]
+      change bitEquiv.symm (C (fun i => bitEquiv (((0 : ZMod 2) • v) i)) p) = 0 * _
       rw [harg, hf, zero_mul]
       rfl
     · obtain rfl := ZMod.eq_one_of_ne_zero hr
-      change boolToZMod2 (C (fun i => zmod2ToBool (((1 : ZMod 2) • v) i)) p) =
-        1 * boolToZMod2 (C (fun i => zmod2ToBool (v i)) p)
+      change bitEquiv.symm (C (fun i => bitEquiv (((1 : ZMod 2) • v) i)) p) =
+        1 * bitEquiv.symm (C (fun i => bitEquiv (v i)) p)
       simp
 
 /-- Generator entry `φ j p ∈ ZMod 2` recording the `j`-th coefficient of coordinate `p`. -/
 private def coordCoeff [DecidableEq ι] (C : (ι → Bool) → P → Bool) (j : ι) (p : P) : ZMod 2 :=
-  boolToZMod2 (C (fun k => decide (k = j)) p)
+  bitEquiv.symm (C (fun k => decide (k = j)) p)
 
 private theorem coordLinearMap_single [DecidableEq ι] {C : (ι → Bool) → P → Bool}
     (hC : IsXorLinear C) (j : ι) (p : P) :
     coordLinearMap hC p (Pi.single j (1 : ZMod 2)) = coordCoeff C j p := by
-  change boolToZMod2 (C (fun k => zmod2ToBool ((Pi.single j (1 : ZMod 2) : ι → ZMod 2) k)) p) =
-    boolToZMod2 (C (fun k => decide (k = j)) p)
+  change bitEquiv.symm (C (fun k => bitEquiv ((Pi.single j (1 : ZMod 2) : ι → ZMod 2) k)) p) =
+    bitEquiv.symm (C (fun k => decide (k = j)) p)
   congr 2
   ext k
-  by_cases hkj : k = j <;> simp [hkj, zmod2ToBool]
+  by_cases hkj : k = j <;> simp [hkj, Bool.zero_eq_false, Bool.one_eq_true]
 
 /-- If `d i = true` and `∀ p ∈ e, C d p = false`, pairing `x` with `x ⊕ d` forces any deterministic
 predictor reading only `e.restrict (C x)` to recover `x i` with probability exactly `1 / 2`. -/
@@ -196,14 +182,12 @@ private theorem edge_singleton_or_pair_of_isXorLinear [Fintype ι] [DecidableEq 
     by_contra hvi
     have hvi1 : v i = 1 :=
       ZMod.eq_one_of_ne_zero hvi
-    let d : ι → Bool := fun k => zmod2ToBool (v k)
+    let d : ι → Bool := fun k => bitEquiv (v k)
     have hde : ∀ p ∈ e, C d p = false := fun p hp => by
-      have h0 : boolToZMod2 (C d p) = 0 := congr_fun hv ⟨p, hp⟩
-      cases hcd : C d p
-      · rfl
-      · simp [hcd, boolToZMod2] at h0
+      have h0 : bitEquiv.symm (C d p) = 0 := congr_fun hv ⟨p, hp⟩
+      exact bitEquiv.symm.injective h0
     have hhalf := predict_prob_eq_half_of_kernel_shift hC i e (M.predict e)
-      (by simp [d, hvi1, zmod2ToBool]) hde
+      (by simp [d, hvi1, Bool.one_eq_true]) hde
     have hcorr := M.correct e he
     rw [hhalf] at hcorr
     linarith

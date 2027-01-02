@@ -29,6 +29,7 @@ resource bound: the encoding and cost convention are part of the theorem.
 | Audit a UC security claim, its TCB and model deviations | [Audit a UC security claim](workflows/uc-tcb-audit.md) |
 | Locate a theorem and check its assumptions | [Find results](workflows/finding-results.md) |
 | Understand a failed proof or build | [Troubleshoot](workflows/troubleshooting.md) |
+| Share how you work with mathematics, without writing Lean | [Participant interviews](workflows/participant-interviews.md) |
 | Prepare, validate and review a change | [Contribute and review](workflows/contributing.md) |
 | Run the one-page pre-push and cold-review quality gate | [Preflight checklist](preflight-checklist.md) |
 | Look up a command or term | [Commands and vocabulary](COMMANDS.md) |

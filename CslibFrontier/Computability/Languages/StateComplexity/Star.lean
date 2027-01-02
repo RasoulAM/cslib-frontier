@@ -618,7 +618,7 @@ private theorem exists_realizes_of_zero_mem (h3 : 3 ≤ n) {b : α} (hab : b ≠
       · omega
       · have := hA _ hv
         omega)
-    (Set.mem_insert _ _) (Set.mem_insert_of_mem _ (Set.mem_insert _ _))
+    (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ (Set.mem_insert_self _ _))
   -- After `a`: `{0, 1} ∪ {v ≥ 2 | v + d - 1 ∈ A}`.
   have h2 := (h1.append_a (by omega)).congr (B := {v | v = 0 ∨ v = 1 ∨
       (2 ≤ v ∧ ∃ p ∈ A, p + 1 = v + d)}) fun v hv => by
@@ -823,7 +823,7 @@ private theorem stateComplexity_kstar_dfa (h3 : 3 ≤ n) {b : α} (hab : b ≠ a
     | .inr T => if T = ∅ then (dfa n hn a).accepts∗
         else starQuot (hn := hn) (a := a) (Subtype.val '' T)
   have hgoodl : ∀ T : Set {q // q ≠ z}, Good (insert z (Subtype.val '' T)) :=
-    fun T => ⟨⟨z, Set.mem_insert _ _⟩, fun _ => Set.mem_insert _ _⟩
+    fun T => ⟨⟨z, Set.mem_insert_self _ _⟩, fun _ => Set.mem_insert_self _ _⟩
   have hgoodr : ∀ T : Set {q // q ≠ z ∧ q ≠ l}, T ≠ ∅ → Good (Subtype.val '' T) := by
     intro T hT
     obtain ⟨q, hq⟩ := Set.ne_empty_iff_nonempty.mp hT
@@ -860,13 +860,13 @@ private theorem stateComplexity_kstar_dfa (h3 : 3 ≤ n) {b : α} (hab : b ≠ a
         exact absurd h.symm (kstar_ne_starQuot h3)
       · simp only [Ψ, hT', ↓reduceIte] at h
         have := eq_of_starQuot_eq (hgood (hgoodl T)) (hgood (hgoodr T' hT')) h
-        exact absurd (this ▸ Set.mem_insert z _) (hzT' T')
+        exact absurd (this ▸ Set.mem_insert_self z _) (hzT' T')
     · by_cases hT : T = ∅
       · simp only [Ψ, hT, ↓reduceIte] at h
         exact absurd h (kstar_ne_starQuot h3)
       · simp only [Ψ, hT, ↓reduceIte] at h
         have := eq_of_starQuot_eq (hgood (hgoodr T hT)) (hgood (hgoodl T')) h
-        exact absurd (this.symm ▸ Set.mem_insert z _) (hzT' T)
+        exact absurd (this.symm ▸ Set.mem_insert_self z _) (hzT' T)
     · by_cases hT : T = ∅ <;> by_cases hT' : T' = ∅
       · rw [hT, hT']
       · simp only [Ψ, hT, hT', ↓reduceIte] at h

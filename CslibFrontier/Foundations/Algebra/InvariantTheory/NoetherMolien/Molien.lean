@@ -384,7 +384,7 @@ private theorem trace_homogAct_map {K L : Type*} [Field K] [Field L] {n : ℕ}
         (linearSubst (M.map ι).transpose).toRingHom.comp (MvPolynomial.map ι) := by
       apply MvPolynomial.ringHom_ext
       · intro r
-        simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe]
+        simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass]
         rw [← MvPolynomial.algebraMap_eq, AlgHom.commutes, MvPolynomial.algebraMap_eq,
           MvPolynomial.map_C, ← MvPolynomial.algebraMap_eq, AlgHom.commutes,
           MvPolynomial.algebraMap_eq]

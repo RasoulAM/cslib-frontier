@@ -10,9 +10,12 @@ module
 public import CslibFrontier.Crypto.Computational.SIS.MLKEM.Family
 public import CslibFrontier.Crypto.Computational.SIS.MLKEM.Security
 public import CslibFrontier.Crypto.Computational.LWE.Module.Native
+import CslibFrontier.Probability.StatisticalDistance.L2Uniformity
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # IND-CPA of K-PKE with ideal coin expansion, from Module-LWE
@@ -46,16 +49,20 @@ These are the two terms of §4.4, eq. (6), p. 22, which replaces Theorem 1's
 
 A word adversary `A` plays the two-stage experiment of `toExplicitCoinPKE (P κ)` as
 `wordAdversary P A κ`, which encodes the public key and ciphertext and decodes the messages. The
-word game and this experiment differ only in the matrix of key generation, which the word family
-draws within `k * k * n / 2 ^ κ` of uniform (`closeTo_keyGenWord`). The concrete
-bound `cpaAdvantage_le` bounds the experiment by four Module-LWE advantages of the explicit
-reductions, here as the families `keyReduction P A b` and `ciphertextReduction P A b`
-(`advantage_gameOn_le`). Both families are uniform strict PPT whenever `A` is
-(`isPPT_keyReduction`, `isPPT_ciphertextReduction`): their runs equal word programs that read the
-public key, the challenge ciphertext and the encryption from the Module-LWE sample word with the
-natives of `CslibFrontier.Crypto.Computational.SIS.MLKEM.Native` and
+word game and this experiment differ in key generation in two ways: the word family draws the
+matrix within `k * k * n / 2 ^ κ` of uniform (`closeTo_keyGenWord_nonZero`), and replaces the
+degenerate all-zero secret key by `unitSecret (P κ)`. The statistical distance from excluding the
+zero secret is bounded by `√(2 · Adv(allZeroTargetDistinguisher P κ))` against the `k × k` key
+Module-LWE assumption, where `allZeroTargetDistinguisher` is the uniform strict PPT distinguisher
+checking whether the target vector is `0` (`isPPT_allZeroTargetDistinguisher`). The concrete bound
+`cpaAdvantage_le` bounds the experiment by four Module-LWE advantages of the explicit reductions,
+here as the families `keyReduction P A b` and `ciphertextReduction P A b` (`advantage_gameOn_le`).
+Both families are uniform strict PPT whenever `A` is (`isPPT_keyReduction`,
+`isPPT_ciphertextReduction`): their runs equal word programs that read the public key, the
+challenge ciphertext and the encryption from the Module-LWE sample word with the natives of
+`CslibFrontier.Crypto.Computational.SIS.MLKEM.Native` and
 `CslibFrontier.Crypto.Computational.LWE.Module.Native`, and run `A`'s stages. The theorem applies
-the two assumptions to these reductions through their certificates.
+the two assumptions to these reductions and `allZeroTargetDistinguisher` through their certificates.
 
 ## Differences from Kyber v3.02 Theorem 1
 
@@ -90,6 +97,10 @@ The remaining differences restate Theorem 1 in this library's setting rather tha
   with `κ`: at a fixed FIPS 203 parameter set `DecisionModuleLWEWith` fails.
 * Polynomials are in coefficient form, keys and ciphertexts are words of residue lists, and
   messages are words of exactly `n` bits.
+* Key generation replaces the degenerate all-zero secret `s = 0` by `unitSecret (P κ)` via
+  `nonZeroSecret` whenever `0 < k`, `0 < n`, `1 < q`, and `0 < η₁`; `advantage_gameOn_le`
+  accounts for this via `allZeroTargetDistinguisher` under the same `k × k` Module-LWE
+  assumption.
 
 This is IND-CPA of K-PKE (Kyber.CPAPKE) with ideal coin expansion and the matrix in the public
 key; it is not a statement about ML-KEM ([NISTFIPS203]) or its Fujisaki–Okamoto transform.
@@ -98,14 +109,16 @@ key; it is not a statement about ML-KEM ([NISTFIPS203]) or its Fujisaki–Okamot
 
 * `Cslib.Crypto.MLKEM.cbdLaw`: the centered-binomial law `β_η^k` of the assumptions.
 * `Cslib.Crypto.MLKEM.wordAdversary`: the two-stage adversary played by a word adversary.
-* `Cslib.Crypto.MLKEM.keyReduction`, `Cslib.Crypto.MLKEM.ciphertextReduction`: the two hops as
+* `Cslib.Crypto.MLKEM.keyReduction`, `Cslib.Crypto.MLKEM.ciphertextReduction`,
+  `Cslib.Crypto.MLKEM.allZeroTargetDistinguisher`: the two hops and full-vector zero-target test as
   families of decision Module-LWE distinguishers.
 
 ## Main results
 
 * `Cslib.Crypto.MLKEM.eval_sampleVecCBD`: K-PKE's vector sampler draws from `cbdLaw`.
-* `Cslib.Crypto.MLKEM.isPPT_keyReduction`, `Cslib.Crypto.MLKEM.isPPT_ciphertextReduction`: the
-  reductions are uniform strict PPT, from the adversary's certificate.
+* `Cslib.Crypto.MLKEM.isPPT_keyReduction`, `Cslib.Crypto.MLKEM.isPPT_ciphertextReduction`,
+  `Cslib.Crypto.MLKEM.isPPT_allZeroTargetDistinguisher`: the reductions and full-vector zero-target
+  distinguisher are uniform strict PPT.
 * `Cslib.Crypto.MLKEM.advantage_gameOn_le`: the concrete bound at each `κ`.
 * `Cslib.Crypto.MLKEM.indCPA_kpkeIdealCoins_of_decisionModuleLWEWith`: IND-CPA of K-PKE with
   ideal coin expansion and the matrix in the public key from decision Module-LWE, a step towards
@@ -309,10 +322,15 @@ theorem isPPT_keyReduction [∀ κ, NeZero (P κ).q] (hP : ComputableInPolyTime 
   refine congrArg _ (funext fun choice => ?_)
   simp only [select_getD]
   by_cases hv : (kpke P).IsMessagePair κ (encodePublicKey (M, t)) choice.msg₀ choice.msg₁ = true
-  · simpa only [hv, ite_true, ctOf, keySamplePublicKey_encodeSample, ProbComp.eval_bind,
+  · have hm : (if b then choice.msg₁ else choice.msg₀).length = (P κ).n := by
+      simp only [WordPKE.IsMessagePair, kpke, Bool.and_eq_true, beq_iff_eq] at hv
+      cases b
+      · exact hv.1
+      · exact hv.2
+    simpa only [hv, ite_true, ctOf, keySamplePublicKey_encodeSample, ProbComp.eval_bind,
       ProbComp.eval_map, PMF.bind_map, Function.comp_def] using
       congrArg (fun μ => μ.bind fun ct => ProbComp.eval (A.guess κ choice.state ct))
-        (eval_encDetWord_sampleList (P κ) (M, t) (if b then choice.msg₁ else choice.msg₀)).symm
+        (eval_encDetWord_sampleList (P κ) (M, t) (if b then choice.msg₁ else choice.msg₀) hm).symm
   · simp only [hv, Bool.false_eq_true, ite_false, PMF.bind_const]
 
 /-- **The ciphertext hop is uniform strict PPT** when the parameters are computable in polynomial
@@ -334,6 +352,241 @@ theorem isPPT_ciphertextReduction [∀ κ, NeZero (P κ).q]
   split_ifs <;> simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
 
 end Reductions
+
+/-! ### Centered-binomial law and zero-secret distance bound -/
+
+/-- The centered-binomial law `β_η^k` on vectors of `k` polynomials of `ℤ_q[X] / (X^n + 1)`: every
+coefficient is an independent centered-binomial sample of width `η` ([NIST, Section 4.2.2,
+Algorithm 8][NISTFIPS203]) reduced modulo `q`. Kyber v3.02 draws Module-LWE secrets and errors
+from it ([AvanziEtAl2021], §4.3, p. 19). -/
+noncomputable def cbdLaw (k n q η : ℕ) [NeZero q] : PMF (Fin k → Fin n → ZMod q) :=
+  PMF.pi fun _ : Fin k => PMF.pi fun _ : Fin n =>
+    (ProbComp.eval (ProbComp.sampleCenteredBinomial η)).map (Int.cast : ℤ → ZMod q)
+
+/-- K-PKE's vector sampler `sampleVecCBD` draws from `cbdLaw`. -/
+theorem eval_sampleVecCBD (k n q η : ℕ) [NeZero q] :
+    ProbComp.eval (sampleVecCBD k n q η) = cbdLaw k n q η := by
+  rw [sampleVecCBD, ProbComp.eval_replicateFin, cbdLaw]
+  congr 1 with _ : 1
+  simp_rw [← ProbComp.eval_map, ← ProbComp.eval_replicateFin,
+    ProbComp.eval_replicateFin_map_coords, samplePolyCBD]
+  simp [PMF.map]
+
+/-- **The full-vector zero-target distinguisher**: outputs `true` if and only if the Module-LWE
+target vector is identically zero. Used to bound the statistical distance from excluding the
+all-zero secret key in `keyGenWord` directly from the `k × k` Module-LWE assumption. -/
+def allZeroTargetDistinguisher (P : ℕ → Params) :
+    ModuleLWE.Distinguisher (fun κ => (P κ).k) (fun κ => (P κ).k) (fun κ => (P κ).n)
+      (fun κ => (P κ).q) :=
+  fun _ _ t => pure (decide (t = 0))
+
+/-- **The full-vector zero-target distinguisher is uniform strict PPT.** -/
+theorem isPPT_allZeroTargetDistinguisher (P : ℕ → Params) [∀ κ, NeZero (P κ).q] :
+    (allZeroTargetDistinguisher P).IsPPT := by
+  have hW : IsPPTOn (encProd encUnary encBits) encBool
+      (fun x : ℕ × List Bool => pure ((ModuleLWE.sampleDecoder.decode x.2).2.all (· == 0))) := by
+    realize_ppt
+  refine (hW.preprocess (prepare := ModuleLWE.Input.words)
+    (ComputableInPolyTime.of_eq fun _ => rfl)).congr fun x => ?_
+  simp only [allZeroTargetDistinguisher, ProbComp.eval_pure]
+  refine congrArg PMF.pure ?_
+  rw [ModuleLWE.Input.words, ModuleLWE.encodeSample,
+    ModuleLWE.sampleDecoder.decode_enc, Bool.eq_iff_iff, decide_eq_true_iff, List.all_eq_true]
+  simp only [List.mem_ofFn, beq_iff_eq, funext_iff, Pi.zero_apply]
+  constructor
+  · intro h j i
+    have hc := h _ ⟨finProdFinEquiv (j, i), rfl⟩
+    simp only [flattenPolyVec, Function.comp_apply, Equiv.symm_apply_apply,
+      Function.uncurry_apply_pair] at hc
+    exact (ZMod.val_eq_zero _).mp hc
+  · rintro h _ ⟨c, rfl⟩
+    simp [flattenPolyVec, h]
+
+section ZeroSecretBound
+
+open scoped Cslib.Probability.PMF
+
+private noncomputable def halfCbdLaw (k n q η : ℕ) [NeZero q] : PMF (Fin k → Fin n → ZMod q) :=
+  PMF.pi fun _ : Fin k => PMF.pi fun _ : Fin n =>
+    (BitString.uniformList η).map fun bits => ((bits.count true : ℕ) : ZMod q)
+
+private noncomputable def diffLaw {G : Type} [AddCommGroup G] (ρ : PMF G) : PMF G :=
+  ρ.bind fun x => ρ.map fun y => x - y
+
+private theorem cbdLaw_eq_diffLaw (k n q η : ℕ) [NeZero q] :
+    cbdLaw k n q η = diffLaw (halfCbdLaw k n q η) := by
+  have h1 : (ProbComp.eval (ProbComp.sampleCenteredBinomial η)).map (Int.cast : ℤ → ZMod q) =
+      diffLaw ((BitString.uniformList η).map fun b => ((b.count true : ℕ) : ZMod q)) := by
+    rw [ProbComp.eval_sampleCenteredBinomial]
+    simp [diffLaw, PMF.map, Int.cast_sub, Int.cast_natCast]
+  simp_rw [cbdLaw, halfCbdLaw, h1, diffLaw, PMF.pi_bind, PMF.pi_map]
+  rfl
+
+private theorem diffLaw_apply_toReal {G : Type} [AddCommGroup G] [Fintype G]
+    (ρ : PMF G) (w : G) :
+    (diffLaw ρ w).toReal = ∑ x, (ρ x).toReal * (ρ (x - w)).toReal := by
+  rw [diffLaw, PMF.bind_apply, tsum_fintype, ENNReal.toReal_sum fun _ _ =>
+    ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)]
+  refine Finset.sum_congr rfl fun x _ => ?_
+  rw [ENNReal.toReal_mul, PMF.map_apply, tsum_eq_single (x - w)]
+  · simp
+  · intro y hy
+    exact ite_eq_right fun h => hy (by rw [h, sub_sub_cancel])
+
+private theorem sq_two_mul_dist_cbdLaw_uniform_le (k n q η : ℕ) [NeZero q] :
+    let G := Fin k → Fin n → ZMod q
+    (2 * dist (cbdLaw k n q η) (PMF.uniformOfFintype G)) ^ 2 ≤
+      (Fintype.card G : ℝ) * ((cbdLaw k n q η 0).toReal - (Fintype.card G : ℝ)⁻¹) := by
+  intro G
+  have hsum : ∑ g : G, (cbdLaw k n q η g).toReal = 1 := Probability.PMF.sum_toReal _
+  have hpeak (z : G) : (cbdLaw k n q η z).toReal ≤ (cbdLaw k n q η 0).toReal := by
+    let ν := halfCbdLaw k n q η
+    have hshift : ∑ x, (ν (x - z)).toReal ^ 2 = ∑ x, (ν x).toReal ^ 2 :=
+      Fintype.sum_equiv (Equiv.subRight z) _ _ fun _ => rfl
+    have hle := Finset.sum_le_sum fun x (_ : x ∈ Finset.univ) =>
+      two_mul_le_add_sq (ν x).toReal (ν (x - z)).toReal
+    simp_rw [mul_assoc, ← Finset.mul_sum, Finset.sum_add_distrib, hshift] at hle
+    rw [cbdLaw_eq_diffLaw, diffLaw_apply_toReal, diffLaw_apply_toReal]
+    simp_rw [sub_zero, ← sq]
+    linarith
+  have h2d : 2 * dist (cbdLaw k n q η) (PMF.uniformOfFintype G) =
+      ∑ g : G, |(cbdLaw k n q η g).toReal - 1 / (Fintype.card G : ℝ)| := by
+    rw [Probability.PMF.dist_eq, mul_div_cancel₀ _ two_ne_zero]
+    exact Finset.sum_congr rfl fun g _ => by
+      rw [PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast, one_div]
+  have hle : ∑ g : G, (cbdLaw k n q η g).toReal ^ 2 ≤ (cbdLaw k n q η 0).toReal :=
+    (Finset.sum_le_sum (g := fun g => (cbdLaw k n q η 0).toReal * (cbdLaw k n q η g).toReal)
+      fun g _ => by nlinarith [hpeak g, ENNReal.toReal_nonneg (a := cbdLaw k n q η g)]).trans_eq
+      (by rw [← Finset.mul_sum, hsum, mul_one])
+  rw [h2d, mul_sub, mul_inv_cancel₀ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)]
+  exact (sq_l1_sub_uniform_le _ hsum).trans (by nlinarith [Fintype.card_pos (α := G)])
+
+private theorem zero_mass_mul_sub_le_advantage_allZeroTargetDistinguisher (P : ℕ → Params)
+    (κ : ℕ) [NeZero (P κ).q] :
+    let μ := cbdLaw (P κ).k (P κ).n (P κ).q (P κ).η₁
+    let u := (Fintype.card (Fin (P κ).k → Fin (P κ).n → ZMod (P κ).q) : ℝ)⁻¹
+    (μ 0).toReal * ((μ 0).toReal - u) ≤
+      (ModuleLWE.advantage μ μ (allZeroTargetDistinguisher P κ) : ℝ) := by
+  intro μ u
+  let G := Fin (P κ).k → Fin (P κ).n → ZMod (P κ).q
+  let M := Matrix (Fin (P κ).k) (Fin (P κ).k) (Fin (P κ).n → ZMod (P κ).q)
+  let f (s : G) : Game :=
+    μ.bind fun e => ProbComp.eval (ModuleLWE.realExperiment s e (allZeroTargetDistinguisher P κ))
+  have hdec (σ : PMF G) : (σ.map fun t => decide (t = 0)) true = σ 0 := by
+    simp [PMF.map_apply]
+  have hreal_ge (s : G) : u ≤ (f s true).toReal := by
+    let ν := halfCbdLaw (P κ).k (P κ).n (P κ).q (P κ).η₁
+    let ρ : PMF G := (PMF.uniformOfFintype M).bind fun A => ν.map fun x => moduleSISMap A s + x
+    have htarget : (PMF.uniformOfFintype M).bind (fun A => μ.map (moduleSISMap A s + ·)) =
+        diffLaw ρ := by
+      have hU : PMF.uniformOfFintype M = diffLaw (PMF.uniformOfFintype M) := by
+        rw [diffLaw]
+        drop_uniform ← with A
+        relabel_uniform (Equiv.subLeft A)
+      rw [hU, show μ = diffLaw ν from cbdLaw_eq_diffLaw ..]
+      simp only [diffLaw, ρ, pmf_norm]
+      pmf_swap with A x B y
+      congr 1
+      funext i j
+      simp only [G, M, Pi.add_apply, Pi.sub_apply, moduleSISMap, Matrix.sub_apply, Finset.sum_apply,
+        negacyclicMul_comm _ (s _), negacyclicMul_sub, Finset.sum_sub_distrib]
+      ring
+    rw [show f s = (diffLaw ρ).map fun t => decide (t = 0) by
+        rw [← htarget, PMF.map_bind]
+        simp only [f, ModuleLWE.eval_realExperiment, allZeroTargetDistinguisher, ProbComp.eval_pure,
+          ModuleLWE.sample, PMF.map_comp, Function.comp_def]
+        exact PMF.bind_comm _ _ _, hdec, diffLaw_apply_toReal]
+    simp_rw [sub_zero, ← sq]
+    linarith [sum_sq_sub_inv_card (fun x => (ρ x).toReal) (Probability.PMF.sum_toReal ρ),
+      Finset.sum_nonneg fun x (_ : x ∈ Finset.univ) =>
+        sq_nonneg ((ρ x).toReal - 1 / Fintype.card G), one_div (Fintype.card G : ℝ)]
+  have hreal_zero : (f 0 true).toReal = (μ 0).toReal := by
+    rw [show f 0 = μ.map fun t => decide (t = 0) by
+      simp [f, allZeroTargetDistinguisher, ModuleLWE.sample, PMF.map, Function.comp_def], hdec]
+  have hrand : (ModuleLWE.randomGame (allZeroTargetDistinguisher P κ) true).toReal = u := by
+    rw [show ModuleLWE.randomGame (allZeroTargetDistinguisher P κ) =
+        (PMF.uniformOfFintype G).map fun t => decide (t = 0) by
+      simp [ModuleLWE.randomGame, allZeroTargetDistinguisher, PMF.map, Function.comp_def, G],
+      hdec, PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast]
+  rw [ModuleLWE.advantage, Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability,
+    hrand, ModuleLWE.realGame]
+  simp_rw [PMF.monad_bind_eq_bind]
+  rw [PMF.bind_apply, tsum_fintype, ENNReal.toReal_sum fun _ _ =>
+    ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)]
+  refine le_trans ?_ (le_abs_self _)
+  have hsum : (∑ s : G, (μ s).toReal * (f s true).toReal) - u =
+      ∑ s : G, (μ s).toReal * ((f s true).toReal - u) := by
+    simp only [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, Probability.PMF.sum_toReal,
+      one_mul]
+  simpa only [ENNReal.toReal_mul, hreal_zero, f] using
+    (Finset.single_le_sum (f := fun s : G => (μ s).toReal * ((f s true).toReal - u))
+      (fun s _ => mul_nonneg ENNReal.toReal_nonneg (sub_nonneg.mpr (hreal_ge s)))
+      (Finset.mem_univ (0 : G))).trans_eq hsum.symm
+
+private theorem closeTo_shift_le_min_one_two_mul_dist {G : Type} [AddCommGroup G] [Fintype G]
+    (μ : PMF G) (v : G) :
+    CloseTo μ (μ.map (v + ·)) (ENNReal.ofReal (min 1 (2 * dist μ (PMF.uniformOfFintype G)))) := by
+  rcases le_total 1 (2 * dist μ (PMF.uniformOfFintype G)) with h1 | h1
+  · rw [min_eq_left h1, ENNReal.ofReal_one]
+    exact closeTo_iff_tsum_tsub_le.2 <| (tsum_le_tsum fun _ => tsub_le_self).trans_eq μ.tsum_coe
+  · rw [min_eq_right h1, two_mul, ENNReal.ofReal_add dist_nonneg dist_nonneg]
+    have hU : CloseTo μ (PMF.uniformOfFintype G) _ := closeTo_of_dist_le_ofReal le_rfl
+    have hshift := hU.map (Equiv.addLeft v)
+    rw [PMF.uniformOfFintype_map_equiv] at hshift
+    exact hU.trans hshift.symm
+
+private theorem closeTo_keyGen_nonZero_le_sqrt_allZeroTarget (P : ℕ → Params) (κ : ℕ)
+    [NeZero (P κ).q] :
+    CloseTo
+      ((ProbComp.eval (keyGen (P κ))).map fun keys => encodePublicKey (P := P κ) keys.1)
+      ((PMF.uniformOfFintype (Matrix (Fin (P κ).k) (Fin (P κ).k) (Fin (P κ).n → ZMod (P κ).q))).bind
+        fun A => (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁)).bind fun s =>
+          (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁)).map fun e =>
+            encodePublicKey (P := P κ) (moduleLWEKeyGen A (nonZeroSecret (P κ) s) e))
+      (NNReal.sqrt (2 * ModuleLWE.advantage
+        (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+        (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+        (allZeroTargetDistinguisher P κ))) := by
+  let μ := cbdLaw (P κ).k (P κ).n (P κ).q (P κ).η₁
+  let G := Fin (P κ).k → Fin (P κ).n → ZMod (P κ).q
+  let d := dist μ (PMF.uniformOfFintype G)
+  have hmin0 : 0 ≤ min 1 (2 * d) := le_min zero_le_one (by positivity)
+  have hΔ_sq : ((μ 0).toReal * min 1 (2 * d)) ^ 2 ≤
+      2 * (ModuleLWE.advantage μ μ (allZeroTargetDistinguisher P κ) : ℝ) := by
+    have hG : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr Fintype.card_pos
+    have h2d := sq_two_mul_dist_cbdLaw_uniform_le (P κ).k (P κ).n (P κ).q (P κ).η₁
+    have hadv := zero_mass_mul_sub_le_advantage_allZeroTargetDistinguisher P κ
+    dsimp only at h2d hadv
+    have hpu : 0 ≤ (μ 0).toReal - (Fintype.card G : ℝ)⁻¹ := by nlinarith [sq_nonneg (2 * d)]
+    by_cases hcase : 2 * (Fintype.card G : ℝ)⁻¹ ≤ (μ 0).toReal
+    · nlinarith [mul_pow (μ 0).toReal (min 1 (2 * d)) 2, ENNReal.toReal_nonneg (a := μ 0),
+        pow_le_pow_left₀ hmin0 (min_le_left 1 (2 * d)) 2]
+    · have hpG : (μ 0).toReal * (Fintype.card G : ℝ) ≤ 2 := by
+        nlinarith [mul_nonneg (show 0 ≤ 2 * (Fintype.card G : ℝ)⁻¹ - (μ 0).toReal by linarith)
+          hG.le, mul_inv_cancel₀ hG.ne']
+      nlinarith [mul_pow (μ 0).toReal (min 1 (2 * d)) 2,
+        pow_le_pow_left₀ hmin0 (min_le_right 1 (2 * d)) 2,
+        mul_nonneg (ENNReal.toReal_nonneg (a := μ 0)) hpu]
+  rw [eval_sampleVecCBD]
+  refine CloseTo.mono (ε := μ 0 * ENNReal.ofReal (min 1 (2 * d))) ?_ ?_
+  · simp only [keyGen, ProbComp.eval_uniform, PMF.map, pmf_norm, eval_sampleVecCBD]
+    refine CloseTo.bind_right _ fun A _ =>
+      (CloseTo.bind_right_tsum μ
+        (err := fun s => if s = 0 then ENNReal.ofReal (min 1 (2 * d)) else 0)
+        fun s _ => ?_).mono (by simp [mul_ite])
+    by_cases hs : s = 0
+    · subst hs
+      simpa only [↓reduceIte, moduleLWEKeyGen, moduleSISMap_zero, zero_add, PMF.map_comp,
+        Function.comp_def, PMF.map, PMF.bind_bind, PMF.pure_bind] using
+        (closeTo_shift_le_min_one_two_mul_dist μ (moduleSISMap A (nonZeroSecret (P κ) 0))).map
+          (fun t => encodePublicKey (P := P κ) (A, t))
+    · simp [hs, nonZeroSecret, CloseTo.refl]
+  · rw [← ENNReal.ofReal_toReal (μ.apply_ne_top 0),
+      ← ENNReal.ofReal_mul ENNReal.toReal_nonneg, ← ENNReal.ofReal_coe_nnreal]
+    exact ENNReal.ofReal_le_ofReal <| (sq_le_sq₀ (mul_nonneg ENNReal.toReal_nonneg hmin0)
+      (NNReal.coe_nonneg _)).mp (hΔ_sq.trans_eq (by exact_mod_cast (NNReal.sq_sqrt _).symm))
+
+end ZeroSecretBound
 
 /-! ### From the word game to the two-stage experiment -/
 
@@ -372,16 +625,17 @@ private theorem eval_cpaExperiment_eq (A : Encryption.WordAdversary) (b : Bool) 
   refine congrArg _ (funext fun choice => ?_)
   simp only [Function.comp_apply, select_getD]
   by_cases hv : (kpke P).IsMessagePair κ (encodePublicKey keys.1) choice.msg₀ choice.msg₁ = true
-  · simp only [hv, ite_true]
+  · simp only [hv, ↓reduceIte]
     simp only [WordPKE.encrypt, kpke,
-      eval_encDetWord_sampleList (P κ) keys.1 (if b then choice.msg₁ else choice.msg₀),
+      eval_encDetWord_sampleList (P κ) keys.1 (if b then choice.msg₁ else choice.msg₀)
+        (by cases b <;> simp_all [WordPKE.IsMessagePair, kpke]),
       ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt, toExplicitCoinPKE, pmf_norm]
   · simp only [hv, Bool.false_eq_true, ite_false, PMF.bind_const, ProbComp.eval_pure]
 
-/-- **The word game is the two-stage experiment up to the matrix sampler.** At each `κ` and
-challenge bit, the word-level IND-CPA game of `kpke P` against `A` and the two-stage experiment of
-`toExplicitCoinPKE (P κ)` against `wordAdversary P A κ`, whose matrix is exactly uniform, differ
-by at most `k * k * n / 2 ^ κ`. -/
+/-- **The word game is the two-stage experiment up to the matrix sampler and zero-secret
+exclusion.** At each `κ` and challenge bit, the word-level IND-CPA game of `kpke P` against `A`
+and the two-stage experiment of `toExplicitCoinPKE (P κ)` against `wordAdversary P A κ` differ by
+at most `k * k * n / 2 ^ κ + √(2 * Adv(allZeroTargetDistinguisher P κ))`. -/
 private theorem advantage_gameOn_cpaExperiment_le (A : Encryption.WordAdversary) (b : Bool)
     (κ : ℕ) :
     Game.advantage
@@ -389,21 +643,32 @@ private theorem advantage_gameOn_cpaExperiment_le (A : Encryption.WordAdversary)
           A b κ))
         (ProbComp.eval ((toExplicitCoinPKE (P κ)).toPKE.cpaExperiment (fun _ _ _ => true)
           (wordAdversary P A κ) b)) ≤
-      ((P κ).k * (P κ).k * (P κ).n : ℝ≥0) / 2 ^ κ := by
-  rw [eval_gameOn_eq, eval_cpaExperiment_eq, Game.advantage_comm, ← ENNReal.coe_le_coe]
-  refine (Game.coe_advantage_bind_le_of_closeTo (closeTo_keyGenWord (P κ) κ)
-    (afterKey P A b κ)).trans_eq ?_
-  push_cast [ENNReal.coe_div (pow_ne_zero _ two_ne_zero)]; rfl
+      ((P κ).k * (P κ).k * (P κ).n : ℝ≥0) / 2 ^ κ +
+        NNReal.sqrt (2 * ModuleLWE.advantage
+          (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+          (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+          (allZeroTargetDistinguisher P κ)) := by
+  rw [eval_gameOn_eq, eval_cpaExperiment_eq]
+  dsimp only [kpke]
+  game_trans using [Game.advantage_bind_le_of_closeTo (closeTo_keyGenWord_nonZero (P κ) κ)
+      (afterKey P A b κ),
+    Game.advantage_bind_le_of_closeTo (closeTo_keyGen_nonZero_le_sqrt_allZeroTarget P κ)
+      (afterKey P A b κ)]
 
 /-- **Concrete IND-CPA bound for the word family**, a step of
-`indCPA_kpkeIdealCoins_of_decisionModuleLWEWith`: at each `κ`, the
-advantage of `A` in the word-level IND-CPA game of `kpke P` is at most the four Module-LWE
-advantages of the explicit reductions `keyReduction P A b` and `ciphertextReduction P A b`, plus
-twice the matrix-sampler distance `k * k * n / 2 ^ κ`. -/
+`indCPA_kpkeIdealCoins_of_decisionModuleLWEWith`: at each `κ`, the advantage of `A` in the
+word-level IND-CPA game of `kpke P` is at most the four Module-LWE advantages of the explicit
+reductions `keyReduction P A b` and `ciphertextReduction P A b`, plus twice the matrix-sampler
+distance `k * k * n / 2 ^ κ` and twice the zero-secret exclusion term
+`√(2 * Adv(allZeroTargetDistinguisher P κ))`. -/
 theorem advantage_gameOn_le (A : Encryption.WordAdversary) (κ : ℕ) :
     Encryption.advantage
         (Encryption.gameOn (kpke P).IsMessagePair (kpke P).keyGen (kpke P).encrypt A) κ ≤
-      ((P κ).k * (P κ).k * (P κ).n : ℝ≥0) / 2 ^ κ +
+      (((P κ).k * (P κ).k * (P κ).n : ℝ≥0) / 2 ^ κ +
+          NNReal.sqrt (2 * ModuleLWE.advantage
+            (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+            (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+            (allZeroTargetDistinguisher P κ))) +
         ((ModuleLWE.advantage (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
             (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
             (keyReduction P A false κ) +
@@ -416,7 +681,11 @@ theorem advantage_gameOn_le (A : Encryption.WordAdversary) (κ : ℕ) :
           ModuleLWE.advantage (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
             (ProbComp.eval (sampleVecCBD ((P κ).k + 1) (P κ).n (P κ).q (P κ).η₂))
             (ciphertextReduction P A true κ))) +
-        ((P κ).k * (P κ).k * (P κ).n : ℝ≥0) / 2 ^ κ := by
+        (((P κ).k * (P κ).k * (P κ).n : ℝ≥0) / 2 ^ κ +
+          NNReal.sqrt (2 * ModuleLWE.advantage
+            (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+            (ProbComp.eval (sampleVecCBD (P κ).k (P κ).n (P κ).q (P κ).η₁))
+            (allZeroTargetDistinguisher P κ))) := by
   game_trans using [advantage_gameOn_cpaExperiment_le P A false κ,
     show Game.advantage _ _ ≤ _ from cpaAdvantage_le (P κ) (wordAdversary P A κ),
     advantage_gameOn_cpaExperiment_le P A true κ]
@@ -425,23 +694,6 @@ theorem advantage_gameOn_le (A : Encryption.WordAdversary) (κ : ℕ) :
 end Bridge
 
 /-! ### IND-CPA with ideal coin expansion -/
-
-/-- The centered-binomial law `β_η^k` on vectors of `k` polynomials of `ℤ_q[X] / (X^n + 1)`: every
-coefficient is an independent centered-binomial sample of width `η` ([NIST, Section 4.2.2,
-Algorithm 8][NISTFIPS203]) reduced modulo `q`. Kyber v3.02 draws Module-LWE secrets and errors
-from it ([AvanziEtAl2021], §4.3, p. 19). -/
-noncomputable def cbdLaw (k n q η : ℕ) [NeZero q] : PMF (Fin k → Fin n → ZMod q) :=
-  PMF.pi fun _ : Fin k => PMF.pi fun _ : Fin n =>
-    (ProbComp.eval (ProbComp.sampleCenteredBinomial η)).map (Int.cast : ℤ → ZMod q)
-
-/-- K-PKE's vector sampler `sampleVecCBD` draws from `cbdLaw`. -/
-theorem eval_sampleVecCBD (k n q η : ℕ) [NeZero q] :
-    ProbComp.eval (sampleVecCBD k n q η) = cbdLaw k n q η := by
-  rw [sampleVecCBD, ProbComp.eval_replicateFin, cbdLaw]
-  congr 1 with _ : 1
-  simp_rw [← ProbComp.eval_map, ← ProbComp.eval_replicateFin,
-    ProbComp.eval_replicateFin_map_coords, samplePolyCBD]
-  simp [PMF.map]
 
 /-- **IND-CPA of K-PKE with ideal coin expansion and the matrix in the public key** (fair coins in
 place of `PRF`; no `XOF` or `G` oracles), a step towards Kyber v3.02 Theorem 1 ([AvanziEtAl2021],
@@ -477,6 +729,7 @@ theorem indCPA_kpkeIdealCoins_of_decisionModuleLWEWith {P : ℕ → Params} [∀
   simp only [← eval_sampleVecCBD] at hkey hct
   have hkBit (b : Bool) := hkey _ (isPPT_keyReduction hP hA b)
   have hcBit (b : Bool) := hct _ (isPPT_ciphertextReduction hP hA b)
+  have hz := hkey _ (isPPT_allZeroTargetDistinguisher P)
   have hk : ComputableInPolyTime (fun κ => (P κ).k) encUnary encUnary := by fun_prop
   have hn : ComputableInPolyTime (fun κ => (P κ).n) encUnary encUnary := by fun_prop
   negligible [ModuleLWE.advantage] using advantage_gameOn_le P A

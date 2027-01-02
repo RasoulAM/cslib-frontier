@@ -140,15 +140,15 @@ theorem witness_cds_additive_roundtrip :
     let cds := cdsOfAccessScheme base (PMF.uniformOfFintype (Fin 1 → ZMod 2))
     let scheme := accessSchemeOfCDS (additiveAccessStructure 1) cds (fun _ => none)
       (fun _ _ _ => rfl)
-      (cds_of_accessScheme base (Set.mem_singleton _)).1
-      (cds_of_accessScheme base (Set.mem_singleton _)).2.1
+      (cds_of_accessScheme base (Set.mem_singleton_self _)).1
+      (cds_of_accessScheme base (Set.mem_singleton_self _)).2.1
     cds.dec ![true, true] (cds.msg ![true, true] (1 : ZMod 2) (fun _ => 0)) = 1 ∧
       cds.enc 0 false (1 : ZMod 2) (fun _ => 0) = none ∧
       ¬ (additiveAccessStructure 1).authorized {0} ∧
       scheme.access = additiveAccessStructure 1 ∧
       scheme.PerfectlyPrivate := by
   let base := additiveUniformAccessScheme 1 (ZMod 2)
-  have hbridge := cds_of_accessScheme base (Set.mem_singleton _)
+  have hbridge := cds_of_accessScheme base (Set.mem_singleton_self _)
   let cds := cdsOfAccessScheme base (PMF.uniformOfFintype (Fin 1 → ZMod 2))
   let scheme := accessSchemeOfCDS (additiveAccessStructure 1) cds (fun _ => none)
     hbridge.2.2 hbridge.1 hbridge.2.1

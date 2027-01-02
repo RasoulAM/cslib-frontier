@@ -715,8 +715,8 @@ theorem toDistinguisher_costBounded {HQuery HDigest PQuery PResp GQuery : Type}
     (qG * cAns + qP * cP) hG hP ?_).mono (by grind)
   exact (hA_cost.of_le fun q => by rcases q with _ | (_ | _) <;> simp).mono (by simp [add_comm])
 
-/-- Hash-query count transfer for `G.toDistinguisher A` under `mdIndiffCountH`: since direct
-primitive queries incur cost `0` under `mdIndiffCountH`, the distinguisher makes at most
+/-- Hash-query count transfer for `G.toDistinguisher A` under `indiffCountH`: since direct
+primitive queries incur cost `0` under `indiffCountH`, the distinguisher makes at most
 `qInit + qG * qAns + qFin` hash queries regardless of how many primitive queries `A` makes. -/
 theorem toDistinguisher_countH_costBounded {HQuery HDigest PQuery PResp GQuery : Type}
     {GSpec : OracleSpec GQuery} {Out : Type}
@@ -725,14 +725,14 @@ theorem toDistinguisher_countH_costBounded {HQuery HDigest PQuery PResp GQuery :
     (qInit qAns qFin qG : ℕ)
     (hG : G.QueryBounded qInit qAns qFin)
     (hA : IsCostBounded (Sum.elim (fun _ => 0) singleStageCountG) A.run qG) :
-    (G.toDistinguisher A).CostBounded mdIndiffCountH (qInit + qG * qAns + qFin) := by
+    (G.toDistinguisher A).CostBounded indiffCountH (qInit + qG * qAns + qFin) := by
   have hA_cost := hA.mul_of_le (c := qAns)
     (cost' := Sum.elim (fun _ => 0) (fun | .inl _ => qAns | .inr _ => 0)) fun q => by
       rcases q with _ | (_ | _) <;> simp
-  exact toDistinguisher_costBounded_of_run G A mdIndiffCountH qInit qAns 0 qFin (qG * qAns)
+  exact toDistinguisher_costBounded_of_run G A indiffCountH qInit qAns 0 qFin (qG * qAns)
     hG (fun _ => le_rfl) hA_cost
 
-/-- Primitive-query count transfer for `G.toDistinguisher A` under `mdIndiffCountP`: since `G`
+/-- Primitive-query count transfer for `G.toDistinguisher A` under `indiffCountP`: since `G`
 never queries `P` directly, the distinguisher makes at most `qP` primitive queries regardless of
 how many game queries `A` makes. -/
 theorem toDistinguisher_countP_costBounded {HQuery HDigest PQuery PResp GQuery : Type}
@@ -740,14 +740,14 @@ theorem toDistinguisher_countP_costBounded {HQuery HDigest PQuery PResp GQuery :
     (G : SingleStageGame HQuery HDigest GQuery GSpec Out)
     (A : SingleStageAdversary GSpec PQuery PResp Out) (qP : ℕ)
     (hA : IsCostBounded (Sum.elim (fun _ => 0) singleStageCountAux) A.run qP) :
-    (G.toDistinguisher A).CostBounded mdIndiffCountP qP := by
-  have hG0 : G.CostBounded (fun x => mdIndiffCountP (PQuery := PQuery) (.inl x)) 0 0 0 :=
+    (G.toDistinguisher A).CostBounded indiffCountP qP := by
+  have hG0 : G.CostBounded (fun x => indiffCountP (PQuery := PQuery) (.inl x)) 0 0 0 :=
     { init_le := IsCostBounded.of_forall_cost_eq_zero (fun q => by rcases q with _ | _ <;> rfl) _
       answer_le := fun _ _ =>
         IsCostBounded.of_forall_cost_eq_zero (fun q => by rcases q with _ | _ <;> rfl) _
       finalize_le := fun _ _ =>
         IsCostBounded.of_forall_cost_eq_zero (fun q => by rcases q with _ | _ <;> rfl) _ }
-  exact (toDistinguisher_costBounded_of_run G A mdIndiffCountP 0 0 1 0 qP hG0 (fun _ => le_rfl)
+  exact (toDistinguisher_costBounded_of_run G A indiffCountP 0 0 1 0 qP hG0 (fun _ => le_rfl)
     (hA.of_le fun q => by rcases q with _ | (_ | _) <;> simp)).mono (by omega)
 
 /-- Query-predicate transfer for `G.toDistinguisher A`: if every hash query of `G` satisfies `p`,

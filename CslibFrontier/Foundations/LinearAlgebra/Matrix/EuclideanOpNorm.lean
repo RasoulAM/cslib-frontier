@@ -50,6 +50,8 @@ Bilinear operator-norm characterization, Schur's test, and entry bounds for the 
   `|z ⬝ᵥ (E *ᵥ z)| ≤ ‖Matrix.toEuclideanCLM (𝕜 := ℝ) E‖ * (z ⬝ᵥ z)`.
 * `Matrix.abs_quad_le_of_abs_entry`: entrywise bound `|E i j| ≤ b` implies the quadratic-form
   bound `|z ⬝ᵥ (E *ᵥ z)| ≤ |ι| * b * (z ⬝ᵥ z)`.
+* `Cslib.ForMathlib.Matrix.l2_opNorm_vecMulVec`: exact Euclidean operator norm of a real rank-one
+  outer product `‖Matrix.vecMulVec u v‖ = ‖WithLp.toLp 2 u‖ * ‖WithLp.toLp 2 v‖`.
 -/
 
 public section
@@ -283,3 +285,27 @@ theorem abs_quad_le_of_abs_entry {ι : Type*} [Fintype ι]
       (Finset.sum_nonneg fun _ _ => mul_self_nonneg _))
 
 end Matrix
+
+namespace Cslib.ForMathlib.Matrix
+
+open scoped _root_.Matrix.Norms.L2Operator in
+/-- Exact Euclidean (`L²`) operator norm of a real rank-one outer product `u vᵀ`. -/
+theorem l2_opNorm_vecMulVec {m n : Type*} [Fintype m] [Fintype n] [DecidableEq n]
+    (u : m → ℝ) (v : n → ℝ) :
+    ‖_root_.Matrix.vecMulVec u v‖ =
+      ‖(WithLp.toLp 2 u : EuclideanSpace ℝ m)‖ *
+        ‖(WithLp.toLp 2 v : EuclideanSpace ℝ n)‖ := by
+  set uE : EuclideanSpace ℝ m := WithLp.toLp 2 u
+  set vE : EuclideanSpace ℝ n := WithLp.toLp 2 v
+  have hclm :
+      (_root_.Matrix.toEuclideanLin ≪≫ₗ LinearMap.toContinuousLinearMap)
+          (_root_.Matrix.vecMulVec u v) =
+        InnerProductSpace.rankOne ℝ uE vE := by
+    ext x i
+    change (_root_.Matrix.mulVec (_root_.Matrix.vecMulVec u v) x.ofLp) i =
+      (InnerProductSpace.rankOne ℝ uE vE x).ofLp i
+    simp [InnerProductSpace.rankOne_apply, _root_.Matrix.vecMulVec_mulVec,
+      EuclideanSpace.inner_eq_star_dotProduct, dotProduct_comm, smul_eq_mul, mul_comm, uE, vE]
+  rw [_root_.Matrix.l2_opNorm_def, hclm, InnerProductSpace.norm_rankOne]
+
+end Cslib.ForMathlib.Matrix

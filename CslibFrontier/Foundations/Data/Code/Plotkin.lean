@@ -64,17 +64,24 @@ open Finset
 
 variable {ι α : Type*} [Fintype ι] [Fintype α] [DecidableEq α]
 
+/-- The number of ordered pairs in a finite set with equal labels is the sum of
+the squared label multiplicities. -/
+theorem sum_sum_ite_eq_sum_card_filter_sq {X : Type*} (s : Finset X) (label : X → α) :
+    ∑ x ∈ s, ∑ y ∈ s, (if label x = label y then 1 else 0) =
+      ∑ a : α, #{x ∈ s | label x = a} ^ 2 := by
+  rw [sum_congr rfl fun x _ => (card_filter (fun y => label x = label y) s).symm,
+    ← sum_fiberwise s label]
+  refine sum_congr rfl fun a _ => ?_
+  rw [sq, ← smul_eq_mul, ← sum_const]
+  exact sum_congr rfl fun x hx =>
+    congrArg card (filter_congr fun _ _ => by rw [(mem_filter.1 hx).2, eq_comm])
+
 omit [Fintype ι] in
 /-- The ordered pairs of words of `C` that agree at the coordinate `i`, counted by their common
 letter there. -/
 theorem sum_sum_ite_eq_sum_sq (C : Finset (ι → α)) (i : ι) :
-    ∑ x ∈ C, ∑ y ∈ C, (if x i = y i then 1 else 0) = ∑ b : α, #{x ∈ C | x i = b} ^ 2 := by
-  rw [sum_congr rfl fun x _ => (card_filter (fun y => x i = y i) C).symm,
-    ← sum_fiberwise C (fun x => x i)]
-  refine sum_congr rfl fun b _ => ?_
-  rw [sq, ← smul_eq_mul, ← sum_const]
-  exact sum_congr rfl fun x hx =>
-    congrArg card (filter_congr fun _ _ => by rw [(mem_filter.1 hx).2, eq_comm])
+    ∑ x ∈ C, ∑ y ∈ C, (if x i = y i then 1 else 0) = ∑ b : α, #{x ∈ C | x i = b} ^ 2 :=
+  sum_sum_ite_eq_sum_card_filter_sq C (fun x => x i)
 
 omit [Fintype ι] in
 /-- **The column bound.** At every coordinate, at least a `1 / q` fraction of the ordered pairs
@@ -111,6 +118,19 @@ theorem sum_sum_hammingDist_add_sum_sum_sum_ite {C : Finset (ι → α)} {T : Fi
     sum_const, sum_const, smul_eq_mul, smul_eq_mul, sq]
   ring
 
+/-- The total distance plus the squared frequencies of the symbols at the
+coordinates in `T` is `|T| |C|²` when the words agree outside `T`. -/
+theorem sum_dist_add_sum_column_card_sq {C : Finset (ι → α)} {T : Finset ι}
+    (hT : ∀ x ∈ C, ∀ y ∈ C, ∀ i ∉ T, x i = y i) :
+    (∑ x ∈ C, ∑ y ∈ C, hammingDist x y) +
+      (∑ i ∈ T, ∑ a : α, #{x ∈ C | x i = a} ^ 2) = #T * #C ^ 2 := by
+  have h := sum_sum_hammingDist_add_sum_sum_sum_ite hT
+  rw [show (∑ x ∈ C, ∑ y ∈ C, ∑ i ∈ T, (if x i = y i then 1 else 0)) =
+      ∑ i ∈ T, ∑ x ∈ C, ∑ y ∈ C, (if x i = y i then 1 else 0) by
+    rw [sum_congr rfl (fun _ _ => sum_comm), sum_comm (s := C) (t := T)],
+    sum_congr rfl (fun i _ => sum_sum_ite_eq_sum_sq C i)] at h
+  exact h
+
 /-- **The total distance** of a code whose words agree outside `T`:
 `q ∑ Δ(x, y) + |T| |C|² ≤ q |T| |C|²`, the sum over the ordered pairs of words of `C`, where
 `q = |α|`. In other words, the average distance is at most `(1 - 1 / q) |T|`. -/
@@ -119,12 +139,12 @@ theorem card_mul_sum_sum_hammingDist_add_le {C : Finset (ι → α)} {T : Finset
     Fintype.card α * ∑ x ∈ C, ∑ y ∈ C, hammingDist x y + #T * #C ^ 2 ≤
       Fintype.card α * (#T * #C ^ 2) :=
   (Nat.add_le_add_left (show #T * #C ^ 2 ≤
-      Fintype.card α * ∑ x ∈ C, ∑ y ∈ C, ∑ i ∈ T, (if x i = y i then 1 else 0) by
-    rw [show ∑ x ∈ C, ∑ y ∈ C, ∑ i ∈ T, (if x i = y i then 1 else 0) =
-        ∑ i ∈ T, ∑ x ∈ C, ∑ y ∈ C, (if x i = y i then 1 else 0) by
-      rw [sum_congr rfl fun _ _ => sum_comm, sum_comm], mul_sum, ← smul_eq_mul, ← sum_const]
-    exact sum_le_sum fun i _ => sq_card_le_card_mul_sum_sum_ite C i) _).trans_eq <| by
-      rw [← mul_add, sum_sum_hammingDist_add_sum_sum_sum_ite hT]
+      Fintype.card α * ∑ i ∈ T, ∑ a : α, #{x ∈ C | x i = a} ^ 2 by
+    rw [mul_sum, ← smul_eq_mul, ← sum_const]
+    exact sum_le_sum fun i _ => by
+      rw [← sum_sum_ite_eq_sum_sq]
+      exact sq_card_le_card_mul_sum_sum_ite C i) _).trans_eq <| by
+      rw [← mul_add, sum_dist_add_sum_column_card_sq hT]
 
 omit [Fintype α] in
 /-- The distances between distinct words of a code of minimum distance at least `d`, summed over

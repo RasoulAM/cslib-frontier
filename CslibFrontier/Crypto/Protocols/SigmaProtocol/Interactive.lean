@@ -80,7 +80,6 @@ rewinding extractor, built for indexed families in
   `SigmaProtocol.commitOfTranscript`, `SigmaProtocol.challengeOfTranscript`,
   `SigmaProtocol.responseOfTranscript`, `SigmaProtocol.conversationOfTranscript`: transcript
   constructors and projections.
-* `SigmaProtocol.CommitRealizedBy`: `ProbComp` realization of `P.commit`.
 * `SigmaProtocol.toInteractiveVerifier`, `SigmaProtocol.toInteractiveProver`,
   `SigmaProtocol.toInteractiveReduction`: the interactive verifier, prover and reduction.
 * `SigmaProtocol.rbrState`: the round-by-round state function on prefixes of `P.interactiveSpec`.
@@ -189,10 +188,6 @@ theorem conversationOfTranscript_injective :
   Function.LeftInverse.injective (transcriptOfConversation_conversationOfTranscript P)
 
 /-! ### Interactive verifier, prover and reduction -/
-
-/-- `sampleCommit` realizes `P.commit` as a `ProbComp` program. -/
-def CommitRealizedBy (sampleCommit : X → Y → ProbComp (T × P.State)) : Prop :=
-  ∀ x y, ProbComp.eval (sampleCommit x y) = P.commit x y
 
 /-- The honest prover strategy of `P` in the plain model, using `sampleCommit` to sample the
 commitment and private prover state, then answering the verifier's challenge with `P.respond`. -/

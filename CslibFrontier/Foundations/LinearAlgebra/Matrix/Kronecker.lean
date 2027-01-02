@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Karn Seth
+Authors: Karn Seth, Samuel Schlesinger
 -/
 
 module
@@ -40,6 +40,8 @@ Over a field, a matrix of rank `r` factors through `r`-dimensional space
 * `Matrix.kronecker_one_mulVec_apply`, `Cslib.ForMathlib.Matrix.one_kronecker_mulVec_apply`: the
   action of `A ⊗ₖ 1` and `1 ⊗ₖ B`.
 * `Matrix.rank_kronecker_le`: `(A ⊗ₖ B).rank ≤ A.rank * B.rank`.
+* `Cslib.ForMathlib.Matrix.det_sum_kronecker_comm`: swapping the Kronecker factors of a matrix
+  pencil preserves its determinant.
 
 ## References
 
@@ -112,6 +114,20 @@ theorem one_kronecker_mulVec_apply [NonAssocSemiring R] [Fintype m] [Fintype p] 
   rw [mulVec, dotProduct, Fintype.sum_prod_type,
     Finset.sum_eq_single q.1 (fun i _ hi => by simp [Ne.symm hi]) (by simp)]
   simp [mulVec, dotProduct]
+
+/-- Swapping the Kronecker factors of a matrix pencil preserves its determinant. -/
+theorem det_sum_kronecker_comm {K : Type*} [CommRing K] {ι α β : Type*} [Fintype ι]
+    [Fintype α] [DecidableEq α] [Fintype β] [DecidableEq β]
+    (A : ι → Matrix α α K) (T : ι → Matrix β β K) :
+    (∑ i, A i ⊗ₖ T i).det = (∑ i, T i ⊗ₖ A i).det := by
+  have hsub : (∑ i, T i ⊗ₖ A i).submatrix (Equiv.prodComm α β) (Equiv.prodComm α β) =
+      ∑ i, A i ⊗ₖ T i :=
+    Matrix.ext fun p q => by
+      simp only [Matrix.submatrix_apply, Matrix.sum_apply]
+      exact Finset.sum_congr rfl fun i _ =>
+        congrFun (congrFun (Matrix.submatrix_kronecker_prodComm (T i) (A i)) p) q
+  rw [← hsub]
+  exact Matrix.det_reindex_self (Equiv.prodComm α β).symm (∑ i, T i ⊗ₖ A i)
 
 end Cslib.ForMathlib.Matrix
 

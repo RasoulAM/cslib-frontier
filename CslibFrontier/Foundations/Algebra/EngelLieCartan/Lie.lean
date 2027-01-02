@@ -168,7 +168,7 @@ private lemma bracket_top_le_of_forall {n : ℕ}
     (h : ∀ A B : L, ⁅A.val, B.val⁆ ∈ U) {Z : L}
     (hZ : Z ∈ ⁅(⊤ : LieIdeal K L), (⊤ : LieIdeal K L)⁆) : Z.val ∈ U := by
   rw [← LieSubmodule.mem_toSubmodule, LieSubmodule.lieIdeal_oper_eq_linear_span] at hZ
-  refine Submodule.span_induction (p := fun A _ => A.val ∈ U) ?_ (zero_mem U)
+  refine Submodule.span_induction (motive := fun A _ => A.val ∈ U) ?_ (zero_mem U)
     (fun _ _ _ _ => add_mem) (fun c _ _ => U.smul_mem c) hZ
   rintro _ ⟨A, B, rfl⟩
   exact h A.val B.val
@@ -257,8 +257,8 @@ lemma lie_mem_of_mem_span {K' : Type*} {L : Type*} [Field K'] [LieRing L] [LieAl
     (hst : ∀ a ∈ s, ∀ b ∈ t, ⁅a, b⁆ ∈ U)
     {x y : L} (hx : x ∈ Submodule.span K' s) (hy : y ∈ Submodule.span K' t) :
     ⁅x, y⁆ ∈ U :=
-  Submodule.span_induction (p := fun x _ => ⁅x, y⁆ ∈ U) (fun a ha =>
-    Submodule.span_induction (p := fun y _ => ⁅a, y⁆ ∈ U)
+  Submodule.span_induction (motive := fun x _ => ⁅x, y⁆ ∈ U) (fun a ha =>
+    Submodule.span_induction (motive := fun y _ => ⁅a, y⁆ ∈ U)
       (hst a ha) ((lie_zero (M := L) a).symm ▸ zero_mem U)
       (fun b₁ b₂ _ _ h₁ h₂ => (lie_add a b₁ b₂).symm ▸ add_mem h₁ h₂)
       (fun c b _ hb => (lie_smul c a b).symm ▸ U.smul_mem c hb) hy)

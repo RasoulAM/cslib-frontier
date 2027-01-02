@@ -87,15 +87,6 @@ open Cslib.Crypto Cslib.Crypto.Protocols.UC CRSCommitmentInternal
 
 /-! ### Per-activation call-budget bounds -/
 
-/-- `crsSample F d κ` makes three independent `F.sampleExp` draws. -/
-private theorem crsSample_isQueryBounded (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ) :
-    (crsSample F d κ).IsQueryBounded
-      (3 * (κ + (Turing.MultiTapeTM.encNat (F.order (d κ))).length)) := by
-  have hs := F.sampleExp_isQueryBounded κ (d κ)
-  unfold crsSample
-  exact (hs.bind fun _ => hs.bind fun _ => hs.bind fun _ =>
-    OracleComp.IsCostBounded.pure _ 0).mono (by omega)
-
 /-- Every activation of `crsCommitHybridAt F desc κ C` makes at most
 `κ + |encNat (F.order desc)| + 1` calls (one `fcrs` query plus at most one `F.sampleExp` draw). -/
 private theorem crsCommitHybridAt_isBounded (F : PrimeOrderGroupFamily) (desc : F.Desc)

@@ -79,6 +79,56 @@ theorem padded_fits (scratch : Block (permutationWords n) M) (width : M ≤ 2 ^ 
     have size := permutationWords_eq n
     omega⟩
 
+private def packedRead (scratch : Block (permutationWords n) M) (i : Fin n) : Expr :=
+  .readAt ((permutationOutput scratch).cell (i.castLE (Nat.le_pow_clog Nat.one_lt_two n)))
+
+/-- Recover an original slot from a tagged output word. -/
+def sourceCode (scratch : Block (permutationWords n) M) (i : Fin n) : Expr :=
+  .bin .mod (packedRead scratch i) (.literal (padded n))
+
+/-- Recover the primary key from a tagged output word. -/
+def keyAt (scratch : Block (permutationWords n) M) (i : Fin n) : Expr :=
+  .bin .div (packedRead scratch i) (.literal (padded n))
+
+/-- The exact cost of decoding a slot, also used for the gather in a record sort. -/
+theorem sourceCode_eval {scratch : Block (permutationWords n) M} {mem : Memory M w}
+    (width : M ≤ 2 ^ w) {i j : Fin n} {a : ℕ}
+    (tag : (mem ((permutationOutput scratch).cell
+      (i.castLE (Nat.le_pow_clog Nat.one_lt_two n)))).val = packedKey (padded n) a j.val) :
+    ∃ v : Word w, (sourceCode scratch i).eval mem = some ⟨v, 4, 2⟩ ∧ v.val = j.val := by
+  have size := padded_fits scratch width
+  have fits : n ≤ padded n := Nat.le_pow_clog Nat.one_lt_two n
+  let cell := (permutationOutput scratch).cell (i.castLE fits)
+  refine ⟨_, Expr.eval_bin_of_eval (op := .mod)
+    (Expr.eval_readAt mem cell (Fin.val_lt_of_le cell width))
+    (Expr.eval_literal mem size) (size.of_le (Nat.mod_lt _ (Nat.two_pow_pos _)).le), ?_⟩
+  change (mem cell).val % padded n = j.val
+  rw [show (mem cell).val = _ from tag, packedKey, Nat.mul_add_mod_of_lt (j.isLt.trans_le fits)]
+
+/-- Read the original slot and the primary key from each tagged word in the output. -/
+theorem permutation_reads {scratch : Block (permutationWords n) M} {mem : Memory M w}
+    {key : Fin n → ℕ} {slot : Fin n → Fin n} (width : M ≤ 2 ^ w)
+    (tags : ∀ i, (mem ((permutationOutput scratch).cell
+      (i.castLE (Nat.le_pow_clog Nat.one_lt_two n)))).val =
+        packedKey (padded n) (key (slot i)) (slot i).val) :
+    (∀ i, Evaluates mem (sourceCode scratch i) (slot i).val 4 2) ∧
+    ∀ i, Evaluates mem (keyAt scratch i) (key (slot i)) 4 2 := by
+  have size := padded_fits scratch width
+  have fits : n ≤ padded n := Nat.le_pow_clog Nat.one_lt_two n
+  have lit := Evaluates.literal mem size
+  have get (i : Fin n) := Evaluates.readAt mem
+    ((permutationOutput scratch).cell (i.castLE fits)) (Fin.val_lt_of_le _ width)
+  have src (i : Fin n) : Evaluates mem (sourceCode scratch i) (slot i).val 4 2 := by
+    obtain ⟨_, run, value⟩ := sourceCode_eval width (tags i)
+    exact ⟨_, run, value, le_rfl, le_rfl⟩
+  have keys (i : Fin n) : Evaluates mem (keyAt scratch i) (key (slot i)) 4 2 := by
+    have quot := (get i).bin (op := .div) lit
+      ((mem _).property.of_le (Nat.div_le_self _ _))
+    rw [WordRAM.BinOp.eval, tags, packedKey,
+      Nat.mul_add_div_of_lt _ ((slot i).isLt.trans_le fits)] at quot
+    exact quot
+  exact ⟨src, keys⟩
+
 private def Layout.ofPermutationScratch (scratch : Block (permutationWords n) M) :
     Layout (Nat.clog 2 n) M where
   input := ⟨scratch.base, by

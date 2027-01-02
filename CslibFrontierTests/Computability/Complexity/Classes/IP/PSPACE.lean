@@ -128,7 +128,7 @@ at `L = 1`). -/
 example (L : ℕ) (f : List Bool → ℕ) :
     (∑ w ∈ BitString.shortWords L, f w =
       ∑ i ∈ Finset.range (codeCount L),
-        f (decodeWord (Cslib.BitString.increment^[i] (firstCode L)))) ∧
+        f (BitString.decodeWord (Cslib.BitString.increment^[i] (firstCode L)))) ∧
       (BitString.shortWords L).card = codeCount L := by
   refine ⟨?_, ?_⟩
   · rw [← image_decodeWord_iterate_firstCode (L := L),

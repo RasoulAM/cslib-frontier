@@ -41,30 +41,34 @@ Module-LWE sample masked by the encoded message:
    with `4 * (k * n * B_e * B_r + k * n * B_e * B_s + B_e) + 2 < q` (in particular when
    `B_s ≤ B_r` and `4 * (2 * k * n * B_e * B_r + B_e) + 2 < q`), decryption recovers `m`
    deterministically (`moduleLWEDecrypt_moduleLWEEncrypt_eq`).
-4. **Public-key pseudorandomness from `DecisionModuleLWE` and Module-LWE advantage bounds for
+4. **Public-key pseudorandomness from `DecisionModuleLWEWith` and Module-LWE advantage bounds for
    ciphertexts**:
-   - Replacing the honest public key `(A, A · s + e)` with a uniform pair `(A, b)` is the
-     word-level form of `DecisionModuleLWE k k n q noise` (`moduleLWEPublicKeyLaw_eq_sampleLaw`,
-     `publicKey_indistinguishable_of_decisionModuleLWE`, via `DecisionModuleLWEWith.encoded`).
-   - Under a uniform public key `(A, b)`, stacking `b` above `Aᵀ` via `extendPublicKeyMatrix` and
-     `v` above `u` via `extendCiphertext` embeds `(pk, moduleLWEEncrypt pk r e₁ e₂ m)` into a
-     `(k + 1) × k` Module-LWE sample masked by `(0, Fin.cons (encodePolyMsg q m) 0)`
-     (`extendCiphertext_moduleLWEEncrypt`, `uniformKeyEncryptionLaw_eq_sampleLaw_map`). Replacing
-     that `(k + 1) × k` Module-LWE sample with a uniform sample yields a completely uniform
-     `(pk, ct)` distribution independent of `m` (`uniformSample_mask_eq_uniform`), bounding
-     single-encryption distinguishing advantage by two `ModuleLWE` advantages
+   - Replacing the honest public key `(A, A · s + e)` (for any caller-supplied `secretLaw`) with a
+     uniform pair `(A, b)` is the word-level form of
+     `DecisionModuleLWEWith k k n q secretLaw (fun s => PMF.pi fun _ => noise s)`
+     (`moduleLWEPublicKeyLaw_eq_sampleLaw`, `publicKey_indistinguishable_of_decisionModuleLWE`,
+     via `DecisionModuleLWEWith.encoded`).
+   - Under a uniform public key `(A, b)` and any caller-supplied `ephemeralLaw`, stacking `b` above
+     `Aᵀ` via `extendPublicKeyMatrix` and `v` above `u` via `extendCiphertext` embeds
+     `(pk, moduleLWEEncrypt pk r e₁ e₂ m)` into a `(k + 1) × k` Module-LWE sample masked by
+     `(0, Fin.cons (encodePolyMsg q m) 0)` (`extendCiphertext_moduleLWEEncrypt`,
+     `uniformKeyEncryptionLaw_eq_sampleLaw_map`). Replacing that `(k + 1) × k` Module-LWE sample
+     with a uniform sample yields a completely uniform `(pk, ct)` distribution independent of `m`
+     (`uniformSample_mask_eq_uniform`), bounding single-encryption distinguishing advantage for
+     explicit `(secretLaw, ephemeralLaw)` by two `ModuleLWE` advantages
      (`advantage_realEncryptionView_uniform_le`, `advantage_realEncryptionView_msg_le`).
    - The two ciphertext bounds are inequalities between `Game.advantage` values at one fixed
      `(k, n, q)`, for an arbitrary function `D` into `Game` with no efficiency condition. Only
-     `publicKey_indistinguishable_of_decisionModuleLWE` has a `DecisionModuleLWE` hypothesis; this
-     module does not derive `ComputationallyIndistinguishable` encryption views from it.
+     `publicKey_indistinguishable_of_decisionModuleLWE` has a `DecisionModuleLWEWith` hypothesis;
+     this module does not derive `ComputationallyIndistinguishable` encryption views from it.
 
-The statements of item 4 draw the secret `s` and the ephemeral secret `r` uniformly from `R_q^k`,
-whereas the correctness theorems of item 3 assume centered bounds `B_s` and `B_r` on them. When
-`0 < k * n`, bounds that hold for every `s` and `r` satisfy `q / 2 ≤ B_s` and `q / 2 ≤ B_r`, and
-the hypothesis on `q` then forces `B_e = 0`, that is, `e`, `e₁` and `e₂` are zero. Hence, for
-`0 < k * n` and nonzero noise, no choice of bounds makes the correctness theorems apply to every
-`s` and `r` drawn in item 4.
+All distributions and reductions of item 4 take explicit `secretLaw` and `ephemeralLaw` arguments
+with no uniform defaults, so short bounded-support secret and ephemeral laws (such as
+centered-binomial distributions under the no-wrap margin) instantiate both item 3's bounded-noise
+correctness and item 4's `ModuleLWE.sampleLaw` advantage bounds simultaneously. Conversely, if
+item 4 is instantiated with uniform `s` and `r` over `R_q^k` and `0 < k * n`, then any bounds
+covering every `s` and `r` satisfy `q / 2 ≤ B_s` and `q / 2 ≤ B_r`, forcing `B_e = 0` under
+item 3's modulus condition.
 
 ## Main definitions
 
@@ -79,10 +83,9 @@ the hypothesis on `q` then forces `B_e = 0`, that is, `e`, `e₁` and `e₂` are
 * `Cslib.Crypto.extendPublicKeyMatrix`, `Cslib.Crypto.extendCiphertext`: embedding of `(A, b)` and
   `(u, v)` into a `(k + 1) × k` Module-LWE instance.
 * `Cslib.Crypto.moduleLWEPublicKeyLaw`, `Cslib.Crypto.encryptionViewOfKeyLaw`,
-  `Cslib.Crypto.realEncryptionView`: explicit secret/ephemeral laws, defaulting to uniform.
-* `Cslib.Crypto.uniformKeyEncryptionLaw`,
-  `Cslib.Crypto.hybridEncryptionView`,
-  `Cslib.Crypto.uniformEncryptionView`: public-key and encryption view distributions.
+  `Cslib.Crypto.realEncryptionView`, `Cslib.Crypto.uniformKeyEncryptionLaw`,
+  `Cslib.Crypto.hybridEncryptionView`, `Cslib.Crypto.uniformEncryptionView`: public-key and
+  encryption view distributions parameterized by explicit secret and ephemeral laws.
 
 ## Main results
 
@@ -98,8 +101,9 @@ the hypothesis on `q` then forces `B_e = 0`, that is, `e`, `e₁` and `e₂` are
   `Cslib.Crypto.uniformSample_mask_eq_uniform`,
   `Cslib.Crypto.advantage_realEncryptionView_uniform_le`,
   `Cslib.Crypto.advantage_realEncryptionView_msg_le`: public-key pseudorandomness under
-  `DecisionModuleLWE`, and distribution identities and `ModuleLWE` advantage bounds for `(pk, ct)`
-  views against an arbitrary function into `Game`.
+  `DecisionModuleLWEWith`, and distribution identities and `ModuleLWE` advantage bounds for
+  `(pk, ct)` views over explicit secret and ephemeral laws against an arbitrary function into
+  `Game`.
 
 ## References
 
@@ -391,37 +395,41 @@ theorem moduleLWEDecrypt_moduleLWEEncrypt_eq {k n q B_s B_r B_e : ℕ}
 
 /-! ### Part 4: Public-Key Pseudorandomness and Module-LWE Advantage Bounds for Ciphertexts -/
 
-/-- Draw a secret from `secretLaw`, a uniform matrix, and independent polynomial errors, then
-output the existing key generator's public key. The default secret law is uniform, exactly as
-required by the `ModuleLWE.sampleLaw` identity and advantage bounds below. -/
+/-- Draw a secret from the explicit distribution `secretLaw`, a uniform matrix, and independent
+polynomial errors from `noise`, then output the key generator's public key. -/
 noncomputable def moduleLWEPublicKeyLaw (k n q : ℕ) [NeZero q]
     (noise : PMF (Fin n → ZMod q))
-    (secretLaw : PMF (Fin k → Fin n → ZMod q) := PMF.uniformOfFintype _) :
+    (secretLaw : PMF (Fin k → Fin n → ZMod q)) :
     PMF (ModuleLWEPublicKey k n q) := do
   let secret ← secretLaw
   let A ← PMF.uniformOfFintype (Matrix (Fin k) (Fin k) (Fin n → ZMod q))
   let error ← PMF.pi (fun _ : Fin k => noise)
   return moduleLWEKeyGen A secret error
 
-/-- The honest public-key distribution is the `k × k` Module-LWE sample law `ModuleLWE.sampleLaw`
-with a uniform secret and independent polynomial errors drawn from `noise`. -/
+/-- The honest public-key distribution for `secretLaw` is the `k × k` Module-LWE sample law
+`ModuleLWE.sampleLaw` with secret law `secretLaw` and independent polynomial errors drawn from
+`noise`. -/
 @[simp] theorem moduleLWEPublicKeyLaw_eq_sampleLaw (k n q : ℕ) [NeZero q]
-    (noise : PMF (Fin n → ZMod q)) :
-    moduleLWEPublicKeyLaw k n q noise =
-      ModuleLWE.sampleLaw (PMF.uniformOfFintype (Fin k → Fin n → ZMod q))
-        (PMF.pi fun _ : Fin k => noise) :=
+    (noise : PMF (Fin n → ZMod q))
+    (secretLaw : PMF (Fin k → Fin n → ZMod q)) :
+    moduleLWEPublicKeyLaw k n q noise secretLaw =
+      ModuleLWE.sampleLaw secretLaw (PMF.pi fun _ : Fin k => noise) :=
   rfl
 
-/-- **Public-key pseudorandomness (`DecisionModuleLWE` Hop 1)**: under
-`DecisionModuleLWE k k n q noise`, the encoded honest public-key ensemble is computationally
-indistinguishable from the encoded uniform public-key ensemble
-`ModuleLWE.uniformEnsemble k k n q`. -/
+/-- **Public-key pseudorandomness (`DecisionModuleLWEWith` Hop 1)**: under
+`DecisionModuleLWEWith k k n q secretLaw (fun s => PMF.pi fun _ => noise s)`, the encoded honest
+public-key ensemble for `secretLaw` is computationally indistinguishable from the encoded uniform
+public-key ensemble `ModuleLWE.uniformEnsemble k k n q`. -/
 theorem publicKey_indistinguishable_of_decisionModuleLWE (k n q : ℕ → ℕ)
     [∀ security, NeZero (q security)]
+    (secretLaw : (security : ℕ) →
+      PMF (Fin (k security) → Fin (n security) → ZMod (q security)))
     (noise : (security : ℕ) → PMF (Fin (n security) → ZMod (q security)))
-    (h : DecisionModuleLWE k k n q noise) :
+    (h : DecisionModuleLWEWith k k n q secretLaw
+      (fun security => PMF.pi fun _ : Fin (k security) => noise security)) :
     ComputationallyIndistinguishable
-      (fun s => (moduleLWEPublicKeyLaw (k s) (n s) (q s) (noise s)).map ModuleLWE.encodeSample)
+      (fun s => (moduleLWEPublicKeyLaw (k s) (n s) (q s) (noise s) (secretLaw s)).map
+        ModuleLWE.encodeSample)
       (ModuleLWE.uniformEnsemble k k n q) :=
   h.encoded
 
@@ -511,25 +519,29 @@ def maskExtendedSampleEquiv {k n q : ℕ} (m : Fin n → Bool) :
 
 /-- Distribution of the extended `(k + 1) × k` pair
 `(extendPublicKeyMatrix pk, extendCiphertext (moduleLWEEncrypt pk r e₁ e₂ m))` when `pk` is drawn
-uniformly, `r` is drawn uniformly, `e₁ ← PMF.pi (fun _ => noise)`, and `e₂ ← noise`. -/
+uniformly, `r` is drawn from the explicit `ephemeralLaw`, `e₁ ← PMF.pi (fun _ => noise)`, and
+`e₂ ← noise`. -/
 noncomputable def uniformKeyEncryptionLaw (k n q : ℕ) [NeZero q]
-    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool) :
+    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
+    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q)) :
     PMF (Matrix (Fin (k + 1)) (Fin k) (Fin n → ZMod q) ×
       (Fin (k + 1) → Fin n → ZMod q)) := do
-  let r ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+  let r ← ephemeralLaw
   let pk ← PMF.uniformOfFintype (ModuleLWEPublicKey k n q)
   let e₂ ← noise
   let e₁ ← PMF.pi (fun _ : Fin k => noise)
   return (extendPublicKeyMatrix pk, extendCiphertext (moduleLWEEncrypt pk r e₁ e₂ m))
 
-/-- **Second `DecisionModuleLWE` hop identity**: under a uniform public key `pk`, the extended
-encryption distribution `uniformKeyEncryptionLaw k n q noise m` is the pushforward by
-`maskExtendedSampleEquiv m` of the `(k + 1) × k` Module-LWE sample law `ModuleLWE.sampleLaw` with a
-uniform secret and independent polynomial errors drawn from `noise`. -/
+/-- **Second `DecisionModuleLWEWith` hop identity**: under a uniform public key `pk` and explicit
+`ephemeralLaw`, the extended encryption distribution `uniformKeyEncryptionLaw k n q noise m
+ephemeralLaw` is the pushforward by `maskExtendedSampleEquiv m` of the `(k + 1) × k` Module-LWE
+sample law `ModuleLWE.sampleLaw` with secret law `ephemeralLaw` and independent polynomial errors
+drawn from `noise`. -/
 theorem uniformKeyEncryptionLaw_eq_sampleLaw_map (k n q : ℕ) [NeZero q]
-    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool) :
-    uniformKeyEncryptionLaw k n q noise m =
-      (ModuleLWE.sampleLaw (PMF.uniformOfFintype (Fin k → Fin n → ZMod q))
+    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
+    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q)) :
+    uniformKeyEncryptionLaw k n q noise m ephemeralLaw =
+      (ModuleLWE.sampleLaw ephemeralLaw
         (PMF.pi fun _ : Fin (k + 1) => noise)).map (maskExtendedSampleEquiv m) := by
   unfold uniformKeyEncryptionLaw ModuleLWE.sampleLaw
   simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.map_bind, PMF.pure_map]
@@ -552,12 +564,11 @@ theorem uniformSample_mask_eq_uniform (k n q : ℕ) [NeZero q] (m : Fin n → Bo
   PMF.uniformOfFintype_map_equiv (maskExtendedSampleEquiv m)
 
 /-- Complete encryption view `(pk, ct)` under an arbitrary public-key distribution `pkLaw`,
-drawing `r` from `ephemeralLaw`, `e₂ ← noise`, and `e₁ ← PMF.pi (fun _ => noise)`.
-The default ephemeral law is uniform, as used by the advantage bounds below. -/
+drawing `r` from the explicit `ephemeralLaw`, `e₂ ← noise`, and `e₁ ← PMF.pi (fun _ => noise)`. -/
 noncomputable def encryptionViewOfKeyLaw {k n q : ℕ} [NeZero q]
     (pkLaw : PMF (ModuleLWEPublicKey k n q))
     (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
-    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q) := PMF.uniformOfFintype _) :
+    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q)) :
     PMF (ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q) := do
   let pk ← pkLaw
   let r ← ephemeralLaw
@@ -565,24 +576,24 @@ noncomputable def encryptionViewOfKeyLaw {k n q : ℕ} [NeZero q]
   let e₁ ← PMF.pi (fun _ : Fin k => noise)
   return (pk, moduleLWEEncrypt pk r e₁ e₂ m)
 
-/-- Real encryption view `(pk, ct)` with explicit long-term and ephemeral secret laws.
-Both default to uniform. The `ModuleLWE.sampleLaw` identities and advantage bounds of Part 4
-concern those defaults; this parameterization does not extend them to other secret distributions.
-The correctness theorem `moduleLWEDecrypt_moduleLWEEncrypt_eq_of_bounds` assumes centered bounds
-`B_s` and `B_r` on the two secrets; under its hypothesis on `q`, such bounds cover every value
-of a uniform secret only when `k * n * B_e = 0`. -/
+/-- Real encryption view `(pk, ct)` with explicit long-term secret law `secretLaw` and ephemeral
+secret law `ephemeralLaw`. Both the bounded-noise correctness setting (when `secretLaw`,
+`ephemeralLaw`, and `noise` are supported within centered `ℓ_∞` bounds satisfying
+`moduleLWEDecrypt_moduleLWEEncrypt_eq_of_bounds`) and the `ModuleLWE.sampleLaw` advantage bounds of
+Part 4 share these explicit distributions. -/
 noncomputable def realEncryptionView (k n q : ℕ) [NeZero q]
     (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
-    (secretLaw : PMF (Fin k → Fin n → ZMod q) := PMF.uniformOfFintype _)
-    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q) := PMF.uniformOfFintype _) :
+    (secretLaw ephemeralLaw : PMF (Fin k → Fin n → ZMod q)) :
     PMF (ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q) :=
   encryptionViewOfKeyLaw (moduleLWEPublicKeyLaw k n q noise secretLaw) noise m ephemeralLaw
 
-/-- Hybrid encryption view `(pk, ct)` under a uniform public key `pk`. -/
+/-- Hybrid encryption view `(pk, ct)` under a uniform public key `pk` and explicit
+`ephemeralLaw`. -/
 noncomputable def hybridEncryptionView (k n q : ℕ) [NeZero q]
-    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool) :
+    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
+    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q)) :
     PMF (ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q) :=
-  encryptionViewOfKeyLaw (PMF.uniformOfFintype (ModuleLWEPublicKey k n q)) noise m
+  encryptionViewOfKeyLaw (PMF.uniformOfFintype (ModuleLWEPublicKey k n q)) noise m ephemeralLaw
 
 /-- Ideal uniform encryption view `(pk, ct)`, completely independent of the message `m`. -/
 noncomputable def uniformEncryptionView (k n q : ℕ) [NeZero q] :
@@ -603,13 +614,14 @@ def unextendMaskedSample {k n q : ℕ} (m : Fin n → Bool)
     ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q :=
   unextendMaskedSampleEquiv m pair
 
-/-- `hybridEncryptionView k n q noise m` is the pushforward under `unextendMaskedSample m` of the
-`(k + 1) × k` Module-LWE sample law with a uniform secret and independent polynomial errors drawn
-from `noise`. -/
+/-- `hybridEncryptionView k n q noise m ephemeralLaw` is the pushforward under
+`unextendMaskedSample m` of the `(k + 1) × k` Module-LWE sample law with secret law `ephemeralLaw`
+and independent polynomial errors drawn from `noise`. -/
 theorem hybridEncryptionView_eq_sampleLaw_map (k n q : ℕ) [NeZero q]
-    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool) :
-    hybridEncryptionView k n q noise m =
-      (ModuleLWE.sampleLaw (PMF.uniformOfFintype (Fin k → Fin n → ZMod q))
+    (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
+    (ephemeralLaw : PMF (Fin k → Fin n → ZMod q)) :
+    hybridEncryptionView k n q noise m ephemeralLaw =
+      (ModuleLWE.sampleLaw ephemeralLaw
         (PMF.pi fun _ : Fin (k + 1) => noise)).map (unextendMaskedSample m) := by
   rw [show unextendMaskedSample m =
       (fun p => (unextendPublicKeyMatrix p.1, unextendCiphertext p.2)) ∘
@@ -629,53 +641,60 @@ theorem uniformSample_map_unextendMaskedSample (k n q : ℕ) [NeZero q] (m : Fin
       uniformEncryptionView k n q :=
   PMF.uniformOfFintype_map_equiv (unextendMaskedSampleEquiv m)
 
-/-- **Two-hop `ModuleLWE` advantage bound for `(pk, ct)`**: for any semantic distinguisher
-`D : ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q → Game` and any message `m`, the
-distinguishing advantage between `realEncryptionView k n q noise m` and
+/-- **Two-hop `ModuleLWE` advantage bound for `(pk, ct)` over explicit secret and ephemeral laws**:
+for any semantic distinguisher `D : ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q → Game`,
+any message `m`, and any secret/ephemeral laws `secretLaw, ephemeralLaw`, the distinguishing
+advantage between `realEncryptionView k n q noise m secretLaw ephemeralLaw` and
 `uniformEncryptionView k n q` is bounded by the sum of:
-1. the `k × k` `ModuleLWE` advantage (replacing the public key with uniform), and
-2. the `(k + 1) × k` `ModuleLWE` advantage (replacing the ciphertext with uniform). -/
+1. the `k × k` `ModuleLWE` advantage for `secretLaw` (replacing the public key with uniform), and
+2. the `(k + 1) × k` `ModuleLWE` advantage for `ephemeralLaw` (replacing the ciphertext with
+   uniform). -/
 theorem advantage_realEncryptionView_uniform_le {k n q : ℕ} [NeZero q]
     (noise : PMF (Fin n → ZMod q)) (m : Fin n → Bool)
+    (secretLaw ephemeralLaw : PMF (Fin k → Fin n → ZMod q))
     (D : ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q → Game) :
-    Game.advantage ((realEncryptionView k n q noise m).bind D)
+    Game.advantage ((realEncryptionView k n q noise m secretLaw ephemeralLaw).bind D)
         ((uniformEncryptionView k n q).bind D) ≤
       Game.advantage
-        ((ModuleLWE.sampleLaw (PMF.uniformOfFintype (Fin k → Fin n → ZMod q))
+        ((ModuleLWE.sampleLaw secretLaw
             (PMF.pi fun _ : Fin k => noise)).bind fun pk =>
-          (encryptionViewOfKeyLaw (PMF.pure pk) noise m).bind D)
+          (encryptionViewOfKeyLaw (PMF.pure pk) noise m ephemeralLaw).bind D)
         ((PMF.uniformOfFintype (ModuleLWEPublicKey k n q)).bind fun pk =>
-          (encryptionViewOfKeyLaw (PMF.pure pk) noise m).bind D) +
+          (encryptionViewOfKeyLaw (PMF.pure pk) noise m ephemeralLaw).bind D) +
       Game.advantage
-        ((ModuleLWE.sampleLaw (PMF.uniformOfFintype (Fin k → Fin n → ZMod q))
+        ((ModuleLWE.sampleLaw ephemeralLaw
             (PMF.pi fun _ : Fin (k + 1) => noise)).bind (D ∘ unextendMaskedSample m))
         ((PMF.uniformOfFintype
           (Matrix (Fin (k + 1)) (Fin k) (Fin n → ZMod q) ×
             (Fin (k + 1) → Fin n → ZMod q))).bind (D ∘ unextendMaskedSample m)) := by
   have hbind (pkLaw : PMF (ModuleLWEPublicKey k n q)) :
-      (encryptionViewOfKeyLaw pkLaw noise m).bind D =
-        pkLaw.bind fun pk => (encryptionViewOfKeyLaw (PMF.pure pk) noise m).bind D := by
+      (encryptionViewOfKeyLaw pkLaw noise m ephemeralLaw).bind D =
+        pkLaw.bind fun pk =>
+          (encryptionViewOfKeyLaw (PMF.pure pk) noise m ephemeralLaw).bind D := by
     simp only [encryptionViewOfKeyLaw, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
       PMF.bind_bind, PMF.pure_bind]
   rw [← hbind, ← hbind, ← PMF.bind_map _ (unextendMaskedSample m) D,
     ← hybridEncryptionView_eq_sampleLaw_map, ← PMF.bind_map _ (unextendMaskedSample m) D,
     uniformSample_map_unextendMaskedSample]
-  exact Game.advantage_triangle _ ((hybridEncryptionView k n q noise m).bind D) _
+  exact Game.advantage_triangle _ ((hybridEncryptionView k n q noise m ephemeralLaw).bind D) _
 
-/-- **Two-message CPA distinguishing bound via `uniformEncryptionView`**: for any two messages
-`m₀, m₁ : Fin n → Bool` and any semantic distinguisher `D`, the advantage between
-`realEncryptionView k n q noise m₀` and `realEncryptionView k n q noise m₁` is bounded by their
-respective distances to the message-independent `uniformEncryptionView k n q`. -/
+/-- **Two-message CPA distinguishing bound via `uniformEncryptionView` over explicit secret and
+ephemeral laws**: for any two messages `m₀, m₁ : Fin n → Bool`, any secret/ephemeral laws
+`secretLaw, ephemeralLaw`, and any semantic distinguisher `D`, the advantage between
+`realEncryptionView k n q noise m₀ secretLaw ephemeralLaw` and
+`realEncryptionView k n q noise m₁ secretLaw ephemeralLaw` is bounded by their respective distances
+to the message-independent `uniformEncryptionView k n q`. -/
 theorem advantage_realEncryptionView_msg_le {k n q : ℕ} [NeZero q]
     (noise : PMF (Fin n → ZMod q)) (m₀ m₁ : Fin n → Bool)
+    (secretLaw ephemeralLaw : PMF (Fin k → Fin n → ZMod q))
     (D : ModuleLWEPublicKey k n q × ModuleLWECiphertext k n q → Game) :
-    Game.advantage ((realEncryptionView k n q noise m₀).bind D)
-        ((realEncryptionView k n q noise m₁).bind D) ≤
-      Game.advantage ((realEncryptionView k n q noise m₀).bind D)
+    Game.advantage ((realEncryptionView k n q noise m₀ secretLaw ephemeralLaw).bind D)
+        ((realEncryptionView k n q noise m₁ secretLaw ephemeralLaw).bind D) ≤
+      Game.advantage ((realEncryptionView k n q noise m₀ secretLaw ephemeralLaw).bind D)
         ((uniformEncryptionView k n q).bind D) +
-      Game.advantage ((realEncryptionView k n q noise m₁).bind D)
+      Game.advantage ((realEncryptionView k n q noise m₁ secretLaw ephemeralLaw).bind D)
         ((uniformEncryptionView k n q).bind D) := by
-  rw [Game.advantage_comm ((realEncryptionView k n q noise m₁).bind D)]
-  exact Game.advantage_triangle _ ((uniformEncryptionView k n q).bind D) _
+  simp only [Game.advantage]
+  exact nnDist_triangle_right _ _ _
 
 end Cslib.Crypto

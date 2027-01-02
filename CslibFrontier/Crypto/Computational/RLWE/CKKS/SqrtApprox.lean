@@ -7,7 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.LeveledOps
 public import CslibFrontier.Init
 
 import Mathlib.Tactic.Linarith
@@ -21,7 +21,7 @@ import Mathlib.Tactic.Ring
 Defines and analyzes the quadratically convergent Wilkes--Goldschmidt iteration for square root
 and inverse square root on real inputs, together with its depth-`2 * r` leveled homomorphic CKKS
 evaluation reusing `ckksScalar`, `ckksLinCombRescale`, and `ckksDropLevel` from
-`CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev` (background:
+`CslibFrontier.Crypto.Computational.RLWE.CKKS.LeveledOps` (background:
 [CheonKimKimSong2017, CheonHanKimKimSong2018]):
 
 1. **Algebraic and analytic iteration** (`wilkesB`, `wilkesPair`, `sqrtApprox`, `invSqrtApprox`,

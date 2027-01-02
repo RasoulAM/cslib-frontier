@@ -28,6 +28,9 @@ Internal infrastructure shared privately across the B-tree lookup, split, and in
   backward-shift loop `shiftLoop` (`shiftLoop_spec`), `advanceSrc` for moving between node arrays,
   within-node key scan `slotScanLoop` (`slotScanLoop_spec`), and combined node-header + key-scan
   routine `loadAndScan` (`loadAndScan_spec`).
+* Shared pieces of the root-to-leaf queries: the root setup `loadRoot` (`loadRoot_spec`), the
+  descend-or-stop step `lookupDescendOrStop` (`lookupDescendOrStop_spec`,
+  `lookupDescendOrStop_preserves`), and the empty answer `Rep.query_none`.
 * The root-to-leaf descent loop `descendLoop` (`descendLoop_exit`, `descendLoop_iter`) of lookup
   and insertion.
 -/
@@ -325,6 +328,126 @@ theorem loadAndScan_spec {w base capNodes t u k : ℕ} {x : Data 20}
   refine fun hb => ⟨by nat_farkas, fun hkeep =>
     ⟨hb, hymem, hyz, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hyslot, hkeep⟩⟩
   all_goals regs_frame
+
+/-- With `rSrc = nodeAddr u + 2`, move `rCur` to child `rSlot` of an interior node `u`, or clear
+`rActive` at a leaf. -/
+def lookupDescendOrStop : Code .standard 20 := ram[
+  rTmp1 ← rSrc - rOne;
+  rTmp1 ← rTmp1 - rOne;
+  rTmp2 ← *rTmp1;
+  if rTmp2 = rZero then [
+    rTmp1 ← rTmp1 + rDeg;
+    rTmp1 ← rTmp1 + rDeg;
+    rTmp1 ← rTmp1 + rDeg;
+    rTmp1 ← rTmp1 + rDeg;
+    rTmp1 ← rTmp1 + rSlot;
+    rCur ← *rTmp1
+  ] else [
+    rActive ← #0
+  ] ]
+
+/-- `lookupDescendOrStop` writes only `rTmp1`, `rTmp2`, `rCur` and `rActive`. -/
+theorem lookupDescendOrStop_preserves :
+    ∀ reg : Fin 20, reg ∉ ([rTmp1, rTmp2, rCur, rActive] : List (Fin 20)) →
+      lookupDescendOrStop.Preserves reg := by
+  decide
+
+/-- Specification of `lookupDescendOrStop` on node `u < capNodes` and child slot `slot`. -/
+theorem lookupDescendOrStop_spec {w base capNodes t u slot : ℕ} {x : Data 20}
+    (ht : 2 ≤ t) (hu_cap : u < capNodes) (hslot : slot ≤ 2 * t - 1)
+    (hbdd : x.Bounded w) (hfit : Fits w (base + arenaWords t capNodes))
+    (hz : x.regs rZero = 0) (ho : x.regs rOne = 1) (hdeg : x.regs rDeg = t)
+    (hsrc : x.regs rSrc = nodeAddr base t u + 2) (hslot_reg : x.regs rSlot = slot) :
+    ∃ y, ExecWithin w lookupDescendOrStop x y 10 ∧
+      y.Bounded w ∧ y.mem = x.mem ∧
+      y.regs rZero = 0 ∧ y.regs rOne = 1 ∧ y.regs rBase = x.regs rBase ∧
+      y.regs rDeg = t ∧ y.regs rStride = x.regs rStride ∧ y.regs rKey = x.regs rKey ∧
+      y.regs rFound = x.regs rFound ∧ y.regs rVal = x.regs rVal ∧
+      (if leafFlag base t x.mem u = 0 then
+        y.regs rCur = childAt base t x.mem u slot ∧ y.regs rActive = x.regs rActive
+      else y.regs rActive = 0) := by
+  have ha_le := nodeAddr_add_le_arena (base := base) hu_cap (o := 6 * t) le_rfl
+  set au := nodeAddr base t u
+  apply WP.exists_execWithin
+  refine WP.bounded hbdd ?_
+  wram_exec * (disch := nat_farkas_disch) [lookupDescendOrStop,
+    id (by nat_farkas : au + 2 - 1 - 1 = au), id (by nat_farkas : au + t + t + t + t = au + 4 * t)]
+  all_goals refine fun hb => ⟨by nat_farkas, hb, rfl, ?_⟩
+  all_goals wram_simp * (disch := nat_farkas_disch) [leafFlag, childAt, hc, au]
+
+/-- Load the root: set `rZero = 0`, `rOne = 1` and `rCnt` to the node count, and for a nonempty
+arena set `rStride = 6 * rDeg`, `rCur` to the root and `rActive = 1`; clear `rActive` for the
+empty arena. -/
+def loadRoot : Code .standard 20 := ram[
+  rZero ← #0;
+  rOne ← #1;
+  rTmp1 ← rBase + rOne;
+  rCnt ← *rTmp1;
+  if rCnt = rZero then [
+    rActive ← #0
+  ] else [
+    rStride ← rDeg + rDeg;
+    rTmp1 ← rStride + rStride;
+    rStride ← rStride + rTmp1;
+    rCur ← *rBase;
+    rActive ← #1
+  ] ]
+
+/-- Specification of `loadRoot` on a represented tree. -/
+theorem loadRoot_spec {w base capNodes t : ℕ} {tr : BTree ℕ ℕ} {x : Data 20}
+    (hr : Rep base capNodes t w tr x) :
+    ∃ y, ExecWithin w loadRoot x y 11 ∧
+      y.Bounded w ∧ y.mem = x.mem ∧ y.regs rZero = 0 ∧ y.regs rOne = 1 ∧
+      (tr = .leaf ∧ y.regs rActive = 0 ∨
+        y.regs rStride = 6 * t ∧ y.regs rCur = x.mem base ∧ y.regs rActive = 1 ∧
+          ∃ l, tr = readTree l base t x.mem (x.mem base) ∧
+            ValidNode l base t x.mem (x.mem base) ∧ SortedNode l base t x.mem (x.mem base) ∧
+            readNodeSet l base t x.mem (x.mem base) ⊆ Finset.range capNodes) ∧
+      ∀ reg : Fin 20,
+        reg ∉ ([rZero, rOne, rTmp1, rCnt, rStride, rCur, rActive] : List (Fin 20)) →
+          y.regs reg = x.regs reg := by
+  have ⟨hbdd, ht, hbase, hdeg, hfit, hcnt_le, hspec⟩ := hr
+  have h2 : 2 ≤ arenaWords t capNodes := Nat.le_add_right 2 _
+  apply WP.exists_execWithin_preserves
+    (P := fun reg => reg ∉ ([rZero, rOne, rTmp1, rCnt, rStride, rCur, rActive] : List (Fin 20)))
+    (by decide)
+  refine WP.bounded hbdd ?_
+  rcases hspec with ⟨hcnt0, rfl⟩ | ⟨hcnt_pos, l, rfl, hv, hs, hrange⟩
+  · wram_exec * (disch := nat_farkas_disch) [loadRoot, hcnt0]
+    refine fun hb => ⟨by nat_farkas, fun hkeep => ⟨hb, rfl, ?_, ?_, Or.inl ⟨rfl, ?_⟩, hkeep⟩⟩
+    all_goals regs_frame
+  · have hst_le := stride_le_arena (base := base) (t := t) (by nat_farkas : 1 ≤ capNodes)
+    wram_exec * (disch := nat_farkas_disch) [loadRoot,
+      id (by nat_farkas : x.mem (base + 1) ≠ 0),
+      id (by nat_farkas : t + t + (t + t + (t + t)) = 6 * t)]
+    refine fun hb => ⟨by nat_farkas, fun hkeep => ⟨hb, rfl, ?_, ?_, Or.inr ⟨?_, ?_, ?_, l, rfl,
+      hv, hs, hrange.trans (Finset.range_mono hcnt_le)⟩, hkeep⟩⟩
+    all_goals regs_frame
+
+/-- The outcome of an order query with no answer: `Rep` and memory are kept, and the result
+registers `rFound`, `rKey` and `rVal` are `0`. -/
+theorem Rep.query_none {base capNodes t w : ℕ} {tr : BTree ℕ ℕ} {x y : Data 20}
+    {q : Option (ℕ × ℕ)} (hr : Rep base capNodes t w tr x) (hq : q = none)
+    (hb : y.Bounded w) (hmem : y.mem = x.mem)
+    (hbase : y.regs rBase = x.regs rBase) (hdeg : y.regs rDeg = x.regs rDeg)
+    (hf : y.regs rFound = 0) (hk : y.regs rKey = 0) (hv : y.regs rVal = 0) :
+    Rep base capNodes t w tr y ∧ y.mem = x.mem ∧
+      y.regs rFound = (if q.isSome then 1 else 0) ∧
+      y.regs rKey = (q.map Prod.fst).getD 0 ∧ y.regs rVal = (q.map Prod.snd).getD 0 := by
+  subst hq
+  exact ⟨hr.of_frame hb hmem hbase hdeg, hmem, hf, hk, hv⟩
+
+/-- `lookupDescendOrStop` does not read the runtime word width `w`. -/
+theorem not_readsWidth_lookupDescendOrStop : ¬lookupDescendOrStop.ReadsWidth := by decide
+
+/-- `lookupDescendOrStop` is deterministic (`rand`-free). -/
+theorem isRandFree_lookupDescendOrStop : lookupDescendOrStop.IsRandFree := by decide
+
+/-- `loadRoot` does not read the runtime word width `w`. -/
+theorem not_readsWidth_loadRoot : ¬loadRoot.ReadsWidth := by decide
+
+/-- `loadRoot` is deterministic (`rand`-free). -/
+theorem isRandFree_loadRoot : loadRoot.IsRandFree := by decide
 
 theorem not_readsWidth_copyArrayCode : ¬copyArrayCode.ReadsWidth := by decide
 theorem isRandFree_copyArrayCode : copyArrayCode.IsRandFree := by decide

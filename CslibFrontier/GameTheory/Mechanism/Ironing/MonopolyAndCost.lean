@@ -453,12 +453,12 @@ private theorem upperLevelInv_bddBelow {h : ℝ} (hh : 0 ≤ h) (g : ℝ → ℝ
 
 private theorem upperLevelInv_bounds {h : ℝ} (hh : 0 ≤ h) (g : ℝ → ℝ) (u : ℝ) :
     0 ≤ upperLevelInv h g u ∧ upperLevelInv h g u ≤ h :=
-  ⟨le_csInf ⟨h, mem_insert _ _⟩ fun _ hw => hw.elim (· ▸ hh) (·.1.1),
-    csInf_le (upperLevelInv_bddBelow hh g u) (mem_insert _ _)⟩
+  ⟨le_csInf ⟨h, mem_insert_self _ _⟩ fun _ hw => hw.elim (· ▸ hh) (·.1.1),
+    csInf_le (upperLevelInv_bddBelow hh g u) (mem_insert_self _ _)⟩
 
 private theorem upperLevelInv_mono {h : ℝ} (hh : 0 ≤ h) (g : ℝ → ℝ) :
     Monotone (upperLevelInv h g) := fun _ _ hu =>
-  csInf_le_csInf (upperLevelInv_bddBelow hh g _) ⟨h, mem_insert _ _⟩
+  csInf_le_csInf (upperLevelInv_bddBelow hh g _) ⟨h, mem_insert_self _ _⟩
     fun _ hw => hw.elim Or.inl fun hw => Or.inr ⟨hw.1, hu.trans hw.2⟩
 
 private theorem norm_upperLevelInv_le {h : ℝ} (hh : 0 ≤ h) (g : ℝ → ℝ) (u : ℝ) :
@@ -491,7 +491,7 @@ private theorem myersonCurve_eq_integral_upperLevel {h v : ℝ} (hh : 0 ≤ h) (
       max_eq_right (upperLevelInv_bounds hh g u).1, Real.volume_real_Ioc]
     by_cases huv : u ≤ g v
     · rw [indicator_of_mem huv, max_eq_left (sub_nonneg.2 (upperLevelInv_le_of_le hh hv huv))]
-    · have hv_le : v ≤ upperLevelInv h g u := le_csInf ⟨h, mem_insert _ _⟩ fun w hw =>
+    · have hv_le : v ≤ upperLevelInv h g u := le_csInf ⟨h, mem_insert_self _ _⟩ fun w hw =>
         hw.elim (· ▸ hv.2) fun hwU => le_of_not_gt fun hwv =>
           huv (hwU.2.trans (hgm hwU.1.1 hv.1 hwv.le))
       rw [indicator_of_notMem huv, max_eq_right (sub_nonpos.2 hv_le)]

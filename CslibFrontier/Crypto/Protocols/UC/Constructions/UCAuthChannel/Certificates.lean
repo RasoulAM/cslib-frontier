@@ -54,6 +54,11 @@ Removing the `SteadyAdversaryAdmissible` condition on general adversaries in
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.computable_authChanClean`,
+  `Cslib.Crypto.Protocols.UC.computable_authRegSend`,
+  `Cslib.Crypto.Protocols.UC.length_encAuthChanState_of_isClean`: polynomial-time normalization and
+  key-registration helpers and the normalized `AuthChanState` encoding-length bound shared with
+  `CslibFrontier/Crypto/Protocols/UC/Constructions/UCAuthChannel/HybridCert.lean`.
 * `Cslib.Crypto.Protocols.UC.authChanObserve_bounds`,
   `Cslib.Crypto.Protocols.UC.authWireStep_sig_le`, `Cslib.Crypto.Protocols.UC.authWireReply_le`:
   per-step normalization, `fsig`-state growth, and reply-length bounds shared with
@@ -128,12 +133,17 @@ private theorem computable_authInputSend :
     PTime AuthInput.send encBits authIn.query :=
   (ComputableInPolyTime.optionSome encBits).of_enc_eq fun _ => rfl
 
-private theorem computable_authChanClean {D : AuthChanDomains} (hD : D.Efficient) :
-    PTime (fun x : ℕ × AuthChanState => x.2.clean D x.1)
+/-- Normalizing an `AuthChanState` via `AuthChanState.clean` is computable in polynomial time
+whenever the three domain predicates of `D` are. -/
+theorem computable_authChanClean {D : AuthChanDomains}
+    (hmsg : ComputableInPolyTime (fun x : ℕ × List Bool => D.msg x.1 x.2)
+      (encProd encUnary encBits) encBool)
+    (hkey : ComputableInPolyTime (fun x : ℕ × List Bool => D.key x.1 x.2)
+      (encProd encUnary encBits) encBool)
+    (hsig : ComputableInPolyTime (fun x : ℕ × List Bool => D.sig x.1 x.2)
+      (encProd encUnary encBits) encBool) :
+    ComputableInPolyTime (fun x : ℕ × AuthChanState => x.2.clean D x.1)
       (encProd encUnary encAuthChanState) encAuthChanState := by
-  have _ := hD.msg_poly
-  have _ := hD.key_poly
-  have _ := hD.sig_poly
   refine (by realize_ppt :
       PTime (fun x : ℕ × AuthChanState =>
         ({ reg := { secParam := x.1
@@ -173,7 +183,7 @@ private theorem computable_authChanObserve {D : AuthChanDomains} (hD : D.Efficie
         authChanObserve D x.1.1 x.1.2 x.2.1 x.2.2)
       (encProd (encProd encUnary encF2) (encProd encOB encAuthChanSimState))
       encAuthChanSimState := by
-  have _ := computable_authChanClean hD
+  have _ := computable_authChanClean hD.msg_poly hD.key_poly hD.sig_poly
   have _ := hD.msg_poly
   refine (by realize_ppt [encAuthChanSimState] :
       PTime (fun x : (ℕ × F2) × Option (List Bool) × AuthChanSimState =>
@@ -283,22 +293,27 @@ private theorem computable_wireDeliverB {D : AuthChanDomains} (hD : D.Efficient)
   have _ := computable_authSlot_read
   realize_ppt [wireDeliverB, encAuthChanSimState]
 
+/-- Submitting a word as sender `0` to an `AuthState` is computable in polynomial time whenever the
+domain predicate `dom` is. -/
 @[local fun_prop]
-private theorem computable_authRegSend {D : AuthChanDomains} (hD : D.Efficient) :
-    PTime (fun x : List Bool × AuthState => (AuthState.input D.key 0 (.send x.1) x.2).2)
+theorem computable_authRegSend {dom : ℕ → List Bool → Bool}
+    (hdom : ComputableInPolyTime (fun x : ℕ × List Bool => dom x.1 x.2)
+      (encProd encUnary encBits) encBool) :
+    ComputableInPolyTime (fun x : List Bool × AuthState =>
+        (AuthState.input dom 0 (.send x.1) x.2).2)
       (encProd encBits encAuthState) encAuthState := by
   have harg : PTime (fun x : List Bool × AuthState => (((0 : Fin 2), AuthInput.send x.1), x.2))
       (encProd encBits encAuthState) (encProd authPartyPort.query encAuthState) := by
     unfold authPartyPort WordPort.party
     realize_ppt
-  exact (ComputableInPolyTime.snd _ _).comp ((computable_authState_input hD.key_poly).comp harg)
+  exact (ComputableInPolyTime.snd _ _).comp ((computable_authState_input hdom).comp harg)
 
 private theorem computable_wireTickSenderB {D : AuthChanDomains} (hD : D.Efficient) :
     PTime (fun x : (ℕ × F2) × AuthChanSimState =>
         wireTickSenderB D x.1.1 x.1.2 x.2.1 x.2.2)
       (encProd (encProd encUnary encF2) encAuthChanSimState) encAuthChanSimState := by
   have _ := hD.sig_poly
-  have _ := computable_authRegSend hD
+  have _ := computable_authRegSend hD.key_poly
   realize_ppt [wireTickSenderB, AuthChanState.register, encAuthChanSimState]
 
 private theorem computable_wireTickReceiverB :
@@ -341,7 +356,7 @@ private theorem computable_authChanStep {D : AuthChanDomains} (hD : D.Efficient)
         authChanStep D x.1.1.1 x.1.1.2 x.2 x.1.2)
       (encProd (encProd (encProd encUnary encF2) encAuthChanSimState) authChanSubPort.query)
       (encProd authChanSubPort.reply encAuthChanSimState) := by
-  have _ := computable_authChanClean hD
+  have _ := computable_authChanClean hD.msg_poly hD.key_poly hD.sig_poly
   have _ := computable_authRouted hD.key_poly
   have _ := computable_sigRoutedNetWith
   have _ := computable_wireStepOut hD
@@ -500,7 +515,9 @@ private theorem length_encAuthChanSimState (p : AuthChanState) (e : SigState) :
       2 * (encAuthChanState p).length + (encSigState e).length + 1 := by
   enc_len [encAuthChanSimState]
 
-private theorem length_encAuthChanState_of_isClean {D : AuthChanDomains} {ℓ : Polynomial ℕ}
+/-- Every `AuthChanState` in normal form for `D` at security parameter `κ` encodes in at most
+`4 * κ + 15 * ℓ.eval κ + 26` bits when `ℓ` bounds all admitted domain words. -/
+theorem length_encAuthChanState_of_isClean {D : AuthChanDomains} {ℓ : Polynomial ℕ}
     (hℓ : ∀ κ w, D.msg κ w ∨ D.key κ w ∨ D.sig κ w → w.length ≤ ℓ.eval κ)
     {κ : ℕ} {p : AuthChanState} (hp : p.IsClean D κ) :
     (encAuthChanState p).length ≤ 4 * κ + 15 * ℓ.eval κ + 26 := by

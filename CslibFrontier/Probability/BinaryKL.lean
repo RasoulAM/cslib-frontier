@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
 public import Mathlib.InformationTheory.KullbackLeibler.KLFun
 import CslibFrontier.Foundations.Combinatorics.BinomialTail
 import CslibFrontier.Foundations.Probability.BinaryEntropy
@@ -32,7 +33,9 @@ there, so Jensen's inequality is stated for pairs with `q = p` wherever `p ∈ {
 * `Cslib.Probability.binaryKL_nonneg`, `Cslib.Probability.binaryKL_self`: nonnegativity and
   vanishing on the diagonal.
 * `Cslib.Probability.binaryKL_eq_mul_log`: the closed form for `p ∈ (0, 1)`.
+* `Cslib.Probability.binaryKL_complement`: symmetry under exchanging the two outcomes.
 * `Cslib.Probability.hasDerivAt_binaryKL_left`: the `q`-derivative on `(0, 1)`.
+* `Cslib.Probability.binaryKL_tangent_lt`: strict convexity in tangent form.
 * `Cslib.Probability.convexOn_binaryKL`, `Cslib.Probability.convexOn_exp_mul_binaryKL`: for fixed
   `p ∈ [0, 1]`, `binaryKL · p` and `exp (t binaryKL · p)` with `t ≥ 0` are convex on `[0, 1]`.
 * `Cslib.Probability.choose_mul_pow_mul_exp_binaryKL_le_one`: a binomial probability is at most
@@ -101,6 +104,22 @@ theorem binaryKL_eq_mul_log {q p : ℝ} (hp0 : 0 < p) (hp1 : p < 1) :
   have : 1 - p ≠ 0 := (sub_pos.2 hp1).ne'
   rw [binaryKL_def, klFun_apply, klFun_apply]
   field_simp
+  ring
+
+/-- Exchanging the two outcomes in both parameters leaves the relative entropy unchanged. -/
+theorem binaryKL_complement (q p : ℝ) : binaryKL (1 - q) (1 - p) = binaryKL q p := by
+  simp only [binaryKL, sub_sub_cancel, add_comm]
+
+/-- Relative entropy is cross-entropy minus Shannon entropy for interior reference parameters. -/
+theorem binaryKL_eq_neg_binEntropy_sub {q p : ℝ} (hp0 : 0 < p) (hp1 : p < 1) :
+    binaryKL q p = -Real.binEntropy q - q * Real.log p - (1 - q) * Real.log (1 - p) := by
+  rw [binaryKL_eq_mul_log hp0 hp1, Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub]
+  have hlog_div {a b : ℝ} (hb : b ≠ 0) :
+      a * Real.log (a / b) = -Real.negMulLog a - a * Real.log b := by
+    rcases eq_or_ne a 0 with rfl | ha
+    · simp
+    · rw [Real.log_div ha hb, Real.negMulLog]; ring
+  rw [hlog_div hp0.ne', hlog_div (sub_pos.mpr hp1).ne']
   ring
 
 private theorem exp_mul_log_eq_pow {y : ℝ} {n : ℕ} (h : 0 < y ∨ n = 0) :
@@ -276,6 +295,18 @@ theorem hasDerivAt_binaryKL_left {q p : ℝ} (hq0 : 0 < q) (hq1 : q < 1)
       (((hasDerivAt_id q).const_sub 1).div_const (1 - p))).const_mul (1 - p))).congr_deriv ?_
   field_simp [hp0.ne', h1p.ne']
   ring
+
+/-- The binary relative entropy graph is strictly above any interior tangent at every other
+point of the probability interval [Roth2006], Problem 4.31(3), p. 133. -/
+theorem binaryKL_tangent_lt {p θ x : ℝ} (hp : p ∈ Set.Ioo 0 1) (hθ : θ ∈ Set.Ioo 0 1)
+    (hx : x ∈ Set.Icc 0 1) (hne : x ≠ θ) :
+    binaryKL θ p + deriv (fun z => binaryKL z p) θ * (x - θ) < binaryKL x p := by
+  have h := qaryEntropy_lt_tangent (q := 2) hθ hx hne
+  rw [qaryEntropy_two, deriv_binEntropy] at h
+  rw [(hasDerivAt_binaryKL_left hθ.1 hθ.2 hp.1 hp.2).deriv,
+    log_div hθ.1.ne' hp.1.ne', log_div (sub_pos.mpr hθ.2).ne' (sub_pos.mpr hp.2).ne']
+  nlinarith [binaryKL_eq_neg_binEntropy_sub (q := x) hp.1 hp.2,
+    binaryKL_eq_neg_binEntropy_sub (q := θ) hp.1 hp.2]
 
 /-- The `p`-derivative of `binaryKL q p` on `(0, 1)` is `(p - q) / (p * (1 - p))`. -/
 private theorem hasDerivAt_binaryKL_right {q p : ℝ} (hq0 : 0 < q) (hq1 : q < 1)

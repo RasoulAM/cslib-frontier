@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine
 public import Cslib.Computability.Machines.Turing.MultiTape.Deterministic
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 public import Mathlib.Data.Fin.Tuple.Basic
 public import Mathlib.Tactic.FinCases
 public meta import Lean.Elab.Tactic.Basic

@@ -491,8 +491,9 @@ structure PbsWordBlindnessAdversary (F : DecodablePrimeOrderGroupFamily) (d : �
   St₁ : ℕ → Type
   /-- Final signer state type exposed to the distinguisher. -/
   St₂ : ℕ → Type
-  /-- Arbitrary concurrent/interleaved stateful signer (no `ViewValid` requirement). -/
-  signer : ∀ n, PbsWordBlindSigner (F.Carrier (d n)) (St₀ n) (St₁ n) (St₂ n)
+  /-- Arbitrary concurrent/interleaved stateful word signer (raw `PbsCommitPairWord` commitments,
+  no `ViewValid` requirement). -/
+  signer : ∀ n, PbsWordBlindSigner (St₀ n) (St₁ n) (St₂ n)
   /-- Distinguisher receiving the signer/adversary two-session view `(chal₀, chal₁, st, sigs)`
   (excluding the user's blinding coins and swap bit). -/
   distinguish : ∀ n, PbsWordBlindnessView (St₂ n) → Game
@@ -531,7 +532,7 @@ theorem pbsTwoSession_indistinguishableWithin (F : DecodablePrimeOrderGroupFamil
   m₁ _ := []
   H n := F.pbsDiffTagHash (d n) (z₀ n)
   St₀ _ := Unit
-  St₁ _ := List Bool
+  St₁ _ := Option (List Bool)
   St₂ _ := Unit
   signer n := F.pbsDiffTagSigner (d n)
   distinguish n := F.pbsDiffTagDistinguisher (d n) (z₀ n)

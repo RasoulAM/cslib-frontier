@@ -8,21 +8,25 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.Paths
-public import CslibFrontier.Computability.Complexity.Problems.SAT.Incidence.Degree
-public import CslibFrontier.Logics.Propositional.CNF.Planar.CrossoverSplit
+public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PathPolyTime
+import CslibFrontier.Computability.Complexity.Problems.SAT.Incidence.Degree
+import CslibFrontier.Computability.Geometry.Orthogonal.PointPolyTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Foundations.Data.List.Filter
+import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD
 
 /-!
-# Compatible assignments on canonical paths
+# Source labels on canonical paths
 
-The optional crossover tags are retained only as a logical assignment bridge for the
-paired compiler. There is no second output formula or drawing. A compatible assignment
-carries each source value along its path and satisfies each selected fixed crossover.
+At an ordinary cell, all retained paths carry the same source label. At a crossing, the
+horizontal and vertical paths can carry different labels, but each axis has only one source.
+These facts let the paired compiler find the source of a wire value by a finite path scan.
 
 ## Main definitions
 
-* `Cslib.Complexity.SAT.PlanarCompile.Variable`, `.signal`, `.wire`: the logical path bridge.
+* `Cslib.Complexity.SAT.PlanarCompile.pathSource?`: find the source of an ordinary cell
+  or crossing axis.
 
 ## Main results
 
@@ -30,46 +34,21 @@ carries each source value along its path and satisfies each selected fixed cross
 * `Cslib.Complexity.SAT.PlanarCompile.source_center_not_crossing`.
 * `Cslib.Complexity.SAT.PlanarCompile.ordinary_cell_source_eq`.
 * `Cslib.Complexity.SAT.PlanarCompile.crossing_axis_occurrence_eq`.
-* `Cslib.Complexity.SAT.PlanarCompile.exists_compatible_assignment`.
+* `Cslib.Complexity.SAT.PlanarCompile.pathSource?_ordinary`.
+* `Cslib.Complexity.SAT.PlanarCompile.pathSource?_axis`.
+* `Cslib.Complexity.SAT.PlanarCompile.computableInPolyTime_pathSource?`.
 
 ## References
 
 These are the shared canonical incidence-path constructions and certificates.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Complexity.SAT.PlanarCompile
 
 open Cslib.Logic.PL Cslib.Logic.PL.CNF Orthogonal
-
-/-- A cell's ordinary signal, or a local variable of its crossover. -/
-abbrev Variable := Point × Option Crossover.SplitVariable
-
-/-- The signal presented by a cell toward a neighboring cell. -/
-def signal (sites : List Point) (p q : Point) : Variable :=
-  (p, if p ∈ sites then some (Crossover.splitTerminal (side p q)) else none)
-
-/-- Every cell before the original clause vertex contributes an entry/exit signal pair.
-At the source endpoint the unused entry defaults to the source's own ordinary signal. -/
-def wire (sites : List Point) (r : Route) : List (Variable × Variable) :=
-  r.dropLast.zipIdx.map fun (p, i) =>
-    (signal sites p (r.getD (i - 1) p), signal sites p (r.getD (i + 1) p))
-
-/-- A path contributes one signal cell for each point before its final clause vertex. -/
-theorem length_wire (sites : List Point) (r : Route) :
-    (wire sites r).length = r.length - 1 := by simp [wire]
-
-/-- Every path of at least two points yields a nonempty cell wire. -/
-theorem wire_ne_nil (sites : List Point) (r : Route) (h : 2 ≤ r.length) : wire sites r ≠ [] :=
-  List.length_pos_iff_ne_nil.mp (by rw [length_wire]; omega)
-
-/-- Exact indexed cell signals in the executable wire list. -/
-theorem getElem_wire (sites : List Point) (r : Route) (i : ℕ) (hi : i < r.length - 1) :
-    (wire sites r)[i]'(by simpa [wire] using hi) =
-      (signal sites r[i] (r.getD (i - 1) r[i]),
-        signal sites r[i] (r.getD (i + 1) r[i])) := by
-  simp only [wire, List.getElem_map, List.getElem_zipIdx, Nat.zero_add, List.getElem_dropLast]
+open Turing.MultiTapeTM
 
 /-- The actual graph edge has the occurrence's original variable and clause labels. -/
 theorem occurrence_edgeEndpoint {φ : CNF ℕ} {o : Occurrence ℕ}
@@ -105,26 +84,30 @@ theorem occurrencePath_crossing_straight {φ : CNF ℕ}
       hsite.2.1 (occurrencePath_eq_unitPath φ o ▸ hpi) hpj').imp
     ((occurrencePath_eq_unitPath φ o).symm ▸ ·.1) ((occurrencePath_eq_unitPath φ o).symm ▸ ·.1)
 
-/-- The initial source center is excluded from the actual selected crossing list. -/
-theorem source_center_not_crossing {φ : CNF ℕ} {o : Occurrence ℕ}
+private theorem source_center_mem_positions {φ : CNF ℕ} {o : Occurrence ℕ}
     (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
-    Layout.center (φ.distinctVars.idxOf o.lit.1) ∉ crossingSites φ := by
-  intro hp
+    Layout.center (φ.distinctVars.idxOf o.lit.1) ∈ (SAT.incidenceGraph φ).orthogonalPositions := by
   have hvar := List.idxOf_lt_length_of_mem
     (CNF.mem_distinctVars.mpr (variable_mem_of_mem_occurrences ho))
-  refine ((mem_crossingSites φ _).1 hp).2.1 (List.mem_map.mpr ⟨_, List.mem_range.mpr ?_, rfl⟩)
+  refine List.mem_map.mpr ⟨_, List.mem_range.mpr ?_, rfl⟩
   simp only [SAT.incidenceGraph, List.length_range]
   omega
 
-/-- The executable first entry is the original variable's ordinary cell signal. -/
-theorem wire_first_entry {φ : CNF ℕ} {o : Occurrence ℕ}
-    (ho : o ∈ Cslib.Logic.PL.occurrences φ) (fallback : Variable) :
-    ((wire (crossingSites φ) (occurrencePath φ o)).headD (fallback, fallback)).1 =
-      (Layout.center (φ.distinctVars.idxOf o.lit.1), none) := by
+/-- The initial source center is excluded from the actual selected crossing list. -/
+theorem source_center_not_crossing {φ : CNF ℕ} {o : Occurrence ℕ}
+    (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
+    Layout.center (φ.distinctVars.idxOf o.lit.1) ∉ crossingSites φ :=
+  fun hp => ((mem_crossingSites φ _).1 hp).2.1 (source_center_mem_positions ho)
+
+/-- Dropping the clause endpoint leaves the source center on its occurrence path. -/
+theorem source_center_mem_dropLast {φ : CNF ℕ} {o : Occurrence ℕ}
+    (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
+    Layout.center (φ.distinctVars.idxOf o.lit.1) ∈ (occurrencePath φ o).dropLast := by
   have hlen := occurrencePath_length_ge_two ho
-  have hp := (occurrencePath_endpoints ho).1
-  rcases hpath : occurrencePath φ o with _ | ⟨p₀, _ | ⟨p₁, rest⟩⟩ <;>
-    simp_all [wire, signal, source_center_not_crossing ho]
+  have hhead := (occurrencePath_endpoints ho).1
+  rw [List.head?_eq_getElem?, List.getElem?_eq_getElem (by omega)] at hhead
+  rw [← Option.some.inj hhead, ← List.getElem_dropLast (by simp only [List.length_dropLast]; omega)]
+  exact List.getElem_mem _
 
 private theorem path_mem_paths_get {φ : CNF ℕ} {o : Occurrence ℕ}
     (ho : o ∈ Cslib.Logic.PL.occurrences φ) {p : Point} (hp : p ∈ occurrencePath φ o) :
@@ -243,75 +226,158 @@ theorem crossing_axis_occurrence_eq {φ : CNF ℕ}
     simp only [Prod.ext_iff, Prod.fst_neg, Prod.snd_neg] at h1 h2
     omega
 
-open Classical in
-private noncomputable def chosenValue (τ : ℕ → Bool) (P : Occurrence ℕ → Prop) : Bool :=
-  if h : ∃ o, P o then τ (Classical.choose h).lit.1 else false
+private def hasTriple (r : Route) (a b c : Point) : Bool :=
+  (List.range (r.length - 2)).any fun i =>
+    (r[i]? == some a) && ((r[i + 1]? == some b) && (r[i + 2]? == some c))
 
-private theorem chosenValue_eq (τ : ℕ → Bool) (P : Occurrence ℕ → Prop)
-    {o : Occurrence ℕ} (ho : P o) (heq : ∀ t, P t → t.lit.1 = o.lit.1) :
-    chosenValue τ P = τ o.lit.1 := by
-  classical
-  have h : ∃ t, P t := ⟨o, ho⟩
-  simpa only [chosenValue, dite_eq_left h] using congrArg τ (heq _ (Classical.choose_spec h))
+private theorem hasTriple_eq_true {r : Route} {a b c : Point} :
+    hasTriple r a b c = true ↔ [a, b, c] <:+: r := by
+  rw [List.infix_iff_getElem?]
+  simp only [hasTriple, List.any_eq_true, List.mem_range, Bool.and_eq_true, beq_iff_eq,
+    List.length_cons, List.length_nil]
+  constructor
+  · rintro ⟨i, hi, ha, hb, hc⟩
+    refine ⟨i, by omega, ?_⟩
+    intro j hj
+    change j < 3 at hj
+    have hj' : j = 0 ∨ j = 1 ∨ j = 2 := by omega
+    rcases hj' with rfl | rfl | rfl
+    · simpa using ha
+    · simpa [Nat.add_comm] using hb
+    · simpa [Nat.add_comm] using hc
+  · rintro ⟨i, hi, h⟩
+    have ha := h 0 (by decide)
+    have hb := h 1 (by decide)
+    have hc := h 2 (by decide)
+    change r[0 + i]? = some a at ha
+    change r[1 + i]? = some b at hb
+    change r[2 + i]? = some c at hc
+    exact ⟨i, by omega, by simpa only [Nat.zero_add] using ha,
+      by simpa only [Nat.add_comm] using hb, by simpa only [Nat.add_comm] using hc⟩
 
-/-- Every source assignment extends compatibly to all actual wire cells and crossover blocks.
-The choice of auxiliary values is logical; this theorem makes no computational claim. -/
-theorem exists_compatible_assignment {φ : CNF ℕ}
-    (hw : ∀ c ∈ φ, c.length ≤ 3) (hv : ∀ v, φ.vars.count v ≤ 3) (τ : ℕ → Bool) :
-    ∃ σ : Variable → Bool,
-      (∀ o ∈ Cslib.Logic.PL.occurrences φ,
-        ∀ c ∈ wire (crossingSites φ) (occurrencePath φ o),
-          σ c.1 = τ o.lit.1 ∧ σ c.2 = τ o.lit.1) ∧
-      (∀ p ∈ crossingSites φ, Crossover.splitFormula.eval (fun v => σ (p, some v)) = true) := by
-  classical
-  let ordinary (p : Point) := chosenValue τ (fun o =>
-    o ∈ Cslib.Logic.PL.occurrences φ ∧ p ∈ (occurrencePath φ o).dropLast)
-  let axis (p d : Point) := chosenValue τ (fun o =>
-    o ∈ Cslib.Logic.PL.occurrences φ ∧ p ∈ occurrencePath φ o ∧
-      StraightThrough (occurrencePath φ o) p d)
-  have hord {o : Occurrence ℕ} (ho : o ∈ Cslib.Logic.PL.occurrences φ) {p : Point}
-      (hp : p ∉ crossingSites φ) (hpo : p ∈ (occurrencePath φ o).dropLast) :
-      ordinary p = τ o.lit.1 :=
-    chosenValue_eq τ _ ⟨ho, hpo⟩ fun _ ht => ordinary_cell_source_eq hw hv ht.1 ho hp ht.2 hpo
-  have haxis {o : Occurrence ℕ} (ho : o ∈ Cslib.Logic.PL.occurrences φ) {p d : Point}
-      (hp : p ∈ crossingSites φ) (hpo : p ∈ occurrencePath φ o)
-      (hs : StraightThrough (occurrencePath φ o) p d) :
-      axis p d = τ o.lit.1 :=
-    chosenValue_eq τ _ ⟨ho, hpo, hs⟩ fun _ ht =>
-      congrArg (fun x => x.lit.1)
-        (crossing_axis_occurrence_eq hw hv ht.1 ho hp ht.2.1 hpo ht.2.2 hs)
-  let cross (p : Point) : Crossover.SplitVariable → Bool :=
-    Classical.choose (Crossover.exists_split_holds (axis p (1, 0)) (axis p (0, 1)))
-  have hcross (p : Point) :=
-    Classical.choose_spec (Crossover.exists_split_holds (axis p (1, 0)) (axis p (0, 1)))
-  let σ : Variable → Bool := fun v => match v.2 with
-    | none => ordinary v.1
-    | some a => cross v.1 a
-  refine ⟨σ, ?_, fun p _ => (hcross p).1⟩
-  intro o ho c hc
-  unfold wire at hc
-  obtain ⟨⟨p, k⟩, hpk, rfl⟩ := List.mem_map.mp hc
-  dsimp only
-  obtain ⟨hk, heq⟩ := List.mem_zipIdx' hpk
-  have hk' : k < (occurrencePath φ o).length := by rw [List.length_dropLast] at hk; omega
-  have heq' : (occurrencePath φ o)[k] = p := (List.getElem_dropLast hk).symm.trans heq.symm
-  have hpod : p ∈ (occurrencePath φ o).dropLast := List.fst_mem_of_mem_zipIdx hpk
-  have hpo : p ∈ occurrencePath φ o := List.dropLast_subset _ hpod
-  by_cases hp : p ∈ crossingSites φ
-  · obtain ⟨hl, hr, hb, ht⟩ := side_cardinal p
-    obtain ⟨ha1, ha2, hb1, hb2⟩ := (hcross p).2
-    have hpair {d : Point} (hs : StraightThrough (occurrencePath φ o) p d)
-        (hminus : cross p (Crossover.splitTerminal (side p (p - d))) = axis p d)
-        (hplus : cross p (Crossover.splitTerminal (side p (p + d))) = axis p d) :
-        σ (signal (crossingSites φ) p ((occurrencePath φ o).getD (k - 1) p)) = τ o.lit.1 ∧
-        σ (signal (crossingSites φ) p ((occurrencePath φ o).getD (k + 1) p)) = τ o.lit.1 := by
-      rcases hs.getD_neighbors (occurrencePath_nodup ho) hk' heq' with
-          ⟨_, _, ⟨hprev, hnext⟩ | ⟨hprev, hnext⟩⟩ <;>
-        rw [hprev, hnext] <;>
-        simp [signal, hp, σ, hminus, hplus, haxis ho hp hpo hs]
-    rcases occurrencePath_crossing_straight hw hv ho hp hpo with hs | hs
-    · exact hpair hs (by rw [hl]; exact ha1) (by rw [hr]; exact ha2)
-    · exact hpair hs (by rw [hb]; exact hb1) (by rw [ht]; exact hb2)
-  · simp [signal, hp, σ, hord ho hp hpod]
+private def straightThroughB (r : Route) (p d : Point) : Bool :=
+  hasTriple r (p - d) p (p + d) || hasTriple r (p + d) p (p - d)
+
+private theorem straightThroughB_eq_true {r : Route} {p d : Point} :
+    straightThroughB r p d = true ↔ StraightThrough r p d := by
+  simp only [straightThroughB, Bool.or_eq_true, hasTriple_eq_true, StraightThrough]
+
+private def pathMatches (φ : CNF ℕ) (p : Point) (axis : Option Point) (o : Occurrence ℕ) : Bool :=
+  let r := occurrencePath φ o
+  axis.elim (decide (p ∈ r.dropLast)) (straightThroughB r p)
+
+/-- Find the source label of the first matching occurrence path. With no axis, look among the
+retained points; with an axis, require the path to pass straight through the point on that axis. -/
+def pathSource? (φ : CNF ℕ) (p : Point) (axis : Option Point) : Option ℕ :=
+  ((Cslib.Logic.PL.occurrences φ).find? (pathMatches φ p axis)).map fun o => o.lit.1
+
+private theorem pathSource?_eq {φ : CNF ℕ} {p : Point} {d : Option Point}
+    {o : Occurrence ℕ} (ho : o ∈ Cslib.Logic.PL.occurrences φ)
+    (hm : pathMatches φ p d o = true)
+    (heq : ∀ t ∈ Cslib.Logic.PL.occurrences φ, pathMatches φ p d t = true → t.lit.1 = o.lit.1) :
+    pathSource? φ p d = some o.lit.1 := by
+  unfold pathSource?
+  cases hfind : (Cslib.Logic.PL.occurrences φ).find? (pathMatches φ p d) with
+  | none => exact False.elim ((List.find?_eq_none.mp hfind o ho) hm)
+  | some t =>
+    exact congrArg some (heq t (List.mem_of_find?_eq_some hfind) (List.find?_some hfind))
+
+/-- The path lookup at a declared source center reads that variable, without degree bounds. -/
+theorem pathSource?_source_center {φ : CNF ℕ} {o : Occurrence ℕ}
+    (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
+    pathSource? φ (Layout.center (φ.distinctVars.idxOf o.lit.1)) none = some o.lit.1 := by
+  refine pathSource?_eq ho (decide_eq_true (source_center_mem_dropLast ho)) fun t ht hm => ?_
+  have he := dropLast_center_eq_source ht (of_decide_eq_true hm) (source_center_mem_positions ho)
+  have hx := congrArg Prod.fst he
+  simp only [Layout.center] at hx
+  exact ((List.idxOf_inj (CNF.mem_distinctVars.mpr (variable_mem_of_mem_occurrences ho))).1
+    (show φ.distinctVars.idxOf o.lit.1 = φ.distinctVars.idxOf t.lit.1 by omega)).symm
+
+/-- The first path through a retained ordinary cell has the same source as every path there. -/
+theorem pathSource?_ordinary {φ : CNF ℕ}
+    (hw : ∀ c ∈ φ, c.length ≤ 3) (hv : ∀ v, φ.vars.count v ≤ 3)
+    {o : Occurrence ℕ} (ho : o ∈ Cslib.Logic.PL.occurrences φ) {p : Point}
+    (hp : p ∉ crossingSites φ) (hpo : p ∈ (occurrencePath φ o).dropLast) :
+    pathSource? φ p none = some o.lit.1 := by
+  refine pathSource?_eq ho (decide_eq_true hpo) fun t ht hm => ?_
+  exact ordinary_cell_source_eq hw hv ht ho hp (of_decide_eq_true hm) hpo
+
+/-- At a selected crossing the first path straight through an axis has that axis's source. -/
+theorem pathSource?_axis {φ : CNF ℕ}
+    (hw : ∀ c ∈ φ, c.length ≤ 3) (hv : ∀ v, φ.vars.count v ≤ 3)
+    {o : Occurrence ℕ} (ho : o ∈ Cslib.Logic.PL.occurrences φ) {p d : Point}
+    (hp : p ∈ crossingSites φ) (hs : StraightThrough (occurrencePath φ o) p d) :
+    pathSource? φ p (some d) = some o.lit.1 := by
+  refine pathSource?_eq ho (straightThroughB_eq_true.mpr hs) fun t ht hm => ?_
+  have hmiddle {r : Route} (h : StraightThrough r p d) : p ∈ r := by
+    rcases h with h | h <;> exact h.sublist.subset (by simp)
+  have ht' := straightThroughB_eq_true.mp hm
+  exact congrArg (fun x => x.lit.1)
+    (crossing_axis_occurrence_eq hw hv ht ho hp (hmiddle ht') (hmiddle hs) ht' hs)
+
+private theorem computable_hasTriple {A : Type} {input : A ↪ List Bool}
+    {r : A → Route} {a b c : A → Point} (hr : ComputableInPolyTime r input encRoute)
+    (ha : ComputableInPolyTime a input encPoint) (hb : ComputableInPolyTime b input encPoint)
+    (hc : ComputableInPolyTime c input encPoint) :
+    ComputableInPolyTime (fun x => hasTriple (r x) (a x) (b x) (c x)) input encBool := by
+  unfold hasTriple
+  have hr' : ComputableInPolyTime (fun x : A × ℕ => r x.1)
+      (encProd input encUnary) (encList encPoint) :=
+    hr.comp (.fst _ _)
+  have hi := ComputableInPolyTime.snd input encUnary
+  refine ComputableInPolyTime.anyWithInput (encA := encUnary)
+    (ComputableInPolyTime.range.comp (.unary_sub' hr.length_list' (.const 2))) ?_
+  have h₀ := ComputableInPolyTime.getElem? (encA := encPoint) hr' hi
+  have h₁ := ComputableInPolyTime.getElem? (encA := encPoint) hr' (by fun_prop :
+    ComputableInPolyTime (fun x : A × ℕ => x.2 + 1) (encProd input encUnary) encUnary)
+  have h₂ := ComputableInPolyTime.getElem? (encA := encPoint) hr' (by fun_prop :
+    ComputableInPolyTime (fun x : A × ℕ => x.2 + 2) (encProd input encUnary) encUnary)
+  fun_prop
+
+private theorem computable_pathMatches {A : Type} {input : A ↪ List Bool}
+    {φ : A → CNF ℕ} {p : A → Point} {d : A → Option Point} {o : A → Occurrence ℕ}
+    (hφ : ComputableInPolyTime φ input encCNF) (hp : ComputableInPolyTime p input encPoint)
+    (hd : ComputableInPolyTime d input (encSilentOption encPoint))
+    (ho : ComputableInPolyTime o input (encOccurrence encNat)) :
+    ComputableInPolyTime (fun x => pathMatches (φ x) (p x) (d x) (o x)) input encBool := by
+  have hr := computableInPolyTime_occurrencePath.comp (hφ.prod ho)
+  have hdrop : ComputableInPolyTime (fun x => (occurrencePath (φ x) (o x)).dropLast)
+      input (encList encPoint) := by
+    simp only [List.dropLast_eq_take]
+    have hr' : ComputableInPolyTime (fun x => occurrencePath (φ x) (o x))
+        input (encList encPoint) := hr
+    fun_prop
+  unfold pathMatches
+  refine ComputableInPolyTime.optionElimWithInput hd (.decide_mem hdrop hp) ?_
+  have hf := ComputableInPolyTime.fst input encPoint
+  have hq := hp.comp hf
+  have ha : ComputableInPolyTime (fun x : A × Point => p x.1 - x.2)
+      (encProd input encPoint) encPoint := by
+    have hsub : ComputableInPolyTime (fun q : Point × Point =>
+        (q.1.1 - q.2.1, q.1.2 - q.2.2)) (encProd encPoint encPoint) encPoint := by
+      unfold encPoint
+      fun_prop
+    exact hsub.comp (hq.prod (.snd _ _))
+  have hb := computableInPolyTime_pointAdd.comp (hq.prod (.snd _ _))
+  have h₁ := computable_hasTriple (hr.comp hf) ha hq hb
+  have h₂ := computable_hasTriple (hr.comp hf) hb hq ha
+  unfold straightThroughB
+  fun_prop
+
+/-- Path lookup runs in native polynomial time; the search is over syntactic occurrences and
+route positions, not over the domain of binary variable labels or coordinates. -/
+theorem computableInPolyTime_pathSource? {A : Type} {input : A ↪ List Bool}
+    {φ : A → CNF ℕ} {p : A → Point} {d : A → Option Point}
+    (hφ : ComputableInPolyTime φ input encCNF) (hp : ComputableInPolyTime p input encPoint)
+    (hd : ComputableInPolyTime d input (encSilentOption encPoint)) :
+    ComputableInPolyTime (fun x => pathSource? (φ x) (p x) (d x))
+      input (encSilentOption encNat) := by
+  unfold pathSource?
+  have hf := ComputableInPolyTime.fst input (encOccurrence encNat)
+  have hfind := ComputableInPolyTime.findWithInput
+    (test := fun x o => pathMatches (φ x) (p x) (d x) o)
+    ((Cslib.Logic.PL.computableInPolyTime_occurrences encNat).comp hφ)
+    (computable_pathMatches (hφ.comp hf) (hp.comp hf) (hd.comp hf) (.snd _ _))
+  fun_prop
 
 end Cslib.Complexity.SAT.PlanarCompile

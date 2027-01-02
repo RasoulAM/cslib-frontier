@@ -555,7 +555,8 @@ private theorem shiftFreeze_map_algebraMap {K L : Type*} [CommSemiring K] [CommS
       (MvPolynomial.map (algebraMap K L)) =
       (MvPolynomial.map (algebraMap K L)).comp (shiftFreeze a F₀).toRingHom :=
     MvPolynomial.ringHom_ext (fun _ => by simp [shiftFreeze]) fun i => by
-      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, map_X, shiftFreeze,
+      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass,
+        RingHom.coe_ofClass, map_X, shiftFreeze,
         aeval_X]
       split_ifs <;> simp
   exact congrArg (fun g : MvPolynomial (Fin n) K →+* MvPolynomial (Fin n) L => g f) h

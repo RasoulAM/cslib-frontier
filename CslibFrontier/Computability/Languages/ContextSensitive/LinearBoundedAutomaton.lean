@@ -8,8 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import Cslib.Computability.Machines.Turing.MultiTape.Space
+public import Cslib.Computability.Machines.Turing.MultiTape.Space.Basic
 public import Mathlib.Computability.Language
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondeterministic
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 /-!

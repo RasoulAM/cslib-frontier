@@ -320,7 +320,7 @@ private theorem exists_coded_bundle (ν₀ : FieldNaming) (L₀ : ℕ) (mid : St
     (hp'_ext : ∀ i (z : Fin L₀ → Bool),
       eval (bitPoint z) (p' i) = bitVal (GaloisField i.1 i.2) (f' z))
     (hp'_inv : ∀ (i : FieldOrder) (g : GaloisField i.1 i.2 ≃+* GaloisField i.1 i.2),
-      map (g : GaloisField i.1 i.2 →+* GaloisField i.1 i.2) (p' i) = p' i)
+      map g.toRingHom (p' i) = p' i)
     (hp'_locked : ∀ e : ExtensionQuery, encExtensionQuery e ∈ mid.locked →
       ∀ h : e.point.length = L₀,
         eval (fun j => ν₀ e.code (e.point.get (j.cast h.symm))) (p' e.fieldOrder) =

@@ -230,10 +230,11 @@ theorem ComputableInOWithOutput.stackLoop {δ α γ : Type} {encIn : δ ↪ List
     (TH := fun a => cH * (Th a + 1)) (SH' := fun a => cH * (Sh a + 1) + (kk - kH))
     (TP := fun z => cP * (Tr z + 1)) (SP' := fun z => cP * (Sr z + 1) + (kk - kP))
     (TN := fun z => cN * (Tr z + 1)) (SN' := fun z => cN * (Sr z + 1) + (kk - kN))
-    (fun a => (hH a).extendTapes (Fin.castLEEmb hkH))
-    (fun z => (hP z).extendTapes (Fin.castLEEmb hkP))
-    (fun z => (hN z).extendTapes (Fin.castLEEmb hkN))
-    (fun i => L.step^[i] (init x, [])) (n x) ((hI x).extendTapes (Fin.castLEEmb hkI)) rfl
+    (fun a => computesTidily_iff_transformsInSpace.mp ((hH a).extendTapes (Fin.castLEEmb hkH)))
+    (fun z => computesTidily_iff_transformsInSpace.mp ((hP z).extendTapes (Fin.castLEEmb hkP)))
+    (fun z => computesTidily_iff_transformsInSpace.mp ((hN z).extendTapes (Fin.castLEEmb hkN)))
+    (fun i => L.step^[i] (init x, [])) (n x)
+    (computesTidily_iff_transformsInSpace.mp ((hI x).extendTapes (Fin.castLEEmb hkI))) rfl
     (fun i => Function.iterate_succ_apply' _ _ _) (hrun x) (hstop x) (hempty x)
   set c0 := cP + cN + cH + 100 with hc0
   set d0 := cP + cN + cH + 25 * kk + 300 with hd0

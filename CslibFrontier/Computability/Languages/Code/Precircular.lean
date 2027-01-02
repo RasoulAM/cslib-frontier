@@ -238,7 +238,7 @@ private theorem isPrecircularCode_zeroZero :
 theorem not_isCircularCode_zeroZero :
     ¬IsCircularCode ({[false, false]} : Set (List Bool)) :=
   fun h => h [[false, false]] [false, false] []
-    (forall_mem_singleton.2 (Set.mem_singleton _)) (Set.mem_singleton _) (by simp) [false]
+    (forall_mem_singleton.2 (Set.mem_singleton_self _)) (Set.mem_singleton_self _) (by simp) [false]
     (by simp) (by simp) rfl
 
 private theorem isPrefixFree_zeroZero : IsPrefixFree ({[false, false]} : Set (List Bool)) := by

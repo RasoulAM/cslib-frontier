@@ -253,7 +253,7 @@ variable {p : ℕ} [Fact p.Prime] {F : Type*} [Field F] [CharP F p]
 /-- Characteristic-`p` subtraction identity `(a - b) ^ (p ^ k) = a ^ (p ^ k) - b ^ (p ^ k)`. -/
 theorem sub_pow_prime_pow (k : ℕ) (a b : F) :
     (a - b) ^ (p ^ k) = a ^ (p ^ k) - b ^ (p ^ k) := by
-  have h := add_pow_char_pow (a - b) b p k
+  have h := add_pow_char_pow p k (a - b) b
   rw [sub_add_cancel] at h
   exact eq_sub_of_add_eq h.symm
 
@@ -302,7 +302,7 @@ private theorem pLinearized_comp_X_sub_C {s : ℕ} (a : Fin (s + 1) → F) (y : 
     Polynomial.X_comp, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
     Polynomial.eval_pow, Polynomial.eval_X, map_sum, ← Finset.sum_sub_distrib]
   refine Finset.sum_congr rfl fun j _ => ?_
-  have h := add_pow_char_pow (X - C y) (C y) p (s - j.val)
+  have h := add_pow_char_pow p (s - j.val) (X - C y) (C y)
   rw [sub_add_cancel, ← map_pow] at h
   rw [eq_sub_of_add_eq h.symm, mul_sub, map_mul]
 

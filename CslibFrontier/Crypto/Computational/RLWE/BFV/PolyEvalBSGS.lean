@@ -72,7 +72,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.BFV.bfvScalarMul`: BFV plaintext integer-scalar multiplication.
 * `Cslib.Crypto.RLWE.BFV.bfvPolyEvalBSGS`, `Cslib.Crypto.RLWE.BFV.bfvPolyEvalBSGSNoise`: computable
-  homomorphic BFV BSGS evaluator and matching worst-case `ℕ` noise bound.
+  homomorphic BFV BSGS evaluator and matching worst-case `ℕ` noise bound, together with the
+  unfolding equation `Cslib.Crypto.RLWE.BFV.bfvPolyEvalBSGS_eq`.
 
 ## Main results
 
@@ -178,6 +179,18 @@ def bfvPolyEvalBSGS {d q : ℕ} (t b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     bfvScalarMul (trivialCt t (0 : Negacyclic ℤ d))
     (trivialCt t (plainLift (1 : Negacyclic (ZMod t) d)))
     k r cs ct
+
+/-- Unfolding equation exposing the `polyEvalBSGSWith` body of `bfvPolyEvalBSGS`. -/
+theorem bfvPolyEvalBSGS_eq {d q : ℕ} (t b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (k r : ℕ) (cs : ℕ → ℤ) (ct : Ciphertext d q) :
+    bfvPolyEvalBSGS t b ℓ rlk k r cs ct =
+      polyEvalBSGSWith
+        (fun x y => materializeCiphertext (x + y))
+        (fun x y => materializeCiphertext (mul t b ℓ rlk x y))
+        bfvScalarMul (trivialCt t (0 : Negacyclic ℤ d))
+        (trivialCt t (plainLift (1 : Negacyclic (ZMod t) d)))
+        k r cs ct := by
+  rfl
 
 /-- Evaluating `bfvPolyEvalBSGS` at baby-step width `k = 0` immediately returns `trivialCt t 0`. -/
 @[simp]

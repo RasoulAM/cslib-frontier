@@ -21,9 +21,10 @@ import Mathlib.Tactic.Ring
 /-!
 # Catalytic Borodin–Cook–Pippenger & Savitch (KMPS Theorems 3 & 6)
 
-Formalizes Theorems 3 and 6 of Koucký–Mertz–Pyne–Sami ([KouckyMertzPyneSami2025],
-arXiv:2504.08444v1, §1.3 & §3.1): for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)`
-(without any space-constructibility assumption on `s` or `c`),
+Formalizes Theorems 3 and 6 of Koucký-Mertz-Pyne-Sami ([KouckyMertzPyneSami2025],
+arXiv:2504.08444v1, §1.3 & §3.1): for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` and
+`AdmissibleCatalystBound s c` (addressability `c(n) ≤ 2 ^ s(n)` and `O(s)`-space computability
+of `c`, supplied by `CPrSPACE`/`CNSPACE`, without any space-constructibility assumption on `s`),
 
 `CPrSPACE(s, c) ⊆ CSPACE(O(s^2), O(c))` and `CNSPACE(s, c) ⊆ CSPACE(O(s^2), O(c))`.
 
@@ -1589,15 +1590,16 @@ namespace Cslib.Complexity
 open CatalyticStep Matrix
 open _root_.Turing _root_.Turing.MultiTapeTM _root_.Turing.MultiTapeMachine
 
-/-- **KMPS Theorem 6 (Catalytic Borodin–Cook–Pippenger Theorem)**
+/-- **KMPS Theorem 6 (Catalytic Borodin-Cook-Pippenger Theorem)**
 ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §1.3 & §3.1, Theorem 6):
-for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` (with `c(n) ≤ 2 ^ s(n)` supplied by `CPrSPACE`
-and no space-constructibility assumption on `s` or `c`),
+for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` (with `AdmissibleCatalystBound s c` supplied by
+`CPrSPACE`, requiring addressability `c(n) ≤ 2 ^ s(n)` and `O(s)`-space computability of `c`
+without any space-constructibility assumption on `s`),
 `CPrSPACE(s, c) ⊆ CSPACE(O(s^2), O(c))`.
 
 Under `CPrSPACE`'s tie rule (`CPrL.lean`), yes instances have acceptance probability `p > 1/2`
 and no instances have `p ≤ 1/2` (ties reject); this makes Lean's admitted class `CPrSPACE` at
-least as large—and the implication into `CSPACE(O(s^2), O(c))` at least as strong—as KMPS's
+least as large, and the implication into `CSPACE(O(s^2), O(c))` at least as strong, as KMPS's
 strict `> 1/2` correctness threshold on both sides. -/
 theorem CPrSPACE_subset_CSPACE_sq {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
@@ -1609,7 +1611,7 @@ theorem CPrSPACE_subset_CSPACE_sq {α : Type} {enc : α ↪ List Bool} {s c : �
   let eS := Fintype.equivFin State
   let cardS := Fintype.card State
   let D_c := kmpsGenCatFactor k cardS
-  obtain ⟨C_B, hB_enc⟩ := kmpsGen_encNat_regBound_le k cardS hlog haddr
+  obtain ⟨C_B, hB_enc⟩ := kmpsGen_encNat_regBound_le k cardS hlog haddr.addr
   let DmaxFn (n : ℕ) : ℕ := 2 * (kmpsGenBConst k cardS * (s n + 1)) + 4
   let BFn (n : ℕ) : ℕ := D_c * (c n + 1) + kmpsGenRegBound k cardS n (s n) (c n)
   let LFn (n : ℕ) : ℕ := 2048 * (DmaxFn n + 1) * (C_B * (s n + 1) + 2) + 1024
@@ -1643,7 +1645,7 @@ theorem CPrSPACE_subset_CSPACE_sq {α : Type} {enc : α ↪ List Bool} {s c : �
             { hlenCat := hlenM, hp := hp36.symm ▸ hpComp.toKMPSCoreParamsOk, hsmall := hsmM,
               hoffB := hex36.trans (hp36.symm ▸ hpComp.extraBase_le_B),
               hoffC := hex36.trans (hp36.symm ▸ hpComp.extraBase_le_cTot),
-              hDmax := hp36.symm ▸ kmpsGenParams_dPow_le (hlog n) hs' (haddr n),
+              hDmax := hp36.symm ▸ kmpsGenParams_dPow_le (hlog n) hs' (haddr.addr n),
               hlPow_eq := hp36 ▸ rfl,
               hlPow_le_B := hp36.symm ▸ (show (kmpsGenParams k cardS n s' (c n) 0).lPow ≤
                 kmpsGenRegBound k cardS n s' (c n) by
@@ -1675,8 +1677,9 @@ theorem CPrSPACE_subset_CSPACE_sq {α : Type} {enc : α ↪ List Bool} {s c : �
 
 /-- **KMPS Theorem 3 (Catalytic Savitch Theorem)**
 ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §1.3 & §3.1, Theorem 3):
-for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` (with `c(n) ≤ 2 ^ s(n)` supplied by `CNSPACE`
-and no space-constructibility assumption on `s` or `c`),
+for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` (with `AdmissibleCatalystBound s c` supplied by
+`CNSPACE`, requiring addressability `c(n) ≤ 2 ^ s(n)` and `O(s)`-space computability of `c`
+without any space-constructibility assumption on `s`),
 `CNSPACE(s, c) ⊆ CSPACE(O(s^2), O(c))`, obtained directly by composing `CNSPACE_subset_CPrSPACE`
 with `CPrSPACE_subset_CSPACE_sq`. -/
 theorem CNSPACE_subset_CSPACE_sq {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
@@ -1684,6 +1687,38 @@ theorem CNSPACE_subset_CSPACE_sq {α : Type} {enc : α ↪ List Bool} {s c : ℕ
     {A : Set α} (hA : A ∈ CNSPACE enc s c) :
     ∃ D D_c : ℕ, A ∈ CSPACE enc (fun n => D * (s n + 1) ^ 2) (fun n => D_c * (c n + 1)) :=
   CPrSPACE_subset_CSPACE_sq hlog hsc (CNSPACE_subset_CPrSPACE hA)
+
+/-- Larger-catalyst corollary of KMPS Theorem 6: for any admissible catalyst length
+`c' n ≥ D_c * (c n + 1)` at quadratic clean space `O(s^2)`, `CPrSPACE(s, c)` embeds into
+`CSPACE(O(s^2), c')` via `CSPACE_mono_catalyst`. -/
+theorem CPrSPACE_subset_CSPACE_sq_of_le {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
+    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
+    {A : Set α} (hA : A ∈ CPrSPACE enc s c) :
+    ∃ D_c : ℕ, ∀ (D₁ : ℕ) (c' : ℕ → ℕ), (∀ n, D_c * (c n + 1) ≤ c' n) →
+      AdmissibleCatalystBound (fun n => D₁ * (s n + 1) ^ 2) c' →
+      ∃ D : ℕ, A ∈ CSPACE enc (fun n => D * (s n + 1) ^ 2) c' := by
+  obtain ⟨D₀, D_c, hmem⟩ := CPrSPACE_subset_CSPACE_sq hlog hsc hA
+  refine ⟨D_c, fun D₁ c' hle hc' => ?_⟩
+  let D₂ := max D₀ D₁
+  have hmem₂ : A ∈ CSPACE enc (fun n => D₂ * (s n + 1) ^ 2) (fun n => D_c * (c n + 1)) :=
+    CSPACE_mono_space (fun n => Nat.mul_le_mul_right _ (le_max_left D₀ D₁)) hmem
+  have hc'₂ : AdmissibleCatalystBound (fun n => D₂ * (s n + 1) ^ 2) c' :=
+    hc'.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D₀ D₁)
+  obtain ⟨Dm, hsub⟩ := CSPACE_mono_catalyst (enc := enc) hle hc'₂
+  exact ⟨Dm * (D₂ + 1), CSPACE_mono_space (fun n => by
+    have hsq : 1 ≤ (s n + 1) ^ 2 := Nat.one_le_pow 2 (s n + 1) (Nat.succ_pos _)
+    nlinarith) (hsub hmem₂)⟩
+
+/-- Larger-catalyst corollary of KMPS Theorem 3 (Catalytic Savitch): for any admissible catalyst
+length `c' n ≥ D_c * (c n + 1)` at quadratic clean space `O(s^2)`, `CNSPACE(s, c)` embeds into
+`CSPACE(O(s^2), c')`. -/
+theorem CNSPACE_subset_CSPACE_sq_of_le {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
+    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
+    {A : Set α} (hA : A ∈ CNSPACE enc s c) :
+    ∃ D_c : ℕ, ∀ (D₁ : ℕ) (c' : ℕ → ℕ), (∀ n, D_c * (c n + 1) ≤ c' n) →
+      AdmissibleCatalystBound (fun n => D₁ * (s n + 1) ^ 2) c' →
+      ∃ D : ℕ, A ∈ CSPACE enc (fun n => D * (s n + 1) ^ 2) c' :=
+  CPrSPACE_subset_CSPACE_sq_of_le hlog hsc (CNSPACE_subset_CPrSPACE hA)
 
 -- Concrete non-vacuity checks: KMPS Theorems 3 & 6 apply to `s(n) = n + 1`, `c(n) = 2 ^ n`.
 private example {α : Type} {enc : α ↪ List Bool} {A : Set α}

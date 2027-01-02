@@ -5,6 +5,7 @@
 #   scripts/worktree.sh create <branch> [dir_name] [base_ref]
 #                              [--copy-cslib | --copy-packages | --source-only] [--force-reset]
 #   scripts/worktree.sh seed <worktree_path> [--copy-cslib | --copy-packages]
+#   scripts/worktree.sh check-cache <worktree_path>
 #   scripts/worktree.sh list
 #   scripts/worktree.sh prune-merged [base_ref] [--dry-run]
 #
@@ -49,6 +50,7 @@ case "${1:-}" in
 Usage:
   scripts/worktree.sh create <branch> [dir_name] [base_ref] [--copy-cslib | --copy-packages | --source-only] [--force-reset]
   scripts/worktree.sh seed <worktree_path> [--copy-cslib | --copy-packages]
+  scripts/worktree.sh check-cache <worktree_path>
   scripts/worktree.sh list
   scripts/worktree.sh prune-merged [base_ref] [--dry-run]
 EOF
@@ -577,6 +579,10 @@ cmd="${1:-list}"
 shift || true
 
 case "$cmd" in
+  check-cache)
+    # Validate an already materialized worktree before a caller runs its own bootstrap.
+    refuse_primary_or_symlink_target "${1:?Usage: scripts/worktree.sh check-cache <worktree_path>}" seed
+    ;;
   create)
     branch="${1:?Usage: scripts/worktree.sh create <branch> [dir_name] [base_ref] [--copy-cslib | --copy-packages | --source-only] [--force-reset]}"
     shift

@@ -156,8 +156,7 @@ theorem exists_isRegionStorage_of_check (h : c.check G r d = true) :
       simpa using norm_le_pi_norm (Fin.append z w) (Fin.castAdd m i)
     have h₁ := mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (norm_nonneg _) hz 2) hδ.le
     have h₂ : 0 ≤ δ * ‖z‖ ^ 2 := by positivity
-    rw [dotProduct_mulVec z, ← mulVec_transpose, show ((ofLists n n c.P).map ((↑) : ℚ → ℝ))ᵀ = _ by
-      simpa using hpos.isHermitian.eq]
+    rw [dotProduct_mulVec z, ← mulVec_transpose, hpos.isHermitian.isSymm.eq]
     linarith
 
 end ClipRegionCert

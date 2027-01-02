@@ -425,7 +425,7 @@ theorem size_toFormula {d : ℕ} (op : AltOp) (f : AltFormula n d) :
   | zero => rfl
   | succ d ih =>
     cases op <;> simp only [toFormula, Formula.size_gate, ih, size] <;>
-      rw [← List.sum_ofFn, List.ofFn_comp', List.ofFn_get] <;> omega
+      rw [← List.sum_ofFn, List.ofFn_comp, List.ofFn_get] <;> omega
 
 /-- An alternating formula of depth `d` translates to a formula of depth at most `d`. -/
 @[circuit_bound]

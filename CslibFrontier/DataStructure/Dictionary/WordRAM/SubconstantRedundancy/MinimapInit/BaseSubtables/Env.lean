@@ -51,6 +51,7 @@ namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy
 
 open Cslib.WordRAM Cslib.WordRAM.Realization Cslib.DataStructure Cslib.DataStructure.Memory
 open BitPackedArray Bitstream LeafMinimap LeafMinimapReplace SchemeSampler
+open Cslib.DataStructure.Succinct
 
 /-- Runtime descriptor extending `MinimapScanEnv` with scratch round-buffer offset `bufOff`
 (`nLeaf` entries of `slotBits` bits) for Stage 4b (`BaseSubtables`). -/
@@ -318,7 +319,8 @@ theorem scanCircle_at_round {roundIdx : ℕ} {env : MinimapBaseSubEnv}
   have hperm : ∀ z : Fin (env.mm.uLeaf + env.mm.nLeaf),
       perm z.val = (scheme ⟨roundIdx, hrnd⟩ z).val := fun z => by
     simpa only [perm, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc] using hsch ⟨roundIdx, hrnd⟩ z
-  have hact := round_act_mem_iff A B hA hB
+  have hact := round_act_mem_iff A B (act := act) hA fun b => by
+    simpa only [act, Nat.add_assoc] using hB b
   have hnz := (scanCircleStepPure_nextZ_spec (scheme ⟨roundIdx, hrnd⟩) A B a haA act perm
     hact hperm).1
   have hsp := scanCircleStepPure_spec (scheme ⟨roundIdx, hrnd⟩) A B a haA act perm hact hperm

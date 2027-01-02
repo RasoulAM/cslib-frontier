@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Christian Reitwiessner, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Christian Reitwiessner, Samuel Schlesinger
+Authors: Christian Reitwiessner, Samuel Schlesinger, Brandon Weeks
 -/
 
 module
@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Cslib.Probability.StatisticalDistance
 public import CslibFrontier.Probability.Divergence
+public import CslibFrontier.Probability.Divergence.ChiSquareDensity
 public import CslibFrontier.Probability.FDivergence
 public import CslibFrontier.Probability.Hellinger
 public import CslibFrontier.Probability.IID
@@ -235,6 +236,12 @@ theorem one_add_echiSquare_eq_tsum (p q : PMF α) :
       _ = ∑' a, (p a ^ 2 / q a + q a) := tsum_congr hpt
       _ = (∑' a, p a ^ 2 / q a) + 1 := by rw [tsum_add, q.tsum_coe]
   exact (ENNReal.add_left_inj ENNReal.one_ne_top).mp hsum
+
+/-- The measure and mass-function definitions agree on countable alphabets,
+including infinite values and singular laws. -/
+theorem chiSquareDiv_toMeasure [MeasurableSpace α] [MeasurableSingletonClass α] [Countable α]
+    (p q : PMF α) : chiSquareDiv p.toMeasure q.toMeasure = echiSquare p q := by
+  simp only [echiSquare_eq_efDiv, efDiv_top_eq_lintegral, chiSquareDiv, chiSquareGen]
 
 /-- Multiplicative tensorization of `1 + echiSquare` over finite independent products, valid
 without any support assumption. -/

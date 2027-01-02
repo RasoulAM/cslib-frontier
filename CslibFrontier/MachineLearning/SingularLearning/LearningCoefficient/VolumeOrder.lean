@@ -311,7 +311,7 @@ private theorem tailMass_step [DecidableEq ι] (ha : ∀ i, 0 < a i) (hr : 0 < r
   have h2 := measureReal_sdiff_add_inter ht (level_fin a r s (n + u))
   have eq1 := inner_tailMass ha hr (insert i s) i n hu'
   have eq2 := inner_tailMass ha hr s i (n + u) hu'
-  rw [ite_eq_left (mem_insert_self ..)] at eq1
+  rw [ite_eq_left (Finset.mem_insert_self i s)] at eq1
   rw [ite_eq_right hi] at eq2
   rw [eq1] at h1
   rw [eq2] at h2

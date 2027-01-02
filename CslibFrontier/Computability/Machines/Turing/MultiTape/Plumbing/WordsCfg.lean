@@ -35,6 +35,38 @@ namespace Turing
 
 variable {k : ℕ} {State Symbol : Type*}
 
+/-- The configuration whose work tape `i` holds exactly the word `ws i` with its head at the
+start, whose input head is at the start of the input, in state `q` with output `out`. -/
+@[expose, simps]
+def wordsCfg (input : List Symbol) (q : Option State)
+    (ws : Fin k → List Symbol) (out : List Symbol) : Cfg k Symbol State input :=
+  ⟨q, 1, fun i => tapeOfList (ws i), fun _ => 0, out⟩
+
+/-- Remapping the state of a `wordsCfg` remaps its state and leaves the words alone. -/
+@[simp]
+lemma mapState_wordsCfg {State' : Type*} (φ : Option State → Option State')
+    (input : List Symbol) (q : Option State) (ws : Fin k → List Symbol) (out : List Symbol) :
+    (wordsCfg input q ws out).mapState φ = wordsCfg input (φ q) ws out := rfl
+
+/-- Changing the state of a `wordsCfg` leaves the words alone. -/
+@[simp]
+lemma withState_wordsCfg {State' : Type*} (input : List Symbol) (q : Option State)
+    (ws : Fin k → List Symbol) (out : List Symbol) (q' : Option State') :
+    (wordsCfg input q ws out).withState q' = wordsCfg input q' ws out := rfl
+
+/-- Prepending a word to the output of a `wordsCfg` prepends it to the output word. -/
+@[simp]
+lemma prependOutput_wordsCfg (input : List Symbol) (q : Option State)
+    (ws : Fin k → List Symbol) (out pre : List Symbol) :
+    (wordsCfg input q ws out).prependOutput pre = wordsCfg input q ws (pre ++ out) := rfl
+
+/-- The initial configuration is the word configuration with blank tapes and no output. -/
+lemma Cfg.init_eq_wordsCfg (q₀ : State) (input : List Symbol) :
+    Cfg.init (k := k) q₀ input = wordsCfg input (some q₀) (fun _ => []) [] := by
+  refine Cfg.ext rfl rfl ?_ rfl rfl
+  funext i
+  simp [Cfg.init, wordsCfg]
+
 /-- `tapeOfList` is injective on words. -/
 theorem tapeOfList_injective : Function.Injective (@tapeOfList Symbol) := by
   intro u v h

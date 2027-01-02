@@ -12,7 +12,8 @@ public import CslibFrontier.Computability.Complexity.Classes.Selective
 public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Computability.Complexity.Problems.SAT
 public import CslibFrontier.Computability.Complexity.Reduction.TuringAutoreducible
-import CslibFrontier.Computability.Complexity.Classes.Selective.Chain
+import CslibFrontier.Computability.Complexity.Classes.Selective.Covering
+import CslibFrontier.Computability.Complexity.Classes.Selective.Fold
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Extension
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Filter
@@ -903,23 +904,17 @@ theorem DisjunctiveDownwardSelfReducible.mem_P_of_mem_PSel {α : Type} {enc : α
   · simp [disjStep, hr0, hA a]
   · let tail := (List.range (r a - 1)).map fun j => q (a, j + 1)
     let win := selectorWinner g (q (a, 0)) tail
-    have hmem : ∃ j < r a, win = q (a, j) := by
-      rcases List.mem_cons.mp (selectorWinner_mem_cons g (q (a, 0)) tail) with h0 | htl
-      · exact ⟨0, Nat.pos_of_ne_zero hr0, h0⟩
-      · obtain ⟨j, hj, hjeq⟩ := List.mem_map.mp htl
-        have hjr := List.mem_range.mp hj
-        exact ⟨j + 1, by omega, hjeq.symm⟩
-    obtain ⟨j, hj, hwin_eq⟩ := hmem
+    have hqueries : q (a, 0) :: tail = (List.range (r a)).map (fun j => q (a, j)) := by
+      obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero hr0
+      simp only [tail, hn, Nat.succ_sub_one, List.range_succ_eq_map, List.map_cons,
+        List.map_map, Function.comp_def, Nat.succ_eq_add_one]
+    have hmem : win ∈ q (a, 0) :: tail := selectorWinner_mem_cons g (q (a, 0)) tail
+    rw [hqueries] at hmem
+    obtain ⟨j, hj, hwin_eq⟩ := List.mem_map.mp hmem
     have hwin_iff : a ∈ A ↔ win ∈ A := by
-      rw [hA a, ite_eq_right hr0]
-      refine ⟨fun ⟨m, hm, hmA⟩ => selectorWinner_mem hsel (q (a, 0)) tail ?_,
-        fun hw => ⟨j, hj, hwin_eq ▸ hw⟩⟩
-      cases m with
-      | zero => exact ⟨q (a, 0), List.mem_cons_self, hmA⟩
-      | succ m =>
-        exact ⟨q (a, m + 1), List.mem_cons_of_mem _
-          (List.mem_map.mpr ⟨m, List.mem_range.mpr (by omega), rfl⟩), hmA⟩
-    simp [disjStep, hr0, tail, win, hwin_eq ▸ hlen a j hj, hwin_iff]
+      simp only [hA a, ite_eq_right hr0, win, selectorWinner_mem_iff hsel, hqueries,
+        List.mem_map, List.mem_range, exists_exists_and_eq_and]
+    simp [disjStep, hr0, tail, win, hwin_eq ▸ hlen a j (List.mem_range.mp hj), hwin_iff]
 
 /-- **Conjunctively downward self-reducible `P`-selective sets lie in `P`**, for every encoding
 (independently of `Set.range enc ∈ P encBits`), by De Morgan duality with
@@ -1230,7 +1225,8 @@ private theorem btStep_spec_branch {k : ℕ} {Control : Type} {A T : Set (List B
       have hpq : pred q = true := Bool.eq_true_of_not_eq_false fun hf =>
         hdiff (hagree_false q hq_run hf hxT)
       have hq_L : q ∈ q₀ :: rest := hL ▸ List.mem_filter.mpr ⟨hq_run, hpq⟩
-      exact selectorWinner_mem hselT q₀ rest ⟨q, hq_L, hdiff_mem q hpq hdiff⟩, fun hwT => by
+      exact (selectorWinner_mem_iff hselT q₀ rest).2 ⟨q, hq_L, hdiff_mem q hpq hdiff⟩,
+      fun hwT => by
       have hncov : selectorCovers gT w x ≠ true := by
         simpa [hpred w] using hpred_w
       exact selectorCovers_mem hselT ((selectorCovers_total gT x w).resolve_right hncov) hwT⟩

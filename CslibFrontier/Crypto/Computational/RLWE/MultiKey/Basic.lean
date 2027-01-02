@@ -11,9 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Decrypt
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging
 
-import Mathlib.Tactic.Abel
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
 
 /-!
 # Multi-Key Ring-LWE FHE: Extension, Relinearization, and Partial Decryption
@@ -208,17 +206,6 @@ structure MKQuadCiphertext (n d q : ℕ) where
   c1 := fun i => -(ct₁.masks i * ct₂.body + ct₂.masks i * ct₁.body)
   c2 := fun i j => ct₁.masks i * ct₂.masks j
 
-private def polyToVec {R : Type*} {d : ℕ} (p : Negacyclic R d) : Vector R d :=
-  Vector.ofFn p.coeffs
-
-private def vecToPoly {R : Type*} {d : ℕ} (v : Vector R d) : Negacyclic R d :=
-  Negacyclic.ofCoeffs fun r => v[r.val]
-
-private theorem vecToPoly_polyToVec {R : Type*} {d : ℕ} (p : Negacyclic R d) :
-    vecToPoly (polyToVec p) = p := by
-  ext r
-  exact Vector.getElem_ofFn r.isLt
-
 /-- Materialized `Vector`-backed compiler implementation of `tensorMul`, tabulating the input
 masks and bodies together with `c0`, `c1 i`, and `c2 i j` into `Vector (ZMod q) d` tables once so
 downstream coefficient reads do not re-evaluate negacyclic products. -/
@@ -227,11 +214,12 @@ def tensorMulImpl {n d q : ℕ} (ct₁ ct₂ : MKCiphertext n d q) : MKQuadCiphe
   let b₁ : Vector (ZMod q) d := polyToVec ct₁.body
   let m₂ : Vector (Vector (ZMod q) d) n := Vector.ofFn fun i => polyToVec (ct₂.masks i)
   let b₂ : Vector (ZMod q) d := polyToVec ct₂.body
-  let c0Vec : Vector (ZMod q) d := polyToVec (vecToPoly b₁ * vecToPoly b₂)
+  let c0Vec : Vector (ZMod q) d := negacyclicMulVec b₁ b₂
   let c1Tbl : Vector (Vector (ZMod q) d) n := Vector.ofFn fun i =>
-    polyToVec (-(vecToPoly m₁[i.val] * vecToPoly b₂ + vecToPoly m₂[i.val] * vecToPoly b₁))
+    let s := negacyclicMulAddVec (negacyclicMulVec m₁[i.val] b₂) m₂[i.val] b₁
+    Vector.ofFn fun r => -s[r.val]
   let c2Tbl : Vector (Vector (Vector (ZMod q) d) n) n := Vector.ofFn fun i =>
-    Vector.ofFn fun j => polyToVec (vecToPoly m₁[i.val] * vecToPoly m₂[j.val])
+    Vector.ofFn fun j => negacyclicMulVec m₁[i.val] m₂[j.val]
   { c0 := vecToPoly c0Vec
     c1 := fun i => vecToPoly c1Tbl[i.val]
     c2 := fun i j => vecToPoly c2Tbl[i.val][j.val] }
@@ -239,7 +227,13 @@ def tensorMulImpl {n d q : ℕ} (ct₁ ct₂ : MKCiphertext n d q) : MKQuadCiphe
 /-- Compiled code replaces `tensorMul` with `tensorMulImpl`. -/
 @[csimp] theorem tensorMul_eq_tensorMulImpl : @tensorMul = @tensorMulImpl := by
   funext n d q ct₁ ct₂
-  simp only [tensorMul, tensorMulImpl, Vector.getElem_ofFn, Fin.eta, vecToPoly_polyToVec]
+  have hneg (v : Vector (ZMod q) d) :
+      vecToPoly (Vector.ofFn fun r : Fin d => -v[r.val]) = -vecToPoly v := by
+    ext r
+    simp only [vecToPoly, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply, Vector.getElem_ofFn,
+      Negacyclic.coeffs_neg, Pi.neg_apply]
+  simp only [tensorMul, tensorMulImpl, Vector.getElem_ofFn, Fin.eta, hneg,
+    vecToPoly_negacyclicMulAddVec, vecToPoly_negacyclicMulVec, vecToPoly_polyToVec]
 
 /-- The quadratic phase of `tensorMul ct₁ ct₂` equals the product of the input phases. -/
 theorem phase_tensorMul {n d q : ℕ} (s : Fin n → Negacyclic (ZMod q) d)

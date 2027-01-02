@@ -66,6 +66,8 @@ The basic universal-algebraic constructions follow Chapter II of
 
 * `Cslib.Logic.Polymorphism.IdemAlg.map_eval`: every algebra homomorphism commutes with term
   evaluation.
+* `Cslib.Logic.Polymorphism.IdemAlg.equiv_symm_hom`: the inverse of a bijective algebra
+  homomorphism is an algebra homomorphism.
 * `Cslib.Logic.Polymorphism.IdemAlg.eval_star`: evaluation law for star-composition of terms.
 * `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.of_prod_left`,
   `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.of_prod_right`,
@@ -231,6 +233,26 @@ theorem map_eval {sig : AlgSig.{w}} {α : Type u} {β : Type v}
   let : sig.toLanguage.Structure β := B.toStructure
   (HomClass.realize_term (F := sig.toLanguage.Hom α β)
     ⟨g, hg, fun {n} r => (sig.isAlgebraic n).elim r⟩).symm
+
+/-- The inverse of a bijective algebra homomorphism is an algebra homomorphism. -/
+theorem equiv_symm_hom {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (e : α ≃ β)
+    (he : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      e (A.op g x) = B.op g (e ∘ x))
+    {n : ℕ} (g : sig.toLanguage.Functions n) (y : Fin n → β) :
+    e.symm (B.op g y) = A.op g (e.symm ∘ y) :=
+  e.injective <| by
+    rw [e.apply_symm_apply, he]
+    exact congrArg (B.op g) (funext fun i => (e.apply_symm_apply (y i)).symm)
+
+/-- Evaluating a ternary term substituted with `![v₀, v₁, v₂]` at `x` applies `A.eval t` to the
+triple of evaluated subterms `![A.eval v₀ x, A.eval v₁ x, A.eval v₂ x]`. -/
+theorem eval_subst_vec3 {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) {κ : Type*}
+    (t : sig.toLanguage.Term (Fin 3)) (v₀ v₁ v₂ : sig.toLanguage.Term κ) (x : κ → α) :
+    A.eval (t.subst ![v₀, v₁, v₂]) x = A.eval t ![A.eval v₀ x, A.eval v₁ x, A.eval v₂ x] :=
+  let _ := A.toStructure
+  (Term.realize_subst ..).trans <|
+    congrArg (A.eval t) (funext (Fin.cases rfl (Fin.cases rfl (Fin.cases rfl (·.elim0)))))
 
 /-- Star-composition `s * t` of an `m`-ary term `s` and an `n`-ary term `t`, yielding an
 `(m * n)`-ary term `(s * t)(x_{a,b}) = s(t(x_{0,·}), …, t(x_{m-1,·}))` indexed via

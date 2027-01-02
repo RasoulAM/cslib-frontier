@@ -25,6 +25,7 @@ import CslibFrontier.Probability.OptimalStopping.MultiProphet
 
 namespace CslibFrontierTests.OptimalStoppingExtensions
 
+open Cslib.ForMathlib.Matroid
 open Cslib.Probability.OptimalStopping
 open Cslib.Probability.OptimalStopping.Prophet
 open Cslib.Probability.OptimalStopping.MatroidProphet

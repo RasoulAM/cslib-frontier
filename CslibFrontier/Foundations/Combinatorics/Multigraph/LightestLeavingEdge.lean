@@ -90,6 +90,18 @@ variable {V E W : Type*} {ends : E → Sym2 V}
 
 theorem mem_joined_self (B : Set E) (v : V) : v ∈ joined ends B v := Joins.refl v
 
+/-- A component lies in the finite support together with its starting vertex. -/
+theorem joined_subset_insert_support (ends : E → Sym2 V) (S : Finset E) (v : V) :
+    joined ends S v ⊆ insert v (↑(support ends S) : Set V) := by
+  intro x hx
+  refine or_iff_not_imp_left.mpr fun ne => ?_
+  obtain ⟨e, he, cut⟩ := (Joins.symm hx).exists_mem_edgeCut (P := {x}) rfl (Ne.symm ne)
+  obtain ⟨u, y, huv, rfl, hne⟩ := Graph.mem_edgeCut_iff.1 cut
+  have eq : ends e = s(u, y) := huv
+  refine mem_support.mpr ⟨e, he, ?_, eq ▸ Sym2.mem_mk_left u y⟩
+  rw [eq, Sym2.mk_isDiag_iff]
+  exact Ne.symm hne
+
 /-- Two vertices of one tree are joined. -/
 theorem joins_of_mem_joined {B : Set E} {v x y : V} (hx : x ∈ joined ends B v)
     (hy : y ∈ joined ends B v) : Joins ends B x y :=
@@ -388,7 +400,7 @@ private theorem Joins.exists_finset {A : Set E} {x y : V} (h : Joins ends A x y)
     · rw [coe_insert]
       exact Set.insert_subset hg hA₀
     · rw [coe_insert]
-      exact (hj.mono (Set.subset_insert _ _)).trans (Joins.of_mem (Set.mem_insert _ _) hcd)
+      exact (hj.mono (Set.subset_insert _ _)).trans (Joins.of_mem (Set.mem_insert_self _ _) hcd)
 
 -- The finite case, by removing an edge outside `A'`: the acyclic set would have a cycle
 -- if the edge were needed.
@@ -451,12 +463,24 @@ theorem Grown.le_encard {B : Set E} {k : ℕ} (h : Grown ends S B k) {v : V} {e 
     (k : ℕ∞) ≤ (joined ends B v).encard :=
   (h v).resolve_right fun hc => hc e he hcut
 
-/-- The same bound as a natural number, when there are finitely many vertices. -/
-theorem Grown.le_ncard [Finite V] {B : Set E} {k : ℕ} (h : Grown ends S B k) {v : V} {e : E}
-    (he : e ∈ S) (hcut : e ∈ (toGraph ends).edgeCut (joined ends B v)) :
-    k ≤ (joined ends B v).ncard := by
-  have hle := h.le_encard he hcut
-  rwa [← (Set.toFinite _).cast_ncard_eq, Nat.cast_le] at hle
+/-- An edge crossing a tree joins two disjoint trees of size at least `k`. -/
+private theorem Grown.double_of_cut {B T : Set E} {k : ℕ} (hB : Grown ends S B k)
+    (hBT : B ⊆ T) {v : V} {e : E} (he : e ∈ S) (hit : e ∈ T)
+    (cut : e ∈ (toGraph ends).edgeCut (joined ends B v)) :
+    ((2 * k : ℕ) : ℕ∞) ≤ (joined ends T v).encard := by
+  obtain ⟨x, y, hxy, hx, hy⟩ := Graph.mem_edgeCut_iff.1 cut
+  have sizeY : (k : ℕ∞) ≤ (joined ends B y).encard := hB.le_encard he
+    (mem_edgeCut_joined (hxy.trans Sym2.eq_swap) fun h => hy (Joins.trans hx (Joins.symm h)))
+  have disjoint : Disjoint (joined ends B v) (joined ends B y) :=
+    Set.disjoint_left.2 fun z hz hyz => hy (Joins.trans hz (Joins.symm hyz))
+  have reach := Joins.trans (Joins.mono hBT hx) (Joins.of_mem hit hxy)
+  have sub : joined ends B v ∪ joined ends B y ⊆ joined ends T v :=
+    Set.union_subset (joined_mono hBT v) fun _ hz => reach.trans (Joins.mono hBT hz)
+  calc ((2 * k : ℕ) : ℕ∞) = k + k := by rw [two_mul, Nat.cast_add]
+    _ ≤ (joined ends B v).encard + (joined ends B y).encard :=
+      add_le_add (hB.le_encard he cut) sizeY
+    _ = (joined ends B v ∪ joined ends B y).encard := (Set.encard_union_eq disjoint).symm
+    _ ≤ (joined ends T v).encard := Set.encard_le_encard sub
 
 /-- Hooking every tree with fewer than `2 * k` vertices that an edge leaves doubles
 the size bound ([ChongHanLam2001], Lemma 2.2). -/
@@ -474,40 +498,28 @@ theorem Grown.union {B B' : Set E} {k : ℕ} (hB : Grown ends S B k) (hS : B' �
   by_cases big : ((2 * k : ℕ) : ℕ∞) ≤ (joined ends B v).encard
   · exact big.trans (Set.encard_le_encard (joined_mono Set.subset_union_left v))
   obtain ⟨g, hg, hcut⟩ := hook v (not_le.1 big) closed
-  obtain ⟨x, y, hxy, hx, hy⟩ := Graph.mem_edgeCut_iff.1 hcut
-  obtain ⟨e, he, hecut⟩ := closed
-  have sizeY : (k : ℕ∞) ≤ (joined ends B y).encard := hB.le_encard (hS hg)
-    (mem_edgeCut_joined (hxy.trans Sym2.eq_swap) fun h => hy (Joins.trans hx (Joins.symm h)))
-  have disjoint : Disjoint (joined ends B v) (joined ends B y) :=
-    Set.disjoint_left.2 fun z hz hyz => hy (Joins.trans hz (Joins.symm hyz))
-  have sub : joined ends B v ∪ joined ends B y ⊆ joined ends (B ∪ B') v := by
-    rintro z (hz | hz)
-    · exact joined_mono Set.subset_union_left v hz
-    · exact ((Joins.mono Set.subset_union_left hx).trans
-        (Joins.of_mem (.inr hg) hxy)).trans (Joins.mono Set.subset_union_left hz)
-  calc ((2 * k : ℕ) : ℕ∞) = k + k := by rw [two_mul, Nat.cast_add]
-    _ ≤ (joined ends B v).encard + (joined ends B y).encard :=
-      add_le_add (hB.le_encard he hecut) sizeY
-    _ = (joined ends B v ∪ joined ends B y).encard := (Set.encard_union_eq disjoint).symm
-    _ ≤ (joined ends (B ∪ B') v).encard := Set.encard_le_encard sub
+  exact hB.double_of_cut Set.subset_union_left (hS hg) (.inr hg) hcut
+
+/-- It suffices that each input component has fewer than twice the size bound.
+No two growing trees in one component can then remain separate. -/
+theorem Grown.joins_iff_of_ncard_lt {B : Set E} {k : ℕ} (hB : Grown ends S B k)
+    (hk : ∀ v, (joined ends S v).ncard < 2 * k) (hBS : B ⊆ S) {u v : V} :
+    Joins ends B u v ↔ Joins ends S u v := by
+  refine ⟨fun h => h.mono hBS, fun h => by_contra fun huv => ?_⟩
+  obtain ⟨e, he, hcut⟩ := h.exists_mem_edgeCut (mem_joined_self B u) huv
+  have fin := ((support ends S).finite_toSet.insert u).subset
+    (joined_subset_insert_support ends S u)
+  have bound := hB.double_of_cut hBS he he hcut
+  rw [← fin.cast_ncard_eq, Nat.cast_le] at bound
+  exact (hk u).not_ge bound
 
 /-- Once twice the size bound exceeds the number of vertices, the trees of `B ⊆ S` are
 the connected components of `S`: two trees joined by an edge would have too many
 vertices together. -/
 theorem Grown.joins_iff [Finite V] {B : Set E} {k : ℕ} (hB : Grown ends S B k)
     (hk : Nat.card V < 2 * k) (hBS : B ⊆ S) {u v : V} :
-    Joins ends B u v ↔ Joins ends S u v := by
-  refine ⟨fun h => h.mono hBS, fun h => by_contra fun huv => ?_⟩
-  obtain ⟨e, he, hcut⟩ := h.exists_mem_edgeCut (mem_joined_self B u) huv
-  obtain ⟨x, y, hxy, hx, hy⟩ := Graph.mem_edgeCut_iff.1 hcut
-  have hu : k ≤ (joined ends B u).ncard := hB.le_ncard he hcut
-  have hy' : k ≤ (joined ends B y).ncard := hB.le_ncard he
-    (mem_edgeCut_joined (hxy.trans Sym2.eq_swap) fun h => hy (Joins.trans hx (Joins.symm h)))
-  have hdisj : Disjoint (joined ends B u) (joined ends B y) :=
-    Set.disjoint_left.2 fun z hz hyz => hy (Joins.trans hz (Joins.symm hyz))
-  have hle := Set.ncard_le_card (joined ends B u ∪ joined ends B y)
-  rw [Set.ncard_union_eq hdisj] at hle
-  omega
+    Joins ends B u v ↔ Joins ends S u v :=
+  hB.joins_iff_of_ncard_lt (fun _ => (Set.ncard_le_card _).trans_lt hk) hBS
 
 /-- The edges of stages `a + 1` to `b`. -/
 @[expose] def between (B : ℕ → Set E) (a b : ℕ) : Set E :=
@@ -683,16 +695,25 @@ theorem joins_iff [Finite V] (h : IsStaged ends w S B n) (hn : Nat.card V < 2 ^ 
   h.grown.joins_iff (by rwa [pow_succ, Nat.mul_comm] at hn) fun _ he =>
     msf_subset w (h.subset_msf he)
 
-/-- For distinct weights, once `2 ^ (n + 1)` exceeds the number of vertices, the first `n`
-stages are the minimum spanning forest. -/
-theorem upTo_eq_msf [Finite V] (h : IsStaged ends w S B n) (hw : Function.Injective w)
-    (hn : Nat.card V < 2 ^ (n + 1)) : upTo B n = msf ends w S := by
+/-- Only vertices in the same component can still be merged. -/
+theorem upTo_eq_msf_of_ncard_lt (h : IsStaged ends w S B n)
+    (hw : Function.Injective w) (hn : ∀ v, (joined ends S v).ncard < 2 ^ (n + 1)) :
+    upTo B n = msf ends w S := by
+  have join {x y} : Joins ends (upTo B n) x y ↔ Joins ends S x y :=
+    h.grown.joins_iff_of_ncard_lt (by rwa [pow_succ, Nat.mul_comm] at hn)
+      fun _ hf => msf_subset w (h.subset_msf hf)
   refine Set.Subset.antisymm h.subset_msf fun e he => by_contra fun heB => ?_
   obtain ⟨a, b, hab⟩ : ∃ a b, ends e = s(a, b) :=
     Sym2.inductionOn (ends e) fun a b => ⟨a, b, rfl⟩
   refine isAcyclic_iff.1 (isAcyclic_msf w hw) e he a b hab
-    (((h.joins_iff hn).2 (Joins.of_mem (mem_coe.2 (msf_subset w he)) hab)).mono ?_)
+    ((join.2 (Joins.of_mem (mem_coe.2 (msf_subset w he)) hab)).mono ?_)
   exact fun f hf => ⟨h.subset_msf hf, fun hfe => heB (hfe ▸ hf)⟩
+
+/-- For distinct weights, once `2 ^ (n + 1)` exceeds the number of vertices, the first `n`
+stages are the minimum spanning forest. -/
+theorem upTo_eq_msf [Finite V] (h : IsStaged ends w S B n) (hw : Function.Injective w)
+    (hn : Nat.card V < 2 ^ (n + 1)) : upTo B n = msf ends w S :=
+  h.upTo_eq_msf_of_ncard_lt hw fun _ => (Set.ncard_le_card _).trans_lt hn
 
 end IsStaged
 

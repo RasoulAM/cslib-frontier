@@ -25,6 +25,10 @@ open Cslib Cslib.Distributed.SelfStabilization
 
 /-! ### `Fin 4, K = 4`: 4-privilege corrupted state converging to 1-token circulation -/
 
+private def vec2 {K : ℕ} (a b : Fin K) : Fin 2 → Fin K
+  | ⟨0, _⟩ => a
+  | ⟨_ + 1, _⟩ => b
+
 private def vec4 {K : ℕ} (a b c d : Fin K) : Fin 4 → Fin K
   | ⟨0, _⟩ => a
   | ⟨1, _⟩ => b
@@ -109,12 +113,98 @@ theorem fin4_k3_dist_sync_cycle :
   decide
 
 /-- On `n = 4, K = 3`, the distributed-daemon ring is NOT self-stabilizing, whereas the
-central-daemon ring IS self-stabilizing (`n - 1 = 3 ≤ 3`, Note 1 of [Dijkstra1974], p. 644). -/
+central-daemon ring IS self-stabilizing (`n - 1 = 3 ≤ 3`, Note 1 of [Dijkstra1974], p. 644),
+reaching `DijkstraLegitimate 4 3` within `28` steps (`dijkstraRing_mTr_legitimate_of_pred_le`) and
+`DijkstraCanonicalLegitimate 4 3` within `31` steps
+(`dijkstraRing_mTr_canonicalLegitimate_of_pred_le`), while `n = 4, K = 2` admits no finite
+stabilization bound. -/
 theorem fin4_k3_central_vs_distributed_dichotomy :
     SelfStabilizing (dijkstraRing 4 3) (DijkstraLegitimate 4 3) ∧
-      ¬ SelfStabilizing (dijkstraDistRing 4 3) (DijkstraLegitimate 4 3) :=
+      SelfStabilizing (dijkstraRing 4 3) (DijkstraCanonicalLegitimate 4 3) ∧
+      ¬ SelfStabilizing (dijkstraDistRing 4 3) (DijkstraLegitimate 4 3) ∧
+      (∀ (s₀ s' : Fin 4 → Fin 3) (μs : List (Fin 4)),
+        (dijkstraRing 4 3).MTr s₀ μs s' → 28 ≤ μs.length → s' ∈ DijkstraLegitimate 4 3) ∧
+      (∀ (s₀ s' : Fin 4 → Fin 3) (μs : List (Fin 4)),
+        (dijkstraRing 4 3).MTr s₀ μs s' → 31 ≤ μs.length →
+          s' ∈ DijkstraCanonicalLegitimate 4 3) ∧
+      ¬ SelfStabilizing (dijkstraRing 4 2) (DijkstraCanonicalLegitimate 4 2) :=
   ⟨(dijkstraRing_selfStabilizing_iff (by decide) (by decide)).mpr (by decide),
-    (dijkstraDistRing_selfStabilizing_iff (by decide) (by decide)).not.mpr (by decide)⟩
+    (dijkstraRing_selfStabilizing_canonical_iff (by decide)).mpr (by decide),
+    (dijkstraDistRing_selfStabilizing_iff (by decide) (by decide)).not.mpr (by decide),
+    fun _ _ _ hmtr hlen =>
+      dijkstraRing_mTr_legitimate_of_pred_le (by decide) hmtr hlen,
+    fun _ _ _ hmtr hlen =>
+      dijkstraRing_mTr_canonicalLegitimate_of_pred_le (by decide) hmtr hlen,
+    (dijkstraRing_selfStabilizing_canonical_iff (by decide)).not.mpr (by decide)⟩
+
+/-- Positive and negative witnesses for `DijkstraCanonicalLegitimate` vs. `DijkstraLegitimate` on
+`n = 2, K = 3`:
+* Positive: every two states in `DijkstraCanonicalLegitimate 2 3` are mutually reachable
+  (p. 643 condition (4)) and every privilege `p : Fin 2` occurs in `DijkstraCanonicalLegitimate 2 3`
+  (p. 643 condition (3)).
+* Negative: `DijkstraLegitimate 2 3 = Set.univ`, and `vec2 (2 : Fin 3) 0 ∈ DijkstraLegitimate 2 3`
+  lies outside `DijkstraCanonicalLegitimate 2 3` and is unreachable from
+  `vec2 (0 : Fin 3) 0 ∈ DijkstraCanonicalLegitimate 2 3`, showing `DijkstraLegitimate 2 3` violates
+  mutual reachability. -/
+theorem fin2_k3_canonical_vs_legitimate_witnesses :
+    (∀ s₁ ∈ DijkstraCanonicalLegitimate 2 3, ∀ s₂ ∈ DijkstraCanonicalLegitimate 2 3,
+      ∃ μs, (dijkstraRing 2 3).MTr s₁ μs s₂) ∧
+    (∀ p : Fin 2, ∃ s ∈ DijkstraCanonicalLegitimate 2 3, dijkstraPrivilegedSet s = {p}) ∧
+    (∀ s : Fin 2 → Fin 3, s ∈ DijkstraLegitimate 2 3) ∧
+    (vec2 (2 : Fin 3) 0 ∈ DijkstraLegitimate 2 3 ∧
+      vec2 (2 : Fin 3) 0 ∉ DijkstraCanonicalLegitimate 2 3 ∧
+      ¬ ∃ μs, (dijkstraRing 2 3).MTr (vec2 (0 : Fin 3) 0) μs (vec2 (2 : Fin 3) 0)) := by
+  have hUniv : ∀ s : Fin 2 → Fin 3, s ∈ DijkstraLegitimate 2 3 := by
+    intro s
+    have hs : s = vec2 (s 0) (s 1) := funext fun
+      | ⟨0, _⟩ => rfl
+      | ⟨1, _⟩ => rfl
+    rw [hs]
+    have hcard : ∀ (a b : Fin 3), (dijkstraPrivilegedSet (vec2 a b)).card = 1 := by decide
+    exact hcard (s 0) (s 1)
+  have h00 : vec2 (0 : Fin 3) 0 ∈ DijkstraCanonicalLegitimate 2 3 :=
+    ⟨0, 0, funext (by decide)⟩
+  have h20_not : vec2 (2 : Fin 3) 0 ∉ DijkstraCanonicalLegitimate 2 3 := by
+    rintro ⟨p, c, h⟩
+    have hneq : ∀ (p : Fin 2) (c : Fin 3),
+        ¬ (vec2 (2 : Fin 3) 0 0 = dijkstraTokenConfig 2 3 p c 0 ∧
+           vec2 (2 : Fin 3) 0 1 = dijkstraTokenConfig 2 3 p c 1) := by
+      decide
+    exact hneq p c ⟨congrFun h 0, congrFun h 1⟩
+  refine ⟨fun _ h1 _ h2 => dijkstraRing_canonicalLegitimate_mutuallyReachable h1 h2,
+    fun p => dijkstraCanonicalLegitimate_covers_privileges (by decide) p,
+    hUniv, hUniv (vec2 2 0), h20_not, ?_⟩
+  rintro ⟨μs, hmtr⟩
+  exact h20_not ((dijkstraRing 2 3).mtrInv_of_trInv
+    (fun _ _ _ htr hmem => dijkstraRing_canonicalLegitimate_closed hmem htr)
+    _ _ _ hmtr h00)
+
+/-- Boundary witnesses for `n = 1` and `K = 1` where `2 ≤ n` / `2 ≤ K` hypotheses are unnecessary,
+and where `2 ≤ K` remains necessary (`n = 3, K = 1` for the `iff`, `n = 2, K = 1, p = 1` for
+privilege coverage). -/
+theorem degenerate_ring_boundary_witnesses :
+    SelfStabilizing (dijkstraRing 1 2) (DijkstraCanonicalLegitimate 1 2) ∧
+    SelfStabilizing (dijkstraRing 2 1) (DijkstraCanonicalLegitimate 2 1) ∧
+    (∀ s₁ ∈ DijkstraCanonicalLegitimate 2 1, ∀ s₂ ∈ DijkstraCanonicalLegitimate 2 1,
+      ∃ μs, (dijkstraRing 2 1).MTr s₁ μs s₂) ∧
+    SelfStabilizing (dijkstraRing 3 1) (DijkstraCanonicalLegitimate 3 1) ∧
+    (¬ ∃ s ∈ DijkstraCanonicalLegitimate 2 1, dijkstraPrivilegedSet s = {1}) := by
+  refine ⟨(dijkstraRing_selfStabilizing_canonical_iff (by decide)).mpr (by decide),
+    dijkstraRing_selfStabilizing_canonical_of_pred_le (by decide),
+    fun _ h1 _ h2 => dijkstraRing_canonicalLegitimate_mutuallyReachable h1 h2,
+    SelfStabilizing.of_mTr_bound 0
+      (fun _ hs _ _ htr => dijkstraRing_canonicalLegitimate_closed hs htr)
+      dijkstraRing_not_isTerminal
+      (fun _ _ s' _ _ => ⟨0, 0, funext fun j => Subsingleton.elim (s' j) _⟩),
+    ?_⟩
+  rintro ⟨_, ⟨p, c, rfl⟩, hp⟩
+  have h01 : (0 : Fin 2) ≠ 1 := by decide
+  have hpriv : dijkstraPrivileged (dijkstraTokenConfig 2 1 p c) 0 := by
+    simpa [dijkstraPrivileged] using Subsingleton.elim _ _
+  have h0mem : (0 : Fin 2) ∈ dijkstraPrivilegedSet (dijkstraTokenConfig 2 1 p c) := by
+    simp [dijkstraPrivilegedSet, hpriv]
+  rw [hp] at h0mem
+  exact h01 (Finset.mem_singleton.mp h0mem)
 
 /-- Explicit `8`-step central-daemon non-stabilizing cycle on `n = 4, K = 2` from `(0, 0, 1, 0)`,
 and `15`-step central-daemon non-stabilizing cycle on `n = 5, K = 3` from `(0, 0, 2, 1, 0)`. -/

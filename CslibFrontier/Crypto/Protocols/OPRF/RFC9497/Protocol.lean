@@ -376,7 +376,7 @@ private theorem isElem_parts_of_wordDleqReconstruct_some {F : DecodablePrimeOrde
           (c : ZMod (F.order d)) • pk),
         F.encode d ((s : ZMod (F.order d)) • M + (c : ZMod (F.order d)) • Z)⟩ := by
   have hnot : ¬ (F.isElem (d, pkWord) = false ∨ F.isElem (d, comp.compositeBase) = false ∨
-      F.isElem (d, comp.compositeEval) = false) := by
+      F.isElem (d, comp.compositeEval) = false ∨ F.order d ≤ c ∨ F.order d ≤ s) := by
     rw [← WordPPT.wordDleqReconstruct_eq_none_iff, hrec]
     exact Option.some_ne_none comm
   have he1 : F.isElem (d, pkWord) = true :=
@@ -384,15 +384,19 @@ private theorem isElem_parts_of_wordDleqReconstruct_some {F : DecodablePrimeOrde
   have he2 : F.isElem (d, comp.compositeBase) = true :=
     Bool.eq_true_of_not_eq_false fun h => hnot (Or.inr (Or.inl h))
   have he3 : F.isElem (d, comp.compositeEval) = true :=
-    Bool.eq_true_of_not_eq_false fun h => hnot (Or.inr (Or.inr h))
+    Bool.eq_true_of_not_eq_false fun h => hnot (Or.inr (Or.inr (Or.inl h)))
+  have hc : c < F.order d :=
+    Nat.lt_of_not_le fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inl h))))
+  have hs : s < F.order d :=
+    Nat.lt_of_not_le fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inr h))))
   obtain ⟨pk, hpk⟩ := (F.isElem_eq_true_iff d pkWord).mp he1
   obtain ⟨M, hM⟩ := (F.isElem_eq_true_iff d comp.compositeBase).mp he2
   obtain ⟨Z, hZ⟩ := (F.isElem_eq_true_iff d comp.compositeEval).mp he3
   have hcomp : comp = ⟨F.encode d M, F.encode d Z⟩ :=
     WordPPT.WordCompositePair.ext hM.symm hZ.symm
-  rw [hpk.symm, hcomp, WordPPT.wordDleqReconstruct_encode] at hrec
-  injection hrec with hcomm
-  exact ⟨pk, M, Z, hpk.symm, hcomp, hcomm.symm⟩
+  simp only [hpk.symm, hcomp, WordPPT.wordDleqReconstruct_encode, hc, hs, and_self,
+    ↓reduceIte, Option.some.injEq] at hrec
+  exact ⟨pk, M, Z, hpk.symm, hcomp, hrec.symm⟩
 
 /-- Exact characterization of `wordDleqVerifyCompositeProof = true`. -/
 theorem wordDleqVerifyCompositeProof_eq_true_iff (F : DecodablePrimeOrderGroupFamily)
@@ -426,7 +430,7 @@ theorem wordDleqVerifyCompositeProof_eq_true_iff (F : DecodablePrimeOrderGroupFa
           rw [← hv, hcomm] at hchal
           exact ⟨trivial, trivial, pk, M, Z, hpk, hcomp, hchal⟩
     · rintro ⟨_, _, pk, M, Z, rfl, rfl, hchal⟩
-      simp [WordPPT.wordDleqReconstruct_encode, hchal]
+      simp [WordPPT.wordDleqReconstruct_encode, hr, hchal]
   · have hbool : (prf.challenge < F.order d && prf.response < F.order d) = false := by
       simpa [Bool.and_eq_true, decide_eq_true_eq] using hr
     simp only [hbool, Bool.false_eq_true, ↓reduceIte, false_iff, not_and]
@@ -444,7 +448,7 @@ theorem wordDleqVerify_of_wordDleqVerifyCompositeProof
         WordPPT.wordDleqVerify F d pkWord comp comm prf.challenge prf.response = true := by
   obtain ⟨hc, hs, pk, M, Z, rfl, rfl, hchal⟩ :=
     (wordDleqVerifyCompositeProof_eq_true_iff F d cfg H pkWord comp prf).mp h
-  exact ⟨hc, hs, _, hchal, by simp [WordPPT.wordDleqVerify_encode]⟩
+  exact ⟨hc, hs, _, hchal, by simp [WordPPT.wordDleqVerify_encode, hc, hs]⟩
 
 /-- Full non-interactive RFC 9497 batched Chaum–Pedersen DLEQ verifier (`VerifyProof`; Davidson,
 Faz-Hernandez, Sullivan, and Wood, 2023): derives composite weights via
@@ -505,7 +509,7 @@ private theorem wordDleqVerify_extract {F : DecodablePrimeOrderGroupFamily} {d :
       t3 = (s : ZMod (F.order d)) • M + (c : ZMod (F.order d)) • Z ∧
       WordPPT.wordDleqReconstruct F d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩ c s =
         some comm := by
-  obtain ⟨pk', M', Z', t2, t3, hpk', hcomp', hcomm, hEq2, hEq3⟩ :=
+  obtain ⟨hc, hs, pk', M', Z', t2, t3, hpk', hcomp', hcomm, hEq2, hEq3⟩ :=
     (WordPPT.wordDleqVerify_eq_true_iff F d _ _ _ c s).mp hv
   have hpk := F.encode_injective d hpk'.symm
   injection hcomp' with hM' hZ'
@@ -513,15 +517,16 @@ private theorem wordDleqVerify_extract {F : DecodablePrimeOrderGroupFamily} {d :
   have hZ := F.encode_injective d hZ'.symm
   subst pk' M' Z'
   refine ⟨t2, t3, hcomm, hEq2.symm, hEq3.symm, ?_⟩
-  rw [WordPPT.wordDleqReconstruct_encode, hEq2, hEq3, ← hcomm]
+  simp only [WordPPT.wordDleqReconstruct_encode, hc, hs, and_self, ↓reduceIte, hEq2, hEq3, ← hcomm]
 
 /-- **Completeness of non-interactive RFC 9497 batched DLEQ proofs**: on any valid key pair
-`(sk, sk • g)`, batch `∀ i, ds i = sk • cs i` of length `k ≤ 65536`, bounded serializer `hSer`, and
-bounded `H.hash` seed length, every supported run of `wordDleqGenerateProof` returns `some prf`
+`(sk, sk • g)`, batch `∀ i, ds i = sk • cs i` of length `1 ≤ k ≤ 65536`, bounded serializer `hSer`,
+and bounded `H.hash` seed length, every supported run of `wordDleqGenerateProof` returns `some prf`
 accepted by `wordDleqVerifyProof`. -/
 theorem wordDleqVerifyProof_generateProof (F : DecodablePrimeOrderGroupFamily) {n : ℕ}
-    {d : F.Desc} (cfg : GroupWireConfig F d) (H : HashOracles) (sk : ℕ) {k : ℕ} (hk : k ≤ 65536)
-    (cs ds : Fin k → F.Carrier d) (hrel : ∀ i, ds i = (sk : ZMod (F.order d)) • cs i)
+    {d : F.Desc} (cfg : GroupWireConfig F d) (H : HashOracles) (sk : ℕ) {k : ℕ}
+    [NeZero k] (hk : k ≤ 65536) (cs ds : Fin k → F.Carrier d)
+    (hrel : ∀ i, ds i = (sk : ZMod (F.order d)) • cs i)
     (hSer : ∀ x : F.Carrier d, ∃ b, cfg.serializeElem (F.encode d x) = some b ∧ b.length < 65536)
     (hSeedLen : ∀ x, (H.hash x).length < 65536) {opt : Option WordDleqProof}
     (hopt : opt ∈ (wordDleqGenerateProof F n d cfg H sk
@@ -538,7 +543,8 @@ theorem wordDleqVerifyProof_generateProof (F : DecodablePrimeOrderGroupFamily) {
   let Z := ∑ i, (coeffFn i : ZMod (F.order d)) • ds i
   have hcoeffs := wordDeriveCompositeCoeffs_ofFn_eq hSer hSeedLen pk hk cs ds
   obtain ⟨comp, hcomp, hcommit0⟩ :=
-    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk 0 coeffFn cs ds hrel
+    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk 0 (F.prime_order d).pos coeffFn cs
+      ds hrel
   have hwire : wordComputeCompositesWithWire F d cfg H (F.encode d pk)
       (List.ofFn fun i => F.encode d (cs i)) (List.ofFn fun i => F.encode d (ds i)) =
       some comp := by simp [wordComputeCompositesWithWire, hcoeffs, hcomp, coeffFn]
@@ -558,7 +564,8 @@ theorem wordDleqVerifyProof_generateProof (F : DecodablePrimeOrderGroupFamily) {
     rw [← hcompEq, hcomm0]
     simp only [wordDleqChallenge, hchIn, Option.map_some, c]
   obtain ⟨compC, hcompC, hcommitC⟩ :=
-    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk c coeffFn cs ds hrel
+    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk c
+      (Nat.mod_lt _ (F.prime_order d).pos) coeffFn cs ds hrel
   rw [WordPPT.wordComputeComposites_ofFn] at hcompC
   injection hcompC with hcompCEq
   obtain ⟨st', hst', hverC⟩ :=
@@ -621,16 +628,17 @@ theorem wordDleqVerifyCompositeProof_eq_reconstructCommitment
     refine ⟨hc, hs, pk, M, Z, rfl, rfl, ?_⟩
     simpa [comm, reconstructCommitment, WordDleqProof.toBatchedProof, hv] using hchal
 
-/-- **Exact wire-to-group verifier equivalence**: on batches of length `k ≤ 65536` and canonical
+/-- **Exact wire-to-group verifier equivalence**: on batches of length `1 ≤ k ≤ 65536` and canonical
 proof scalars, `wordDleqVerifyProof` agrees identically with `BatchedDLEQ.verifyProof` under
 `cfg.toDLEQHashes F d H`. -/
 theorem wordDleqVerifyProof_eq_batchedVerifyProof (F : DecodablePrimeOrderGroupFamily)
     (d : F.Desc) (cfg : GroupWireConfig F d) (H : HashOracles) (pk : F.Carrier d)
-    {k : ℕ} (hk : k ≤ 65536) (cs ds : Fin k → F.Carrier d) (prf : WordDleqProof)
+    {k : ℕ} [NeZero k] (hk : k ≤ 65536) (cs ds : Fin k → F.Carrier d) (prf : WordDleqProof)
     (hc : prf.challenge < F.order d) (hs : prf.response < F.order d)
     (hSer : ∀ x : F.Carrier d, ∃ b, cfg.serializeElem (F.encode d x) = some b ∧ b.length < 65536)
     (hSeedLen : ∀ x, (H.hash x).length < 65536) :
-    let stmt : BatchedStatement (F.Carrier d) := ⟨pk, List.ofFn cs, List.ofFn ds, by simp⟩
+    let stmt : BatchedStatement (F.Carrier d) :=
+      ⟨pk, List.ofFn cs, List.ofFn ds, by simp, by simp [Nat.pos_of_ne_zero (NeZero.ne k)]⟩
     let hashes := cfg.toDLEQHashes F d H
     wordDleqVerifyProof F d cfg H (F.encode d pk)
         (List.ofFn fun i => F.encode d (cs i)) (List.ofFn fun i => F.encode d (ds i)) prf =
@@ -678,12 +686,30 @@ theorem wordDleqVerifyProof_eq_batchedVerifyProof (F : DecodablePrimeOrderGroupF
 
 /-! ### Three-mode RFC 9497 protocol (`Blind`, `BlindEvaluate`, `Finalize`, `Evaluate`) -/
 
-/-- RFC 9497 client `Blind`: hash `input` with `cfg.hashToGroupDST` and apply `WordPPT.wordBlind`
-(rejecting invalid or identity elements; Davidson, Faz-Hernandez, Sullivan, and Wood, 2023). -/
+/-- RFC 9497 client state. Only the inherited `requestWord` is sent to the server. -/
+structure WordBlindState extends OPRF1BlindState where
+  /-- The public key checked at blinding time in POPRF mode. -/
+  tweakedPK : Option (List Bool)
+  deriving DecidableEq
+
+/-- RFC 9497 client `Blind` ([DavidsonFazHernandezSullivanWood2023], Sections 3.3.1–3.3.3).
+In POPRF mode, frame `info` and check the public key and its tweak before drawing a blind.
+The other modes ignore both public arguments here. -/
 @[expose] noncomputable def wordProtocolBlind (F : DecodablePrimeOrderGroupFamily) (n : ℕ)
-    (d : F.Desc) (cfg : GroupWireConfig F d) (H : HashOracles) (input : List Byte) :
-    ProbComp (Option OPRF1BlindState) :=
-  WordPPT.wordBlind F n d (H.hashToGroup cfg.hashToGroupDST input)
+    (d : F.Desc) (cfg : GroupWireConfig F d) (H : HashOracles) (pkWord : List Bool)
+    (input info : List Byte) : ProbComp (Option WordBlindState) :=
+  let blindWith (key : Option (List Bool)) :=
+    (Option.map fun st => WordBlindState.mk st key) <$>
+      WordPPT.wordBlind F n d (H.hashToGroup cfg.hashToGroupDST input)
+  if cfg.mode = .poprf then
+    match Wire.framedInfo info with
+    | none => pure none
+    | some infoIn =>
+      match WordPPT.wordPoprfTweakedPK F d pkWord (H.hashToScalar cfg.hashToScalarDST infoIn) with
+      | none => pure none
+      | some tpk => blindWith (some tpk)
+  else
+    blindWith none
 
 /-- RFC 9497 server `BlindEvaluate` across `.oprf`, `.voprf`, and `.poprf` (single-element;
 IRTF RFC 9497, Sections 2.1, 3.2, and 3.3.1-3.3.3): rejects zero server keys (`sk % F.order d = 0`)
@@ -712,7 +738,7 @@ in all modes, and in `.voprf`/`.poprf` modes enforces
       let h3 := H.hashToScalar cfg.hashToScalarDST infoIn
       let some ev := WordPPT.wordPoprfBlindEvaluate F d sk h3 blindedWord | return none
       let tk := WordPPT.wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3
-      let tpk := WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord h3
+      let some tpk := WordPPT.wordPoprfTweakedPK F d pkWord h3 | return none
       let some prf ← wordDleqGenerateProof F n d cfg H tk tpk [ev] [blindedWord] | return none
       return some (ev, some prf)
     else
@@ -722,7 +748,7 @@ in all modes, and in `.voprf`/`.poprf` modes enforces
 DLEQ proof (when `cfg.mode` is `.voprf` or `.poprf`; IRTF RFC 9497, Sections 2.1, 3.2, and
 3.3.1-3.3.3): rejects zero server keys (`sk % F.order d = 0`) in all modes, enforces
 `WordPPT.wordCheckKeyPair F.toPrimeOrderGroupFamily d sk pkWord` in `.voprf`/`.poprf` modes, and
-rejects zero tweaked keys in `.poprf` mode, including on an empty batch `[]`. -/
+rejects zero tweaked keys in `.poprf` mode. Both proof modes reject empty batches. -/
 @[expose] noncomputable def wordProtocolBlindEvaluateBatch (F : DecodablePrimeOrderGroupFamily)
     (n : ℕ) (d : F.Desc) (cfg : GroupWireConfig F d) (H : HashOracles) (sk : ℕ)
     (pkWord : List Bool) (blindedWords : List (List Bool)) (info : List Byte) :
@@ -749,7 +775,7 @@ rejects zero tweaked keys in `.poprf` mode, including on an empty batch `[]`. -/
       let tk := WordPPT.wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3
       if tk == 0 then return none
       let some evs := blindedWords.mapM (WordPPT.wordPoprfBlindEvaluate F d sk h3) | return none
-      let tpk := WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord h3
+      let some tpk := WordPPT.wordPoprfTweakedPK F d pkWord h3 | return none
       let some prf ← wordDleqGenerateProof F n d cfg H tk tpk evs blindedWords | return none
       return some (evs, some prf)
     else
@@ -757,11 +783,11 @@ rejects zero tweaked keys in `.poprf` mode, including on an empty batch `[]`. -/
 
 /-- RFC 9497 client `Finalize` across `.oprf`, `.voprf`, and `.poprf`: enforces nonzero
 `st.requestWord`, `evalWord`, and public-key (`pkWord` in `.voprf` and `.poprf`, plus `tpk` in
-`.poprf`) checks, mode-appropriate proof verification, unblinding, and `Wire.finalizeInput` /
+`.poprf`, matching the saved key) checks, proof verification, unblinding, and `Wire.finalizeInput` /
 `Wire.poprfFinalizeInput` transcript hashing (Davidson, Faz-Hernandez, Sullivan, and Wood, 2023). -/
 @[expose] def wordProtocolFinalize (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (cfg : GroupWireConfig F d) (H : HashOracles) (pkWord : List Bool)
-    (input info : List Byte) (st : OPRF1BlindState) (evalWord : List Bool)
+    (input info : List Byte) (st : WordBlindState) (evalWord : List Bool)
     (prfOpt : Option WordDleqProof) : Option (List Byte) := do
   guard (WordPPT.wordCheckNonzero F d st.requestWord)
   guard (WordPPT.wordCheckNonzero F d evalWord)
@@ -776,8 +802,8 @@ rejects zero tweaked keys in `.poprf` mode, including on an empty batch `[]`. -/
     let prf ← prfOpt
     let infoIn ← Wire.framedInfo info
     let h3 := H.hashToScalar cfg.hashToScalarDST infoIn
-    let tpk := WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord h3
-    guard (WordPPT.wordCheckNonzero F d tpk)
+    let tpk ← WordPPT.wordPoprfTweakedPK F d pkWord h3
+    guard (st.tweakedPK == some tpk)
     guard (wordDleqVerifyProof F d cfg H tpk [evalWord] [st.requestWord] prf)
   let unblindedWord ← WordPPT.wordUnblind F d st.blindExp evalWord
   let unblindedB ← cfg.serializeElem unblindedWord
@@ -788,13 +814,13 @@ rejects zero tweaked keys in `.poprf` mode, including on an empty batch `[]`. -/
 
 /-- RFC 9497 client batched `Finalize`: verifies all nonzero `sts` request elements, `evalWords`,
 public keys (`pkWord` in `.voprf` and `.poprf`, plus `tpk` in `.poprf`), and a single batched DLEQ
-proof, unblinds each response, and hashes the finalize transcripts. -/
+proof, rejecting empty batches in either proof mode. It then unblinds and hashes each response. -/
 @[expose] def wordProtocolFinalizeBatch (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (cfg : GroupWireConfig F d) (H : HashOracles) (pkWord : List Bool)
-    (inputs : List (List Byte)) (info : List Byte) (sts : List OPRF1BlindState)
+    (inputs : List (List Byte)) (info : List Byte) (sts : List WordBlindState)
     (evalWords : List (List Bool)) (prfOpt : Option WordDleqProof) : Option (List (List Byte)) := do
   guard (sts.length == inputs.length && evalWords.length == inputs.length)
-  let reqs := sts.map OPRF1BlindState.requestWord
+  let reqs := sts.map (·.requestWord)
   guard (reqs.all (WordPPT.wordCheckNonzero F d))
   guard (evalWords.all (WordPPT.wordCheckNonzero F d))
   match cfg.mode with
@@ -808,8 +834,8 @@ proof, unblinds each response, and hashes the finalize transcripts. -/
     let prf ← prfOpt
     let infoIn ← Wire.framedInfo info
     let h3 := H.hashToScalar cfg.hashToScalarDST infoIn
-    let tpk := WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord h3
-    guard (WordPPT.wordCheckNonzero F d tpk)
+    let tpk ← WordPPT.wordPoprfTweakedPK F d pkWord h3
+    guard (sts.all fun st => st.tweakedPK == some tpk)
     guard (wordDleqVerifyProof F d cfg H tpk evalWords reqs prf)
   let triples := inputs.zip (sts.zip evalWords)
   triples.mapM fun (inp, st, evalWord) => do
@@ -886,20 +912,23 @@ theorem wordProtocolBlindEvaluateBatch_singleton (F : DecodablePrimeOrderGroupFa
         · cases hev : WordPPT.wordPoprfBlindEvaluate F d sk h3 blindedWord
           · simp [wordProtocolBlindEvaluateBatch, wordProtocolBlindEvaluate, hm, hkp, hinfo, h3,
               tk, htk, hev]
-          · simp only [wordProtocolBlindEvaluateBatch, wordProtocolBlindEvaluate, hm, hkp, hinfo,
-              h3, tk, htk, hev, beq_iff_eq, ↓reduceIte, List.mapM_cons, List.mapM_nil,
-              Option.bind_eq_bind, Option.bind_some, Option.pure_def]
-            change _ = (Option.map fun x : List Bool × Option WordDleqProof => ([x.1], x.2)) <$> _
-            rw [map_bind]
-            congr 1
-            funext opt
-            cases opt <;> rfl
+          · cases htpk : WordPPT.wordPoprfTweakedPK F d pkWord h3
+            · simp [wordProtocolBlindEvaluateBatch, wordProtocolBlindEvaluate, hm, hkp, hinfo,
+                h3, tk, htk, hev, htpk]
+            · simp only [wordProtocolBlindEvaluateBatch, wordProtocolBlindEvaluate, hm, hkp, hinfo,
+                h3, tk, htk, hev, htpk, beq_iff_eq, ↓reduceIte, List.mapM_cons, List.mapM_nil,
+                Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+              change _ = (Option.map fun x : List Bool × Option WordDleqProof => ([x.1], x.2)) <$> _
+              rw [map_bind]
+              congr 1
+              funext opt
+              cases opt <;> rfl
 
 /-- On a singleton `(input, st, evalWord)` tuple, `wordProtocolFinalizeBatch` matches
 `wordProtocolFinalize` wrapped as a singleton list. -/
 theorem wordProtocolFinalizeBatch_singleton (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (cfg : GroupWireConfig F d) (H : HashOracles) (pkWord : List Bool) (input info : List Byte)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof) :
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof) :
     wordProtocolFinalizeBatch F d cfg H pkWord [input] info [st] [evalWord] prfOpt =
       (wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt).map fun out =>
         [out] := by
@@ -961,13 +990,14 @@ private theorem wordProtocolEvaluate_eq_some_of_ne_poprf
 
 private theorem wordBlind_unblind_eval_base {F : DecodablePrimeOrderGroupFamily} {n : ℕ}
     {d : F.Desc} {cfg : GroupWireConfig F d} {H : HashOracles}
+    (hm : cfg.mode ≠ .poprf) {pkWord : List Bool} {info : List Byte}
     {sk : ℕ} (hsk : (sk : ZMod (F.order d)) ≠ 0) {input : List Byte}
     {h : F.Carrier d} (hh : h ≠ 0)
     (hGroup : H.hashToGroup cfg.hashToGroupDST input = F.encode d h)
-    {optSt : Option OPRF1BlindState}
-    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H input).eval.support) :
+    {optSt : Option WordBlindState}
+    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H pkWord input info).eval.support) :
     ∃ r : ℕ, (r : ZMod (F.order d)) ≠ 0 ∧
-      optSt = some ⟨r, F.encode d ((r : ZMod (F.order d)) • h)⟩ ∧
+      optSt = some ⟨⟨r, F.encode d ((r : ZMod (F.order d)) • h)⟩, none⟩ ∧
       WordPPT.wordCheckNonzero F d (F.encode d ((r : ZMod (F.order d)) • h)) = true ∧
       WordPPT.wordCheckNonzero F d
         (F.encode d ((sk : ZMod (F.order d)) • ((r : ZMod (F.order d)) • h))) = true ∧
@@ -976,8 +1006,9 @@ private theorem wordBlind_unblind_eval_base {F : DecodablePrimeOrderGroupFamily}
       WordPPT.wordUnblind F d r
         (F.encode d ((sk : ZMod (F.order d)) • ((r : ZMod (F.order d)) • h))) =
         some (F.encode d ((sk : ZMod (F.order d)) • h)) := by
-  have hblind : optSt ∈ (WordPPT.wordBlind F n d (F.encode d h)).eval.support := by
-    simpa [wordProtocolBlind, hGroup] using hSt
+  simp only [wordProtocolBlind, hm, ↓reduceIte, hGroup, ProbComp.eval_map,
+    PMF.mem_support_map_iff] at hSt
+  obtain ⟨_, hblind, rfl⟩ := hSt
   obtain ⟨r, -, _, hr0, rfl⟩ := WordPPT.exists_of_mem_support_wordBlind hh hblind
   have hreq : (r : ZMod (F.order d)) • h ≠ 0 := smul_ne_zero hr0 hh
   have hev : WordPPT.wordBlindEvaluate F d sk (F.encode d ((r : ZMod (F.order d)) • h)) =
@@ -994,8 +1025,8 @@ theorem wordProtocol_correct_oprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ}
     (sk : ℕ) (hsk : (sk : ZMod (F.order d)) ≠ 0) (pkWord : List Bool)
     (input info : List Byte) {h : F.Carrier d} (hh : h ≠ 0)
     (hGroup : H.hashToGroup cfg.hashToGroupDST input = F.encode d h)
-    {optSt : Option OPRF1BlindState}
-    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H input).eval.support)
+    {optSt : Option WordBlindState}
+    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H pkWord input info).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈
       (match optSt with
@@ -1011,7 +1042,8 @@ theorem wordProtocol_correct_oprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ}
       wordProtocolFinalize F d cfg H pkWord input info st ev prf) =
       wordProtocolEvaluate F d cfg H sk input info ∧
     wordProtocolEvaluate F d cfg H sk input info = some (H.hash finIn) := by
-  obtain ⟨r, -, hstEq, hreqNz, hnz, hev, hunb⟩ := wordBlind_unblind_eval_base hsk hh hGroup hSt
+  obtain ⟨r, -, hstEq, hreqNz, hnz, hev, hunb⟩ :=
+    wordBlind_unblind_eval_base (by simp [hm]) hsk hh hGroup hSt
   subst hstEq
   dsimp only [wordProtocolBlindEvaluate] at hEval
   simp only [hm, hev, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hEval
@@ -1033,8 +1065,9 @@ theorem wordProtocol_correct_voprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ
     (hGroup : H.hashToGroup cfg.hashToGroupDST input = F.encode d h)
     (hSer : ∀ x : F.Carrier d, ∃ b, cfg.serializeElem (F.encode d x) = some b ∧ b.length < 65536)
     (hSeedLen : ∀ x, (H.hash x).length < 65536)
-    {optSt : Option OPRF1BlindState}
-    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H input).eval.support)
+    {optSt : Option WordBlindState}
+    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H
+      (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) input info).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈
       (match optSt with
@@ -1052,7 +1085,8 @@ theorem wordProtocol_correct_voprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ
         (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) input info st ev prf) =
       wordProtocolEvaluate F d cfg H sk input info ∧
     wordProtocolEvaluate F d cfg H sk input info = some (H.hash finIn) := by
-  obtain ⟨r, -, hstEq, hreqNz, hnz, hev, hunb⟩ := wordBlind_unblind_eval_base hsk hh hGroup hSt
+  obtain ⟨r, -, hstEq, hreqNz, hnz, hev, hunb⟩ :=
+    wordBlind_unblind_eval_base (by simp [hm]) hsk hh hGroup hSt
   subst hstEq
   have hkp : WordPPT.wordCheckKeyPair F.toPrimeOrderGroupFamily d sk
       (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) = true :=
@@ -1087,8 +1121,9 @@ theorem wordProtocol_correct_poprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ
     (htk : (sk + H.hashToScalar cfg.hashToScalarDST infoIn : ZMod (F.order d)) ≠ 0)
     (hSer : ∀ x : F.Carrier d, ∃ b, cfg.serializeElem (F.encode d x) = some b ∧ b.length < 65536)
     (hSeedLen : ∀ x, (H.hash x).length < 65536)
-    {optSt : Option OPRF1BlindState}
-    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H input).eval.support)
+    {optSt : Option WordBlindState}
+    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H
+      (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) input info).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈
       (match optSt with
@@ -1113,8 +1148,16 @@ theorem wordProtocol_correct_poprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ
   have htkCast : (tk : ZMod (F.order d)) = (sk + h3 : ZMod (F.order d)) :=
     WordPPT.wordPoprfTweakedKey_cast F.toPrimeOrderGroupFamily d sk h3
   have htkZ : (tk : ZMod (F.order d)) ≠ 0 := by simpa [htkCast] using htk
-  have hblind : optSt ∈ (WordPPT.wordBlind F n d (F.encode d h)).eval.support := by
-    simpa [wordProtocolBlind, hGroup] using hSt
+  have htpk : WordPPT.wordPoprfTweakedPK F d
+      (F.encode d ((sk : ZMod (F.order d)) • F.generator d))
+      (H.hashToScalar cfg.hashToScalarDST infoIn) =
+      some (F.encode d ((tk : ZMod (F.order d)) • F.generator d)) := by
+    have htkNat : tk ≠ 0 := fun h0 => htkZ (by simp [h0])
+    rw [WordPPT.wordPoprfTweakedPK_smul_generator]
+    simp only [hsk, htkNat, or_self, ↓reduceIte, tk, h3]
+  simp only [wordProtocolBlind, hm, ↓reduceIte, hInfoIn, htpk, hGroup, ProbComp.eval_map,
+    PMF.mem_support_map_iff] at hSt
+  obtain ⟨_, hblind, rfl⟩ := hSt
   obtain ⟨r, -, _, hr0, rfl⟩ := WordPPT.exists_of_mem_support_wordBlind hh hblind
   have hreq : (r : ZMod (F.order d)) • h ≠ 0 := smul_ne_zero hr0 hh
   have hreqNz := nz_smul_of_ne_zero hr0 hh
@@ -1123,20 +1166,14 @@ theorem wordProtocol_correct_poprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ
       (F.encode d ((r : ZMod (F.order d)) • h)) =
       some (F.encode d ((sk + h3 : ZMod (F.order d))⁻¹ • ((r : ZMod (F.order d)) • h))) := by
     simp [WordPPT.wordPoprfBlindEvaluate_encode, hsk, htk, hreq, h3]
-  have htpk : WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d
-      (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) h3 =
-      F.encode d ((tk : ZMod (F.order d)) • F.generator d) :=
-    WordPPT.wordPoprfTweakedPK_smul_generator F.toPrimeOrderGroupFamily d sk h3
   have hkp : WordPPT.wordCheckKeyPair F.toPrimeOrderGroupFamily d sk
       (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) = true :=
     (WordPPT.wordCheckKeyPair_eq_true_iff F.toPrimeOrderGroupFamily d sk _).mpr ⟨hsk, rfl⟩
   have hpkNz := nz_smul_of_ne_zero hsk (F.generator_ne_zero d)
-  have htpkNz := nz_smul_of_ne_zero htkZ (F.generator_ne_zero d)
-  dsimp only [wordProtocolBlindEvaluate] at hEval
-  simp only [hm, hkp, ↓reduceIte, hInfoIn, hev] at hEval
+  dsimp only [Option.map_some, wordProtocolBlindEvaluate] at hEval
+  simp only [hm, hkp, ↓reduceIte, hInfoIn, hev, htpk] at hEval
   simp only [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hEval
   obtain ⟨prfOpt, hprfOpt, hEvalEq⟩ := hEval
-  rw [htpk] at hprfOpt
   obtain ⟨prf, rfl, hver⟩ := wordDleqVerifyProof_generateProof_singleton cfg H tk
     ((sk + h3 : ZMod (F.order d))⁻¹ • ((r : ZMod (F.order d)) • h))
     ((r : ZMod (F.order d)) • h) (by rw [htkCast, smul_inv_smul₀ htk]) hSer hSeedLen hprfOpt
@@ -1156,10 +1193,10 @@ theorem wordProtocol_correct_poprf (F : DecodablePrimeOrderGroupFamily) {n : ℕ
     simp only [wordProtocolEvaluate, Option.bind_eq_bind, Option.bind_some, hGroup, hhnz,
       guard_true, hm, hInfoIn, hevalH, hSerOut, hFin, Option.pure_def]
   refine ⟨?_, hevalDirect⟩
-  dsimp only [Option.bind_eq_bind, Option.bind_some]
+  dsimp only [Option.map_some, Option.bind_eq_bind, Option.bind_some]
   rw [hevalDirect]
   simp only [wordProtocolFinalize, Option.bind_eq_bind, Option.bind_some, Option.pure_def, hm,
-    hreqNz, hnz, hpkNz, hInfoIn, htpk, htpkNz, hver, guard_true, hunb, hSerOut, hFin]
+    hreqNz, hnz, hpkNz, hInfoIn, htpk, beq_self_eq_true, hver, guard_true, hunb, hSerOut, hFin]
 
 /-- **End-to-end honest correctness across all three RFC 9497 modes (`.oprf`, `.voprf`, `.poprf`)**:
 for any valid nonzero key `(sk, sk • g)` with `sk ≠ 0 mod q` (and nonzero tweaked key
@@ -1178,8 +1215,9 @@ theorem wordProtocolFinalize_wordProtocolBlindEvaluate_wordProtocolBlind
       | _ => (sk : ZMod (F.order d)) ≠ 0)
     (hSer : ∀ x : F.Carrier d, ∃ b, cfg.serializeElem (F.encode d x) = some b ∧ b.length < 65536)
     (hSeedLen : cfg.mode ≠ .oprf → ∀ x, (H.hash x).length < 65536)
-    {optSt : Option OPRF1BlindState}
-    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H input).eval.support)
+    {optSt : Option WordBlindState}
+    (hSt : optSt ∈ (wordProtocolBlind F n d cfg H
+      (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) input info).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈
       (match optSt with
@@ -1231,10 +1269,21 @@ theorem wordProtocolFinalize_wordProtocolBlindEvaluate_wordProtocolBlind
 invalid or identity group word (`wordCheckNonzero = false`). -/
 theorem wordProtocolBlind_eq_pure_none_of_wordCheckNonzero_false
     {F : DecodablePrimeOrderGroupFamily} (n : ℕ) {d : F.Desc} {cfg : GroupWireConfig F d}
-    {H : HashOracles} {input : List Byte}
+    {H : HashOracles} {pkWord : List Bool} {input info : List Byte}
     (hbad : WordPPT.wordCheckNonzero F d (H.hashToGroup cfg.hashToGroupDST input) = false) :
-    wordProtocolBlind F n d cfg H input = pure none :=
-  WordPPT.wordBlind_of_wordCheckNonzero_false n hbad
+    wordProtocolBlind F n d cfg H pkWord input info = pure none := by
+  simp only [wordProtocolBlind, WordPPT.wordBlind_of_wordCheckNonzero_false n hbad]
+  split <;> repeat' first | rfl | split
+
+/-- A POPRF client rejects a malformed or identity tweaked key before sending any request. -/
+theorem wordProtocolBlind_poprf_eq_none_of_bad_tweak
+    {F : DecodablePrimeOrderGroupFamily} (n : ℕ) {d : F.Desc} {cfg : GroupWireConfig F d}
+    {H : HashOracles} (hm : cfg.mode = .poprf) {pkWord : List Bool} (input : List Byte)
+    {info infoIn : List Byte} (hInfo : Wire.framedInfo info = some infoIn)
+    (hbad : WordPPT.wordPoprfTweakedPK F d pkWord
+      (H.hashToScalar cfg.hashToScalarDST infoIn) = none) :
+    wordProtocolBlind F n d cfg H pkWord input info = pure none := by
+  simp [wordProtocolBlind, hm, hInfo, hbad]
 
 /-- `wordProtocolBlindEvaluate` rejects (`pure none`) any zero server key (`sk % F.order d = 0`)
 across all three modes (`.oprf`, `.voprf`, `.poprf`). -/
@@ -1340,7 +1389,7 @@ theorem wordProtocolBlindEvaluateBatch_poprf_eq_none_of_zero_tweak
 theorem wordProtocolFinalize_eq_none_of_request_wordCheckNonzero_false
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} (cfg : GroupWireConfig F d)
     (H : HashOracles) (pkWord : List Bool) (input info : List Byte)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
     (hbad : WordPPT.wordCheckNonzero F d st.requestWord = false) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
   simp [wordProtocolFinalize, hbad]
@@ -1350,7 +1399,7 @@ theorem wordProtocolFinalize_eq_none_of_request_wordCheckNonzero_false
 theorem wordProtocolFinalize_eq_none_of_wordCheckNonzero_false
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} (cfg : GroupWireConfig F d)
     (H : HashOracles) (pkWord : List Bool) (input info : List Byte)
-    (st : OPRF1BlindState) {evalWord : List Bool} (prfOpt : Option WordDleqProof)
+    (st : WordBlindState) {evalWord : List Bool} (prfOpt : Option WordDleqProof)
     (hbad : WordPPT.wordCheckNonzero F d evalWord = false) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
   simp [wordProtocolFinalize, hbad]
@@ -1359,7 +1408,7 @@ theorem wordProtocolFinalize_eq_none_of_wordCheckNonzero_false
 theorem wordProtocolFinalize_voprf_eq_none_of_pk_wordCheckNonzero_false
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} {cfg : GroupWireConfig F d}
     (hm : cfg.mode = .voprf) (H : HashOracles) {pkWord : List Bool} (input info : List Byte)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
     (hbad : WordPPT.wordCheckNonzero F d pkWord = false) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
   cases WordPPT.wordCheckNonzero F d st.requestWord <;>
@@ -1370,7 +1419,7 @@ theorem wordProtocolFinalize_voprf_eq_none_of_pk_wordCheckNonzero_false
 theorem wordProtocolFinalize_voprf_eq_none_of_bad_proof
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} {cfg : GroupWireConfig F d}
     (hm : cfg.mode = .voprf) (H : HashOracles) (pkWord : List Bool) (input info : List Byte)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
     (hbad : ∀ prf, prfOpt = some prf →
       wordDleqVerifyProof F d cfg H pkWord [st.requestWord] [evalWord] prf = false) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
@@ -1388,22 +1437,22 @@ theorem wordProtocolFinalize_voprf_eq_none_of_bad_proof
 theorem wordProtocolFinalize_poprf_eq_none_of_pk_wordCheckNonzero_false
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} {cfg : GroupWireConfig F d}
     (hm : cfg.mode = .poprf) (H : HashOracles) {pkWord : List Bool} (input info : List Byte)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
     (hbad : WordPPT.wordCheckNonzero F d pkWord = false) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
   cases WordPPT.wordCheckNonzero F d st.requestWord <;>
     cases WordPPT.wordCheckNonzero F d evalWord <;>
     simp [wordProtocolFinalize, hm, hbad]
 
-/-- In `.poprf` mode, `wordProtocolFinalize` rejects zero or invalid tweaked public keys. -/
+/-- In `.poprf` mode, `wordProtocolFinalize` rejects zero or invalid tweaked public keys
+(`WordPPT.wordPoprfTweakedPK F d pkWord h3 = none`). -/
 theorem wordProtocolFinalize_poprf_eq_none_of_tpk_wordCheckNonzero_false
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} {cfg : GroupWireConfig F d}
     (hm : cfg.mode = .poprf) (H : HashOracles) (pkWord : List Bool) (input : List Byte)
     {info infoIn : List Byte} (hInfo : Wire.framedInfo info = some infoIn)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
-    (hbad : WordPPT.wordCheckNonzero F d
-      (WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord
-        (H.hashToScalar cfg.hashToScalarDST infoIn)) = false) :
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
+    (hbad : WordPPT.wordPoprfTweakedPK F d pkWord
+      (H.hashToScalar cfg.hashToScalarDST infoIn) = none) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
   cases hr : WordPPT.wordCheckNonzero F d st.requestWord <;>
     cases he : WordPPT.wordCheckNonzero F d evalWord <;>
@@ -1416,23 +1465,25 @@ theorem wordProtocolFinalize_poprf_eq_none_of_bad_proof
     {F : DecodablePrimeOrderGroupFamily} {d : F.Desc} {cfg : GroupWireConfig F d}
     (hm : cfg.mode = .poprf) (H : HashOracles) (pkWord : List Bool) (input : List Byte)
     {info infoIn : List Byte} (hInfo : Wire.framedInfo info = some infoIn)
-    (st : OPRF1BlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
-    (hbad : ∀ prf, prfOpt = some prf →
-      wordDleqVerifyProof F d cfg H
-        (WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord
-          (H.hashToScalar cfg.hashToScalarDST infoIn))
-        [evalWord] [st.requestWord] prf = false) :
+    (st : WordBlindState) (evalWord : List Bool) (prfOpt : Option WordDleqProof)
+    (hbad : ∀ prf tpk, prfOpt = some prf →
+      WordPPT.wordPoprfTweakedPK F d pkWord
+        (H.hashToScalar cfg.hashToScalarDST infoIn) = some tpk →
+      wordDleqVerifyProof F d cfg H tpk [evalWord] [st.requestWord] prf = false) :
     wordProtocolFinalize F d cfg H pkWord input info st evalWord prfOpt = none := by
-  cases hr : WordPPT.wordCheckNonzero F d st.requestWord <;>
-    cases he : WordPPT.wordCheckNonzero F d evalWord <;>
-    cases hp : WordPPT.wordCheckNonzero F d pkWord <;>
-    rcases prfOpt with _ | prf <;>
-    simp [wordProtocolFinalize, hm, hr, he, hp, hInfo]
-  cases ht : WordPPT.wordCheckNonzero F d
-      (WordPPT.wordPoprfTweakedPK F.toPrimeOrderGroupFamily d pkWord
-        (H.hashToScalar cfg.hashToScalarDST infoIn))
-  · simp
-  · simp [hbad prf rfl]
+  cases hr : WordPPT.wordCheckNonzero F d st.requestWord
+  · simp [wordProtocolFinalize, hr]
+  · cases he : WordPPT.wordCheckNonzero F d evalWord
+    · simp [wordProtocolFinalize, hr, he]
+    · cases hp : WordPPT.wordCheckNonzero F d pkWord
+      · simp [wordProtocolFinalize, hm, hr, he, hp]
+      · rcases prfOpt with _ | prf
+        · simp [wordProtocolFinalize, hm, hr, he, hp]
+        · cases ht : WordPPT.wordPoprfTweakedPK F d pkWord
+              (H.hashToScalar cfg.hashToScalarDST infoIn) with
+          | none => simp [wordProtocolFinalize, hm, hr, he, hp, hInfo, ht]
+          | some tpk =>
+            simp [wordProtocolFinalize, hm, hr, he, hp, hInfo, ht, hbad prf tpk rfl ht]
 
 /-- Bridge between wire-level `wordProtocolEvaluate` (in `.oprf` or `.voprf` mode) and
 `Spec.evaluate` when `(sk : ZMod (F.order d)) ≠ 0` and `H.hashToGroup` encodes `H1 input`. -/
@@ -1483,27 +1534,39 @@ nonzero group elements `h₀, h₁ ≠ 0`, `wordProtocolBlind` produces blinded 
 distance `2 / 2 ^ n` (`OPRF.oprf1_receiver_blindness`). -/
 theorem wordProtocolBlind_receiver_blindness
     (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (cfg : GroupWireConfig F d)
-    (H : HashOracles) {input₀ input₁ : List Byte} {h₀ h₁ : F.Carrier d}
+    (H : HashOracles) (pkWord : List Bool) (info : List Byte) {input₀ input₁ : List Byte}
+    {h₀ h₁ : F.Carrier d}
     (hh₀ : h₀ ≠ 0) (hh₁ : h₁ ≠ 0)
     (hG₀ : H.hashToGroup cfg.hashToGroupDST input₀ = F.encode d h₀)
     (hG₁ : H.hashToGroup cfg.hashToGroupDST input₁ = F.encode d h₁) :
     CloseTo
-      (PMF.map (Option.map OPRF1BlindState.requestWord)
-        (wordProtocolBlind F n d cfg H input₀).eval)
-      (PMF.map (Option.map OPRF1BlindState.requestWord)
-        (wordProtocolBlind F n d cfg H input₁).eval)
+      (PMF.map (Option.map (fun st : WordBlindState => st.requestWord))
+        (wordProtocolBlind F n d cfg H pkWord input₀ info).eval)
+      (PMF.map (Option.map (fun st : WordBlindState => st.requestWord))
+        (wordProtocolBlind F n d cfg H pkWord input₁ info).eval)
       (2 / 2 ^ n : ℝ≥0) := by
   have h1 := oprf1_receiver_blindness F n d hh₀ hh₁
-  have hmap (inp : List Byte) (h : F.Carrier d) (hh : h ≠ 0)
-      (hG : H.hashToGroup cfg.hashToGroupDST inp = F.encode d h) :
-      PMF.map (Option.map OPRF1BlindState.requestWord)
-          (wordProtocolBlind F n d cfg H inp).eval =
+  have hmap (h : F.Carrier d) (hh : h ≠ 0) (key : Option (List Bool)) :
+      PMF.map (Option.map (fun st : WordBlindState => st.requestWord))
+          (ProbComp.eval ((Option.map fun st => WordBlindState.mk st key) <$>
+            WordPPT.wordBlind F n d (F.encode d h))) =
         PMF.map (Option.map OPRF1BlindState.requestWord)
           (oprfBlind1Word F n d (F.encode d h)).eval := by
-    simp only [wordProtocolBlind, hG, WordPPT.wordBlind, WordPPT.wordCheckNonzero_encode,
-      decide_eq_true hh, ↓reduceIte]
-  rw [hmap input₀ h₀ hh₀ hG₀, hmap input₁ h₁ hh₁ hG₁]
-  exact h1
+    simp only [WordPPT.wordBlind, WordPPT.wordCheckNonzero_encode, decide_eq_true hh,
+      ↓reduceIte, ProbComp.eval_map, PMF.map_comp]
+    congr 1
+    funext st
+    cases st <;> rfl
+  simp only [wordProtocolBlind, hG₀, hG₁]
+  split
+  · split
+    · exact (CloseTo.refl _).mono bot_le
+    · split
+      · exact (CloseTo.refl _).mono bot_le
+      · rw [hmap h₀ hh₀, hmap h₁ hh₁]
+        exact h1
+  · rw [hmap h₀ hh₀, hmap h₁ hh₁]
+    exact h1
 
 /-! ### Batch soundness (`1 / q`) and Fiat–Shamir ROM security -/
 
@@ -1519,12 +1582,13 @@ theorem toOuterMeasure_composite_collision_le (F : PrimeOrderGroupFamily) (d : F
       (F.order d : ℝ≥0∞)⁻¹ := by
   classical
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  let stmt : BatchedStatement (F.Carrier d) := ⟨0, List.ofFn cs, List.ofFn ds, by simp⟩
+  obtain ⟨j, hj⟩ := hdiff
+  let stmt : BatchedStatement (F.Carrier d) :=
+    ⟨0, List.ofFn cs, List.ofFn ds, by simp, by simpa using j.pos⟩
   have hlen : stmt.Cs.length = k := List.length_ofFn
   let e : Fin stmt.Cs.length ≃ Fin k := finCongr hlen
   let eqv : (Fin stmt.Cs.length → ZMod (F.order d)) ≃ (Fin k → ZMod (F.order d)) :=
     Equiv.piCongrLeft' (fun _ => ZMod (F.order d)) e
-  obtain ⟨j, hj⟩ := hdiff
   have hbad : ∃ i : Fin stmt.Cs.length, stmt.Ds[i.cast stmt.length_eq] ≠ sk • stmt.Cs[i] := by
     refine ⟨e.symm j, ?_⟩
     simpa [stmt, e] using hj
@@ -1578,6 +1642,7 @@ theorem toOuterMeasure_wordComputeComposites_collision_le
   refine ((PMF.uniformOfFintype (Fin k → ZMod (F.order d))).toOuterMeasure.mono ?_).trans
     (toOuterMeasure_composite_collision_le F.toPrimeOrderGroupFamily d sk cs ds hdiff)
   intro c ⟨comp, hcomp, heval⟩
+  have : NeZero k := ⟨hdiff.choose.pos.ne'⟩
   rw [WordPPT.wordComputeComposites_ofFn] at hcomp
   injection hcomp with hcompEq
   rw [← hcompEq] at heval
@@ -1650,12 +1715,12 @@ abbrev WireChallengeSpec (F : PrimeOrderGroupFamily) (d : F.Desc) :
   else
     pure false
 
-/-- **Perfect lazy-ROM completeness** of wire-framed RFC 9497 batched DLEQ: for any valid batch
+/-- **Perfect lazy-ROM completeness** of wire-framed RFC 9497 batched DLEQ: for any nonempty batch
 `∀ i, ds i = sk • cs i` and valid serializer `hSer`, running `wordComputeComposites`,
 `wordDleqCommit`, `wordDleqRomProve`, and `wordDleqRomVerify` in sequence under the same `cfg` over
 `ROMSignature.oracle (ZMod (F.order d))` accepts with probability `1`. -/
 theorem wordDleqRomVerify_complete (F : DecodablePrimeOrderGroupFamily) {n : ℕ} {d : F.Desc}
-    (cfg : GroupWireConfig F d) (sk : ℕ) {k : ℕ} (coeffs : Fin k → ℕ)
+    (cfg : GroupWireConfig F d) (sk : ℕ) {k : ℕ} [NeZero k] (coeffs : Fin k → ℕ)
     (cs ds : Fin k → F.Carrier d) (hrel : ∀ i, ds i = (sk : ZMod (F.order d)) • cs i)
     (hSer : ∀ x : F.Carrier d, ∃ b, cfg.serializeElem (F.encode d x) = some b ∧ b.length < 65536)
     (cache : List ((List Byte × List Byte) × ZMod (F.order d))) :
@@ -1678,7 +1743,8 @@ theorem wordDleqRomVerify_complete (F : DecodablePrimeOrderGroupFamily) {n : ℕ
   let M := ∑ i, (coeffs i : ZMod (F.order d)) • cs i
   let Z := ∑ i, (coeffs i : ZMod (F.order d)) • ds i
   obtain ⟨comp, hcomp, hcommit0⟩ :=
-    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk 0 coeffs cs ds hrel
+    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk 0 (F.prime_order d).pos coeffs cs
+      ds hrel
   have hcompEnc := hcomp
   rw [WordPPT.wordComputeComposites_ofFn] at hcompEnc
   injection hcompEnc with hcompVal
@@ -1707,16 +1773,16 @@ theorem wordDleqRomVerify_complete (F : DecodablePrimeOrderGroupFamily) {n : ℕ
   have hlookup := (Cslib.RandomOracle.mem_support_memoize_lookup
     (fun _ : List Byte × List Byte => PMF.uniformOfFintype (ZMod (F.order d)))
     (cfg.hashToScalarDST, chIn) hc₀).1
+  have hcLt : cScalar.val < F.order d :=
+    @ZMod.val_lt (F.order d) ⟨(F.prime_order d).ne_zero⟩ cScalar
   obtain ⟨compC, hcompC, hcommitC⟩ :=
-    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk cScalar.val coeffs cs ds hrel
+    WordPPT.wordDleqVerify_wordDleqRespond_wordDleqCommit F sk cScalar.val hcLt coeffs cs ds hrel
   have hcompCEq : compC = comp := Option.some.inj (hcompC.symm.trans hcomp)
   obtain ⟨st', hst', hverC⟩ := hcommitC (some st) (by simpa only [hcompCEq] using hstOpt)
   injection hst' with hstEq
   rw [← hstEq, hcompCEq, hcompEq] at hverC
   obtain ⟨_, _, _, _, _, hrec⟩ := wordDleqVerify_extract hverC
   rw [← hcompEq] at hrec
-  have hcLt : cScalar.val < F.order d :=
-    @ZMod.val_lt (F.order d) ⟨(F.prime_order d).ne_zero⟩ cScalar
   have hsLt : WordPPT.wordDleqRespond F.toPrimeOrderGroupFamily d sk st.nonce cScalar.val <
       F.order d :=
     WordPPT.wordDleqRespond_lt F.toPrimeOrderGroupFamily d sk st.nonce cScalar.val
@@ -1728,15 +1794,16 @@ theorem wordDleqRomVerify_complete (F : DecodablePrimeOrderGroupFamily) {n : ℕ
   simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind, decide_true]
 
 /-- Equivalence between `WordPPT.wordDleqVerify` and `SigmaProtocol.chaumPedersen`
-negated-challenge acceptance (`Equiv.neg`). -/
+negated-challenge acceptance (`Equiv.neg`) for canonical response scalars `s < F.order d`. -/
 theorem wordDleq_chaumPedersen_accepts_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
-    (pk M Z t2 t3 : F.Carrier d) (c : ZMod (F.order d)) (s : ℕ) :
+    (pk M Z t2 t3 : F.Carrier d) (c : ZMod (F.order d)) (s : ℕ) (hs : s < F.order d) :
     (SigmaProtocol.chaumPedersen (Equiv.neg (ZMod (F.order d))).toEmbedding
         (F.generator d)).Accepts (M, pk, Z) (t2, t3) c (s : ZMod (F.order d)) ↔
       WordPPT.wordDleqVerify F d (F.encode d pk)
         ⟨F.encode d M, F.encode d Z⟩ ⟨F.encode d t2, F.encode d t3⟩ c.val s = true := by
+  have hc : c.val < F.order d := @ZMod.val_lt (F.order d) ⟨(F.prime_order d).ne_zero⟩ c
   rw [WordPPT.wordDleqVerify_encode, SigmaProtocol.chaumPedersen]
-  simp [SigmaProtocol.linear_accepts_iff, eq_add_neg_iff_add_eq]
+  simp [SigmaProtocol.linear_accepts_iff, hc, hs, eq_add_neg_iff_add_eq]
 
 /-- **Non-adaptive, uniform-weight batch Chaum–Pedersen Fiat–Shamir ROM wrong-output soundness
 (`(Qro + 2) / q`, uncertified prover/extractor, `#5293`)**: given a fixed cheating batch `(cs, ds)`

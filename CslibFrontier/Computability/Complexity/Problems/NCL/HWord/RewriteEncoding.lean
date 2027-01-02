@@ -97,13 +97,13 @@ private theorem zipWith_ofFn {α β γ : Type} (f : α → β → γ) {m : ℕ}
 
 private theorem padded_left (s : Fin n → Fin q) :
     List.ofFn (fun i : Fin (n + 1) => padded s i.val) = none :: (List.ofFn s).map some := by
-  simp only [List.ofFn_succ, Fin.val_zero, Fin.val_succ, padded_at, List.ofFn_comp']
+  simp only [List.ofFn_succ, Fin.val_zero, Fin.val_succ, padded_at, List.ofFn_comp]
   simp [padded]
 
 private theorem padded_right (s : Fin n → Fin q) :
     List.ofFn (fun i : Fin (n + 1) => padded s (i.val + 1)) =
       (List.ofFn s).map some ++ [none] := by
-  simp only [List.ofFn_succ', Fin.val_castSucc, padded_at, Fin.val_last, List.ofFn_comp']
+  simp only [List.ofFn_succ', Fin.val_castSucc, padded_at, Fin.val_last, List.ofFn_comp]
   simp [padded, List.concat_eq_append]
 
 /-- The list algorithm produces exactly the canonical finite-vector word. -/

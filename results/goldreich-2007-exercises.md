@@ -2,16 +2,9 @@
 
 Audit: Christian Reitwiessner, with Claude Code assistance.
 
-The 2026-11-16 HAVE-row recheck against `c6ebd6bd86` (`origin/main`) moves four rows
-(2.25, 2.33(2), 6.23 and 9.20) from T to C; the chapter counts below include those changes.
-Exercises 5.16 and 5.23 remain under PR #5440 and are unchanged. Source inspection only;
-no Lean build was run.
-
-The 2026-11-29 audit-schema pass against `979cf21b13` (`origin/main`) adds the full Chapter 4
-exercise table (12 exercises verified from `r2.pdf`, bringing covered exercises 4.3, 4.5, 4.6, 4.7
-and 4.11 into the machine-readable inventory), keeps source-corrected rows
-6.4(1), 6.5(1) and 6.6(1) as T (with explicit Partial marker for the stricter-threshold endpoints), adds explicit theorem identifiers to row 8.44 for registry
-linking, and expands terse routine (`R`, not reusable) rationales without altering existing prose.
+The 2026-11-16 recheck at `c6ebd6bd86` used source inspection only. It left 5.16 and
+5.23 to PR #5440. The 2026-11-29 pass at `979cf21b13` checked Chapter 4 against `r2.pdf`,
+recorded the stricter thresholds in 6.4(1), 6.5(1) and 6.6(1), and linked 8.44 to the registry.
 
 This inventory classifies the end-of-chapter exercises of Oded Goldreich's draft revisions of
 *Computational Complexity: A Conceptual Perspective* (December 2006 to May 2007, from the
@@ -65,105 +58,37 @@ the open Chapter 1–4 audit PR [#4777](https://github.com/cslib-community/cslib
 and Chapter 10 rows to the open Chapter 10 audit PR
 [#4779](https://github.com/cslib-community/cslib-frontier/pull/4779).
 
-| Chapter | Exercises | T rows | C rows | S items | Owned or claimed T work |
-|---|---|---|---|---|---|
-| 2 | 36 | 17 | 20 | 0 | — |
-| 4 | 12 | 7 | 5 | 0 | 4.3, 4.5, 4.6–4.7 also detailed in [goldreich-2007.md](goldreich-2007.md) |
-| 5 | 30 | 24 | 10 | 0 | 5.12: [#4224](https://github.com/cslib-community/cslib-frontier/issues/4224) (objective B3) |
-| 6 | 39 | 28 | 17 | 1 | 6.15: [#2084](https://github.com/cslib-community/cslib-frontier/issues/2084); 6.26: [#5147](https://github.com/cslib-community/cslib-frontier/issues/5147) |
-| 7 | 24 | 16 | 10 | 1 | — |
-| 8 | 44 | 22 | 19 | 3 | — |
-| 9 | 29 | 18 | 12 | 1 | — |
-| 10 | 29 | 22 | 5 | 0 | 10.2 runtime: [#2869](https://github.com/cslib-community/cslib-frontier/issues/2869); 10.25: listed in [#2865](https://github.com/cslib-community/cslib-frontier/issues/2865) |
+The index counts printed exercises. Subparts can have different classifications.
+Update each disposition in its chapter. [Count the classes from this inventory](README.md#exercise-counts-by-chapter)
+or see the [combined book audit](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=goldreich) from the latest site build.
 
-The 2026-11-17 follow-up to [#5940](https://github.com/cslib-community/cslib-frontier/issues/5940)
-covers 6.22 and both parts of 6.36 (part (a) with the padded SAT relation of 6.35), so 6.36 is
-now C; 10.6 is unchanged. Chapter 6 totals are recounted from its current rows.
+| Chapter | Printed exercises | Owned or claimed T work |
+|---|---|---|
+| [2](#chapter-2-exercises) | 36 | — |
+| [4](#chapter-4-exercises) | 12 | 4.3, 4.5, 4.6–4.7 also detailed in [goldreich-2007.md](goldreich-2007.md) |
+| [5](#chapter-5-exercises) | 30 | 5.12: [#4224](https://github.com/cslib-community/cslib-frontier/issues/4224) (objective B3) |
+| [6](#chapter-6-exercises) | 39 | 6.15: [#2084](https://github.com/cslib-community/cslib-frontier/issues/2084); 6.26: [#5147](https://github.com/cslib-community/cslib-frontier/issues/5147) |
+| [7](#chapter-7-exercises) | 24 | — |
+| [8](#chapter-8-exercises) | 44 | — |
+| [9](#chapter-9-exercises) | 29 | — |
+| [10](#chapter-10-exercises) | 29 | 10.2 runtime: [#2869](https://github.com/cslib-community/cslib-frontier/issues/2869); 10.25: listed in [#2865](https://github.com/cslib-community/cslib-frontier/issues/2865) |
 
-The 2026-11-18 gapCSP update ([#6361](https://github.com/cslib-community/cslib-frontier/issues/6361)) moves 9.24 and 9.25 from T to C; the Chapter 9 totals are recounted from its rows.
-
-The 2026-11-17 integer-programming update moves 2.23 from T to C.
-
-The 2026-11-18 `PF ⊄ PC` update moves 2.1 from T to C; the Chapter 2 totals are recounted from its
-rows.
-
-The 2026-11-18 self-reducibility update moves 2.14(1), 2.16 and 2.17 from T to C; the Chapter 2
-totals are recounted from its rows.
-
-The 2026-11-17 modular square-root and non-negative permanent updates move 6.16(1–3) and 6.25
-from T to C; the Chapter 6 totals are recounted from its rows.
-
-The 2026-11-18 coin-split update moves 6.11 from T to C; the Chapter 6 totals are recounted
-from its rows.
-
-The 2026-11-17 pairwise-independent hitting bound moves 7.23 from T to C; the Chapter 7 totals
-are recounted from its rows.
-
-The 2026-11-17 interactive-proof update moves 9.2(2) (new Cook-reduction closure) and 9.5 (already
-covered by `SharpSATExact_mem_IP`) from T to C; the Chapter 9 totals are recounted from its rows.
-
-The 2026-11-18 update ([#6383](https://github.com/cslib-community/cslib-frontier/issues/6383))
-moves 9.15 (effective length of PCP proofs) from T to C and records the approximate-counting half
-of 6.39 (6.39 stays T); the Chapter 9 totals are recounted from its rows.
-
-The 2026-11-17 xSAT update moves 2.36(1) from T to C; the Chapter 2 totals are recounted from its
-rows.
-
-The 2026-11-17 circuit agreement bound moves 7.10 from T to C; the Chapter 7 totals are
-recounted from its rows.
-
-The 2026-11-17 individual-degree low-degree extension moves 7.12 from T to C; the Chapter 7
-totals are recounted from its rows.
-
-The 2026-11-18 separation of weak from strong one-wayness moves 7.3 from T to C; the Chapter 7
-totals are recounted from its rows.
-
-The 2026-11-18 no-universal-hard-core result moves 7.8 from T to C; the Chapter 7 totals are
-recounted from its rows.
-
-The 2026-11-21 simultaneous Goldreich–Levin list-decoding update ([#5457](https://github.com/cslib-community/cslib-frontier/issues/5457))
-moves 7.6 from T to C; the Chapter 7 totals are recounted from its rows.
-
-The 2026-11-17 vertex-cover gap update ([#6088](https://github.com/cslib-community/cslib-frontier/issues/6088))
-moves 10.4 from T to C; the Chapter 10 totals are recounted from its rows.
-
-The 2026-11-17 linear-system gap update ([#6148](https://github.com/cslib-community/cslib-frontier/issues/6148))
-moves 10.5 from T to C; the Chapter 10 totals are recounted from its rows.
-
-The 2026-11-17 uniform small-bias construction and gap reduction cover 10.6 (now C).
-
-The 2026-11-18 randomized query lower bound for majority moves 10.8 from T to C; the Chapter 10
-totals are recounted from its rows.
-
-The 2026-11-24 samplable-ensemble update moves 10.26 from T to C; the Chapter 10 totals are
-recounted from its rows.
-
-The 2026-11-17 statistical-distance update ([#6088](https://github.com/cslib-community/cslib-frontier/issues/6088))
-moves 8.7, 8.8 and 8.34 from T to C; the Chapter 8 totals are recounted from its rows.
-
-The 2026-11-17 small-bias code update moves 8.41 from T to C; the Chapter 8 totals are recounted
-from its rows.
-
-The 2026-11-17 small-bias stretch update ([#6166](https://github.com/cslib-community/cslib-frontier/issues/6166))
-moves 8.37 from T to C and 8.25(2) and 8.38 from T to S (printed claims refuted, corrected
-endpoints proved); the Chapter 8 totals are recounted from its rows.
-
-The 2026-11-22 mod-3 small-bias update ([#7440](https://github.com/cslib-community/cslib-frontier/issues/7440))
-moves 8.39 from T to C; the Chapter 8 totals are recounted from its rows.
-
-The 2026-11-18 exponential-time design update ([#6370](https://github.com/cslib-community/cslib-frontier/issues/6370))
-moves 8.19 from T to C; the Chapter 8 totals are recounted from its rows.
-
-The 2026-11-18 adaptive-test update ([#6398](https://github.com/cslib-community/cslib-frontier/issues/6398))
-moves 8.29 and 8.32(2) from T to C.
+The [earlier audit notes](https://github.com/cslib-community/cslib-frontier/blob/48326125909bb4936cc542bfe2571c8a462d8cc0/results/goldreich-2007-exercises.md#L79-L166)
+trace the individual updates. Related checks include
+[#5940](https://github.com/cslib-community/cslib-frontier/issues/5940) (2.35, 6.22, 6.36 and 10.6),
+[#6383](https://github.com/cslib-community/cslib-frontier/issues/6383) (6.39 and 9.15),
+[#5457](https://github.com/cslib-community/cslib-frontier/issues/5457) (7.6),
+[#6088](https://github.com/cslib-community/cslib-frontier/issues/6088) (8.7, 8.8, 8.34 and 10.4),
+[#6370](https://github.com/cslib-community/cslib-frontier/issues/6370) (8.19),
+[#6166](https://github.com/cslib-community/cslib-frontier/issues/6166) (8.25(2), 8.37 and 8.38),
+[#6398](https://github.com/cslib-community/cslib-frontier/issues/6398) (8.29 and 8.32(2)),
+[#7440](https://github.com/cslib-community/cslib-frontier/issues/7440) (8.39),
+[#6361](https://github.com/cslib-community/cslib-frontier/issues/6361) (9.24 and 9.25) and
+[#6148](https://github.com/cslib-community/cslib-frontier/issues/6148) (10.5).
 
 S rows and corrected endpoints are candidates for the drafts' source-error record
 [#4781](https://github.com/cslib-community/cslib-frontier/issues/4781); this inventory does not
 post them there. The remaining theory exercises stay open under #4772.
-
-The 2026-11-16 NEAR-row check in [#5940](https://github.com/cslib-community/cslib-frontier/issues/5940)
-adds Exercise 2.35, records the active 6.22 overlap and the larger 6.36(b)/10.6 gaps, and recounts
-all chapter totals from the rows.
 
 ## Chapter 2 exercises
 

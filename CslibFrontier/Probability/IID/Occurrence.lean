@@ -9,6 +9,10 @@ module
 
 public import CslibFrontier.Probability.IID
 import CslibFrontier.Probability.PMF
+import CslibFrontier.Probability.PMF.Bool
+import CslibFrontier.Probability.PMF.Event
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
 
 /-!
 # Occurrence counts of independent samples
@@ -39,6 +43,9 @@ takes a Poisson number of samples.
 * `Cslib.Probability.PMF.sum_occurrenceCount`: the occurrence counts add up to the sample size.
 * `Cslib.Probability.PMF.occurrenceCount_append`: occurrence counts of two samples put end to end.
 * `Cslib.Probability.PMF.mul_sum_iid_mul_inv_occurrenceCount_le`: the inverse moment bound.
+* `Cslib.Probability.PMF.toOuterMeasure_iid_atom_ge_le`,
+  `Cslib.Probability.PMF.le_toOuterMeasure_iid_atom_gt`: upper and lower majority tail bounds
+  for atom occurrences in `2 * r` independent draws.
 
 ## References
 
@@ -173,5 +180,63 @@ theorem mul_sum_iid_mul_inv_occurrenceCount_le (μ : PMF α) (m : ℕ) (a : α) 
     rw [Finset.sum_congr rfl fun i _ => hi i, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
     push_cast; ring
   rw [← h0]; linarith
+
+omit [Fintype α] in
+/-- Upper tail bound on the probability that an atom `a` with mass `≤ δ ≤ 1 / 2` appears at least
+`r` times in `2 * r` independent draws. -/
+theorem toOuterMeasure_iid_atom_ge_le (p : PMF α) (a : α) (r : ℕ) {δ : ℝ}
+    (hpa : (p a).toReal ≤ δ) (hδ : δ ≤ 1 / 2) :
+    ((iid p (2 * r)).toOuterMeasure {x | r ≤ (Finset.univ.filter fun i => x i = a).card}).toReal ≤
+      (4 * δ * (1 - δ)) ^ r := by
+  let q : PMF Bool := p.map fun x => decide (x = a)
+  have hqt : (q true).toReal ≤ δ := by
+    have hqeq : q true = p a := by
+      rw [PMF.map_apply, tsum_eq_single a]
+      · simp
+      · intro x hx
+        simp [hx]
+    simpa only [hqeq] using hpa
+  have hmap := iid_card_ge_le hqt hδ r
+  rw [iid_map, PMF.toOuterMeasure_map_apply] at hmap
+  simpa only [Set.preimage_ofPred_eq, decide_eq_true_eq] using hmap
+
+omit [Fintype α] in
+/-- Lower tail bound on the probability that an atom `a` with mass `≥ τ ≥ 1 / 2` appears strictly
+more than `r` times in `2 * r` independent draws. -/
+theorem le_toOuterMeasure_iid_atom_gt (p : PMF α) (a : α) (r : ℕ) {τ : ℝ}
+    (hpa : τ ≤ (p a).toReal) (hτ : 1 / 2 ≤ τ) :
+    1 - (4 * (1 - τ) * τ) ^ r ≤
+      ((iid p (2 * r)).toOuterMeasure
+        {x | r < (Finset.univ.filter fun i => x i = a).card}).toReal := by
+  let q : PMF Bool := p.map fun x => decide (x ≠ a)
+  have hqt : (q true).toReal ≤ 1 - τ := by
+    have hqf : q false = p a := by
+      rw [PMF.map_apply, tsum_eq_single a]
+      · simp
+      · intro x hx
+        simp [hx]
+    have hsum := toReal_true_add_toReal_false q
+    rw [hqf] at hsum
+    linarith
+  have hbad := iid_card_ge_le hqt (by linarith) r
+  rw [iid_map, PMF.toOuterMeasure_map_apply] at hbad
+  have hcompl :
+      {x : Fin (2 * r) → α | r < (Finset.univ.filter fun i => x i = a).card}ᶜ =
+        (fun (v : Fin (2 * r) → α) i => decide (v i ≠ a)) ⁻¹'
+          {v | r ≤ (Finset.univ.filter fun i => v i = true).card} := by
+    ext x
+    simp only [Set.mem_compl_iff, Set.mem_ofPred_eq, Set.mem_preimage, not_lt, decide_eq_true_eq]
+    have hpart : (Finset.univ.filter fun i : Fin (2 * r) => x i = a).card +
+        (Finset.univ.filter fun i : Fin (2 * r) => ¬ x i = a).card = 2 * r := by
+      simpa only [Finset.card_univ, Fintype.card_fin] using
+        Finset.card_filter_add_card_filter_not (s := Finset.univ) (x · = a)
+    change _ ↔ r ≤ (Finset.univ.filter fun i : Fin (2 * r) => ¬ x i = a).card
+    omega
+  have hadd := toOuterMeasure_toReal_add_compl (iid p (2 * r))
+    {x | r < (Finset.univ.filter fun i => x i = a).card}
+  rw [hcompl] at hadd
+  have hpow : 4 * (1 - τ) * (1 - (1 - τ)) = 4 * (1 - τ) * τ := by ring
+  rw [hpow] at hbad
+  linarith
 
 end Cslib.Probability.PMF

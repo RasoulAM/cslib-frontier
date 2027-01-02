@@ -2126,7 +2126,7 @@ private theorem not_steady_saveKeyAdvOn {NQ : Type} (net : WordPort NQ (SyncSigR
             q0 (keyR f) cap
             (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>
@@ -3533,7 +3533,7 @@ private theorem multiForgeNoFalse_idealNet_step
             subst hk
             simp only [idealNetOracle_inl, hi, ↓reduceIte, fSyncSigWord, StateT.run,
               ProbComp.eval_pure, PMF.pure_map, PMF.support_pure, k0]
-            exact Set.mem_singleton _
+            exact Set.mem_singleton_self _
       · exact hs
     · rw [ite_eq_right hi] at hy
       exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ (a, s')).mp hy)).2 ▸ hs
@@ -3548,7 +3548,7 @@ private theorem multiForgeNoFalse_idealNet_step
           subst hk
           simp only [idealNetOracle_inr, fSyncSigWord, StateT.run, ProbComp.eval_pure, PMF.pure_map,
             PMF.support_pure, k0]
-          exact Set.mem_singleton _
+          exact Set.mem_singleton_self _
     · exact hs
 
 private theorem eval_ideal_multiForgeEnv

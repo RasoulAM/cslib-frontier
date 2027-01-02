@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBCBitOT
-public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Realize
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Compose
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.SimPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Simulation
 import CslibFrontier.Crypto.Protocols.UC.Machine.CoinFixing
@@ -194,13 +194,13 @@ open scoped NNReal
 trivial outer `Unit` channel with `authGMWOfBCBitOTRealNetPort n`. -/
 noncomputable abbrev reactiveSFEOfBCBitOTNetPort (n : ℕ) [NeZero n] :
     WordPort (Unit ⊕ AuthGMWOfBCBitOTRealQ n) (Unit ⊕ AuthGMWOfBCBitOTRealR n) :=
-  WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWOfBCBitOTRealNetPort n)
+  reactiveSFEComposeNetPort n (authGMWOfBCBitOTCompNetPort n)
 
 /-- Statically routed real-world network word port of `reactiveSFEProtocolOfBCBitOT` (`n ≥ 1`). -/
 noncomputable abbrev reactiveSFEOfBCBitOTRealNetPort (n : ℕ) [NeZero n] :
     WordPort (RoutedNetQ n ReactiveSFEInput (Unit ⊕ AuthGMWOfBCBitOTRealQ n))
       (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBCBitOTRealR n)) :=
-  WordPort.sum (reactiveSFEPartyPort n) (reactiveSFEOfBCBitOTNetPort n)
+  reactiveSFEComposeRealNetPort n (authGMWOfBCBitOTCompNetPort n)
 
 /-- Library construction (no cited definition; intermediate step of `#1212`): computable multi-round
 reactive `n`-party SFE protocol composing `reactiveSFEHybrid` with `authGMWWordProtocolOfBCBitOT` at
@@ -241,13 +241,9 @@ absorbed call count `ucAbsorbBound q (reactiveSFEHybridBudget n cfg C κ)`. -/
 profile for `reactiveSFEProtocolOfBCBitOT` (`#1212`, `#5293`, `#10521`). Requires
 `SteadyAdversaryAdmissible` adversaries and `HasPolyRequestCost` environments (over all reply
 sequences), with no separate call-bound clause for any corruption set. -/
-@[expose] noncomputable def reactiveSFEOfBCBitOTExecCutSource (n : ℕ) [NeZero n]
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
-    Computational.Profile n ReactiveSFEInput (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBCBitOTRealQ n) (Unit ⊕ AuthGMWOfBCBitOTRealR n) AdvQ AdvR where
-  network := reactiveSFEOfBCBitOTRealNetPort n
-  adversary := SteadyAdversaryAdmissible (reactiveSFEOfBCBitOTRealNetPort n) ctl
-  tester _ _ Z := HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z
+noncomputable abbrev reactiveSFEOfBCBitOTExecCutSource (n : ℕ) [NeZero n]
+    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :=
+  reactiveSFEComposeExecCutSource n (authGMWOfBCBitOTCompNetPort n) ctl
 
 /-- Library definition (no cited definition): external-call-indexed concrete source profile for
 `reactiveSFEProtocolOfBCBitOT`, requiring `SteadyAdversaryAdmissible` adversaries (`#5293`) and
@@ -294,7 +290,7 @@ into the execution-capped ideal target (`#10521`). -/
 theorem reactiveSFEOfBCBitOTExecCutSource_eligible_dummy (n : ℕ) [NeZero n] :
     (reactiveSFEOfBCBitOTExecCutSource n (reactiveSFEOfBCBitOTRealNetPort n)).Eligible
       (reactiveSFEOfBCBitOTRealNetPort n) (dummyAdversary n _ _) :=
-  ⟨Adversary.isPPT_dummyAdversary n _, steadyAdversaryAdmissible_dummy n _⟩
+  reactiveSFEComposeSteadySource_eligible_dummy n (authGMWOfBCBitOTCompNetPort n)
 
 /-! ### Pointwise statistical bounds, exact `n ≤ 1` simulation, and negligibility -/
 
@@ -302,23 +298,6 @@ section Pointwise
 
 variable (n : ℕ) (cfg : ReactiveSFEParams) (C : ReactiveSFECircuitFamily n cfg)
   {F : ℕ × List Bool → List Bool} (κ : ℕ)
-
-private theorem advantage_dummy_eq_absorb
-    (hCeval : ∀ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
-    (Cset : Finset (Fin n))
-    (Z : Environment n ReactiveSFEInput (SFEOutput (List Bool))
-      (RoutedNetQ n ReactiveSFEInput (Unit ⊕ AuthGMWOfBCBitOTRealQ n))
-      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBCBitOTRealR n)))
-    (z : List Bool) :
-    advantage (reactiveSFEProtocolOfBCBitOT n cfg C) (fReactiveSFE n cfg F).toProtocol
-        (dummyAdversary n _ _) (reactiveSFESimOfBCBitOT n cfg C) Cset Z κ z =
-      advantage (authGMWWordProtocolOfBCBitOT n (reactiveSFECap n cfg C))
-        (fAuthGMWWord n (reactiveSFECap n cfg C)).toProtocol (dummyAdversary n _ _)
-        (compSim (authGMWWordSimOfBCBitOT n (reactiveSFECap n cfg C)) (dummyAdversary n _ _))
-        Cset (absorbHybrid Cset (reactiveSFEHybrid n cfg C) Z) κ z := by
-  rw [advantage_compSim_dummy, ← advantage_compose, advantage, advantage, reactiveSFESimOfBCBitOT,
-    ← eval_exec_reactiveSFE_compSim_eq n cfg C κ hCeval]
-  rfl
 
 /-- Intermediate step of `#1212` (synchronous barriers retained over two separate local
 `fMultiBCWord` instances and local bidirectional `fot Bool`; pull-based word-port model, not ITM UC
@@ -338,13 +317,16 @@ theorem advantage_reactiveSFEOfBCBitOT_dummy_le (q : ℕ)
         (dummyAdversary n _ _) (reactiveSFESimOfBCBitOT n cfg C) Cset Z κ z ≤
       reactiveSFEOfBCBitOTErr n cfg C κ q := by
   obtain ⟨prog, hprog, hle⟩ := exists_isQueryBounded_env_advantage_le _ _ _ _ Cset Z hq
-  have hρ : (reactiveSFEHybrid n cfg C κ Cset).IsBounded (reactiveSFEHybridBudget n cfg C κ) :=
-    ⟨.pure _ _, isQueryBounded_reactiveSFEHybridHandle n cfg C κ⟩
-  refine hle.trans ((advantage_dummy_eq_absorb n cfg C κ hCeval Cset (fun _ _ => prog) z).trans_le
-    (advantage_authGMWWordOfBCBitOT_compSim_le _ (dummyAdversary n _ _) Cset _ κ _ z ?_))
+  refine hle.trans ?_
+  rw [reactiveSFEProtocolOfBCBitOT, reactiveSFESimOfBCBitOT,
+    advantage_reactiveSFECompose_dummy_eq n cfg C _ _ κ hCeval]
+  refine advantage_authGMWWordOfBCBitOT_compSim_le (reactiveSFECap n cfg C)
+    (dummyAdversary n _ _) Cset (absorbHybrid Cset (reactiveSFEHybrid n cfg C) (fun _ _ => prog)) κ
+    (ucAbsorbBound q (reactiveSFEHybridBudget n cfg C κ)) z ?_
   rw [absorbAdversary_dummy]
-  exact (Machine.isQueryBounded_link (isBounded_routeCorrupt Cset (isBounded_hybridWrap hρ))
-    hprog).of_le fun op => by cases op <;> simp
+  exact (Machine.isQueryBounded_link
+    (isBounded_routeCorrupt Cset (isBounded_hybridWrap (isBounded_reactiveSFEHybrid n cfg C κ
+      Cset))) hprog).of_le fun op => by cases op <;> simp
 
 /-- Intermediate step of `#1212` (same synchronous-barrier model boundary as
 `advantage_reactiveSFEOfBCBitOT_dummy_le`): for downward-closed `Cset`, the dummy-adversary
@@ -359,9 +341,11 @@ theorem advantage_reactiveSFEOfBCBitOT_dummy_le_of_exact
     (z : List Bool) :
     advantage (reactiveSFEProtocolOfBCBitOT n cfg C) (fReactiveSFE n cfg F).toProtocol
         (dummyAdversary n _ _) (reactiveSFESimOfBCBitOT n cfg C) Cset Z κ z ≤
-      authGMWOfBitOTBaseErr n (reactiveSFECap n cfg C) κ :=
-  (advantage_dummy_eq_absorb n cfg C κ hCeval Cset Z z).trans_le
-    (advantage_authGMWWordOfBCBitOT_compSim_le_of_exact _ (dummyAdversary n _ _) hdown _ κ z)
+      authGMWOfBitOTBaseErr n (reactiveSFECap n cfg C) κ := by
+  rw [reactiveSFEProtocolOfBCBitOT, reactiveSFESimOfBCBitOT,
+    advantage_reactiveSFECompose_dummy_eq n cfg C _ _ κ hCeval]
+  exact advantage_authGMWWordOfBCBitOT_compSim_le_of_exact (reactiveSFECap n cfg C)
+    (dummyAdversary n _ _) hdown (absorbHybrid Cset (reactiveSFEHybrid n cfg C) Z) κ z
 
 /-- Intermediate step of `#1212` (same synchronous-barrier model boundary as
 `advantage_reactiveSFEOfBCBitOT_dummy_le`): general (possibly unbounded) adversary pointwise
@@ -411,11 +395,13 @@ theorem advantage_reactiveSFEOfBCBitOT_compSim_le_of_empty_or_univ
     advantage (reactiveSFEProtocolOfBCBitOT n cfg C) (fReactiveSFE n cfg F).toProtocol A
         (compSim (reactiveSFESimOfBCBitOT n cfg C) A) Cset Z κ z ≤
       (pairCount n : ℝ≥0) *
-        ((mulExtCap (authGMWPairCap (reactiveSFECap n cfg C)) κ : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ) :=
-  ((advantage_compSim ..).trans
-    (advantage_dummy_eq_absorb n cfg C κ hCeval Cset (absorbAdversary Cset A Z) z)).trans_le
-    (advantage_authGMWWordOfBCBitOT_compSim_le_of_empty_or_univ _ (dummyAdversary n _ _) hCset _ κ
-      z)
+        ((mulExtCap (authGMWPairCap (reactiveSFECap n cfg C)) κ : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ) := by
+  rw [reactiveSFEProtocolOfBCBitOT, reactiveSFESimOfBCBitOT,
+    advantage_reactiveSFECompose_compSim_eq n cfg C _ _ κ hCeval]
+  have h := advantage_authGMWWordOfBCBitOT_compSim_le_of_empty_or_univ (reactiveSFECap n cfg C)
+    (dummyAdversary n _ _) hCset
+    (absorbHybrid Cset (reactiveSFEHybrid n cfg C) (absorbAdversary Cset A Z)) κ z
+  rwa [advantage_compSim_dummy] at h
 
 variable {n}
 
@@ -462,15 +448,7 @@ theorem negligible_reactiveSFEOfBCBitOTErr (n : ℕ) {cfg : ReactiveSFEParams} {
     (C : ReactiveSFECircuitFamily n cfg)
     (hcap : PolynomiallyBounded (reactiveSFECap n cfg C)) (hq : PolynomiallyBounded q) :
     Negligible (fun κ => reactiveSFEOfBCBitOTErr n cfg C κ (q κ)) := by
-  have hb : PolynomiallyBounded (reactiveSFEHybridBudget n cfg C) :=
-    (((PolynomiallyBounded.const 2).mul hcap).add (.const n)).mono_of_le fun κ => by
-      by_cases hR : cfg.maxRounds κ = 0
-      · simp [reactiveSFEHybridBudget, hR]
-      · have hmul := Nat.le_mul_of_pos_left
-          (reactiveSFECodeStride n (cfg.wState κ) (cfg.wIn κ) (C κ).code) (Nat.pos_of_ne_zero hR)
-        simp only [reactiveSFEHybridBudget, reactiveSFECap, hR, ↓reduceIte,
-          reactiveSFECodeStride_eq, Nat.mul_add, Nat.mul_one] at hmul ⊢
-        omega
+  have hb := polynomiallyBounded_reactiveSFEHybridBudget n C hcap
   refine negligible_authGMWOfBCBitOTErr n hcap ?_
   unfold ucAbsorbBound
   fun_prop
@@ -499,10 +477,8 @@ theorem reactiveSFEProtocolOfBCBitOT_isPPT :
 theorem reactiveSFESimOfBCBitOT_isPPT :
     (reactiveSFESimOfBCBitOT n cfg C).IsPPT
       (reactiveSFEIdealNetPort n) (reactiveSFEOfBCBitOTRealNetPort n) :=
-  isPPT_compSim_reactiveSFESim n C hR hwS hwI hC _
-    ((authGMWWordSimOfBCBitOT_isPPT n
-      (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC)).hybridSim
-        (reactiveSFEPartyPort n) (WordPort.ofDecoder Decoder.unit Decoder.unit))
+  reactiveSFEComposeSim_isPPT n C hR hwS hwI hC
+    (authGMWWordSimOfBCBitOT_isPPT n (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC))
 
 /-- Every `SteadyAdversaryAdmissible` adversary `A` (`#5293`) composes with
 `reactiveSFESimOfBCBitOT` to a uniform strict-PPT simulator over `reactiveSFEIdealNetPort n`. -/
@@ -526,8 +502,10 @@ theorem execCap_reactiveSFEProtocolOfBCBitOT_of_cost {AdvQ AdvR : Type} {ctl : W
     (hZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
     Computational.ExecCap (reactiveSFEPartyPort n) (reactiveSFEOfBCBitOTNetPort n) ctl
       (reactiveSFEProtocolOfBCBitOT n cfg C) A Cset Z :=
-  Computational.execCap_of_cost _ _ _ (WordPort.computable_partyIndex reactiveSFEInputPort)
-    (reactiveSFEProtocolOfBCBitOT_isPPT n C hR hwS hwI hC) hA hcostA Cset Z hZ
+  execCap_reactiveSFECompose_of_cost n C (ComputableInPolyTime.unary_to_binary.comp hR) hwS hwI hC
+    (authGMWWordProtocolOfBCBitOT_isPPT n
+      (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC))
+    hA hcostA Cset hZ
 
 /-- Uniform closed strict-PPT output law for the untruncated real execution of
 `reactiveSFEProtocolOfBCBitOT n cfg C`, requiring only `Adversary.IsPPT` and
@@ -542,8 +520,10 @@ theorem isPPT_real_exec_reactiveSFEOfBCBitOT_of_cost {AdvQ AdvR : Type} {ctl : W
     (hZ : Z.IsPPT (reactiveSFEPartyPort n) ctl)
     (hcostZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
     IsPPT encBool (fun κ z => exec (reactiveSFEProtocolOfBCBitOT n cfg C) A Cset Z κ z) :=
-  isPPT_exec_of_cost (WordPort.computable_partyIndex reactiveSFEInputPort)
-    (reactiveSFEProtocolOfBCBitOT_isPPT n C hR hwS hwI hC) hA hcostA Cset hZ hcostZ
+  isPPT_real_exec_reactiveSFECompose_of_cost n C (ComputableInPolyTime.unary_to_binary.comp hR)
+    hwS hwI hC (authGMWWordProtocolOfBCBitOT_isPPT n
+      (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC))
+    hA hcostA Cset hZ hcostZ
 
 variable {F : ℕ × List Bool → List Bool}
   (hCeval : ∀ κ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
@@ -620,6 +600,28 @@ theorem reactiveSFEOfBCBitOT_execCut_concreteEmulates_of_syncBarrier
   fun _ hA =>
     ⟨_, reactiveSFEOfBCBitOT_execCut_concreteWitness_of_syncBarrier n C hR hwS hwI hC hCeval ctl hA⟩
 
+private theorem close_reactiveSFEOfBCBitOT_of_cost
+    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
+    {A : ExecAdversary n ReactiveSFEInput (SFEOutput (List Bool))
+      (Unit ⊕ AuthGMWOfBCBitOTRealQ n) (Unit ⊕ AuthGMWOfBCBitOTRealR n) AdvQ AdvR}
+    (hcostA : AdversaryRequestCostBounded (reactiveSFEOfBCBitOTRealNetPort n) ctl A)
+    (Cset : Finset (Fin n))
+    {Z : Environment n ReactiveSFEInput (SFEOutput (List Bool)) AdvQ AdvR}
+    (hcostZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
+    Computational.Close
+      (exec (reactiveSFEProtocolOfBCBitOT n cfg C) A Cset Z)
+      (exec (fReactiveSFE n cfg F).toProtocol
+        (compSim (reactiveSFESimOfBCBitOT n cfg C) A) Cset Z) := by
+  intro draw hdraw
+  obtain ⟨q, hq, hcalls⟩ := exists_polynomiallyBounded_calls_of_requestCost
+    (hasPolyRequestCost_absorbAdversary (reactiveSFEPartyPort n)
+      (reactiveSFEOfBCBitOTRealNetPort n) ctl hcostA Cset Z hcostZ) hdraw
+  exact negligible_of_le (negligible_reactiveSFEOfBCBitOTErr n C
+      (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC).polynomiallyBounded hq)
+    fun κ => Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z hz =>
+      advantage_reactiveSFEOfBCBitOT_compSim_le n cfg C κ (q κ) (hCeval κ) A Cset Z z
+        (hcalls κ z hz)
+
 /-- Intermediate synchronous-barrier step of `#1212` over two separate local `fMultiBCWord`
 instances and local bidirectional `fot Bool` (`SteadyAdversaryAdmissible` source `#5293`,
 `HasPolyRequestCost` environments with no call bound `#10521`, not ITM UC [Canetti2020]): designated
@@ -635,18 +637,14 @@ theorem reactiveSFEOfBCBitOT_execCut_admissible_witness_of_syncBarrier
       (Computational.Profile.execCut (reactiveSFEPartyPort n) (reactiveSFEBackPort n) ctl
         (fReactiveSFE n cfg F).toProtocol)
       (reactiveSFEProtocolOfBCBitOT n cfg C) (fReactiveSFE n cfg F).toProtocol
-      A (compSim (reactiveSFESimOfBCBitOT n cfg C) A) := by
-  have w :=
-    reactiveSFEOfBCBitOT_execCut_concreteWitness_of_syncBarrier n C hR hwS hwI hC hCeval ctl hA
-  refine ⟨w.eligible, fun Cset _ hZ => ⟨hZ.1, execCap_fReactiveSFE_of_cost n cfg F
-      (computable_reactiveSFE_wOut_of_code n hwS hC).polynomiallyBounded w.eligible.1 Cset hZ.2⟩,
-    fun Cset Z hZ draw hdraw => ?_⟩
-  obtain ⟨q, hq, hcalls⟩ := exists_polynomiallyBounded_calls_of_requestCost
-    (hasPolyRequestCost_absorbAdversary (reactiveSFEPartyPort n) (reactiveSFEOfBCBitOTRealNetPort n)
-      ctl hA.2.requestCostBounded Cset Z hZ.2) hdraw
-  exact negligible_of_le (negligible_reactiveSFEOfBCBitOTErr n C
-      (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC).polynomiallyBounded hq)
-    fun κ => w.bound κ (q κ) Cset Z draw ⟨hZ, .inr (hcalls κ)⟩
+      A (compSim (reactiveSFESimOfBCBitOT n cfg C) A) :=
+  reactiveSFECompose_execCut_witness n (net := authGMWOfBCBitOTCompNetPort n)
+    (π := reactiveSFEProtocolOfBCBitOT n cfg C)
+    (computable_reactiveSFE_wOut_of_code n hwS hC).polynomiallyBounded
+    (isPPT_compSim_reactiveSFESimOfBCBitOT n C hR hwS hwI hC hA.2)
+    fun Cset _ _ hcostZ =>
+      close_reactiveSFEOfBCBitOT_of_cost n C hR hwS hwI hC hCeval hA.2.requestCostBounded Cset
+        hcostZ
 
 /-- Intermediate synchronous-barrier step of `#1212` over two separate local `fMultiBCWord`
 instances and local bidirectional `fot Bool` (`HasPolyRequestCost` environments with no call bound
@@ -660,14 +658,13 @@ theorem reactiveSFEOfBCBitOT_execCut_dummy_witness_of_syncBarrier :
         (reactiveSFEOfBCBitOTRealNetPort n) (fReactiveSFE n cfg F).toProtocol)
       (reactiveSFEProtocolOfBCBitOT n cfg C) (fReactiveSFE n cfg F).toProtocol
       (dummyAdversary n _ _) (reactiveSFESimOfBCBitOT n cfg C) :=
-  have hS := reactiveSFESimOfBCBitOT_isPPT n C hR hwS hwI hC
   have w := reactiveSFEOfBCBitOT_execCut_admissible_witness_of_syncBarrier n C hR hwS hwI hC hCeval
     (reactiveSFEOfBCBitOTRealNetPort n) (reactiveSFEOfBCBitOTExecCutSource_eligible_dummy n)
-  ⟨⟨hS, trivial⟩,
-    fun Cset _ hZ => ⟨hZ.1, execCap_fReactiveSFE_of_cost n cfg F
-      (computable_reactiveSFE_wOut_of_code n hwS hC).polynomiallyBounded hS Cset hZ.2⟩,
-    fun Cset Z hZ => (w.close Cset Z hZ).trans (Computational.Close.of_eval_eq fun κ z => by
-      rw [exec_compSim, absorbAdversary_dummy])⟩
+  reactiveSFECompose_execCut_witness n (net := authGMWOfBCBitOTCompNetPort n)
+    (computable_reactiveSFE_wOut_of_code n hwS hC).polynomiallyBounded
+    (reactiveSFESimOfBCBitOT_isPPT n C hR hwS hwI hC) fun Cset Z hZ hcostZ =>
+      (w.close Cset Z ⟨hZ, hcostZ⟩).trans (Computational.Close.of_eval_eq fun κ z => by
+        rw [exec_compSim, absorbAdversary_dummy])
 
 /-- Intermediate synchronous-barrier step of `#1212` over two separate local `fMultiBCWord`
 instances and local bidirectional `fot Bool` (`SteadyAdversaryAdmissible` source `#5293`,
@@ -700,19 +697,8 @@ theorem isPPT_ideal_exec_reactiveSFEOfBCBitOT_of_cost {AdvQ AdvR : Type} {ctl : 
     (hcostZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
     IsPPT encBool (fun κ z => exec (fReactiveSFE n cfg F).toProtocol
       (compSim (reactiveSFESimOfBCBitOT n cfg C) A) Cset Z κ z) :=
-  let hS := reactiveSFESimOfBCBitOT_isPPT n C hR hwS hwI hC
-  let hcaps := execCap_fReactiveSFE_of_cost n cfg
-    (fun p => Cslib.Complexity.evalCircuitOutputs (C p.1).code p.2)
-    (computable_reactiveSFE_wOut_of_code n hwS hC).polynomiallyBounded hS Cset
-    (hasPolyRequestCost_absorbAdversary (reactiveSFEPartyPort n)
-      (reactiveSFEOfBCBitOTRealNetPort n) ctl hcostA Cset Z hcostZ)
-  (isPPT_exec_of_reachable (WordPort.computable_partyIndex reactiveSFEInputPort)
-    (fReactiveSFECircuitFamily_isPPT n C (by polytime) hwS (by polytime) hC).toProtocol
-    hS (hZ.absorbAdversary_of_reachable hA Cset
-      ((hA.liftAdversary (party := reactiveSFEPartyPort n)).replyCapOn_of_cost Cset Z hcostZ))
-    Cset hcaps.1 hcaps.2).congr fun κ z =>
-      (congrArg ProbComp.eval (exec_compSim ..)).symm.trans
-        (eval_exec_fReactiveSFECircuitFamily_eq_fReactiveSFE (C := C) κ (hCeval κ) _ Cset Z z)
+  isPPT_ideal_exec_fReactiveSFE_compSim_of_cost n C (ComputableInPolyTime.unary_to_binary.comp hR)
+    hwS hwI hC hCeval (reactiveSFESimOfBCBitOT_isPPT n C hR hwS hwI hC) hA hcostA Cset hZ hcostZ
 
 end Efficient
 

@@ -736,22 +736,15 @@ private theorem q6_tv1 (c : ZMod 6) :
   List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
     simp [polyResidues, coeffs_testPoly, constSignLUT]
 
-private theorem q6_lift {q : ℕ} [NeZero q] (ct : LWECiphertext 1 q) (b : ℕ) (hb : b < q)
-    (h : lweCtResidues ct = ([0], b)) : ct = ⟨![0], b⟩ :=
-  LWECiphertext.ext (funext fun i => ZMod.val_injective q (by
-    fin_cases i
-    simpa [lweCtResidues, polyResidues] using congrArg (fun p : List ℕ × ℕ => p.1.headD 0) h))
-    (ZMod.val_injective q (by
-      simpa [lweCtResidues, ZMod.val_natCast_of_lt hb] using congrArg Prod.snd h))
-
 private theorem q6_cb_eq :
     rgswResidues (circuitBootstrap 1 2 1 1 q6CBK ⟨![0], 1⟩) =
       ([([0, 0], [0, 0])], [([0, 0], [2, 0])]) := by
   have hinv6 : (2 : ZMod 6)⁻¹ = 1 :=
     congrArg Int.cast (show (Nat.xgcd 2 6).1 = 1 by decide +kernel)
   have hms1 : lweModSwitch (2 * 2) (⟨![0], 1⟩ : LWECiphertext 1 6) = ⟨![0], 1⟩ :=
-    q6_lift _ 1 (by decide)
-      ((lweModSwitchResidues_eq (q' := 4) (⟨![0], 1⟩ : LWECiphertext 1 6)).symm.trans (by decide))
+    lweCtResidues_injective (by
+      rw [← lweModSwitchResidues_eq]
+      decide)
   have hse : lweCtResidues (sampleExtract (blindRotate 1 q6CBK.bk ![0] 1
       (testPoly (constSignLUT 2 6 1)))) = ([0, 0], 1) := by
     rw [← sampleExtractResidues_eq, ← blindRotateResidues_eq, (q6_tv1 1).symm]
@@ -797,12 +790,12 @@ private theorem q6_hi_lo :
 private theorem q6_pbs_body_eq (ct : LWECiphertext 1 6) (hct : lweCtResidues ct = ([0], 0)) :
     (fullDomainPBS 1 1 2 1 1 q6CBK q6KSK (radixLUT 4 2 6 (· / 2)) ct).body = 1 := by
   have hms_eq : lweModSwitch (2 * 2) ct = ⟨![0], 0⟩ :=
-    q6_lift _ 0 (by decide) (by
+    lweCtResidues_injective (by
       rw [← lweModSwitchResidues_eq, hct]
       decide)
   have hsgn_eq : lweKeySwitch 1 q6KSK (sampleExtract (blindRotate 1 q6CBK.bk ![0] 0
       (testPoly (constSignLUT 2 6 ((6 / 4 : ℕ) : ZMod 6))))) = ⟨![0], 1⟩ :=
-    q6_lift _ 1 (by decide) (by
+    lweCtResidues_injective (by
       rw [← lweKeySwitchResidues_eq, ← sampleExtractResidues_eq, ← blindRotateResidues_eq,
         show polyResidues (testPoly (constSignLUT 2 6 ((6 / 4 : ℕ) : ZMod 6))).coeffs =
           List.replicate 2 1 from (q6_tv1 1).symm]

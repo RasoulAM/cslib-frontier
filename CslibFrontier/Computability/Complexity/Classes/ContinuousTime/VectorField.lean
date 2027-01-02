@@ -70,13 +70,17 @@ state, speed, trajectory Jacobian `ℓ₁` operator-norm, spectral, and precisio
 ## Circuit uniformity
 
 `BitComputableIn 𝒞 encIn encOut f` lifts any Boolean language class `𝒞 : Set (Language Bool)` to
-polynomially length-bounded functions via their output-bit and output-length languages over
-`encProd encUnary encIn`. This reuses `Cslib.Circuits.Boolean.LogspaceUniformAC 0`,
-`LogspaceUniformNC 1`, and `LogspaceUniformNCAll` directly: `ac0Discipline` captures §7's `AC⁰`
-operations and `AC⁰` initialization, `nc1Discipline` captures the Complexity Zoo's `NC¹` formula
-discipline with `NC¹` initialization (tightening Def. 4.3's `NC` initialization per §7 so `init`
-cannot precompute `NC` problems at `t = 0`), and `cpDiscipline` captures the §4 `CP` uniformity
-with `NC` initialization.
+polynomially length-bounded functions by requiring languages in `𝒞` that agree with the output-bit
+and output-length predicates on valid queries `encBitQuery encIn (j, a)` (without requiring `𝒞` to
+decide membership in `Set.range encIn`). For vector-valued outputs such as rational parameters and
+initial states, `VecBitComputableIn 𝒞 encIn encElem v` queries each coordinate and bit directly via
+`encVecBitQuery encIn (i, j, a)`, avoiding variable-length concatenation offsets across entries.
+This reuses `Cslib.Circuits.Boolean.LogspaceUniformAC 0`, `LogspaceUniformNC 1`, and
+`LogspaceUniformNCAll` directly: `ac0Discipline` captures §7's `AC⁰` operations and `AC⁰`
+input/output preprocessing, `nc1Discipline` pairs the Complexity Zoo's `NC¹` vector-field formula
+depth and `1^k` generation with strictly weaker `LogspaceUniformAC 0` input/output preprocessing
+(so `CLOG` cannot absorb `LogspaceUniformNC 1` in zero normalized time via `init`, `params`, or
+`decode`), and `cpDiscipline` captures the §4 `CP` uniformity with `NC` preprocessing.
 
 ## Main definitions
 
@@ -93,6 +97,7 @@ with `NC` initialization.
   `Cslib.Complexity.ContinuousTime.IsElementaryFamily`: syntactic elementary-formula restriction.
 * `Cslib.Complexity.ContinuousTime.encFieldSpec`: binary serialization of vector field formulas.
 * `Cslib.Complexity.ContinuousTime.BitComputableIn`,
+  `Cslib.Complexity.ContinuousTime.VecBitComputableIn`,
   `Cslib.Complexity.ContinuousTime.UniformityDiscipline`, `ac0Discipline`, `nc1Discipline`,
   `cpDiscipline`: uniformity predicates tied to the library's Boolean circuit classes.
 
@@ -105,8 +110,9 @@ with `NC` initialization.
 * `Cslib.Complexity.ContinuousTime.not_noParamMultiplier_mul_nonconst`,
   `Cslib.Complexity.ContinuousTime.not_isElementaryFamily_of_unbounded_coeff`: direct parameter
   and coefficient-growth fast-clock attacks violate `IsElementaryFamily`.
-* `Cslib.Complexity.ContinuousTime.countable_setOf_bitComputableIn`: countable circuit classes
-  yield only countably many bit-computable functions.
+* `Cslib.Complexity.ContinuousTime.countable_setOf_bitComputableIn`,
+  `Cslib.Complexity.ContinuousTime.countable_setOf_vecBitComputableIn`: countable circuit classes
+  yield only countably many bit-computable and vector-bit-computable functions.
 * `Cslib.Complexity.ContinuousTime.hasFormulaDepth_nc1_of_ac0`: §7 `AC⁰` polynomial-size depth
   embeds into `NC¹` logarithmic binary depth.
 
@@ -662,10 +668,17 @@ theorem size_le_length_encFieldSpec {d p : ℕ} (F : VectorFieldFormula d p) (i 
     exact hb.trans ha
   exact h1.trans (h2.trans h3)
 
-/-- Binary encoding of rational vectors `List ℚ` via framed binary rationals `encRat`. -/
+/-- Variable-length framed binary encoding of rational vectors `List ℚ` via `encList encRat`.
+Entries have input-dependent framed lengths (for example `(encRat 0).length = 4` vs.
+`(encRat 1).length = 6`, framed `9` vs. `13`, including canonical fraction reduction), so
+`BitComputableIn (LogspaceUniformAC 0)` over `encRatList` is sensitive to per-element length
+sums; `ContinuousTimeSystem` instead uses coordinate-indexed `VecBitComputableIn` over `encRat`. -/
 abbrev encRatList : List ℚ ↪ List Bool := encList encRat
 
-/-- Binary encoding of integer vectors `List ℤ` via framed binary integers `encIntBin`. -/
+/-- Variable-length framed binary encoding of integer vectors `List ℤ` via `encList encIntBin`.
+Entries have variable framed lengths (for example `(encIntBin 0).length = 1` vs.
+`(encIntBin 1).length = 2`, framed `3` vs. `5`), so `BitComputableIn (LogspaceUniformAC 0)` over
+`encIntList` is sensitive to per-element length sums. -/
 abbrev encIntList : List ℤ ↪ List Bool := encList encIntBin
 
 /-! ### Boolean circuit uniformity predicates for functions and vector fields -/
@@ -675,79 +688,102 @@ an encoded input `encIn a`. -/
 abbrev encBitQuery {α : Type} (encIn : α ↪ List Bool) : (ℕ × α) ↪ List Bool :=
   encProd encUnary encIn
 
-/-- Output-bit language of `f : α → β`: words `encBitQuery encIn (j, a)` where bit `j` of
-`encOut (f a)` is `true`. -/
+/-- Paired coordinate-and-bit query encoding `encProd encUnary (encProd encUnary encIn)`:
+a unary coordinate index `i` (framed), followed by a unary bit index `j` (framed), followed by
+an encoded input `encIn a`. -/
+abbrev encVecBitQuery {α : Type} (encIn : α ↪ List Bool) : (ℕ × ℕ × α) ↪ List Bool :=
+  encProd encUnary (encProd encUnary encIn)
+
+/-- Exact output-bit language of `f : α → β`: words `encBitQuery encIn (j, a)` where bit `j` of
+`encOut (f a)` is `true` (rejecting words outside the range of `encBitQuery encIn`). -/
 @[expose] def outputBitLanguage {α β : Type} (encIn : α ↪ List Bool) (encOut : β ↪ List Bool)
     (f : α → β) : Language Bool :=
   {w | ∃ a j, w = encBitQuery encIn (j, a) ∧ (encOut (f a))[j]? = some true}
 
-/-- Output-length language of `f : α → β`: words `encBitQuery encIn (j, a)` where
-`j < (encOut (f a)).length`. -/
+/-- Exact output-length language of `f : α → β`: words `encBitQuery encIn (j, a)` where
+`j < (encOut (f a)).length` (rejecting words outside the range of `encBitQuery encIn`). -/
 @[expose] def outputLenLanguage {α β : Type} (encIn : α ↪ List Bool) (encOut : β ↪ List Bool)
     (f : α → β) : Language Bool :=
   {w | ∃ a j, w = encBitQuery encIn (j, a) ∧ j < (encOut (f a)).length}
 
 /-- A function `f : α → β` is **bit-computable in a Boolean language class `𝒞`** (such as
 `LogspaceUniformAC 0`, `LogspaceUniformNC 1`, or `LogspaceUniformNCAll`) when its encoded output
-length is polynomially bounded in the encoded input length and both its output-bit and
-output-length languages belong to `𝒞`. Both are exact languages on all words, rejecting
-malformed queries. In particular, when all outputs have nonempty encodings the length query
-at index zero recognizes the image of `encIn` on the suffix. Even a constant one-bit output
-therefore requires input-code recognition. -/
+length is polynomially bounded in the encoded input length and `𝒞` contains languages agreeing with
+its output-bit and output-length predicates on all valid queries `encBitQuery encIn (j, a)`.
+Behavior on malformed words outside `Set.range (encBitQuery encIn)` is unconstrained, so valid
+encodings with non-`𝒞` image (such as reduced rationals `encRat` in `AC⁰`) are never rejected.
+Note that for variable-length concatenated list encodings (`encRatList`, `encIntList`),
+`BitComputableIn (LogspaceUniformAC 0)` remains sensitive to per-element length differences;
+vector-valued continuous-time data uses `VecBitComputableIn` instead. -/
 structure BitComputableIn {α β : Type} (𝒞 : Set (Language Bool))
     (encIn : α ↪ List Bool) (encOut : β ↪ List Bool) (f : α → β) : Prop where
   /-- Encoded output length is bounded by a polynomial in the encoded input length. -/
   polyOutLen : ∃ p : ℕ → ℕ, PolynomiallyBounded p ∧
     ∀ a, (encOut (f a)).length ≤ p (encIn a).length
-  /-- The output-bit language lies in `𝒞`. -/
-  bitLang_mem : outputBitLanguage encIn encOut f ∈ 𝒞
-  /-- The output-length language lies in `𝒞`. -/
-  lenLang_mem : outputLenLanguage encIn encOut f ∈ 𝒞
+  /-- Some language in `𝒞` agrees with the output-bit predicate on valid queries. -/
+  exists_bitLang : ∃ L ∈ 𝒞, ∀ a j,
+    encBitQuery encIn (j, a) ∈ L ↔ (encOut (f a))[j]? = some true
+  /-- Some language in `𝒞` agrees with the output-length predicate on valid queries. -/
+  exists_lenLang : ∃ L ∈ 𝒞, ∀ a j,
+    encBitQuery encIn (j, a) ∈ L ↔ j < (encOut (f a)).length
+
+/-- Construct `BitComputableIn` directly when the exact `outputBitLanguage` and `outputLenLanguage`
+belong to `𝒞`. -/
+theorem BitComputableIn.of_exact {α β : Type} {𝒞 : Set (Language Bool)}
+    {encIn : α ↪ List Bool} {encOut : β ↪ List Bool} {f : α → β}
+    (hpoly : ∃ p : ℕ → ℕ, PolynomiallyBounded p ∧
+      ∀ a, (encOut (f a)).length ≤ p (encIn a).length)
+    (hbit : outputBitLanguage encIn encOut f ∈ 𝒞)
+    (hlen : outputLenLanguage encIn encOut f ∈ 𝒞) :
+    BitComputableIn 𝒞 encIn encOut f where
+  polyOutLen := hpoly
+  exists_bitLang := ⟨outputBitLanguage encIn encOut f, hbit, fun a j =>
+    ⟨fun ⟨_, _, heq, h⟩ => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encIn).injective heq)
+        exact h,
+      fun h => ⟨a, j, rfl, h⟩⟩⟩
+  exists_lenLang := ⟨outputLenLanguage encIn encOut f, hlen, fun a j =>
+    ⟨fun ⟨_, _, heq, h⟩ => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encIn).injective heq)
+        exact h,
+      fun h => ⟨a, j, rfl, h⟩⟩⟩
+
+private theorem list_eq_of_len_bit_iff {u v : List Bool}
+    (hlen : ∀ j : ℕ, j < u.length ↔ j < v.length)
+    (hbit : ∀ j : ℕ, u[j]? = some true ↔ v[j]? = some true) : u = v := by
+  have hlen_eq : u.length = v.length :=
+    le_antisymm (not_lt.mp fun h => (lt_irrefl _) ((hlen _).mp h))
+      (not_lt.mp fun h => (lt_irrefl _) ((hlen _).mpr h))
+  refine List.ext_getElem hlen_eq fun j hj₁ hj₂ => Bool.eq_iff_iff.mpr ?_
+  have hb := hbit j
+  rw [List.getElem?_eq_getElem hj₁, List.getElem?_eq_getElem hj₂, Option.some.injEq,
+    Option.some.injEq] at hb
+  exact hb
 
 /-- Any countable ambient language class `𝒞` admits only countably many `BitComputableIn`
-functions, because each function is determined by its output-bit and output-length languages. -/
+functions, because each function is determined on valid queries by a pair of witness languages in
+`𝒞 ×ˢ 𝒞`. -/
 theorem countable_setOf_bitComputableIn {α β : Type} {𝒞 : Set (Language Bool)}
     (h𝒞 : 𝒞.Countable) (encIn : α ↪ List Bool) (encOut : β ↪ List Bool) :
     {f : α → β | BitComputableIn 𝒞 encIn encOut f}.Countable := by
   have : Countable (𝒞 ×ˢ 𝒞) := (h𝒞.prod h𝒞).to_subtype
   let φ : {f : α → β // BitComputableIn 𝒞 encIn encOut f} →
-      {p : Language Bool × Language Bool // p ∈ 𝒞 ×ˢ 𝒞} :=
-    fun f => ⟨(outputBitLanguage encIn encOut f.val, outputLenLanguage encIn encOut f.val),
-      ⟨f.property.bitLang_mem, f.property.lenLang_mem⟩⟩
+      {p : Language Bool × Language Bool // p ∈ 𝒞 ×ˢ 𝒞} := fun f =>
+    ⟨(Classical.choose f.property.exists_bitLang, Classical.choose f.property.exists_lenLang),
+      ⟨(Classical.choose_spec f.property.exists_bitLang).1,
+        (Classical.choose_spec f.property.exists_lenLang).1⟩⟩
   have hφ : Function.Injective φ := by
-    intro ⟨f₁, _⟩ ⟨f₂, _⟩ hpair
-    have hbit : outputBitLanguage encIn encOut f₁ = outputBitLanguage encIn encOut f₂ :=
-      congrArg (fun p => p.val.1) hpair
-    have hlen : outputLenLanguage encIn encOut f₁ = outputLenLanguage encIn encOut f₂ :=
-      congrArg (fun p => p.val.2) hpair
-    refine Subtype.ext (funext fun a => encOut.injective ?_)
-    have hlt_iff (j : ℕ) : j < (encOut (f₁ a)).length ↔ j < (encOut (f₂ a)).length := by
-      have hmem : encBitQuery encIn (j, a) ∈ outputLenLanguage encIn encOut f₁ ↔
-          encBitQuery encIn (j, a) ∈ outputLenLanguage encIn encOut f₂ := by rw [hlen]
-      constructor
-      · intro hj
-        obtain ⟨a', j', heq, hj'⟩ := hmem.mp ⟨a, j, rfl, hj⟩
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encIn).injective heq)
-        exact hj'
-      · intro hj
-        obtain ⟨a', j', heq, hj'⟩ := hmem.mpr ⟨a, j, rfl, hj⟩
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encIn).injective heq)
-        exact hj'
-    have hlen_eq : (encOut (f₁ a)).length = (encOut (f₂ a)).length :=
-      le_antisymm (not_lt.mp fun h => (lt_irrefl _) ((hlt_iff _).mp h))
-        (not_lt.mp fun h => (lt_irrefl _) ((hlt_iff _).mpr h))
-    refine List.ext_getElem hlen_eq fun j hj₁ hj₂ => Bool.eq_iff_iff.mpr ?_
-    have hmem : encBitQuery encIn (j, a) ∈ outputBitLanguage encIn encOut f₁ ↔
-        encBitQuery encIn (j, a) ∈ outputBitLanguage encIn encOut f₂ := by rw [hbit]
-    constructor
-    · intro h1
-      obtain ⟨a', j', heq, h2⟩ := hmem.mp ⟨a, j, rfl, by rw [List.getElem?_eq_getElem hj₁, h1]⟩
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encIn).injective heq)
-      rwa [List.getElem?_eq_getElem hj₂, Option.some.injEq] at h2
-    · intro h2
-      obtain ⟨a', j', heq, h1⟩ := hmem.mpr ⟨a, j, rfl, by rw [List.getElem?_eq_getElem hj₂, h2]⟩
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encIn).injective heq)
-      rwa [List.getElem?_eq_getElem hj₁, Option.some.injEq] at h1
+    intro f₁ f₂ hpair
+    have hbit : Classical.choose f₁.property.exists_bitLang =
+        Classical.choose f₂.property.exists_bitLang := congrArg (fun p => p.val.1) hpair
+    have hlen : Classical.choose f₁.property.exists_lenLang =
+        Classical.choose f₂.property.exists_lenLang := congrArg (fun p => p.val.2) hpair
+    refine Subtype.ext (funext fun a => encOut.injective (list_eq_of_len_bit_iff (fun j => ?_)
+      fun j => ?_))
+    · rw [← (Classical.choose_spec f₁.property.exists_lenLang).2 a j, hlen,
+        (Classical.choose_spec f₂.property.exists_lenLang).2 a j]
+    · rw [← (Classical.choose_spec f₁.property.exists_bitLang).2 a j, hbit,
+        (Classical.choose_spec f₂.property.exists_bitLang).2 a j]
   exact Set.countable_coe_iff.mp hφ.countable
 
 /-- `BitComputableIn` is monotone in the ambient Boolean language class `𝒞`. -/
@@ -756,8 +792,8 @@ theorem BitComputableIn.mono {α β : Type} {𝒞₁ 𝒞₂ : Set (Language Boo
     (hsub : 𝒞₁ ⊆ 𝒞₂) (hf : BitComputableIn 𝒞₁ encIn encOut f) :
     BitComputableIn 𝒞₂ encIn encOut f where
   polyOutLen := hf.polyOutLen
-  bitLang_mem := hsub hf.bitLang_mem
-  lenLang_mem := hsub hf.lenLang_mem
+  exists_bitLang := hf.exists_bitLang.imp fun _ ⟨hL, h⟩ => ⟨hsub hL, h⟩
+  exists_lenLang := hf.exists_lenLang.imp fun _ ⟨hL, h⟩ => ⟨hsub hL, h⟩
 
 /-- `BitComputableIn (LogspaceUniformAC 0)` implies `BitComputableIn (LogspaceUniformNC 1)` via
 uniform fan-in reduction (`logspaceUniformAC_subset_NC_succ 0`). -/
@@ -774,13 +810,104 @@ theorem BitComputableIn.of_nc1_to_nc {α β : Type}
     BitComputableIn LogspaceUniformNCAll encIn encOut f :=
   hf.mono (Set.subset_iUnion LogspaceUniformNC 1)
 
+/-- A vector-valued function `v : α → List γ` is **coordinate-wise bit-computable in `𝒞`** when
+both the vector length `(v a).length` and every entry's encoded bit length
+`(encElem (v a)[i]).length` are polynomially bounded in `(encIn a).length`, and `𝒞` contains
+languages agreeing on valid queries with:
+* vector-length queries `i < (v a).length` over `encBitQuery encIn (i, a)`;
+* per-coordinate bit queries `∃ hi : i < (v a).length, (encElem (v a)[i])[j]? = some true` over
+  `encVecBitQuery encIn (i, j, a)`;
+* per-coordinate length queries `∃ hi : i < (v a).length, j < (encElem (v a)[i]).length` over
+  `encVecBitQuery encIn (i, j, a)`.
+
+Direct coordinate indexing avoids summing variable-length element encodings across entries (so
+`{0, 1}` rational vectors are `AC⁰`-computable despite `(encRat 0).length ≠ (encRat 1).length`),
+and valid-query agreement avoids forcing `𝒞` to recognize `Set.range encIn`. -/
+structure VecBitComputableIn {α γ : Type} (𝒞 : Set (Language Bool))
+    (encIn : α ↪ List Bool) (encElem : γ ↪ List Bool) (v : α → List γ) : Prop where
+  /-- Vector length is bounded by a polynomial in the encoded input length. -/
+  polyVecLen : ∃ p : ℕ → ℕ, PolynomiallyBounded p ∧
+    ∀ a, (v a).length ≤ p (encIn a).length
+  /-- Each coordinate's encoded bit length is polynomially bounded in the encoded input length. -/
+  polyElemLen : ∃ p : ℕ → ℕ, PolynomiallyBounded p ∧
+    ∀ a (i : Fin (v a).length), (encElem (v a)[i]).length ≤ p (encIn a).length
+  /-- Some language in `𝒞` agrees with the vector-length predicate on valid queries. -/
+  exists_vecLenLang : ∃ L ∈ 𝒞, ∀ a i, encBitQuery encIn (i, a) ∈ L ↔ i < (v a).length
+  /-- Some language in `𝒞` agrees with the per-coordinate bit predicate on valid queries. -/
+  exists_coordBitLang : ∃ L ∈ 𝒞, ∀ a i j,
+    encVecBitQuery encIn (i, j, a) ∈ L ↔
+      ∃ hi : i < (v a).length, (encElem (v a)[i])[j]? = some true
+  /-- Some language in `𝒞` agrees with the per-coordinate length predicate on valid queries. -/
+  exists_coordLenLang : ∃ L ∈ 𝒞, ∀ a i j,
+    encVecBitQuery encIn (i, j, a) ∈ L ↔
+      ∃ hi : i < (v a).length, j < (encElem (v a)[i]).length
+
+/-- Any countable ambient language class `𝒞` admits only countably many `VecBitComputableIn`
+vector-valued functions, since each function is uniquely determined on valid queries by a triple
+of witness languages in `𝒞 ×ˢ (𝒞 ×ˢ 𝒞)`. -/
+theorem countable_setOf_vecBitComputableIn {α γ : Type} {𝒞 : Set (Language Bool)}
+    (h𝒞 : 𝒞.Countable) (encIn : α ↪ List Bool) (encElem : γ ↪ List Bool) :
+    {v : α → List γ | VecBitComputableIn 𝒞 encIn encElem v}.Countable := by
+  have : Countable (𝒞 ×ˢ (𝒞 ×ˢ 𝒞)) := (h𝒞.prod (h𝒞.prod h𝒞)).to_subtype
+  let φ : {v : α → List γ // VecBitComputableIn 𝒞 encIn encElem v} →
+      {p : Language Bool × Language Bool × Language Bool // p ∈ 𝒞 ×ˢ (𝒞 ×ˢ 𝒞)} := fun v =>
+    ⟨(Classical.choose v.property.exists_vecLenLang,
+      Classical.choose v.property.exists_coordBitLang,
+      Classical.choose v.property.exists_coordLenLang),
+      ⟨(Classical.choose_spec v.property.exists_vecLenLang).1,
+        (Classical.choose_spec v.property.exists_coordBitLang).1,
+        (Classical.choose_spec v.property.exists_coordLenLang).1⟩⟩
+  have hφ : Function.Injective φ := by
+    intro v₁ v₂ hpair
+    have hvl : Classical.choose v₁.property.exists_vecLenLang =
+        Classical.choose v₂.property.exists_vecLenLang := congrArg (fun p => p.val.1) hpair
+    have hbit : Classical.choose v₁.property.exists_coordBitLang =
+        Classical.choose v₂.property.exists_coordBitLang := congrArg (fun p => p.val.2.1) hpair
+    have hcl : Classical.choose v₁.property.exists_coordLenLang =
+        Classical.choose v₂.property.exists_coordLenLang := congrArg (fun p => p.val.2.2) hpair
+    refine Subtype.ext (funext fun a => ?_)
+    have hvlen_iff (i : ℕ) : i < (v₁.val a).length ↔ i < (v₂.val a).length := by
+      rw [← (Classical.choose_spec v₁.property.exists_vecLenLang).2 a i, hvl,
+        (Classical.choose_spec v₂.property.exists_vecLenLang).2 a i]
+    have hvlen : (v₁.val a).length = (v₂.val a).length :=
+      le_antisymm (not_lt.mp fun h => (lt_irrefl _) ((hvlen_iff _).mp h))
+        (not_lt.mp fun h => (lt_irrefl _) ((hvlen_iff _).mpr h))
+    refine List.ext_getElem hvlen fun i hi₁ hi₂ => encElem.injective
+      (list_eq_of_len_bit_iff (fun j => ?_) fun j => ?_)
+    · have h := (Classical.choose_spec v₁.property.exists_coordLenLang).2 a i j
+      rw [hcl, (Classical.choose_spec v₂.property.exists_coordLenLang).2 a i j] at h
+      exact ⟨fun hj => (h.mpr ⟨hi₁, hj⟩).2, fun hj => (h.mp ⟨hi₂, hj⟩).2⟩
+    · have h := (Classical.choose_spec v₁.property.exists_coordBitLang).2 a i j
+      rw [hbit, (Classical.choose_spec v₂.property.exists_coordBitLang).2 a i j] at h
+      exact ⟨fun hj => (h.mpr ⟨hi₁, hj⟩).2, fun hj => (h.mp ⟨hi₂, hj⟩).2⟩
+  exact Set.countable_coe_iff.mp hφ.countable
+
+/-- `VecBitComputableIn` is monotone in the ambient Boolean language class `𝒞`. -/
+theorem VecBitComputableIn.mono {α γ : Type} {𝒞₁ 𝒞₂ : Set (Language Bool)}
+    {encIn : α ↪ List Bool} {encElem : γ ↪ List Bool} {v : α → List γ}
+    (hsub : 𝒞₁ ⊆ 𝒞₂) (hv : VecBitComputableIn 𝒞₁ encIn encElem v) :
+    VecBitComputableIn 𝒞₂ encIn encElem v where
+  polyVecLen := hv.polyVecLen
+  polyElemLen := hv.polyElemLen
+  exists_vecLenLang := hv.exists_vecLenLang.imp fun _ ⟨hL, h⟩ => ⟨hsub hL, h⟩
+  exists_coordBitLang := hv.exists_coordBitLang.imp fun _ ⟨hL, h⟩ => ⟨hsub hL, h⟩
+  exists_coordLenLang := hv.exists_coordLenLang.imp fun _ ⟨hL, h⟩ => ⟨hsub hL, h⟩
+
+/-- `VecBitComputableIn (LogspaceUniformAC 0)` implies `VecBitComputableIn LogspaceUniformNCAll`
+via `LogspaceUniformAC 0 ⊆ LogspaceUniformNC 1 ⊆ LogspaceUniformNCAll`. -/
+theorem VecBitComputableIn.of_ac0_to_nc {α γ : Type}
+    {encIn : α ↪ List Bool} {encElem : γ ↪ List Bool} {v : α → List γ}
+    (hv : VecBitComputableIn (LogspaceUniformAC 0) encIn encElem v) :
+    VecBitComputableIn LogspaceUniformNCAll encIn encElem v :=
+  hv.mono ((logspaceUniformAC_subset_NC_succ 0).trans (Set.subset_iUnion LogspaceUniformNC 1))
+
 /-- Uniformity and permitted-operation discipline for a continuous-time ODE model:
 * `fieldClass`: circuit class generating the serialized vector field description `1^k ↦ ⟨d, p, F⟩`;
 * `initClass`: circuit class computing the rational initial state `x₀(a)` (`LogspaceUniformAC 0`
-  for `ac0Discipline`, `LogspaceUniformNC 1` for `nc1Discipline`, and `LogspaceUniformNCAll` for
-  `cpDiscipline`);
+  for `ac0Discipline` and `nc1Discipline`, and `LogspaceUniformNCAll` for `cpDiscipline`);
 * `paramClass`: circuit class computing `shape a`, rational parameters `params a`, and the
-  discrete threshold readout decoder `decode`;
+  discrete threshold readout decoder `decode` (`LogspaceUniformAC 0` for `ac0Discipline` and
+  `nc1Discipline`, and `LogspaceUniformNCAll` for `cpDiscipline`);
 * `usesBinaryDepth`: if `false`, bounds unbounded-sum algebraic depth `depth` (`AC⁰` operations);
   if `true`, bounds fan-in-two balanced depth `binaryDepth` (`NC¹` formulas);
 * `depthBound`: asymptotic depth envelope `D k` (up to a constant factor). -/
@@ -816,13 +943,15 @@ uniformity at `t = 0`). -/
   depthBound := fun _ => 1
 
 /-- **Complexity Zoo `NC¹`-formula discipline** for `CLOG`:
-logarithmic fan-in-two algebraic formula depth `O(log k)` generated in `LogspaceUniformNC 1`,
-together with `LogspaceUniformNC 1` parameter extraction, initialization, and readout decoding
-(tightening Def. 4.3's `NC` initialization per §7 so `CLOG` remains an `NC¹` counterpart). -/
+logarithmic fan-in-two algebraic formula depth `O(log k)` generated on `1^k` in
+`LogspaceUniformNC 1`, paired with strictly weaker `LogspaceUniformAC 0` input/output preprocessing
+(`shape`, `params`, `init`, and `decode`). Keeping preprocessing in `LogspaceUniformAC 0 ⊊ NC¹`
+prevents `init`, `params`, or `decode` from absorbing `LogspaceUniformNC 1` in zero normalized
+time. -/
 @[expose] def nc1Discipline : UniformityDiscipline where
   fieldClass := LogspaceUniformNC 1
-  initClass := LogspaceUniformNC 1
-  paramClass := LogspaceUniformNC 1
+  initClass := LogspaceUniformAC 0
+  paramClass := LogspaceUniformAC 0
   usesBinaryDepth := true
   depthBound := fun k => Nat.log 2 k + 1
 

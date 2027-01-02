@@ -28,6 +28,7 @@ clauses (`ClauseSet.eval_toCNF_eq_true_iff`).
 * `Cslib.Logic.PL.ClauseSet`: finite sets of finite sets of literals.
 * `Cslib.Logic.PL.ClauseSet.Sat`, `Cslib.Logic.PL.ClauseSet.solutions`: satisfaction.
 * `Cslib.Logic.PL.ClauseSet.occurrences`: the number of clauses mentioning a variable.
+* `Cslib.Logic.PL.ClauseSet.neighbors`: the other variables sharing a clause with a variable.
 * `Cslib.Logic.PL.CNF.toClauseSet`, `Cslib.Logic.PL.ClauseSet.toCNF`: the translations.
 
 ## References
@@ -76,6 +77,24 @@ def solutions [Fintype V] (ψ : ClauseSet V) : Finset (V → Bool) :=
 /-- The number of clauses of `ψ` mentioning the variable `v`. -/
 def occurrences (ψ : ClauseSet V) (v : V) : ℕ :=
   (ψ.filter fun C => ∃ l ∈ C, l.1 = v).card
+
+section
+
+variable {N : ℕ}
+
+/-- The variables `w ≠ u` that share a clause of `ψ` with `u`: the neighbours of `u` in the
+co-occurrence graph. -/
+def neighbors (ψ : ClauseSet (Fin N)) (u : Fin N) : Finset (Fin N) :=
+  {w | w ≠ u ∧ ∃ C ∈ ψ, (∃ l ∈ C, l.1 = u) ∧ ∃ l ∈ C, l.1 = w}
+
+/-- Co-occurrence adjacency in `neighbors` is symmetric. -/
+theorem mem_neighbors_comm {ψ : ClauseSet (Fin N)} {u w : Fin N} :
+    w ∈ ψ.neighbors u ↔ u ∈ ψ.neighbors w := by
+  simp only [neighbors, mem_filter, mem_univ, true_and]
+  exact ⟨fun ⟨hne, C, hC, hu, hw⟩ => ⟨hne.symm, C, hC, hw, hu⟩,
+    fun ⟨hne, C, hC, hw, hu⟩ => ⟨hne.symm, C, hC, hu, hw⟩⟩
+
+end
 
 end ClauseSet
 

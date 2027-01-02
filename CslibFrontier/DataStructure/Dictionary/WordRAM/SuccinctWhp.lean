@@ -169,10 +169,11 @@ noncomputable def frontierReg : Fin rWhp := sReg 17
 /-- Nominal output register `24` for `SubroutineCode.output`. -/
 noncomputable def outReg : Fin rWhp := sReg 24
 
-/-- Output `Option ℕ` presence-tag register `25` (`0` = `none`, `1` = `some`). -/
+/-- Output `Option ℕ` presence-tag register `25` (`0` = `none`, `1` = `some`; `0` on `insert` and
+`delete`). -/
 noncomputable def resTagReg : Fin rWhp := sReg 25
 
-/-- Output `Option ℕ` value-payload register `26`. -/
+/-- Output `Option ℕ` value-payload register `26` (`0` when absent or on `insert` / `delete`). -/
 noncomputable def resValReg : Fin rWhp := sReg 26
 
 /-- Unified `initSetup` code across both `< whpThreshold c` (`.op (.const zeroReg 0)`, since zeroed
@@ -300,15 +301,18 @@ noncomputable def encode {U : ℕ} : Dynamic.Op U → Fin rWhp → ℕ
 noncomputable def argMatch {U : ℕ} (o : Dynamic.Op U) (regs : Fin rWhp → ℕ) : Prop :=
   encodeOpWhp o = (regs tagReg, (regs argUReg, regs argVReg))
 
-/-- Output decoder reading `Option ℕ` from `(resTagReg, resValReg)` for `.query` and `()` for
-`.insert`/`.delete`. -/
-@[expose] noncomputable def decode {U : ℕ} :
-    (o : Dynamic.Op U) → (Fin rWhp → ℕ) → Option o.Result
-  | .query _, regs =>
-    if regs resTagReg = 0 then some none
-    else some (some (regs resValReg))
-  | .insert _ _, _ => some ()
-  | .delete _, _ => some ()
+/-- Strict output decoder reading `o.Result` from `(resTagReg, resValReg)`: decodes `(0, 0)` as
+`some none` and `(1, val)` as `some (some val)` on `.query`, decodes `(0, 0)` as `some ()` on
+`.insert` and `.delete`, and returns `none` on non-boolean tags `≥ 2`, malformed `(0, nonZero)`
+pairs, or nonzero output registers on `.insert` / `.delete`. -/
+@[expose] noncomputable def decode {U : ℕ} (o : Dynamic.Op U) (regs : Fin rWhp → ℕ) :
+    Option o.Result :=
+  match o, regs resTagReg, regs resValReg with
+  | .query _, 0, 0 => some none
+  | .query _, 1, val => some (some val)
+  | .query _, _, _ => none
+  | .insert _ _, 0, 0 | .delete _, 0, 0 => some ()
+  | .insert _ _, _, _ | .delete _, _, _ => none
 
 private theorem input_sReg_eq_false {c U V w n_max : ℕ} {i : Fin 132}
     (h1 : i ≠ 21) (h2 : i ≠ 22) (h3 : i ≠ 23) :
@@ -324,6 +328,11 @@ private theorem input_sReg_eq_false {c U V w n_max : ℕ} {i : Fin 132}
     (subroutineCode c U V w n_max).input resValReg = false :=
   ⟨input_sReg_eq_false (by decide) (by decide) (by decide),
    input_sReg_eq_false (by decide) (by decide) (by decide)⟩
+
+/-- Output tag register `resTagReg` (`25`) and output value register `resValReg` (`26`) are
+distinct. -/
+@[simp] theorem resTagReg_ne_resValReg : resTagReg ≠ resValReg :=
+  sReg_ne (by decide)
 
 private theorem thirtyTwo_le_whpSpace (c U V w n_max : ℕ) :
     32 ≤ whpSpace c U V w n_max := by
@@ -373,33 +382,21 @@ private theorem impl_step_exec_failure_le {c U V n_max : ℕ} (hnU : n_max ≤ U
     (ν.bind fun p => PMF.pure ((p.1, (detStep p).1), (detStep p).2)).toOuterMeasure
         {q | worstCaseTimeWhp c < q.2} ≤ (max n_max 1 : ℝ≥0∞)⁻¹ ^ c := by
   classical
-  have hbind_le :
-      (ν.bind fun p => PMF.pure ((p.1, (detStep p).1), (detStep p).2)).toOuterMeasure
-          {q | worstCaseTimeWhp c < q.2} ≤
-        (ν.map Prod.fst).toOuterMeasure {θ | ¬ IsFastStepHit c U n_max ops o θ} := by
-    rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_map_apply,
+  refine (le_trans (b := (ν.map Prod.fst).toOuterMeasure {θ | ¬ IsFastStepHit c U n_max ops o θ})
+    ?_ ?_).trans (toOuterMeasure_not_isFastStepHit_le hnU hvh_snoc)
+  · rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_map_apply,
       Cslib.Probability.PMF.toOuterMeasure_eq_tsum_mul_indicator]
     refine Cslib.Probability.PMF.tsum_mul_mono_support ν fun p hp => ?_
     rw [PMF.toOuterMeasure_pure_apply]
     by_cases hlt : worstCaseTimeWhp c < (detStep p).2
-    · have hnot_hit : ¬ IsFastStepHit c U n_max ops o p.1 := fun hhit => by
-        have := hfast p hp hhit
-        omega
-      simp [hlt, hnot_hit]
+    · have hnh : ¬ IsFastStepHit c U n_max ops o p.1 := fun h => Nat.not_lt.mpr (hfast p hp h) hlt
+      simp [hlt, hnh]
     · simp [hlt]
-  have hseed_le :
-      (ν.map Prod.fst).toOuterMeasure {θ | ¬ IsFastStepHit c U n_max ops o θ} ≤
-        (seedLawWhp c U n_max).toOuterMeasure {θ | ¬ IsFastStepHit c U n_max ops o θ} := by
-    rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
-    refine tsum_le_tsum fun θ => ?_
-    have hs := hseed θ
-    rw [one_mul] at hs
-    exact Set.indicator_le_indicator' fun _ => hs
-  exact (hbind_le.trans hseed_le).trans (toOuterMeasure_not_isFastStepHit_le hnU hvh_snoc)
+  · rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
+    exact tsum_le_tsum fun θ => Set.indicator_le_indicator' fun _ => (hseed θ).trans_eq (one_mul _)
 
 private theorem impl_step_exec {c U V w n_max base : ℕ}
-    (hc : 0 < c) (hw : 0 < w) (hnU : n_max ≤ U) (hU : Fits w U) (hV : Fits w V)
-    (hfit : Fits w (base + whpSpace c U V w n_max))
+    (hc : 0 < c) (hnU : n_max ≤ U) (hU : Fits w U) (hV : Fits w V)
     {s : Dictionary.State U} {ops : List (Dynamic.Op U)} {o : Dynamic.Op U}
     {ν : PMF (SeedWhp c U n_max × Data rWhp)}
     (hval_op : (Dynamic.spec U V n_max).valid s o)
@@ -422,58 +419,29 @@ private theorem impl_step_exec {c U V w n_max base : ℕ}
         (max n_max 1 : ℝ≥0∞)⁻¹ ^ c := by
   classical
   obtain ⟨p₀, hp₀⟩ := ν.support_nonempty
-  have hs_eq₀ := (hsupp p₀ hp₀).1.2.2.2.2.2.1
-  have hvh₀ := (hsupp p₀ hp₀).1.2.2.2.2.2.2
-  have hvh_snoc : (Dynamic.spec U V n_max).ValidHistory (Dictionary.empty U) (ops ++ [o]) :=
-    ((Dynamic.spec U V n_max).validHistory_append _ ops [o]).mpr
-      ⟨hvh₀, hs_eq₀ ▸ hval_op, trivial⟩
-  let detStep (p : SeedWhp c U n_max × Data rWhp) : Data rWhp × ℕ :=
-    if hp : p ∈ ν.support then
-      Classical.choose (exec_opCode hc hw hnU hU hV hfit (hsupp p hp).1 hval_op (hsupp p hp).2)
-    else (p.2, 0)
-  let m_step (p : SeedWhp c U n_max × Data rWhp) : ProbComp (Data rWhp × ℕ) :=
-    pure (detStep p)
-  let μ_step (p : SeedWhp c U n_max × Data rWhp) :
-      PMF ((SeedWhp c U n_max × Data rWhp) × ℕ) :=
-    PMF.pure ((p.1, (detStep p).1), (detStep p).2)
-  refine ⟨m_step, μ_step, ?_, ?_, ?_⟩
-  · intro p hp
-    have hspec := Classical.choose_spec
-      (exec_opCode hc hw hnU hU hV hfit (hsupp p hp).1 hval_op (hsupp p hp).2)
-    have hd_eq : detStep p = Classical.choose
-        (exec_opCode hc hw hnU hU hV hfit (hsupp p hp).1 hval_op (hsupp p hp).2) :=
-      dite_eq_left hp
-    refine ⟨?_, ?_, ?_⟩
-    · dsimp only [m_step]
-      rw [hd_eq]
-      exact hspec.1.execRand
-    · dsimp only [μ_step, m_step]
-      rw [ProbComp.eval_pure, PMF.pure_map]
-    · intro q hq
-      dsimp only [μ_step] at hq
-      rw [PMF.support_pure, Set.mem_singleton_iff] at hq
-      subst hq
-      dsimp only [stepData, stepSeed]
-      rw [hd_eq]
-      refine ⟨?_, hspec.2.2.1, hspec.2.2.2.1⟩
-      cases o with
-      | query u =>
-        exact (apply_ite some _ _ _).symm.trans (congrArg some (hspec.2.1 u rfl))
-      | insert _ _ => rfl
-      | delete _ => rfl
-  · intro θ'
-    have hmap_eq : (((ν.bind μ_step).map Prod.fst).map Prod.fst) = ν.map Prod.fst := by
-      rw [PMF.map_comp, PMF.map_bind]
-      dsimp only [μ_step]
-      simp only [PMF.pure_map]
-      rfl
-    rw [hmap_eq]
-    exact hseed θ'
-  · refine impl_step_exec_failure_le hnU hvh_snoc hseed detStep fun p hp hhit => ?_
-    have hspec := Classical.choose_spec
-      (exec_opCode hc hw hnU hU hV hfit (hsupp p hp).1 hval_op (hsupp p hp).2)
-    rw [show detStep p = _ from dite_eq_left hp]
-    exact hspec.2.2.2.2 hhit
+  obtain ⟨_, _, _, _, _, hs_eq₀, hvh₀⟩ := (hsupp p₀ hp₀).1
+  have hvh_snoc := ((Dynamic.spec U V n_max).validHistory_append _ ops [o]).mpr
+    ⟨hvh₀, hs_eq₀ ▸ hval_op, trivial⟩
+  let ex p hp := exec_opCode hc hnU hU hV (hsupp p hp).1 hval_op (hsupp p hp).2
+  let detStep p : Data rWhp × ℕ := if hp : p ∈ ν.support then (ex p hp).choose else (p.2, 0)
+  refine ⟨fun p => pure (detStep p), fun p => PMF.pure ((p.1, (detStep p).1), (detStep p).2),
+    fun p hp => ?_, fun θ' => by
+      simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using hseed θ',
+    impl_step_exec_failure_le hnU hvh_snoc hseed detStep fun p hp hhit =>
+      (congrArg Prod.snd (dite_eq_left hp : detStep p = _)).symm ▸
+        (ex p hp).choose_spec.2.2.2.2 hhit⟩
+  have hs := (ex p hp).choose_spec
+  have hd : detStep p = (ex p hp).choose := dite_eq_left hp
+  refine ⟨show ExecRand _ _ _ (pure (detStep p)) from hd.symm ▸ hs.1.execRand,
+    (PMF.pure_map ..).trans (ProbComp.eval_pure _).symm, fun q hq => ?_⟩
+  obtain rfl := Set.mem_singleton_iff.mp (PMF.support_pure _ ▸ hq)
+  refine ⟨?_, hd.symm ▸ hs.2.2.1, hd.symm ▸ hs.2.2.2.1⟩
+  simp only [stepData, hd, decode,
+    show (ex p hp).choose.1.regs resTagReg = _ from congrArg Prod.fst hs.2.1,
+    show (ex p hp).choose.1.regs resValReg = _ from congrArg Prod.snd hs.2.1]
+  cases o with
+  | query u => cases hsu : s u <;> simp [opResultOpt, encodeOptRes, hsu]
+  | insert _ _ | delete _ => rfl
 
 /-- Reusable `HighProbStateTransitionImpl` certificate over `Basis.exact` for the fixed-capacity
 succinct dynamic dictionary (`Dynamic.spec U V n_max`). -/
@@ -519,7 +487,7 @@ succinct dynamic dictionary (`Dynamic.spec U V n_max`). -/
     (setup_exec := by
       exact fun hx₁ hbase hfr _ hz => setup_exec_whp hc hw hnU hU hV hfit hx₁ hbase hfr hz)
     (step_exec := by
-      exact fun _ _ _ hval hseed hsupp => impl_step_exec hc hw hnU hU hV hfit hval hseed hsupp)
+      exact fun _ _ _ hval hseed hsupp => impl_step_exec hc hnU hU hV hval hseed hsupp)
 
 /-- Reusable `HighProbStateTransitionImpl` certificate over `Basis.standard` for the fixed-capacity
 succinct dynamic dictionary (`Dynamic.spec U V n_max`). -/

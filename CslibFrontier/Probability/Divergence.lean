@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Brandon Weeks
 -/
 
 module
@@ -13,6 +13,7 @@ public import CslibFrontier.Probability.StatisticalDistance
 public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 public import Mathlib.InformationTheory.KullbackLeibler.Basic
 import CslibFrontier.Probability.ChangeOfMeasure
+import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.Pinsker
 import CslibFrontier.Probability.Product
@@ -138,23 +139,38 @@ theorem klDiv_toMeasure_eq_ofReal [Fintype α] {p q : PMF α} (h : p.support ⊆
       ENNReal.ofReal (∑ a, (p a).toReal * Real.log ((p a).toReal / (q a).toReal)) := by
   rw [← toReal_klDiv_toMeasure h, ENNReal.ofReal_toReal (klDiv_toMeasure_ne_top_iff.mpr h)]
 
-/-- Identification of Kullback–Leibler divergence on finite discrete distributions with the
-Csiszár `f`-divergence for `InformationTheory.klFun` and recession slope `⊤`. -/
-theorem klDiv_toMeasure_eq_efDiv [Finite α] (p q : PMF α) :
-    klDiv p.toMeasure q.toMeasure = efDiv InformationTheory.klFun ⊤ p q := by
-  by_cases h : p.support ⊆ q.support
-  · rw [klDiv_eq_lintegral_klFun_of_ac (toMeasure_absolutelyContinuous_iff.2 h),
-      lintegral_congr_ae ((rnDeriv_toMeasure_ae h).mono fun _ ha => by rw [ha, ENNReal.toReal_div]),
-      lintegral_countable', efDiv_eq_tsum]
+/-- For a generator with infinite recession slope, the discrete divergence is
+the integral against the reference law on nested supports and infinity otherwise. -/
+theorem efDiv_top_eq_lintegral [Countable α] (f : ℝ → ℝ) (p q : PMF α) :
+    efDiv f ⊤ p q =
+      open scoped Classical in
+      if p.toMeasure ≪ q.toMeasure then
+        ∫⁻ a, ENNReal.ofReal (f (p.toMeasure.rnDeriv q.toMeasure a).toReal) ∂q.toMeasure
+      else ⊤ := by
+  split
+  · next ha =>
+    have h := toMeasure_absolutelyContinuous_iff.mp ha
+    rw [lintegral_congr_ae ((rnDeriv_toMeasure_ae h).mono fun _ he => by
+      rw [he, ENNReal.toReal_div]), lintegral_countable', efDiv_eq_tsum]
     refine tsum_congr fun a => (eq_or_ne (q a) 0).elim (fun hq => ?_) fun hq => by
       rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton a), mul_comm,
         efDivTerm_of_ne_zero _ _ hq]
     simp [PMF.toMeasure_apply_singleton, hq, by_contra fun hp => h hp hq]
-  · obtain ⟨a, hap, haq⟩ := Set.not_subset.1 h
-    rw [klDiv_of_not_ac (mt toMeasure_absolutelyContinuous_iff.1 h), eq_comm, efDiv_eq_tsum]
+  · next ha =>
+    obtain ⟨a, hap, haq⟩ := Set.not_subset.1 (mt toMeasure_absolutelyContinuous_iff.mpr ha)
+    rw [efDiv_eq_tsum]
     exact top_unique <| by
       simpa [(PMF.apply_eq_zero_iff q a).2 haq, ENNReal.top_mul hap] using
-        le_tsum (f := fun x => efDivTerm InformationTheory.klFun ⊤ (p x) (q x)) a
+        le_tsum (f := fun x => efDivTerm f ⊤ (p x) (q x)) a
+
+/-- Identification of Kullback–Leibler divergence on countable discrete distributions with the
+Csiszár `f`-divergence for `InformationTheory.klFun` and recession slope `⊤`. -/
+theorem klDiv_toMeasure_eq_efDiv [Countable α] (p q : PMF α) :
+    klDiv p.toMeasure q.toMeasure = efDiv InformationTheory.klFun ⊤ p q := by
+  rw [efDiv_top_eq_lintegral]
+  split
+  · exact klDiv_eq_lintegral_klFun_of_ac ‹_›
+  · exact klDiv_of_not_ac ‹_›
 
 /-- **Data processing** for Kullback–Leibler divergence under a Markov kernel on a countable
 domain `α`, derived from Mathlib's `InformationTheory.klDiv_comp_right_le`. -/
@@ -214,9 +230,10 @@ private theorem sum_mul_log_div_div_log_two {p q : PMF α} (h : p.support ⊆ q.
 /-- **Gibbs' inequality** in entropy form: the entropy of `p` is at most its cross-entropy
 relative to any `q` whose support contains that of `p`. -/
 theorem entropy_le_sum_mul_surprisal {p q : PMF α} (h : p.support ⊆ q.support) :
-    entropy p ≤ ∑ a, (p a).toReal * surprisal q a :=
-  sub_nonneg.1 <| sum_mul_log_div_div_log_two h ▸
-    div_nonneg (sum_mul_log_div_nonneg h) (by positivity)
+    entropy p ≤ ∑ a, (p a).toReal * surprisal q a := by
+  have he := extendedEntropy_le_crossEntropy p q
+  rwa [extendedEntropy_eq_ofReal, crossEntropy_eq_ofReal h, ENNReal.ofReal_le_ofReal_iff
+      (Finset.sum_nonneg fun i _ => mul_nonneg ENNReal.toReal_nonneg (surprisal_nonneg q i))] at he
 
 private theorem sum_surprisal_uniformOfFinset (p : PMF α) {s : Finset α}
     (hs : s.Nonempty) (h : p.support ⊆ s) :
@@ -244,6 +261,20 @@ theorem entropy_le_logb_card_of_support_subset [Finite α] (p : PMF α) {s : Fin
   exact (entropy_le_sum_mul_surprisal fun b hb =>
     (mem_support_uniformOfFinset_iff hs b).2 (h hb)).trans_eq
     (sum_surprisal_uniformOfFinset p hs h)
+
+omit [Fintype α] in
+/-- Among laws supported on a finite set, only its uniform law attains maximum entropy.
+The containing set may include outcomes of probability zero. Taking the full alphabet gives
+[PolyanskiyWu2025], prepublication 2024-08-16, Theorem 1.4(b), p. 11, in bits. -/
+theorem entropy_eq_logb_card_iff [Finite α] (p : PMF α) {s : Finset α}
+    (hs : s.Nonempty) (h : p.support ⊆ s) :
+    entropy p = Real.logb 2 s.card ↔ p = uniformOfFinset s hs := by
+  let := Fintype.ofFinite α
+  have hsub : p.support ⊆ (uniformOfFinset s hs).support :=
+    fun a ha => (mem_support_uniformOfFinset_iff hs a).2 (h ha)
+  rw [eq_comm, ← sub_eq_zero, ← sum_surprisal_uniformOfFinset p hs h,
+    ← sum_mul_log_div_div_log_two hsub, div_eq_zero_iff,
+    or_iff_left (Real.log_pos one_lt_two).ne', sum_mul_log_div_eq_zero_iff hsub]
 
 /-- A statistic `f` has entropy at most `log₂` of the number of values it takes. -/
 theorem entropy_map_le_logb_card_image [DecidableEq β] [Finite β] (p : PMF α) (f : α → β) :
@@ -277,6 +308,19 @@ theorem entropy_eq_logb_card_sub_klDiv [Nonempty α] [MeasurableSpace α]
     sum_mul_log_div_div_log_two fun _ _ => by simp [PMF.mem_support_iff]]
   simp only [surprisal, PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
     Real.logb_inv, neg_neg, ← Finset.sum_mul, sum_toReal, one_mul, sub_sub_cancel]
+
+/-- The KL divergence of any `PMF` on a finite nonempty domain from the uniform distribution is at
+most `log |α|`. -/
+theorem toReal_klDiv_uniformOfFintype_le [Nonempty α] [MeasurableSpace α]
+    [MeasurableSingletonClass α] (p : PMF α) :
+    (klDiv p.toMeasure (PMF.uniformOfFintype α).toMeasure).toReal ≤ Real.log (Fintype.card α) := by
+  have hent := entropy_eq_logb_card_sub_klDiv p
+  have hnn : 0 ≤ entropy p := entropy_nonneg p
+  have hlog2 : 0 < Real.log 2 := Real.log_pos one_lt_two
+  rw [Real.logb] at hent
+  have hle : (klDiv p.toMeasure (PMF.uniformOfFintype α).toMeasure).toReal /
+      Real.log 2 ≤ Real.log (Fintype.card α) / Real.log 2 := by linarith
+  exact (div_le_div_iff_of_pos_right hlog2).mp hle
 
 end Gibbs
 
@@ -320,9 +364,9 @@ variable [Finite α] [Finite β]
 at most its unconditional entropy. -/
 theorem conditionalEntropy_le_entropy_map_snd (joint : PMF (α × β)) :
     conditionalEntropy joint ≤ entropy (joint.map Prod.snd) := by
-  simpa only [show joint.map (fun pair => ((), pair.2)) = (joint.map Prod.snd).map ((), ·) from
-      (PMF.map_comp ..).symm, conditionalEntropy_map_const] using
-    conditionalEntropy_map_fst_ge joint fun _ => ()
+  simpa only [extendedConditionalEntropy_eq_ofReal, extendedEntropy_eq_ofReal,
+    ENNReal.ofReal_le_ofReal_iff (entropy_nonneg _)] using
+    extendedConditionalEntropy_le_extendedEntropy_map_snd joint
 
 /-- **Subadditivity of entropy**: the joint entropy is at most the sum of the marginal
 entropies ([CoverThomas2006], Theorem 2.6.6 for two variables). -/
@@ -335,13 +379,12 @@ the product of its marginals. -/
 theorem entropy_eq_entropy_map_fst_add_entropy_map_snd_iff (joint : PMF (α × β)) :
     entropy joint = entropy (joint.map Prod.fst) + entropy (joint.map Prod.snd) ↔
       joint = (joint.map Prod.fst).bind fun a => (joint.map Prod.snd).map (a, ·) := by
-  let : MeasurableSpace α := ⊤
-  let : MeasurableSpace β := ⊤
-  rw [eq_comm, ← sub_eq_zero, entropy_map_fst_add_entropy_map_snd_sub_entropy,
-    ← toMeasure_bind_pair, div_eq_zero_iff, or_iff_left (Real.log_pos one_lt_two).ne',
-    ENNReal.toReal_eq_zero_iff,
-    or_iff_left (klDiv_toMeasure_ne_top_iff.2 (support_subset_bind_map_prodMk joint)),
-    klDiv_eq_zero_iff, PMF.toMeasure_injective.eq_iff]
+  have h := extendedConditionalEntropy_eq_iff joint
+  rw [extendedConditionalEntropy_eq_ofReal,
+    extendedEntropy_eq_ofReal, or_iff_right ENNReal.ofReal_ne_top,
+    ENNReal.ofReal_eq_ofReal_iff (conditionalEntropy_nonneg _) (entropy_nonneg _),
+    conditionalEntropy, sub_eq_iff_eq_add'] at h
+  exact h
 
 end MutualInformation
 

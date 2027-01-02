@@ -40,8 +40,11 @@ This module formalizes:
   canonical broadcast encryption scheme record and recipient decryption correctness.
 * `Cslib.Crypto.AdvancedEnc.BroadcastEnc.admissible`,
   `Cslib.Crypto.AdvancedEnc.BroadcastEnc.indCpaExperiment`,
+  `Cslib.Crypto.AdvancedEnc.WordBroadcastEnc`,
+  `Cslib.Crypto.AdvancedEnc.WordBroadcastEnc.Correct`,
   `Cslib.Crypto.AdvancedEnc.BroadcastINDCPA`: collusion-resistant adaptive broadcast IND-CPA where
-  the corrupted coalition must be disjoint from the target recipient set.
+  the corrupted coalition must be disjoint from the target recipient set, together with word-level
+  recipient decryption correctness.
 * `Cslib.Crypto.AdvancedEnc.BGWBroadcastPk`, `Cslib.Crypto.AdvancedEnc.bgwBroadcastEnc`: punctured
   public-key broadcast encryption scheme wrapping `Cslib.Crypto.BGWBroadcastEnc`.
 * `Cslib.Crypto.AdvancedEnc.LanguageOf`, `Cslib.Crypto.AdvancedEnc.WitnessEnc`,
@@ -57,8 +60,10 @@ This module formalizes:
   `Cslib.Crypto.AdvancedEnc.bgwBroadcastEnc_body_uniform`: bridge from `BroadcastEnc` to
   `Cslib.Crypto.BGWBroadcastEnc` completeness, excluded-user collapse, and session-key uniformity.
 * `Cslib.Crypto.AdvancedEnc.cleartextBroadcastEnc_advantage_eq_one`,
-  `Cslib.Crypto.AdvancedEnc.constBroadcastEnc_advantage_eq_zero`: broadcast negative attack and
-  non-vacuity witnesses.
+  `Cslib.Crypto.AdvancedEnc.constBroadcastEnc_advantage_eq_zero`,
+  `Cslib.Crypto.AdvancedEnc.not_broadcastINDCPA_cleartext`,
+  `Cslib.Crypto.AdvancedEnc.broadcastINDCPA_const`: broadcast negative attack and non-vacuity
+  witnesses.
 * `Cslib.Crypto.AdvancedEnc.WitnessEnc.Extractable.sound`: extractable witness encryption implies
   sound witness encryption.
 * `Cslib.Crypto.AdvancedEnc.cleartextWE_soundness_advantage_eq_one`,
@@ -181,8 +186,27 @@ structure WordBroadcastEnc (Msg : Type) where
   keyGen : ℕ → List Bool → List Bool → ProbComp (List Bool)
   /-- Encryption targeting encoded recipient set `targetWord`. -/
   encrypt : ℕ → List Bool → List Bool → Msg → ProbComp (List Bool)
-  /-- Deterministic recipient decryption algorithm. -/
+  /-- Deterministic recipient decryption algorithm taking security parameter `n`, public key `pk`,
+  encoded recipient set `targetWord`, user word `u`, user secret key `sk`, and ciphertext `ct`,
+  returning `none` on rejection. -/
   decrypt : ℕ → List Bool → List Bool → List Bool → List Bool → List Bool → Option Msg
+
+namespace WordBroadcastEnc
+
+/-- Zero-error recipient correctness of a word-level broadcast encryption family with respect to
+membership predicate `inTarget`: for every security parameter `n`, honest key pair `(pk, msk)`,
+encoded recipient set `targetWord`, authorized recipient `u` (`inTarget n targetWord u = true`),
+message `m`, honest user key `sk`, and honest broadcast ciphertext `ct`, decryption returns
+`some m`. -/
+@[expose] def Correct {Msg : Type} (E : WordBroadcastEnc Msg)
+    (inTarget : ℕ → List Bool → List Bool → Bool) : Prop :=
+  ∀ n, ∀ keys ∈ (ProbComp.eval (E.setup n)).support, ∀ targetWord u m,
+    inTarget n targetWord u = true →
+    ∀ sk ∈ (ProbComp.eval (E.keyGen n keys.2 u)).support,
+      ∀ ct ∈ (ProbComp.eval (E.encrypt n keys.1 targetWord m)).support,
+        E.decrypt n keys.1 targetWord u sk ct = some m
+
+end WordBroadcastEnc
 
 /-- Challenge record output by a word-level broadcast encryption adversary. -/
 structure WordBroadcastChallenge (Msg : Type) where
@@ -466,7 +490,10 @@ theorem broadcast_admissible_separation_witness :
   encrypt _ _ _ m := pure [m]
   decrypt _ _ _ _ _ ct := match ct with | [b] => some b | _ => none
 
-/-- Trivial constant-ciphertext word-level broadcast encryption family (positive witness). -/
+/-- Trivial constant-ciphertext word-level broadcast encryption family (`BroadcastINDCPA`
+non-vacuity witness; fails `WordBroadcastEnc.Correct` whenever `Msg` is nonempty and at least
+one recipient is authorized under `inTarget`, while holding vacuously when `Msg` is empty or
+`inTarget` always returns `false`). -/
 @[expose] def constWordBroadcastEnc {Msg : Type} : WordBroadcastEnc Msg where
   setup _ := pure ([], [])
   keyGen _ _ _ := pure []
@@ -514,7 +541,10 @@ theorem not_broadcastINDCPA_cleartext :
       cleartextWordBroadcastEnc_advantage_eq_one)
 
 /-- **Positive non-vacuity witness for `BroadcastINDCPA`**: `constWordBroadcastEnc` satisfies
-`BroadcastINDCPA` with exact advantage `0 < 1`. -/
+`BroadcastINDCPA` with exact advantage `0 < 1` (`constWordBroadcastEnc` fails
+`WordBroadcastEnc.Correct` whenever `Msg` is nonempty and at least one recipient is authorized
+under `inTarget`, while holding vacuously when `Msg` is empty or `inTarget` always returns
+`false`). -/
 theorem broadcastINDCPA_const {Msg : Type}
     (inTarget : ℕ → List Bool → List Bool → Bool) (valid : ℕ → List Bool → Msg → Msg → Bool)
     (encMsg : Msg ↪ List Bool) :

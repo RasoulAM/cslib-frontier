@@ -50,8 +50,9 @@ preceding a gate are added directly with `O(M s)` XOR gates.
 
 * `Matrix.activeSquare`: active square `S(A)` of an `m × n` Boolean matrix.
 * `Cslib.Circuits.Additive.Op`, `Cslib.Circuits.Additive.signature`,
-  `Cslib.Circuits.Additive.interpretation`, `Cslib.Circuits.Additive.matrixBound`: the additive
-  circuit basis `{0, +}` and explicit `(s, p)` gate budget of Lemma 1.
+  `Cslib.Circuits.Additive.interpretation`, `Cslib.Circuits.Additive.zeroCost`,
+  `Cslib.Circuits.Additive.matrixBound`: the additive circuit basis `{0, +}`, `Op.zero`-gate cost,
+  and explicit `(s, p)` gate budget of Lemma 1.
 * `Cslib.Circuits.Boolean.Zhegalkin.Op`, `Cslib.Circuits.Boolean.Zhegalkin.signature`,
   `Cslib.Circuits.Boolean.Zhegalkin.interpretation`: the Zhegalkin Boolean basis `{⊕, ∧, 1}`.
 * `Cslib.Circuits.Boolean.Zhegalkin.andCost`,
@@ -63,10 +64,12 @@ preceding a gate are added directly with `O(M s)` XOR gates.
 ## Main results
 
 * `Cslib.Circuits.Additive.exists_circuit_matrix_le_bound`: explicit active-square additive matrix
-  synthesis bound ([Sergeev, Lemma 1, pp. 2–3][Sergeev2013AdditiveMultiplicative]).
+  synthesis bound ([Sergeev, Lemma 1, pp. 2-3][Sergeev2013AdditiveMultiplicative]), certifying
+  `c.program.cost zeroCost = 0` whenever every row of `A` is nonzero.
 * `Cslib.Circuits.Additive.exists_circuit_matrix_le`: asymptotic active-square additive matrix
   bound `S(A) / (2 log₂ m) + ε (m + n)² / log₂ m`
-  ([Sergeev, Lemma 1, p. 2][Sergeev2013AdditiveMultiplicative]).
+  ([Sergeev, Lemma 1, p. 2][Sergeev2013AdditiveMultiplicative]), preserving `Op.zero`-freeness on
+  nonzero-row matrices.
 * `Cslib.Circuits.Boolean.Zhegalkin.exists_circuit_of_andCost_le_bound`: explicit staged acyclic
   `{⊕, ∧, 1}`-circuit synthesis bound preserving conjunction count
   ([Sergeev, Theorem 1 (upper bound), p. 3][Sergeev2013AdditiveMultiplicative]).

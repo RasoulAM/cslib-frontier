@@ -8,6 +8,8 @@ module
 -- upstream: candidate (addition to `Cslib/Probability/StatisticalDistance.lean`)
 
 public import CslibFrontier.Probability.StatisticalDistance.Coupling
+import CslibFrontier.Probability.Conditioning
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Marginal
 import CslibFrontier.Probability.PMF.Markov
 
@@ -25,7 +27,11 @@ As a consequence, running a common kernel `K` from two coupled distributions mov
 the disagreement probability times the largest distance between two rows of `K`
 (`Cslib.Probability.PMF.CoupledWithin.dist_bind_le`). With an optimal coupling this gives
 `dist (μ.bind K) (ν.bind K) ≤ dist μ ν * D`, the step behind the submultiplicativity of the
-pairwise distance of a Markov chain.
+pairwise distance of a Markov chain. Pushing an optimal coupling through a conditional kernel also
+yields Holenstein's marginal-adjustment lemma (`Cslib.Probability.PMF.exists_marginal_adjust_fst`
+and `Cslib.Probability.PMF.exists_marginal_adjust_snd`): either marginal of a finite joint
+distribution can be replaced by a target distribution while preserving the complementary marginal,
+at statistical distance at most the marginal distance.
 
 ## Main results
 
@@ -35,10 +41,18 @@ pairwise distance of a Markov chain.
 * `Cslib.Probability.PMF.CoupledWithin.dist_bind_le`: contraction of a common kernel through a
   coupling.
 * `Cslib.Probability.PMF.dist_bind_le_mul`: contraction through an optimal coupling.
+* `Cslib.Probability.PMF.exists_marginal_adjust_fst`,
+  `Cslib.Probability.PMF.exists_marginal_adjust_snd`: marginal adjustment preserving the
+  complementary marginal (Holenstein Lemma 9.4).
 
 ## References
 
 * [LevinPeres2017], Proposition 4.7 and Remark 4.8 (optimal coupling).
+* [T. Holenstein, *Parallel repetition: simplifications and the no-signaling case*, Theory of
+  Computing 5(8):141-172, 2009][Holenstein2009] (Section 2.1 Lemma 2.1 eq. (2.4) and Section 9
+  Lemma 9.4, pp. 145 and 165).
+* Builds on `CslibFrontier.Probability.StatisticalDistance.Coupling` and
+  `CslibFrontier.Probability.PMF.EventCalculus` authored by Samuel Schlesinger and Renfei Zhou.
 -/
 
 public section
@@ -89,5 +103,65 @@ theorem dist_bind_le_mul [Fintype α] [Fintype β] (μ ν : PMF α) (K : α → 
     dist (μ.bind K) (ν.bind K) ≤ dist μ ν * D := by
   have h := (coupledWithin_dist μ ν).dist_bind_le ENNReal.ofReal_ne_top K hD
   rwa [ENNReal.toReal_ofReal dist_nonneg] at h
+
+/-- **Holenstein Lemma 9.4** ([Holenstein, Section 2.1 Lemma 2.1 eq. (2.4) and Section 9 Lemma 9.4,
+pp. 145 and 165][Holenstein2009]): any finite joint distribution `P : PMF (α × β)` can have its
+first marginal replaced by `μ : PMF α` while keeping its second marginal `P.map Prod.snd` unchanged,
+at statistical distance at most `dist (P.map Prod.fst) μ`. -/
+theorem exists_marginal_adjust_fst [Fintype α] [Fintype β] (P : PMF (α × β)) (μ : PMF α) :
+    ∃ Q : PMF (α × β), Q.map Prod.fst = μ ∧ Q.map Prod.snd = P.map Prod.snd ∧
+      dist P Q ≤ dist (P.map Prod.fst) μ := by
+  obtain ⟨ω, hfst, hsnd, hdis⟩ := exists_coupling_toReal_eq_dist (P.map Prod.fst) μ
+  let K : α → PMF α := conditionalSnd ω
+  let T : PMF ((α × β) × (α × β)) := P.bind fun ab => (K ab.1).map fun a' => (ab, (a', ab.2))
+  let Q : PMF (α × β) := T.map Prod.snd
+  have hTfst : T.map Prod.fst = P := by
+    rw [show T.map Prod.fst = P.bind fun ab => (K ab.1).map fun _ => id ab by
+      simp only [T, PMF.map_bind, PMF.map_comp, Function.comp_def, id_eq]]
+    exact (bind_map_const P (fun ab => K ab.1) id).trans (PMF.map_id P)
+  have hQeq : Q = P.bind fun ab => (K ab.1).map fun a' => (a', ab.2) := by
+    simp only [Q, T, PMF.map_bind, PMF.map_comp, Function.comp_def]
+  have hQfst : Q.map Prod.fst = μ := by
+    have h1 : Q.map Prod.fst = (P.map Prod.fst).bind K := by
+      simp only [hQeq, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_map]
+      exact congrArg (PMF.bind P) (funext fun ab => PMF.map_id (K ab.1))
+    rw [h1, ← hfst, ← map_snd_bind_pair (ω.map Prod.fst) K, bind_conditionalSnd ω, hsnd]
+  have hQsnd : Q.map Prod.snd = P.map Prod.snd := by
+    simpa only [hQeq, PMF.map_bind, PMF.map_comp, Function.comp_def] using
+      bind_map_const P (fun ab => K ab.1) Prod.snd
+  have hTpair : T.map (fun p => (p.1.1, p.2.1)) = ω := by
+    have h1 : T.map (fun p => (p.1.1, p.2.1)) =
+        (P.map Prod.fst).bind fun a => (K a).map (a, ·) := by
+      simp only [T, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_map]
+    rw [h1, ← hfst]
+    exact bind_conditionalSnd ω
+  have hTsub : (T.toOuterMeasure {p | p.1 ≠ p.2}).toReal ≤
+      (ω.toOuterMeasure {q | q.1 ≠ q.2}).toReal := by
+    rw [← hTpair, PMF.toOuterMeasure_map_apply]
+    refine toOuterMeasure_toReal_mono_on_support T fun p hp hne => ?_
+    simp only [T, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hp
+    obtain ⟨ab, -, a', -, rfl⟩ := hp
+    exact fun hEq => hne (Prod.ext hEq rfl)
+  refine ⟨Q, hQfst, hQsnd, ?_⟩
+  calc dist P Q = dist (T.map Prod.fst) (T.map Prod.snd) := by rw [hTfst]
+    _ ≤ (T.toOuterMeasure {p | p.1 ≠ p.2}).toReal := dist_map_map_le T Prod.fst Prod.snd
+    _ ≤ (ω.toOuterMeasure {q | q.1 ≠ q.2}).toReal := hTsub
+    _ = dist (P.map Prod.fst) μ := hdis
+
+/-- Symmetric form of Holenstein Lemma 9.4: adjust the second marginal of `P : PMF (α × β)` to `ν`
+while keeping its first marginal `P.map Prod.fst` unchanged, at statistical distance at most
+`dist (P.map Prod.snd) ν`. -/
+theorem exists_marginal_adjust_snd [Fintype α] [Fintype β] (P : PMF (α × β)) (ν : PMF β) :
+    ∃ Q : PMF (α × β), Q.map Prod.fst = P.map Prod.fst ∧ Q.map Prod.snd = ν ∧
+      dist P Q ≤ dist (P.map Prod.snd) ν := by
+  obtain ⟨Q', hfst, hsnd, hdist⟩ := exists_marginal_adjust_fst (P.map Prod.swap) ν
+  refine ⟨Q'.map Prod.swap, ?_, ?_, ?_⟩
+  · simpa only [PMF.map_comp, Function.comp_def, Prod.fst_swap, Prod.snd_swap] using hsnd
+  · simpa only [PMF.map_comp, Function.comp_def, Prod.snd_swap] using hfst
+  · have hP : (P.map Prod.swap).map Prod.swap = P := map_map_eq_self P fun _ => rfl
+    have hm : (P.map Prod.swap).map Prod.fst = P.map Prod.snd := map_map_eq_map P fun _ => rfl
+    rw [← hm]
+    conv_lhs => rw [← hP]
+    exact (dist_map_le (P.map Prod.swap) Q' Prod.swap).trans hdist
 
 end Cslib.Probability.PMF

@@ -557,7 +557,7 @@ abbrev UniqueWords (a b : α) (C : Set (List α)) (f g : (k : ℕ) → (Fin (2 *
 
 private theorem UniqueWords.mem {k : ℕ} (h₃ : UniqueWords a b C f g) {x : Fin (2 * k) → ℕ}
     (hx : x ∈ blockShapes a b C k) : altBlockWord a b (f k x) (ofFn x) (g k x) ∈ C :=
-  ((h₃ k x hx).ge (Set.mem_singleton _)).1
+  ((h₃ k x hx).ge (Set.mem_singleton_self _)).1
 
 /-- A word of `C` of shape `x ∈ N_k` is the word given by `f`, `g`. -/
 theorem UniqueWords.eq {k : ℕ} (h₃ : UniqueWords a b C f g) {x : Fin (2 * k) → ℕ}
@@ -606,7 +606,7 @@ theorem subsingleton_code_zero :
 theorem UniqueWords.pos (hab : a ≠ b) (h₃ : UniqueWords a b C f g) :
     ∀ k, ∀ x ∈ blockShapes a b C k, 0 < f k x ∧ 0 < g k x := by
   intro k x hx
-  obtain ⟨-, m, n, hm, hn, h⟩ := (h₃ k x hx).ge (Set.mem_singleton _)
+  obtain ⟨-, m, n, hm, hn, h⟩ := (h₃ k x hx).ge (Set.mem_singleton_self _)
   have := altBlockWord_exps_eq hab h
   omega
 
@@ -628,7 +628,7 @@ in `C`. -/
 theorem mem_of_maximal_of_isSolid_insert {w : List α}
     (hmax : Maximal (fun D => IsSolid D ∧ D ⊆ twoOrFourBlocks a b) C)
     (hw : w ∈ twoOrFourBlocks a b) (hs : IsSolid (insert w C)) : w ∈ C :=
-  hmax.2 ⟨hs, Set.insert_subset hw hmax.1.2⟩ (Set.subset_insert _ _) (Set.mem_insert _ _)
+  hmax.2 ⟨hs, Set.insert_subset hw hmax.1.2⟩ (Set.subset_insert _ _) (Set.mem_insert_self _ _)
 
 /-- **Extension step.** In a non-extendable solid code `C ⊆ a⁺b⁺ ∪ a⁺b⁺a⁺b⁺` with `f`, `g` as
 in Lemma 11.1, no word `a^{F₀} b^j a^i b^{G₀}` of a new shape `(j, i) ∉ N₁` satisfies the
@@ -672,7 +672,7 @@ private theorem not_insert_four (hab : a ≠ b)
     rintro x (rfl | hx)
     exacts [hz₀ z hz, hmax.1.1.bound h₃ z hz x hx]
   · rintro w (rfl | hw)
-    · exact Or.inr ⟨![j, i], Set.mem_insert _ _, by simp [F', G']⟩
+    · exact Or.inr ⟨![j, i], Set.mem_insert_self _ _, by simp [F', G']⟩
     · rcases h₃.mem_code hmax.1.2 hw with h | ⟨x, hx, rfl⟩
       · exact Or.inl h
       · exact Or.inr ⟨x, Set.mem_insert_of_mem _ hx, by rw [hF' x hx, hG' x hx]⟩

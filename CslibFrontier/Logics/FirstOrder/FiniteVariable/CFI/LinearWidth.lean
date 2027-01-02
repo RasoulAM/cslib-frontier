@@ -30,24 +30,25 @@ lower bound of Cai, Fürer, and Immerman ([CaiFurerImmerman1992], Section 6):
 * **Discrete `n × n` torus (`Ω(√N)` width).** `SimpleGraph.torusGraph n` on `ZMod n × ZMod n`
   (`3 ≤ n`) is `4`-regular (`torusGraph_isRegularOfDegree`) and connected (`torusGraph_connected`),
   so its CFI graphs have exactly `14 * n ^ 2` vertices (`card_cfiVertexOn_torusGraph`: `8` gadget
-  vertices per base vertex and `3` vertices per edge). Any separator `S` of size at most `n - 1`
-  leaves an untouched row and an untouched column whose union lies in a canonical connected
-  component of `torusGraph n - S`, giving a Seymour–Thomas haven of order `n - 1`
+  vertices per base vertex and `3` vertices per edge). Any separator `S` of size strictly less than
+  `n` leaves an untouched row and an untouched column whose union lies in a canonical connected
+  component of `torusGraph n - S`, giving a Seymour-Thomas haven of order `n`
   (`SimpleGraph.torusHaven`) and separating `d`-WL and `C^{d+1}` from graph isomorphism on
   `14 * n ^ 2` vertices for every `2 * d + 3 ≤ n` (`Cslib.Logic.FO.exists_nonisomorphic_torus`).
 * **Balanced cuts to havens.** For any finite multigraph `ends : Fin m → Sym2 V` with maximum
-  non-loop incidence degree at most `Δ` and Ben-Sasson–Wigderson balanced cut expansion
+  non-loop incidence degree at most `Δ` and Ben-Sasson-Wigderson balanced cut expansion
   `Multigraph.minBalancedCut ends > Δ * t` (with `3 * t < |V|`), deleting any separator `S` of size
-  at most `t` from `Multigraph.toSimpleGraph ends` leaves a unique giant connected component
-  containing more than `2 |V| / 3` vertices (`SimpleGraph.havenOfMinBalancedCut`, characterized by
-  `SimpleGraph.mem_havenOfMinBalancedCut_β` with giant-component size bound
+  at most `t` (i.e. strictly less than `t + 1`) from `Multigraph.toSimpleGraph ends` leaves a
+  unique giant connected component containing more than `2 |V| / 3` vertices
+  (`SimpleGraph.havenOfMinBalancedCut`, characterized by `SimpleGraph.mem_havenOfMinBalancedCut_β`
+  with giant-component size bound
   `SimpleGraph.two_mul_card_lt_three_mul_ncard_havenOfMinBalancedCut_β`).
 * **Constant-degree expanders (`Ω(N)` linear width).** Instantiating `havenOfMinBalancedCut` on the
   `120`-regular expander multigraphs of `Cslib.Multigraph.exists_expander` for `n ≥ 30000000`
   produces CFI graphs of size `M` satisfying `n ≤ M ≤ (2 ^ 119 + 360) * n`, maximum degree at most
   `2 ^ 120 + 2` (`Cslib.ForMathlib.SimpleGraph.degree_cfiGraphOn_le`), and haven order
-  `t = ⌊n / 2200000⌋`. Padding by `N - M` isolated vertices via `SimpleGraph.sum`
-  (`Cslib.Logic.FO.bijPebbleWinsForever_sum_right`) proves the linear-width Cai–Fürer–Immerman
+  `t = ⌊n / 2200000⌋ + 1`. Padding by `N - M` isolated vertices via `SimpleGraph.sum`
+  (`Cslib.Logic.FO.bijPebbleWinsForever_sum_right`) proves the linear-width Cai-Fürer-Immerman
   theorem (`Cslib.Logic.FO.exists_nonisomorphic_linear_width`): there exist universal constants
   `c > 0`, `N₀`, and `Δ` such that for every `N ≥ N₀`, there exist non-isomorphic `N`-vertex graphs
   of maximum degree at most `Δ` that are indistinguishable by `(⌊c * N⌋₊ + 1)`-pebble bijective
@@ -56,9 +57,9 @@ lower bound of Cai, Fürer, and Immerman ([CaiFurerImmerman1992], Section 6):
 ## Main definitions
 
 * `SimpleGraph.torusGraph`: the `n × n` discrete torus graph on `ZMod n × ZMod n`.
-* `SimpleGraph.torusHaven`: Seymour–Thomas haven of order `n - 1` on `torusGraph n`.
-* `SimpleGraph.havenOfMinBalancedCut`: Seymour–Thomas haven of order `t` from a multigraph balanced
-  cut lower bound `Δ * t < Multigraph.minBalancedCut ends`.
+* `SimpleGraph.torusHaven`: Seymour-Thomas haven of order `n` on `torusGraph n`.
+* `SimpleGraph.havenOfMinBalancedCut`: Seymour-Thomas haven of order `t + 1` from a multigraph
+  balanced cut lower bound `Δ * t < Multigraph.minBalancedCut ends`.
 
 ## Main results
 
@@ -67,7 +68,7 @@ lower bound of Cai, Fürer, and Immerman ([CaiFurerImmerman1992], Section 6):
 * `SimpleGraph.two_mul_card_lt_three_mul_ncard_havenOfMinBalancedCut_β`: every separator `S` of
   size at most `t` leaves a haven component of size strictly greater than `2 |V| / 3`.
 * `SimpleGraph.exists_expander_haven`: connected `120`-degree-bounded expander base graphs on
-  `Fin m₀` (`m₀ ≥ 30000000`) with a haven of order `m₀ / 2200000` and CFI size
+  `Fin m₀` (`m₀ ≥ 30000000`) with a haven of order `m₀ / 2200000 + 1` and CFI size
   `m₀ ≤ N ≤ (2 ^ 119 + 360) * m₀`.
 * `Cslib.Logic.FO.exists_nonisomorphic_torus`: `Ω(√N)`-width CFI separation on `14 * n ^ 2`
   vertices for every `2 * d + 3 ≤ n`.
@@ -250,15 +251,15 @@ private abbrev torusHavenβ (n : ℕ) (S : Finset (ZMod n × ZMod n)) : Set (ZMo
     ∃ r₀ c₀ : ZMod n, (∀ c, (r₀, c) ∉ S) ∧ (∀ r, (r, c₀) ∉ S) ∧
       ∃ p : (torusGraph n).Walk (r₀, c₀) v, ∀ x ∈ p.support, x ∉ S}
 
-private theorem torusHaven_nonempty (n : ℕ) [NeZero n] (hn : 2 ≤ n)
-    {S : Finset (ZMod n × ZMod n)} (hS : S.card ≤ n - 1) : (torusHavenβ n S).Nonempty := by
+private theorem torusHaven_nonempty (n : ℕ) [NeZero n]
+    {S : Finset (ZMod n × ZMod n)} (hS : S.card < n) : (torusHavenβ n S).Nonempty := by
   have hrow_lt : (S.image Prod.fst).card < (Finset.univ : Finset (ZMod n)).card := by
     rw [Finset.card_univ, ZMod.card]
-    exact (Finset.card_image_le.trans hS).trans_lt (by omega)
+    exact Finset.card_image_le.trans_lt hS
   obtain ⟨r₀, -, hr₀⟩ := Finset.exists_mem_notMem_of_card_lt_card hrow_lt
   have hcol_lt : (S.image Prod.snd).card < (Finset.univ : Finset (ZMod n)).card := by
     rw [Finset.card_univ, ZMod.card]
-    exact (Finset.card_image_le.trans hS).trans_lt (by omega)
+    exact Finset.card_image_le.trans_lt hS
   obtain ⟨c₀, -, hc₀⟩ := Finset.exists_mem_notMem_of_card_lt_card hcol_lt
   have hr₀' : ∀ c, (r₀, c) ∉ S := fun c hc => hr₀ (Finset.mem_image.2 ⟨(r₀, c), hc, rfl⟩)
   have hc₀' : ∀ r, (r, c₀) ∉ S := fun r hr => hc₀ (Finset.mem_image.2 ⟨(r, c₀), hr, rfl⟩)
@@ -299,13 +300,13 @@ private theorem torusHaven_closed (n : ℕ) {S : Finset (ZMod n × ZMod n)}
   · exact hp x hx
   · exact List.mem_singleton.1 hx ▸ hv
 
-/-- **Torus haven of order `n - 1`**: for any separator `S` of at most `n - 1` vertices in the
+/-- **Torus haven of order `n`**: for any separator `S` of strictly fewer than `n` vertices in the
 `n × n` torus (`2 ≤ n`), the component containing every untouched row and every untouched column
-forms a Seymour–Thomas haven of order `n - 1`. -/
-def torusHaven (n : ℕ) [NeZero n] (hn : 2 ≤ n) : (torusGraph n).Haven (n - 1) where
+forms a Seymour-Thomas haven of order `n`. -/
+def torusHaven (n : ℕ) [NeZero n] (hn : 2 ≤ n) : (torusGraph n).Haven n where
   β := torusHavenβ n
   disjoint _ v := fun ⟨_, _, _, _, p, hp⟩ => hp v p.end_mem_support
-  nonempty hS := torusHaven_nonempty n hn hS
+  nonempty hS := torusHaven_nonempty n hS
   connected _ _ hu _ hv := torusHaven_connected n hn hu hv
   closed {_} _ {_ _} hu hv hadj := torusHaven_closed n hu hv hadj
   anti hsub _ _ := fun ⟨r₀, c₀, hr₀, hc₀, p, hp⟩ =>
@@ -509,18 +510,18 @@ private theorem havenOfMinBalancedCut_connected {m : ℕ} (ends : Fin m → Sym2
 
 /-- **Haven from balanced cut expansion**: if every vertex of a finite multigraph
 `ends : Fin m → Sym2 V` is incident to at most `Δ` non-loop edges, `Δ * t < minBalancedCut ends`,
-and `3 * t < |V|`, then deleting any separator `S` of size at most `t` from
-`Multigraph.toSimpleGraph ends` leaves a unique connected component containing more than
-`2 |V| / 3` vertices, yielding a Seymour–Thomas haven of order `t`. -/
+and `3 * t < |V|`, then deleting any separator `S` of size strictly less than `t + 1` (at most `t`)
+from `Multigraph.toSimpleGraph ends` leaves a unique connected component containing more than
+`2 |V| / 3` vertices, yielding a Seymour-Thomas haven of order `t + 1`. -/
 noncomputable def havenOfMinBalancedCut [DecidableEq V] {m Δ t : ℕ} (ends : Fin m → Sym2 V)
     (hdeg : ∀ v, (Multigraph.incidence ends v).card ≤ Δ)
     (ht_cut : (Δ * t : ℕ∞) < Multigraph.minBalancedCut ends)
     (ht_card : 3 * t < Fintype.card V) :
-    (Multigraph.toSimpleGraph ends).Haven t where
+    (Multigraph.toSimpleGraph ends).Haven (t + 1) where
   β S := {v : V |
     v ∉ S ∧ 2 * Fintype.card V < 3 * (reachComp (Multigraph.toSimpleGraph ends) S v).card}
   disjoint _ _ hv := hv.1
-  nonempty hS := havenOfMinBalancedCut_nonempty ends hdeg ht_cut ht_card hS
+  nonempty hS := havenOfMinBalancedCut_nonempty ends hdeg ht_cut ht_card (Nat.lt_succ_iff.1 hS)
   connected _ _ hu _ hv := havenOfMinBalancedCut_connected ends hu hv
   closed {_} _ {_ _} hu hv hadj :=
     ⟨hv, (reachComp_eq_of_mem (reachComp_closed (mem_reachComp_self hu.1) hv hadj)) ▸ hu.2⟩
@@ -559,7 +560,7 @@ theorem two_mul_card_lt_three_mul_ncard_havenOfMinBalancedCut_β [DecidableEq V]
     2 * Fintype.card V <
       3 * ((havenOfMinBalancedCut ends hdeg ht_cut ht_card).β S).ncard := by
   let H := havenOfMinBalancedCut ends hdeg ht_cut ht_card
-  obtain ⟨u, hu⟩ := H.nonempty hS
+  obtain ⟨u, hu⟩ := H.nonempty (Nat.lt_succ_of_le hS)
   have hEq : H.β S = (reachComp (Multigraph.toSimpleGraph ends) S u : Set V) := by
     ext w
     simp only [Finset.mem_coe, mem_reachComp_iff]
@@ -629,13 +630,13 @@ private theorem card_edgeFinset_toSimpleGraph_le {m : ℕ} (ends : Fin m → Sym
 end BalancedCutHaven
 
 /-- For every `m₀ ≥ 30000000`, there exists a connected simple graph `B` on `Fin m₀` of maximum
-degree at most `120` admitting a Seymour–Thomas haven of order `m₀ / 2200000` whose CFI graphs
+degree at most `120` admitting a Seymour-Thomas haven of order `m₀ / 2200000 + 1` whose CFI graphs
 have vertex count `N` satisfying `m₀ ≤ N ≤ (2 ^ 119 + 360) * m₀`. -/
 theorem exists_expander_haven {m₀ : ℕ} (hm₀ : 30000000 ≤ m₀) :
     ∃ (B : SimpleGraph (Fin m₀)) (_ : DecidableRel B.Adj),
       B.Connected ∧
         (∀ v : Fin m₀, B.degree v ≤ 120) ∧
-        Nonempty (B.Haven (m₀ / 2200000)) ∧
+        Nonempty (B.Haven (m₀ / 2200000 + 1)) ∧
         m₀ ≤ Fintype.card (CFIVertexOn B 0) ∧
         Fintype.card (CFIVertexOn B 0) ≤ (2 ^ 119 + 360) * m₀ := by
   obtain ⟨eCount, heCount, ends, hdeg, hconn, hcut⟩ :=
@@ -728,10 +729,10 @@ theorem exists_nonisomorphic_torus {n d : ℕ} (hd : 2 * d + 3 ≤ n) :
 
 /-- Width arithmetic for `SimpleGraph.exists_expander_haven`: whenever `N ≤ K * m₀` with `K > 0`
 and `30000000 ≤ m₀`, the linear-width parameter `⌊N / (6000000 * K)⌋₊` fits inside the haven order
-`m₀ / 2200000`. -/
+`m₀ / 2200000 + 1`. -/
 theorem two_mul_floor_expander_le {K N m₀ : ℕ} (hK : 0 < K) (hN : N ≤ K * m₀)
     (hm₀ : 30000000 ≤ m₀) :
-    2 * ⌊(1 / (6000000 * (K : ℝ))) * (N : ℝ)⌋₊ + 2 ≤ m₀ / 2200000 := by
+    2 * ⌊(1 / (6000000 * (K : ℝ))) * (N : ℝ)⌋₊ + 3 ≤ m₀ / 2200000 + 1 := by
   have hcN : (1 / (6000000 * (K : ℝ))) * (N : ℝ) ≤ (m₀ : ℝ) / 6000000 := by
     rw [one_div_mul_eq_div, div_le_div_iff₀ (by positivity) (by norm_num)]
     cast_nlinarith [hN]
@@ -783,12 +784,12 @@ theorem exists_nonisomorphic_linear_width :
       exact Nat.mul_le_mul_left K (by omega)
     exact (Nat.le_of_lt h1).trans h2
   let d : ℕ := ⌊c * (N : ℝ)⌋₊
-  have hd_le : 2 * d + 2 ≤ m₀ / 2200000 :=
+  have hd_le : 2 * d + 3 ≤ m₀ / 2200000 + 1 :=
     two_mul_floor_expander_le (Nat.mul_pos (by decide) hK_pos) hN_le hm₀
   have hB_pos : ∀ v : Fin m₀, ∃ w : Fin m₀, B.Adj v w := fun v =>
     have : Nontrivial (Fin m₀) := Fin.nontrivial_iff_two_le.2 (by omega)
     B.mem_support.1 (hconn.preconnected.support_eq_univ.symm ▸ Set.mem_univ v)
-  obtain ⟨u₀, _⟩ := H_haven.exists_mem_empty
+  obtain ⟨u₀, _⟩ := H_haven.exists_mem_empty (Nat.succ_pos _)
   have hcard_eq :
       Fintype.card (CFIVertexOn B 0) = Fintype.card (CFIVertexOn B (Pi.single u₀ 1)) := by
     rw [card_cfiVertexOn_eq B hB_pos, card_cfiVertexOn_eq B hB_pos]

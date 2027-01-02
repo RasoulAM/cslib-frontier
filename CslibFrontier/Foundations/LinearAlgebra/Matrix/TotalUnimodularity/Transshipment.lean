@@ -61,7 +61,7 @@ theorem exists_integral_transshipment {V E : Type*} [Fintype E] [DecidableEq V]
     ext i j
     simp only [Matrix.map_apply, Matrix.submatrix_apply, signedIncidence, Matrix.of_apply,
       Int.cast_sub, apply_ite (Int.cast : ℤ → ℚ), Int.cast_zero, Int.cast_one]
-  have hfeas : inRatBoxPolyhedron A (l ∘ arc) (u ∘ arc) (b ∘ row) (b ∘ row) (x ∘ arc) := by
+  have hfeas : inBoxPolyhedron A (l ∘ arc) (u ∘ arc) (b ∘ row) (b ∘ row) (x ∘ arc) := by
     refine ⟨fun j => hx (arc j), fun i => ?_⟩
     have hi : (A.map (Int.cast : ℤ → ℚ) *ᵥ (x ∘ arc)) i = (b (row i) : ℚ) := by
       have hx_reindex : (x ∘ arc) ∘ arc.symm = x :=
@@ -84,8 +84,10 @@ theorem exists_integral_transshipment {V E : Type*} [Fintype E] [DecidableEq V]
         Equiv.apply_symm_apply] using congrFun hAz (idx.symm ⟨v, hv⟩)
     · have ht (e : E) : v ≠ tail e := fun h => hv (h ▸ memTail e)
       have hh (e : E) : v ≠ head e := fun h => hv (h ▸ memHead e)
+      rw [signedIncidence_mulVec_eq_zero_of_ne tail head _ v ht hh]
       apply Int.cast_injective (α := ℚ)
-      simpa [signedIncidence_mulVec, ht, hh] using congrFun hbalance v
+      simpa only [Int.cast_zero] using
+        (signedIncidence_mulVec_eq_zero_of_ne tail head x v ht hh).symm.trans (congrFun hbalance v)
 
 -- Two parallel unit arcs can each carry one half of a unit.
 private example :

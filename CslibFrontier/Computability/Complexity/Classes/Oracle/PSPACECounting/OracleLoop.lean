@@ -149,13 +149,13 @@ private lemma biTape_spaceUsed_le_of_represents_runPath {k : ℕ} {State : Type}
   refine (BiTape.spaceUsed_le_of_read_eq_none bt (m := 2 * s + (ws tape).length)
     (fun j hj => hblank _ (by omega)) (fun j hj => hblank _ (by omega))).trans (by omega)
 
-/-- Lifting a deterministic `TransformsTapes` phase via `ofDeterministic` to `FiniteConfig`
+/-- Lifting a deterministic `TransformsInSpace` phase via `ofDeterministic` to `FiniteConfig`
 `answerStep` runs, preserving oracle channels and bounding intermediate `FiniteConfigSpaceLe`. -/
 private lemma answerStep_ofDeterministic_transformsTapes {k : ℕ} {State : Type}
     {tm : MultiTapeTM k Bool State}
     {P : List Bool → (Fin k → List Bool) → Prop}
     {Q : List Bool → (Fin k → List Bool) → (Fin k → List Bool) → List Bool → Prop}
-    {t s L S_ch : ℕ} (h : TransformsTapes tm P Q t s)
+    {t s L S_ch : ℕ} (h : TransformsInSpace tm P Q t s)
     (ans : Unit × List Bool → List Bool)
     {x : List Bool} {ws : Fin k → List Bool} {out : List Bool}
     {ch : Unit → List Bool × BiTape Bool}
@@ -199,7 +199,7 @@ private lemma answerStep_ofDeterministic_words {k : ℕ} {State : Type}
     {P : List Bool → (Fin k → List Bool) → Prop}
     {ws ws' : Fin k → List Bool} {emitted : List Bool}
     {ch : Unit → List Bool × BiTape Bool} {t s L S : ℕ}
-    (h : TransformsTapes tm P (fun _ _ w' e => w' = ws' ∧ e = emitted) t s)
+    (h : TransformsInSpace tm P (fun _ _ w' e => w' = ws' ∧ e = emitted) t s)
     (ans : Unit × List Bool → List Bool) (x : List Bool)
     (hP : P x ws) (hL : ∀ i, (ws i).length ≤ L)
     (hch : (ch ()).1.length ≤ S ∧ (ch ()).2.spaceUsed ≤ S)

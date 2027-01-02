@@ -45,10 +45,8 @@ directly to `BatchVerify.eval_batchCheckAdd_le_inv_q` and `BatchVerify.eval_batc
 ## Scope
 
 This module models group arithmetic, hash-derived weights/challenges as explicit functions, and
-exact finite-`PMF` laws over uniform weights, nonces, and challenges. Note that `BatchedStatement`
-currently permits empty element lists (`Cs = Ds = []`), whereas RFC 9497 Sections 2.2.1–2.2.2
-require non-empty element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated
-follow-up with `Protocol.lean` and `WordPPT.lean` (tracked under `#17987` and `#21329`).
+exact finite-`PMF` laws over uniform weights, nonces, and challenges. The equal-length
+lists in `BatchedStatement` are nonempty as required by RFC 9497 Sections 2.2.1–2.2.2.
 Random-oracle programming, Fiat–Shamir forking reductions, and strict-PPT word-level realizations
 are out of scope here and tracked under `#17987` (Milestones 3–5).
 
@@ -64,9 +62,13 @@ are out of scope here and tracked under `#17987` (Milestones 3–5).
   `Cslib.Crypto.Protocols.OPRF.RFC9497.BatchedTranscript`: composite elements, commitments, proofs,
   and transcripts.
 * `Cslib.Crypto.Protocols.OPRF.RFC9497.DLEQHashes`,
-  `Cslib.Crypto.Protocols.OPRF.RFC9497.DLEQHashes.weights`: composite-weight and challenge hash
-  functions for RFC 9497 proofs.
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.DLEQHashes.weights`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.DLEQHashes.weightsVec`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.DLEQHashes.weightsImpl`: composite-weight and challenge
+  hash functions for RFC 9497 proofs, with an `O(m)` closure-sharing `Vector`-backed compiler
+  implementation.
 * `Cslib.Crypto.Protocols.OPRF.RFC9497.computeComposites`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.computeCompositesImpl`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.reconstructCommitment`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.generateProof`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.verifyProof`,
@@ -78,6 +80,10 @@ are out of scope here and tracked under `#17987` (Milestones 3–5).
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.OPRF.RFC9497.DLEQHashes.weights_eq_weightsImpl`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.computeComposites_eq_computeCompositesImpl`: unconditional
+  `@[csimp]` equivalences replacing linked-list `Fin`-indexed evaluation with `O(m)` linear-time
+  `Vector`-backed and single-pass tail-recursive implementations.
 * `Cslib.Crypto.Protocols.OPRF.RFC9497.computeComposites_Z_eq_smul_M`: on valid batches,
   `Z = sk • M` (justifying RFC 9497's `ComputeCompositesFast` optimization).
 * `Cslib.Crypto.Protocols.OPRF.RFC9497.verifyProof_generateProof`: completeness of batched DLEQ
@@ -114,7 +120,7 @@ open scoped ENNReal
 /-! ### Statements, proofs, and hash configuration -/
 
 /-- A batched Chaum–Pedersen DLEQ statement over an additive group `G`: a public key `pk`
-together with equal-length lists `Cs` and `Ds` claiming a common discrete logarithm `sk`
+together with nonempty equal-length lists `Cs` and `Ds` claiming a common discrete logarithm `sk`
 satisfying `pk = sk • g` and `Ds[i] = sk • Cs[i]` for every index `i`. -/
 @[ext] structure BatchedStatement (G : Type) where
   /-- Prover's public key `pk = sk • g`. -/
@@ -125,6 +131,8 @@ satisfying `pk = sk • g` and `Ds[i] = sk • Cs[i]` for every index `i`. -/
   Ds : List G
   /-- The base and evaluated element lists have equal length. -/
   length_eq : Cs.length = Ds.length
+  /-- RFC 9497 Sections 2.2.1 and 2.2.2 require at least one pair. -/
+  length_pos : 0 < Cs.length
   deriving DecidableEq
 
 /-- A single-element `BatchedStatement` claiming `pk = sk • g` and `D = sk • C`. -/
@@ -133,6 +141,7 @@ satisfying `pk = sk • g` and `Ds[i] = sk • Cs[i]` for every index `i`. -/
   Cs := [C]
   Ds := [D]
   length_eq := rfl
+  length_pos := Nat.zero_lt_one
 
 /-- Composite group elements `(M, Z)` formed by a linear combination of a batch:
 `M = ∑ i, d_i • C_i` and `Z = ∑ i, d_i • D_i`. -/
@@ -187,6 +196,60 @@ structure DLEQHashes (q : ℕ) (G : Type) where
     (stmt : BatchedStatement G) : Fin stmt.Cs.length → ZMod q :=
   fun i => hashes.batchWeight stmt.pk i.val stmt.Cs[i] stmt.Ds[i.cast stmt.length_eq]
 
+private def weightsLoop {q : ℕ} {G : Type} (hashes : DLEQHashes q G) (pk : G)
+    (idx : ℕ) (acc : Array (ZMod q)) : List G → List G → Array (ZMod q)
+  | c :: cs, d :: ds =>
+      weightsLoop hashes pk (idx + 1) (acc.push (hashes.batchWeight pk idx c d)) cs ds
+  | _, _ => acc
+
+private theorem toList_weightsLoop {q : ℕ} {G : Type} (hashes : DLEQHashes q G) (pk : G)
+    (idx : ℕ) (acc : Array (ZMod q)) :
+    ∀ (cs ds : List G) (hlen : cs.length = ds.length),
+      (weightsLoop hashes pk idx acc cs ds).toList =
+        acc.toList ++ List.ofFn fun i : Fin cs.length =>
+          hashes.batchWeight pk (idx + i.val) cs[i] ds[i.cast hlen]
+  | [], [], _ => by simp [weightsLoop]
+  | c :: cs, d :: ds, hlen => by
+      have hlen' : cs.length = ds.length := Nat.succ.inj hlen
+      rw [weightsLoop, toList_weightsLoop hashes pk (idx + 1) _ cs ds hlen']
+      simp only [Array.toList_push, List.append_assoc, List.singleton_append, List.ofFn_succ,
+        Fin.val_zero, Nat.add_zero, Fin.val_cast, Fin.getElem_fin, List.getElem_cons_zero,
+        Fin.val_succ, List.getElem_cons_succ]
+      congr 2
+      refine congrArg List.ofFn (funext fun i => ?_)
+      simp only [Nat.add_right_comm, Nat.add_assoc]
+
+/-- Single-pass `Vector` of per-index composite weights for `stmt`, built in `O(m)` time via
+`Array.emptyWithCapacity` and one zip-walk over `(stmt.Cs, stmt.Ds)`. Kept unexposed (opaque to
+`rfl` across strict `module` boundaries) and `@[noinline]` so partially applied calls to
+`DLEQHashes.weights` evaluate the table once. -/
+@[noinline] def DLEQHashes.weightsVec {q : ℕ} {G : Type} (hashes : DLEQHashes q G)
+    (stmt : BatchedStatement G) : Vector (ZMod q) stmt.Cs.length :=
+  ⟨weightsLoop hashes stmt.pk 0 (Array.emptyWithCapacity stmt.Cs.length) stmt.Cs stmt.Ds,
+    by
+      rw [← Array.length_toList, toList_weightsLoop _ _ _ _ _ _ stmt.length_eq]
+      simp⟩
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `DLEQHashes.weights` (wired via
+`@[csimp]`). Binds `hashes.weightsVec stmt` once in `O(m)` time before serving index lookups in
+`O(1)` time. Across strict `module` boundaries, this `@[expose, macro_inline]` wrapper unfolds by
+`rfl` only to indexing into `hashes.weightsVec stmt`, while `weightsVec` remains unexposed and
+opaque to `rfl`. -/
+@[expose, macro_inline] def DLEQHashes.weightsImpl {q : ℕ} {G : Type} (hashes : DLEQHashes q G)
+    (stmt : BatchedStatement G) : Fin stmt.Cs.length → ZMod q :=
+  have vec := hashes.weightsVec stmt
+  fun i => vec[i.val]
+
+/-- Unconditional `@[csimp]` equivalence replacing `DLEQHashes.weights` with its closure-sharing
+`Vector`-backed implementation `DLEQHashes.weightsImpl`. -/
+@[csimp] theorem DLEQHashes.weights_eq_weightsImpl :
+    @DLEQHashes.weights = @DLEQHashes.weightsImpl := by
+  funext q G hashes stmt i
+  have hemp : (Array.emptyWithCapacity (α := ZMod q) stmt.Cs.length).toList = [] := rfl
+  simp only [weights, weightsImpl, weightsVec, Vector.getElem_mk,
+    ← Array.getElem_toList, toList_weightsLoop _ _ _ _ _ _ stmt.length_eq,
+    hemp, List.nil_append, List.getElem_ofFn, Nat.zero_add]
+
 /-! ### Composite computation, proving, verification, and extraction -/
 
 section Core
@@ -215,6 +278,63 @@ theorem BatchedStatement.valid_singleton_iff (g : G) (sk : ZMod q) (pk C D : G) 
   M := ∑ i : Fin stmt.Cs.length, d i • stmt.Cs[i]
   Z := ∑ i : Fin stmt.Cs.length, d i • stmt.Ds[i.cast stmt.length_eq]
 
+private def computeCompositesLoop (m : ℕ) (d : Fin m → ZMod q) (idx : ℕ) (accM accZ : G) :
+    (cs ds : List G) → idx + cs.length = m → CompositePair G
+  | c :: cs, dElem :: ds, h =>
+      have hlen : idx + (cs.length + 1) = m := h
+      let w := d ⟨idx, by omega⟩
+      computeCompositesLoop m d (idx + 1) (accM + w • c) (accZ + w • dElem) cs ds (by omega)
+  | _, _, _ => ⟨accM, accZ⟩
+
+private theorem computeCompositesLoop_eq (m : ℕ) (d : Fin m → ZMod q) :
+    ∀ (idx : ℕ) (accM accZ : G) (cs ds : List G) (h : idx + cs.length = m)
+      (hlen : cs.length = ds.length),
+      computeCompositesLoop m d idx accM accZ cs ds h =
+        ⟨accM + ∑ j : Fin cs.length,
+            d ⟨idx + j.val, Nat.lt_of_lt_of_eq (Nat.add_lt_add_left j.isLt idx) h⟩ • cs[j],
+         accZ + ∑ j : Fin cs.length,
+            d ⟨idx + j.val, Nat.lt_of_lt_of_eq (Nat.add_lt_add_left j.isLt idx) h⟩ •
+              ds[j.cast hlen]⟩
+  | _, accM, accZ, [], [], _, _ => by simp [computeCompositesLoop]
+  | idx, accM, accZ, c :: cs, dElem :: ds, h, hlen => by
+      have hlen' : cs.length = ds.length := Nat.succ.inj hlen
+      dsimp only [computeCompositesLoop]
+      rw [computeCompositesLoop_eq m d (idx + 1) _ _ cs ds _ hlen']
+      refine CompositePair.ext ?_ ?_
+      · dsimp only [List.length_cons]
+        rw [Fin.sum_univ_succ, add_assoc]
+        simp only [Fin.val_zero, Nat.add_zero, Fin.getElem_fin, List.getElem_cons_zero,
+          Fin.val_succ, List.getElem_cons_succ]
+        congr 2
+        refine Finset.sum_congr rfl fun j _ => ?_
+        congr 2
+        exact Fin.ext ((Nat.add_right_comm idx 1 j.val).trans (Nat.add_assoc idx j.val 1))
+      · dsimp only [List.length_cons]
+        rw [Fin.sum_univ_succ, add_assoc]
+        simp only [Fin.val_zero, Nat.add_zero, Fin.val_cast, Fin.getElem_fin,
+          List.getElem_cons_zero, Fin.val_succ, List.getElem_cons_succ]
+        congr 2
+        refine Finset.sum_congr rfl fun j _ => ?_
+        congr 2
+        exact Fin.ext ((Nat.add_right_comm idx 1 j.val).trans (Nat.add_assoc idx j.val 1))
+
+/-- Single-pass tail-recursive `O(m)` compiler implementation of `computeComposites` (wired via
+`@[csimp]`), walking `(stmt.Cs, stmt.Ds)` in lockstep and evaluating each weight `d i` once
+without linked-list indexing. Kept unexposed (opaque to `rfl` across strict `module` boundaries).
+-/
+def computeCompositesImpl (stmt : BatchedStatement G)
+    (d : Fin stmt.Cs.length → ZMod q) : CompositePair G :=
+  computeCompositesLoop stmt.Cs.length d 0 0 0 stmt.Cs stmt.Ds (Nat.zero_add _)
+
+/-- Unconditional `@[csimp]` equivalence replacing `computeComposites` with its single-pass
+tail-recursive `O(m)` implementation `computeCompositesImpl`. -/
+@[csimp] theorem computeComposites_eq_computeCompositesImpl :
+    @computeComposites = @computeCompositesImpl := by
+  funext q G _ _ stmt d
+  simp only [computeComposites, computeCompositesImpl,
+    computeCompositesLoop_eq stmt.Cs.length d 0 0 0 stmt.Cs stmt.Ds (Nat.zero_add _) stmt.length_eq,
+    zero_add]
+
 /-- On any batch where `Ds[i] = sk • Cs[i]` for every `i`, the composite elements satisfy
 `Z = sk • M` (justifying RFC 9497's `ComputeCompositesFast` prover optimization). -/
 theorem computeComposites_Z_eq_smul_M {stmt : BatchedStatement G} {sk : ZMod q}
@@ -235,10 +355,7 @@ theorem computeComposites_Z_eq_smul_M {stmt : BatchedStatement G} {sk : ZMod q}
 /-- Generate a batched Chaum-Pedersen DLEQ proof for `stmt` with weights `d`, secret key `sk`, and
 explicit commitment nonce `r`, using RFC 9497's sign convention `s = r - c * sk`
 ([DavidsonFazHernandezSullivanWood2023], Section 2.2.1; RFC 9497 samples `r` via nonzero
-`RandomScalar()`, modeled distributionally in `honestTranscript`). Note that `BatchedStatement`
-currently permits empty lists (`Cs = Ds = []`), whereas RFC 9497 Section 2.2.1 requires non-empty
-element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated follow-up with
-`Protocol.lean` and `WordPPT.lean` (`#17987`, `#21329`). -/
+`RandomScalar()`, modeled distributionally in `honestTranscript`). -/
 @[expose] def generateProof (g : G) (H_chal : G → G → G → G → G → ZMod q)
     (stmt : BatchedStatement G) (d : Fin stmt.Cs.length → ZMod q) (sk r : ZMod q) :
     BatchedProof q :=
@@ -248,10 +365,7 @@ element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated 
 
 /-- Verify a batched Chaum–Pedersen DLEQ proof against `stmt` and weights `d` under RFC 9497's
 sign convention (`t2 = s • g + c • pk`, `t3 = s • M + c • Z`, checking
-`c = H_chal pk M Z t2 t3`; [DavidsonFazHernandezSullivanWood2023], Section 2.2.2). Note that
-`BatchedStatement` currently permits empty lists (`Cs = Ds = []`), whereas RFC 9497 Section 2.2.2
-requires non-empty element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated
-follow-up with `Protocol.lean` and `WordPPT.lean` (`#17987`, `#21329`). -/
+`c = H_chal pk M Z t2 t3`; [DavidsonFazHernandezSullivanWood2023], Section 2.2.2). -/
 @[expose] def verifyProof (g : G) (H_chal : G → G → G → G → G → ZMod q)
     (stmt : BatchedStatement G) (d : Fin stmt.Cs.length → ZMod q) (proof : BatchedProof q) :
     Bool :=
@@ -426,12 +540,12 @@ theorem batchedDLEQ_honestVerifierZK [Fact q.Prime] [DecidableEq G] {g : G} (hg 
     (d : Fin stmt.Cs.length → ZMod q) :
     honestTranscript g (computeComposites stmt d).M sk =
       simulateTranscript hg stmt.pk (computeComposites stmt d) := by
-  rcases stmt with ⟨pk, Cs, Ds, hlen⟩
+  rcases stmt with ⟨pk, Cs, Ds, hlen, hpos⟩
   rcases hvalid with ⟨hpk, hDs⟩
   dsimp only at hpk hDs ⊢
   subst hpk
-  have hZ : (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).Z =
-      sk • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M :=
+  have hZ : (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).Z =
+      sk • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M :=
     computeComposites_Z_eq_smul_M hDs d
   let e (c : ZMod q) : (ZMod q)ˣ ≃ {s : ZMod q // s • g + c • (sk • g) ≠ 0} :=
     { toFun := fun r => ⟨(r : ZMod q) - c * sk, by
@@ -446,13 +560,13 @@ theorem batchedDLEQ_honestVerifierZK [Fact q.Prime] [DecidableEq G] {g : G} (hg 
   have hinner (c : ZMod q) :
       ((PMF.uniformOfFintype (ZMod q)ˣ).bind fun r =>
         PMF.pure (⟨⟨(r : ZMod q) • g,
-          (r : ZMod q) • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M⟩,
+          (r : ZMod q) • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M⟩,
           ⟨c, (r : ZMod q) - c * sk⟩⟩ : BatchedTranscript q G)) =
       (@PMF.uniformOfFintype {s : ZMod q // s • g + c • (sk • g) ≠ 0} _
         (nonempty_response_t2_ne_zero hg (sk • g) c)).bind fun s =>
         PMF.pure ⟨⟨s.val • g + c • (sk • g),
-          s.val • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M +
-            c • (sk • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M)⟩,
+          s.val • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M +
+            c • (sk • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M)⟩,
           ⟨c, s.val⟩⟩ := by
     have : Nonempty {s : ZMod q // s • g + c • (sk • g) ≠ 0} :=
       nonempty_response_t2_ne_zero hg (sk • g) c

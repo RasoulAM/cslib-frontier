@@ -52,6 +52,7 @@ need `w ≠ 0`.
 * `Cslib.BinaryField.basis`: its power basis over `𝔽₂`.
 * `Cslib.BinaryField.equivBits`: its additive equivalence with `BitString w`.
 * `Cslib.BinaryField.equivFin`: its numbering by `Fin (2 ^ w)`.
+* `Cslib.BinaryField.unitsEquivFin`: numbering of its units by `Fin (2 ^ w - 1)`.
 * `Cslib.BinaryField.embed`: the embedding of bit strings of length `b ≤ w`.
 
 ## Main results
@@ -69,6 +70,9 @@ need `w ≠ 0`.
   of coefficients.
 * `Cslib.BinaryField.val_equivFin_mk_polyOfCode`: a bounded polynomial code is unchanged by
   `equivFin`.
+* `Cslib.BinaryField.val_equivFin_unitsEquivFin_symm`,
+  `Cslib.BinaryField.equivBits_unitsEquivFin_symm`: coordinate and bit-string specifications of
+  `unitsEquivFin`.
 
 ## References
 
@@ -386,6 +390,61 @@ theorem mk_polyOfCode_val_equivFin {w : ℕ} (hw : w ≠ 0) (x : BinaryField w) 
     AdjoinRoot.mk (leastIrreducible w) (polyOfCode (equivFin hw x).val) = x := by
   rw [← equivFin_symm_eq_mk_polyOfCode hw, Equiv.symm_apply_apply]
 
+/-- Every unit of `BinaryField w` has positive `equivFin` code. -/
+theorem val_equivFin_units_pos {w : ℕ} (hw : w ≠ 0) (u : (BinaryField w)ˣ) :
+    0 < (equivFin hw (u : BinaryField w)).val :=
+  Nat.pos_of_ne_zero fun h => u.ne_zero <| (equivFin hw).injective <| Fin.ext <|
+    h.trans (by
+      simpa only [polyOfCode_zero, map_zero] using
+        (val_equivFin_mk_polyOfCode hw (Nat.two_pow_pos w)).symm)
+
+scoped grind_pattern val_equivFin_units_pos =>
+  (equivFin hw (u : BinaryField w)).val
+
+/-- **Numbering of `(BinaryField w)ˣ` by `Fin (2 ^ w - 1)`** via positive `equivFin` codes
+`1, …, 2 ^ w - 1` (shifting by `1` to omit `0`). -/
+noncomputable def unitsEquivFin {w : ℕ} (hw : w ≠ 0) : (BinaryField w)ˣ ≃ Fin (2 ^ w - 1) where
+  toFun u := ⟨(equivFin hw (u : BinaryField w)).val - 1, by
+    have hlt := (equivFin hw (u : BinaryField w)).isLt
+    have hu := val_equivFin_units_pos hw u
+    omega⟩
+  invFun m :=
+    Units.mk0 ((equivFin hw).symm ⟨m.val + 1, by omega⟩) fun h => by
+      have h0 : (equivFin hw 0).val = 0 := by
+        simpa only [polyOfCode_zero, map_zero] using
+          val_equivFin_mk_polyOfCode hw (Nat.two_pow_pos w)
+      have hval := congrArg (fun x => (equivFin hw x).val) h
+      rw [Equiv.apply_symm_apply, h0] at hval
+      exact Nat.succ_ne_zero m.val hval
+  left_inv u := Units.ext <| (equivFin hw).injective <| by
+    simp only [Units.val_mk0, Equiv.apply_symm_apply]
+    have hu := val_equivFin_units_pos hw u
+    apply Fin.ext
+    dsimp only
+    omega
+  right_inv m := Fin.ext (by
+    simp only [Units.val_mk0, Equiv.apply_symm_apply, Nat.add_sub_cancel])
+
+/-- The `unitsEquivFin` index of a unit `u` is `(equivFin hw u).val - 1`. -/
+@[simp, scoped grind =]
+theorem val_unitsEquivFin {w : ℕ} (hw : w ≠ 0) (u : (BinaryField w)ˣ) :
+    (unitsEquivFin hw u).val = (equivFin hw (u : BinaryField w)).val - 1 :=
+  rfl
+
+/-- The `equivFin` code of `(unitsEquivFin hw).symm m` is `m.val + 1`. -/
+@[simp, scoped grind =]
+theorem val_equivFin_unitsEquivFin_symm {w : ℕ} (hw : w ≠ 0) (m : Fin (2 ^ w - 1)) :
+    (equivFin hw ((unitsEquivFin hw).symm m : BinaryField w)).val = m.val + 1 := by
+  simp only [unitsEquivFin, Equiv.coe_fn_symm_mk, Units.val_mk0, Equiv.apply_symm_apply]
+
+/-- The power-basis bits of `(unitsEquivFin hw).symm m` are the binary digits of `m.val + 1`. -/
+@[simp, scoped grind =]
+theorem equivBits_unitsEquivFin_symm {w : ℕ} (hw : w ≠ 0) (m : Fin (2 ^ w - 1)) :
+    equivBits hw ((unitsEquivFin hw).symm m : BinaryField w) =
+      (BitString.equivFin w).symm ⟨m.val + 1, by omega⟩ := by
+  simp only [unitsEquivFin, Equiv.coe_fn_symm_mk, Units.val_mk0, equivFin, Equiv.symm_trans_apply]
+  exact (equivBits hw).apply_symm_apply _
+
 /-- **The embedding of bit strings of length `b ≤ w`**: a bit string is the polynomial with these
 coefficients, padded with zeros to length `w`. -/
 noncomputable def embed {w b : ℕ} (hw : w ≠ 0) (hbw : b ≤ w) : BitString b ↪ BinaryField w where
@@ -402,6 +461,18 @@ zeros. -/
 theorem embed_apply {w b : ℕ} (hw : w ≠ 0) (hbw : b ≤ w) (a : BitString b) :
     embed hw hbw a = (equivBits hw).symm fun j => if h : (j : ℕ) < b then a ⟨j, h⟩ else false :=
   rfl
+
+/-- Non-vacuity witness for `unitsEquivFin` at `w = 1`: unit `1` has index `0`, and index `0` maps
+back to `equivFin` code `1`. -/
+private example :
+    (unitsEquivFin (by decide : 1 ≠ 0) 1).val = 0 ∧
+      (equivFin (by decide : 1 ≠ 0)
+        ((unitsEquivFin (by decide : 1 ≠ 0)).symm ⟨0, by decide⟩ : BinaryField 1)).val = 1 := by
+  have h1 : (equivFin (by decide : 1 ≠ 0) (1 : BinaryField 1)).val = 1 := by
+    simpa only [polyOfCode_one, map_one] using
+      val_equivFin_mk_polyOfCode (by decide : 1 ≠ 0) (by decide : 1 < 2 ^ 1)
+  exact ⟨by rw [val_unitsEquivFin, Units.val_one, h1],
+    by rw [val_equivFin_unitsEquivFin_symm]⟩
 
 end BinaryField
 

@@ -103,7 +103,8 @@ def math_tex(text):
 
 
 def ast_for(text):
-    return json.loads(run(['pandoc', '-f', 'markdown+autolink_bare_uris', '-t', 'json'], input=text))
+    reader = 'markdown+autolink_bare_uris+tex_math_single_backslash'
+    return json.loads(run(['pandoc', '-f', reader, '-t', 'json'], input=text))
 
 
 def write_latex(ast):

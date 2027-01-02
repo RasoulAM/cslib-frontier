@@ -120,12 +120,16 @@ def modelEquiv [N'.IsRelational] [L'.IsRelational]
       | inl R => exact LHom.realize_onFormula LHom.sumInl (I.numeric.rel R)
       | inr R => rfl }
 
-/-- Pull back one literal, substituting a projection for its relation and preserving polarity. -/
-def onLiteral (I : Projection N N' L L' ι) :
-    InputLiteral L' α → ProjectionFormula N L (α × ι)
+/-- Pull back one literal, substituting a projection for its relation and preserving polarity.
+Because `N'` is relational, literal arguments are free variables. -/
+def onLiteral [N'.IsRelational] (I : Projection N N' L L' ι) :
+    InputLiteral N' L' α → ProjectionFormula N L (α × ι)
   | .const b => .leaf (.const b)
   | .rel R args neg =>
-    let p := (I.rel R).relabel fun q => (args q.1, q.2)
+    let p := (I.rel R).relabel fun q =>
+      match args q.1 with
+      | .var a => (a, q.2)
+      | .const c => isEmptyElim c
     if neg then p.not else p
 
 /-- Pull back a projection formula. Numeric tests use the ordinary numeric interpretation;
@@ -149,18 +153,26 @@ theorem realize_onFormula [Finite ι] [N'.IsRelational] [L'.IsRelational]
     cases l with
     | const b => simp [onLiteral, ProjectionFormula.toFormula, InputLiteral.Realize]
     | rel R args neg =>
+      have harg : (fun q : α × ι => (x q.1).val q.2) ∘ (fun q : Fin _ × ι =>
+          match args q.1 with
+          | .var a => (a, q.2)
+          | .const c => isEmptyElim c) = fun p : Fin _ × ι => ((args p.1).eval x).val p.2 := by
+        funext ⟨i, j⟩
+        cases h : args i with
+        | var a => simp only [Function.comp_apply, h, LiteralArg.eval_var]
+        | const c => exact isEmptyElim c
       cases neg
       · change ((I.rel R).relabel _).toFormula.Realize _ ↔ _
-        rw [ProjectionFormula.realize_relabel]
+        rw [ProjectionFormula.realize_relabel, harg]
         rfl
       · change ((I.rel R).relabel _).not.toFormula.Realize _ ↔ _
-        rw [ProjectionFormula.realize_not, ProjectionFormula.realize_relabel]
+        rw [ProjectionFormula.realize_not, ProjectionFormula.realize_relabel, harg]
         rfl
 
 /-- The identity projection, with one coordinate and unchanged numeric and input relations. -/
 protected def id (N L : Language) : Projection N N L L Unit where
   numeric := .id N
-  rel R := .leaf (.rel R (fun i => (i, ())) false)
+  rel R := .leaf (.rel R (fun i => .var (i, ())) false)
 
 /-- The identity projection preserves both numeric and input relations. -/
 def idEquiv [N.IsRelational] [L.IsRelational] (M : Type*) [N.Structure M] [L.Structure M] :
@@ -349,8 +361,8 @@ theorem IsQF.toInterpretation {I : Projection N N' L L' ι} (hI : I.IsQF) :
 /-- Pulling back an input literal along a quantifier-free projection yields a quantifier-free
 projection formula. -/
 @[aesop safe apply (rule_sets := [FirstOrder])]
-theorem IsQF.onLiteral {I : Projection N N' L L' ι} (hI : I.IsQF)
-    (l : InputLiteral L' α) : (I.onLiteral l).IsQF := by
+theorem IsQF.onLiteral [N'.IsRelational] {I : Projection N N' L L' ι} (hI : I.IsQF)
+    (l : InputLiteral N' L' α) : (I.onLiteral l).IsQF := by
   cases l with
   | const => trivial
   | rel R args neg =>

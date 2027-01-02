@@ -189,6 +189,86 @@ private def mkReachableDiamondLib (depth : Nat) : List Cell × List UInt8 :=
       pinNets := [[0]]
       inputs := [0]
       order := [] }
-  (extract join invLib cells (nm "TOP") cert == .ok ⟨1, [], []⟩)
+  (extract join invLib cells (nm "TOP") [[rect 1 0 0 2 2]] cert == .ok ⟨1, [], []⟩)
+
+/-! ### Record alignment, ASCII names, `TEXT` validation, via contact, and extraction boundary -/
+
+private def mkTestStream (libnm strnm : List UInt8) (body : List Record := []) : List Record :=
+  [⟨0, 2, [2, 0x58]⟩, ⟨1, 2, List.replicate 24 0⟩, ⟨2, 6, libnm⟩, ⟨3, 5, List.replicate 16 0⟩,
+    ⟨5, 2, List.replicate 24 0⟩, ⟨6, 6, strnm⟩] ++ body ++ [⟨7, 0, []⟩, ⟨4, 0, []⟩]
+
+private def joinMetalVia (a b : Nat) : Bool :=
+  let m1 := layerKey 1 0
+  let v := layerKey 2 0
+  let m2 := layerKey 3 0
+  a == b || (a == v && (b == m1 || b == m2)) || (b == v && (a == m1 || a == m2))
+
+/-- Kernel regression for Calma GDSII 6.0 even-length record framing and canonical ASCII names. -/
+example :
+    read [0, 5, 0x06, 0x06, 0x41] = none ∧
+    read (encode (mkTestStream [0x4C] [0x43])) = none ∧
+    (decode (mkTestStream [0x4C, 0] [0x41, 0x42])).toOption.isSome = true ∧
+    (decode (mkTestStream [0x4C, 0] [0x41, 0])).toOption.isSome = true ∧
+    (decode (mkTestStream [0x4C, 0] [0x41])).toOption = none ∧
+    (decode (mkTestStream [0x4C, 0] [])).toOption = none ∧
+    (decode (mkTestStream [0x4C, 0] [0, 0])).toOption = none ∧
+    (decode (mkTestStream [0x4C, 0] [0x41, 0, 0, 0])).toOption = none ∧
+    (decode (mkTestStream [0x4C, 0] [0x41, 0, 0x42, 0])).toOption = none ∧
+    (decode (mkTestStream [0x4C, 0, 0, 0] [0x41, 0])).toOption = none := by
+  decide +kernel
+
+/-- Kernel regression for full `TEXT` element field validation. -/
+example :
+    let textEl (fields : List Record) : List Record :=
+      mkTestStream [0x4C, 0] [0x41, 0] ([⟨0x0C, 0, []⟩] ++ fields ++ [⟨0x11, 0, []⟩])
+    let lay : Record := ⟨0x0D, 2, [0, 1]⟩
+    let tt : Record := ⟨0x16, 2, [0, 0]⟩
+    let pt : Record := ⟨0x10, 3, encodeInt32s [1, 1]⟩
+    let str : Record := ⟨0x19, 6, [0x61, 0]⟩
+    let strans : Record := ⟨0x1A, 1, [0x80, 0]⟩
+    let mag1 : Record := ⟨0x1B, 5, [0x41, 0x10, 0, 0, 0, 0, 0, 0]⟩
+    let ang90 : Record := ⟨0x1C, 5, [0x42, 0x5A, 0, 0, 0, 0, 0, 0]⟩
+    (decode (textEl [lay, tt, ⟨0x17, 1, [0, 0]⟩, ⟨0x21, 2, [0, 0]⟩, strans, mag1, ang90, pt,
+      str])).toOption.isSome = true ∧
+    (decode (textEl [⟨0x0D, 2, [0xFF, 0xFF]⟩, tt, pt, str])).toOption = none ∧
+    (decode (textEl [lay, ⟨0x16, 2, [0xFF, 0xFF]⟩, pt, str])).toOption = none ∧
+    (decode (textEl [lay, tt, ⟨0x21, 2, encodeInt16 (-99)⟩, pt, str])).toOption = none ∧
+    (decode (textEl [lay, tt, ⟨0x1A, 1, [0xFF, 0xFF]⟩, pt, str])).toOption = none ∧
+    (decode (textEl [lay, tt, strans, ⟨0x1B, 5, List.replicate 8 0⟩, pt, str])).toOption = none ∧
+    (decode (textEl [lay, tt, strans, ⟨0x1C, 5, [0x42, 0x2D, 0, 0, 0, 0, 0, 0]⟩, pt,
+      str])).toOption = none := by
+  decide +kernel
+
+/-- Kernel regression for cross-layer via overlap, subcell-via connectivity, and input ports. -/
+example :
+    let w1 := rect (layerKey 1 0) 0 0 10 2
+    let w2 := rect (layerKey 3 0) 8 0 10 10
+    let vOk := rect (layerKey 2 0) 8 0 10 2
+    let vEdge := rect (layerKey 2 0) 10 0 12 2
+    let w2Edge := rect (layerKey 3 0) 12 0 14 2
+    let viaCell : Cell := ⟨nm "V", [vOk], []⟩
+    let topVia : Cell := ⟨nm "T", [w1, w2], [⟨nm "V", .id⟩]⟩
+    let certVia : Extraction := ⟨[(w1, 0), (w2, 0), (vOk, 0)], [[]], [0], []⟩
+    let topEdge : Cell := ⟨nm "T", [w1, vEdge, w2Edge], []⟩
+    let certEdge : Extraction := ⟨[(w1, 0), (vEdge, 0), (w2Edge, 0)], [], [0], []⟩
+    (extract joinMetalVia [] [viaCell, topVia] (nm "T") [[rect (layerKey 1 0) 0 0 2 2]]
+        certVia).toOption = some ⟨1, [], []⟩ ∧
+      (extract joinMetalVia [] [viaCell, topVia] (nm "T") [[rect (layerKey 1 0) 0 0 2 2]]
+        { certVia with inputs := [0, 999] }).toOption = none ∧
+      (extract joinMetalVia [] [topEdge] (nm "T") [[rect (layerKey 1 0) 0 0 2 2]]
+        certEdge).toOption = none := by
+  decide +kernel
+
+#guard
+  let w1 := rect (layerKey 1 0) 0 0 10 2
+  let w2 := rect (layerKey 3 0) 8 0 10 10
+  let vOk := rect (layerKey 2 0) 8 0 10 2
+  let viaCell : Cell := ⟨nm "V", [vOk], []⟩
+  let topVia : Cell := ⟨nm "T", [w1, w2], [⟨nm "V", .id⟩]⟩
+  let certVia : Extraction := ⟨[(w1, 0), (w2, 0), (vOk, 0)], [[]], [0], []⟩
+  (extract joinMetalVia [] [viaCell, topVia] (nm "T") [[rect (layerKey 1 0) 0 0 2 2]] certVia ==
+    .ok ⟨1, [], []⟩) &&
+  !(extract joinMetalVia [] [viaCell, topVia] (nm "T") [[rect (layerKey 1 0) 0 0 2 2]]
+    { certVia with inputs := [0, 999] }).isOk
 
 end CslibFrontierTests.GdsFlatten

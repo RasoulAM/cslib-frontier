@@ -374,7 +374,7 @@ private theorem stateSet_finite {K : Language α} (hfin : Set.Finite K) :
     (stateSet K).Finite := by
   refine (hfin.biUnion fun z _ => (Set.finite_singleton z).prod (Set.finite_Iio z.length)).subset ?_
   rintro ⟨z, t⟩ ⟨hz, ht⟩
-  exact Set.mem_biUnion hz ⟨Set.mem_singleton z, ht⟩
+  exact Set.mem_biUnion hz ⟨Set.mem_singleton_self z, ht⟩
 
 /-- In a circular code, among the first `|stateSet K| + 1` cut points of a factorization `L`
 inside a message, one is also a cut point of the message's factorization `Ms`. -/

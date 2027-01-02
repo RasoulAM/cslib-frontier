@@ -274,7 +274,9 @@ theorem monomialMatrix_dotProduct (entry : κ → ℕ × ℕ → F) (M : Finset 
   rw [dotProduct, ← Finset.sum_coe_sort M, ← Equiv.sum_comp M.equivFin]
   exact Fintype.sum_congr _ _ fun m => by simp [monomialMatrix, coeffsOf, mul_comm]
 
-private theorem exists_bivariateOf_eq_zero (M : Finset (ℕ × ℕ))
+/-- With more monomials in `M` than linear conditions, some nonzero polynomial with its monomials
+in `M` satisfies all the conditions. -/
+theorem exists_bivariateOf_eq_zero (M : Finset (ℕ × ℕ))
     (entry : κ → ℕ × ℕ → F) (hn : Fintype.card κ < #M) :
     ∃ c : ℕ × ℕ → F, bivariateOf M c ≠ 0 ∧ ∀ k, ∑ m ∈ M, c m * entry k m = 0 := by
   classical

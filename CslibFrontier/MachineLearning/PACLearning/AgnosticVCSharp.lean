@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.MachineLearning.PACLearning.Permissible
 public import CslibFrontier.MachineLearning.PACLearning.VCUniformConvergence
 public import CslibFrontier.MachineLearning.PACLearning.VCUpperBound
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
@@ -17,11 +18,12 @@ import CslibFrontier.Tactic.LinarithCast
 
 /-! # The sharp agnostic sample size for classes of finite VC dimension
 
-If every finite set shattered by a Boolean class `G` on a countable domain has at most `d` points,
-then for `m ≥ 16384 d / ε²` i.i.d. samples from `μ`, the relative frequency of some `{g = true}`,
-`g ∈ G`, deviates from its probability by at least `ε` with probability at most
-`4 exp (-m ε² / 32)`. Unlike `measure_pi_exists_le_abs_card_filter_div_sub_measure_le`, the bound
-has no growth-function factor, so the sample size
+If every finite set shattered by a Boolean class `G` on an arbitrary measurable domain has at most
+`d` points and `G` satisfies `HasMeasurableDoubleSample G` (`Permissible.lean`), then for
+`m ≥ 16384 d / ε²` i.i.d. samples from `μ`, the relative frequency of some `{g = true}`, `g ∈ G`,
+deviates from its probability by at least `ε` with probability at most `4 exp (-m ε² / 32)`. Unlike
+`measure_pi_exists_le_abs_card_filter_div_sub_measure_le`, the bound has no growth-function factor,
+so the sample size
 
 `chainingSampleSize d ε δ = (16384 d + 32 log (4 / δ)) / ε²`
 
@@ -36,9 +38,9 @@ apply their chaining lemma (Lemma 27.4) to the sharp form; the route here is tha
 The proof is double-sample symmetrization with a different swap step.
 
 * **Ghost sample.**
-  `measure_pi_exists_le_abs_card_filter_div_sub_measure_le_of_card_filter_swapSamples_le`
-  reduces the bound to the fraction of the `2 ^ m` swaps of a fixed double sample `z` under which
-  some `g ∈ G` has counts on the two swapped samples that differ by at least `m ε / 2`.
+  `measure_pi_exists_le_abs_card_filter_div_sub_measure_le_of_swap` reduces the bound to the
+  fraction of the `2 ^ m` swaps of a fixed double sample `z` under which some `g ∈ G` has counts on
+  the two swapped samples that differ by at least `m ε / 2`.
 * **Swaps.** Under the swap `σ`, the count difference of `g` is `∑ i, a_g i · signVal (σ i)`, where
   `a_g i = g (z.1 i) - g (z.2 i) ∈ {-1, 0, 1}`. The supremum over `g ∈ G` of this sum changes by at
   most `2` when one sign changes, so McDiarmid's inequality
@@ -49,10 +51,11 @@ The proof is double-sample symmetrization with a different swap step.
   `32 √(m d) ≤ m ε / 4`. The same holds for `-a_g`.
 
 Through the loss class, whose shattered sets are no larger than those of `C`
-(`card_le_of_setShatters_lossClass` in `VCUpperBound.lean`), this gives the classification results.
-The domain is countable with measurable singletons, as in `VCUniformConvergence.lean`; uncountable
-domains need a measurability hypothesis on the class. The constants are far from optimal: at
-`ε = δ = 1 / 10` and `d = 1` the explicit size is about `6.6 · 10⁶`, against `97600` from
+(`card_le_of_setShatters_lossClass` in `VCUpperBound.lean`), this gives the classification results
+both on arbitrary measurable domains under `HasMeasurableDoubleSample (lossClass C)` and (as
+1-line corollaries via `hasMeasurableDoubleSample_lossClass_of_countable_domain`) on countable
+domains with measurable singletons. The constants are far from optimal: at `ε = δ = 1 / 10` and
+`d = 1` the explicit size is about `6.6 · 10⁶`, against `97600` from
 `uniformConvergenceSampleSize`. The improvement is in the rate, which wins only as `ε → 0`.
 
 ## Main definitions
@@ -63,17 +66,26 @@ domains need a measurability hypothesis on the class. The constants are far from
 
 - `card_filter_swapSamples_exists_le_abs_le`: the fraction of bad swaps of a double sample is at
   most `2 exp (-m ε² / 32)` once `16384 d ≤ m ε²`.
-- `measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp`: **uniform convergence without a
+- `measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp_of_hasMeasurableDoubleSample`,
+  `measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp`: **uniform convergence without a
   growth-function factor**, with bound `4 exp (-m ε² / 32)`.
-- `measure_pi_not_isRepresentative_le_exp_of_lossClass`,
+- `measure_pi_not_isRepresentative_le_exp_of_lossClass_of_hasMeasurableDoubleSample`,
+  `measure_pi_not_isRepresentative_le_of_chaining_lossClass`,
+  `measure_pi_not_isRepresentative_le_exp_of_lossClass`,
   `measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_lossClass`,
+  `measure_pi_not_isRepresentative_le_exp_of_hasMeasurableDoubleSample`,
+  `measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample`,
   `measure_pi_not_isRepresentative_le_exp`,
   `measure_pi_not_isRepresentative_le_of_chainingSampleSize_le`: the same for `ε`-representative
-  samples (for general countable label spaces via `lossClass C`, and specialized to `Bool`), and
-  with the explicit sample size.
-- `IsERM.measure_pi_lt_error_le_exp`, `IsERM.measure_pi_lt_error_le_of_chainingSampleSize_le`: the
+  samples (for general label spaces via `lossClass C`, and specialized to `Bool`), and with the
+  explicit sample size.
+- `IsERM.measure_pi_lt_error_le_exp_of_hasMeasurableDoubleSample`,
+  `IsERM.measure_pi_lt_error_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample`,
+  `IsERM.measure_pi_lt_error_le_exp`, `IsERM.measure_pi_lt_error_le_of_chainingSampleSize_le`: the
   agnostic tail bound for empirical risk minimization.
-- `isPACLearnerFor_univ_of_chainingSampleSize_le`, `sampleComplexity_univ_le_chainingSampleSize`:
+- `isPACLearnerFor_univ_of_chainingSampleSize_le_of_hasMeasurableDoubleSample`,
+  `sampleComplexity_univ_le_chainingSampleSize_of_hasMeasurableDoubleSample`,
+  `isPACLearnerFor_univ_of_chainingSampleSize_le`, `sampleComplexity_univ_le_chainingSampleSize`:
   agnostic PAC learning from `chainingSampleSize d (ε / 2) δ` examples, and the sample-complexity
   bound `⌈chainingSampleSize (vcDim C) (ε / 2) δ⌉`.
 
@@ -208,7 +220,38 @@ theorem card_filter_swapSamples_exists_le_abs_le {Z : Type*} {G : ConceptClass Z
     (hb (-1) (by norm_num)) hε (hE (-1) (by norm_num))
   cast_linarith [(Finset.card_le_card hsub).trans (Finset.card_union_le _ _)]
 
-/-! ### Uniform convergence -/
+/-! ### Uniform convergence on arbitrary measurable domains -/
+
+section Measurable
+
+variable {Z : Type*} [MeasurableSpace Z]
+
+/-- **Uniform convergence without a growth-function factor** on an arbitrary measurable domain
+[Vershynin2018, Section 8.3]: if `G` has measurable double-sample events, every finite set
+shattered by `G` has at most `d` points, and `16384 d ≤ m ε²`, then under `m` i.i.d. samples from
+`μ`, the probability that the relative frequency of `{g = true}` deviates from `μ {g = true}` by
+at least `ε` for some `g ∈ G` is at most `4 exp (-m ε² / 32)`. -/
+theorem measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp_of_hasMeasurableDoubleSample
+    (μ : Measure Z) [IsProbabilityMeasure μ] {G : ConceptClass Z Bool}
+    (hGmeas : HasMeasurableDoubleSample G) {d : ℕ}
+    (hG : ∀ W : Finset Z, SetShatters G ↑W → W.card ≤ d) {m : ℕ} {ε : ℝ} (hε : 0 ≤ ε)
+    (hm : 16384 * d ≤ m * ε ^ 2) :
+    Measure.pi (fun _ : Fin m => μ)
+        {S | ∃ g ∈ G, ε ≤ |((Finset.univ.filter fun i => g (S i) = true).card : ℝ) / m -
+          (μ {z | g z = true}).toReal|} ≤
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) := by
+  by_cases hbig : 1 ≤ 4 * Real.exp (-(m * ε ^ 2 / 32))
+  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hbig)
+  simpa only [← mul_assoc, show (2 : ℝ) * 2 = 4 by norm_num] using
+    measure_pi_exists_le_abs_card_filter_div_sub_measure_le_of_swap μ hGmeas m
+      (by linarith [Real.exp_le_exp.2 (show -(m * ε ^ 2 / 2) ≤ -(m * ε ^ 2 / 32) by
+        cast_nlinarith [sq_nonneg ε])])
+      (β := 2 * Real.exp (-(m * ε ^ 2 / 32)))
+      fun z => by
+        classical
+        simpa only [mem_gapEvent_iff] using card_filter_swapSamples_exists_le_abs_le hG hε hm z
+
+end Measurable
 
 section Countable
 
@@ -226,21 +269,65 @@ theorem measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp (μ : Measur
     Measure.pi (fun _ : Fin m => μ)
         {S | ∃ g ∈ G, ε ≤ |((Finset.univ.filter fun i => g (S i) = true).card : ℝ) / m -
           (μ {z | g z = true}).toReal|} ≤
-      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) := by
-  by_cases hbig : 1 ≤ 4 * Real.exp (-(m * ε ^ 2 / 32))
-  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hbig)
-  simpa only [← mul_assoc, show (2 : ℝ) * 2 = 4 by norm_num] using
-    measure_pi_exists_le_abs_card_filter_div_sub_measure_le_of_card_filter_swapSamples_le μ G m hε
-      (by linarith [Real.exp_le_exp.2 (show -(m * ε ^ 2 / 2) ≤ -(m * ε ^ 2 / 32) by
-        cast_nlinarith [sq_nonneg ε])])
-      (β := 2 * Real.exp (-(m * ε ^ 2 / 32)))
-      fun z => card_filter_swapSamples_exists_le_abs_le hG hε hm z
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) :=
+  measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp_of_hasMeasurableDoubleSample μ
+    (hasMeasurableDoubleSample_of_countable_domain G) hG hε hm
 
 end Countable
 
 /-- The sample size `(16384 d + 32 log (4 / δ)) / ε²` of the chaining bound. -/
 @[expose] noncomputable def chainingSampleSize (d : ℕ) (ε δ : ℝ) : ℝ :=
   (16384 * d + 32 * Real.log (4 / δ)) / ε ^ 2
+
+section MeasurableLossClass
+
+variable {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] [DecidableEq β]
+
+/-- **Uniform convergence without a growth-function factor** for any concept class `C` on an
+arbitrary measurable domain and label space whose Boolean loss class has measurable double-sample
+events and shatters no finite set of more than `d` labeled points: once `16384 d ≤ m ε²`, `m`
+i.i.d. examples fail to be `ε`-representative for `C` with probability at most
+`4 exp (-m ε² / 32)`. -/
+theorem measure_pi_not_isRepresentative_le_exp_of_lossClass_of_hasMeasurableDoubleSample
+    (D : Measure (α × β)) [IsProbabilityMeasure D] {C : ConceptClass α β}
+    (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hloss : ∀ W : Finset (α × β), SetShatters (lossClass C) ↑W → W.card ≤ d)
+    {m : ℕ} {ε : ℝ} (hε : 0 ≤ ε) (hm : 16384 * d ≤ m * ε ^ 2) :
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) := by
+  rcases Nat.eq_zero_or_pos m with rfl | hm0
+  · exact prob_le_one.trans (by norm_num)
+  refine le_trans (measure_mono fun S hS => ?_)
+    (measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp_of_hasMeasurableDoubleSample
+      D hCmeas hloss hε hm)
+  simp only [IsRepresentative, hm0, ‹IsProbabilityMeasure D›, true_and, not_forall, not_le,
+    Set.mem_ofPred_eq] at hS
+  obtain ⟨h, hh, hlt⟩ := hS
+  refine ⟨fun p => decide (h p.1 ≠ p.2), mem_lossClass.2 ⟨h, hh, rfl⟩, ?_⟩
+  simpa only [empiricalMiscount, error, decide_eq_true_eq] using hlt.le
+
+/-- **Uniform convergence with the chaining sample size** for any concept class `C` on an arbitrary
+measurable domain and label space whose Boolean loss class has measurable double-sample events and
+shatters no finite set of more than `d` labeled points: once `m ≥ chainingSampleSize d ε δ`, `m`
+i.i.d. examples fail to be `ε`-representative for `C` with probability at most `δ`. -/
+theorem measure_pi_not_isRepresentative_le_of_chaining_lossClass
+    (D : Measure (α × β)) [IsProbabilityMeasure D] {C : ConceptClass α β}
+    (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hloss : ∀ W : Finset (α × β), SetShatters (lossClass C) ↑W → W.card ≤ d) {m : ℕ} {ε δ : ℝ}
+    (hε : 0 < ε) (hδ : 0 < δ) (hm : chainingSampleSize d ε δ ≤ m) :
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ := by
+  rcases le_or_gt 1 δ with hδ1 | hδ1
+  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hδ1)
+  have hlog : 0 ≤ Real.log (4 / δ) := Real.log_nonneg ((le_div_iff₀ hδ).2 (by linarith))
+  rw [chainingSampleSize, div_le_iff₀ (by positivity)] at hm
+  refine (measure_pi_not_isRepresentative_le_exp_of_lossClass_of_hasMeasurableDoubleSample D hCmeas
+    hloss hε.le (by cast_linarith)).trans (ENNReal.ofReal_le_ofReal ?_)
+  rw [show -(m * ε ^ 2 / 32) = -(1 * (m * ε ^ 2 / 32)) by ring]
+  exact Real.mul_exp_neg_le_of_log le_rfl four_pos one_pos hδ (by
+    rw [div_one]
+    cast_linarith)
+
+end MeasurableLossClass
 
 section LossClass
 
@@ -256,16 +343,9 @@ theorem measure_pi_not_isRepresentative_le_exp_of_lossClass (D : Measure (α × 
     (hloss : ∀ W : Finset (α × β), SetShatters (lossClass C) ↑W → W.card ≤ d)
     {m : ℕ} {ε : ℝ} (hε : 0 ≤ ε) (hm : 16384 * d ≤ m * ε ^ 2) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤
-      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) := by
-  rcases Nat.eq_zero_or_pos m with rfl | hm0
-  · exact prob_le_one.trans (by norm_num)
-  refine le_trans (measure_mono fun S hS => ?_)
-    (measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp D hloss hε hm)
-  simp only [IsRepresentative, hm0, ‹IsProbabilityMeasure D›, true_and, not_forall, not_le,
-    Set.mem_ofPred_eq] at hS
-  obtain ⟨h, hh, hlt⟩ := hS
-  refine ⟨fun p => decide (h p.1 ≠ p.2), mem_lossClass.2 ⟨h, hh, rfl⟩, ?_⟩
-  simpa only [empiricalMiscount, error, decide_eq_true_eq] using hlt.le
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) :=
+  measure_pi_not_isRepresentative_le_exp_of_lossClass_of_hasMeasurableDoubleSample D
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hloss hε hm
 
 /-- **Uniform convergence with the chaining sample size** for any concept class `C` on a countable
 domain and label space whose Boolean loss class shatters no finite set of more than `d` labeled
@@ -275,17 +355,111 @@ theorem measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_lossClass
     (D : Measure (α × β)) [IsProbabilityMeasure D] {C : ConceptClass α β} {d : ℕ}
     (hloss : ∀ W : Finset (α × β), SetShatters (lossClass C) ↑W → W.card ≤ d) {m : ℕ} {ε δ : ℝ}
     (hε : 0 < ε) (hδ : 0 < δ) (hm : chainingSampleSize d ε δ ≤ m) :
-    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ := by
-  rcases le_or_gt 1 δ with hδ1 | hδ1
-  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hδ1)
-  have hlog : 0 ≤ Real.log (4 / δ) := Real.log_nonneg ((le_div_iff₀ hδ).2 (by linarith))
-  rw [chainingSampleSize, div_le_iff₀ (by positivity)] at hm
-  refine (measure_pi_not_isRepresentative_le_exp_of_lossClass D hloss hε.le
-    (by cast_linarith)).trans (ENNReal.ofReal_le_ofReal ?_)
-  rw [show -(m * ε ^ 2 / 32) = -(1 * (m * ε ^ 2 / 32)) by ring]
-  exact Real.mul_exp_neg_le_of_log le_rfl four_pos one_pos hδ (by rw [div_one]; cast_linarith)
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ :=
+  measure_pi_not_isRepresentative_le_of_chaining_lossClass D
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hloss hε hδ hm
 
 end LossClass
+
+section MeasurableClassification
+
+variable {α : Type*} [MeasurableSpace α]
+
+/-- **Uniform convergence without a growth-function factor** for a binary concept class on an
+arbitrary measurable domain: if `lossClass C` has measurable double-sample events, every finite set
+shattered by `C` has at most `d` points, and `16384 d ≤ m ε²`, then `m` i.i.d. examples fail to be
+`ε`-representative for `C` with probability at most `4 exp (-m ε² / 32)`. -/
+theorem measure_pi_not_isRepresentative_le_exp_of_hasMeasurableDoubleSample
+    (D : Measure (α × Bool)) [IsProbabilityMeasure D] {C : ConceptClass α Bool}
+    (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {ε : ℝ} (hε : 0 ≤ ε)
+    (hm : 16384 * d ≤ m * ε ^ 2) :
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) :=
+  measure_pi_not_isRepresentative_le_exp_of_lossClass_of_hasMeasurableDoubleSample D hCmeas
+    (card_le_of_setShatters_lossClass hC) hε hm
+
+/-- **Uniform convergence with the chaining sample size** on an arbitrary measurable domain: if
+`lossClass C` has measurable double-sample events, every finite set shattered by `C` has at most
+`d` points, and `m ≥ (16384 d + 32 log (4 / δ)) / ε²`, then `m` i.i.d. examples fail to be
+`ε`-representative for `C` with probability at most `δ`. -/
+theorem measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample
+    (D : Measure (α × Bool)) [IsProbabilityMeasure D] {C : ConceptClass α Bool}
+    (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {ε δ : ℝ} (hε : 0 < ε)
+    (hδ : 0 < δ) (hm : chainingSampleSize d ε δ ≤ m) :
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ :=
+  measure_pi_not_isRepresentative_le_of_chaining_lossClass D hCmeas
+    (card_le_of_setShatters_lossClass hC) hε hδ hm
+
+/-- **Agnostic tail bound for ERM without a growth-function factor** on an arbitrary measurable
+domain: if `lossClass C` has measurable double-sample events, every finite set shattered by `C` has
+at most `d` points, and `65536 d ≤ m ε²`, then under every distribution an empirical risk minimizer
+for `C` misses `optimalError D C + ε` with probability at most `4 exp (-m ε² / 128)`. -/
+theorem IsERM.measure_pi_lt_error_le_exp_of_hasMeasurableDoubleSample (D : Measure (α × Bool))
+    [IsProbabilityMeasure D] {C : ConceptClass α Bool}
+    (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {A : Learner α Bool m}
+    (hA : IsERM A C) {ε : ℝ} (hε : 0 ≤ ε) (hm : 65536 * d ≤ m * ε ^ 2) :
+    Measure.pi (fun _ : Fin m => D) {S | optimalError D C + ENNReal.ofReal ε < error D (A S)} ≤
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 128))) := by
+  refine (measure_mono fun S hS => ?_).trans
+    ((measure_pi_not_isRepresentative_le_exp_of_hasMeasurableDoubleSample D hCmeas hC (ε := ε / 2)
+      (by positivity)
+      (by linarith [show (m : ℝ) * (ε / 2) ^ 2 = m * ε ^ 2 / 4 by ring])).trans_eq
+      (by rw [show (m : ℝ) * (ε / 2) ^ 2 / 32 = m * ε ^ 2 / 128 by ring]))
+  exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
+
+/-- **Agnostic learning by ERM with the chaining sample size** on an arbitrary measurable domain:
+if `lossClass C` has measurable double-sample events, every finite set shattered by `C` has at most
+`d` points, and `m ≥ chainingSampleSize d (ε / 2) δ = (65536 d + 128 log (4 / δ)) / ε²`, then under
+every distribution an empirical risk minimizer for `C` misses `optimalError D C + ε` with
+probability at most `δ`. -/
+theorem IsERM.measure_pi_lt_error_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample
+    (D : Measure (α × Bool)) [IsProbabilityMeasure D] {C : ConceptClass α Bool}
+    (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {A : Learner α Bool m}
+    (hA : IsERM A C) {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
+    (hm : chainingSampleSize d (ε / 2) δ ≤ m) :
+    Measure.pi (fun _ : Fin m => D) {S | optimalError D C + ENNReal.ofReal ε < error D (A S)} ≤
+      ENNReal.ofReal δ := by
+  refine (measure_mono fun S hS => ?_).trans
+    (measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample
+      D hCmeas hC (by positivity) hδ hm)
+  exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
+
+/-- **The sharp agnostic sample size** [ShalevShwartzBenDavid2014, Theorem 6.8] on an arbitrary
+measurable domain: under `HasMeasurableDoubleSample (lossClass C)`, a class whose shattered finite
+sets have at most `d` points is `(ε, δ)`-PAC learnable over all distributions from
+`m ≥ chainingSampleSize d (ε / 2) δ = O ((d + log (1 / δ)) / ε²)` examples. If `C` is nonempty the
+learner is any empirical risk minimizer. If `C` is empty the optimal error is `⊤` and any learner
+works. -/
+theorem isPACLearnerFor_univ_of_chainingSampleSize_le_of_hasMeasurableDoubleSample
+    {C : ConceptClass α Bool} (hCmeas : HasMeasurableDoubleSample (lossClass C)) {d : ℕ}
+    (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {ε δ : Set.Ioo (0 : ℝ≥0) 1}
+    (hm : chainingSampleSize d ((ε.val : ℝ) / 2) δ.val ≤ m) :
+    IsPACLearnerFor m ε δ C Set.univ := by
+  rcases C.eq_empty_or_nonempty with rfl | hne
+  · exact ⟨fun _ _ => false, fun D _ _ => by simp [optimalError]⟩
+  obtain ⟨A, hA⟩ := exists_isERM (m := m) hne
+  refine ⟨A, fun D _ _ => ?_⟩
+  have h := hA.measure_pi_lt_error_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample D hCmeas
+    hC (by exact_mod_cast ε.property.1) (by exact_mod_cast δ.property.1) hm
+  rwa [ENNReal.ofReal_coe_nnreal, ENNReal.ofReal_coe_nnreal] at h
+
+/-- The agnostic sample complexity of a class of finite VC dimension on an arbitrary measurable
+domain under `HasMeasurableDoubleSample (lossClass C)` is at most
+`⌈chainingSampleSize (vcDim C) (ε / 2) δ⌉ = O ((vcDim C + log (1 / δ)) / ε²)`
+[ShalevShwartzBenDavid2014, Theorem 6.8]. -/
+theorem sampleComplexity_univ_le_chainingSampleSize_of_hasMeasurableDoubleSample
+    {C : ConceptClass α Bool} (hCmeas : HasMeasurableDoubleSample (lossClass C))
+    (hC : HasFiniteVCDim C) (ε δ : Set.Ioo (0 : ℝ≥0) 1) :
+    sampleComplexity IsPACLearnerFor C ε δ Set.univ ≤
+      ⌈chainingSampleSize (vcDim C) ((ε.val : ℝ) / 2) δ.val⌉₊ :=
+  Nat.sInf_le (isPACLearnerFor_univ_of_chainingSampleSize_le_of_hasMeasurableDoubleSample hCmeas
+    (fun _ hW => hW.card_le_vcDim hC) (Nat.le_ceil _))
+
+end MeasurableClassification
 
 section Classification
 
@@ -300,7 +474,8 @@ theorem measure_pi_not_isRepresentative_le_exp (D : Measure (α × Bool)) [IsPro
     {m : ℕ} {ε : ℝ} (hε : 0 ≤ ε) (hm : 16384 * d ≤ m * ε ^ 2) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤
       ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) :=
-  measure_pi_not_isRepresentative_le_exp_of_lossClass D (card_le_of_setShatters_lossClass hC) hε hm
+  measure_pi_not_isRepresentative_le_exp_of_hasMeasurableDoubleSample D
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hC hε hm
 
 /-- **Uniform convergence with the chaining sample size** on a countable domain: if every finite
 set shattered by `C` has at most `d` points and `m ≥ (16384 d + 32 log (4 / δ)) / ε²`, then `m`
@@ -310,8 +485,8 @@ theorem measure_pi_not_isRepresentative_le_of_chainingSampleSize_le (D : Measure
     (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {ε δ : ℝ} (hε : 0 < ε)
     (hδ : 0 < δ) (hm : chainingSampleSize d ε δ ≤ m) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ :=
-  measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_lossClass D
-    (card_le_of_setShatters_lossClass hC) hε hδ hm
+  measure_pi_not_isRepresentative_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample D
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hC hε hδ hm
 
 /-- **Agnostic tail bound for ERM without a growth-function factor** on a countable domain: if every
 finite set shattered by `C` has at most `d` points and `65536 d ≤ m ε²`, then under every
@@ -322,12 +497,9 @@ theorem IsERM.measure_pi_lt_error_le_exp (D : Measure (α × Bool)) [IsProbabili
     {m : ℕ} {A : Learner α Bool m} (hA : IsERM A C) {ε : ℝ} (hε : 0 ≤ ε)
     (hm : 65536 * d ≤ m * ε ^ 2) :
     Measure.pi (fun _ : Fin m => D) {S | optimalError D C + ENNReal.ofReal ε < error D (A S)} ≤
-      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 128))) := by
-  refine (measure_mono fun S hS => ?_).trans
-    ((measure_pi_not_isRepresentative_le_exp D hC (ε := ε / 2) (by positivity)
-      (by linarith [show (m : ℝ) * (ε / 2) ^ 2 = m * ε ^ 2 / 4 by ring])).trans_eq
-      (by rw [show (m : ℝ) * (ε / 2) ^ 2 / 32 = m * ε ^ 2 / 128 by ring]))
-  exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
+      ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 128))) :=
+  hA.measure_pi_lt_error_le_exp_of_hasMeasurableDoubleSample D
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hC hε hm
 
 /-- **Agnostic learning by ERM with the chaining sample size** on a countable domain: if every
 finite set shattered by `C` has at most `d` points and
@@ -340,10 +512,9 @@ theorem IsERM.measure_pi_lt_error_le_of_chainingSampleSize_le (D : Measure (α �
     (hA : IsERM A C) {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
     (hm : chainingSampleSize d (ε / 2) δ ≤ m) :
     Measure.pi (fun _ : Fin m => D) {S | optimalError D C + ENNReal.ofReal ε < error D (A S)} ≤
-      ENNReal.ofReal δ := by
-  refine (measure_mono fun S hS => ?_).trans
-    (measure_pi_not_isRepresentative_le_of_chainingSampleSize_le D hC (by positivity) hδ hm)
-  exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
+      ENNReal.ofReal δ :=
+  hA.measure_pi_lt_error_le_of_chainingSampleSize_le_of_hasMeasurableDoubleSample D
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hC hε hδ hm
 
 /-- **The sharp agnostic sample size** [ShalevShwartzBenDavid2014, Theorem 6.8] on a countable
 domain: a class whose shattered finite sets have at most `d` points is `(ε, δ)`-PAC learnable over
@@ -353,14 +524,9 @@ optimal error is `⊤` and any learner works. -/
 theorem isPACLearnerFor_univ_of_chainingSampleSize_le {C : ConceptClass α Bool} {d : ℕ}
     (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {ε δ : Set.Ioo (0 : ℝ≥0) 1}
     (hm : chainingSampleSize d ((ε.val : ℝ) / 2) δ.val ≤ m) :
-    IsPACLearnerFor m ε δ C Set.univ := by
-  rcases C.eq_empty_or_nonempty with rfl | hne
-  · exact ⟨fun _ _ => false, fun D _ _ => by simp [optimalError]⟩
-  obtain ⟨A, hA⟩ := exists_isERM (m := m) hne
-  refine ⟨A, fun D _ _ => ?_⟩
-  have h := hA.measure_pi_lt_error_le_of_chainingSampleSize_le D hC
-    (by exact_mod_cast ε.property.1) (by exact_mod_cast δ.property.1) hm
-  rwa [ENNReal.ofReal_coe_nnreal, ENNReal.ofReal_coe_nnreal] at h
+    IsPACLearnerFor m ε δ C Set.univ :=
+  isPACLearnerFor_univ_of_chainingSampleSize_le_of_hasMeasurableDoubleSample
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hC hm
 
 /-- The agnostic sample complexity of a class of finite VC dimension on a countable domain is at
 most `⌈chainingSampleSize (vcDim C) (ε / 2) δ⌉ = O ((vcDim C + log (1 / δ)) / ε²)`
@@ -369,8 +535,8 @@ theorem sampleComplexity_univ_le_chainingSampleSize {C : ConceptClass α Bool}
     (hC : HasFiniteVCDim C) (ε δ : Set.Ioo (0 : ℝ≥0) 1) :
     sampleComplexity IsPACLearnerFor C ε δ Set.univ ≤
       ⌈chainingSampleSize (vcDim C) ((ε.val : ℝ) / 2) δ.val⌉₊ :=
-  Nat.sInf_le (isPACLearnerFor_univ_of_chainingSampleSize_le
-    (fun _ hW => hW.card_le_vcDim hC) (Nat.le_ceil _))
+  sampleComplexity_univ_le_chainingSampleSize_of_hasMeasurableDoubleSample
+    (hasMeasurableDoubleSample_lossClass_of_countable_domain C) hC ε δ
 
 end Classification
 

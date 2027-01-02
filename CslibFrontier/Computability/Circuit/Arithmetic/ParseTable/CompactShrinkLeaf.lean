@@ -169,7 +169,7 @@ theorem mapCount_eq : O.mapCount = 6 * roleCount j := by
 private theorem needDart_ownerHalfArc {oc : ℕ} (owners : {u // step.place u = v} ≃ Fin oc)
     (o : Fin oc) (i : Fin (2 ^ j + 2 ^ j)) :
     step.NeedDart ∅ {v} (step.inputNumbering.edges (step.ownerHalfArc v owners o i)) := by
-  refine .inl ⟨v, Set.mem_singleton v, ?_⟩
+  refine .inl ⟨v, Set.mem_singleton_self v, ?_⟩
   have hrel := (step.ownerAt v owners o).property
   rw [ownerHalfArc, Equiv.apply_symm_apply]
   cases finSumFinEquiv.symm i with
@@ -187,7 +187,7 @@ theorem reads_of_need {P : Arc n (2 ^ j) (shrinkBits j r) → Prop}
       (∀ i, P (step.motifAbArc m i)) ∧ P (step.motifArc m) ∧ ∀ e, Q m e) ∧
     ∀ o i, P (step.ownerHalfArc v owners o i) := by
   refine ⟨fun m ⟨s, h⟩ => ?_, fun o i => hin _ (step.needDart_ownerHalfArc v owners o i)⟩
-  have hm : step.NeedMotif ∅ {v} m := .inl ⟨v, Set.mem_singleton v, s, h⟩
+  have hm : step.NeedMotif ∅ {v} m := .inl ⟨v, Set.mem_singleton_self v, s, h⟩
   exact ⟨fun i => hin _ (.inr ⟨m, hm, step.demandDart_motifAbArc m i⟩),
     hin _ (.inr ⟨m, hm, step.demandDart_motifArc m⟩), hpay m hm⟩
 

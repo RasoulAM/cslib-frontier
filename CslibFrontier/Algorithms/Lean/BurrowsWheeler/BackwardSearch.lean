@@ -14,6 +14,7 @@ public import CslibFrontier.Algorithms.Lean.SuffixArray.Search
 public import Cslib.Algorithms.Lean.Query.Bounds
 public import Mathlib.Order.WithBot
 import CslibFrontier.Foundations.Data.List.Lex
+import CslibFrontier.Foundations.Data.List.SortedCount
 
 /-!
 # FM-Index Backward Search and Suffix-Array Correspondence
@@ -468,45 +469,17 @@ scoped grind_pattern occ_le_count => occ L c i
 to at most `L.length`. -/
 theorem countLt_add_count_le_length {β : Type*} [LinearOrder β] (L : List β) (c : β) :
     countLt L c + L.count c ≤ L.length := by
-  induction L with
-  | nil => simp [countLt]
-  | cons a L ih =>
-    unfold countLt at ih ⊢
-    rcases lt_trichotomy a c with hlt | rfl | hgt
-    · rw [List.countP_cons_of_pos (by simpa using hlt), List.count_cons_of_ne hlt.ne]
-      simp only [List.length_cons]
-      omega
-    · rw [List.countP_cons_of_neg (by simp), List.count_cons_self]
-      simp only [List.length_cons]
-      omega
-    · rw [List.countP_cons_of_neg (by simpa using not_lt.mpr hgt.le),
-        List.count_cons_of_ne hgt.ne']
-      simp only [List.length_cons]
-      omega
+  rw [countLt, Cslib.ForMathlib.List.countP_lt_add_count_eq_countP_le]
+  exact List.countP_le_length
 
 scoped grind_pattern countLt_add_count_le_length => countLt L c
 
 /-- If `a < c`, every symbol in `L` at most `a` is strictly smaller than `c`. -/
 theorem countLt_add_count_le_countLt {β : Type*} [LinearOrder β] (L : List β) {a c : β}
     (h : a < c) : countLt L a + L.count a ≤ countLt L c := by
-  induction L with
-  | nil => simp [countLt]
-  | cons x L ih =>
-    unfold countLt at ih ⊢
-    rcases lt_trichotomy x a with hlt | rfl | hgt
-    · rw [List.countP_cons_of_pos (by simpa using hlt), List.count_cons_of_ne hlt.ne,
-        List.countP_cons_of_pos (by simpa using hlt.trans h)]
-      omega
-    · rw [List.countP_cons_of_neg (by simp), List.count_cons_self,
-        List.countP_cons_of_pos (by simpa using h)]
-      omega
-    · rw [List.countP_cons_of_neg (by simpa using not_lt.mpr hgt.le),
-        List.count_cons_of_ne hgt.ne']
-      by_cases hxc : x < c
-      · rw [List.countP_cons_of_pos (by simpa using hxc)]
-        omega
-      · rw [List.countP_cons_of_neg (by simpa using hxc)]
-        omega
+  unfold countLt
+  rw [Cslib.ForMathlib.List.countP_lt_add_count_eq_countP_le]
+  exact List.countP_mono_left fun _ _ hx => decide_eq_true (lt_of_le_of_lt (of_decide_eq_true hx) h)
 
 /-- Every backward-search endpoint `countLt L c + occ L c i` is bounded above by `L.length`. -/
 theorem countLt_add_occ_le_length {β : Type*} [LinearOrder β] (L : List β) (c : β) (i : ℕ) :

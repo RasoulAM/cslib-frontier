@@ -28,13 +28,13 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
 
 open ShrinkVertexStep
 
 /-- The lookup and scan registers only need the four graph pointers,
 the suffix span and the scan parameters. The starting arc may vary. -/
-theorem arcBank (j : ℕ) (mem : α → ℕ → ℕ)
+theorem arcBank [WordModule R A] (j : ℕ) (mem : α → ℕ → ℕ)
     {T : α → Tables} {r start count base : α → ℕ}
     (colors : Word A fun x => (T x).colors) (offsets : Word A fun x => (T x).offsets)
     (targets : Word A fun x => (T x).targets) (shifts : Word A fun x => (T x).shifts)
@@ -44,7 +44,7 @@ theorem arcBank (j : ℕ) (mem : α → ℕ → ℕ)
       (count x) (base x) (mem x)).regs := by
   have span : Word A fun x => 2 ^ shrinkBits j (r x) := by
     simp only [shrinkBits, pow_add]
-    exact (Word.literal _).mul ((Word.literal _).mul ((Word.literal _).mul lanes))
+    exact (Word.literal _).mul_left ((Word.literal _).mul_left ((Word.literal _).mul_left lanes))
   intro i
   dsimp only [NativeArc.initial]
   by_cases zero : i = 0

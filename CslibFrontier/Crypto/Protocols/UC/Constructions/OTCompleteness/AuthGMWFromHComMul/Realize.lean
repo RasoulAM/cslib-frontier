@@ -118,9 +118,10 @@ cross-party `wireCmd` reads and `i ∈ C` branching plus `C.Nonempty`-gated `AGM
   synchronous-barrier step proving asymptotic call-bounded UC realization of
   `fsfe (MPC.circuitFunctionality 2 wIn wOut C)` in the `fHComMul`-hybrid model.
 * `Cslib.Crypto.Protocols.UC.authGMW2ProtocolOfFot_polyBounded`,
-  `Cslib.Crypto.Protocols.UC.realizes_authGMW2_of_fot_syncBarrier`: explicit polynomial call-budget
-  bound and intermediate synchronous-barrier statistical UC realization step for `fAuthGMW 2 cap`
-  in the bidirectional bit-OT hybrid model for `PolynomiallyBounded cap`.
+  `Cslib.Crypto.Protocols.UC.realizes_authGMW2_of_fot_syncBarrier`: capacity-independent polynomial
+  call-budget bound (arbitrary `cap`) and intermediate synchronous-barrier statistical UC
+  realization step for `fAuthGMW 2 cap` in the bidirectional bit-OT hybrid model (for
+  `PolynomiallyBounded cap`).
 * `Cslib.Crypto.Protocols.UC.maliciousGMW2ProtocolOfFot_polyBounded`,
   `Cslib.Crypto.Protocols.UC.realizes_maliciousGMW2_of_fot_syncBarrier`: explicit polynomial
   call-budget bound and intermediate synchronous-barrier statistical UC realization step for
@@ -296,28 +297,17 @@ synchronous `finalizeWire` barrier and `C.Nonempty`-gated `abort`), obtained by 
 abbrev authGMW2ProtocolOfFot (cap : ℕ → ℕ) :=
   compose (authGMW2Hybrid cap) (hComMulProtocolOfFot (authGMW2MulCap cap))
 
-/-- Explicit polynomial call-budget bound for `authGMW2ProtocolOfFot cap` whenever
-`∀ κ, cap κ ≤ pCap.eval κ`. -/
-theorem authGMW2ProtocolOfFot_polyBounded {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) :
-    let pExt := (6 * pCap + 1) * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)
-    let pHCom2 :=
-      6 * ((8 * Polynomial.X + 3) * (16 * ((2 * Polynomial.X + 1) * pExt) + 22 * Polynomial.X + 13))
-        + 2
+/-- Capacity-independent polynomial call-budget bound for `authGMW2ProtocolOfFot cap`. -/
+theorem authGMW2ProtocolOfFot_polyBounded (cap : ℕ → ℕ) :
+    let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
     let pSub := (3 * Polynomial.X + 5) * (pHCom2 + 1) + pHCom2
     let pMul := (4 * Polynomial.X + 9) * (2 * pSub + 1) + 2 * pSub
     (authGMW2ProtocolOfFot cap).PolyBounded (6 * pMul + 5) := by
-  intro pExt pHCom2 pSub pMul
-  have hmulCap : ∀ κ, authGMW2MulCap cap κ ≤ (6 * pCap + 1).eval κ := fun κ => by
-    simp only [authGMW2MulCap, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
-      Polynomial.eval_one]
-    have hc := hcap κ
-    omega
+  intro pHCom2 pSub pMul
   refine (compose_polyBounded (authGMW2Hybrid_polyBounded cap)
-    (hComMulProtocolOfFot_polyBounded hmulCap)).mono fun κ => ?_
-  simp only [pMul, pSub, pHCom2, pExt, Polynomial.eval_add, Polynomial.eval_mul,
-    Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_C,
-    Polynomial.eval_ofNat]
+    (hComMulProtocolOfFot_polyBounded (authGMW2MulCap cap))).mono fun κ => ?_
+  simp only [pMul, pSub, pHCom2, Polynomial.eval_add, Polynomial.eval_mul,
+    Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_C, Polynomial.eval_ofNat]
   exact le_of_eq (by ring)
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of a distributed, party-local,
@@ -344,29 +334,22 @@ abbrev maliciousGMW2ProtocolOfFot (wIn wOut : ℕ)
     (C : Circuit Boolean.signature (2 * wIn) (2 * wOut)) :=
   compose (maliciousGMWAuthHybrid 2 wIn wOut C) (authGMW2ProtocolOfFot (gmwCap 2 wIn wOut C))
 
-/-- Explicit polynomial call-budget bound for `maliciousGMW2ProtocolOfFot wIn wOut C` (using the
-`κ`-constant wire-ID capacity `gmwCap 2 wIn wOut C`). -/
+/-- Explicit polynomial call-budget bound for `maliciousGMW2ProtocolOfFot wIn wOut C`. -/
 theorem maliciousGMW2ProtocolOfFot_polyBounded (wIn wOut : ℕ)
     (C : Circuit Boolean.signature (2 * wIn) (2 * wOut)) :
-    let pExt :=
-      Polynomial.C (6 * gmwCapVal 2 wIn wOut C + 1) * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)
-    let pHCom2 :=
-      6 * ((8 * Polynomial.X + 3) * (16 * ((2 * Polynomial.X + 1) * pExt) + 22 * Polynomial.X + 13))
-        + 2
+    let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
     let pSub := (3 * Polynomial.X + 5) * (pHCom2 + 1) + pHCom2
     let pMul := (4 * Polynomial.X + 9) * (2 * pSub + 1) + 2 * pSub
     let pAuth := 6 * pMul + 5
     (maliciousGMW2ProtocolOfFot wIn wOut C).PolyBounded
       (Polynomial.C (gmwHybridBudget 2 wIn wOut C + 2) * pAuth +
         Polynomial.C (gmwHybridBudget 2 wIn wOut C + 1)) := by
-  intro pExt pHCom2 pSub pMul pAuth
-  have hauth := authGMW2ProtocolOfFot_polyBounded (cap := gmwCap 2 wIn wOut C)
-    (pCap := Polynomial.C (gmwCapVal 2 wIn wOut C)) fun _ => le_of_eq Polynomial.eval_C.symm
+  intro pHCom2 pSub pMul pAuth
+  have hauth := authGMW2ProtocolOfFot_polyBounded (gmwCap 2 wIn wOut C)
   refine (compose_polyBounded (maliciousGMWAuthHybrid_polyBounded 2 wIn wOut C) hauth).mono
     fun κ => ?_
-  simp only [pAuth, pMul, pSub, pHCom2, pExt, Polynomial.eval_add, Polynomial.eval_mul,
-    Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_C,
-    Polynomial.eval_ofNat]
+  simp only [pAuth, pMul, pSub, pHCom2, Polynomial.eval_add, Polynomial.eval_mul,
+    Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_C, Polynomial.eval_ofNat]
   exact le_of_eq (by ring)
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of a distributed, party-local,

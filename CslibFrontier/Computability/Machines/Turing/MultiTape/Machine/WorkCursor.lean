@@ -7,11 +7,12 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.MarkWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Sequential
 
 import Mathlib.Algebra.BigOperators.Fin
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Sequential
 
 /-!
 # Explicit work-tape cursor tables
@@ -32,7 +33,7 @@ execution, head ranges and workspace bounds are proved directly via `toTM_ofTr` 
   exact completed runs.
 * `Turing.MultiTapeMachine.workTapePos_runFrom_forwardWork`,
   `.workTapePos_runFrom_rewindWork`: exact head ranges for every prefix.
-* `Turing.MultiTapeMachine.transformsTapes_clearWork`: clear semantics, time and workspace bounds.
+* `Turing.MultiTapeMachine.transformsInSpace_clearWork`: clear semantics, time and workspace bounds.
 -/
 
 public section
@@ -239,8 +240,8 @@ theorem runFrom_markWork {input : List Symbol} (write : Option Symbol)
 
 /-- The explicit clear table erases its work-tape word with the established time and
 workspace bounds. -/
-theorem transformsTapes_clearWork (word : List Symbol) :
-    MultiTapeTM.TransformsTapes (clearWork Symbol).toTM
+theorem transformsInSpace_clearWork (word : List Symbol) :
+    MultiTapeTM.TransformsInSpace (clearWork Symbol).toTM
       (fun _ tapes => tapes 0 = word)
       (fun _ _ tapes' emitted => tapes' = (fun _ => []) ∧ emitted = [])
       (3 * (word.length + 1)) (word.length + 2) := by

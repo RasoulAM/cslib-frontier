@@ -13,10 +13,7 @@ import CslibFrontier.Crypto.Protocols.MPC.IKNP
 import CslibFrontier.Crypto.Protocols.MPC.Replicated3PC.Malicious
 import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainComposition
 import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Generic
-import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated
 import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated.PRSS
-import Mathlib.Algebra.Field.ZMod
-import Mathlib.Data.ZMod.Basic
 
 /-!
 # Replicated secret sharing, malicious 3PC, and sequential batch OT tests
@@ -101,7 +98,7 @@ theorem witness_threshold_3_1_zmod7 :
   · rw [replicatedReconstruct_ofAdditive witness31Access x (by decide), hsumx]
   · rw [rss_local_mul_of_two_mul_lt (n := 3) (t := 1) (by decide) x y, hsumx, hsumy]
     decide
-  · exact S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
+  · exact S.viewDist_eq_of_not_authorized (Set.mem_singleton_self _)
       (show ¬ witness31Access.authorized {0} by decide) s₀ s₁
 
 /-- Non-vacuity witness for ideal PRZS uniformity over `ZMod 7` with `(n = 3, t = 1)` and `B = {0}`:
@@ -177,9 +174,9 @@ theorem witness_nonThreshold_4party_zmod7 :
         (show witnessNonThreshAccess.authorized {0, 1} by decide),
       S.reconstruct_view_eq_secret r s
         (show witnessNonThreshAccess.authorized {1, 2, 3} by decide)⟩
-  · exact ⟨S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
+  · exact ⟨S.viewDist_eq_of_not_authorized (Set.mem_singleton_self _)
         (show ¬ witnessNonThreshAccess.authorized {0, 3} by decide) s₀ s₁,
-      S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
+      S.viewDist_eq_of_not_authorized (Set.mem_singleton_self _)
         (show ¬ witnessNonThreshAccess.authorized {1, 2} by decide) s₀ s₁⟩
 
 /-- Concrete boundary witness for word-level PRSS/PRZS on `(n = 3, t = 1)` threshold sharing with
@@ -221,7 +218,7 @@ section
 namespace CslibFrontierTests.Crypto.Replicated3PCMalicious
 
 open Cslib.Crypto.Protocols.MPC Cslib.Crypto.Protocols.MPC.Replicated3PC Cslib.Probability
-open scoped ENNReal
+open scoped ENNReal NNReal
 
 /-- Concrete `M = 3` input sharings `a` over `ZMod 11` encoding secrets `(3, 5, 7)`. -/
 def exampleA : Fin 3 → RSS3Share (ZMod 11)
@@ -290,6 +287,63 @@ def exampleStage2TamperAdv : Mal3Adversary 3 (ZMod 11) where
   openRhoMsg v1 r ρMissing m j :=
     (mal3HonestAdversary 2).openRhoMsg v1 r ρMissing m j + (if j = 1 ∧ m = 0 then 1 else 0)
   openTMsg := (mal3HonestAdversary 2).openTMsg
+
+/-- Concrete Stage-3 selective-abort adversary for `c = 2`: honest through Stage 2 (`e = 0`,
+`e_dot = 0`, `T = 0`, valid `ρ` openings), sends the true Stage-3 `T`-opening share to honest party
+`0 = c + 1`, and forges the Stage-3 `T`-opening share sent to honest party `1 = c + 2`. -/
+def exampleStage3SelectiveAbortAdv : Mal3Adversary 3 (ZMod 11) where
+  mulMsg := (mal3HonestAdversary 2).mulMsg
+  dotMsg := (mal3HonestAdversary 2).dotMsg
+  openRhoMsg := (mal3HonestAdversary 2).openRhoMsg
+  openTMsg v1 r ρMissing tN tP j :=
+    (mal3HonestAdversary 2).openTMsg v1 r ρMissing tN tP j + (if j = 1 then 1 else 0)
+
+/-- Concrete Stage-3 selective-abort boundary witness: forging `openTMsg` solely to honest party
+`1 = c + 2` (while staying honest through Stage 2 and to party `0 = c + 1`) causes `c + 1` to
+accept (`outputNext = some _`) while `c + 2` aborts (`outputPrev = none`) both on `exampleRand`
+and with probability `1` under `malicious3PCReal`, alongside the `1 / 11` selective-abort
+`CloseTo` security bound. -/
+theorem stage3_selective_abort_witness :
+    let out := malicious3PCRealDet exampleA exampleB 2 exampleStage3SelectiveAbortAdv exampleRand
+    let joint :=
+      malicious3PCRealJointDet exampleA exampleB 2 exampleStage3SelectiveAbortAdv exampleRand
+    out.extractedMulErr 0 = 0 ∧
+    out.extractedMulErr 1 = 0 ∧
+    out.extractedMulErr 2 = 0 ∧
+    out.tFromNext.isSome = true ∧
+    out.tFromPrev.isSome = true ∧
+    out.acceptedNext = true ∧
+    out.acceptedPrev = false ∧
+    joint.outputNext.isSome = true ∧
+    joint.outputPrev = none ∧
+    (malicious3PCReal exampleA exampleB 2 exampleStage3SelectiveAbortAdv).map
+        (fun o => (o.acceptedNext, o.acceptedPrev)) =
+      PMF.pure (true, false) ∧
+    CloseTo (malicious3PCRealJoint exampleA exampleB 2 exampleStage3SelectiveAbortAdv)
+      (malicious3PCIdealJoint (fun m => partyHold (exampleA m) 2)
+        (fun m => partyHold (exampleB m) 2)
+        (fun m => reconstruct (exampleA m) * reconstruct (exampleB m)) 2
+        exampleStage3SelectiveAbortAdv)
+      ((1 / (11 : ℝ≥0) : ℝ≥0)) := by
+  have : Fact (Nat.Prime 11) := ⟨by decide⟩
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, ?_, ?_⟩
+  · rw [malicious3PC_sim_equiv, malicious3PCSim, PMF.map_comp]
+    have hconst : (fun o => (o.acceptedNext, o.acceptedPrev)) ∘
+        malicious3PCSimDet (fun m => partyHold (exampleA m) 2)
+          (fun m => partyHold (exampleB m) 2) 2 exampleStage3SelectiveAbortAdv =
+        Function.const _ (true, false) := by
+      funext ω
+      have h1ne0 : (1 : ZMod 11) ≠ 0 := one_ne_zero
+      simp only [Function.comp_apply, Function.const_apply, malicious3PCSimDet,
+        exampleStage3SelectiveAbortAdv, mal3HonestAdversary, sub_self, mul_zero,
+        Finset.sum_const_zero, Fin.reduceAdd, Fin.reduceEq, ↓reduceIte, add_zero, implies_true,
+        decide_true, Bool.and_self, Bool.true_and, add_eq_left, h1ne0, decide_false,
+        Bool.false_and]
+    rw [hconst, PMF.map_const]
+  · simpa [ZMod.card] using
+      malicious3PC_active_secure_with_selective_abort exampleA exampleB 2
+        exampleStage3SelectiveAbortAdv
 
 /-- Opening check on `exampleA 1`: tampered messages from `c = 2` trigger deterministic abort at
 both honest parties `0` and `1`, honest opening recovers `5`, and `rss3OpenProtocol` succeeds with
@@ -478,7 +532,7 @@ A client of `CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential` under module
 namespace CslibFrontierTests.Crypto.SeqBatchOT
 
 open Cslib Cslib.Crypto Cslib.Crypto.Protocols.MPC Cslib.Probability
-open scoped ENNReal
+open scoped ENNReal NNReal
 
 /-- The sender's values in two transfers: transfer `j` offers `10 * j` at `false` and `10 * j + 1`
 at `true`. -/

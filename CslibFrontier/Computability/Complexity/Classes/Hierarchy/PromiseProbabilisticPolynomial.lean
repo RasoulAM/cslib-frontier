@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.BPP
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.PromiseProbabilisticTime
+public import CslibFrontier.Computability.Complexity.Classes.Promise.Time.Clock
 import CslibFrontier.Computability.Complexity.Classes.Padding.PromiseBPTIME
 import CslibFrontier.Computability.Complexity.Classes.Time.PolyTime
 import Mathlib.Tactic.Linarith
@@ -38,11 +39,11 @@ positive integer polynomial degree is strictly contained in `PromiseBPP`
   (including instances outside the promise), while requiring error probability at most `1 / 3`
   only on promised yes- and no-instances. By contrast, ECCC TR25-004 Revision 1, Definition 1
   (p. 3) leaves machine behavior (including halting and runtime) outside the promise unrestricted.
-  Consequently, our upper bound (`∈ PromiseBPTIME`) is at least as strong as the source model,
-  while the lower bound (`∉ PromiseBPTIME`) excludes total-halting solvers in this native model
-  and does not by itself exclude a Revision 1 solver that fails to halt or exceeds the time bound
-  outside the promise. Establishing correspondence with He's broader source model (for example via
-  a checked degree-preserving clock-truncation bridge) remains open.
+  At constructible bounds, native unary clocking identifies total-halting class membership with
+  existence of a promise-only solver
+  (`Cslib.Complexity.mem_PromiseBPTIME_iff_exists_solves_on_promise`).
+  This lets the lower bound exclude native solvers with unrestricted off-promise runtime, without
+  comparing the native machine model or its affine time accounting with He's.
 * **Language hierarchy not claimed:** The advice-free hierarchy for **languages**,
   `BPTIME (n ^ a) ⊊ BPTIME (n ^ b)`, remains open and is not claimed here.
 
@@ -66,6 +67,8 @@ delayed diagonalization [Žák][Zak1983] with translational padding
   `(n + 1)` powers.
 * `Cslib.Complexity.PromiseBPTIME_pow_ssubset_PromiseBPTIME_pow`: strictness for the conventional
   `n` powers (`PromiseBPTIME (n ^ a) ⊊ PromiseBPTIME (n ^ b)` for `1 ≤ a < b`).
+* `Cslib.Complexity.exists_mem_PromiseBPTIME_pow_not_solves_on_promise`: the smaller time bound
+  cannot solve some larger-time problem even if halting is required only on the promise.
 * `Cslib.Complexity.PromiseBPTIME_pow_ssubset_PromiseBPP`: every fixed polynomial degree is
   strictly contained in `PromiseBPP`.
 
@@ -80,7 +83,7 @@ public section
 
 namespace Cslib.Complexity
 
-open Turing.MultiTapeTM
+open Turing Turing.MultiTapeTM
 
 /-- **Every two distinct positive integer polynomial degrees give distinct `PromiseBPTIME`
 classes.** Degree-preserving padding propagates a hypothetical collapse to overlapping intervals of
@@ -120,6 +123,22 @@ theorem PromiseBPTIME_pow_ssubset_PromiseBPTIME_pow {a b : ℕ} (ha : 1 ≤ a) (
     PromiseBPTIME encBits (fun n => n ^ a) ⊂ PromiseBPTIME encBits fun n => n ^ b := by
   simpa only [PromiseBPTIME_succ_pow_eq] using
     PromiseBPTIME_succ_pow_ssubset_PromiseBPTIME_succ_pow ha hab
+
+/-- For positive integer degrees `a < b`, some native `PromiseBPTIME (n ^ b)` problem admits no
+native bounded-error solver of affine `n ^ a` time even if only promised inputs must halt.
+The lower bound is internal to the native fair-coin model. -/
+theorem exists_mem_PromiseBPTIME_pow_not_solves_on_promise {a b : ℕ} (ha : 1 ≤ a) (hab : a < b) :
+    ∃ Q ∈ PromiseBPTIME encBits (fun n => n ^ b),
+      ∀ (c₁ c₂ k : ℕ) (State : Type) [Finite State] (machine : MultiTapePTM k Bool State),
+        ¬ machine.SolvesWithBoundedErrorOnPromiseInTime encBits Q
+          (fun w => c₁ * w.length ^ a + c₂) := by
+  obtain ⟨Q, hQ, hnot⟩ := Set.exists_of_ssubset (PromiseBPTIME_pow_ssubset_PromiseBPTIME_pow ha hab)
+  rw [← PromiseBPTIME_succ_pow_eq,
+    mem_PromiseBPTIME_iff_exists_solves_on_promise (timeConstructible_succ_pow a)] at hnot
+  refine ⟨Q, hQ, fun c₁ c₂ k State hf machine hsolve =>
+    hnot ⟨c₁, c₂, k, State, hf, machine, _, ?_, hsolve⟩⟩
+  exact fun w _ => Nat.add_le_add_right
+    (Nat.mul_le_mul_left c₁ (Nat.pow_le_pow_left (Nat.le_succ w.length) a)) c₂
 
 /-- **Native total-halting strict containment of fixed positive integer degrees in `PromiseBPP`**:
 for every `a ≥ 1`, `PromiseBPTIME (n ^ a) ⊊ PromiseBPP` on bit strings in the native total-halting

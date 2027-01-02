@@ -120,8 +120,8 @@ theorem exists_connected_induce_forall_not_adj_of_not_connected {V : Type*} [Fin
   exact ⟨K u₀, hcard_ge_two, hle_half, hind_conn, fun x hx y hy hadj =>
     hy ((hK_mem u₀ y).mpr (((hK_mem u₀ x).mp hx).trans hadj.reachable))⟩
 
-/-- Every connected finite graph contains a spanning tree edge subset of cardinality
-`|V| - 1`. All elements of this subset are non-diagonal edges of `G`. -/
+/-- Every connected finite graph contains an edge subset of cardinality `|V| - 1`.
+All elements of this subset are non-diagonal edges of `G`. -/
 theorem exists_card_sub_one_subset_edgeSet_of_connected {V : Type*} [Fintype V]
     {G : SimpleGraph V} (hc : G.Connected) :
     ∃ t : Finset (Sym2 V), #t = Fintype.card V - 1 ∧ ∀ e ∈ t, e ∈ G.edgeSet ∧ ¬e.IsDiag := by

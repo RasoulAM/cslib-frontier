@@ -305,7 +305,7 @@ private example :
         Set.singleton_subset_iff.mpr hy.1⟩)
     exact ((hsub this).insert x).subset fun y hy => by
       by_cases h : y = x
-      · exact h ▸ Set.mem_insert y _
+      · exact h ▸ Set.mem_insert_self y _
       · exact Set.mem_insert_of_mem _ ⟨hy, h⟩
   obtain ⟨_, ⟨y, hyx, -, rfl⟩, hyx'⟩ := mem_upperClosure.mp <| hmin ⟨hdep, hfin⟩ hle hx
   exact hyx (Set.singleton_subset_singleton.mp hyx')

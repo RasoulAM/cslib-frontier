@@ -21,7 +21,8 @@ Each clause of width at most three is replaced by the four-clause disjunction ga
 [HuntMaratheRadhakrishnanStearns1998]. Missing literals are replaced by distinct, uniquely
 forced false variables. Unlike repeating a source literal, this preserves the number of
 occurrences of every source variable. Even an empty clause has an exact-three, unsatisfiable
-output. Clauses longer than three are truncated; correctness therefore requires the width bound.
+output. Clauses longer than three are truncated: soundness still holds, but completeness
+and parsimony require the width bound.
 
 ## Main definitions
 
@@ -125,14 +126,13 @@ theorem length_formula_le (φ : CNF V) : (formula φ).length ≤ 13 * φ.length 
 theorem width_formula (φ : CNF V) : ∀ c ∈ formula φ, c.length = 3 :=
   fun _ hc => (List.mem_flatMap.mp hc).elim fun d h => width_clause d.2 d.1 _ h.2
 
-/-- Every satisfying replacement restricts to a satisfying source clause. -/
-theorem clause_sound (i : ℕ) (c : Clause V) (hc : c.length ≤ 3)
+/-- Every satisfying replacement restricts to a satisfying source clause, even after truncation. -/
+theorem clause_sound (i : ℕ) (c : Clause V)
     (τ : Variable V → Bool) (hτ : (clause i c).evalOne τ = true) :
     c.eval (fun v => τ (Sum.inl v)) = true := by
-  rcases c with _ | ⟨p, _ | ⟨q, _ | ⟨r, _ | _⟩⟩⟩ <;>
+  rcases c with _ | ⟨p, _ | ⟨q, _ | ⟨r, rest⟩⟩⟩ <;>
     simp [clause, core, forcePadding, padding, lift, Literal.eval, Clause.eval, Bool.or_assoc]
-      at hc hτ ⊢
-  all_goals grind
+      at hτ ⊢ <;> grind
 
 /-- The canonical extension satisfies a local gadget exactly when its source clause holds. -/
 theorem clause_complete (φ : CNF V) (σ : V → Bool) (i : ℕ) (c : Clause V)
@@ -144,19 +144,19 @@ theorem clause_complete (φ : CNF V) (σ : V → Bool) (i : ℕ) (c : Clause V)
       auxiliaryValue, sourceValue, aux, Literal.eval, Clause.eval, Bool.or_assoc]
 
 /-- Restricting an exact-one output assignment recovers an ordinary satisfying assignment. -/
-theorem formula_sound (φ : CNF V) (hw : ∀ c ∈ φ, c.length ≤ 3)
+theorem formula_sound (φ : CNF V)
     (τ : Variable V → Bool) (hτ : (formula φ).evalOne τ = true) :
     φ.eval (fun v => τ (Sum.inl v)) = true := by
   refine (CNF.eval_eq_true_iff ..).mpr fun c hc => ?_
   obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hc
-  exact clause_sound i _ (hw _ hc) τ <| (CNF.evalOne_flatMap_eq_true_iff ..).mp hτ (φ[i], i)
+  exact clause_sound i _ τ <| (CNF.evalOne_flatMap_eq_true_iff ..).mp hτ (φ[i], i)
     (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hi))
 
 /-- The canonical extension satisfies the output exactly when the source assignment does. -/
 theorem evalOne_formula_assignment (φ : CNF V) (σ : V → Bool)
     (hw : ∀ c ∈ φ, c.length ≤ 3) :
     (formula φ).evalOne (assignment φ σ) = φ.eval σ := by
-  refine Bool.eq_iff_iff.mpr ⟨formula_sound φ hw _, fun h =>
+  refine Bool.eq_iff_iff.mpr ⟨formula_sound φ _, fun h =>
     (CNF.evalOne_flatMap_eq_true_iff ..).mpr fun ⟨c, i⟩ hi => ?_⟩
   have hc := List.fst_mem_of_mem_zipIdx hi
   exact (clause_complete φ σ i c (List.mem_zipIdx_iff_getElem?.mp hi) (hw c hc)).trans
@@ -165,7 +165,7 @@ theorem evalOne_formula_assignment (φ : CNF V) (σ : V → Bool)
 /-- Width-three ordinary satisfiability is equivalent to exact-one output satisfiability. -/
 theorem oneSatisfiable_formula (φ : CNF V) (hw : ∀ c ∈ φ, c.length ≤ 3) :
     (formula φ).OneSatisfiable ↔ φ.Satisfiable :=
-  ⟨fun ⟨τ, hτ⟩ => ⟨_, formula_sound φ hw τ hτ⟩,
+  ⟨fun ⟨τ, hτ⟩ => ⟨_, formula_sound φ τ hτ⟩,
    fun ⟨σ, hσ⟩ => ⟨assignment φ σ, (evalOne_formula_assignment φ σ hw).trans hσ⟩⟩
 
 /-- Three literal occurrences per output clause give a constant-factor literal bound. -/
@@ -300,6 +300,6 @@ theorem oneModelCount_formula [DecidableEq V] (φ : CNF V)
         (evalOne_formula_assignment φ _ hw).trans hτ,
         funext fun v => CNF.extendAssignment_of_mem τ (List.mem_toFinset.mp v.property)⟩, ?_⟩
     rintro ⟨σ, hσ, rfl⟩
-    exact (CNF.eval_extendAssignment_restrict φ _).trans (formula_sound φ hw σ hσ)
+    exact (CNF.eval_extendAssignment_restrict φ _).trans (formula_sound φ σ hσ)
 
 end Cslib.Logic.PL.CNF.FromSAT

@@ -160,7 +160,7 @@ theorem expect_ciSup_sum_mul_signVal_le {ι κ : Type*} [Fintype ι] [Nonempty �
             rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
     have hlog := Real.log_le_log (exp_pos _) hexp
     rw [Real.log_exp, Real.log_mul hN.ne' (exp_pos _).ne', Real.log_exp] at hlog
-    rw [div_add' _ _ _ ht.ne', le_div_iff₀ ht]
+    rw [div_add _ _ _ ht.ne', le_div_iff₀ ht]
     linear_combination hlog
   have hlogN : 0 ≤ Real.log (Fintype.card ι) :=
     Real.log_nonneg (by exact_mod_cast Fintype.card_pos)

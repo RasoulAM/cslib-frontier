@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.DDHOT.Simulators
+import CslibFrontier.Crypto.Game.CloseTo
 
 /-!
 # Concrete security and reduction step helpers for DDH oblivious transfer
@@ -18,28 +19,48 @@ This module packages `CslibFrontier/Crypto/Protocols/MPC/DDHOT.lean`,
 `CslibFrontier/Crypto/Protocols/MPC/DDHOT/Simulators.lean` into `n`-indexed concrete
 `Game.IndistinguishableWithin` and `ProtocolFamily.SemiHonestWithin` bounds:
 
-* `ddhOTProtocol`: unconditional `0`-error sender privacy (`ddhOT_sender_indistinguishableWithin`),
-  a conditional receiver reduction step (`ddhOT_receiver_indistinguishableWithin_of_reduction`), and
-  an explicit `n`-indexed malicious-receiver separation below `1 - (Fintype.card (G n) : ℝ)⁻¹`
-  against `ddhOTUncheckedProtocol` (`ddhOTUnchecked_malicious_not_indistinguishableWithin`).
+* `ddhOTProtocol`: unconditional `0`-error receiver privacy (security against a semi-honest
+  corrupted sender `{0}`) (`ddhOT_sender_indistinguishableWithin`), conditional sender-privacy
+  reduction steps against a semi-honest corrupted receiver (`{1}`) for exact
+  (`ddhOT_receiver_indistinguishableWithin_of_reduction`) and `CloseTo`-approximate
+  (`ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction`) DDH reductions, and an explicit
+  `n`-indexed malicious-receiver separation below `1 - (Fintype.card (G n) : ℝ)⁻¹` against
+  `ddhOTUncheckedProtocol` (`ddhOTUnchecked_malicious_not_indistinguishableWithin`).
 * `ddhOTProbFamily`: all four static coalitions `I ∈ {∅, {0}, {1}, Finset.univ}`:
   * `∅` and `Finset.univ`: unconditional `0`-error `ProtocolFamily.SemiHonestWithin` reusing
     `idealJoint_ddhOTProb_empty` and `idealJoint_ddhOTProb_univ`;
-  * `{0}` (corrupted sender): unconditional `2 / 2 ^ n` statistical security
+  * `{0}` (corrupted sender): unconditional `2 / 2 ^ n` statistical receiver privacy
     (`ddhOTProbFamily_sender_indistinguishableWithin`, `ddhOTProbFamily_sender_semiHonestWithin`);
-  * `{1}` (corrupted receiver): conditional reduction transfer steps across
+  * `{1}` (corrupted receiver): conditional sender-privacy reduction transfer steps across
     `ddhOTReceiverToDDHDistinguisher` with additive statistical error `14 / 2 ^ n`.
 
-The receiver reduction lemmas (`…_of_reduction`) are conditional step helpers carrying caller
-hypotheses on constructed reductions (`#5293`, `#6045`); any computational instantiation of their
-`Within` predicates must bound encoded machine description size (`#5285`).
+The receiver reduction lemmas (`…_of_reduction` and `…_of_closeTo_reduction`) are conditional step
+helpers carrying caller hypotheses on constructed reductions (`#5293`, `#6045`); any computational
+instantiation of their `Within` predicates must bound encoded machine description size (`#5285`).
+For `ddhOTProtocol`, `ddhOT_receiver_indistinguishableWithin_of_reduction` is scoped to idealized
+exact-`ZMod (q k)` / nonzero-`ZMod (q k)` coin models (or non-TM structural predicates): because
+`ddhOTReduction` samples exact `ZMod (q k)` and nonzero `ZMod (q k)` residues, its `hMap`
+hypothesis is unsatisfiable under strict-time fair-coin TM predicates (`IsPPTOn` /
+`ControlTime.WithinControlProfile`) whenever `q k` is not a power of two. Fair-coin TM callers
+should use `ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction` with an approximate
+fair-coin reduction, or use the fair-coin protocol family helpers
+`PrimeOrderGroupFamily.ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction` and
+`PrimeOrderGroupFamily.ddhOTProbFamily_receiver_semiHonestWithin_of_reduction` (whose reduction
+`ddhOTReceiverToDDHDistinguisher` is certified strict PPT via
+`isPPT_ddhOTReceiverToDDHDistinguisher`).
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.ddhOT_sender_indistinguishableWithin`: `0`-error sender privacy of
-  `ddhOTProtocol` against arbitrary distinguishers.
-* `Cslib.Crypto.Protocols.MPC.ddhOT_receiver_indistinguishableWithin_of_reduction`: conditional DDH
-  reduction step for `ddhOTProtocol` against a corrupted receiver.
+* `Cslib.Crypto.Protocols.MPC.ddhOT_sender_indistinguishableWithin`: `0`-error receiver privacy
+  (security against a semi-honest corrupted sender `{0}`) of `ddhOTProtocol` against arbitrary
+  distinguishers.
+* `Cslib.Crypto.Protocols.MPC.ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction`:
+  conditional sender-privacy (`{1}`) reduction step for `ddhOTProtocol` transferring a
+  `WithinDDH`-bounded DDH bound across any reduction `red` within `CloseTo` distance `δ` of
+  `ddhOTReduction` (adding `2 * δ` statistical loss).
+* `Cslib.Crypto.Protocols.MPC.ddhOT_receiver_indistinguishableWithin_of_reduction`: exact-reduction
+  specialization (`δ = 0`) of `ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction` for
+  idealized exact-`ZMod (q k)` / nonzero-`ZMod (q k)` coin models.
 * `Cslib.Crypto.Protocols.MPC.ddhOTUnchecked_malicious_not_indistinguishableWithin`: concrete
   malicious-receiver separation below `1 - (Fintype.card (G n) : ℝ)⁻¹` for
   `ddhOTUncheckedProtocol`.
@@ -47,12 +68,12 @@ hypotheses on constructed reductions (`#5293`, `#6045`); any computational insta
   `Cslib.Crypto.PrimeOrderGroupFamily.ddhOTProbFamily_sender_indistinguishableWithin`,
   `Cslib.Crypto.PrimeOrderGroupFamily.ddhOTProbFamily_sender_semiHonestWithin`:
   unconditional `Game.IndistinguishableWithin` and `ProtocolFamily.SemiHonestWithin` bounds for
-  `ddhOTProbFamily` at `∅` and `{0}`.
+  `ddhOTProbFamily` at `∅` and `{0}` (receiver privacy against a corrupted sender).
 * `Cslib.Crypto.PrimeOrderGroupFamily.ddhOTProbFamily_univ_semiHonestWithin`: unconditional
   `ProtocolFamily.SemiHonestWithin` bound for `ddhOTProbFamily` at `Finset.univ`.
 * `PrimeOrderGroupFamily.ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction`,
   `PrimeOrderGroupFamily.ddhOTProbFamily_receiver_semiHonestWithin_of_reduction`: conditional
-  receiver reduction step helpers (`εDDH + 14 / 2 ^ n`) for `ddhOTProbFamily`.
+  sender-privacy (`{1}`) reduction step helpers (`εDDH + 14 / 2 ^ n`) for `ddhOTProbFamily`.
 -/
 
 public section
@@ -65,10 +86,10 @@ namespace Cslib.Crypto.Protocols.MPC
 
 open Cslib.Crypto _root_.Cslib.Crypto.Protocols.MPC.Composition
 
-/-- **Unconditional `0`-error sender privacy** of `ddhOTProtocol`: for any `n`-indexed
-prime-order group sequence `(G k, g k, q k)` and inputs `x k`, every distinguisher against `{0}`
-(regardless of resources) has `0` distinguishing advantage in `composeOuterRealGame` vs.
-`composeOuterIdealGame`. -/
+/-- **Unconditional `0`-error receiver privacy (security against a semi-honest corrupted sender
+`{0}`)** of `ddhOTProtocol`: for any `n`-indexed group sequence `(G k, g k, q k)` and inputs
+`x k`, every distinguisher against `{0}` (regardless of resources) has `0` distinguishing advantage
+in `composeOuterRealGame` vs. `composeOuterIdealGame`. -/
 theorem ddhOT_sender_indistinguishableWithin {Resource : Type*}
     (G : ℕ → Type) [∀ k, AddCommGroup (G k)] [∀ k, DecidableEq (G k)]
     (g : ∀ k, G k) (q : ℕ → ℕ) [∀ k, NeZero (q k)] [∀ k, Module (ZMod (q k)) (G k)]
@@ -86,12 +107,75 @@ theorem ddhOT_sender_indistinguishableWithin {Resource : Type*}
       Within (fun _ _ => 0) := fun n _ D _ =>
   (semiHonestAdvantage_ddhOT_sender (g n) (q n) (x n) (D n)).le
 
-/-- Conditional reduction step helper for `ddhOTProtocol` against a corrupted receiver (`{1}`),
-**not** a standalone computational security theorem (`#5293`, `#6045`): transfers a caller-supplied
-`WithinDDH`-bounded `ddhAdvantage` bound `εDDH` onto `ddhOTProtocol` with `0` statistical loss
-through `ddhOTReduction`, assuming `hMap` (`WithinOT` maps into `WithinDDH` on the constructed
-reduction). Computational instantiations of `WithinOT` / `WithinDDH` must bound encoded description
-size (`#5285`). -/
+/-- Conditional approximate-reduction step helper for sender privacy (security against a semi-honest
+corrupted receiver `{1}`) of `ddhOTProtocol`, **not** a standalone computational security theorem
+(`#5293`, `#6045`): transfers a caller-supplied `WithinDDH`-bounded `ddhAdvantage` bound `εDDH`
+onto `ddhOTProtocol` through any caller-supplied reduction `red` whose output distribution on
+every DDH triple `(u, v, z)` is within `CloseTo` statistical distance `δ n r` of `ddhOTReduction`,
+yielding error `εDDH n (mapRes n r) + 2 * δ n r`. Unlike
+`ddhOT_receiver_indistinguishableWithin_of_reduction`, this allows `red` to approximate exact
+`ZMod (q k)` / nonzero-`ZMod (q k)` sampling using bounded-time fair coins when `q k` is not a
+power of two. Computational instantiations of `WithinOT` / `WithinDDH` must bound encoded
+description size (`#5285`). -/
+theorem ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction {OTRes DDHRes : Type*}
+    (G : ℕ → Type) [∀ k, AddCommGroup (G k)] [∀ k, DecidableEq (G k)]
+    (g : ∀ k, G k) (q : ℕ → ℕ) [∀ k, NeZero (q k)] [∀ k, Module (ZMod (q k)) (G k)]
+    (hgen : ∀ k (y : G k), ∃ r : ZMod (q k), r • g k = y)
+    (x : ∀ k, (i : Fin 2) → OTIn (G k) i)
+    (WithinOT : ℕ → OTRes →
+      ((k : ℕ) →
+        ((i : ({1} : Finset (Fin 2))) →
+          PartyView (OTIn (G k)) (DDHOTCoins (q k)) (ddhOTSchedule (G k)) i) ×
+        ((i : Fin 2) → OTOut (G k) i) → ProbComp Bool) → Prop)
+    (WithinDDH : ℕ → DDHRes → (∀ k, G k → G k → G k → ProbComp Bool) → Prop)
+    (red :
+      ((k : ℕ) →
+        ((i : ({1} : Finset (Fin 2))) →
+          PartyView (OTIn (G k)) (DDHOTCoins (q k)) (ddhOTSchedule (G k)) i) ×
+        ((i : Fin 2) → OTOut (G k) i) → ProbComp Bool) →
+      (∀ k, G k → G k → G k → ProbComp Bool))
+    (mapRes : ℕ → OTRes → DDHRes) (εDDH : ℕ → DDHRes → ℝ≥0) (δ : ℕ → OTRes → ℝ≥0)
+    (hDDH : Game.IndistinguishableWithin
+      (fun A k => ProbComp.eval (ddhRealExperiment (q k) (g k) (A k)))
+      (fun A k => ProbComp.eval (ddhRandomExperiment (q k) (g k) (A k)))
+      WithinDDH εDDH)
+    (hMap : ∀ n r D, WithinOT n r D → WithinDDH n (mapRes n r) (red D))
+    (hClose : ∀ n r D, WithinOT n r D → ∀ u v z,
+      Probability.CloseTo (ProbComp.eval (red D n u v z))
+        (ProbComp.eval ((ddhOTReduction (g n) (q n) (x n) (D n)) u v z)) (δ n r)) :
+    Game.IndistinguishableWithin
+      (composeOuterIdealGame (fun k => otFunctionality (G k)) (fun _ => {1})
+        (fun k => ddhOTReceiverSim (g k) (q k)) x)
+      (composeOuterRealGame (fun k => ddhOTProtocol (g k) (q k)) (fun _ => noOracleWorld)
+        (fun _ => {1}) x)
+      WithinOT (fun n r => εDDH n (mapRes n r) + 2 * δ n r) := by
+  intro n r D hD
+  change semiHonestAdvantage (ddhOTProtocol (g n) (q n)) noOracleWorld (otFunctionality (G n)) {1}
+    (ddhOTReceiverSim (g n) (q n)) (x n) (D n) ≤ εDDH n (mapRes n r) + 2 * δ n r
+  rw [semiHonestAdvantage, ideal_receiver_eq_ddhRandomExperiment (g n) (q n) (hgen n),
+    Game.advantage_comm]
+  have hbound := advantage_ddhReal_ddhRandomExact_le (g n) _ (red D n)
+    (ddhOTReduction (g n) (q n) (x n) (D n)) (δ n r)
+    (real_receiver_eq_ddhRealExperiment (g n) (q n) (x n) (D n)).symm
+    (fun u v z => Game.closeTo_iff_advantage_le.mp (hClose n r D hD u v z))
+  exact hbound.trans (add_le_add (hDDH n (mapRes n r) (red D) (hMap n r D hD)) le_rfl)
+
+/-- Conditional exact-reduction step helper for sender privacy (security against a semi-honest
+corrupted receiver `{1}`) of `ddhOTProtocol`, **not** a standalone computational security theorem
+(`#5293`, `#6045`): transfers a caller-supplied `WithinDDH`-bounded `ddhAdvantage` bound `εDDH`
+onto `ddhOTProtocol` with `0` statistical loss through `ddhOTReduction`, assuming `hMap`
+(`WithinOT` maps into `WithinDDH` on the constructed reduction).
+
+This exact-reduction form is scoped to idealized exact-`ZMod (q k)` / nonzero-`ZMod (q k)` coin
+models (or non-TM structural distinguisher predicates): because `ddhOTReduction` draws exact
+uniform elements of `ZMod (q k)` and `{x : ZMod (q k) // x ≠ 0}`, `hMap` is unsatisfiable under
+strict-time fair-coin TM predicates (`IsPPTOn` / `ControlTime.WithinControlProfile`) whenever
+`q k` is not a power of two. Fair-coin TM callers should use
+`ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction` with an approximate fair-coin
+reduction, or use the fair-coin family helpers
+`PrimeOrderGroupFamily.ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction` and
+`PrimeOrderGroupFamily.ddhOTProbFamily_receiver_semiHonestWithin_of_reduction`. Computational
+instantiations of `WithinOT` / `WithinDDH` must bound encoded description size (`#5285`). -/
 theorem ddhOT_receiver_indistinguishableWithin_of_reduction {OTRes DDHRes : Type*}
     (G : ℕ → Type) [∀ k, AddCommGroup (G k)] [∀ k, DecidableEq (G k)]
     (g : ∀ k, G k) (q : ℕ → ℕ) [∀ k, NeZero (q k)] [∀ k, Module (ZMod (q k)) (G k)]
@@ -116,11 +200,10 @@ theorem ddhOT_receiver_indistinguishableWithin_of_reduction {OTRes DDHRes : Type
       (composeOuterRealGame (fun k => ddhOTProtocol (g k) (q k)) (fun _ => noOracleWorld)
         (fun _ => {1}) x)
       WithinOT (fun n r => εDDH n (mapRes n r)) := by
-  intro n r D hD
-  change semiHonestAdvantage (ddhOTProtocol (g n) (q n)) noOracleWorld (otFunctionality (G n)) {1}
-    (ddhOTReceiverSim (g n) (q n)) (x n) (D n) ≤ εDDH n (mapRes n r)
-  rw [semiHonestAdvantage_ddhOT_receiver_eq (g n) (q n) (hgen n) (x n) (D n)]
-  exact hDDH n (mapRes n r) (fun k => ddhOTReduction (g k) (q k) (x k) (D k)) (hMap n r D hD)
+  simpa only [mul_zero, add_zero] using
+    ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction G g q hgen x WithinOT WithinDDH
+      (fun D k => ddhOTReduction (g k) (q k) (x k) (D k)) mapRes εDDH (fun _ _ => 0) hDDH hMap
+      fun _ _ _ _ _ _ _ => Probability.CloseTo.refl _
 
 /-- **Concrete malicious-receiver separation** for `ddhOTUncheckedProtocol`: for any `n`-indexed
 simulator sequence `S`, no `Game.IndistinguishableWithin` bound can hold with error strictly below
@@ -163,9 +246,10 @@ theorem ddhOTProbFamily_empty_semiHonestWithin {Resource : Type*} (setup : ℕ �
   ProtocolFamily.SemiHonestWithin.of_perfect
     (SimulatorFamily.isPPT_empty F.ddhOTEncoding) Within F.idealJoint_ddhOTProb_empty
 
-/-- **Unconditional concrete statistical sender security** for `F.ddhOTProbFamily`: against a
-corrupted sender (`{0}`), every environment (regardless of resources) has advantage at most
-`2 / 2 ^ n` between the real game and `F.ddhOTSenderSimProb`. -/
+/-- **Unconditional concrete statistical receiver privacy (security against a semi-honest corrupted
+sender `{0}`)** for `F.ddhOTProbFamily`: against a corrupted sender (`{0}`), every environment
+(regardless of resources) has advantage at most `2 / 2 ^ n` between the real game and
+`F.ddhOTSenderSimProb`. -/
 theorem ddhOTProbFamily_sender_indistinguishableWithin {Resource : Type*}
     (setup : ℕ → PMF F.Desc)
     (Within : ℕ → Resource → Environment F.ddhOTProbFamily setup {0} → Prop) :
@@ -176,8 +260,9 @@ theorem ddhOTProbFamily_sender_indistinguishableWithin {Resource : Type*}
       Within (fun n _ => 2 / 2 ^ n) :=
   fun n _ Z _ => F.advantage_ddhOTProbSenderGame_le setup Z n
 
-/-- **Concrete `ProtocolFamily.SemiHonestWithin` form of unconditional statistical sender privacy**
-for `F.ddhOTProbFamily` at error `2 / 2 ^ n`. -/
+/-- **Concrete `ProtocolFamily.SemiHonestWithin` form of unconditional statistical receiver privacy
+(security against a semi-honest corrupted sender `{0}`)** for `F.ddhOTProbFamily` at error
+`2 / 2 ^ n`. -/
 theorem ddhOTProbFamily_sender_semiHonestWithin {Resource : Type*} (setup : ℕ → PMF F.Desc)
     (Within : ℕ → Resource → Environment F.ddhOTProbFamily setup {0} → Prop) :
     F.ddhOTProbFamily.SemiHonestWithin (fun _ _ => noOracleWorld)
@@ -186,14 +271,14 @@ theorem ddhOTProbFamily_sender_semiHonestWithin {Resource : Type*} (setup : ℕ 
   ⟨F.ddhOTSenderSimProb, F.isPPT_ddhOTSenderSimProb,
     F.ddhOTProbFamily_sender_indistinguishableWithin setup Within⟩
 
-/-- Conditional reduction step helper for `F.ddhOTProbFamily` against a corrupted receiver (`{1}`),
-**not** a cited standalone security theorem (`#5293`, `#6045`): transfers a caller-supplied DDH
-`Game.IndistinguishableWithin` bound `(WithinDDH, εDDH)` across the constructed reduction
-`F.ddhOTReceiverToDDHDistinguisher` assuming `hMap`, with additive statistical error `14 / 2 ^ n`.
-Computational instantiations of `WithinOT` / `WithinDDH` must enforce encoded description-size
-bounds (`#5285`); for finite-control bounds, `WithinDDH` should be invariant off
-`(setup n).support`, where `F.ddhOTReceiverToDDHDistinguisher` falls back to its totalized stage-1
-extension. -/
+/-- Conditional reduction step helper for sender privacy (security against a semi-honest corrupted
+receiver `{1}`) of `F.ddhOTProbFamily`, **not** a cited standalone security theorem (`#5293`,
+`#6045`): transfers a caller-supplied DDH `Game.IndistinguishableWithin` bound `(WithinDDH, εDDH)`
+across the constructed reduction `F.ddhOTReceiverToDDHDistinguisher` assuming `hMap`, with additive
+statistical error `14 / 2 ^ n`. Computational instantiations of `WithinOT` / `WithinDDH` must
+enforce encoded description-size bounds (`#5285`); for finite-control bounds, `WithinDDH` should be
+invariant off `(setup n).support`, where `F.ddhOTReceiverToDDHDistinguisher` falls back to its
+totalized stage-1 extension. -/
 theorem ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction {OTRes DDHRes : Type*}
     (setup : ℕ → PMF F.Desc)
     {WithinOT : ℕ → OTRes → Environment F.ddhOTProbFamily setup {1} → Prop}
@@ -214,9 +299,9 @@ theorem ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction {OTRes DDH
       fun n _ Z _ => by
         simpa only [one_mul] using F.advantage_ddhOTProbReceiverGame_le setup Z n
 
-/-- Conditional `ProtocolFamily.SemiHonestWithin` reduction step helper for `F.ddhOTProbFamily`
-against a corrupted receiver (`{1}`), **not** a cited standalone security theorem (`#5293`,
-`#6045`): pairs `F.isPPT_ddhOTReceiverSimProb` with
+/-- Conditional `ProtocolFamily.SemiHonestWithin` reduction step helper for sender privacy
+(security against a semi-honest corrupted receiver `{1}`) of `F.ddhOTProbFamily`, **not** a cited
+standalone security theorem (`#5293`, `#6045`): pairs `F.isPPT_ddhOTReceiverSimProb` with
 `ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction`. Computational instantiations of
 `WithinOT` / `WithinDDH` must enforce encoded description-size bounds (`#5285`); for finite-control
 bounds, `WithinDDH` should be invariant off `(setup n).support`. -/

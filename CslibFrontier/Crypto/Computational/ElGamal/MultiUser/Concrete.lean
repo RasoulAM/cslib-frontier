@@ -11,21 +11,17 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.MultiDDH.ControlC
 public import CslibFrontier.Crypto.Computational.ElGamal.MultiUser.Batch
 public import CslibFrontier.Crypto.Computational.Encryption.StageControl
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
-import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
-import CslibFrontier.Probability.IID.Event
-import CslibFrontier.Probability.PMF.UniformPoint
-import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Finite-control concrete security and sharpness witnesses for batch multi-user ElGamal
 
 Provides resource-indexed finite-control concrete security bounds (`Game.IndistinguishableWithin`)
-and a matching zero-exponent refutation witness for executable `ProbComp` batch multi-user,
+and a matching unit-exponent refutation witness for executable `ProbComp` batch multi-user,
 multi-challenge group-element ElGamal over `DecodablePrimeOrderGroupFamily`
 (`CslibFrontier.Crypto.Computational.ElGamal.MultiUser.Batch`, `#4088`, `#5285`, `#11120`; generic
 `PrimeOrderGroupFamily` Multi-DDH finite-control bounds live in
@@ -40,10 +36,10 @@ multi-challenge group-element ElGamal over `DecodablePrimeOrderGroupFamily`
   and `WithinDDHControl` with zero `users n * challenges n` hybrid loss and fixed overheads hoisted
   outside `d` and `ε`, bounds the additive inverse-order and fair-coin sampling error
   (`multiUserBatchConcreteErr_lt_one`), and recovers uniform strict-PPT IND-CPA.
-* **Sharpness and refutation witness (`batchZeroExpAdversary`)**: detects zero key or ephemeral
-  exponents (`u₀ = 0` or `v₀ = 0`) on one challenge query `[0, g]`, achieving advantage at least
-  `(F.order (d n) : ℝ≥0)⁻¹ - 2 / 2 ^ n` (truncated `ℝ≥0` subtraction, strictly positive when
-  `2 * F.order (d n) < 2 ^ n`) for any schedule `d` with `1 ≤ users n` and `1 ≤ challenges n`,
+* **Sharpness and refutation witness (`batchUnitExpAdversary`)**: detects unit ephemeral exponent
+  (`v₀ = g` and `e₀ = u₀ + g`) on one challenge query `[0, g]`, achieving advantage at least
+  `(F.order (d n) : ℝ≥0)⁻¹ - 1 / 2 ^ n` (truncated `ℝ≥0` subtraction, strictly positive when
+  `F.order (d n) < 2 ^ n`) for any schedule `d` with `1 ≤ users n` and `1 ≤ challenges n`,
   refuting tighter `WithinMultiUserBatchControl` bounds from one hoisted polynomial
   `StageControlProfile` and refuting asymptotic batch multi-user IND-CPA whenever bounded-order
   conditions hold frequently.
@@ -63,7 +59,7 @@ multi-challenge group-element ElGamal over `DecodablePrimeOrderGroupFamily`
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.WithinMultiUserBatchControl`: finite-control
   `StageControlProfile` admissibility predicate on `MultiUserBatchAdversary` attackers (whose
   `WithinControlProfile` predicates ignore the security-parameter index `n`).
-* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.batchZeroExpAdversary`: zero-exponent sharpness and
+* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.batchUnitExpAdversary`: unit-exponent sharpness and
   refutation attacker for `multiUserBatchProbGame`.
 
 ## Main results
@@ -74,9 +70,9 @@ multi-challenge group-element ElGamal over `DecodablePrimeOrderGroupFamily`
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.multiUserBatchProbControlWithin_of_ddh`:
   finite-control batch multi-user ElGamal IND-CPA transfers to `MultiDDH` and `DDH` and asymptotic
   recovery.
-* Zero-exponent refutations (`inv_order_sub_le_advantage_multiUserBatchProbGame_zeroExp`,
-  `not_multiUserBatchProbControlWithin_zeroExp`, `not_indcpa_multiUserBatchProb_of_order_le`):
-  concrete zero-exponent advantage lower bound, hoisted-profile `WithinMultiUserBatchControl`
+* Unit-exponent refutations (`inv_order_sub_le_advantage_multiUserBatchProbGame_unitExp`,
+  `not_multiUserBatchProbControlWithin_unitExp`, `not_indcpa_multiUserBatchProb_of_order_le`):
+  concrete unit-exponent advantage lower bound, hoisted-profile `WithinMultiUserBatchControl`
   refutation, and asymptotic frequently-bounded-order refutation.
 
 ## References
@@ -105,18 +101,19 @@ single-instance `DDH` (excluding the `2 * ε` `DDH` advantage term). -/
 @[expose] noncomputable def multiUserBatchConcreteErr (F : DecodablePrimeOrderGroupFamily)
     (desc : F.Desc) (u q n : ℕ) : ℝ≥0 :=
   2 * ((F.order desc : ℝ≥0)⁻¹ + (2 * u * (1 + 2 * q) : ℝ≥0) / 2 ^ n) +
-    2 * ((u + q : ℝ≥0) / 2 ^ n)
+    2 * ((u + q : ℝ≥0) * (F.order desc : ℝ≥0)⁻¹ + (u + q : ℝ≥0) / 2 ^ n)
 
-/-- Any group of prime order `≥ 3` together with `12 * u * (1 + 2 * q) + 6 * (u + q) < 2 ^ n`
-keeps `F.multiUserBatchConcreteErr desc u q n` strictly below `1`. -/
+/-- Any group of prime order `≥ 3 * (1 + u + q)` together with
+`12 * u * (1 + 2 * q) + 6 * (u + q) < 2 ^ n` keeps `F.multiUserBatchConcreteErr desc u q n`
+strictly below `1`. -/
 theorem multiUserBatchConcreteErr_lt_one (F : DecodablePrimeOrderGroupFamily) {desc : F.Desc}
-    {u q n : ℕ} (hord : 3 ≤ F.order desc)
+    {u q n : ℕ} (hord : 3 * (1 + u + q) ≤ F.order desc)
     (hn : 12 * u * (1 + 2 * q) + 6 * (u + q) < 2 ^ n) :
     F.multiUserBatchConcreteErr desc u q n < 1 := by
   have hqpos : (0 : ℝ≥0) < F.order desc := Nat.cast_pos.mpr (by omega)
-  have hord_le : (2 : ℝ≥0) * (F.order desc : ℝ≥0)⁻¹ ≤ 2 / 3 := by
+  have hord_le : (2 * (1 + u + q : ℝ≥0)) * (F.order desc : ℝ≥0)⁻¹ ≤ 2 / 3 := by
     rw [← div_eq_mul_inv, div_le_div_iff₀ hqpos (by norm_num : (0 : ℝ≥0) < 3)]
-    exact_mod_cast (by omega : 2 * 3 ≤ 2 * F.order desc)
+    exact_mod_cast (by omega : 2 * (1 + u + q) * 3 ≤ 2 * F.order desc)
   have hpow : (0 : ℝ≥0) < 2 ^ n := pow_pos (by norm_num) n
   have hnum_nat : 3 * (4 * u * (1 + 2 * q) + 2 * (u + q)) < 2 ^ n :=
     (by ring : 3 * (4 * u * (1 + 2 * q) + 2 * (u + q)) = 12 * u * (1 + 2 * q) + 6 * (u + q)) ▸ hn
@@ -126,8 +123,10 @@ theorem multiUserBatchConcreteErr_lt_one (F : DecodablePrimeOrderGroupFamily) {d
     rw [div_lt_div_iff₀ hpow (by norm_num : (0 : ℝ≥0) < 3)]
     simpa [mul_comm, one_mul] using hnum
   have hrew : F.multiUserBatchConcreteErr desc u q n =
-      2 * (F.order desc : ℝ≥0)⁻¹ + (4 * u * (1 + 2 * q) + 2 * (u + q) : ℝ≥0) / 2 ^ n := by
-    simp only [multiUserBatchConcreteErr]; ring
+      (2 * (1 + u + q : ℝ≥0)) * (F.order desc : ℝ≥0)⁻¹ +
+        (4 * u * (1 + 2 * q) + 2 * (u + q) : ℝ≥0) / 2 ^ n := by
+    simp only [multiUserBatchConcreteErr]
+    ring
   rw [hrew]
   exact (add_lt_add_of_le_of_lt hord_le hsamp_lt).trans_eq (by norm_num)
 
@@ -258,8 +257,9 @@ theorem exists_withinControlProfile_batchToMultiDDH (F : DecodablePrimeOrderGrou
 
 /-- **Finite-control concrete batch multi-user ElGamal IND-CPA transfer to
 `WithinMultiDDHControl`**: tight two-world reduction with zero `users n * challenges n` hybrid loss,
-additive fair-coin sampling error `2 * ((users n + challenges n : ℝ≥0) / 2 ^ n)`, and fixed
-reduction overheads `(kGlue, sGlue, c, dGlue)` hoisted outside `d` and `ε`. -/
+additive nonzero-exponent and fair-coin sampling error
+`2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ + (users n + challenges n : ℝ≥0) /
+2 ^ n)`, and fixed reduction overheads `(kGlue, sGlue, c, dGlue)` hoisted outside `d` and `ε`. -/
 theorem multiUserBatchProbControlWithin_of_multiDDH (F : DecodablePrimeOrderGroupFamily)
     {users challenges : ℕ → ℕ}
     (husers : ComputableInPolyTime users encUnary encUnary)
@@ -276,7 +276,8 @@ theorem multiUserBatchProbControlWithin_of_multiDDH (F : DecodablePrimeOrderGrou
           (WithinMultiUserBatchControl F.toPrimeOrderGroupFamily)
           fun n B =>
             2 * ε n (twoStageWrapperControlProfile kGlue sGlue c dGlue B) +
-              2 * ((users n + challenges n : ℝ≥0) / 2 ^ n) := by
+              2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+                (users n + challenges n : ℝ≥0) / 2 ^ n) := by
   obtain ⟨kGlue, sGlue, c, dGlue, hc, hdGlue, htime⟩ :=
     F.exists_withinControlProfile_batchToMultiDDH husers hchallenges
   refine ⟨kGlue, sGlue, c, dGlue, hc, hdGlue, fun {d ε} hMDDH n B A hA => ?_⟩
@@ -291,9 +292,10 @@ an original `#4088` concrete finite-control transfer built by composing
 [BonehShoup2023], Exercise 11.11, pp. 461–462, and [BellareBoldyrevaMicali2000]). Unlike the
 adaptive multi-key oracle game in Exercise 11.11, `multiUserBatchProbGame` is a non-adaptive
 two-stage batch game with total `challenges n` cap, `F.isElem`-checked group-element messages,
-deterministic group schedule `d : ℕ → F.Desc`, fair-coin `sampleExp` sampling loss, and fixed
-reduction overheads `(kGlue, sGlue, c, dGlue, kSamp, sSamp, cSamp, dSamp)` hoisted outside `d` and
-`ε`, yielding `2 * ε (...) + F.multiUserBatchConcreteErr (d n) (users n) (challenges n) n`. -/
+deterministic group schedule `d : ℕ → F.Desc`, nonzero-exponent and fair-coin `sampleNonzeroExp`
+sampling loss, and fixed reduction overheads
+`(kGlue, sGlue, c, dGlue, kSamp, sSamp, cSamp, dSamp)` hoisted outside `d` and `ε`, yielding
+`2 * ε (...) + F.multiUserBatchConcreteErr (d n) (users n) (challenges n) n`. -/
 theorem multiUserBatchProbControlWithin_of_ddh (F : DecodablePrimeOrderGroupFamily)
     {users challenges : ℕ → ℕ}
     (husers : ComputableInPolyTime users encUnary encUnary)
@@ -328,31 +330,31 @@ theorem multiUserBatchProbControlWithin_of_ddh (F : DecodablePrimeOrderGroupFami
 
 end BatchControl
 
-/-! ### Zero-exponent sharpness and refutation witnesses -/
+/-! ### Unit-exponent sharpness and refutation witnesses -/
 
 section Refutations
 
-/-- Explicit batch multi-user ElGamal adversary testing whether user `0`'s public key or the first
-challenge ciphertext's ephemeral element is the group identity `0`: when either exponent vanishes,
-the challenge ciphertext mask vanishes and `(0, g)` reveals the challenge bit. -/
-@[expose] def batchZeroExpAdversary (F : PrimeOrderGroupFamily) :
+/-- Explicit batch multi-user ElGamal adversary testing whether the first challenge ciphertext's
+ephemeral element equals the generator `g` (`b₀ = 1`) and its masked payload equals `u₀ + g`:
+when `b₀ = 1`, the mask equals user `0`'s public key `u₀`, revealing the challenge bit `(0, g)`
+with probability `1` on world `true` and `0` on world `false`. -/
+@[expose] def batchUnitExpAdversary (F : PrimeOrderGroupFamily) :
     MultiUserBatchAdversary F where
   choose _ d pks := pure
     ⟨[⟨0, F.encode d 0, F.encode d (F.generator d)⟩],
-      encProd encBool (encProd encBits encBits)
-        (decide (pks.headD 0 = 0), (F.encode d 0, F.encode d (F.generator d)))⟩
+      encProd encBits encBits
+        (F.encode d (F.generator d),
+          F.add (d, F.encode d (pks.headD 0), F.encode d (F.generator d)))⟩
   guess _ st cts := pure <|
-    let isZeroPK := decide (undelimit st = encBool true)
-    let rest := dropDelimited st
-    let encZero := undelimit rest
-    let encGen := dropDelimited rest
+    let encGen := undelimit st
+    let encTarget := dropDelimited st
     let ct := cts.headD []
-    (isZeroPK || decide (undelimit ct = encZero)) && decide (dropDelimited ct = encGen)
+    decide (undelimit ct = encGen) && decide (dropDelimited ct = encTarget)
 
-/-- `batchZeroExpAdversary F` is uniform strict PPT unconditionally for any
+/-- `batchUnitExpAdversary F` is uniform strict PPT unconditionally for any
 `PrimeOrderGroupFamily`. -/
-theorem isPPT_batchZeroExpAdversary (F : PrimeOrderGroupFamily) :
-    (batchZeroExpAdversary F).IsPPT := by
+theorem isPPT_batchUnitExpAdversary (F : PrimeOrderGroupFamily) :
+    (batchUnitExpAdversary F).IsPPT := by
   constructor
   · let encRaw := encProd encUnary (encProd F.encDesc (encList encBits))
     let toRaw : MultiUserPKInput F → ℕ × F.Desc × List (List Bool) :=
@@ -366,7 +368,7 @@ theorem isPPT_batchZeroExpAdversary (F : PrimeOrderGroupFamily) :
       let z := F.encode r.2.1 0
       let g := F.encode r.2.1 (F.generator r.2.1)
       let pk0 := r.2.2.headD z
-      ⟨[⟨0, z, g⟩], encProd encBool (encProd encBits encBits) (decide (pk0 = z), (z, g))⟩
+      ⟨[⟨0, z, g⟩], encProd encBits encBits (g, F.add (r.2.1, pk0, g))⟩
     have hraw : ComputableInPolyTime rawChoose encRaw encMultiUserChoiceOut := by
       polytime
     have hprog : ComputableInPolyTime (fun x => rawChoose (toRaw x))
@@ -376,150 +378,115 @@ theorem isPPT_batchZeroExpAdversary (F : PrimeOrderGroupFamily) :
     cases pks with
     | nil => simp [rawChoose, toRaw]
     | cons pk₀ _ =>
-      simp [rawChoose, toRaw, (F.encode_injective d).eq_iff]
+      simp [rawChoose, toRaw]
   · have hg : ComputableInPolyTime
         (fun x : MultiUserGuessInput =>
-          let isZeroPK := decide (undelimit x.advState = encBool true)
-          let rest := dropDelimited x.advState
-          let encZero := undelimit rest
-          let encGen := dropDelimited rest
+          let encGen := undelimit x.advState
+          let encTarget := dropDelimited x.advState
           let ct := x.ciphertexts.headD []
-          (isZeroPK || decide (undelimit ct = encZero)) && decide (dropDelimited ct = encGen))
+          decide (undelimit ct = encGen) && decide (dropDelimited ct = encTarget))
         encMultiUserGuessInput encBool := by
       polytime
     exact hg.isPPTOn.congr fun _ => rfl
 
-private theorem prob_multiUserBatchProbGame_zeroExp_true (F : DecodablePrimeOrderGroupFamily)
+private theorem prob_multiUserBatchProbGame_unitExp (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) {users challenges : ℕ → ℕ} {n : ℕ}
-    (hu : 1 ≤ users n) (hc : 1 ≤ challenges n) :
+    (hu : 1 ≤ users n) (hc : 1 ≤ challenges n) (bit : Bool) :
     ProbComp.eval (F.multiUserBatchProbGame d users challenges
-      (batchZeroExpAdversary F.toPrimeOrderGroupFamily) true n) =
-      (ProbComp.eval (F.sampleExp n (d n))).bind fun a₀ =>
-        (ProbComp.eval (F.sampleExp n (d n))).bind fun b₀ =>
-          PMF.pure (decide ((a₀ : ZMod (F.order (d n))) = 0 ∨
-            (b₀ : ZMod (F.order (d n))) = 0)) := by
-  obtain ⟨u, hu'⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : users n ≠ 0)
+      (batchUnitExpAdversary F.toPrimeOrderGroupFamily) bit n) =
+      if bit then
+        (ProbComp.eval (F.sampleNonzeroExp n (d n))).bind fun b₀ =>
+          PMF.pure (decide ((b₀ : ZMod (F.order (d n))) = 1))
+      else
+        PMF.pure false := by
   have hval : F.batchQueriesValid (users n) (challenges n) (d n)
       [⟨0, F.encode (d n) 0, F.encode (d n) (F.generator (d n))⟩] = true := by
     simp [batchQueriesValid, (by omega : 0 < users n), hc, F.isElem_encode]
-  simp only [multiUserBatchProbGame, batchZeroExpAdversary, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.pure_bind, hval, ↓reduceIte, List.mapM_cons, List.mapM_nil,
-    undelimit_encProd, encBool.injective.eq_iff, decide_eq_true_eq]
-  rw [hu', ProbComp.eval_replicate_iid, PMF.bind_map]
-  simp only [Function.comp_def, List.ofFn_succ, F.eval_elGamalEncryptProb_encode,
-    elGamalExplicitCoinPKEWith, Protocols.ExplicitCoinPKE.encrypt, pmf_norm,
-    dropDelimited_encProd, undelimit_encProd_encBits]
-  have hmarg :
-      ((PMF.iid (ProbComp.eval (F.sampleExp n (d n))) (u + 1)).bind fun f =>
-        (ProbComp.eval (F.sampleExp n (d n))).bind fun b₀ =>
-          PMF.pure (decide ((f 0 : ZMod (F.order (d n))) = 0 ∨
-            (b₀ : ZMod (F.order (d n))) = 0))) =
-      (ProbComp.eval (F.sampleExp n (d n))).bind fun a₀ =>
-        (ProbComp.eval (F.sampleExp n (d n))).bind fun b₀ =>
-          PMF.pure (decide ((a₀ : ZMod (F.order (d n))) = 0 ∨
-            (b₀ : ZMod (F.order (d n))) = 0)) := by
-    have h := (PMF.bind_map (PMF.iid (ProbComp.eval (F.sampleExp n (d n))) (u + 1))
-      (fun v : Fin (u + 1) → ℕ => v 0) fun a₀ =>
-        (ProbComp.eval (F.sampleExp n (d n))).bind fun b₀ =>
-          PMF.pure (decide ((a₀ : ZMod (F.order (d n))) = 0 ∨
-            (b₀ : ZMod (F.order (d n))) = 0))).symm
-    rwa [Probability.PMF.iid_map_eval] at h
-  refine (PMF.bind_congr_on_support _ _ _ fun f _ => ?_).trans hmarg
-  rw [bind_pure_comp, show ((Nat.cast : ℕ → ZMod (F.order (d n))) <$>
-      (f 0 :: List.ofFn fun i : Fin u => f i.succ)) =
-      (f 0 : ZMod (F.order (d n))) :: ((List.ofFn fun i : Fin u => f i.succ).map Nat.cast)
-      from rfl]
-  simp only [List.map_cons, List.headD_cons, List.getD_cons_zero]
-  refine PMF.bind_congr_on_support _ _ _ fun b₀ _ => congrArg PMF.pure (Bool.eq_iff_iff.mpr ?_)
-  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
-  by_cases ha : (f 0 : ZMod (F.order (d n))) = 0
-  · simp [ha]
-  · by_cases hb : (b₀ : ZMod (F.order (d n))) = 0
-    · simp [hb]
-    · simp only [ha, hb, smul_eq_zero_iff_left (F.generator_ne_zero (d n)),
-        undelimit_encProd_encBits, false_or, iff_false, not_and]
-      exact fun h0 _ =>
-        hb ((smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp (F.encode_injective (d n) h0))
+  simp only [multiUserBatchProbGame, batchUnitExpAdversary, ProbComp.eval_bind,
+    ProbComp.eval_pure, PMF.pure_bind, hval, ↓reduceIte, List.mapM_cons, List.mapM_nil]
+  refine (PMF.bind_congr_on_support _ _ _ fun α hα => ?_).trans (PMF.bind_const _ _)
+  obtain ⟨hlen_α, hall_α⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hα
+  cases α with
+  | nil =>
+    simp only [List.length_nil] at hlen_α
+    omega
+  | cons a₀ tl =>
+    have ha₀_nz : (a₀ : ZMod (F.order (d n))) • F.generator (d n) ≠ 0 := fun h0 =>
+      F.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) (hall_α a₀ (by simp))
+        ((smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp h0)
+    cases bit
+    · simp only [List.map_cons, List.headD_cons, List.getD_cons_zero, Bool.false_eq_true,
+        ↓reduceIte, F.eval_elGamalEncryptProb_encode F.isElem_eq_true_iff d n _ _ ha₀_nz,
+        elGamalExplicitCoinPKEWith, Protocols.ExplicitCoinPKE.encrypt, F.add_encode, add_zero,
+        pmf_norm, undelimit_encProd_encBits, dropDelimited_encProd_encBits,
+        (F.encode_injective (d n)).eq_iff]
+      refine (PMF.bind_congr_on_support _ _ _ fun b₀ _ => congrArg PMF.pure ?_).trans
+        (PMF.bind_const _ _)
+      refine Bool.eq_false_iff.mpr fun h => ?_
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have hb1 : (b₀ : ZMod (F.order (d n))) = 1 :=
+        F.smul_generator_injective (d n) (by simpa only [one_smul] using h.1)
+      have heq := h.2
+      rw [hb1, one_smul] at heq
+      exact F.generator_ne_zero (d n) (add_eq_left.mp heq.symm)
+    · simp only [List.map_cons, List.headD_cons, List.getD_cons_zero, ↓reduceIte,
+        F.eval_elGamalEncryptProb_encode F.isElem_eq_true_iff d n _ _ ha₀_nz,
+        elGamalExplicitCoinPKEWith, Protocols.ExplicitCoinPKE.encrypt, F.add_encode, pmf_norm,
+        undelimit_encProd_encBits, dropDelimited_encProd_encBits,
+        (F.encode_injective (d n)).eq_iff]
+      refine PMF.bind_congr_on_support _ _ _ fun b₀ _ => congrArg PMF.pure (Bool.eq_iff_iff.mpr ?_)
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      constructor
+      · exact fun h => F.smul_generator_injective (d n) (by simpa only [one_smul] using h.1)
+      · rintro hb
+        simp [hb]
 
 /-- In executable `multiUserBatchProbGame` for any schedule `d` with `1 ≤ users n` and
-`1 ≤ challenges n`, `batchZeroExpAdversary F.toPrimeOrderGroupFamily` achieves distinguishing
-advantage at least `(F.order (d n) : ℝ≥0)⁻¹ - 2 / 2 ^ n` (truncated `ℝ≥0` subtraction, strictly
-positive when `2 * F.order (d n) < 2 ^ n` and independent of `users n` and `challenges n`). -/
-theorem inv_order_sub_le_advantage_multiUserBatchProbGame_zeroExp
+`1 ≤ challenges n`, `batchUnitExpAdversary F.toPrimeOrderGroupFamily` achieves distinguishing
+advantage at least `(F.order (d n) : ℝ≥0)⁻¹ - 1 / 2 ^ n` (truncated `ℝ≥0` subtraction, strictly
+positive when `F.order (d n) < 2 ^ n` and independent of `users n` and `challenges n`). -/
+theorem inv_order_sub_le_advantage_multiUserBatchProbGame_unitExp
     (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc) {users challenges : ℕ → ℕ}
     {n : ℕ} (hu : 1 ≤ users n) (hc : 1 ≤ challenges n) :
-    (F.order (d n) : ℝ≥0)⁻¹ - 2 / 2 ^ n ≤
+    (F.order (d n) : ℝ≥0)⁻¹ - 1 / 2 ^ n ≤
       Game.advantage
         (ProbComp.eval
           (F.multiUserBatchProbGame d users challenges
-            (batchZeroExpAdversary F.toPrimeOrderGroupFamily) false n))
+            (batchUnitExpAdversary F.toPrimeOrderGroupFamily) false n))
         (ProbComp.eval
           (F.multiUserBatchProbGame d users challenges
-            (batchZeroExpAdversary F.toPrimeOrderGroupFamily) true n)) := by
-  have hfalse : Game.succProbability (ProbComp.eval
-      (F.multiUserBatchProbGame d users challenges
-        (batchZeroExpAdversary F.toPrimeOrderGroupFamily) false n)) = 0 := by
-    refine Game.succProbability_eq_zero_of_support fun b hb => ?_
-    have hget (xs : List (F.Carrier (d n))) : xs.getD 0 0 = xs.headD 0 := by cases xs <;> rfl
-    supp_cases hb [multiUserBatchProbGame, batchZeroExpAdversary, Bool.false_eq_true,
-      apply_ite ProbComp.eval, List.mapM_cons, List.mapM_nil, hget,
-      F.eval_elGamalEncryptProb_encode, elGamalExplicitCoinPKEWith,
-      Protocols.ExplicitCoinPKE.encrypt, add_zero, undelimit_encProd,
-      encBool.injective.eq_iff, decide_eq_true_eq]
-    · refine Bool.eq_false_iff.mpr fun h => ?_
-      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, List.headD_cons,
-        dropDelimited_encProd, undelimit_encProd_encBits, encBits_apply] at h
-      have hgen' := F.encode_injective (d n) h.2
-      rcases h.1 with h0 | h0
-      · exact F.generator_ne_zero (d n) (by simpa only [h0, smul_zero] using hgen'.symm)
-      · have hk0 :=
-          (smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp (F.encode_injective (d n) h0)
-        exact F.generator_ne_zero (d n) (by simpa [hk0] using hgen'.symm)
-    · rfl
-  rw [Game.advantage, hfalse, NNReal.nnDist_eq, zero_tsub, tsub_zero, max_eq_right zero_le]
-  let idealTrue : Game := (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind fun α =>
-    (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind fun β => PMF.pure (decide (α = 0 ∨ β = 0))
-  have hid_ge : (F.order (d n) : ℝ≥0)⁻¹ ≤ Game.succProbability idealTrue := by
-    rw [Game.succProbability]; dsimp only [idealTrue]
-    rw [Probability.PMF.uniformOfFintype_bind_decide_or_eq_apply_true_toNNReal, ZMod.card,
-      inv_eq_one_div, ← mul_div_mul_left 1 _ (Nat.cast_ne_zero.mpr (F.prime_order (d n)).ne_zero),
-      mul_one, ← sq]
-    exact div_le_div_of_nonneg_right (le_tsub_of_add_le_left
-      ((add_le_add_left (by exact_mod_cast (F.prime_order (d n)).one_lt.le :
-        (1 : ℝ≥0) ≤ F.order (d n)) _).trans_eq (two_mul _).symm)) (sq_nonneg _)
-  have hclose : Game.advantage (ProbComp.eval (F.multiUserBatchProbGame d users challenges
-      (batchZeroExpAdversary F.toPrimeOrderGroupFamily) true n)) idealTrue ≤ 2 / 2 ^ n := by
-    rw [F.prob_multiUserBatchProbGame_zeroExp_true d hu hc]
-    exact F.advantage_bind_sampleExp_pair_le n (d n) fun α β => PMF.pure (decide (α = 0 ∨ β = 0))
-  refine tsub_le_iff_right.mpr (hid_ge.trans ?_)
-  rw [← Game.advantage_pure_false, ← Game.advantage_pure_false, add_comm _ (2 / 2 ^ n)]
-  game_trans using [(Game.advantage_comm _ _).trans_le hclose, le_rfl]
+            (batchUnitExpAdversary F.toPrimeOrderGroupFamily) true n)) := by
+  rw [F.prob_multiUserBatchProbGame_unitExp d hu hc false,
+    F.prob_multiUserBatchProbGame_unitExp d hu hc true]
+  simp only [Bool.false_eq_true, ↓reduceIte, Game.advantage_pure_false_left]
+  exact tsub_le_iff_right.mpr
+    (F.inv_order_le_succProbability_sampleNonzeroExp_eq_one_add n (d n))
 
 /-- Hoisted finite-control `WithinMultiUserBatchControl` refutation for executable
 `multiUserBatchProbGame`: there exists one polynomially bounded `StageControlProfile` `B` covering
-`batchZeroExpAdversary F.toPrimeOrderGroupFamily` at every security parameter `m`, refuting any
-`Game.IndistinguishableWithin` bound strictly below `(F.order (d n) : ℝ≥0)⁻¹ - 2 / 2 ^ n`
-(truncated `ℝ≥0` subtraction, strictly positive when `2 * F.order (d n) < 2 ^ n`) whenever
+`batchUnitExpAdversary F.toPrimeOrderGroupFamily` at every security parameter `m`, refuting any
+`Game.IndistinguishableWithin` bound strictly below `(F.order (d n) : ℝ≥0)⁻¹ - 1 / 2 ^ n`
+(truncated `ℝ≥0` subtraction, strictly positive when `F.order (d n) < 2 ^ n`) whenever
 `1 ≤ users n` and `1 ≤ challenges n`. -/
-theorem not_multiUserBatchProbControlWithin_zeroExp (F : DecodablePrimeOrderGroupFamily) :
+theorem not_multiUserBatchProbControlWithin_unitExp (F : DecodablePrimeOrderGroupFamily) :
     ∃ B : StageControlProfile,
       PolynomiallyBounded B.choose.profile ∧ PolynomiallyBounded B.guess.profile ∧
       (∀ m, WithinMultiUserBatchControl F.toPrimeOrderGroupFamily m B
-        (batchZeroExpAdversary F.toPrimeOrderGroupFamily)) ∧
+        (batchUnitExpAdversary F.toPrimeOrderGroupFamily)) ∧
       ∀ (d : ℕ → F.Desc) {users challenges : ℕ → ℕ} {ε : ℕ → StageControlProfile → ℝ≥0}
         (n : ℕ), 1 ≤ users n → 1 ≤ challenges n →
-        ε n B < (F.order (d n) : ℝ≥0)⁻¹ - 2 / 2 ^ n →
+        ε n B < (F.order (d n) : ℝ≥0)⁻¹ - 1 / 2 ^ n →
         ¬ Game.IndistinguishableWithin
             (fun A k => ProbComp.eval (F.multiUserBatchProbGame d users challenges A false k))
             (fun A k => ProbComp.eval (F.multiUserBatchProbGame d users challenges A true k))
             (WithinMultiUserBatchControl F.toPrimeOrderGroupFamily) ε := by
-  have hppt := isPPT_batchZeroExpAdversary F.toPrimeOrderGroupFamily
+  have hppt := isPPT_batchUnitExpAdversary F.toPrimeOrderGroupFamily
   obtain ⟨B₁, hB₁, hw₁⟩ := exists_withinControlProfile_of_isPPTOn hppt.1
   obtain ⟨B₂, hB₂, hw₂⟩ := exists_withinControlProfile_of_isPPTOn hppt.2
   exact ⟨⟨B₁, B₂⟩, hB₁, hB₂, fun m => ⟨hw₁ m, hw₂ m⟩, fun d users challenges ε n hu hc hlt =>
     Game.IndistinguishableWithin.not_of_lt n ⟨B₁, B₂⟩
-      (batchZeroExpAdversary F.toPrimeOrderGroupFamily) ⟨hw₁ n, hw₂ n⟩
-      (hlt.trans_le (F.inv_order_sub_le_advantage_multiUserBatchProbGame_zeroExp d hu hc))⟩
+      (batchUnitExpAdversary F.toPrimeOrderGroupFamily) ⟨hw₁ n, hw₂ n⟩
+      (hlt.trans_le (F.inv_order_sub_le_advantage_multiUserBatchProbGame_unitExp d hu hc))⟩
 
 /-- Group schedules whose order and non-zero user/challenge counts are frequently bounded
 (`∃ᶠ n in Filter.atTop, F.order (d n) ≤ M ∧ 1 ≤ users n ∧ 1 ≤ challenges n`) cannot satisfy
@@ -536,14 +503,14 @@ theorem not_indcpa_multiUserBatchProb_of_order_le (F : DecodablePrimeOrderGroupF
   intro hind
   obtain ⟨n₀, hn₀⟩ := hfreq.exists
   have hMpos : 0 < M := lt_of_lt_of_le (F.prime_order (d n₀)).pos hn₀.1
-  have hneg := hind (batchZeroExpAdversary F.toPrimeOrderGroupFamily)
-    (isPPT_batchZeroExpAdversary F.toPrimeOrderGroupFamily)
-  have hpow : Negligible fun n : ℕ => (2 : ℝ≥0) / 2 ^ n := by negligible
+  have hneg := hind (batchUnitExpAdversary F.toPrimeOrderGroupFamily)
+    (isPPT_batchUnitExpAdversary F.toPrimeOrderGroupFamily)
+  have hpow : Negligible fun n : ℕ => (1 : ℝ≥0) / 2 ^ n := by negligible
   refine not_negligible_of_frequently_ge (inv_ne_zero (Nat.cast_ne_zero.mpr hMpos.ne'))
     (hfreq.mono fun n hn => ?_) (hneg.add hpow)
   have hord : (M : ℝ≥0)⁻¹ ≤ (F.order (d n) : ℝ≥0)⁻¹ :=
     inv_anti₀ (Nat.cast_pos.mpr (F.prime_order (d n)).pos) (by exact_mod_cast hn.1)
-  have hlower := F.inv_order_sub_le_advantage_multiUserBatchProbGame_zeroExp d hn.2.1 hn.2.2
+  have hlower := F.inv_order_sub_le_advantage_multiUserBatchProbGame_unitExp d hn.2.1 hn.2.2
   exact hord.trans (le_tsub_add.trans (add_le_add hlower le_rfl))
 
 end Refutations

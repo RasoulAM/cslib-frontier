@@ -336,7 +336,7 @@ theorem map_taylor_parityFactorCleared {R : Type*} [CommRing R] (t Δ : R) (ℓ 
     (parityFactorCleared ℓ (Polynomial.C Δ) A_i).map (Polynomial.taylorAlgHom t).toRingHom =
       parityFactorCleared ℓ (Polynomial.C Δ) (Polynomial.taylor t A_i) := by
   have hhom := map_parityFactorCleared (Polynomial.taylorAlgHom t).toRingHom ℓ (Polynomial.C Δ) A_i
-  simpa only [AlgHom.toRingHom_eq_coe, RingHom.coe_coe, Polynomial.taylorAlgHom_apply,
+  simpa only [AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, Polynomial.taylorAlgHom_apply,
     Polynomial.taylor_C] using hhom
 
 /-- `Polynomial.taylor t` commutes with `univariateClearedParityCoord` by Taylor-shifting each
@@ -353,7 +353,7 @@ theorem taylor_univariateClearedParityCoord [Fintype ι] [DecidableEq ι] (I : F
     (clearedMonomialSumPoly d_den k (θ x i) (P i))
   calc Polynomial.taylor t (P0.coeff s)
       = (P0.map (Polynomial.taylorAlgHom t).toRingHom).coeff s := by
-        rw [Polynomial.coeff_map, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+        rw [Polynomial.coeff_map, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
           Polynomial.taylorAlgHom_apply]
     _ = _ := by
         dsimp only [P0]

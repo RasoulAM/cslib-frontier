@@ -14,10 +14,10 @@ public import Mathlib.Data.Fintype.BigOperators
 public import Mathlib.Data.Fintype.Pi
 public import Mathlib.Data.Nat.Bitwise
 
+import CslibFrontier.Foundations.Data.BitString.Basic
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Combinatorics.Colex
 import Mathlib.Data.Fintype.Card
 
 /-!
@@ -186,46 +186,15 @@ private theorem popSum_add_le : ∀ s a b : ℕ, a + b = s → b ≤ a →
 private def cubeCode {n : ℕ} (x : Fin n → Bool) : ℕ :=
   ∑ i : Fin n, if x i then 2 ^ i.val else 0
 
-private theorem cubeCode_lt_two_pow {n : ℕ} (x : Fin n → Bool) : cubeCode x < 2 ^ n := by
-  have hsum_lt : ∀ m : ℕ, ∑ j ∈ Finset.range m, 2 ^ j < 2 ^ m := fun m => by
-    induction m with
-    | zero => simp
-    | succ m ih =>
-      rw [Finset.sum_range_succ, pow_succ]
-      omega
-  calc cubeCode x
-      ≤ ∑ i : Fin n, 2 ^ i.val := Finset.sum_le_sum fun i _ => by cases x i <;> simp
-    _ = ∑ j ∈ Finset.range n, 2 ^ j := Fin.sum_univ_eq_sum_range (fun j => 2 ^ j) n
-    _ < 2 ^ n := hsum_lt n
+private theorem val_equivFin_cubeCode {n : ℕ} (x : Fin n → Bool) :
+    (BitString.equivFin n x).val = cubeCode x := by
+  rw [BitString.val_equivFin_eq_sum, cubeCode]
+  exact Finset.sum_congr rfl fun i _ => by cases x i <;> simp
 
-private theorem cubeCode_injective (n : ℕ) : Function.Injective (@cubeCode n) := fun x y h => by
-  have hsum : ∀ z : Fin n → Bool,
-      ∑ k ∈ (Finset.univ.filter fun i : Fin n => z i = true).image Fin.val, 2 ^ k =
-        cubeCode z := fun z => by
-    rw [Finset.sum_image (fun _ _ _ _ he => Fin.ext he), cubeCode, ← Finset.sum_filter]
-  have h1 : (Finset.univ.filter fun i : Fin n => x i = true).image Fin.val =
-      (Finset.univ.filter fun i : Fin n => y i = true).image Fin.val := by
-    apply Finset.geomSum_injective (n := 2) le_rfl
-    dsimp only
-    rw [hsum x, hsum y, h]
-  funext i
-  have hmem := Finset.ext_iff.mp h1 i.val
-  simp only [Finset.mem_image, Finset.mem_filter, Finset.mem_univ, true_and] at hmem
-  exact Bool.eq_iff_iff.mpr
-    ⟨fun hx => by
-      obtain ⟨_, hj, hji⟩ := hmem.mp ⟨i, hx, rfl⟩
-      exact Fin.ext hji ▸ hj,
-     fun hy => by
-      obtain ⟨_, hj, hji⟩ := hmem.mpr ⟨i, hy, rfl⟩
-      exact Fin.ext hji ▸ hj⟩
-
-private theorem cubeCode_equiv (n : ℕ) :
-    ∃ e : (Fin n → Bool) ≃ Fin (2 ^ n), ∀ x, (e x).val = cubeCode x :=
-  ⟨Equiv.ofBijective (fun x => ⟨cubeCode x, cubeCode_lt_two_pow x⟩)
-    ((Fintype.bijective_iff_injective_and_card _).mpr
-      ⟨fun _ _ h => cubeCode_injective n (congrArg Fin.val h), by
-        rw [Fintype.card_fun, Fintype.card_bool, Fintype.card_fin, Fintype.card_fin]⟩),
-    fun _ => rfl⟩
+private theorem cubeCode_injective (n : ℕ) : Function.Injective (@cubeCode n) := by
+  intro x y h
+  apply (BitString.equivFin n).injective
+  exact Fin.ext (by rw [val_equivFin_cubeCode, val_equivFin_cubeCode, h])
 
 private theorem natPopcount_cubeCode {n : ℕ} (x : Fin n → Bool) :
     natPopcount (cubeCode x) = (Finset.univ.filter fun i : Fin n => x i = true).card := by
@@ -318,12 +287,13 @@ theorem cubeEdge_handshake_and_binaryCubeSeg (n : ℕ) (S : Finset (Fin n → Bo
         Finset.card_filter_add_card_filter_not, Finset.card_univ, Fintype.card_fin]
     rw [Finset.sum_congr rfl hpt, Finset.sum_const, smul_eq_mul, mul_comm]
   · intro m hm
-    obtain ⟨e, he⟩ := cubeCode_equiv n
+    let e := BitString.equivFin n
     have hsurj : ∀ i ∈ Finset.range m,
         ∃ x, ∃ (_ : x ∈ binaryCubeSeg n m), cubeCode x = i := fun i hi => by
       have him := Finset.mem_range.mp hi
       have hcode : cubeCode (e.symm ⟨i, lt_of_lt_of_le him hm⟩) = i := by
-        rw [← he, e.apply_symm_apply]
+        rw [← val_equivFin_cubeCode]
+        exact congrArg Fin.val (e.apply_symm_apply _)
       exact ⟨e.symm ⟨i, lt_of_lt_of_le him hm⟩,
         Finset.mem_filter.mpr ⟨Finset.mem_univ _, lt_of_eq_of_lt hcode him⟩, hcode⟩
     have hcard : (binaryCubeSeg n m).card = m :=

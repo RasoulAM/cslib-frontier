@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Combinatorics.MinIsolation.BaseSix
 public import CslibFrontier.Foundations.Data.Nat.TwoAdicInterval
+public import CslibFrontier.Foundations.Data.Nat.TrailingZeros
 public import Mathlib.Logic.Function.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -49,7 +50,7 @@ variable {V P : Type*} {ℓ : ℕ}
 /-- Apply Hoza's layer-dependent factor to an already accumulated base-six weight. The
 vertex weight and streaming scan handle the layer-zero case separately. -/
 @[expose] def scaleAccumulatedWeight (layer accumulator : ℕ) : ℕ :=
-  6 ^ padicValNat 2 layer * accumulator
+  6 ^ trailingZeros layer * accumulator
 
 /-- The coefficient of one codeword bit in a positive layer. -/
 @[expose] def coefficient (i : ℕ) (j : Fin ℓ) : ℕ :=
@@ -70,7 +71,7 @@ private theorem vertexWeight_update (code : V → Fin ℓ → Bool) (seed : Fin 
     vertexWeight code (update seed j true) i v =
       vertexWeight code (update seed j false) i v + coefficient i j * (code v j).toNat := by
   simp only [vertexWeight, hi, ↓reduceIte]
-  exact MinIsolation.BaseSix.levelWeight_update (padicValNat 2 i) (code v) seed j
+  exact MinIsolation.BaseSix.levelWeight_update (trailingZeros i) (code v) seed j
 
 private theorem intervalWeight_update (code : V → Fin ℓ → Bool) (seed : Fin ℓ → Bool)
     (layers : Finset ℕ) (hpos : ∀ i ∈ layers, i ≠ 0) (column : ℕ → V) (j : Fin ℓ) :
@@ -96,10 +97,11 @@ private theorem intervalWeight_update_bounds (code : V → Fin ℓ → Bool) (se
       (∑ i ∈ (Icc a b).erase mid, (6 : ℕ) ^ multiplicity 2 i) * 6 ^ (ℓ - (j.val + 1)) := by
     rw [sum_mul]
     refine sum_le_sum fun i _ => ?_
-    cases code (column i) j <;> simp [coefficient, scaleAccumulatedWeight, Nat.padicValNat_def]
+    cases code (column i) j <;>
+      simp [coefficient, scaleAccumulatedWeight, trailingZeros_eq_multiplicity]
   have hdouble := (Nat.mul_le_mul_left 2 hsum).trans (Nat.mul_assoc 2 _ _ ▸ Nat.mul_le_mul_right
     (6 ^ (ℓ - (j.val + 1))) (two_mul_sum_six_pow_multiplicity_erase_le ha hm hmax))
-  simp only [coefficient, scaleAccumulatedWeight, Nat.padicValNat_def] at *
+  simp only [coefficient, scaleAccumulatedWeight, trailingZeros_eq_multiplicity] at *
   omega
 
 /-- The minimum weight of a member of a nonempty finite path family. -/
@@ -135,7 +137,7 @@ theorem minIntervalWeight_update_bounds (code : V → Fin ℓ → Bool) (seed : 
     d₀ + coefficient mid j * (code v j).toNat ≤ d₁ ∧
       d₁ ≤ d₀ + coefficient mid j * (code v j).toNat + coefficient mid j / 2 :=
   MinIsolation.BaseSix.minWeight_update_bounds
-    (fun p s => intervalWeight code s (Icc a b) (column p)) hne (m := padicValNat 2 mid)
+    (fun p s => intervalWeight code s (Icc a b) (column p)) hne (m := trailingZeros mid)
     (c := code v) seed j fun p hp =>
       hcolumn p hp ▸ intervalWeight_update_bounds code seed ha hm hmax (column p) j
 

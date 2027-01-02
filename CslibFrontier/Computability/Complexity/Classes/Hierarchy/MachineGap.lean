@@ -167,7 +167,7 @@ private theorem IsComputable.iterateWhile {α β γ : Type*}
   have hloop := computesTidily_iterateWhile (tm := tms)
     (w := fun n => encS (step^[n] (init a))) (r := r a) (t := tmax) (s := smax) (l := lmax)
     (fun n hn => by
-      simpa only [Function.iterate_succ_apply'] using TransformsTapes.mono
+      simpa only [Function.iterate_succ_apply'] using ComputesTidilyInTimeAndSpace.mono
         (htms (step^[n] (init a)))
         (Finset.le_sup (f := fun n => ts (step^[n] (init a))) (Finset.mem_Iic.mpr hn))
         (Finset.le_sup (f := fun n => ss (step^[n] (init a))) (Finset.mem_Iic.mpr hn)))

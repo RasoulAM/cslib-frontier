@@ -427,7 +427,7 @@ example (S : ∀ n, Set (Fin n → Bool)) :
     (∀ᶠ n in Filter.atTop, RectangleBias (S n) ((fun _ => 1 : ℕ → ℕ) n) (1 / 2)) ∧
       (fun n => Real.log ((fun _ => 1 : ℕ → ℕ) n)) =o[Filter.atTop] fun n => (n : ℝ) := by
   refine ⟨Filter.Eventually.of_forall fun n => rectangleBias_one_half _ _, ?_⟩
-  simpa only [Nat.cast_one, Real.log_one] using Asymptotics.isLittleO_zero _ _
+  simp
 
 /-- A set with no bias at all: on two bits, the inputs whose bits differ fill exactly half of
 every rectangle with both sides of size at least two. Such a rectangle cuts the two bits apart and

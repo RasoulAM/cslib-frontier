@@ -275,19 +275,21 @@ private def snapshot (label : ℕ) : Memory 64 6 :=
   fun a => ⟨(if a = 28 then 1 else if a = 29 then 0 else words[a.val]?.getD 63) % 64,
     Nat.mod_lt _ (by decide)⟩
 
-private def execute (label : ℕ) : Option (ℕ × List ℕ × List ℕ × List ℕ) :=
+private def execute (label : ℕ) : Option (ℕ × List ℕ × List ℕ × List ℕ × Usage) :=
   let kernels := layout.round.crcwKernels (P := 8) (w := 6) 45 (by decide) (by decide) (by decide)
   ((layout.solve kernels 4).run .minCrcw (snapshot label)).map fun out =>
     let column (b : Block 3 64) := List.ofFn fun i => (out.memory (b.cell i)).val
     ((out.memory layout.peel.flagRoot).val, column layout.round.graph.components.labels,
       column layout.peel.binary.tag,
       [ (out.memory (layout.peel.binary.left.cell 0)).val,
-        (out.memory (layout.peel.binary.right.cell 0)).val ] ++ column layout.peel.binary.done)
+        (out.memory (layout.peel.binary.right.cell 0)).val ] ++ column layout.peel.binary.done,
+      out.usage)
 
 -- The last mark occupies address 63. On the cyclic input both leaves
--- finish, including the unused address, and the next wave stalls.
-#guard execute 1 = some (0, [0, 1, 2], [1, 0, 0], [1, 2, 1, 1, 1])
-#guard execute 0 = some (1, [0, 0, 2], [1, 0, 0], [0, 2, 0, 1, 1])
+-- finish, including the unused address, and the next wave stalls. Each run
+-- reuses the final anchors, saving one publication (14 steps and 26 work).
+#guard execute 1 = some (0, [0, 1, 2], [1, 0, 0], [1, 2, 1, 1, 1], ⟨370, 654, 75⟩)
+#guard execute 0 = some (1, [0, 0, 2], [1, 0, 0], [0, 2, 0, 1, 1], ⟨371, 655, 75⟩)
 
 -- This one-vertex graph has two copies of its self-loop. Use the public
 -- theorem to derive the rejection bit with no equations or clash.

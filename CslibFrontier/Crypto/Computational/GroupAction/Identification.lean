@@ -1280,7 +1280,7 @@ end GroupActionFamily
 number modulo `q`. -/
 private def zmodNegFromWord (q : zmodTranslationFamily.Desc) (st : List Bool) :
     zmodTranslationFamily.Group q :=
-  -(ofBits st : ZMod (PNat.val q))
+  -(ofBits st : ZMod (Pos.val q))
 
 /-- Explicit PPT direct impersonator against parallel CSI-FiSh over `zmodTranslationFamily`:
 commits to `k n` copies of `base`, saves the encoded public key in `state`, and answers each

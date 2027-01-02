@@ -229,7 +229,8 @@ theorem ideal_comap_map_fixedSubalgebra_eq_self (hG : IsUnit (Fintype.card G : R
   let r (y : A) : FixedPoints.subalgebra R A G :=
     ⟨reynoldsLinearMap G hG y, reynoldsLinearMap_mem_fixedSubmodule hG y⟩
   have h : ∀ c : A, r (c * x) ∈ I := Submodule.span_induction
-    (s := (FixedPoints.subalgebra R A G).val.toRingHom '' I) (p := fun y _ => ∀ c, r (c * y) ∈ I)
+    (s := (FixedPoints.subalgebra R A G).val.toRingHom '' I)
+    (motive := fun y _ => ∀ c, r (c * y) ∈ I)
     (fun | _, ⟨a, ha, rfl⟩ => fun c =>
       (Subtype.ext (reynoldsLinearMap_mul_right_of_fixed hG c a.property) :
       r (c * a) = r c * a) ▸ I.mul_mem_left _ ha)

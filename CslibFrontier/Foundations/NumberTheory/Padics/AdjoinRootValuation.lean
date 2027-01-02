@@ -280,7 +280,7 @@ theorem isUnit_of_padicValuation_eq_one {x : AdjoinRoot (f.map (Int.castRingHom 
     (hx : x ∈ (padicValuation p hf hirr).integer) (h1 : padicValuation p hf hirr x = 1) :
     IsUnit (⟨x, hx⟩ : (padicValuation p hf hirr).integer) := by
   have := Fact.mk (irreducible_map_rat p hf hirr)
-  exact (Valuation.integer.integers _).isUnit_iff_valuation_eq_one.mpr h1
+  exact (Valuation.integer.isIntegers _).isUnit_iff_valuation_eq_one.mpr h1
 
 end AdjoinRoot
 

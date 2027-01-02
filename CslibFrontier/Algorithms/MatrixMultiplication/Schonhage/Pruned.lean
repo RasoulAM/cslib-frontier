@@ -622,7 +622,7 @@ private theorem sizeAt_under_zero (lam : Term) (s : Multiset PrunedCall) :
 private theorem sum_sizeAt (s : Multiset PrunedCall) (N : ℕ) (h : ∀ c ∈ s, c.vertex.1 < N) :
     (s.map fun c => c.passed.2.card).sum = ∑ k ∈ range N, sizeAt s k := by
   induction s using Multiset.induction_on with
-  | empty => simp [sizeAt]
+  | zero => simp [sizeAt]
   | cons c s ih =>
     simp only [sizeAt_cons, Multiset.map_cons, Multiset.sum_cons, sum_add_distrib]
     rw [ih fun c' hc' => h c' (Multiset.mem_cons_of_mem hc'), sum_ite_eq,

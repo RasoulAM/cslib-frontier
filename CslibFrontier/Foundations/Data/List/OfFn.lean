@@ -39,8 +39,10 @@ other keys may repeat. The key order need only be a partial order.
 * `List.Perm.key_ofFn_eq_of_rank`: a unique key occurs at its rank after sorting.
 * `List.Perm.apply_ofFn_eq_of_rank`: identify an entire entry at its sorted position.
 * `Cslib.ForMathlib.List.drop_ofFn_finSumFinEquiv`,
-  `Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv`: dropping prefixes and extracting
-  contiguous blocks from `List.ofFn` via `finSumFinEquiv` and `finProdFinEquiv`.
+  `Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv`,
+  `Cslib.ForMathlib.List.getD_ofFn_finProd`, `Cslib.ForMathlib.List.flatten_ofFn_ofFn`:
+  dropping prefixes, extracting contiguous blocks, reading row-major entries, and flattening nested
+  `List.ofFn` via `finSumFinEquiv` and `finProdFinEquiv`.
 
 ## References
 
@@ -186,5 +188,38 @@ theorem take_drop_ofFn_finSumFinEquiv {α : Type*} {trials m mVer : ℕ}
   simp only [List.getElem_take, List.getElem_drop, List.getElem_ofFn]
   congr 1
   exact Fin.ext (by simp [finSumFinEquiv, finProdFinEquiv, Nat.mul_comm, Nat.add_comm])
+
+/-- Reading flat row-major index `i * b + j` from a `finProdFinEquiv`-flattened `List.ofFn`
+recovers `f (⟨i, hi⟩, ⟨j, hj⟩)`. -/
+theorem getD_ofFn_finProd {α : Type*} {a b : ℕ} (f : Fin a × Fin b → α) (d : α)
+    {i j : ℕ} (hi : i < a) (hj : j < b) :
+    (List.ofFn fun k : Fin (a * b) => f (finProdFinEquiv.symm k)).getD (i * b + j) d =
+      f (⟨i, hi⟩, ⟨j, hj⟩) := by
+  have hidx : i * b + j < a * b := by
+    have h1 : (i + 1) * b ≤ a * b := Nat.mul_le_mul_right b hi
+    rw [Nat.add_one_mul] at h1
+    omega
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hidx, ↓reduceDIte, Option.getD_some]
+  rw [show (⟨i * b + j, hidx⟩ : Fin (a * b)) = finProdFinEquiv (⟨i, hi⟩, ⟨j, hj⟩) from
+      Fin.ext (by simp [finProdFinEquiv, Nat.mul_comm, Nat.add_comm]),
+    finProdFinEquiv.symm_apply_apply]
+
+/-- Flattening a nested `List.ofFn` over `Fin m` and `Fin n` equals a single `List.ofFn` over
+`Fin (m * n)` indexed via `finProdFinEquiv.symm`. -/
+theorem flatten_ofFn_ofFn {α : Type*} {m n : ℕ} (f : Fin m → Fin n → α) :
+    (List.ofFn fun i : Fin m => List.ofFn (f i)).flatten =
+      List.ofFn fun k : Fin (m * n) =>
+        f (finProdFinEquiv.symm k).1 (finProdFinEquiv.symm k).2 := by
+  symm
+  rw [List.ofFn_mul]
+  refine congrArg List.flatten (congrArg List.ofFn (funext fun i =>
+    congrArg List.ofFn (funext fun j => ?_)))
+  have hlt : i.val * n + j.val < m * n := by
+    have h1 : (i.val + 1) * n ≤ m * n := Nat.mul_le_mul_right n i.isLt
+    rw [Nat.add_one_mul] at h1
+    omega
+  rw [show (⟨i.val * n + j.val, hlt⟩ : Fin (m * n)) = finProdFinEquiv (i, j) from
+      Fin.ext (by simp [finProdFinEquiv, Nat.mul_comm, Nat.add_comm]),
+    finProdFinEquiv.symm_apply_apply]
 
 end Cslib.ForMathlib.List

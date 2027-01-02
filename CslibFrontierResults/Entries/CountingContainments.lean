@@ -7,9 +7,13 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.Classes.A0PP
+import CslibFrontier.Computability.Complexity.Classes.AmpMP
+import CslibFrontier.Computability.Complexity.Classes.APP
 import CslibFrontier.Computability.Complexity.Classes.BPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.BPPpath.ApproximateCounting
 import CslibFrontier.Computability.Complexity.Classes.BQP.Nondeterministic
+import CslibFrontier.Computability.Complexity.Classes.Few
 import CslibFrontier.Computability.Complexity.Classes.PostBQP
 import CslibFrontier.Computability.Complexity.Classes.QMA.Counting
 import CslibFrontier.Computability.Complexity.RealAlgebraic.ETRCounting
@@ -19,6 +23,34 @@ import CslibFrontier.Computability.Complexity.RealAlgebraic.TwoBlockCounting
 /-!
 # Counting characterizations and containments for encoded decision languages
 -/
+
+register_result "few-subset-spp" where
+  title := "Few is contained in SPP"
+  topic := "counting complexity"
+  sources := [
+    { paper := FennerFortnowKurtz1994, theorem := "Corollary 5.10",
+      locator := "July 12, 1992 author manuscript, p. 20; Definitions 2.4 and 5.1, pp. 7 and 16" }
+  ]
+  theorems := [Cslib.Complexity.Few_subset_SPP]
+  scope := "The source treats ordinary languages over words. Lean uses encoded languages, \
+    specializing to bit strings with the identity encoding. Verifier counts and their \
+    differences have existing native counting-machine characterizations. The deterministic \
+    predicate reads a binary count; the proof uses unary candidate indices and an \
+    alternating-binomial indicator in place of the source's product of two binomial coefficients."
+
+register_result "ph-subset-ampmp" where
+  title := "The polynomial hierarchy is contained in AmpMP"
+  topic := "counting complexity"
+  sources := [
+    { paper := GreenKoblerReganSchwentickToran1995,
+      theorem := "PH containment in the proof of Proposition 4.7",
+      locator := "Author-hosted manuscript, §4, p. 14; carry from Proposition 4.2, p. 10" }
+  ]
+  theorems := [Cslib.Complexity.PH_subset_AmpMP]
+  review := .recorded
+  scope := "For every input encoding, Toda's arbitrary-error parity representation on the \
+    unary-padded input gives one #P function and one FP offset that isolate the decision bit \
+    between m zero slots on each side. This proves the containment, not lowness."
 
 register_result "qma-subset-a0pp" where
   title := "QMA is contained in A₀PP"
@@ -41,6 +73,53 @@ register_result "qma-subset-a0pp" where
     a pure quantum witness, completeness at least 2/3 and soundness at most 1/3 yields a GapP \
     function with a signed binary FP threshold. The source uses strict error inequalities."
 
+register_result "awpp-subset-a0pp" where
+  title := "AWPP is contained in A₀PP"
+  topic := "counting complexity"
+  sources := [
+    { paper := Vyalyi2003, theorem := "Observation following Definition 2",
+      locator := "ECCC TR03-021, §1, p. 3; AWPP argument on p. 4" }
+  ]
+  theorems := [Cslib.Complexity.AWPP_subset_A0PP]
+  review := .agentReviewed
+  reviewNote := "Independent six-point source check by codex-awpp-primary-24446 (agent, not \
+    human review) against Vyalyi's 3 April 2003 manuscript, §1, pp. 3–4 (archived ECCC PDF, \
+    SHA-256 d4daccdf5635c732): \
+    https://github.com/cslib-community/cslib-frontier/pull/24446#pullrequestreview-6553609434"
+  scope := "For every input encoding, Lean uses differences of verifier counts and AWPP's \
+    dyadic denominator N rather than the paper's general FP denominator. The two membership \
+    decision inequalities become strict since three divides neither N nor 2N. The range bounds \
+    0 ≤ g ≤ N still allow equality. Gap 3g and binary FP threshold 2N avoid rounding the \
+    threshold up to the gap on members."
+
+register_result "awpp-subset-app" where
+  title := "AWPP is contained in APP"
+  topic := "counting complexity"
+  sources := [
+    { paper := Fenner2003, theorem := "Corollary 3.6, with Definition 1.3 and Theorem 1.4",
+      locator := "June 16, 2003 author manuscript, §1, p. 3 and §3.2, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.AWPP_subset_APP]
+  scope := "Fenner's June 16, 2003 author manuscript \
+    (https://www.cse.sc.edu/~fenner/papers/awpp.pdf, \
+    SHA-256 123f7b365cb6e589584b5196d8a1d019a50f9a742c03792f7c1b63b454e5e4fc). \
+    The constant-error AWPP witness and the padded APP witnesses use differences of \
+    polynomial-time verifier counts. One pair of APP witnesses per natural-coefficient error \
+    polynomial works uniformly over all inputs and all unary padding lengths at least the \
+    encoded input length."
+
+register_result "app-subset-pp" where
+  title := "APP is contained in PP"
+  topic := "counting complexity"
+  original := true
+  sources := [
+    { paper := Fenner2003, theorem := "Definition 1.3 and forward proof of Corollary 3.7",
+      locator := "June 16, 2003 author manuscript, §1, p. 3 and §3.2, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.APP_subset_PP]
+  scope := "Direct sign test after choosing constant error exponent two and using APP's \
+    witnesses at the encoded input length. This does not claim Li's stronger PP-lowness result."
+
 register_result "a0pp-subset-pp" where
   title := "A₀PP is contained in PP"
   topic := "counting complexity"
@@ -58,6 +137,18 @@ register_result "a0pp-subset-pp" where
     d4daccdf5635c732)."
   scope := "The GapP value exceeds the polynomial-time threshold on members and lies in \
     [0, T(x)/2) on nonmembers. Subtracting the threshold gives the sign test for PP."
+
+register_result "coceqp-subset-a0pp" where
+  title := "coC₌P is contained in A₀PP"
+  topic := "counting complexity"
+  sources := [
+    { paper := Vyalyi2003, theorem := "Observation following Definition 2",
+      locator := "ECCC TR03-021 (3 April 2003), §1, p. 3; doubled-square witness on p. 4" }
+  ]
+  theorems := [Cslib.Complexity.coCeqP_subset_A0PP]
+  scope := "For every injective input encoding, a nonzero test of a difference of two verifier \
+    counts becomes the strict A₀PP threshold test. The doubled squared gap is zero on \
+    nonmembers and at least two on members, with constant signed binary threshold one."
 
 register_result "nqp-eq-coceqp" where
   title := "NQP equals coC₌P"

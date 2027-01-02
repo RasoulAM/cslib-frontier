@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.WordRAM.Structured
 import CslibFrontier.Algorithms.WordRAM.Histogram
 import CslibFrontier.Computability.WordRAM.Record
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
-import CslibFrontier.Foundations.Data.List.Counting
+import CslibFrontier.Foundations.Data.List.SortedCount
 import Mathlib.Data.List.GetD
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
@@ -97,15 +97,6 @@ structure Input where
 @[simp] theorem length_encode (inp : Input) : inp.encode.length = inp.last.length + 2 := by
   simp [Input.encode]
 
-private theorem countP_lt_succ (L : List ℕ) (b : ℕ) :
-    L.countP (· < b + 1) = L.countP (· < b) + L.count b := by
-  have hlt : L.countP (fun a => ¬ a = b ∧ a < b + 1) = L.countP (· < b) :=
-    List.countP_congr fun a _ => by simp only [decide_eq_true_eq]; omega
-  have heq : L.countP (fun a => a < b + 1 ∧ a = b) = L.count b := by
-    rw [List.count_eq_countP]
-    exact List.countP_congr fun a _ => by simp only [decide_eq_true_eq, beq_iff_eq]; omega
-  simpa only [hlt, heq] using (List.countP_and_not_add_countP_and (· < b + 1) (· = b) L).symm
-
 private theorem lfMap_le_length (L : List ℕ) {r : ℕ} (hr : r < L.length) :
     lfMap L r ≤ L.length := by
   have hc : L[r]? = some L[r] := List.getElem?_eq_getElem hr
@@ -113,9 +104,8 @@ private theorem lfMap_le_length (L : List ℕ) {r : ℕ} (hr : r < L.length) :
   simp only
   have htake : (L.take r).count L[r] ≤ L.count L[r] :=
     (List.take_sublist r L).count_le L[r]
-  have hsum := countP_lt_succ L L[r]
-  have hle : L.countP (· < L[r] + 1) ≤ L.length := List.countP_le_length
-  omega
+  have hsum := Cslib.ForMathlib.List.countP_lt_add_count_eq_countP_le L L[r]
+  exact (Nat.add_le_add_left htake _).trans (hsum.trans_le List.countP_le_length)
 
 /-! ## Register layout (`Fin 16`, `Basis.standard`) -/
 
@@ -368,7 +358,11 @@ private theorem exec_prefixSumC {w : ℕ} (x : Data 16) (L : List ℕ)
     have hread : m (x.regs cBase + j) = L.count j := by
       rw [hm, cTableMem, writeWords_of_not_owns (by simp [Block.Owns])]
       exact hcnt _ hlt
-    have hsum : L.countP (· < j) + L.count j = L.countP (· < j + 1) := (countP_lt_succ L j).symm
+    have hsum : L.countP (· < j) + L.count j = L.countP (· < j + 1) := by
+      rw [Cslib.ForMathlib.List.countP_lt_add_count_eq_countP_le]
+      refine List.countP_congr fun x _ => ?_
+      simp only [decide_eq_true_eq]
+      omega
     have hsum_le : L.countP (· < j + 1) ≤ L.length := List.countP_le_length
     wram_exec * [prefixSumBody, ho, hj_eq, hacc, hread]
     refine ⟨by wram_simp, by wram_simp [hsum], ?_⟩

@@ -127,24 +127,28 @@ private example (x : RestartInput) :
       encProd encUnary (encProd encUnary (encProd encUnary (encProd encUnary encUnary)))
         (x.k, x.inputLength, x.c, x.index, x.fuel) := rfl
 
-/-- A deterministic multitape machine decides whether the full restart threshold fits the fuel
-in time polynomial in the length of the five encoded operands. -/
-theorem computableInPolyTime_restartTest :
-    ComputableInPolyTime (fun x : RestartInput => decide
-      (Resources.base x.k x.inputLength (Isolation.budget x.c x.k) x.index ≤ x.fuel))
-      encRestartInput encBool := by
+/-- Compute the unary block size without writing the exponential denominator in unary. -/
+theorem computableInPolyTime_block :
+    ComputableInPolyTime (fun x : RestartInput => Rates.block (x.k + 1) x.index)
+      encRestartInput encUnary := by
   have hm : ComputableInPolyTime (fun x : RestartInput => x.k + 1)
       encRestartInput encUnary := by polytime
   have hq : ComputableInPolyTime (fun x : RestartInput => Rates.block (x.k + 1) x.index)
       encRestartInput encNat := by
     simp only [Rates.block, Nat.ceilDiv_eq_add_pred_div]
     polytime
-  have hb : ComputableInPolyTime (fun x : RestartInput => Rates.block (x.k + 1) x.index)
-      encRestartInput encUnary := by
-    apply (binary_min_unary' hm hq).of_enc_eq
-    intro x
-    exact congrArg encUnary (min_eq_right (Rates.block_bounds (i := x.index)
-      (Nat.succ_pos x.k)).2.1).symm
+  apply (binary_min_unary' hm hq).of_enc_eq
+  intro x
+  exact congrArg encUnary (min_eq_right (Rates.block_bounds (i := x.index)
+    (Nat.succ_pos x.k)).2.1).symm
+
+/-- A deterministic multitape machine decides whether the full restart threshold fits the fuel
+in time polynomial in the length of the five encoded operands. -/
+theorem computableInPolyTime_restartTest :
+    ComputableInPolyTime (fun x : RestartInput => decide
+      (Resources.base x.k x.inputLength (Isolation.budget x.c x.k) x.index ≤ x.fuel))
+      encRestartInput encBool := by
+  have hb := computableInPolyTime_block
   have hw : ComputableInPolyTime (fun x : RestartInput => Isolation.width x.c x.k)
       encRestartInput encUnary := by
     unfold Isolation.width

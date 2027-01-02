@@ -26,7 +26,10 @@ that corrupting `andProd` falsifies `Preproc.Valid`. Over `GaloisField 2 4`, `wi
 achieves the malicious-garbler soundness bound `1 / 16` with exact equality (`witness_wrk17_gf16`).
 Additional deep-chain witnesses check linear-time kernel computation for `Preproc.mkHonest`,
 `trace`, and `eval` on 14-gate fanout-2 and linear XOR chains, a 12-output XOR chain, and a
-10-gate fanout-2 AND chain (including abort and forgery at the final gate). -/
+10-gate fanout-2 AND chain (including abort and forgery at the final gate). Finally, a 2-AND-gate
+both-flipped witness (`twoAndC`, `twoAndBothFlipped`) checks that
+`trace_honest_or_first_flipped_gate` returns the minimal first flipped gate `g0` with honest inputs
+and earlier wires, excluding the second flipped gate `g1`. -/
 
 -- This regression module checks ordinary imports and exports no test fixtures.
 set_option linter.privateModule false
@@ -517,5 +520,78 @@ example : ∀ x : Fin 2 → Bool,
     eval C H P Gbad (inputLabels P x) x = none ∧
     eval C H (P.rekeyB 0) Gbad (inputLabels P x) x = some ![!(x 0 && x 1)] := by
   decide
+
+/-! ### First-Flipped-Gate Minimality and Input-Honesty Witness -/
+
+/-- Two-AND-gate circuit `g0 = AND(x₀, x₁)`, `g1 = AND(g0, x₁)` on `2` inputs. -/
+private def twoAndC : Circuit HalfGates.signature 2 1 :=
+  ⟨(Program.empty.gate ⟨HalfGates.Op.and, ![Wire.input 0, Wire.input 1]⟩).gate
+    ⟨HalfGates.Op.and, ![Wire.gate ⟨0, by decide⟩, Wire.input 1]⟩,
+    fun _ => Wire.gate ⟨1, by decide⟩⟩
+
+/-- Malicious garbled circuit flipping `sA` on both AND gates `g0` and `g1` of `twoAndC`. -/
+private def twoAndBothFlipped (P : Preproc twoAndC (ZMod 2)) : Garbled twoAndC (ZMod 2) :=
+  let G := garble twoAndC (zeroHash twoAndC.size) P
+  { G with table := fun g α β => { G.table g α β with bit := !(G.table g α β).bit } }
+
+/-- Positive and negative witness for `trace_honest_or_first_flipped_gate` on `twoAndC` when both
+AND gates `g0` and `g1` flip `sA`: the dichotomy uniquely returns `g0` with honest inputs and
+earlier wires, whereas `g1` also flips `sA` but has a dishonest left input (`g0`) and fails
+minimality. -/
+theorem witness_twoAndC_first_flipped_gate :
+    let P := deepPreproc twoAndC 1
+    let H := zeroHash twoAndC.size
+    let G := twoAndBothFlipped P
+    let x : Fin 2 → Bool := ![true, true]
+    let g0 : AndGate twoAndC := ⟨⟨0, by decide⟩, rfl⟩
+    let g1 : AndGate twoAndC := ⟨⟨1, by decide⟩, rfl⟩
+    (∃ g : AndGate twoAndC,
+      g = g0 ∧
+      (∀ w : Wire 2 twoAndC.size, w.toNat < (Wire.gate g.val : Wire 2 twoAndC.size).toNat →
+        (trace twoAndC H P G (inputLabels P x) x w).maskedBit =
+          (twoAndC.program.trace HalfGates.interpretation x w ^^ (P.wireMask w).secret)) ∧
+      (trace twoAndC H P G (inputLabels P x) x (HalfGates.left twoAndC g.val)).maskedBit =
+        (twoAndC.program.trace HalfGates.interpretation x (HalfGates.left twoAndC g.val) ^^
+          (P.wireMask (HalfGates.left twoAndC g.val)).secret) ∧
+      (trace twoAndC H P G (inputLabels P x) x (HalfGates.right twoAndC g.val)).maskedBit =
+        (twoAndC.program.trace HalfGates.interpretation x (HalfGates.right twoAndC g.val) ^^
+          (P.wireMask (HalfGates.right twoAndC g.val)).secret) ∧
+      (traceGateDec twoAndC H P G (inputLabels P x) x g).bit ≠
+        (P.andRowAuthBit g
+          (trace twoAndC H P G (inputLabels P x) x (HalfGates.left twoAndC g.val)).maskedBit
+          (trace twoAndC H P G (inputLabels P x) x (HalfGates.right twoAndC g.val)).maskedBit).rA) ∧
+    (traceGateDec twoAndC H P G (inputLabels P x) x g1).bit ≠
+      (P.andRowAuthBit g1
+        (trace twoAndC H P G (inputLabels P x) x (HalfGates.left twoAndC g1.val)).maskedBit
+        (trace twoAndC H P G (inputLabels P x) x (HalfGates.right twoAndC g1.val)).maskedBit).rA ∧
+    (trace twoAndC H P G (inputLabels P x) x (HalfGates.left twoAndC g1.val)).maskedBit ≠
+      (twoAndC.program.trace HalfGates.interpretation x (HalfGates.left twoAndC g1.val) ^^
+        (P.wireMask (HalfGates.left twoAndC g1.val)).secret) := by
+  dsimp only
+  set P := deepPreproc twoAndC 1
+  set H := zeroHash twoAndC.size
+  set G := twoAndBothFlipped P
+  set x : Fin 2 → Bool := ![true, true]
+  have hP : P.Valid := Preproc.mkHonest_valid twoAndC 1 1 _ _ _
+  have hIn : ∀ i : Fin 2, (G.inOpen i).bit = (P.wireMask (.input i)).rA := fun _ => rfl
+  rcases trace_honest_or_first_flipped_gate twoAndC H P hP G (inputLabels P x) x hIn with
+      hAll | ⟨g, hEarlier, hL, hR, hMin, hFlip⟩
+  · exfalso
+    have h0 := hAll (.gate ⟨0, by decide⟩)
+    revert h0
+    decide
+  · have hg0 : g = ⟨⟨0, by decide⟩, rfl⟩ := by
+      rcases g with ⟨⟨i, hi⟩, hop⟩
+      match i with
+      | 0 => rfl
+      | 1 =>
+        exfalso
+        have h0 := hMin ⟨⟨0, by decide⟩, rfl⟩ (show (⟨0, by decide⟩ : Fin twoAndC.size) < ⟨1, hi⟩
+          from Nat.zero_lt_one)
+        revert h0
+        decide
+    refine ⟨⟨g, hg0, hEarlier, hL, hR, hFlip⟩, ?_, ?_⟩
+    · decide
+    · decide
 
 end CslibFrontierTests.GarblingWRK17

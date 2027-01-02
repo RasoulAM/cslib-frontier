@@ -9,7 +9,9 @@ module
 -- vendored: `ConfinedRun.confined` is stated with the cells visited by a run path since cslib #1122
 
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.RepeatUntilBlank
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.TransformsTapes
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Run
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 /-!
 # Confined runs
@@ -18,8 +20,8 @@ The addition of Christian Reitwiessner's branch `crei/tidy-universal` to
 `Cslib.Computability.Machines.Turing.MultiTape.Plumbing.RepeatUntilBlank`: a run between two
 configurations that keeps every head within a window, which loops built like
 `Turing.MultiTapeTM.repeatUntilBlank` accumulate round by round. The branch also reproves
-`Turing.MultiTapeTM.transformsTapes_repeatUntilBlank` through confined runs; that proof is not
-copied.
+the original `Turing.MultiTapeTM.transformsTapes_repeatUntilBlank` through confined runs.
+That proof stays on the branch.
 
 A short excursion stays within the distance its heads can travel. Successive excursions
 within one interval compose without increasing the radius.
@@ -32,6 +34,29 @@ within one interval compose without increasing the radius.
 namespace Turing.MultiTapeTM
 
 variable {k : ℕ} {Symbol State : Type*} {input : List Symbol}
+
+/-- Let `P n` be a loop invariant after `n` rounds, on the words on the tapes and the word emitted
+so far. If each round `n < rounds` takes `P n` to `P (n + 1)` and leaves tape `i` non-empty, and
+the round after that takes `P rounds` to `R` and empties tape `i`, then `repeatUntilBlank i tm`
+takes `P 0` to `R`.
+
+Each of the `rounds + 1` rounds takes at most `t + 1` steps. No head leaves `[-s, s]`, since every
+round starts with all heads at cell `0` and uses at most `s` cells. -/
+public theorem transformsInSpace_repeatUntilBlank (i : Fin k) {tm : MultiTapeTM k Symbol State}
+    {P : ℕ → (input : List Symbol) → (Fin k → List Symbol) → List Symbol → Prop}
+    {R : (input : List Symbol) → (Fin k → List Symbol) → List Symbol → Prop} {rounds t s : ℕ}
+    (hround : ∀ n < rounds, ∀ emitted, TransformsInSpace tm (fun input ws => P n input ws emitted)
+      (fun input _ ws' e => P (n + 1) input ws' (emitted ++ e) ∧ ws' i ≠ []) t s)
+    (hstop : ∀ emitted, TransformsInSpace tm (fun input ws => P rounds input ws emitted)
+      (fun input _ ws' e => R input ws' (emitted ++ e) ∧ ws' i = []) t s) :
+    TransformsInSpace (repeatUntilBlank i tm) (fun input ws => P 0 input ws [])
+      (fun input _ ws' emitted => R input ws' emitted)
+      ((rounds + 1) * (t + 1)) (2 * k * s + k) := by
+  refine (transformsTapes_repeatUntilBlank i (P := P) (R := R)
+    (fun n hn e => (hround n hn e).withinWindow)
+    (fun e => (hstop e).withinWindow)).inSpace ?_
+  rw [Finset.sum_const_nat (fun _ _ => card_window s), Finset.card_univ, Fintype.card_fin,
+    Nat.mul_add, Nat.mul_one, ← Nat.mul_assoc, Nat.mul_comm k 2]
 
 /-- `M` runs from `start` to `finish` in `steps` steps, with every head within `[-r, r]`. -/
 public structure ConfinedRun (M : MultiTapeTM k Symbol State)

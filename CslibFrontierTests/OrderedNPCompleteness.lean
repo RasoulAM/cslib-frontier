@@ -341,13 +341,13 @@ private theorem mem_zero_and_one_of_ncard_two {s : Set (Fin 2)} (hs : s.ncard = 
   · have h1 : (1 : Fin 2) ∉ s := fun h1 => hnot ⟨h0, h1⟩
     have hle := Set.ncard_le_ncard (t := {(0 : Fin 2)}) (fun x hx => by
       fin_cases x
-      · exact Set.mem_singleton _
+      · exact Set.mem_singleton_self _
       · exact absurd hx h1)
     simp only [Set.ncard_singleton] at hle; omega
   · have hle := Set.ncard_le_ncard (t := {(1 : Fin 2)}) (fun x hx => by
       fin_cases x
       · exact absurd hx h0
-      · exact Set.mem_singleton _)
+      · exact Set.mem_singleton_self _)
     simp only [Set.ncard_singleton] at hle; omega
 
 /-- `FO.sizedGraph` boundaries (`size = ∅`, `size = univ`) and diagonal loop suppression in

@@ -576,7 +576,8 @@ example : ∃ σ : Variable → Bool, (rawFormula crossedSource).eval σ = true 
     σ ((10, 34), Sum.inr (CNF.PairedCrossover.terminal 0 0)) = true ∧
     σ ((10, 34), Sum.inr (CNF.PairedCrossover.terminal 2 0)) = false := by
   let τ : ℕ → Bool := fun v => v == 0
-  obtain ⟨σ, hcompat, hord, hcross⟩ := exists_compatible_assignment crossed_width crossed_count τ
+  let σ := extendAssignment crossedSource τ
+  obtain ⟨hcompat, hord, hcross⟩ := extendAssignment_compatible crossed_width crossed_count τ
   have hh := hcompat ⟨0, 0, (0, true)⟩ (by decide)
     (fun lane => (signal (crossingSites crossedSource) (10, 34) (9, 34) lane,
       signal (crossingSites crossedSource) (10, 34) (11, 34) lane)) (by

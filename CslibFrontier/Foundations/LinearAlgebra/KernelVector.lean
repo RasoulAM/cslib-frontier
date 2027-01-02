@@ -243,7 +243,7 @@ private theorem SpansKernel.kernelStep {R : Set (Fin n → F)} {N : Fin n → Fi
   exists_eq_sum v hv :=
     (exists_eq_sum_kernelStep_iff a N v).2
       ⟨hN.exists_eq_sum v fun a' ha' => hv a' (Set.mem_insert_of_mem a ha'),
-        hv a (Set.mem_insert a R)⟩
+        hv a (Set.mem_insert_self a R)⟩
 
 /-- After processing the first `k` rows, the family spans their common kernel. -/
 private theorem spansKernel_kernelBasisUpTo (A : Matrix (Fin r) (Fin n) F) (k : ℕ) :

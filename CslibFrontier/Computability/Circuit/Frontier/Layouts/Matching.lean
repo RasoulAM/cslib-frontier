@@ -687,9 +687,9 @@ theorem ncard_matchingKey_pred_le [Finite V] [Finite E]
           (hp : p (pairKey (score x₁) (score x₂) (score y₁) (score y₂))) :
           u ∈ Efin.biUnion hit := by
         rcases pairKey_mem (score x₁) (score x₂) (score y₁) (score y₂) with h | h | h | h
-        · exact hmem x₁ (h ▸ hp) (hhit (hu.symm.subset (mem_insert x₁ _)).1).1
+        · exact hmem x₁ (h ▸ hp) (hhit (hu.symm.subset (mem_insert_self x₁ _)).1).1
         · exact hmem x₂ (h ▸ hp) (hhit (hu.symm.subset (mem_insert_of_mem _ rfl)).1).1
-        · exact hmem y₁ (h ▸ hp) (hmate ▸ (hhit (hw.symm.subset (mem_insert y₁ _)).1).2)
+        · exact hmem y₁ (h ▸ hp) (hmate ▸ (hhit (hw.symm.subset (mem_insert_self y₁ _)).1).2)
         · exact hmem y₂ (h ▸ hp) (hmate ▸ (hhit (hw.symm.subset (mem_insert_of_mem _ rfl)).1).2)
       rcases hev with rfl | rfl
       · exact hpair hsrc htgt (mate_tgt hM hloop heM) (hks ▸ hpv)
@@ -709,8 +709,9 @@ theorem ncard_matchingKey_pred_le [Finite V] [Finite E]
           · exact h'.symm ▸ (max_choice (score e₀) (score e₁)).imp id Or.inl
           · exact Or.inr (Or.inr h')
       rcases hmed with h | h | h
-      · exact hmem e₀ (h ▸ hpv) (hhit (hinc.symm.subset (mem_insert e₀ _))).1
-      · exact hmem e₁ (h ▸ hpv) (hhit (hinc.symm.subset (mem_insert_of_mem _ (mem_insert e₁ _)))).1
+      · exact hmem e₀ (h ▸ hpv) (hhit (hinc.symm.subset (mem_insert_self e₀ _))).1
+      · exact hmem e₁ (h ▸ hpv)
+          (hhit (hinc.symm.subset (mem_insert_of_mem _ (mem_insert_self e₁ _)))).1
       · exact hmem e₂ (h ▸ hpv)
           (hhit (hinc.symm.subset (mem_insert_of_mem _ (mem_insert_of_mem _ rfl)))).1
   have h1 : {v | p (G.matchingKey M score v)} =

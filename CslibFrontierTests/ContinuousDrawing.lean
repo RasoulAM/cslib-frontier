@@ -230,7 +230,7 @@ example :
   have h₀ := htime ⟨0, by decide⟩
   have h₁ := htime ⟨1, by decide⟩
   exact ⟨cuts, h₀.1, h₀.2, h₁.1, h₁.2,
-    fun v hv hm => Set.disjoint_left.mp (hclear v hv) hm (mem_singleton _)⟩
+    fun v hv hm => Set.disjoint_left.mp (hclear v hv) hm (mem_singleton_self _)⟩
 
 -- The adjacent edges keep distinct contacts at their shared vertex and miss the isolated disk.
 example :
@@ -484,7 +484,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (sphe
     exact (hj z (mem_insert_of_mem _ hz) w (mem_insert_of_mem _ hw)).mpr
       ((hcircle.joinedIn z hz w hw).mono houter)
   · intro z hz hjoin
-    have horig := (hj 0 (mem_insert _ _) z (mem_insert_of_mem _ hz)).mp hjoin
+    have horig := (hj 0 (mem_insert_self _ _) z (mem_insert_of_mem _ hz)).mp hjoin
     exact not_joinedIn_loopDrawing_compl_of_norm
       (by rw [mem_sphere_zero_iff_norm.mp hz]; norm_num) horig
 
@@ -628,7 +628,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.rad
     loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl
       (show (0 : ℝ) < 1 / 100 by norm_num) hK hKvertex
   have hsmall v hv := (hscale v hv).1.trans_le (hscale v hv).2
-  have h0W : (0 : ℂ) ∈ W := hKW (mem_insert _ _)
+  have h0W : (0 : ℂ) ∈ W := hKW (mem_insert_self _ _)
   have h0cut : (0 : ℂ) ∉ cuts.support := by
     intro hm
     have hmem : (0 : ℂ) ∈ cuts.support ∩ W := ⟨hm, h0W⟩
@@ -642,7 +642,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.rad
   have hcomponent : connectedComponentIn cuts.supportᶜ (0 : ℂ) = (e C).val :=
     (connectedComponentIn_eq (hz.symm ▸ h0component)).symm.trans hz
   have hm : (-1 : ℂ) ∈ frontier C.val ∩ W :=
-    ⟨hboundary, hKW (mem_insert_of_mem _ (mem_singleton _))⟩
+    ⟨hboundary, hKW (mem_insert_of_mem _ (mem_singleton_self _))⟩
   rw [hfrontiers C] at hm
   exact ⟨cuts, hsmall, h0cut, hcomponent.symm ▸ hm.1⟩
 -- Every component of the cut complement of the embedded loop has a sector representative.
@@ -865,7 +865,7 @@ example : let z : ℂ := (1 / 2 : ℝ)
   have hhalf : half ∈ Ioo (0 : unitInterval) 1 :=
     ⟨(by norm_num : (0 : ℝ) < 1 / 2), (by norm_num : (1 / 2 : ℝ) < 1)⟩
   have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
-  obtain ⟨_, P, _, _, r, _, ei, f, _, _, hsupport, _, _, _, _, _, _, _, _, _, hside⟩ :=
+  obtain ⟨_, P, _, _, r, _, ei, f, _, _, _, hsupport, _, _, _, _, _, _, _, _, _, hside⟩ :=
     drawing_embedding.exists_face_map_with_edge_side_accesses hdecl (by decide)
       (fun _ => half) (fun _ => hhalf)
   let d : twoEdges.Dart := (⟨0, by decide⟩, false)
@@ -890,3 +890,44 @@ example : let z : ℂ := (1 / 2 : ℝ)
   · simpa only [hsupport, Path.cast_coe] using hp
   · simpa only [hsupport, Path.cast_coe] using hq
   · rw [← hsupport, ← hx, hF, hy]
+
+-- The subdivided witness declares all endpoints, separating disks at the marked midpoint and
+-- original endpoint, whereas stripping declared vertices fails the endpoint-declaration check.
+example :
+    ∃ (H : Graph) (P : H.ContinuousDrawing) (R : P.DiskCuts) (u v : ℕ),
+      u ∈ H.vertices ∧ v ∈ H.vertices ∧ u ≠ v ∧
+        P.vertex u = ((1 / 2 : ℝ) : ℂ) ∧ P.vertex v = (1 : ℂ) ∧
+        Disjoint (closedBall (P.vertex u) (R.radius u))
+          (closedBall (P.vertex v) (R.radius v)) := by
+  let half : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
+  have hhalf : half ∈ Ioo (0 : unitInterval) 1 :=
+    ⟨(by norm_num : (0 : ℝ) < 1 / 2), (by norm_num : (1 / 2 : ℝ) < 1)⟩
+  have hdecl : ∀ v ∈ twoEdges.incidenceVertices, v ∈ twoEdges.vertices := by decide
+  obtain ⟨H, P, _, R, _, _, ei, _, _, _, hH, _, _, hroute, _, _, _, _, _, _, _, hside⟩ :=
+    drawing_embedding.exists_face_map_with_edge_side_accesses hdecl (by decide)
+      (fun _ => half) (fun _ => hhalf)
+  let d : twoEdges.Dart := (⟨0, by decide⟩, false)
+  let a := Graph.subdivisionFaceDartEquiv ei (d, true)
+  have hu : a.vertex ∈ H.vertices := Graph.RotationSystem.vertex_mem hH a
+  have hv : a.reverse.vertex ∈ H.vertices := Graph.RotationSystem.vertex_mem hH a.reverse
+  have hpu : P.vertex a.vertex = ((1 / 2 : ℝ) : ℂ) :=
+    (hside d).2.1.trans (congrArg Complex.ofReal (zero_add (1 / 2 : ℝ)))
+  have hpv : P.vertex a.reverse.vertex = (1 : ℂ) := by
+    have h1 := hroute d.1 true 1
+    have hsrc : P.route (ei (d.1, true)) 1 = P.vertex a.reverse.vertex :=
+      (P.route (ei (d.1, true))).target
+    have hrhs : drawing.route d.1 (Icc.convexComb half 1 1) = (1 : ℂ) := by
+      have hc : Icc.convexComb half 1 1 = 1 := Subtype.ext (by simp [Icc.convexComb])
+      rw [hc]
+      exact (drawing.route d.1).target
+    exact hsrc.symm.trans (h1.trans hrhs)
+  have hne : a.vertex ≠ a.reverse.vertex := fun h => by
+    have hval : ((1 / 2 : ℝ) : ℂ) = (1 : ℂ) := hpu.symm.trans ((congrArg P.vertex h).trans hpv)
+    norm_num at hval
+  exact ⟨H, P, R, a.vertex, a.reverse.vertex, hu, hv, hne, hpu, hpv,
+    R.disks_disjoint a.vertex hu a.reverse.vertex hv hne⟩
+
+example :
+    let Hbad : Graph := ⟨[], [(0, 4), (4, 1), (2, 5), (5, 3)]⟩
+    ¬ (∀ v ∈ Hbad.incidenceVertices, v ∈ Hbad.vertices) := by
+  decide

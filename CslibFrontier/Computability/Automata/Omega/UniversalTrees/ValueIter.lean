@@ -28,10 +28,24 @@ import Mathlib.Data.Finset.Sort
 
 Formalizes `TreeMeasure`, universal-tree progress measures (`ParityGame.IsTreeProgressMeasure`),
 exact completeness for `ParityGame.winEven` (`ParityGame.mem_winEven_iff_treeProgressMeasure`),
-choice-free monotone value iteration (`ParityGame.treeValueIter`) with its combinatorial
-lifted-vertex out-degree sum bound (`ParityGame.treeValueIter_correct_and_edgeWork`), and the
-quasipolynomial solver instantiation on `jlTree` (`ParityGame.quasiPoly_solver_bound`) under
-strict `0 ℝ / 0 ℂ`.
+and choice-free monotone value iteration (`ParityGame.treeValueIter`) with combinatorial
+lifted-vertex out-degree sum bounds (`ParityGame.treeValueIter_correct_and_liftOutDegSum_le`,
+`ParityGame.treeValueIter_jlTree_liftOutDegSum_le`) as a combinatorial step after
+[JurdzinskiLazic2017] under strict `0 ℝ / 0 ℂ`.
+
+## Scope
+
+* **Cost-model scope:** `treeValueIter_correct_and_liftOutDegSum_le` and
+  `treeValueIter_jlTree_liftOutDegSum_le` bound only the combinatorial lifted-vertex out-degree
+  sum `(res.2.map G.outDeg).sum` along the lifting trace `res.2`. They do **not** establish a
+  `WordRAM`/`MultiTapeTM` running-time bound and do not charge `vList.find?` scans in
+  `treeValueIterFrom` or linear leaf scans in `liftEdge`.
+* **Materialized tree representation:** `jlTree` and `T.leaves` are explicitly materialized lists
+  rather than succinct or nearly-linear-space data structures.
+* **Uncompressed priority parameter `h`:** The priority hypothesis `hPrio : ∀ u, G.prio u < 2 * h`
+  is an uncompressed maximum-priority bound (without priority compression to `≤ |V|`), so the
+  `jlTree` lift-trace bound is quasipolynomial in `|V| + h` (unary priorities), and
+  quasipolynomial in `|V|` only after compressing priorities to `h ≤ poly(|V|)`.
 
 ## Main definitions
 
@@ -48,10 +62,10 @@ strict `0 ℝ / 0 ℂ`.
 
 * `Cslib.Automata.Omega.ParityGame.mem_winEven_iff_treeProgressMeasure`: completeness of
   universal-tree progress measures.
-* `Cslib.Automata.Omega.ParityGame.treeValueIter_correct_and_edgeWork`: exact correctness and
-  combinatorial lifted-vertex out-degree sum bound for `ParityGame.treeValueIter`.
-* `Cslib.Automata.Omega.ParityGame.quasiPoly_solver_bound`: quasipolynomial lift-trace solver
-  bound on `jlTree`.
+* `Cslib.Automata.Omega.ParityGame.treeValueIter_correct_and_liftOutDegSum_le`: exact correctness
+  and combinatorial lifted-vertex out-degree sum bound for `ParityGame.treeValueIter`.
+* `Cslib.Automata.Omega.ParityGame.treeValueIter_jlTree_liftOutDegSum_le`: combinatorial
+  lifted-vertex out-degree sum bound on `jlTree` in terms of `|V|` and uncompressed `h`.
 
 ## References
 
@@ -379,8 +393,8 @@ private theorem potential_lt_of_update {V : Type*} [Fintype V] [DecidableEq V]
     have hltv : (μ u).val < x.val := hlt
     omega
 
-/-- Computable monotone value-iteration loop returning the least valid `T`-progress measure above
-`μ` and the exact trace of lifted vertices. -/
+/-- Computable monotone value-iteration loop returning, assuming `∀ u, u ∈ vList`, the least valid
+`T`-progress measure above `μ` and the exact trace of lifted vertices. -/
 @[expose] def treeValueIterFrom {V : Type*} [Fintype V] [DecidableEq V] (G : ParityGame V)
     [DecidableRel G.adj] {h : ℕ} (T : OrdTree h) (vList : List V)
     (μ : TreeMeasure V T) : TreeMeasure V T × List V :=
@@ -586,11 +600,14 @@ private theorem list_sum_map_eq_sum_count {V : Type*} [Fintype V] [DecidableEq V
   refine Finset.sum_subset (Finset.subset_univ _) fun w _ hw => ?_
   rw [List.count_eq_zero_of_not_mem (mt List.mem_toFinset.mpr hw), Nat.zero_mul]
 
-/-- Exact correctness and combinatorial lifted-vertex out-degree sum bound
-`(res.2.map G.outDeg).sum ≤ G.edgeCount * T.leafCount` for universal-tree value iteration
-([JurdzinskiLazic2017]) — bounding the out-degree sum along the lifting trace `res.2`, not literal
-scan steps in `treeValueIterFrom`/`liftEdge` nor a `WordRAM`/`MultiTapeTM` runtime bound. -/
-theorem treeValueIter_correct_and_edgeWork {V : Type*} [Fintype V] [DecidableEq V]
+/-- Combinatorial lift-trace step after [JurdzinskiLazic2017] (falls short of a
+`WordRAM`/`MultiTapeTM` running-time bound and succinct tree representation): proves exact
+correctness and the lifted-vertex out-degree sum bound
+`(res.2.map G.outDeg).sum ≤ G.edgeCount * T.leafCount` for `ParityGame.treeValueIter` over an
+explicitly materialized tree `T`, parameterized by the uncompressed priority bound
+`hPrio : ∀ u, G.prio u < 2 * h` (unary priorities, without priority compression to `≤ |V|`) and
+without charging `vList.find?` or `liftEdge` scan steps. -/
+theorem treeValueIter_correct_and_liftOutDegSum_le {V : Type*} [Fintype V] [DecidableEq V]
     (G : ParityGame V) [DecidableRel G.adj] {h : ℕ} (hPrio : ∀ u : V, G.prio u < 2 * h)
     {T : OrdTree h} (hUniv : IsUniversalTree (Fintype.card V) h T)
     (vList : List V) (hvList : ∀ u : V, u ∈ vList) :
@@ -631,11 +648,13 @@ theorem treeValueIter_correct_and_edgeWork {V : Type*} [Fintype V] [DecidableEq 
 
 end ParityGame
 
-/-- Quasipolynomial combinatorial lifted-vertex out-degree sum bound for deterministic
-universal-tree value iteration on `jlTree` ([JurdzinskiLazic2017]): bounds
-`(res.2.map G.outDeg).sum` along the lifting trace `res.2` (not literal scan steps inside
-`treeValueIterFrom`/`liftEdge` nor a `WordRAM`/`MultiTapeTM` runtime bound). -/
-theorem ParityGame.quasiPoly_solver_bound {V : Type*} [Fintype V] [DecidableEq V]
+/-- Combinatorial lift-trace step on `jlTree` after [JurdzinskiLazic2017] (falls short of a
+`WordRAM`/`MultiTapeTM` running-time bound and succinct nearly-linear-space implementation):
+bounds only the lifted-vertex out-degree sum `(res.2.map G.outDeg).sum` over the explicitly
+materialized tree `jlTree |V| h`, parameterized by the uncompressed priority bound
+`hPrio : ∀ u, G.prio u < 2 * h` (quasipolynomial in `|V| + h` for unary priorities, and
+quasipolynomial in `|V|` only after compressing priorities to `h ≤ poly(|V|)`). -/
+theorem ParityGame.treeValueIter_jlTree_liftOutDegSum_le {V : Type*} [Fintype V] [DecidableEq V]
     (G : ParityGame V) [DecidableRel G.adj] {h : ℕ}
     (hPrio : ∀ u : V, G.prio u < 2 * h) (vList : List V) (hvList : ∀ u : V, u ∈ vList) :
     let res := G.treeValueIter (jlTree (Fintype.card V) h) vList
@@ -644,7 +663,8 @@ theorem ParityGame.quasiPoly_solver_bound {V : Type*} [Fintype V] [DecidableEq V
       G.edgeCount * (Fintype.card V * Nat.choose (Nat.log 2 (Fintype.card V) + h) h) ∧
     (res.2.map G.outDeg).sum ≤ G.edgeCount * Fintype.card V ^ (Nat.log 2 h + 2) := by
   have hUniv := (jlTree_isUniversalTree (Fintype.card V) h).2
-  obtain ⟨_, hwin, _, hwork⟩ := G.treeValueIter_correct_and_edgeWork hPrio hUniv vList hvList
+  obtain ⟨_, hwin, _, hwork⟩ :=
+    G.treeValueIter_correct_and_liftOutDegSum_le hPrio hUniv vList hvList
   by_cases hV : Fintype.card V = 0
   · have : IsEmpty V := Fintype.card_eq_zero_iff.mp hV
     have hE : G.edgeCount = 0 := by simp [ParityGame.edgeCount]

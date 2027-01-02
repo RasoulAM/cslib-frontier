@@ -121,7 +121,7 @@ theorem _root_.Finsupp.exists_fin_sum_single_one_eq (μ : σ →₀ ℕ) :
     simpa using h (Finsupp.toMultiset μ)
   intro s
   induction s using Multiset.induction with
-  | empty => exact ⟨0, Fin.elim0, by simp⟩
+  | zero => exact ⟨0, Fin.elim0, by simp⟩
   | cons a s ih =>
     obtain ⟨k, α, h⟩ := ih
     refine ⟨k + 1, Fin.cons a α, ?_⟩

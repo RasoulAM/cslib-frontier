@@ -34,8 +34,8 @@ This module formalizes the three protocol modes of RFC 9497 (*Oblivious Pseudora
   `resp.evaluatedElement` (sharing `blind` and `evaluate` with `OPRF`).
 * **`POPRF` (`mode = 0x02`, `3HashTDH`, [TyagiCeliRistenpartSullivanTessaroWood2022], locator not
   verified):** `tweakedKey sk info = sk + H3 info`, `tweakedPublicKey pk info = pk + H3 info • g`,
-  explicit zero-tweak (`tweakedKey = 0` / `tweakedPublicKey = 0`) and identity-element abort
-  guards, `poprfBlindEvaluate` returning `tweakedKey⁻¹ • blinded` with a swapped-role DLEQ proof
+  `poprfBlind` checking and retaining the tweaked public key before blinding,
+  `poprfBlindEvaluate` returning `tweakedKey⁻¹ • blinded` with a swapped-role DLEQ proof
   against `(tweakedPK, evaluated, blinded)` (certifying `tweakedKey • evaluated = blinded`),
   `poprfFinalize`, and `poprfEvaluate`.
 * **Wire decoding boundary:** `decodeNonzero` layers RFC 9497's `DeserializeElement`
@@ -63,6 +63,7 @@ emulation, programmable random-oracle reductions, and strict-PPT realizations ar
   `Cslib.Crypto.Protocols.OPRF.RFC9497.voprfFinalize`: `VOPRF` (`mode = 0x01`) operations.
 * `Cslib.Crypto.Protocols.OPRF.RFC9497.tweakedKey`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.tweakedPublicKey`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.poprfBlind`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.poprfBlindEvaluate`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.poprfFinalize`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.poprfEvaluate`: `POPRF` (`mode = 0x02`) operations.
@@ -166,10 +167,8 @@ variable {Input Info : Type*} {Output : Type}
 
 /-- RFC 9497 `Blind(input)` for `OPRF` and `VOPRF` ([DavidsonFazHernandezSullivanWood2023],
 Sections 3.3.1–3.3.2): hash `x` to `H1 x`, reject the identity element `0` with `none`, and
-otherwise blind with the unit scalar `r : (ZMod q)ˣ`. In `POPRF` (Section 3.3.3), RFC 9497 defines
-a modified `Blind(input, info, pkS)` that additionally derives `tweakedKey = pkS + H3(info) • g`
-and rejects `tweakedKey = 0`; this module shares `blind` for the input-blinding step and factors
-the `tweakedPublicKey` derivation and `= 0` rejection into `poprfFinalize`. -/
+otherwise blind with the unit scalar `r : (ZMod q)ˣ`. In `POPRF` (Section 3.3.3), `poprfBlind`
+performs the public-key checks before calling this operation. -/
 @[expose] def blind (H1 : Input → G) (x : Input) (r : (ZMod q)ˣ) : Option G :=
   if H1 x = 0 then none else some (r • H1 x)
 
@@ -397,6 +396,25 @@ theorem tweakedPublicKey_smul_eq (g : G) (H3 : Info → ZMod q) (sk : ZMod q) (i
     tweakedPublicKey g H3 (sk • g) info = tweakedKey H3 sk info • g := by
   simp only [tweakedPublicKey, tweakedKey, add_smul]
 
+/-- The client's local outputs from RFC 9497 Section 3.3.3 `Blind`.
+Only `blinded` is sent to the server. -/
+structure PoprfBlindState (q : ℕ) (G : Type) where
+  /-- Blinding unit used to unblind the response. -/
+  blindExp : (ZMod q)ˣ
+  /-- Blinded input sent for evaluation. -/
+  blinded : G
+  /-- Checked public key for the swapped-role DLEQ proof. -/
+  tweakedPK : G
+  deriving DecidableEq
+
+/-- RFC 9497 `POPRF.Blind` ([DavidsonFazHernandezSullivanWood2023], Sections 2.1 and 3.3.3).
+Reject the identity public key or tweaked key before blinding the input with the supplied unit. -/
+@[expose] def poprfBlind (g : G) (H1 : Input → G) (H3 : Info → ZMod q) (pk : G)
+    (x : Input) (info : Info) (r : (ZMod q)ˣ) : Option (PoprfBlindState q G) :=
+  let tpk := tweakedPublicKey g H3 pk info
+  if pk = 0 ∨ tpk = 0 then none else
+    (blind H1 x r).map fun blinded => ⟨r, blinded, tpk⟩
+
 /-- RFC 9497 `POPRF.BlindEvaluate` (`mode = 0x02`; [DavidsonFazHernandezSullivanWood2023],
 Section 3.3.3; [TyagiCeliRistenpartSullivanTessaroWood2022], locator not verified): reject
 `blinded = 0` or `tweakedKey = 0`, otherwise compute `evaluated = tweakedKey⁻¹ • blinded` and
@@ -413,24 +431,20 @@ attach a batched Chaum–Pedersen DLEQ proof with swapped roles `(evaluated, bli
     let stmt := BatchedStatement.singleton (tk • g) evaluated blinded
     some ⟨evaluated, generateProof g hashes.challenge stmt (hashes.weights stmt) tk nonce⟩
 
-/-- RFC 9497 `POPRF.Finalize` (`mode = 0x02`; [DavidsonFazHernandezSullivanWood2023],
-Sections 2.1 and 3.3.3; [TyagiCeliRistenpartSullivanTessaroWood2022], locator not verified): derive
-`tweakedPK = tweakedPublicKey g H3 pk info`, reject `blinded = 0`, `pk = 0` (matching
-`DeserializeElement`), `tweakedPK = 0`, `resp.evaluatedElement = 0`, or an invalid swapped-role
-DLEQ proof on `(tweakedPK, [resp.evaluatedElement], [blinded])`, and otherwise unblind and apply
-`H2 x info (r⁻¹ • resp.evaluatedElement)`. This function also models the client-side
-`tweakedPublicKey` derivation and `= 0` rejection that RFC 9497 Section 3.3.3 performs in
-`POPRF.Blind(input, info, pkS)` (factored out of `blind` above). -/
+/-- RFC 9497 `POPRF.Finalize` ([DavidsonFazHernandezSullivanWood2023], Sections 2.1 and 3.3.3).
+Verify the swapped-role proof against the key saved by `poprfBlind` and unblind the response.
+Also reject identity elements and check that the saved key matches the supplied `pk` and `info`. -/
 @[expose] def poprfFinalize (g : G) (hashes : DLEQHashes q G) (H2 : Input → Info → G → Output)
-    (H3 : Info → ZMod q) (pk : G) (x : Input) (info : Info) (r : (ZMod q)ˣ) (blinded : G)
+    (H3 : Info → ZMod q) (pk : G) (x : Input) (info : Info) (st : PoprfBlindState q G)
     (resp : VerifiableEvaluation q G) : Option Output :=
-  let tweakedPK := tweakedPublicKey g H3 pk info
-  if blinded = 0 ∨ pk = 0 ∨ tweakedPK = 0 ∨ resp.evaluatedElement = 0 then
+  let tpk := tweakedPublicKey g H3 pk info
+  if st.blinded = 0 ∨ pk = 0 ∨ tpk = 0 ∨ resp.evaluatedElement = 0 then
     none
   else
-    let stmt := BatchedStatement.singleton tweakedPK resp.evaluatedElement blinded
-    if verifyProof g hashes.challenge stmt (hashes.weights stmt) resp.proof then
-      some (H2 x info (r⁻¹ • resp.evaluatedElement))
+    let stmt := BatchedStatement.singleton st.tweakedPK resp.evaluatedElement st.blinded
+    if st.tweakedPK = tpk ∧
+        verifyProof g hashes.challenge stmt (hashes.weights stmt) resp.proof then
+      some (H2 x info (st.blindExp⁻¹ • resp.evaluatedElement))
     else
       none
 
@@ -465,33 +479,33 @@ theorem poprfEvaluate_eq_none_iff [Fact q.Prime] (H1 : Input → G)
 /-- `poprfFinalize` aborts with `none` whenever `tweakedPublicKey g H3 pk info = 0`. -/
 theorem poprfFinalize_of_tweakedPublicKey_zero (g : G) (hashes : DLEQHashes q G)
     (H2 : Input → Info → G → Output) (H3 : Info → ZMod q) {pk : G} (x : Input) {info : Info}
-    (htpk : tweakedPublicKey g H3 pk info = 0) (r : (ZMod q)ˣ) (blinded : G)
+    (htpk : tweakedPublicKey g H3 pk info = 0) (st : PoprfBlindState q G)
     (resp : VerifiableEvaluation q G) :
-    poprfFinalize g hashes H2 H3 pk x info r blinded resp = none := by
+    poprfFinalize g hashes H2 H3 pk x info st resp = none := by
   simp only [poprfFinalize, htpk, true_or, or_true, ↓reduceIte]
 
 /-- `poprfFinalize` rejects the identity element `blinded = 0`. -/
 @[simp, scoped grind =]
 theorem poprfFinalize_zero_blinded (g : G) (hashes : DLEQHashes q G)
     (H2 : Input → Info → G → Output) (H3 : Info → ZMod q) (pk : G) (x : Input) (info : Info)
-    (r : (ZMod q)ˣ) (resp : VerifiableEvaluation q G) :
-    poprfFinalize g hashes H2 H3 pk x info r 0 resp = none := by
+    (r : (ZMod q)ˣ) (tpk : G) (resp : VerifiableEvaluation q G) :
+    poprfFinalize g hashes H2 H3 pk x info ⟨r, 0, tpk⟩ resp = none := by
   simp only [poprfFinalize, true_or, ↓reduceIte]
 
 /-- `poprfFinalize` rejects the identity public key `pk = 0`. -/
 @[simp, scoped grind =]
 theorem poprfFinalize_zero_pk (g : G) (hashes : DLEQHashes q G)
     (H2 : Input → Info → G → Output) (H3 : Info → ZMod q) (x : Input) (info : Info)
-    (r : (ZMod q)ˣ) (blinded : G) (resp : VerifiableEvaluation q G) :
-    poprfFinalize g hashes H2 H3 0 x info r blinded resp = none := by
+    (st : PoprfBlindState q G) (resp : VerifiableEvaluation q G) :
+    poprfFinalize g hashes H2 H3 0 x info st resp = none := by
   simp only [poprfFinalize, true_or, or_true, ↓reduceIte]
 
 /-- `poprfFinalize` rejects a response whose evaluated element is the identity `0`. -/
 theorem poprfFinalize_of_evaluated_zero (g : G) (hashes : DLEQHashes q G)
     (H2 : Input → Info → G → Output) (H3 : Info → ZMod q) (pk : G) (x : Input) (info : Info)
-    (r : (ZMod q)ˣ) (blinded : G) {resp : VerifiableEvaluation q G}
+    (st : PoprfBlindState q G) {resp : VerifiableEvaluation q G}
     (heval : resp.evaluatedElement = 0) :
-    poprfFinalize g hashes H2 H3 pk x info r blinded resp = none := by
+    poprfFinalize g hashes H2 H3 pk x info st resp = none := by
   simp only [poprfFinalize, heval, or_true, ↓reduceIte]
 
 /-- **Exact honest-run correctness for RFC 9497 `POPRF` (`mode = 0x02`)**: for prime `q`,
@@ -505,17 +519,17 @@ theorem poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate [Fact q.Prime] {g : G}
     (H3 : Info → ZMod q) {sk : ZMod q} (hsk : sk ≠ 0) (x : Input) (info : Info) (r : (ZMod q)ˣ)
     (nonce : ZMod q) :
     (do
-      let blinded ← blind H1 x r
-      let resp ← poprfBlindEvaluate g hashes H3 sk info blinded nonce
-      poprfFinalize g hashes H2 H3 (sk • g) x info r blinded resp) =
+      let st ← poprfBlind g H1 H3 (sk • g) x info r
+      let resp ← poprfBlindEvaluate g hashes H3 sk info st.blinded nonce
+      poprfFinalize g hashes H2 H3 (sk • g) x info st resp) =
       poprfEvaluate H1 H2 H3 sk x info := by
+  have hpk : sk • g ≠ 0 := smul_ne_zero hsk hg
   by_cases hx : H1 x = 0
-  · simp [blind, poprfEvaluate, hx]
+  · simp [poprfBlind, blind, poprfEvaluate, hx]
   · by_cases htk : tweakedKey H3 sk info = 0
-    · simp [blind, poprfBlindEvaluate, poprfEvaluate, hx, htk]
+    · simp [poprfBlind, poprfEvaluate, htk]
     · have hbne : r • H1 x ≠ 0 :=
         blind_ne_zero_of_eq_some (H1 := H1) (x := x) (r := r) (by simp [blind, hx])
-      have hpk : sk • g ≠ 0 := smul_ne_zero hsk hg
       have htpk : tweakedKey H3 sk info • g ≠ 0 := smul_ne_zero htk hg
       have hevalne : (tweakedKey H3 sk info)⁻¹ • (r • H1 x) ≠ 0 :=
         smul_ne_zero (inv_ne_zero htk) hbne
@@ -526,12 +540,11 @@ theorem poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate [Fact q.Prime] {g : G}
           ⟨rfl, by rw [smul_smul, mul_inv_cancel₀ htk, one_smul]⟩
       have hver := verifyProof_generateProof g hashes.challenge hvalid (hashes.weights stmt) nonce
       dsimp only [stmt] at hver
-      simp only [blind, poprfBlindEvaluate, poprfFinalize, poprfEvaluate, ite_eq_right hx,
-        Option.bind_eq_bind, Option.bind_some]
-      rw [ite_eq_right (not_or.mpr ⟨hbne, htk⟩)]
-      simp only [Option.bind_some, tweakedPublicKey_smul_eq, inv_units_smul_smul_units_smul]
-      rw [ite_eq_right (not_or.mpr ⟨hbne, not_or.mpr ⟨hpk, not_or.mpr ⟨htpk, hevalne⟩⟩⟩),
-        tweakedPublicKey_smul_eq, ite_eq_left hver, ite_eq_right (not_or.mpr ⟨hx, htk⟩)]
+      simp only [poprfBlind, tweakedPublicKey_smul_eq, hpk, htpk, or_self, ↓reduceIte,
+        blind, ite_eq_right hx, Option.map_some, Option.bind_eq_bind, Option.bind_some,
+        poprfBlindEvaluate, ite_eq_right (not_or.mpr ⟨hbne, htk⟩)]
+      simp [poprfFinalize, poprfEvaluate, hbne, hpk, htpk, hevalne, hver,
+        inv_units_smul_smul_units_smul, hx, htk]
 
 end Protocol
 

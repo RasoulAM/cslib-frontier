@@ -447,7 +447,7 @@ private lemma multiset_primes_eq_of_dlog_sum_zmod_eq {n k : ℕ} (hk : 1 ≤ k)
         (-1 : ZMod (2 ^ r)) ^ (u.map fun p => if p % 4 = 1 then 0 else 1).sum *
           (5 : ZMod (2 ^ r)) ^ (u.map (dlogFiveModTwoPow r)).sum := by
     induction u using Multiset.induction_on with
-    | empty => simp
+    | zero => simp
     | @cons p u ih =>
       have hp := prime_and_two_lt_of_mem_firstOddPrimes (hu p (Multiset.mem_cons_self p u))
       rw [Multiset.prod_cons, Nat.cast_mul, ih fun q hq => hu q (Multiset.mem_cons_of_mem hq),

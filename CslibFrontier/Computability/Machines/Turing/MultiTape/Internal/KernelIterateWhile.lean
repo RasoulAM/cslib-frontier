@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.
 public import Mathlib.Basic.Finite.Sum
 public import Mathlib.Order.Interval.Finset.Nat
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RepeatUntilBlank
 import Mathlib.Tactic.Ring
 
@@ -114,22 +114,22 @@ namespace IterateWhile
 variable (Symbol) in
 /-- Clear the current-word tape, leaving the next-word tape intact. -/
 public lemma transformsTapes_clearCur (vc vn : List Symbol) :
-    TransformsTapes ((clearWork Symbol).extendTapes (tapeEmb (curTape k)))
+    TransformsInSpace ((clearWork Symbol).extendTapes (tapeEmb (curTape k)))
       (fun _ ws => ws = words vc vn) (fun _ _ ws' e => ws' = words [] vn ∧ e = [])
       (3 * (vc.length + 1)) (vc.length + 1 + (k + 1 + 2)) :=
-  (transformsTapes_clearWork_tapeEmb _ vc).imp (fun _ _ h => by rw [h, words_cur])
+  (transformsInSpace_clearWork_tapeEmb _ vc).imp (fun _ _ h => by rw [h, words_cur])
     (fun _ _ _ _ h ⟨h', he⟩ => ⟨by rw [h', h, update_words_cur], he⟩) le_rfl le_rfl
 
 variable (Symbol) in
 lemma transformsTapes_clearNext (vc vn : List Symbol) :
-    TransformsTapes ((clearWork Symbol).extendTapes (tapeEmb (nextTape k)))
+    TransformsInSpace ((clearWork Symbol).extendTapes (tapeEmb (nextTape k)))
       (fun _ ws => ws = words vc vn) (fun _ _ ws' e => ws' = words vc [] ∧ e = [])
       (3 * (vn.length + 1)) (vn.length + 1 + (k + 1 + 2)) :=
-  (transformsTapes_clearWork_tapeEmb _ vn).imp (fun _ _ h => by rw [h, words_next])
+  (transformsInSpace_clearWork_tapeEmb _ vn).imp (fun _ _ h => by rw [h, words_next])
     (fun _ _ _ _ h ⟨h', he⟩ => ⟨by rw [h', h, update_words_next], he⟩) le_rfl le_rfl
 
 lemma transformsTapes_copy (mark : Symbol) (v : List Symbol) :
-    TransformsTapes (copyWord (copyEmb k) mark) (fun _ ws => ws = words [] v)
+    TransformsInSpace (copyWord (copyEmb k) mark) (fun _ ws => ws = words [] v)
       (fun _ _ ws' e => ws' = words v v ∧ e = [])
       (3 * v.length + 10) (4 * v.length + (k + 1 + 2) + 15) :=
   (transformsTapes_copyWord (copyEmb k) mark v).imp (fun _ _ h => by subst h; simp)
@@ -137,7 +137,7 @@ lemma transformsTapes_copy (mark : Symbol) (v : List Symbol) :
 
 /-- The shared deterministic preparation certificate, with separate time and space bounds. -/
 public lemma transformsTapes_prepareRound (mark : Symbol) (vp v : List Symbol) :
-    TransformsTapes (prepareRound (k := k) mark) (fun _ ws => ws = words vp v)
+    TransformsInSpace (prepareRound (k := k) mark) (fun _ ws => ws = words vp v)
       (fun _ _ ws' e => ws' = words v [] ∧ e = [])
       (3 * vp.length + 6 * v.length + 16)
       (vp.length + 5 * v.length + 3 * (k + 1 + 2) + 17) :=
@@ -151,7 +151,7 @@ public lemma transformsTapes_prepareRound (mark : Symbol) (vp v : List Symbol) :
 /-- Run `tm` from the current-word tape onto the blank next-word tape. -/
 public lemma transformsTapes_onWords_step {tm : MultiTapeTM k Symbol State} (mark : Symbol)
     {v v' : List Symbol} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace v v' t s) :
-    TransformsTapes (tm.onWords mark) (fun _ ws => ws = words v [])
+    TransformsInSpace (tm.onWords mark) (fun _ ws => ws = words v [])
       (fun _ _ ws' e => ws' = words v v' ∧ e = [])
       (t + v'.length + 6) (s + 2 * v.length + 2 * v'.length + 3 * k + 18) :=
   (h.onWords mark).imp (fun _ _ hws => hws.trans (words_nil_next v))
@@ -161,7 +161,7 @@ public lemma transformsTapes_onWords_step {tm : MultiTapeTM k Symbol State} (mar
 and `v'` on the next tape. -/
 lemma transformsTapes_iterateWhileRound {tm : MultiTapeTM k Symbol State} (mark : Symbol)
     {vp v v' : List Symbol} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace v v' t s) :
-    TransformsTapes (iterateWhileRound tm mark) (fun _ ws => ws = words vp v)
+    TransformsInSpace (iterateWhileRound tm mark) (fun _ ws => ws = words vp v)
       (fun _ _ ws' e => ws' = words v v' ∧ e = [])
       (t + 3 * vp.length + 6 * v.length + v'.length + 22)
       (s + vp.length + 7 * v.length + 2 * v'.length + 6 * k + 44) :=
@@ -171,7 +171,7 @@ lemma transformsTapes_iterateWhileRound {tm : MultiTapeTM k Symbol State} (mark 
 
 /-- Load the input word onto the next-word tape from blank work tapes. -/
 public lemma transformsTapes_load (v : List Symbol) :
-    TransformsTapes (loadWord Symbol (nextTape k)) (fun inp ws => inp = v ∧ ws = fun _ => [])
+    TransformsInSpace (loadWord Symbol (nextTape k)) (fun inp ws => inp = v ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = words [] v ∧ e = [])
       (3 * v.length + 6) (2 * v.length + (k + 1 + 2) + 3) :=
   (transformsTapes_loadWord (nextTape k) v).imp (fun _ _ ⟨hin, hws⟩ => ⟨hin, by rw [hws]⟩)
@@ -179,7 +179,7 @@ public lemma transformsTapes_load (v : List Symbol) :
 
 /-- Emit the word stored on the current-word tape when the next-word tape is blank. -/
 public lemma transformsTapes_emit (mark : Symbol) (v : List Symbol) :
-    TransformsTapes (emitWord (emitEmb k) mark) (fun _ ws => ws = words v [])
+    TransformsInSpace (emitWord (emitEmb k) mark) (fun _ ws => ws = words v [])
       (fun _ _ ws' e => ws' = words v [] ∧ e = v)
       (2 * v.length + 8) (2 * v.length + (k + 1 + 2) + 10) :=
   (transformsTapes_emitWord (emitEmb k) mark v).imp (fun _ _ h => by subst h; simp)
@@ -215,7 +215,7 @@ public theorem computesTidily_iterateWhile {tm : MultiTapeTM k Symbol State}
     have := hprev n hn; have := hl n hn; have := hl' n hn
     exact (transformsTapes_iterateWhileRound mark (vp := prev n) (h n hn)).mono
       (t' := t + 10 * l + 23) (s' := s + 10 * l + 6 * k + 44) (by omega) (by omega)
-  have hloop := (transformsTapes_repeatUntilBlank (nextTape k) (tm := iterateWhileRound tm mark)
+  have hloop := (transformsInSpace_repeatUntilBlank (nextTape k) (tm := iterateWhileRound tm mark)
     (P := fun n _ ws emitted => ws = words (prev n) (w n) ∧ emitted = [])
     (R := fun _ ws emitted => ws = words (w r) [] ∧ emitted = [])
     (fun n hn _ => (hround n hn.le).imp (fun _ _ hP => hP.1)
@@ -227,6 +227,7 @@ public theorem computesTidily_iterateWhile {tm : MultiTapeTM k Symbol State}
     (P' := fun _ ws => ws = words [] (w 0))
     (Q' := fun _ _ ws' e => ws' = words (w r) [] ∧ e = [])
     (fun _ _ h => ⟨h, rfl⟩) (fun _ _ _ _ _ h => h) le_rfl le_rfl
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
   refine ((transformsTapes_load (k := k) (w 0)).seq_eq (hloop.seq_eq
     ((transformsTapes_emit mark (w r)).seq_eq (transformsTapes_clearCur Symbol (w r) [])))).imp
     (fun _ _ h => h) (fun _ _ _ _ _ ⟨hws, he⟩ => ⟨hws.trans words_nil_nil, by simp [he]⟩) ?_ ?_

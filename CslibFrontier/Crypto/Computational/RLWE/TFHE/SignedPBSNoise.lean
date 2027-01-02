@@ -14,6 +14,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
@@ -439,8 +440,7 @@ theorem succProbability_approxSignedPBSDecodeErrorGame_halfModulus_eq_one
 
 /-! ### 4. Joint-Satisfiability and Noise-Overflow Witnesses -/
 
-/-- Fair `±1` coin coordinate map. -/
-private def coinVal (x : Bool) : ℤ := if x then 1 else -1
+open NoiseWitness
 
 /-- Non-constant negacyclic lookup table on `ZMod 8` into `ZMod 65536`: encodes `outMsg = 2` in
 `ZMod 3` (where `3 ∤ 65536`) on `[4, 7]` and its negation on `[0, 3]`. -/
@@ -457,9 +457,6 @@ private theorem witLUT_flat (δ : ℤ) (hδ : |(δ : ℚ)| < 2) :
   obtain ⟨h1, h2⟩ := abs_lt.mp h
   interval_cases δ <;> decide
 
-private theorem abs_coinVal_le_one (x : Bool) : |coinVal x| ≤ (1 : ℤ) := by
-  cases x <;> decide
-
 -- Witness 1: Closed sub-Gaussian instantiation at `d = 4`, `n = 2`, `p = 3`, `shift = 2 > 0`,
 -- `q = 2 ^ 16 = 65536` (`3 ∤ 65536`), `b_g = 1`, `ℓ = 14` (`65536 ∣ 2 ^ 16`), `b_ks = 1`,
 -- `ℓ_ks = 16`, uniform binary secret `s_in`, and randomized fair `±1` coin `S`, `e_in`, and
@@ -468,16 +465,14 @@ private theorem abs_coinVal_le_one (x : Bool) : |coinVal x| ≤ (1 : ℤ) := by
 private example :
     (approxSignedPBSDecodeErrorGame 1 2 1
       (PMF.uniformOfFintype (Fin 2 → Bool))
-      ((Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map
-        fun ω => Negacyclic.ofCoeffs fun i => coinVal (ω i))
-      ((PMF.uniformOfFintype Bool).map coinVal)
-      (bkErrLawOfCoeff coinVal fun (_ : Fin 2) (_ : RGSWCoeffIdx 4 14) =>
+      (coinPolyLaw 4) coinLaw
+      (bkErrLawOfCoeff coinSign fun (_ : Fin 2) (_ : RGSWCoeffIdx 4 14) =>
         PMF.uniformOfFintype Bool)
       ((Probability.PMF.pi fun _ : Fin 4 × Fin 16 => PMF.uniformOfFintype Bool).map
-        fun ω j r => coinVal (ω (j, r)))
+        fun ω j r => coinSign (ω (j, r)))
       witLUT 6 (2 : ZMod 3)).succProbability < 1 := by
   refine lt_of_le_of_lt (succProbability_approxSignedPBSDecodeErrorGame_le_of_subgaussian
-    1 2 1 2 35 1 35 35 _ coinVal _ _ coinVal _ coinVal _ 1 1 1
+    1 2 1 2 35 1 35 35 _ coinSign _ _ coinSign _ coinSign _ 1 1 1
     (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) (by norm_num) (by norm_num)
@@ -486,10 +481,8 @@ private example :
     (by norm_num [approxSignedPBSNoiseBound]) 0 0
     (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
       fun s _ => not_not.mpr (BitString.weight_le_length s)).le
-    (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ he =>
-      not_not.mpr <| by
-        obtain ⟨b, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-        exact abs_coinVal_le_one b).le) ?_
+    (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+      fun _ he => not_not.mpr (abs_le_of_mem_coinLaw he)).le) ?_
   have hexp : (649 : ℝ) < Real.exp 648 := by
     linarith [Real.add_one_lt_exp (x := 648) (by norm_num)]
   rw [← NNReal.coe_lt_coe]
@@ -511,26 +504,24 @@ private example :
 private example :
     (approxSignedPBSDecodeErrorGame 1 2 1
       (PMF.uniformOfFintype (Fin 2 → Bool))
-      ((Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map
-        fun ω => Negacyclic.ofCoeffs fun i => coinVal (ω i))
+      (coinPolyLaw 4)
       (PMF.pure ((65536 / 2 : ℕ) : ℤ))
-      (bkErrLawOfCoeff coinVal fun (_ : Fin 2) (_ : RGSWCoeffIdx 4 14) =>
+      (bkErrLawOfCoeff coinSign fun (_ : Fin 2) (_ : RGSWCoeffIdx 4 14) =>
         PMF.uniformOfFintype Bool)
       ((Probability.PMF.pi fun _ : Fin 4 × Fin 16 => PMF.uniformOfFintype Bool).map
-        fun ω j r => coinVal (ω (j, r)))
+        fun ω j r => coinSign (ω (j, r)))
       witLUT 6 (2 : ZMod 3)).succProbability = 1 := by
   refine succProbability_approxSignedPBSDecodeErrorGame_halfModulus_eq_one 1 2 1 2 1 1 1 _ _ _ _
     (by norm_num) (by norm_num) (by norm_num)
     (fun _ _ hS i => by
-      obtain ⟨ω, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hS
-      simpa only [Negacyclic.coeffs_ofCoeffs, Nat.cast_one] using abs_coinVal_le_one (ω i))
+      simpa only [Nat.cast_one] using abs_coeffs_le_of_mem_coinPolyLaw hS i)
     (fun s _ => BitString.weight_le_length s)
     (fun _ hbk k j i => by
       obtain ⟨ω, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbk
-      exact ⟨abs_coinVal_le_one _, abs_coinVal_le_one _⟩)
+      exact ⟨abs_coinSign_le _, abs_coinSign_le _⟩)
     (fun _ hksk j r => by
       obtain ⟨ω, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hksk
-      exact abs_coinVal_le_one _)
+      exact abs_coinSign_le _)
     witLUT isNegacyclicLUT_witLUT 6 (2 : ZMod 3) (by decide) (by decide)
     (fun δ hδ => witLUT_flat δ (hδ.trans_lt (by norm_num)))
     (by norm_num [approxSignedPBSNoiseBound])

@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Orientation
 public import Mathlib.Algebra.MvPolynomial.CommRing
 public import Mathlib.Combinatorics.SimpleGraph.Bipartite
 public import Mathlib.Combinatorics.SimpleGraph.CycleGraph
@@ -32,9 +33,9 @@ bipartite graphs, `d`-degenerate graphs, cycles, and Cartesian grids.
 * `Cslib.Combinatorics.Choosability.IsProperListColoring`: proper vertex coloring respecting lists.
 * `Cslib.Combinatorics.Choosability.IsSizeChoosable`, `IsChoosable`: variable-size and uniform
   vertex choosability.
-* `Cslib.Combinatorics.Choosability.GraphOrientation`, `orientationPoly`, `eulerianSubdigraphs`,
-  `evenEulerianCount`, `oddEulerianCount`: orientations, graph polynomials, and Eulerian
-  subdigraph parity counts.
+* `Cslib.Combinatorics.Choosability.orientationPoly`, `eulerianSubdigraphs`,
+  `evenEulerianCount`, `oddEulerianCount`: graph polynomials and Eulerian subdigraph parity
+  counts for `Cslib.ForMathlib.SimpleGraph.GraphOrientation`.
 
 ## Main results
 
@@ -62,6 +63,7 @@ public section
 
 namespace Cslib.Combinatorics.Choosability
 
+open Cslib.ForMathlib.SimpleGraph
 open scoped BigOperators
 
 universe u
@@ -103,27 +105,6 @@ theorem IsSizeChoosable.exists_listColoring {V : Type u} [Finite V] {α : Type*}
   choose c hcL hcc using fun v => Finset.mem_image.1 (hc'mem v)
   exact ⟨c, hcL, fun u v huv hEq => hc'adj u v huv (by rw [← hcc u, ← hcc v, hEq])⟩
 
-/-- Orientation of a simple graph `G` assigning every undirected edge exactly one direction. -/
-structure GraphOrientation {V : Type u} (G : SimpleGraph V) where
-  /-- Oriented adjacency predicate: `arc u v = true` means edge `{u, v}` is directed `u → v`. -/
-  arc : V → V → Bool
-  /-- No self-loops are oriented. -/
-  arc_irrefl : ∀ v : V, arc v v = false
-  /-- Each edge is oriented in at most one direction. -/
-  arc_antisymm : ∀ u v : V, arc u v = true → arc v u = false
-  /-- The underlying undirected graph of `arc` is `G`. -/
-  adj_iff_arc : ∀ u v : V, G.Adj u v ↔ (arc u v = true ∨ arc v u = true)
-
-/-- Directed arc finset of `D : GraphOrientation G`. -/
-@[expose] def GraphOrientation.arcFinset {V : Type u} [Fintype V] {G : SimpleGraph V}
-    (D : GraphOrientation G) : Finset (V × V) :=
-  Finset.univ.filter fun e => D.arc e.fst e.snd = true
-
-/-- Outdegree of `v` in `D : GraphOrientation G`. -/
-@[expose] def GraphOrientation.arcOutdeg {V : Type u} [Fintype V] {G : SimpleGraph V}
-    (D : GraphOrientation G) (v : V) : ℕ :=
-  (Finset.univ.filter fun w : V => D.arc v w = true).card
-
 /-- Spanning Eulerian subdigraphs `H ⊆ D.arcFinset` (`outdeg_H(v) = indeg_H(v)` at every `v`). -/
 @[expose] def eulerianSubdigraphs {V : Type u} [Fintype V] [DecidableEq V] {G : SimpleGraph V}
     (D : GraphOrientation G) : Finset (Finset (V × V)) :=
@@ -145,12 +126,15 @@ structure GraphOrientation {V : Type u} (G : SimpleGraph V) where
     {G : SimpleGraph V} (D : GraphOrientation G) : MvPolynomial V R :=
   ∏ e ∈ D.arcFinset, (MvPolynomial.X e.fst - MvPolynomial.X e.snd)
 
-private lemma GraphOrientation.card_arcFinset_filter_fst {V : Type u} [Fintype V] [DecidableEq V]
+private lemma card_arcFinset_filter_fst {V : Type u} [Fintype V] [DecidableEq V]
     {G : SimpleGraph V} (D : GraphOrientation G) (v : V) :
-    (D.arcFinset.filter fun e => e.fst = v).card = D.arcOutdeg v :=
-  Finset.card_nbij' Prod.snd (v, ·)
-    (fun _ he => by grind [arcFinset])
-    (fun _ hw => by simpa [arcFinset] using hw)
+    (D.arcFinset.filter fun e => e.fst = v).card = D.arcOutdeg v := by
+  rw [GraphOrientation.arcOutdeg_eq_card_filter]
+  exact Finset.card_nbij' Prod.snd (v, ·)
+    (fun _ he => by
+      rcases Finset.mem_filter.1 (Finset.mem_coe.1 he) with ⟨h1, rfl⟩
+      simpa using h1)
+    (fun _ hw => by simpa using hw)
     (fun _ he => Prod.ext (Finset.mem_filter.1 (Finset.mem_coe.1 he)).2.symm rfl) (fun _ _ => rfl)
 
 private lemma sum_neg_one_pow_card_eq_sub (R : Type*) [CommRing R] {α : Type*}
@@ -190,7 +174,7 @@ theorem coeff_arcOutdeg_orientationPoly (R : Type*) [CommRing R] {V : Type u} [F
       D.arcOutdeg v := by
     rw [← Finset.card_union_of_disjoint (Finset.disjoint_filter_filter Finset.sdiff_disjoint),
       ← Finset.filter_union, Finset.sdiff_union_of_subset (Finset.mem_powerset.1 hH),
-      D.card_arcFinset_filter_fst]
+      card_arcFinset_filter_fst D]
   omega
 
 /-- Alon–Tarsi orientation list-coloring theorem (`[AlonTarsi1992]`): if an orientation `D` of `G`
@@ -205,7 +189,7 @@ theorem alon_tarsi_isSizeChoosable {V : Type u} [Fintype V] [DecidableEq V] {G :
     rw [Finsupp.degree_apply,
       Finset.sum_subset (Finset.subset_univ _) fun _ _ hv => Finsupp.notMem_support_iff.1 hv,
       Finset.card_eq_sum_card_fiberwise (f := Prod.fst) fun _ _ => Finset.mem_univ _]
-    exact Finset.sum_congr rfl fun v _ => (D.card_arcFinset_filter_fst v).symm
+    exact Finset.sum_congr rfl fun v _ => (card_arcFinset_filter_fst D v).symm
   have ht' : (orientationPoly ℤ D).totalDegree = t.degree :=
     le_antisymm ((by unfold orientationPoly; total_degree :
         (orientationPoly ℤ D).totalDegree ≤ _).trans_eq ht_deg.symm)
@@ -217,9 +201,9 @@ theorem alon_tarsi_isSizeChoosable {V : Type u} [Fintype V] [DecidableEq V] {G :
   refine ⟨c, hcL, fun u v huv hceq => hsP ?_⟩
   rw [orientationPoly, map_prod]
   exact ((D.adj_iff_arc u v).1 huv).elim
-    (fun h => Finset.prod_eq_zero (i := (u, v)) (by simp [GraphOrientation.arcFinset, h])
+    (fun h => Finset.prod_eq_zero (i := (u, v)) (by simp [h])
       (by simp [← hcs u, ← hcs v, hceq]))
-    (fun h => Finset.prod_eq_zero (i := (v, u)) (by simp [GraphOrientation.arcFinset, h])
+    (fun h => Finset.prod_eq_zero (i := (v, u)) (by simp [h])
       (by simp [← hcs u, ← hcs v, hceq]))
 
 /-- Every orientation of a finite bipartite graph has `oddEulerianCount D = 0` and
@@ -234,7 +218,7 @@ theorem bipartite_oddEulerianCount_eq_zero_and_choosable {V : Type u} [Fintype V
     let V0 : Finset V := Finset.univ.filter (col · = 0)
     have hadj {e : V × V} (he : e ∈ H) : col e.1 ≠ col e.2 :=
       col.valid <| (D.adj_iff_arc ..).2
-        (.inl (Finset.mem_filter.1 (Finset.mem_powerset.1 hHS he)).2)
+        (.inl (D.mem_arcFinset.1 (Finset.mem_powerset.1 hHS he)))
     have heq : (H.filter (·.1 ∈ V0)).card = (H.filter (·.2 ∈ V0)).card := by
       rw [← Finset.sum_card_fiberwise_eq_card_filter, ← Finset.sum_card_fiberwise_eq_card_filter]
       exact Finset.sum_congr rfl fun v _ => hbal v
@@ -280,7 +264,8 @@ theorem isChoosable_of_degenerate {V : Type u} [Fintype V] (G : SimpleGraph V)
       obtain ⟨_, hvS, hvmin⟩ := Finset.exists_min_image (H.image Prod.fst) rank
         ((Finset.ne_empty_iff_nonempty.1 hne).image _)
       obtain ⟨e, heH, rfl⟩ := Finset.mem_image.1 hvS
-      have hlt := (of_decide_eq_true (Finset.mem_filter.1 (Finset.mem_powerset.1 hHS heH)).2).2
+      have hlt := (of_decide_eq_true
+        (D.mem_arcFinset.1 (Finset.mem_powerset.1 hHS heH))).2
       obtain ⟨e', he'⟩ := Finset.card_pos.1 <|
         (hbal e.2).symm ▸ Finset.card_pos.2 ⟨e, by simp [heH]⟩
       obtain ⟨he'H, he'1⟩ := Finset.mem_filter.1 he'
@@ -290,8 +275,8 @@ theorem isChoosable_of_degenerate {V : Type u} [Fintype V] (G : SimpleGraph V)
   exact (alon_tarsi_isSizeChoosable D (by
     simp [evenEulerianCount, oddEulerianCount, heul_eq, Finset.filter_singleton])).mono fun v =>
       Nat.add_le_add_right (by
-        simpa only [GraphOrientation.arcOutdeg, D, rankOrientation, decide_eq_true_eq]
-          using hdeg v) 1
+        simpa only [GraphOrientation.arcOutdeg_eq_card_filter, D, rankOrientation,
+          decide_eq_true_eq] using hdeg v) 1
 
 private lemma cycleGraph_even_isChoosable_two {m : ℕ} (hm : 2 ≤ m) :
     IsChoosable (SimpleGraph.cycleGraph (2 * m)) 2 := by
@@ -315,7 +300,7 @@ private lemma cycleGraph_even_isChoosable_two {m : ℕ} (hm : 2 ≤ m) :
           hsucc, hsucc, or_comm] }
   exact (bipartite_oddEulerianCount_eq_zero_and_choosable
     (SimpleGraph.IsBipartite.cycleGraph_of_even (even_two_mul m)) D).2.2.mono fun v => by
-      simp [GraphOrientation.arcOutdeg, D, Finset.filter_eq']
+      simp [GraphOrientation.arcOutdeg_eq_card_filter, D, Finset.filter_eq']
 
 private lemma cycleGraph_odd_not_isChoosable_two {m : ℕ} (hm : 2 ≤ m) :
     ¬ IsChoosable (SimpleGraph.cycleGraph (2 * m + 1)) 2 := fun hch => by

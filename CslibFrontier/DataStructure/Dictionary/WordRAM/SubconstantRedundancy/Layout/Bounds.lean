@@ -642,7 +642,7 @@ private theorem canonical_bridgeSeedBits_le {U V n R p_min q_min p_max q_max : �
     (canonical_bridgeStepBits_lt_log h).le.trans (by omega)
   have hcl_T0 : Nat.clog 2 (max (P.routerRightUniv 0) 2) ≤ P1 := by
     refine Nat.clog_le_of_le_pow (max_le ?_ ?_)
-    · exact (routerRightUniv_le_paddedUniv P (Nat.zero_le _)).trans
+    · exact (P.routerRightUniv_le_paddedUniv (Nat.zero_le _)).trans
         (paddedUniv_le_two_pow_mul_log h)
     · have : 1 ≤ P1 := Nat.mul_pos (by omega) (by omega)
       nat_log

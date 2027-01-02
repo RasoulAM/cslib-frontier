@@ -30,7 +30,7 @@ register_result "convolutional-generator-existence" where
   review := .agentReviewed
   reviewNote := "Independent agent basis14_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/2911c1ebe45cee29e0e62b0688fd85ab0025203e"
+    https://github.com/cslib-community/cslib-frontier/commit/2911c1ebe45cee29e0e62b0688fd85ab0025203e"
   scope := "Every lossless linear state machine over a finite field has a non-catastrophic \
     polynomial generator with the same input and output widths, independent rows \
     and exactly the same outputs from zero. No construction time bound."

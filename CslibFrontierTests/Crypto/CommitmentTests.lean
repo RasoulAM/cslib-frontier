@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Computational.Commitment.Concrete
-import CslibFrontier.Crypto.Computational.Commitment.Scheme
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
 import CslibFrontier.Crypto.Computational.PedersenCommitment.PublicOperations
 import CslibFrontier.Crypto.Protocols.Commitment.IdealPerm.Concrete
@@ -53,6 +52,15 @@ example : schnorrGroups.pedersenPublicOperations.commit
     ⟨d23, (3 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23⟩
     (Nat.bits 4) (Nat.bits 5) =
       (Nat.bits 3, Nat.bits 5) := by decide
+
+/-- Noncanonical and out-of-range messages are rejected by `pedersenPublicOperations.commit`. -/
+example :
+    schnorrGroups.pedersenPublicOperations.commit
+      ⟨d23, (3 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23⟩
+      (Nat.bits 4 ++ [false]) (Nat.bits 5) = ([], []) ∧
+    schnorrGroups.pedersenPublicOperations.commit
+      ⟨d23, (3 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23⟩
+      (Nat.bits 11) (Nat.bits 5) = ([], []) := by decide
 
 
 end CslibFrontierTests.Crypto.CommitmentPublicOperations

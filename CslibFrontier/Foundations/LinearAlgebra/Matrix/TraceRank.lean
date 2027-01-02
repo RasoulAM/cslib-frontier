@@ -48,7 +48,8 @@ trace of the square of the Gram matrix. -/
 theorem sq_trace_le_rank_mul_trace_sq (A : Matrix m n ℝ) :
     (Aᵀ * A).trace ^ 2 ≤ A.rank * ((Aᵀ * A) * (Aᵀ * A)).trace := by
   classical
-  have hH : (Aᵀ * A).IsHermitian := by simpa using isHermitian_conjTranspose_mul_self A
+  have hH : (Aᵀ * A).IsHermitian := by
+    simpa only [conjTranspose_eq_transpose_of_trivial] using isHermitian_conjTranspose_mul_self A
   have h₁ : (Aᵀ * A).trace = ∑ i, hH.eigenvalues i := by
     simpa using hH.trace_eq_sum_eigenvalues
   have h₂ : ((Aᵀ * A) * (Aᵀ * A)).trace = ∑ i, hH.eigenvalues i ^ 2 :=

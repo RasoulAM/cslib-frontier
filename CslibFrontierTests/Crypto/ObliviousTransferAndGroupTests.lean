@@ -167,34 +167,33 @@ private def d23 : schnorrDecodableGroups.Desc :=
 
 -- Concrete CRS `C = 2^3 = 8`, receiver secret `b = 2` (`2^2 = 4`), sender exponent `r = 5`,
 -- messages `m₀ = 2` (`2^1`) and `m₁ = 16` (`2^4`).
--- Honest receiver queries pass `bmOTValidQuery` for both choices `false` and `true`.
+-- Honest receiver queries succeed and pass `bmOTValidQuery` for both choices `false` and `true`.
 example :
-    bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
-      (bmOTReceiverMsgOf schnorrDecodableGroups.toPrimeOrderGroupFamily d23 (8 : ℕ).bits false 2) =
-      true ∧
-    bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
-      (bmOTReceiverMsgOf schnorrDecodableGroups.toPrimeOrderGroupFamily d23 (8 : ℕ).bits true 2) =
-      true := by
-  simp only [bmOTValidQuery, schnorrDecodableGroups_isElem]
+    (bmOTReceiverMsgOf schnorrDecodableGroups d23 (8 : ℕ).bits false 2).map
+      (fun msg => bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits msg) = some true ∧
+    (bmOTReceiverMsgOf schnorrDecodableGroups d23 (8 : ℕ).bits true 2).map
+      (fun msg => bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits msg) = some true := by
+  simp only [bmOTReceiverMsgOf, bmOTValidQuery, schnorrDecodableGroups_isElem]
   decide
 
 -- Concrete end-to-end encryption and decryption with independent nonces `r₀ = 5`, `r₁ = 7`
--- recover `m₀ = 2` for `σ = false` and `m₁ = 16` for `σ = true`, while `accepted = false`
--- yields `[]` and cross-branch ephemeral reuse fails to decrypt `m₁`.
+-- recover `some m₀` for `σ = false` and `some m₁` for `σ = true`, while `accepted = false`
+-- yields `none` and cross-branch ephemeral reuse fails to decrypt `m₁`.
 example :
-    let F := schnorrDecodableGroups.toPrimeOrderGroupFamily
+    let F := schnorrDecodableGroups
     let cWord := (8 : ℕ).bits
     let m₀ := (2 : ℕ).bits
     let m₁ := (16 : ℕ).bits
     let mkResp (σ : Bool) : BMOTSenderResp :=
-      let msg := bmOTReceiverMsgOf F d23 cWord σ 2
+      let msg := (bmOTReceiverMsgOf F d23 cWord σ 2).getD ⟨[], []⟩
       ⟨true, F.encodeElGamalPublicKey (d23, 5), F.encodeElGamalPublicKey (d23, 7),
         (F.encodeElGamalEncrypt (d23, msg.pk₀, m₀, 5)).2,
         (F.encodeElGamalEncrypt (d23, msg.pk₁, m₁, 7)).2⟩
-    bmOTReceiverDecrypt F d23 false 2 (mkResp false) = m₀ ∧
-    bmOTReceiverDecrypt F d23 true 2 (mkResp true) = m₁ ∧
-    bmOTReceiverDecrypt F d23 false 2 ⟨false, [], [], [], []⟩ = [] ∧
+    bmOTReceiverDecrypt F d23 false 2 (mkResp false) = some m₀ ∧
+    bmOTReceiverDecrypt F d23 true 2 (mkResp true) = some m₁ ∧
+    bmOTReceiverDecrypt F d23 false 2 ⟨false, [], [], [], []⟩ = none ∧
     F.decodeElGamal (d23, 2, (mkResp true).ephemeral₀, (mkResp true).body₁) ≠ m₁ := by
+  simp only [bmOTReceiverMsgOf, bmOTReceiverDecrypt, bmOTValidResp, schnorrDecodableGroups_isElem]
   decide
 
 -- Independent per-branch nonces defeat the shared-nonce equal-key attack (`pk₀ = pk₁ = 2⁻¹ • C`):
@@ -231,7 +230,9 @@ example (F : PrimeOrderGroupFamily) (d : F.Desc) (h m₀ m₁ : F.Carrier d) (hh
         (PMF.uniformOfFintype (ZMod (F.order d))).bind fun u => PMF.pure (u • F.generator d) := by
     have hrw : (fun r₀ : ZMod (F.order d) => PMF.pure ((r₀ • h + m₀) - (r₁ • h + m₁))) =
         fun r₀ => PMF.pure ((r₀ * α) • F.generator d + (m₀ - m₁ - r₁ • h)) := funext fun r₀ => by
-      congr 1; rw [← hαeq, smul_smul]; abel
+      congr 1
+      rw [← hαeq, smul_smul]
+      abel
     rw [hrw]
     have hmul := Probability.PMF.uniformOfFintype_bind_equiv
       (Equiv.mulRight₀ α hα) (fun u => PMF.pure (u • F.generator d + (m₀ - m₁ - r₁ • h)))
@@ -245,60 +246,174 @@ example (F : PrimeOrderGroupFamily) (d : F.Desc) (h m₀ m₁ : F.Carrier d) (hh
 -- 2. Out-of-subgroup residue `5` (`5^11 ≡ 22 mod 23`) fails membership.
 -- 3. Non-canonical encoding `(4 : ℕ).bits ++ [false]` fails canonical membership even though
 --    `4 * 2 = 8` matches `cWord` numerically.
+-- 4. Identity CRS `(1 : ℕ).bits` and identity keys `(1 : ℕ).bits` are rejected.
 example :
     bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
       ⟨(2 : ℕ).bits, (2 : ℕ).bits⟩ = false ∧
     bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
       ⟨(5 : ℕ).bits, (2 : ℕ).bits⟩ = false ∧
     bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
-      ⟨(4 : ℕ).bits ++ [false], (2 : ℕ).bits⟩ = false := by
+      ⟨(4 : ℕ).bits ++ [false], (2 : ℕ).bits⟩ = false ∧
+    bmOTValidQuery schnorrDecodableGroups d23 (1 : ℕ).bits
+      ⟨(2 : ℕ).bits, (12 : ℕ).bits⟩ = false ∧
+    bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
+      ⟨(1 : ℕ).bits, (8 : ℕ).bits⟩ = false ∧
+    bmOTValidQuery schnorrDecodableGroups d23 (8 : ℕ).bits
+      ⟨(8 : ℕ).bits, (1 : ℕ).bits⟩ = false := by
   simp only [bmOTValidQuery, schnorrDecodableGroups_isElem]
   decide
 
+/-! ### Regression checks for non-identity setup, subgroup validation, and canonical framing -/
+
+/-- `bmOTSetup` never puts the identity encoding `F.encode d 0` in its support. -/
+theorem bmOTSetup_zero_not_mem_support (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) :
+    F.encode d 0 ∉ (ProbComp.eval (bmOTSetup F n d)).support := fun h =>
+  let ⟨_, _, _, _, hne⟩ := of_mem_support_bmOTSetup F h
+  hne rfl
+
+/-- `bmOTValidQuery`, `bmOTReceiverMsgOf`, and `bmOTReceiverQuery` reject the identity CRS
+`F.encode d 0` and identity receiver keys. -/
+theorem bmOT_rejects_identity_crs_and_keys (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
+    (C : F.Carrier d) (pk : List Bool) (msg : BMOTReceiverMsg) (σ : Bool) (b : ℕ) :
+    bmOTValidQuery F d (F.encode d 0) msg = false ∧
+    bmOTValidQuery F d (F.encode d C) ⟨F.encode d 0, pk⟩ = false ∧
+    bmOTValidQuery F d (F.encode d C) ⟨pk, F.encode d 0⟩ = false ∧
+    bmOTReceiverMsgOf F d (F.encode d 0) σ b = none ∧
+    ProbComp.eval (bmOTReceiverQuery F n d (F.encode d 0) σ) = PMF.pure none := by
+  refine ⟨by simp [bmOTValidQuery], by simp [bmOTValidQuery], by simp [bmOTValidQuery],
+    bmOTReceiverMsgOf_eq_none_of_invalid F d (F.encode d 0) σ b (Or.inr (Or.inl rfl)),
+    by simp [bmOTReceiverQuery, ProbComp.eval_pure]⟩
+
+/-- `bmOTSenderRespond` rejects non-subgroup messages with `accepted = false`, and every accepted
+response in its support has non-identity ephemerals and strictly masked ciphertext bodies. -/
+theorem bmOTSenderRespond_validation_and_nonzero_mask (F : DecodablePrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (cWord m₀Word m₁Word : List Bool) (msg : BMOTReceiverMsg) :
+    (F.isElem (d, m₀Word) = false →
+      ProbComp.eval (bmOTSenderRespond F n d cWord m₀Word m₁Word msg) =
+        PMF.pure ⟨false, [], [], [], []⟩) ∧
+    (F.isElem (d, m₁Word) = false →
+      ProbComp.eval (bmOTSenderRespond F n d cWord m₀Word m₁Word msg) =
+        PMF.pure ⟨false, [], [], [], []⟩) ∧
+    (∀ resp ∈ (ProbComp.eval (bmOTSenderRespond F n d cWord m₀Word m₁Word msg)).support,
+      resp.accepted = true →
+        bmOTValidResp F d resp = true ∧
+        resp.ephemeral₀ ≠ F.encode d 0 ∧ resp.ephemeral₁ ≠ F.encode d 0 ∧
+        resp.body₀ ≠ m₀Word ∧ resp.body₁ ≠ m₁Word) := by
+  refine ⟨fun hm => by simp [bmOTSenderRespond, hm, ProbComp.eval_pure],
+    fun hm => by simp [bmOTSenderRespond, hm, ProbComp.eval_pure], fun resp hs hacc => ?_⟩
+  obtain ⟨hv, hb0, hb1⟩ := of_mem_support_bmOTSenderRespond F hs hacc
+  obtain ⟨_, e₀, e₁, _, _, he0, he1, hpe0, hpe1, _, _⟩ := (bmOTValidResp_eq_true_iff F d resp).mp hv
+  exact ⟨hv, hpe0 ▸ (F.encode_injective d).ne he0, hpe1 ▸ (F.encode_injective d).ne he1, hb0, hb1⟩
+
+/-- Over every odd-order Schnorr group (`2 < d.order`), the canonical order-`2` twist residue
+`(d.modulus - 1).bits` is rejected by `bmOTReceiverMsgOf` (as a CRS) and by `bmOTReceiverDecrypt`
+(in either ephemeral or body slot, independently of `σ` and `b`). -/
+theorem schnorr_bmOT_rejects_twist (d : schnorrDecodableGroups.Desc) (hq2 : 2 < d.order)
+    (σ : Bool) (b : ℕ) (w : List Bool) :
+    let twist := (d.modulus - 1).bits
+    bmOTReceiverMsgOf schnorrDecodableGroups d twist σ b = none ∧
+    bmOTReceiverDecrypt schnorrDecodableGroups d σ b ⟨true, twist, w, w, w⟩ = none ∧
+    bmOTReceiverDecrypt schnorrDecodableGroups d σ b ⟨true, w, twist, w, w⟩ = none ∧
+    bmOTReceiverDecrypt schnorrDecodableGroups d σ b ⟨true, w, w, twist, w⟩ = none ∧
+    bmOTReceiverDecrypt schnorrDecodableGroups d σ b ⟨true, w, w, w, twist⟩ = none := by
+  have htw := schnorrDecodableGroups_isElem_modulus_sub_one_false d hq2
+  refine ⟨bmOTReceiverMsgOf_eq_none_of_invalid _ d _ σ b (Or.inl htw),
+    bmOTReceiverDecrypt_eq_none_of_invalid _ d σ b _ (Or.inl (by simp [bmOTValidResp, htw])),
+    bmOTReceiverDecrypt_eq_none_of_invalid _ d σ b _ (Or.inl (by simp [bmOTValidResp, htw])),
+    bmOTReceiverDecrypt_eq_none_of_invalid _ d σ b _ (Or.inl (by simp [bmOTValidResp, htw])),
+    bmOTReceiverDecrypt_eq_none_of_invalid _ d σ b _ (Or.inl (by simp [bmOTValidResp, htw]))⟩
+
+-- Concrete `d23` regression checks:
+-- 1. Order-2 twist `(22 : ℕ).bits` rejected by `bmOTReceiverDecrypt` for both parities and choices.
+-- 2. Asymmetric malformed branch `⟨true, [], 2, 2, 2⟩` rejected identically for `σ = false, true`.
+-- 3. Identity ephemerals `(1 : ℕ).bits`, non-canonical trailing zeros, and secrets `0` or `11`
+--    are rejected by `bmOTReceiverDecrypt`.
+-- 4. Colliding secret `b = 3` on `C = 8 = 2^3` is rejected by `bmOTReceiverMsgOf`, while
+--    `bmOTReceiverScalar` redirects `bRaw = 3` to non-colliding scalars producing identical valid
+--    key pairs for both choice bits.
+example :
+    let F := schnorrDecodableGroups
+    let gWord := (2 : ℕ).bits
+    let idWord := (1 : ℕ).bits
+    let twWord := (22 : ℕ).bits
+    let cWord := (8 : ℕ).bits
+    bmOTReceiverDecrypt F d23 false 2 ⟨true, twWord, gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 false 3 ⟨true, twWord, gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 false 2 ⟨true, [], gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 true 2 ⟨true, [], gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 false 2 ⟨true, idWord, gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 true 2 ⟨true, gWord, idWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 false 2 ⟨true, gWord, gWord, gWord ++ [false], gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 false 0 ⟨true, gWord, gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverDecrypt F d23 true 11 ⟨true, gWord, gWord, gWord, gWord⟩ = none ∧
+    bmOTReceiverMsgOf F d23 cWord false 3 = none ∧
+    bmOTReceiverMsgOf F d23 cWord false 0 = none ∧
+    bmOTReceiverMsgOf F d23 cWord true 11 = none ∧
+    (bmOTReceiverMsgOf F d23 cWord false
+        (bmOTReceiverScalar F.toPrimeOrderGroupFamily d23 cWord false 3)).map
+        (fun m => (m.pk₀, m.pk₁)) =
+      (bmOTReceiverMsgOf F d23 cWord true
+        (bmOTReceiverScalar F.toPrimeOrderGroupFamily d23 cWord true 3)).map
+        (fun m => (m.pk₀, m.pk₁)) ∧
+    (bmOTReceiverMsgOf F d23 cWord false
+        (bmOTReceiverScalar F.toPrimeOrderGroupFamily d23 cWord false 3)).map
+        (fun msg => bmOTValidQuery F d23 cWord msg) = some true := by
+  simp only [bmOTReceiverDecrypt, bmOTValidResp, bmOTReceiverMsgOf, bmOTReceiverScalar,
+    bmOTValidQuery, schnorrDecodableGroups_isElem]
+  decide
+
+-- Positive completeness instantiation on `d23` (`order = 11 > 2`).
+example (n : ℕ) (m₀ m₁ : schnorrDecodableGroups.Carrier d23) (σ : Bool) :
+    ProbComp.eval (do
+      let cWord ← bmOTSetup schnorrDecodableGroups.toPrimeOrderGroupFamily n d23
+      match ← bmOTReceiverQuery schnorrDecodableGroups n d23 cWord σ with
+      | none => return none
+      | some (msg, b) =>
+        let resp ← bmOTSenderRespond schnorrDecodableGroups n d23 cWord
+          (schnorrDecodableGroups.encode d23 m₀) (schnorrDecodableGroups.encode d23 m₁) msg
+        return bmOTReceiverDecrypt schnorrDecodableGroups d23 σ b resp) =
+      PMF.pure (some (schnorrDecodableGroups.encode d23 (if σ then m₁ else m₀))) :=
+  bmOT_complete schnorrDecodableGroups n d23 (by decide) m₀ m₁ σ
+
 /-! ### Non-vacuity of malicious-receiver CDH security on a fixed group -/
 
-/-- **Malicious-receiver simultaneous-recovery security fails on any fixed group**: the `CDH`
-hypothesis in `CDH.bmOTMaliciousBothRandomMessagesSecure` is load-bearing. -/
-theorem not_bmOTMaliciousBothMessages_const (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
+/-- **Malicious-receiver simultaneous-recovery security fails on any fixed odd prime-order group**:
+the `CDH` hypothesis in `CDH.bmOTMaliciousBothRandomMessagesSecure` is load-bearing. -/
+theorem not_bmOTMaliciousBothMessages_const (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (hq2 : 2 < F.order d) :
     ∃ R : BMOTMaliciousReceiver F.toPrimeOrderGroupFamily, R.IsPPT ∧
       ¬ Negligible fun n =>
         Game.succProbability (bmOTMaliciousBothMessagesGame F (fun _ => PMF.pure d) R n) := by
-  refine ⟨bmOTZeroKeyReceiver F, isPPT_bmOTZeroKeyReceiver F, fun hneg => ?_⟩
+  refine ⟨bmOTDoubleGenReceiver F, isPPT_bmOTDoubleGenReceiver F, fun hneg => ?_⟩
   have hconst : Negligible fun _ : ℕ => ((F.order d : ℝ≥0)⁻¹) := by
-    negligible using bmOTZeroKeyReceiver_succ_lower F d
+    negligible using bmOTDoubleGenReceiver_succ_lower F d hq2
   exact not_negligible_const (inv_ne_zero (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero)) hconst
 
 /-! ### Non-vacuity of semi-honest DDH security on a fixed group -/
 
-/-- **Semi-honest sender privacy fails on any fixed group**: the `DDH` hypothesis in
+/-- **Semi-honest sender privacy fails on any fixed odd prime-order group**: the `DDH` hypothesis in
 `DDH.bmOTSemiHonestSenderSecure` is load-bearing. -/
-theorem not_bmOTSemiHonestSender_const (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
+theorem not_bmOTSemiHonestSender_const (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (hq2 : 2 < F.order d) :
     ∃ env : BMOTSemiHonestEnv F.toPrimeOrderGroupFamily, env.IsPPT ∧
       ¬ Negligible fun n =>
         Game.advantage (bmOTSemiHonestSenderRealGame F (fun _ => PMF.pure d) env n)
           (bmOTSemiHonestSenderIdealGame F (fun _ => PMF.pure d) env n) := by
-  refine ⟨bmOTZeroCRSEnv F, isPPT_bmOTZeroCRSEnv F, fun hneg => ?_⟩
-  have hconst : Negligible fun _ : ℕ =>
-      nnDist ((F.order d : ℝ≥0)⁻¹) (((F.order d : ℝ≥0)⁻¹) * ((F.order d : ℝ≥0)⁻¹)) := by
-    negligible using bmOTZeroCRSEnv_advantage_lower F d
-  have hne : ((F.order d : ℝ≥0)⁻¹) ≠ ((F.order d : ℝ≥0)⁻¹) * ((F.order d : ℝ≥0)⁻¹) := by
-    have hgt : (1 : ℝ≥0) < (F.order d : ℝ≥0) := by
-      exact_mod_cast (F.prime_order d).one_lt
-    have hpos : (0 : ℝ≥0) < (F.order d : ℝ≥0)⁻¹ := inv_pos.mpr (zero_lt_one.trans hgt)
-    exact ne_of_gt <| by
-      calc (F.order d : ℝ≥0)⁻¹ * (F.order d : ℝ≥0)⁻¹
-          < (F.order d : ℝ≥0)⁻¹ * 1 := mul_lt_mul_of_pos_left (inv_lt_one_of_one_lt₀ hgt) hpos
-        _ = (F.order d : ℝ≥0)⁻¹ := mul_one _
-  exact not_negligible_const (mt nnDist_eq_zero.mp hne) hconst
+  refine ⟨bmOTGenCRSEnv F, isPPT_bmOTGenCRSEnv F, fun hneg => ?_⟩
+  have hconst : Negligible fun _ : ℕ => ((F.order d : ℝ≥0)⁻¹) := by
+    negligible using bmOTGenCRSEnv_advantage_lower F d hq2
+  exact not_negligible_const (inv_ne_zero (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero)) hconst
 
 /-! ### Concrete regime, length-capped `UpTo` non-vacuity, and `d23` refutation checks -/
 
 example (ε : ℝ≥0) (hε : ε ≤ 1 / 2) :
     (2 : ℝ≥0) / 2 ^ 2 < 1 ∧ (5 : ℝ≥0) / 2 ^ 3 < 1 ∧ (8 : ℝ≥0) / 2 ^ 4 < 1 ∧
-      ε + (5 : ℝ≥0) / 2 ^ 4 < 1 ∧ ε + (11 : ℝ≥0)⁻¹ + (8 : ℝ≥0) / 2 ^ 5 < 1 := by
+      ε + 4 * (17 : ℝ≥0)⁻¹ + (5 : ℝ≥0) / 2 ^ 5 < 1 ∧
+      ε + (11 : ℝ≥0)⁻¹ + (8 : ℝ≥0) / 2 ^ 5 < 1 := by
   refine ⟨by norm_num, by norm_num, by norm_num, ?_, ?_⟩
-  · exact (add_lt_add_of_le_of_lt hε (by norm_num : (5 : ℝ≥0) / 2 ^ 4 < 1 / 2)).trans_eq
-      (by norm_num)
+  · rw [add_assoc]
+    exact (add_lt_add_of_le_of_lt hε
+      (by norm_num : 4 * (17 : ℝ≥0)⁻¹ + (5 : ℝ≥0) / 2 ^ 5 < 1 / 2)).trans_eq (by norm_num)
   · rw [add_assoc]
     exact (add_lt_add_of_le_of_lt hε
       (by norm_num : (11 : ℝ≥0)⁻¹ + (8 : ℝ≥0) / 2 ^ 5 < 1 / 2)).trans_eq (by norm_num)
@@ -306,12 +421,14 @@ example (ε : ℝ≥0) (hε : ε ≤ 1 / 2) :
 -- Positive hoisted-quantifier witness for semi-honest DDH security: one `F`-only overhead tuple
 -- `(kGlue, sGlue, c, d)` extracted before `(setup, n, B, δ)` yields a polynomially bounded wrapper
 -- profile `W` for every polynomially bounded `B`, and gating `εT` on `(k = n, b.tapes, b.states,
--- b.profile)` recovers `≤ δ + 5 / 2 ^ n < 1` whenever `4 ≤ n` and `δ ≤ 1 / 2`.
+-- b.profile)` over any setup with group orders `≥ 17` recovers
+-- `≤ δ + 4 * 17⁻¹ + 5 / 2 ^ n < 1` whenever `5 ≤ n` and `δ ≤ 1 / 2`.
 open scoped Classical in
 example (F : DecodablePrimeOrderGroupFamily) :
     ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
       ∀ (setup : ℕ → PMF F.Desc) (n : ℕ) (B : Encryption.StageControlProfile) (δ : ℝ≥0),
-        4 ≤ n →
+        5 ≤ n →
+        (∀ desc ∈ (setup n).support, 17 ≤ F.order desc) →
         PolynomiallyBounded B.choose.profile →
         PolynomiallyBounded B.guess.profile →
         δ ≤ 1 / 2 →
@@ -328,24 +445,31 @@ example (F : DecodablePrimeOrderGroupFamily) :
           ∀ env : BMOTSemiHonestEnv F.toPrimeOrderGroupFamily,
             WithinBMSemiHonestControl F.toPrimeOrderGroupFamily n B env →
             Game.advantage (bmOTSemiHonestSenderRealGame F setup env n)
-              (bmOTSemiHonestSenderIdealGame F setup env n) ≤ δ + 5 / 2 ^ n ∧
+              (bmOTSemiHonestSenderIdealGame F setup env n) ≤ δ + 4 * (17 : ℝ≥0)⁻¹ + 5 / 2 ^ n ∧
             Game.advantage (bmOTSemiHonestSenderRealGame F setup env n)
               (bmOTSemiHonestSenderIdealGame F setup env n) < 1 := by
   obtain ⟨kGlue, sGlue, c, d, hc, hd, hconc⟩ :=
     bmOTSemiHonestSender_indistinguishableWithin_of_ddh F
   refine ⟨kGlue, sGlue, c, d, hc, hd, ?_⟩
-  intro setup n B δ hn hBc hBg hδ W εT hDDH
+  intro setup n B δ hn hord hBc hBg hδ W εT hDDH
   refine ⟨Encryption.polynomiallyBounded_twoStageWrapperSteps hBc hBg, fun env hw => ?_⟩
   have hle := hconc setup hDDH n B env hw
   have hε : εT n W = δ :=
     ite_eq_left_iff.mpr fun h => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h
-  change Game.advantage _ _ ≤ εT n W + 5 / 2 ^ n at hle
+  change Game.advantage _ _ ≤
+    εT n W + 4 * (∑' desc, setup n desc * (F.order desc : ℝ≥0∞)⁻¹).toNNReal + 5 / 2 ^ n at hle
   rw [hε] at hle
-  have hpow : (5 : ℝ≥0) / 2 ^ n ≤ (5 : ℝ≥0) / 2 ^ 4 :=
+  have hinv := F.toPrimeOrderGroupFamily.expected_inv_order_le_inv_of_le (setup n) (by norm_num)
+    hord
+  have hbound : Game.advantage (bmOTSemiHonestSenderRealGame F setup env n)
+      (bmOTSemiHonestSenderIdealGame F setup env n) ≤ δ + 4 * (17 : ℝ≥0)⁻¹ + 5 / 2 ^ n :=
+    hle.trans (add_le_add (add_le_add le_rfl (mul_le_mul_of_nonneg_left hinv zero_le)) le_rfl)
+  have hpow : (5 : ℝ≥0) / 2 ^ n ≤ (5 : ℝ≥0) / 2 ^ 5 :=
     div_le_div_of_nonneg_left (by norm_num) (by positivity) (pow_le_pow_right₀ (by norm_num) hn)
-  refine ⟨hle, hle.trans_lt ?_⟩
-  exact (add_lt_add_of_le_of_lt hδ
-    (hpow.trans_lt (by norm_num : (5 : ℝ≥0) / 2 ^ 4 < 1 / 2))).trans_eq (by norm_num)
+  refine ⟨hbound, hbound.trans_lt ?_⟩
+  rw [add_assoc]
+  exact (add_lt_add_of_le_of_lt hδ ((add_le_add le_rfl hpow).trans_lt
+    (by norm_num : 4 * (17 : ℝ≥0)⁻¹ + (5 : ℝ≥0) / 2 ^ 5 < 1 / 2))).trans_eq (by norm_num)
 
 -- Positive hoisted-quantifier witness for malicious-receiver WordCDH security: one `F`-only
 -- overhead tuple `(kGlue, sGlue, c, d)` extracted before `(setup, n, B, δ)` yields a polynomially
@@ -385,18 +509,8 @@ example (F : DecodablePrimeOrderGroupFamily) :
   change Game.succProbability _ ≤
     εT n W + (∑' desc, setup n desc * (F.order desc : ℝ≥0∞)⁻¹).toNNReal + 8 / 2 ^ n at hle
   rw [hε] at hle
-  have hinv_enn : ∑' desc, setup n desc * (F.order desc : ℝ≥0∞)⁻¹ ≤ (11 : ℝ≥0∞)⁻¹ := by
-    calc ∑' desc, setup n desc * (F.order desc : ℝ≥0∞)⁻¹
-        ≤ ∑' desc, setup n desc * (11 : ℝ≥0∞)⁻¹ := tsum_le_tsum fun desc => by
-          by_cases hs : setup n desc = 0
-          · simp [hs]
-          · exact mul_le_mul_of_nonneg_left (ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr
-              (hord desc ((PMF.mem_support_iff _ _).mpr hs)))) zero_le
-      _ = (∑' desc, setup n desc) * (11 : ℝ≥0∞)⁻¹ := ENNReal.tsum_mul_right
-      _ = (11 : ℝ≥0∞)⁻¹ := by rw [PMF.tsum_coe, one_mul]
-  have hinv : (∑' desc, setup n desc * (F.order desc : ℝ≥0∞)⁻¹).toNNReal ≤ (11 : ℝ≥0)⁻¹ := by
-    simpa only [ENNReal.toNNReal_inv, ENNReal.toNNReal_ofNat] using
-      ENNReal.toNNReal_mono (by norm_num) hinv_enn
+  have hinv := F.toPrimeOrderGroupFamily.expected_inv_order_le_inv_of_le (setup n) (by norm_num)
+    hord
   have hbound : Game.succProbability (bmOTMaliciousBothMessagesGame F setup R n) ≤
       δ + (11 : ℝ≥0)⁻¹ + 8 / 2 ^ n :=
     hle.trans (add_le_add (add_le_add le_rfl hinv) le_rfl)
@@ -411,12 +525,12 @@ example (F : DecodablePrimeOrderGroupFamily) (chooseLen : ℕ → ℕ) (guessLen
     (n : ℕ) :
     (∃ B : Encryption.StageControlBudgets,
       WithinBMSemiHonestControlUpTo F.toPrimeOrderGroupFamily chooseLen guessLen n B
-        (bmOTZeroCRSEnv F)) ∧
+        (bmOTGenCRSEnv F)) ∧
     (∃ B : Encryption.StageControlBudgets,
       WithinBMMaliciousControlUpTo F.toPrimeOrderGroupFamily chooseLen guessLen n B
-        (bmOTZeroKeyReceiver F)) := by
-  obtain ⟨Bs, -, -, hws⟩ := (isPPT_bmOTZeroCRSEnv F).exists_withinBMSemiHonestControl
-  obtain ⟨Bm, -, -, hwm⟩ := (isPPT_bmOTZeroKeyReceiver F).exists_withinBMMaliciousControl
+        (bmOTDoubleGenReceiver F)) := by
+  obtain ⟨Bs, -, -, hws⟩ := (isPPT_bmOTGenCRSEnv F).exists_withinBMSemiHonestControl
+  obtain ⟨Bm, -, -, hwm⟩ := (isPPT_bmOTDoubleGenReceiver F).exists_withinBMMaliciousControl
   exact ⟨⟨⟨⟨Bs.choose.tapes, Bs.choose.states,
       ControlTime.stepEnvelope Bs.choose.profile (chooseLen n)⟩,
     ⟨Bs.guess.tapes, Bs.guess.states,
@@ -433,15 +547,15 @@ example (F : DecodablePrimeOrderGroupFamily) (chooseLen : ℕ → ℕ) (guessLen
         ⟨Bm.guess.profile, fun _ h => ControlTime.le_stepEnvelope _ h, (hwm n).2⟩⟩⟩⟩
 
 example (chooseCRS : ℕ → (d : schnorrDecodableGroups.Desc) →
-      ProbComp (schnorrDecodableGroups.Carrier d × List Bool))
+      ProbComp (List Bool × List Bool))
     (distinguish : ℕ → (d : schnorrDecodableGroups.Desc) →
-      List Bool → BMOTReceiverMsg → Game) :
+      List Bool → Option BMOTReceiverMsg → Game) :
     Game.advantage
-        (bmOTReceiverPrivacyGame schnorrDecodableGroups.toPrimeOrderGroupFamily
+        (bmOTReceiverPrivacyGame schnorrDecodableGroups
           (fun _ => PMF.pure d23) chooseCRS distinguish false 2)
-        (bmOTReceiverPrivacyGame schnorrDecodableGroups.toPrimeOrderGroupFamily
+        (bmOTReceiverPrivacyGame schnorrDecodableGroups
           (fun _ => PMF.pure d23) chooseCRS distinguish true 2) < 1 :=
-  (bmOTReceiverPrivacy_indistinguishableWithin schnorrDecodableGroups.toPrimeOrderGroupFamily
+  (bmOTReceiverPrivacy_indistinguishableWithin schnorrDecodableGroups
     (fun _ => PMF.pure d23) chooseCRS 2 () distinguish trivial).trans_lt (by norm_num)
 
 example :
@@ -450,7 +564,7 @@ example :
         (WithinBMMaliciousControl schnorrDecodableGroups.toPrimeOrderGroupFamily)
         (fun _ _ => (1 : ℝ≥0) / 32) := by
   refine not_bmOTMaliciousBothMessages_succWithin_const schnorrDecodableGroups d23
-    fun _ _ _ => ⟨5, ?_⟩
+    (by decide) fun _ _ _ => ⟨5, ?_⟩
   change (1 : ℝ≥0) / 32 < (11 : ℝ≥0)⁻¹ - 1 / 2 ^ 5
   rw [lt_tsub_iff_right, ← NNReal.coe_lt_coe]
   push_cast
@@ -463,10 +577,8 @@ example :
         (WithinBMSemiHonestControl schnorrDecodableGroups.toPrimeOrderGroupFamily)
         (fun _ _ => (1 : ℝ≥0) / 64) := by
   refine not_bmOTSemiHonestSender_indistinguishableWithin_const schnorrDecodableGroups d23
-    fun _ _ _ => ⟨6, ?_⟩
-  change (1 : ℝ≥0) / 64 < nnDist ((11 : ℝ≥0)⁻¹) (((11 : ℝ≥0)⁻¹) * ((11 : ℝ≥0)⁻¹)) - 3 / 2 ^ 6
-  rw [NNReal.nnDist_eq, lt_tsub_iff_right]
-  refine lt_max_of_lt_left ?_
+    (by decide) fun _ _ _ => ⟨6, ?_⟩
+  change (1 : ℝ≥0) / 64 < (11 : ℝ≥0)⁻¹ - 3 / 2 ^ 6
   rw [lt_tsub_iff_right, ← NNReal.coe_lt_coe]
   push_cast
   norm_num

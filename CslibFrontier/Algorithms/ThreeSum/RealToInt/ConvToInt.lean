@@ -108,7 +108,7 @@ equivalence between `a` and `indexedSet n W a` for 3-sums, 4-tuples, and 5-tuple
 @[expose] def seqEmbedScale (n : ℕ) (a : ℤ → Option ℝ) (Δ : ℝ) : ℝ :=
   20 * (1 + max Δ 0 + ∑ i ∈ idxDom n, (a i).elim 0 (fun x => |x|))
 
-/-- Embedding `ι_a(i) = i * W + a[i]` (§5.2 of [FischerPolakSchmidt2026], p. 25). -/
+/-- Embedding `ι_a(i) = i * W + a[i]` (§5.2 of [FischerPolakSchmidt2026], p. 26). -/
 @[expose] def embedVal (W : ℝ) (a : ℤ → Option ℝ) (i : ℤ) : ℝ :=
   (i : ℝ) * W + (a i).getD 0
 
@@ -363,8 +363,8 @@ private theorem approxConv_sorted_prefix_bounds {n r : ℕ} {a : ℤ → Option 
     exact List.mem_toFinset.mpr (hget ▸ List.getElem_mem hlt_take)
 
 /-- **Combinatorial Approximation Threshold Trichotomy** (combinatorial trichotomy step of
-[FischerPolakSchmidt2026], Lemma 5.3, p. 26; sampling algorithm omitted): for any sequence `a` on
-`[-n, n]` and parameter `K ≥ 1`, either:
+[FischerPolakSchmidt2026], Lemma 5.3, pp. 26-27; sampling algorithm omitted): for any sequence
+`a` on `[-n, n]` and parameter `K ≥ 1`, either:
 1. at least a `1 / K` fraction of index triples are exact zero-sums
    (`#(convIdxTriples n) ≤ K * #(approxConvTriples n a 0)`), OR
 2. `K * #(validConvTriples n a) < #(convIdxTriples n)`, OR
@@ -497,7 +497,7 @@ theorem exists_conv_PQU_decomp {n L M : ℕ} {a : ℤ → Option ℝ} {Δ W : �
     energy_U := hS_E
   }⟩
 
-/-- **4-Type Solution Partition** ([FischerPolakSchmidt2026], §5.3, p. 27):
+/-- **4-Type Solution Partition** ([FischerPolakSchmidt2026], §5.3, p. 28):
 every active triple `(i, j, k) ∈ (activeDom n a) ^ 3` lies in Type 1 (`P ^ 3`),
 Type 2 (at least one in `P`, one in `Q`, none in `U`), Type 3 (at least one in `P`, one in `U`),
 or Type 4 (`(Q ∪ U) ^ 3`). -/

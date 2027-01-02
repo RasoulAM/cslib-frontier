@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate (additions to `Configuration`, `Deterministic` and `TapeLemmas`)
 
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.InputAt
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeLemmas
 

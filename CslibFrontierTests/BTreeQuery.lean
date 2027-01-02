@@ -7,21 +7,13 @@ Authors: Jesse Alama, Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.DataStructure.BTree.Comparisons.BinarySearch
 import CslibFrontier.DataStructure.BTree.Comparisons.Erase
 import CslibFrontier.DataStructure.BTree.Comparisons.Insert
 import CslibFrontier.DataStructure.BTree.Comparisons.LookupLowerBound
 import CslibFrontier.DataStructure.BTree.Comparisons.LowerBound
 import CslibFrontier.DataStructure.BTree.Comparisons.Range
-import CslibFrontier.DataStructure.BTree.Erase.MinMax
-import CslibFrontier.DataStructure.BTree.MinMax
 import CslibFrontier.DataStructure.BTree.NodeAccess.Query
 import CslibFrontier.DataStructure.BTree.NodeAccess.Range
-import CslibFrontier.DataStructure.BTree.OfSortedList
-import CslibFrontier.DataStructure.BTree.PredSucc
-import CslibFrontier.DataStructure.BTree.Range
-import CslibFrontier.DataStructure.BTree.Rank
-import CslibFrontier.Init
 
 /-!
 # B-tree query, update, comparison-cost, lower-bound, and node-access tests
@@ -628,32 +620,101 @@ example (oracle : {ι : Type} → LEQuery ℕ ι → ι) (k : ℕ) :
     (lookupQ k (.leaf : BTree ℕ String)).countQueries oracle = 0 := by
   simp [lookupQ_def, lookupM.eq_def]
 
--- Five entries: eleven positions for the query key, so some lookup makes four comparisons.
-example : ∃ (k : ℕ) (oracle : {ι : Type} → LEQuery ℕ ι → ι),
-    4 ≤ (lookupBinQ k sampleTree).countQueries oracle := by
+-- Five entries: eleven positions for the query key, so some lookup makes four comparisons under
+-- a sorted key-function oracle.
+example : ∃ (k : ℕ) (key : ℕ → ℕ),
+    (sampleTree.toList.map fun x => key x.1).Pairwise (· < ·) ∧
+    4 ≤ (lookupBinQ k sampleTree).countQueries (LEQuery.keyOracle key) := by
   have hkeys : (sampleTree.toList.map Prod.fst).Nodup := by decide
-  obtain ⟨k, oracle, h⟩ := lookup_lowerBound_infinite lookupBinQ_isLookup sampleTree hkeys
-  exact ⟨k, oracle, (by decide : 4 ≤ Nat.clog 2 (2 * sampleTree.size + 1)).trans h⟩
+  obtain ⟨k, key, hsorted, h⟩ := lookup_lowerBound_infinite lookupBinQ_isLookup sampleTree hkeys
+  exact ⟨k, key, hsorted, (by decide : 4 ≤ Nat.clog 2 (2 * sampleTree.size + 1)).trans h⟩
 
 /-- A set of three keys: every value is `()`. -/
 def sampleSet : BTree ℕ Unit :=
   .node .leaf [(1, (), .leaf), (2, (), .leaf), (4, (), .leaf)]
 
--- Sets are covered: lookup has two results here, yet some lookup makes three comparisons.
-example : ∃ (k : ℕ) (oracle : {ι : Type} → LEQuery ℕ ι → ι),
-    3 ≤ (lookupQ k sampleSet).countQueries oracle := by
-  obtain ⟨k, oracle, h⟩ := lookup_lowerBound_infinite lookupQ_isLookup sampleSet (by decide)
-  exact ⟨k, oracle, (by decide : 3 ≤ Nat.clog 2 (2 * sampleSet.size + 1)).trans h⟩
+-- Sets are covered: lookup has two results here, yet some lookup makes three comparisons under
+-- a sorted key-function oracle.
+example : ∃ (k : ℕ) (key : ℕ → ℕ),
+    (sampleSet.toList.map fun x => key x.1).Pairwise (· < ·) ∧
+    3 ≤ (lookupQ k sampleSet).countQueries (LEQuery.keyOracle key) := by
+  obtain ⟨k, key, hsorted, h⟩ := lookup_lowerBound_infinite lookupQ_isLookup sampleSet (by decide)
+  exact ⟨k, key, hsorted, (by decide : 3 ≤ Nat.clog 2 (2 * sampleSet.size + 1)).trans h⟩
 
 /-- A map whose three values are all `"a"`. -/
 def repeatedTree : BTree ℕ String :=
   .node .leaf [(1, "a", .leaf), (2, "a", .leaf), (4, "a", .leaf)]
 
 -- Repeated values are covered too.
-example : ∃ (k : ℕ) (oracle : {ι : Type} → LEQuery ℕ ι → ι),
-    3 ≤ (lookupBinQ k repeatedTree).countQueries oracle := by
-  obtain ⟨k, oracle, h⟩ := lookup_lowerBound_infinite lookupBinQ_isLookup repeatedTree (by decide)
-  exact ⟨k, oracle, (by decide : 3 ≤ Nat.clog 2 (2 * repeatedTree.size + 1)).trans h⟩
+example : ∃ (k : ℕ) (key : ℕ → ℕ),
+    (repeatedTree.toList.map fun x => key x.1).Pairwise (· < ·) ∧
+    3 ≤ (lookupBinQ k repeatedTree).countQueries (LEQuery.keyOracle key) := by
+  obtain ⟨k, key, hsorted, h⟩ :=
+    lookup_lowerBound_infinite lookupBinQ_isLookup repeatedTree (by decide)
+  exact ⟨k, key, hsorted, (by decide : 3 ≤ Nat.clog 2 (2 * repeatedTree.size + 1)).trans h⟩
+
+private theorem sampleTree_isWF : IsWF 2 sampleTree := isWF_iff.1 (by decide)
+
+/-- Issues `m` dummy self-comparisons and returns `none`. -/
+private def stallLookup (k : ℕ) : ℕ → FreeM (LEQuery ℕ) (Option String)
+  | 0 => pure none
+  | m + 1 => LEQuery.ask k k >>= fun _ => stallLookup k m
+
+private theorem countQueries_stallLookup (oracle : {ι : Type} → LEQuery ℕ ι → ι) (k : ℕ) :
+    ∀ m, (stallLookup k m).countQueries oracle = m
+  | 0 => rfl
+  | m + 1 => by
+    simp only [stallLookup, FreeM.countQueries_bind, FreeM.countQueries_lift,
+      countQueries_stallLookup oracle k m, Nat.add_comm]
+
+/-- Queries `k ≤ k` first; on `true` runs `lookupBinQ`, and on `false` stalls for `2 ^ tree.size`
+extra comparisons. Satisfies `IsLookup` because every `LEQuery.keyOracle` is reflexive, yet takes
+`1 + 2 ^ tree.size` queries on an irreflexive oracle. -/
+private def lookupBinQOrStall (k : ℕ) (tree : BTree ℕ String) : FreeM (LEQuery ℕ) (Option String) :=
+  LEQuery.ask k k >>= fun b => if b then lookupBinQ k tree else stallLookup k (2 ^ tree.size)
+
+private theorem lookupBinQOrStall_isLookup : IsLookup lookupBinQOrStall where
+  correct key k tree h := by
+    simp only [lookupBinQOrStall, FreeM.eval_bind, LEQuery.eval_ask, LEQuery.keyOracle_le,
+      le_refl, decide_true, ↓reduceIte]
+    exact lookupBinQ_isLookup.correct key k tree h
+
+private theorem countQueries_lookupBinQOrStall_le {W : Type} [LinearOrder W]
+    (key : ℕ → W) (k : ℕ) :
+    (lookupBinQOrStall k sampleTree).countQueries (LEQuery.keyOracle key) ≤ 7 := by
+  simp only [lookupBinQOrStall, FreeM.countQueries_bind, FreeM.countQueries_lift,
+    LEQuery.eval_ask, LEQuery.keyOracle_le, le_refl, decide_true, ↓reduceIte]
+  have hle := countQueries_lookupBinQ_le (LEQuery.keyOracle key) sampleTree_isWF k
+  have hbound : (Nat.clog 2 (2 * 2) + 1) * sampleTree.height = 6 := by decide
+  omega
+
+-- Positive regression: `lookup_lowerBound_infinite` returns a sorted `keyOracle` witness, which
+-- composes directly with a valid-oracle-only upper bound on `lookupBinQOrStall`.
+example : ∃ (k : ℕ) (key : ℕ → ℕ),
+    (sampleTree.toList.map fun x => key x.1).Pairwise (· < ·) ∧
+    4 ≤ (lookupBinQOrStall k sampleTree).countQueries (LEQuery.keyOracle key) ∧
+    (lookupBinQOrStall k sampleTree).countQueries (LEQuery.keyOracle key) ≤ 7 := by
+  obtain ⟨k, key, hsorted, hlo⟩ :=
+    lookup_lowerBound_infinite lookupBinQOrStall_isLookup sampleTree (by decide)
+  exact ⟨k, key, hsorted, (by decide : 4 ≤ Nat.clog 2 (2 * sampleTree.size + 1)).trans hlo,
+    countQueries_lookupBinQOrStall_le key k⟩
+
+-- Negative regression: the irreflexive `falseOracle` triggers the `33`-query stall branch on the
+-- genuine `IsLookup` program `lookupBinQOrStall`, and is excluded from every `LEQuery.keyOracle`.
+example :
+    let falseOracle : {ι : Type} → LEQuery ℕ ι → ι := LEQuery.oracleOf fun _ _ => false
+    (lookupBinQOrStall 5 sampleTree).countQueries falseOracle = 33 ∧
+      ∀ {W : Type} [LinearOrder W] (key : ℕ → W),
+        (fun {ι} => falseOracle (ι := ι)) ≠ fun {ι} => LEQuery.keyOracle key (ι := ι) := by
+  refine ⟨?_, fun key h => ?_⟩
+  · simp only [lookupBinQOrStall, FreeM.countQueries_bind, FreeM.countQueries_lift,
+      LEQuery.eval_ask, LEQuery.oracleOf_le, Bool.false_eq_true, ↓reduceIte,
+      countQueries_stallLookup]
+    decide
+  · have h0 := congrFun (congrArg (fun f : {ι : Type} → LEQuery ℕ ι → ι => f (ι := Bool)) h)
+      (.le 0 0)
+    simp only [LEQuery.oracleOf_le, LEQuery.keyOracle_le, le_refl, decide_true] at h0
+    exact Bool.noConfusion h0
 
 -- Uncurried `LowerBound` for `lookupQ` without fixing a tree degree.
 example : LowerBound (fun p : BTree ℕ ℕ × ℕ => lookupQ p.2 p.1) (fun p => p.1.size)
@@ -685,6 +746,7 @@ namespace CslibFrontierTests.Merged.BTreeLowerBound
 
 namespace CslibFrontierTests.BTreeLowerBound
 
+open Cslib (FreeM)
 open Cslib.DataStructure
 open Cslib.DataStructure.BTree
 open Cslib.Query (LEQuery LowerBound)
@@ -711,12 +773,215 @@ example : (rankBinQ 5 sampleTree).eval orderOracle = 3 := by
   rw [rankBinQ_isRank.correct 5 sampleTree orderOracle (· ≤ ·) (fun _ _ => rfl) hsorted]
   decide
 
-/-- Per-tree lower bound on `sampleTree` (`size = 5`, so `⌈log₂(5 + 1)⌉ = 3` comparisons). -/
-example : ∃ (k : ℕ) (oracle : {ι : Type} → LEQuery ℕ ι → ι),
-    3 ≤ (rankBinQ k sampleTree).countQueries oracle := by
+/-- Per-tree lower bound on `sampleTree` (`size = 5`, so `⌈log₂(5 + 1)⌉ = 3` comparisons) with a
+fresh query key and a linear order strictly sorting `sampleTree`. -/
+example : ∃ (k : ℕ) (lo : LinearOrder ℕ),
+    k ∉ sampleTree.toList.map Prod.fst ∧
+    (sampleTree.toList.map Prod.fst).Pairwise (@LT.lt ℕ lo.toLT) ∧
+    3 ≤ (rankBinQ k sampleTree).countQueries (@orderOracle ℕ lo) := by
   have hnodup : (sampleTree.toList.map Prod.fst).Nodup := by decide
-  obtain ⟨k, oracle, h⟩ := rank_lowerBound_infinite rankBinQ_isRank sampleTree hnodup
-  exact ⟨k, oracle, (by decide : 3 ≤ Nat.clog 2 (sampleTree.size + 1)).trans h⟩
+  obtain ⟨k, lo, hk, hsorted, h⟩ := rank_lowerBound_infinite rankBinQ_isRank sampleTree hnodup
+  exact ⟨k, lo, hk, hsorted, (by decide : 3 ≤ Nat.clog 2 (sampleTree.size + 1)).trans h⟩
+
+private theorem sampleTree_isWF : IsWF 2 sampleTree := isWF_iff.1 (by decide)
+
+/-- Issues `m` dummy self-comparisons and returns `0`. -/
+private def stallRank (k : ℕ) : ℕ → FreeM (LEQuery ℕ) ℕ
+  | 0 => pure 0
+  | m + 1 => LEQuery.ask k k >>= fun _ => stallRank k m
+
+private theorem countQueries_stallRank (oracle : {ι : Type} → LEQuery ℕ ι → ι) (k : ℕ) :
+    ∀ m, (stallRank k m).countQueries oracle = m
+  | 0 => rfl
+  | m + 1 => by
+    simp only [stallRank, FreeM.countQueries_bind, FreeM.countQueries_lift,
+      countQueries_stallRank oracle k m, Nat.add_comm]
+
+/-- Queries `k ≤ k` first; on `true` runs `rankBinQ`, and on `false` stalls for `2 ^ tree.size`
+extra comparisons. Satisfies `IsRank` because every linear order is reflexive, yet takes
+`1 + 2 ^ tree.size` queries on an irreflexive oracle. -/
+private def rankBinQOrStall (k : ℕ) (tree : BTree ℕ String) : FreeM (LEQuery ℕ) ℕ :=
+  LEQuery.ask k k >>= fun b => if b then rankBinQ k tree else stallRank k (2 ^ tree.size)
+
+private theorem rankBinQOrStall_isRank : IsRank rankBinQOrStall where
+  correct k tree oracle r _ _ horacle hsorted := by
+    have hrefl : r k k := (Std.Total.total (r := r) k k).elim id id
+    simp only [rankBinQOrStall, FreeM.eval_bind, LEQuery.eval_ask, horacle, hrefl, decide_true,
+      ↓reduceIte]
+    exact rankBinQ_isRank.correct k tree oracle r horacle hsorted
+
+private theorem countQueries_rankBinQOrStall_le (lo : LinearOrder ℕ) (k : ℕ) :
+    (rankBinQOrStall k sampleTree).countQueries (@orderOracle ℕ lo) ≤ 5 := by
+  have hkk : (@orderOracle ℕ lo) (.le k k) = true := by
+    have hrefl : @LE.le ℕ lo.toLE k k := lo.le_refl k
+    simp only [orderOracle, LEQuery.oracleOf_le, hrefl, decide_true]
+  simp only [rankBinQOrStall, FreeM.countQueries_bind, FreeM.countQueries_lift,
+    LEQuery.eval_ask, hkk, ↓reduceIte]
+  have hle : (rankBinQ k sampleTree).countQueries (@orderOracle ℕ lo) ≤
+      Nat.clog 2 (2 * 2) * sampleTree.height :=
+    letI : LinearOrder ℕ := Nat.instLinearOrder
+    countQueries_rankBinQ_le (@orderOracle ℕ lo) sampleTree_isWF k
+  exact Nat.add_le_add_left (hle.trans (by decide : Nat.clog 2 (2 * 2) * sampleTree.height ≤ 4)) 1
+
+/-- Positive regression: `rank_lowerBound_infinite` returns a fresh key and a linear order strictly
+sorting `sampleTree`, composing directly with a valid-oracle-only upper bound on
+`rankBinQOrStall`. -/
+example : ∃ (k : ℕ) (lo : LinearOrder ℕ),
+    k ∉ sampleTree.toList.map Prod.fst ∧
+    (sampleTree.toList.map Prod.fst).Pairwise (@LT.lt ℕ lo.toLT) ∧
+    3 ≤ (rankBinQOrStall k sampleTree).countQueries (@orderOracle ℕ lo) ∧
+    (rankBinQOrStall k sampleTree).countQueries (@orderOracle ℕ lo) ≤ 5 := by
+  obtain ⟨k, lo, hk, hsorted, hlo⟩ :=
+    rank_lowerBound_infinite rankBinQOrStall_isRank sampleTree (by decide)
+  exact ⟨k, lo, hk, hsorted, (by decide : 3 ≤ Nat.clog 2 (sampleTree.size + 1)).trans hlo,
+    countQueries_rankBinQOrStall_le lo k⟩
+
+/-- Negative regression: the irreflexive `falseOracle` triggers the `33`-query stall branch on the
+genuine `IsRank` program `rankBinQOrStall`, and is excluded from every `@orderOracle ℕ lo`. -/
+example :
+    let falseOracle : {ι : Type} → LEQuery ℕ ι → ι := LEQuery.oracleOf fun _ _ => false
+    (rankBinQOrStall 5 sampleTree).countQueries falseOracle = 33 ∧
+      ∀ (lo : LinearOrder ℕ),
+        (fun {ι} => falseOracle (ι := ι)) ≠ fun {ι} => @orderOracle ℕ lo (ι := ι) := by
+  refine ⟨?_, fun lo h => ?_⟩
+  · simp only [rankBinQOrStall, FreeM.countQueries_bind, FreeM.countQueries_lift,
+      LEQuery.eval_ask, LEQuery.oracleOf_le, Bool.false_eq_true, ↓reduceIte,
+      countQueries_stallRank]
+    decide
+  · have h0 := congrFun (congrArg (fun f : {ι : Type} → LEQuery ℕ ι → ι => f (ι := Bool)) h)
+      (.le 0 0)
+    have hrefl : @LE.le ℕ lo.toLE 0 0 := lo.le_refl 0
+    simp only [orderOracle, LEQuery.oracleOf_le, hrefl, decide_true] at h0
+    exact Bool.noConfusion h0
+
+/-- Uses ambient `<` on `ℕ` to guess the rank `i`, verifies the surrounding gap against the oracle
+in at most `2` queries, and falls back to `rankBinQ` on mismatch. -/
+private def ambientHintRank (k : ℕ) (tree : BTree ℕ String) : FreeM (LEQuery ℕ) ℕ :=
+  let xs := tree.toList.map Prod.fst
+  let i := (xs.filter (· < k)).length
+  let checkHi : FreeM (LEQuery ℕ) ℕ :=
+    match xs[i]? with
+    | none => pure i
+    | some hi => LEQuery.ask k hi >>= fun b => if b then pure i else rankBinQ k tree
+  match i with
+  | 0 => checkHi
+  | j + 1 =>
+    match xs[j]? with
+    | none => rankBinQ k tree
+    | some lo => LEQuery.ask k lo >>= fun b => if !b then checkHi else rankBinQ k tree
+
+private theorem length_filter_strict_of_gap {r : ℕ → ℕ → Prop} [DecidableRel r] [IsLinearOrder ℕ r]
+    {xs : List ℕ} (hsorted : xs.Pairwise (fun a b => r a b ∧ ¬ r b a)) {k i : ℕ}
+    (hi_le : i ≤ xs.length)
+    (hlo : ∀ (j : ℕ) (hj : j < xs.length), j + 1 = i → ¬ r k xs[j])
+    (hhi : ∀ (hi : i < xs.length), r k xs[i]) :
+    (xs.filter fun a => decide (r a k ∧ ¬ r k a)).length = i := by
+  have hp := List.pairwise_iff_getElem.mp hsorted
+  rw [← List.take_append_drop i xs, List.filter_append]
+  have hpre : (xs.take i).filter (fun a => decide (r a k ∧ ¬ r k a)) = xs.take i := by
+    refine List.filter_eq_self.mpr fun a ha => ?_
+    obtain ⟨m, hm, rfl⟩ := List.mem_iff_getElem.mp ha
+    rw [List.length_take] at hm
+    rw [List.getElem_take]
+    have hj : i - 1 < xs.length := by omega
+    have hnk : ¬ r k xs[i - 1] := hlo (i - 1) hj (by omega)
+    have hrjk : r xs[i - 1] k := (Std.Total.total (r := r) xs[i - 1] k).resolve_right hnk
+    simp only [decide_eq_true_eq]
+    rcases Nat.eq_or_lt_of_le (show m ≤ i - 1 by omega) with rfl | hlt
+    · exact ⟨hrjk, hnk⟩
+    · have hmj := hp m (i - 1) (by omega) hj hlt
+      exact ⟨IsTrans.trans _ _ _ hmj.1 hrjk, fun hkm => hnk (IsTrans.trans _ _ _ hkm hmj.1)⟩
+  have hsuf : (xs.drop i).filter (fun a => decide (r a k ∧ ¬ r k a)) = [] := by
+    refine List.filter_eq_nil_iff.mpr fun a ha => ?_
+    obtain ⟨m, hm, rfl⟩ := List.mem_iff_getElem.mp ha
+    rw [List.length_drop] at hm
+    rw [List.getElem_drop]
+    have hrki : r k xs[i] := hhi (by omega)
+    simp only [decide_eq_true_eq, not_and, not_not]
+    intro _
+    rcases Nat.eq_zero_or_pos m with rfl | hpos
+    · simpa using hrki
+    · exact IsTrans.trans _ _ _ hrki (hp i (i + m) (by omega) (by omega) (by omega)).1
+  rw [hpre, hsuf, List.append_nil, List.length_take_of_le hi_le]
+
+private theorem ambientHintRank_isRank : IsRank ambientHintRank where
+  correct k tree oracle r _ _ horacle hsorted := by
+    unfold ambientHintRank
+    dsimp only
+    generalize hxs_eq : tree.toList.map Prod.fst = xs at hsorted ⊢
+    generalize hi_eq : (xs.filter (· < k)).length = i
+    have hi_le : i ≤ xs.length := hi_eq ▸ List.length_filter_le ..
+    have hgoal : (tree.toList.filter fun x => decide (r x.1 k ∧ ¬ r k x.1)).length =
+        (xs.filter fun a => decide (r a k ∧ ¬ r k a)).length := by
+      simp only [← hxs_eq, ← List.countP_eq_length_filter, List.countP_map]
+      rfl
+    have hcheckHi (hlo : ∀ (j : ℕ) (hj : j < xs.length), j + 1 = i → ¬ r k xs[j]) :
+        (match xs[i]? with
+          | none => pure i
+          | some hi => LEQuery.ask k hi >>= fun b => if b then pure i else rankBinQ k tree).eval
+            oracle = (tree.toList.filter fun x => decide (r x.1 k ∧ ¬ r k x.1)).length := by
+      cases hget : xs[i]? with
+      | none =>
+        have hge : xs.length ≤ i := List.getElem?_eq_none_iff.mp hget
+        rw [FreeM.eval_pure, hgoal]
+        exact (length_filter_strict_of_gap hsorted hi_le hlo fun hi => (hge.not_gt hi).elim).symm
+      | some hi =>
+        simp only [FreeM.eval_bind, LEQuery.eval_ask, horacle]
+        split_ifs with hkh
+        · rw [FreeM.eval_pure, hgoal]
+          have hhi : ∀ hlt : i < xs.length, r k xs[i] := fun _ => by
+            obtain ⟨_, hEq⟩ := List.getElem?_eq_some_iff.mp hget
+            exact hEq ▸ of_decide_eq_true hkh
+          exact (length_filter_strict_of_gap hsorted hi_le hlo hhi).symm
+        · exact rankBinQ_isRank.correct k tree oracle r horacle (hxs_eq.symm ▸ hsorted)
+    cases i with
+    | zero => exact hcheckHi fun _ _ h => by omega
+    | succ j =>
+      dsimp only
+      cases hgetj : xs[j]? with
+      | none => exact rankBinQ_isRank.correct k tree oracle r horacle (hxs_eq.symm ▸ hsorted)
+      | some lo =>
+        simp only [FreeM.eval_bind, LEQuery.eval_ask, horacle]
+        split_ifs with hkl
+        · exact hcheckHi fun j' hj' hEq => by
+            obtain rfl : j' = j := by omega
+            obtain ⟨_, hEq'⟩ := List.getElem?_eq_some_iff.mp hgetj
+            simpa [hEq'] using hkl
+        · exact rankBinQ_isRank.correct k tree oracle r horacle (hxs_eq.symm ▸ hsorted)
+
+/-- Negative regression: `ambientHintRank` satisfies `IsRank`, yet under the ambient `orderOracle`
+on `sampleTree` (`⌈log₂(5 + 1)⌉ = 3`) it makes at most `2` comparisons for every `k : ℕ`, so the
+witnessing `LinearOrder` returned by `rank_lowerBound_infinite` provably differs from the ambient
+order on `ℕ`. -/
+example : IsRank ambientHintRank ∧
+    (∀ k : ℕ, (ambientHintRank k sampleTree).countQueries orderOracle ≤ 2) ∧
+    ∃ (k : ℕ) (lo : LinearOrder ℕ),
+      k ∉ sampleTree.toList.map Prod.fst ∧
+      (sampleTree.toList.map Prod.fst).Pairwise (@LT.lt ℕ lo.toLT) ∧
+      3 ≤ (ambientHintRank k sampleTree).countQueries (@orderOracle ℕ lo) ∧
+      (fun {ι} => @orderOracle ℕ lo (ι := ι)) ≠
+        fun {ι} => @orderOracle ℕ Nat.instLinearOrder (ι := ι) := by
+  have hub (k : ℕ) : (ambientHintRank k sampleTree).countQueries orderOracle ≤ 2 := by
+    have hkeys : sampleTree.toList.map Prod.fst = [1, 2, 4, 6, 8] := rfl
+    simp only [ambientHintRank, hkeys]
+    match k with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 => simp [orderOracle]
+    | k + 9 =>
+      have hf : ([1, 2, 4, 6, 8].filter fun x => decide (x < k + 9)) = [1, 2, 4, 6, 8] :=
+        List.filter_eq_self.mpr fun x hx => by
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+          simp only [decide_eq_true_eq]
+          omega
+      have hnk : ¬ k + 9 ≤ 8 := by omega
+      simp [hf, orderOracle, hnk]
+  obtain ⟨k, lo, hk, hsorted, hlo⟩ :=
+    rank_lowerBound_infinite ambientHintRank_isRank sampleTree (by decide)
+  have h3 : 3 ≤ (ambientHintRank k sampleTree).countQueries (@orderOracle ℕ lo) :=
+    (by decide : 3 ≤ Nat.clog 2 (sampleTree.size + 1)).trans hlo
+  refine ⟨ambientHintRank_isRank, hub, k, lo, hk, hsorted, h3, fun heq => ?_⟩
+  have hle : (ambientHintRank k sampleTree).countQueries
+      (fun {ι} => @orderOracle ℕ lo (ι := ι)) ≤ 2 := heq.symm ▸ hub k
+  exact absurd (h3.trans hle) (by decide)
 
 /-- Uncurried `LowerBound` for `rankQ` and `rankBinQ` without fixing a tree degree. -/
 example : LowerBound (fun p : BTree ℕ Unit × ℕ => rankQ p.2 p.1) (fun p => p.1.size)

@@ -500,7 +500,7 @@ theorem localLanguage_singleton_allBorder :
     exact window_ne_allBorder_of_isNonempty hp ⟨0, by omega⟩ ⟨0, by omega⟩ (h _ _)
   · intro hp
     obtain rfl := not_isNonempty_iff_eq_empty.1 hp
-    exact isLocal_empty_iff.2 (Set.mem_singleton _)
+    exact isLocal_empty_iff.2 (Set.mem_singleton_self _)
 
 /-- A picture language is **local** (`LOC`) when it is `localLanguage Θ` for some tile set `Θ`
 [GiammarresiRestivo1997, §7.1]. -/

@@ -33,8 +33,10 @@ This module establishes the real spectral and factorization-norm lower bounds on
 for low-rank Boolean matrices:
 
 1. **Real singular value decomposition** (`RealSVD`, `realSVD`): extracts positive singular values,
-   unit left/right singular vectors, bilinear evaluation, Frobenius identity, and the nuclear-norm
-   Cauchy–Schwarz bound from the spectral theorem on `M * Mᵀ`.
+   orthonormal left and right singular vectors (`leftVec_norm_sq`, `leftVec_ortho`,
+   `rightVec_norm_sq`, `rightVec_ortho`), entrywise reconstruction, and derived bilinear
+   evaluation, Frobenius identity, and nuclear-norm Cauchy-Schwarz bounds from the spectral theorem
+   on `M * Mᵀ`.
 2. **Spectral and `γ₂`/margin rank bounds** (`card_mul_card_le_rank_mul_l2_opNorm_sq`,
    `gamma2Norm_le_sqrt_rank`, `marginComplexity_le_sqrt_rank`): proves
    `|X| * |Y| ≤ rank (signMatrix ℝ f) * ‖signMatrix ℝ f‖²` and `γ₂(A) ≤ √(rank A)` for real
@@ -91,7 +93,7 @@ open scoped BigOperators Matrix RealInnerProductSpace Matrix.Norms.L2Operator
 section RealSVD
 
 /-- A real singular value decomposition of `M : Matrix X Y ℝ` indexed by the `Finset X` of
-strictly positive singular values, together with its Frobenius and Cauchy–Schwarz bounds. -/
+strictly positive singular values, with orthonormal left and right singular vectors on `indices`. -/
 structure RealSVD {X Y : Type*} [Fintype X] [Fintype Y] (M : Matrix X Y ℝ) where
   /-- Index set of strictly positive singular values. -/
   indices : Finset X
@@ -107,24 +109,64 @@ structure RealSVD {X Y : Type*} [Fintype X] [Fintype Y] (M : Matrix X Y ℝ) whe
   singularValue_pos : ∀ k ∈ indices, 0 < singularValue k
   /-- Left singular vectors have unit Euclidean norm. -/
   leftVec_norm_sq : ∀ k ∈ indices, ∑ x, leftVec k x ^ 2 = 1
+  /-- Distinct retained left singular vectors are pairwise orthogonal. -/
+  leftVec_ortho : ∀ j ∈ indices, ∀ k ∈ indices, j ≠ k → ∑ x, leftVec j x * leftVec k x = 0
   /-- Right singular vectors have unit Euclidean norm. -/
   rightVec_norm_sq : ∀ k ∈ indices, ∑ y, rightVec k y ^ 2 = 1
+  /-- Distinct retained right singular vectors are pairwise orthogonal. -/
+  rightVec_ortho : ∀ j ∈ indices, ∀ k ∈ indices, j ≠ k → ∑ y, rightVec j y * rightVec k y = 0
   /-- Entrywise reconstruction `M x y = ∑ k ∈ indices, σ k * u k x * v k y`. -/
   reconstruct : ∀ x y, M x y = ∑ k ∈ indices, singularValue k * leftVec k x * rightVec k y
-  /-- Bilinear evaluation `u_kᵀ M v_k = σ_k`. -/
-  bilinear_eq : ∀ k ∈ indices, ∑ x, ∑ y, leftVec k x * M x y * rightVec k y = singularValue k
-  /-- Frobenius identity `∑ k ∈ indices, σ_k² = ∑_{x, y} M_{x,y}²`. -/
-  sum_sq_eq_frob : ∑ k ∈ indices, singularValue k ^ 2 = ∑ x, ∑ y, M x y ^ 2
-  /-- Cauchy–Schwarz nuclear-norm bound `(∑ k ∈ indices, σ_k)² ≤ rank M * ‖M‖_F²`. -/
-  sq_sum_le_rank_mul_frob :
-    (∑ k ∈ indices, singularValue k) ^ 2 ≤ (M.rank : ℝ) * ∑ x, ∑ y, M x y ^ 2
+
+/-- Bilinear evaluation `u_kᵀ M v_k = σ_k` derived from `RealSVD` orthonormality. -/
+theorem RealSVD.bilinear_eq {X Y : Type*} [Fintype X] [Fintype Y] {M : Matrix X Y ℝ}
+    (svd : RealSVD M) (k : X) (hk : k ∈ svd.indices) :
+    ∑ x, ∑ y, svd.leftVec k x * M x y * svd.rightVec k y = svd.singularValue k := by
+  classical
+  have hsum : ∑ x, ∑ y, svd.leftVec k x * M x y * svd.rightVec k y =
+      ∑ j ∈ svd.indices, svd.singularValue j *
+        (∑ x, svd.leftVec j x * svd.leftVec k x) *
+        (∑ y, svd.rightVec j y * svd.rightVec k y) := by
+    sum_ring [svd.reconstruct]
+  rw [hsum, Finset.sum_eq_single k]
+  · simp only [← sq, svd.leftVec_norm_sq k hk, svd.rightVec_norm_sq k hk, mul_one]
+  · intro j hj hjk
+    rw [svd.leftVec_ortho j hj k hk hjk, mul_zero, zero_mul]
+  · exact fun h => absurd hk h
+
+/-- Frobenius identity `∑ k ∈ indices, σ_k² = ∑_{x, y} M_{x,y}²` derived from `RealSVD`
+orthonormality. -/
+theorem RealSVD.sum_sq_eq_frob {X Y : Type*} [Fintype X] [Fintype Y] {M : Matrix X Y ℝ}
+    (svd : RealSVD M) :
+    ∑ k ∈ svd.indices, svd.singularValue k ^ 2 = ∑ x, ∑ y, M x y ^ 2 := by
+  classical
+  have hsum : ∑ x, ∑ y, M x y ^ 2 =
+      ∑ j ∈ svd.indices, ∑ k ∈ svd.indices, svd.singularValue j * svd.singularValue k *
+        (∑ x, svd.leftVec j x * svd.leftVec k x) *
+        (∑ y, svd.rightVec j y * svd.rightVec k y) := by
+    sum_ring [svd.reconstruct]
+  rw [hsum]
+  refine (Finset.sum_congr rfl fun j hj => ?_).symm
+  rw [Finset.sum_eq_single j]
+  · simp only [← sq, svd.leftVec_norm_sq j hj, svd.rightVec_norm_sq j hj, mul_one]
+  · intro k hk hkj
+    rw [svd.leftVec_ortho j hj k hk hkj.symm, mul_zero, zero_mul]
+  · exact fun h => absurd hj h
+
+/-- Cauchy-Schwarz nuclear-norm bound `(∑ k ∈ indices, σ_k)² ≤ rank M * ‖M‖_F²`. -/
+theorem RealSVD.sq_sum_le_rank_mul_frob {X Y : Type*} [Fintype X] [Fintype Y] {M : Matrix X Y ℝ}
+    (svd : RealSVD M) :
+    (∑ k ∈ svd.indices, svd.singularValue k) ^ 2 ≤ (M.rank : ℝ) * ∑ x, ∑ y, M x y ^ 2 := by
+  simpa only [svd.card_indices, svd.sum_sq_eq_frob] using
+    sq_sum_le_card_mul_sum_sq (s := svd.indices) (f := svd.singularValue)
 
 /-- Existence of a real SVD via the spectral theorem on `M * Mᵀ`. -/
 private theorem nonempty_realSVD {X Y : Type*} [Fintype X] [Fintype Y]
     (M : Matrix X Y ℝ) : Nonempty (RealSVD M) := by
   classical
   have hG_psd : (M * Mᵀ).PosSemidef := by
-    simpa using Matrix.posSemidef_self_mul_conjTranspose M
+    simpa only [Matrix.conjTranspose_eq_transpose_of_trivial] using
+      Matrix.posSemidef_self_mul_conjTranspose M
   let hG := hG_psd.isHermitian
   let ev := hG.eigenvalues
   have hev_nonneg : ∀ k, 0 ≤ ev k := hG_psd.eigenvalues_nonneg
@@ -134,29 +176,33 @@ private theorem nonempty_realSVD {X Y : Type*} [Fintype X] [Fintype Y]
   let v : X → Y → ℝ := fun k => (σ k)⁻¹ • (Mᵀ *ᵥ u k)
   have hu_norm (k : X) : ∑ x, u k x ^ 2 = 1 := by
     rw [← EuclideanSpace.real_norm_sq_eq, hG.eigenvectorBasis.orthonormal.1 k, one_pow]
+  have hu_ortho (j k : X) (hjk : j ≠ k) : ∑ x, u j x * u k x = 0 := by
+    have h0 := hG.eigenvectorBasis.orthonormal.2 hjk
+    simpa only [EuclideanSpace.inner_eq_star_dotProduct, star_trivial, dotProduct, u,
+      mul_comm] using h0
+  have hMTu_dot (j k : X) : (Mᵀ *ᵥ u j) ⬝ᵥ (Mᵀ *ᵥ u k) = ev j * (u j ⬝ᵥ u k) := by
+    have heig : (M * Mᵀ) *ᵥ u j = ev j • u j := by simpa [u, ev] using hG.mulVec_eigenvectorBasis j
+    rw [Matrix.dotProduct_mulVec, Matrix.vecMul_transpose, Matrix.mulVec_mulVec, heig,
+      smul_dotProduct, smul_eq_mul]
   have hMTu_sq (k : X) : ∑ y, (Mᵀ *ᵥ u k) y ^ 2 = ev k := by
-    have heig : (M * Mᵀ) *ᵥ u k = ev k • u k := by simpa [u, ev] using hG.mulVec_eigenvectorBasis k
-    simpa only [dotProduct, ← sq, hu_norm, mul_one] using
-      (by rw [Matrix.dotProduct_mulVec, Matrix.vecMul_transpose, Matrix.mulVec_mulVec, heig,
-        smul_dotProduct, smul_eq_mul] :
-        (Mᵀ *ᵥ u k) ⬝ᵥ (Mᵀ *ᵥ u k) = ev k * (u k ⬝ᵥ u k))
+    simpa only [dotProduct, ← sq, hu_norm, mul_one] using hMTu_dot k k
   have hP_card : #P = M.rank := by
     rw [show P = Finset.univ.filter fun k => ev k ≠ 0 from Finset.filter_congr fun k _ =>
         ⟨ne_of_gt, fun h => lt_of_le_of_ne (hev_nonneg k) h.symm⟩,
       ← Fintype.card_subtype, ← hG.rank_eq_card_non_zero_eigs,
       show M * Mᵀ = Mᵀᵀ * Mᵀ by simp, Matrix.rank_transpose_mul_self, Matrix.rank_transpose]
-  have htrace : ∑ k ∈ P, σ k ^ 2 = ∑ x, ∑ y, M x y ^ 2 := by
-    rw [Finset.sum_congr rfl fun k _ => Real.sq_sqrt (hev_nonneg k),
-      Finset.sum_subset (Finset.subset_univ P) fun k _ hk =>
-        le_antisymm (by simpa [P] using hk) (hev_nonneg k),
-      ← show (M * Mᵀ).trace = ∑ k, ev k by simpa [ev] using hG.trace_eq_sum_eigenvalues]
-    simp only [Matrix.trace, Matrix.diag_apply, Matrix.mul_apply, Matrix.transpose_apply, sq]
   refine ⟨⟨P, σ, u, v, hP_card, fun k hk => Real.sqrt_pos.mpr (Finset.mem_filter.mp hk).2,
-    fun k _ => hu_norm k, fun k hk => ?_, fun x y => ?_, fun k hk => ?_, htrace, by
-      simpa only [hP_card, htrace] using sq_sum_le_card_mul_sum_sq (s := P) (f := σ)⟩⟩
+    fun k _ => hu_norm k, fun j _ k _ hjk => hu_ortho j k hjk, fun k hk => ?_,
+    fun j _ k _ hjk => ?_, fun x y => ?_⟩⟩
   · have hpos : 0 < ev k := (Finset.mem_filter.mp hk).2
     simp only [v, σ, Pi.smul_apply, smul_eq_mul, mul_pow, inv_pow, ← Finset.mul_sum,
       hMTu_sq k, Real.sq_sqrt hpos.le, inv_mul_cancel₀ hpos.ne']
+  · have hdot : ∑ y, (Mᵀ *ᵥ u j) y * (Mᵀ *ᵥ u k) y = 0 := by
+      simpa only [dotProduct, hu_ortho j k hjk, mul_zero] using hMTu_dot j k
+    simp only [v, Pi.smul_apply, smul_eq_mul]
+    rw [show ∑ y, (σ j)⁻¹ * (Mᵀ *ᵥ u j) y * ((σ k)⁻¹ * (Mᵀ *ᵥ u k) y) =
+        (σ j)⁻¹ * (σ k)⁻¹ * ∑ y, (Mᵀ *ᵥ u j) y * (Mᵀ *ᵥ u k) y by sum_ring,
+      hdot, mul_zero]
   · rw [show M x y = ∑ k, (Mᵀ *ᵥ u k) y * u k x by
         simpa [EuclideanSpace.inner_eq_star_dotProduct, dotProduct, Matrix.mulVec, u] using
           congrArg (fun w : EuclideanSpace ℝ X => w x)
@@ -168,13 +214,8 @@ private theorem nonempty_realSVD {X Y : Type*} [Fintype X] [Fintype Y]
     refine Finset.sum_congr rfl fun k hk => ?_
     simp only [v, σ, Pi.smul_apply, smul_eq_mul]
     field_simp [(Real.sqrt_pos.mpr (Finset.mem_filter.mp hk).2).ne']
-  · have hpos : 0 < ev k := (Finset.mem_filter.mp hk).2
-    have h1 (y : Y) : (Mᵀ *ᵥ u k) y ^ 2 = (∑ x, M x y * u k x) * (Mᵀ *ᵥ u k) y := sq _
-    rw [show ∑ x, ∑ y, u k x * M x y * v k y = (σ k)⁻¹ * ∑ y, (Mᵀ *ᵥ u k) y ^ 2 by
-        sum_ring [h1, v, Pi.smul_apply, smul_eq_mul],
-      hMTu_sq k, ← Real.sq_sqrt hpos.le, sq, inv_mul_cancel_left₀ (Real.sqrt_pos.mpr hpos).ne']
 
-/-- Canonical real singular value decomposition of a finite matrix `M : Matrix X Y ℝ`. -/
+/-- A chosen real singular value decomposition of a finite matrix `M : Matrix X Y ℝ`. -/
 noncomputable def realSVD {X Y : Type*} [Fintype X] [Fintype Y] (M : Matrix X Y ℝ) : RealSVD M :=
   Classical.choice (nonempty_realSVD M)
 

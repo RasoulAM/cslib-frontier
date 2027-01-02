@@ -43,10 +43,14 @@ non-vacuity witness showing that `PrimeOrderGroupFamily.DDH` is load-bearing in
 5. **Full-table non-hiding and fixed-group non-vacuity witnesses:**
    `opeChaffTable_d23_full_ne`, `not_opeLocalReceiverPrivacy_indistinguishableWithin_of_card_succ`,
    and `not_opeExpSenderPrivacy_const`.
-6. **Subgroup, non-identity, and bounds validation regressions:**
+6. **Subgroup, non-identity, order-bound, nonzero-randomness, and length validation regressions:**
    `opeExpDecrypt_d31_order3_twist_rejected`, `opeExpReceiverKeys_d31_order3_twist_rejected`,
-   `opeExpEncrypt_schnorr_oddOrder_twist_rejected`, `opeExp_zeroU_and_oob_choice_rejected`, and
-   `opeExp_d31_honest_and_noncanonical_boundary`.
+   `opeExpEncrypt_schnorr_oddOrder_twist_rejected`, `opeExp_zeroU_and_oob_choice_rejected`,
+   `opeExp_d31_honest_and_noncanonical_boundary`,
+   `opeExp_slot_order_bound_and_valid_rejected`,
+   `opeExp_zero_randomness_and_zero_ephem_rejected`,
+   `opeExp_length_mismatch_and_empty_rejected`, and
+   `opeExp_d31_exact_order_boundary_and_nonzero_abort_free`.
 -/
 
 public section
@@ -156,7 +160,7 @@ theorem exp_ope_d23_complete_and_boundary :
         ctRows?.bind (opeExpDecryptSelected schnorrDecodableGroups d23 [1, 1, 2, 1, 0]
             [2, 3, 4, 5, 6]) ≠
           some expectedWords := by
-    unfold opeExpReceiverKeys opeExpSenderReplyWithCoins opeExpEncryptBranch
+    unfold opeExpReceiverKeys opeExpSenderReplyWithCoins opeExpSenderReplyValid opeExpEncryptBranch
       opeExpDecryptSelected opeExpDecryptBranch
     simp only [schnorrDecodableGroups_isElem]
     decide
@@ -164,10 +168,10 @@ theorem exp_ope_d23_complete_and_boundary :
       ([0, 1, 2, 1, 0] : List ℕ)[i]'(by omega) ≤
         (([[8, 9], [10, 1], [2, 3], [4, 5], [6, 7]] : List (List ℕ))[i]'(by omega)).length :=
     fun i hi => match i, hi with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ => by simp
-  have hrand_row : ∀ (i : ℕ) (hi : i < ([1, 2, 3, 4, 5] : List ℕ).length),
-      ([0, 1, 2, 1, 0] : List ℕ)[i]'(by omega) <
-        (([[1, 2, 3], [4, 5, 6], [7, 8, 9], [2, 4, 6], [3, 5, 7]] :
-          List (List ℕ))[i]'(by omega)).length :=
+  have hrand_len : ∀ (i : ℕ) (hi : i < ([1, 2, 3, 4, 5] : List ℕ).length),
+      (([[1, 2, 3], [4, 5, 6], [7, 8, 9], [2, 4, 6], [3, 5, 7]] :
+          List (List ℕ))[i]'(by omega)).length =
+        (([[8, 9], [10, 1], [2, 3], [4, 5], [6, 7]] : List (List ℕ))[i]'(by omega)).length + 1 :=
     fun i hi => match i, hi with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ => by simp
   have huNe : ((7 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23) ≠ 0 := by
     intro h0
@@ -180,8 +184,8 @@ theorem exp_ope_d23_complete_and_boundary :
     (recvCoins := [2, 3, 4, 5, 6])
     (randRows := [[1, 2, 3], [4, 5, 6], [7, 8, 9], [2, 4, 6], [3, 5, 7]])
     ((7 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23) huNe
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) hchoice_le hrand_row).2
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rfl
+    rfl rfl rfl (by decide) hchoice_le hrand_len (by decide)).2
   have hsel := opeSelectOT_senderEvalRows_chaffRows (schnorrGroups.order d23) 4 [3, 2, 1]
     [6, 7, 1, 3] [5, 2] [1, 2, 3, 4, 5] [[8, 9], [10, 1], [2, 3], [4, 5], [6, 7]]
     [0, 1, 2, 1, 0] le_rfl le_rfl hchoice_le
@@ -404,12 +408,10 @@ theorem not_opeExpSenderPrivacy_const (F : DecodablePrimeOrderGroupFamily) (d : 
   intro hsec
   have hneg := hsec (opeExpZeroBranchDistinguisher F.toPrimeOrderGroupFamily)
     (isPPT_opeExpZeroBranchDistinguisher F.toPrimeOrderGroupFamily)
-  have hconst : Negligible fun _ : ℕ =>
-      ((F.order d - 1 : ℕ) : ℝ≥0) / (F.order d : ℝ≥0) ^ 2 := by
+  have hconst : Negligible fun _ : ℕ => (F.order d : ℝ≥0)⁻¹ := by
     negligible using fun n => tsub_le_iff_right.mp (advantage_opeExpSenderGame_zeroBranch_ge F d n)
-  exact not_negligible_const (div_ne_zero
-    (Nat.cast_ne_zero.mpr (Nat.sub_ne_zero_of_lt (F.prime_order d).one_lt))
-    (pow_ne_zero 2 (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero))) hconst
+  exact not_negligible_const
+    (inv_ne_zero (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero)) hconst
 
 /-! ### Concrete security, finite-control reduction, and sharpness checks (`Concrete.lean`) -/
 
@@ -418,7 +420,7 @@ example : opeLocalReceiverConcreteError 1 4 < 1 := by
   norm_num [opeLocalReceiverConcreteError]
 example : opeExpReceiverKeysConcreteError 3 3 < 1 := by
   norm_num [opeExpReceiverKeysConcreteError]
-example : opeExpOrderConcreteError (1 / 2) 11 1 3 2 8 < 1 :=
+example : opeExpOrderConcreteError (1 / 2) 29 1 3 2 8 < 1 :=
   opeExpOrderConcreteError_lt_one_of_bounds (by norm_num) le_rfl (by norm_num)
 
 example :
@@ -483,8 +485,7 @@ example :
   norm_num
 
 example :
-    ((schnorrDecodableGroups.order d23 - 1 : ℕ) : ℝ≥0) /
-        (schnorrDecodableGroups.order d23 : ℝ≥0) ^ 2 - (3 : ℝ≥0) / 2 ^ 6 ≤
+    (schnorrDecodableGroups.order d23 : ℝ≥0)⁻¹ - (3 : ℝ≥0) / 2 ^ 6 ≤
       Game.advantage
         (opeExpSenderRealGame schnorrDecodableGroups (fun _ => PMF.pure d23) (fun _ => 1)
           (fun _ => 0) (fun _ => 0) (fun _ => 1) (fun _ => 2)
@@ -502,8 +503,7 @@ example :
   obtain ⟨B, _, _, hw⟩ := exists_withinOPEExpControl_opeExpZeroBranchDistinguisher schnorrGroups
   refine not_opeExpSender_indistinguishableWithin_const_at schnorrDecodableGroups d23
     ⟨B, 6, hw 6, ?_⟩
-  rw [lt_tsub_iff_right, show schnorrDecodableGroups.order d23 = 11 from rfl,
-    show (11 - 1 : ℕ) = 10 from rfl]
+  rw [lt_tsub_iff_right, show schnorrDecodableGroups.order d23 = 11 from rfl]
   norm_num
 
 /-! ### Subgroup, non-identity, and bounds validation regressions (`d31`, odd Schnorr, generic) -/
@@ -554,7 +554,7 @@ theorem opeExpReceiverKeys_d31_order3_twist_rejected (c r : ℕ) :
     rw [schnorrDecodableGroups_isElem]
     decide
   refine ⟨hnot5, ?_, ?_⟩ <;>
-    simp [opeExpReceiverKeys, opeExpSenderReplyWithCoins, hnot5]
+    simp [opeExpReceiverKeys, opeExpSenderReplyWithCoins, opeExpSenderReplyValid, hnot5]
 
 /-- For every odd-order Schnorr group (`2 < d.order`), the order-2 non-subgroup twist
 `(d.modulus - 1).bits` has `isElem = false` and is rejected (`none`) by both `opeExpEncryptBranch`
@@ -587,7 +587,8 @@ theorem opeExpEncrypt_schnorr_oddOrder_twist_rejected (d : schnorrDecodableGroup
     have hne1 : d.modulus - 1 ≠ 1 := by omega
     simp [hne1]
   refine ⟨hnotElem, ?_, ?_⟩ <;>
-    simp [opeExpEncryptBranch, opeExpSenderReplyWithCoins, -schnorrDecodableGroups_isElem, hnotElem]
+    simp [opeExpEncryptBranch, opeExpSenderReplyWithCoins, opeExpSenderReplyValid,
+      -schnorrDecodableGroups_isElem, hnotElem]
 
 /-- Universally across every `DecodablePrimeOrderGroupFamily`:
 1. The identity base `uWord = F.encode d 0` is rejected (`none`) by both `opeExpReceiverKeys` and
@@ -603,8 +604,10 @@ theorem opeExp_zeroU_and_oob_choice_rejected (F : DecodablePrimeOrderGroupFamily
       opeExpDecryptSelected F d [c] [r] [ctRow] = none := by
   refine ⟨?_, ?_, ?_⟩
   · simp [opeExpReceiverKeys]
-  · simp [opeExpSenderReplyWithCoins]
-  · simp [opeExpDecryptSelected, List.getElem?_eq_none hc]
+  · simp [opeExpSenderReplyWithCoins, opeExpSenderReplyValid]
+  · by_cases hlen : 0 < ctRow.length ∧ ctRow.length ≤ F.order d
+    · simp [opeExpDecryptSelected, hlen.1, hlen.2, List.getElem?_eq_none hc]
+    · simp [opeExpDecryptSelected, hlen]
 
 /-- Positive round-trip and non-canonical encoding boundary on `d31`: an honest non-identity base
 `u = g` succeeds end-to-end even when `pk0 = encode d31 0` (which arises honestly at `r = c = 0`),
@@ -623,9 +626,148 @@ theorem opeExp_d31_honest_and_noncanonical_boundary :
       opeExpEncryptBranch schnorrDecodableGroups d31 nonCanon 3 4 = none ∧
       opeExpSenderReplyWithCoins schnorrDecodableGroups d31 [3] [] [1] [[0]] gW [nonCanon] [[4]] =
         none := by
-  unfold opeExpReceiverKeys opeExpSenderReplyWithCoins opeExpEncryptBranch
+  unfold opeExpReceiverKeys opeExpSenderReplyWithCoins opeExpSenderReplyValid opeExpEncryptBranch
     opeExpDecryptSelected opeExpDecryptBranch
   simp only [schnorrDecodableGroups_isElem]
   decide
+
+/-- Universally across every `DecodablePrimeOrderGroupFamily`, oversized slot widths
+`row.length = F.order d + 1` (preventing slot wrap-around `pk_{i,q} = pk_{i,0}`), zero-row tables
+(`m = 0`), and out-of-range widths `t = 0` or `t = F.order d + 1` are rejected by
+`opeExpSenderReplyWithCoins`, `opeExpSenderReply`, `opeExpDecryptSelected`, and `OPEExpValid`. -/
+theorem opeExp_slot_order_bound_and_valid_rejected (F : DecodablePrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (dR pt : ℕ) (pCoeffs rTail row randRow : List ℕ) (uWord : List Bool)
+    (pk0s : List (List Bool)) (ctRow : List OPEExpOTCiphertext) (c r : ℕ)
+    (hrow : row.length = F.order d + 1) (hct : ctRow.length = F.order d + 1)
+    (ch : OPEExpSenderChoice) :
+    let q := F.order d
+    opeExpSenderReplyWithCoins F d pCoeffs rTail [pt] [row] uWord pk0s [randRow] = none ∧
+      ProbComp.eval (opeExpSenderReply F n d (q + 1) dR pCoeffs [pt] [row] uWord pk0s) =
+        PMF.pure none ∧
+      ProbComp.eval (opeExpSenderReply F n d 0 dR pCoeffs [pt] [row] uWord pk0s) =
+        PMF.pure none ∧
+      opeExpDecryptSelected F d [c] [r] [ctRow] = none ∧
+      OPEExpValid q pCoeffs.length 0 1 (q + 1) ch = false ∧
+      OPEExpValid q pCoeffs.length 0 0 1 ch = false := by
+  have hgt : ¬ F.order d + 1 ≤ F.order d := by omega
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [opeExpSenderReplyWithCoins, opeExpSenderReplyValid, hrow, hgt]
+  · simp [opeExpSenderReply, hgt]
+  · simp [opeExpSenderReply]
+  · simp [opeExpDecryptSelected, hct, hgt]
+  · simp [OPEExpValid, hgt]
+  · simp [OPEExpValid]
+
+/-- Universally across every `DecodablePrimeOrderGroupFamily`, zero encryption randomness (`0` or
+`F.order d`) is rejected by `opeExpEncryptBranch` and `opeExpSenderReplyWithCoins`, identity
+ephemeral ciphertexts (`ct.ephem = F.encode d 0`) are rejected by `opeExpDecryptBranch` and
+`opeExpDecryptSelected`, and every ciphertext in the support of `opeExpSenderReply` has a
+canonical non-identity ephemeral element. -/
+theorem opeExp_zero_randomness_and_zero_ephem_rejected (F : DecodablePrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (t dR val r pt : ℕ) (pCoeffs rTail pts : List ℕ) (rows : List (List ℕ))
+    (pkWord uWord bodyWord : List Bool) (pk0s : List (List Bool)) :
+    opeExpEncryptBranch F d pkWord val 0 = none ∧
+      opeExpEncryptBranch F d pkWord val (F.order d) = none ∧
+      opeExpSenderReplyWithCoins F d pCoeffs rTail [pt] [[0]] uWord pk0s [[0]] = none ∧
+      opeExpDecryptBranch F d r ⟨F.encode d 0, bodyWord⟩ = none ∧
+      opeExpDecryptSelected F d [0] [r] [[⟨F.encode d 0, bodyWord⟩]] = none ∧
+      ∀ ctRows, some ctRows ∈
+          (ProbComp.eval (opeExpSenderReply F n d t dR pCoeffs pts rows uWord pk0s)).support →
+        ∀ row ∈ ctRows, ∀ ct ∈ row,
+          F.isElem (d, ct.ephem) = true ∧ ct.ephem ≠ F.encode d 0 := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [opeExpEncryptBranch]
+  · simp [opeExpEncryptBranch]
+  · simp [opeExpSenderReplyWithCoins, opeExpSenderReplyValid]
+  · simp [opeExpDecryptBranch]
+  · simp [opeExpDecryptSelected, opeExpDecryptBranch]
+  · intro ctRows hmem row hrow ct hct
+    by_cases ht : 1 ≤ t ∧ t ≤ F.order d
+    · simp only [opeExpSenderReply, ht.1, ht.2, decide_true, Bool.and_self, ↓reduceIte,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+        PMF.mem_support_pure_iff] at hmem
+      rcases hmem with ⟨rTail', _, randRows, hrandSup, hEq⟩
+      rw [opeExpSenderReplyWithCoins_eq_ite] at hEq
+      split_ifs at hEq with hvalid
+      obtain rfl := Option.some.inj hEq
+      simp only [List.mem_map] at hrow
+      rcases hrow with ⟨⟨evalRow, pk0, randRow⟩, hrowMem, rfl⟩
+      simp only [List.mem_map] at hct
+      rcases hct with ⟨⟨⟨qVal, tVal⟩, j⟩, hctMem, rfl⟩
+      have hrrMem : randRow ∈ randRows := (List.of_mem_zip (List.of_mem_zip hrowMem).2).2
+      have htMem : tVal ∈ randRow := by
+        obtain ⟨k, hk, hkEq⟩ := List.getElem_of_mem hctMem
+        have hk' : k < (evalRow.zip randRow).length := by simpa using hk
+        rw [List.getElem_zipIdx] at hkEq
+        exact (List.of_mem_zip ((Prod.mk.inj hkEq).1 ▸ List.getElem_mem hk')).2
+      have hrandRowSup := ((ProbComp.mem_support_replicate_iff _ _ _).mp hrandSup).2 randRow hrrMem
+      have htSup := ((ProbComp.mem_support_replicate_iff _ _ _).mp hrandRowSup).2 tVal htMem
+      have htNz := F.natCast_ne_zero_of_mem_sampleNonzeroExp n d htSup
+      refine ⟨by simp [F.smul_encode, F.isElem_encode], ?_⟩
+      rw [F.smul_encode]
+      intro h0
+      exact htNz ((smul_eq_zero.mp (F.encode_injective d h0)).resolve_right (F.generator_ne_zero d))
+    · simp [opeExpSenderReply, ht] at hmem
+
+/-- Universally across every `DecodablePrimeOrderGroupFamily`, empty and length-mismatched inputs
+are rejected (`none`) by `opeExpReceiverKeys`, `opeExpSenderReplyWithCoins`, and
+`opeExpDecryptSelected` instead of silently truncating via `List.zip` or vacuously returning
+`some []`. -/
+theorem opeExp_length_mismatch_and_empty_rejected (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (r : ℕ) (ct : OPEExpOTCiphertext) :
+    let gW := F.encode d (F.generator d)
+    opeExpReceiverKeys F d gW [] [] = none ∧
+      opeExpReceiverKeys F d gW [0, 1] [r] = none ∧
+      opeExpSenderReplyWithCoins F d [1] [] [] [] gW [] [] = none ∧
+      opeExpSenderReplyWithCoins F d [1] [] [1, 2] [[0], [0]] gW [] [] = none ∧
+      opeExpSenderReplyWithCoins F d [1] [] [1] [[]] gW [gW] [[]] = none ∧
+      opeExpSenderReplyWithCoins F d [1] [] [1] [[0, 1]] gW [gW] [[1]] = none ∧
+      opeExpDecryptSelected F d [] [] [] = none ∧
+      opeExpDecryptSelected F d [0, 1] [r] [] = none ∧
+      opeExpDecryptSelected F d [0] [r] [[]] = none ∧
+      opeExpDecryptSelected F d [0, 0] [r, r] [[ct]] = none := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    simp [opeExpReceiverKeys, opeExpSenderReplyWithCoins, opeExpSenderReplyValid,
+      opeExpDecryptSelected]
+
+/-- Concrete `d31` (`q = 5`) positive/negative boundary and abort-free nonzero sampling check:
+1. Exact width `t = 5 = F.order d31` with nonzero coins `[1, 2, 3, 4, 1]` succeeds end-to-end,
+   while `t = 6 = F.order d31 + 1`, zero randomness (`[[0]]` or `[[5]]`), identity ephemeral
+   `⟨encode 0, gW⟩`, and invalid body `⟨gW, 5.bits⟩` are all rejected (`none`).
+2. `0 ∉ (ProbComp.eval (schnorrDecodableGroups.sampleNonzeroExp n d31)).support`, so honest
+   Round-1 setup in `opeExpSenderRealGame` never samples the identity base `encode d31 0`. -/
+theorem opeExp_d31_exact_order_boundary_and_nonzero_abort_free (n : ℕ) :
+    let gW := schnorrDecodableGroups.encode d31 (schnorrDecodableGroups.generator d31)
+    let zW := schnorrDecodableGroups.encode d31 0
+    let pk0s? := opeExpReceiverKeys schnorrDecodableGroups d31 gW [4] [2]
+    let ctRows? := pk0s?.bind fun pk0s =>
+      opeExpSenderReplyWithCoins schnorrDecodableGroups d31 [3] [] [1] [[0, 1, 2, 3, 4]] gW pk0s
+        [[1, 2, 3, 4, 1]]
+    ctRows?.bind (opeExpDecryptSelected schnorrDecodableGroups d31 [4] [2]) =
+        some [schnorrDecodableGroups.smul (d31, 3, gW)] ∧
+      opeExpSenderReplyWithCoins schnorrDecodableGroups d31 [3] [] [1] [[0, 1, 2, 3, 4, 0]] gW
+          [gW] [[1, 2, 3, 4, 1, 2]] = none ∧
+      opeExpSenderReplyWithCoins schnorrDecodableGroups d31 [3] [] [1] [[0]] gW [gW] [[5]] = none ∧
+      opeExpDecryptBranch schnorrDecodableGroups d31 2 ⟨zW, gW⟩ = none ∧
+      opeExpDecryptBranch schnorrDecodableGroups d31 2 ⟨gW, (5 : ℕ).bits⟩ = none ∧
+      0 ∉ (ProbComp.eval (schnorrDecodableGroups.sampleNonzeroExp n d31)).support := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, fun h0 => ?_⟩
+  · unfold opeExpReceiverKeys opeExpSenderReplyWithCoins opeExpSenderReplyValid opeExpEncryptBranch
+      opeExpDecryptSelected opeExpDecryptBranch
+    simp only [schnorrDecodableGroups_isElem]
+    decide
+  · unfold opeExpSenderReplyWithCoins opeExpSenderReplyValid
+    simp only [schnorrDecodableGroups_isElem]
+    decide
+  · unfold opeExpSenderReplyWithCoins opeExpSenderReplyValid
+    simp only [schnorrDecodableGroups_isElem]
+    decide
+  · unfold opeExpDecryptBranch
+    simp only [schnorrDecodableGroups_isElem]
+    decide
+  · unfold opeExpDecryptBranch
+    simp only [schnorrDecodableGroups_isElem]
+    decide
+  · exact (by omega : ¬ 1 ≤ 0) (schnorrDecodableGroups.mem_support_sampleNonzeroExp n d31 h0).1
 
 end CslibFrontierTests.Crypto.ObliviousPolyEvalSecurity

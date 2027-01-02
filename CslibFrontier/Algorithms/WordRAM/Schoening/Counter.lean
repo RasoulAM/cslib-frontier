@@ -406,7 +406,7 @@ theorem carryLoop_spec (cy : ℕ) (ds : List ℕ) (x : Data 24) (hz : x.regs zer
   case step =>
     rintro d rest v m ⟨pre, hpre, hdig, hle, hl', hh', hm'⟩
     have hpos : 0 < v carry := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hdig
-    rw [Nat.digits_def' (by decide) hpos] at hdig
+    rw [Nat.digits_def (by decide) hpos] at hdig
     obtain ⟨rfl, hrest⟩ := List.cons.inj hdig
     have hlen : (Nat.digits 2 cy).length = pre.length + (rest.length + 1) := by
       rw [← hpre]; simp

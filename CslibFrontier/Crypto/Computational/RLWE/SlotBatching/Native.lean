@@ -41,7 +41,7 @@ certificates:
    for `slotDecodeResidues` and `slotEncodeResidues` with binary scalars (`encNat`) and residue
    lists (`encList encNat`), deriving polynomial degree from list length so no unary degree
    parameter is required on the top-level operations (the internal helper certificate for
-   `slotIndexNat` is `private`).
+   `slotIndexNat` is exported for reuse with unary dimension and binary `row, col`).
 
 ## Scope
 
@@ -97,9 +97,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SlotBatching.slotRotateColResidues_slotEncodeResidues`,
   `Cslib.Crypto.RLWE.SlotBatching.slotSwapRowsResidues_slotEncodeResidues`: native SIMD addition,
   multiplication, column-rotation, and row-swap commutation theorems.
-* `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotDecodeResidues`,
+* `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotIndexNat`,
+  `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotDecodeResidues`,
   `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotEncodeResidues`: polynomial-time
-  Turing machine certificates with binary scalars and residue lists.
+  Turing machine certificates with binary scalars (unary degree `d` for `slotIndexNat`) and
+  residue lists.
 
 ## References
 
@@ -144,7 +146,7 @@ theorem slotIndexNat_eq (m : ℕ) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
 /-- `slotIndexNat` is computable in polynomial time with unary dimension `d`, binary `row` and
 `col`, and unary output bounded by `d`. -/
 @[fun_prop]
-private theorem computableInPolyTime_slotIndexNat {α : Type} {enc : α ↪ List Bool}
+theorem computableInPolyTime_slotIndexNat {α : Type} {enc : α ↪ List Bool}
     {d row col : α → ℕ}
     (hd : ComputableInPolyTime d enc encUnary)
     (hrow : ComputableInPolyTime row enc encNat)

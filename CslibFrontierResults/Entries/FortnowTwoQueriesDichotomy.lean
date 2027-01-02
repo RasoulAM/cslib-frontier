@@ -59,12 +59,19 @@ register_result "fortnow-two-queries-dichotomy" where
     Theorem 15 p. 9, Corollary 16 p. 10, Theorems 17-18 p. 11): all five main theorems and twelve \
     corollaries match the consequences of a Theorem 15(b) Dichotomy pair, including strict \
     two-value P/1 totality via WithAdvice P, with Theorem 15 (a) => (b), decision-form search, and \
-    CNF-SAT vs Circuit-SAT clearly disclosed in title and scope. Note: the source is an unrefereed \
-    preprint of December 2026 (AI-assisted by its own account)."
+    CNF-SAT vs Circuit-SAT clearly disclosed in title and scope. At commit 571d9d5a69 the scope's \
+    sentence on Theorem 15 names the entries of both directions and of Corollary 16 as printed; \
+    a delta check by a separate-context Claude Code agent, not the author, passed there \
+    (https://github.com/cslib-community/cslib-frontier/pull/24485#issuecomment-8208168676). \
+    Note: the source is an unrefereed preprint of December 2026 (AI-assisted by its own account)."
   scope := "The pair (D, P) of condition (b) of the paper's Theorem 15 is a hypothesis here, the \
     structure Dichotomy, and Corollary 16 and Theorems 17 and 18 are proved for every such pair; \
     nothing else is assumed. The implication (a) ⇒ (b) of Theorem 15, which gives such a pair \
-    from P^{NP[1]} = P^{NP[2]}, and the implication (b) ⇒ (a) are not in this entry. The search \
+    from P^{NP[1]} = P^{NP[2]}, and the implication (b) ⇒ (a) are not in this entry: they are \
+    the entries fortnow-two-queries-uniform-characterization and \
+    fortnow-two-queries-dichotomy-collapse, and the first also has Corollary 16 as printed, \
+    from P^{NP[1]} = P^{NP[2]} under the hypotheses of Theorem 1 \
+    (coNP_eq_union_of_twoQueryHypothesis). The search \
     algorithm is in decision form: search (n, z) says that D(1^n, z) returns an assignment, and \
     it may do so only for satisfiable z, which is what the paper's D gives (its assignments are \
     checked), so the hypothesis is weaker and the statements stronger. Strings that do not \

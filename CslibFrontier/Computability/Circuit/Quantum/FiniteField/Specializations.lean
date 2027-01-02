@@ -339,7 +339,7 @@ theorem cliffordRing_hom_ext {K : Type*} [Semiring K] {f g : cliffordRing →+* 
     (hz : f ⟨zeta8, zeta8_mem_cliffordRing⟩ = g ⟨zeta8, zeta8_mem_cliffordRing⟩) :
     f = g := by
   ext ⟨z, hzmem⟩
-  refine Subring.closure_induction (p := fun x hx => f ⟨x, hx⟩ = g ⟨x, hx⟩)
+  refine Subring.closure_induction (motive := fun x hx => f ⟨x, hx⟩ = g ⟨x, hx⟩)
     (fun _ hx => hx.elim (· ▸ h2) (· ▸ hz))
     ((map_zero f).trans (map_zero g).symm)
     ((map_one f).trans (map_one g).symm)
@@ -383,7 +383,7 @@ theorem existsUnique_coords_cyclotomic8Ring (z : cyclotomic8Ring) :
   suffices ∃ a : Fin 4 → ℤ, (z : ℂ) = evalFin4 a zeta8 by
     obtain ⟨a, ha⟩ := this
     exact ⟨a, ha, fun _ hb => coords8_unique (hb.symm.trans ha)⟩
-  exact Subring.closure_induction (p := fun x _ => ∃ a : Fin 4 → ℤ, x = evalFin4 a zeta8)
+  exact Subring.closure_induction (motive := fun x _ => ∃ a : Fin 4 → ℤ, x = evalFin4 a zeta8)
     (fun _ hx => ⟨Pi.single 1 1, by simp [Set.mem_singleton_iff.mp hx]⟩)
     ⟨0, by simp⟩
     ⟨Pi.single 0 1, by simp⟩
@@ -396,7 +396,7 @@ theorem existsUnique_coords_cyclotomic8Ring (z : cyclotomic8Ring) :
 private lemma exists_dyadic_coords_cliffordRing (z : cliffordRing) :
     ∃ (k : ℕ) (a : Fin 4 → ℤ), (2 : ℂ) ^ k * (z : ℂ) = evalFin4 a zeta8 :=
   Subring.closure_induction
-    (p := fun x _ => ∃ (k : ℕ) (a : Fin 4 → ℤ), (2 : ℂ) ^ k * x = evalFin4 a zeta8)
+    (motive := fun x _ => ∃ (k : ℕ) (a : Fin 4 → ℤ), (2 : ℂ) ^ k * x = evalFin4 a zeta8)
     (by
       rintro _ (rfl | rfl)
       · exact ⟨1, Pi.single 0 1, by simp⟩
@@ -1199,7 +1199,7 @@ private lemma fibonacci_coords_unique {a₀ b₀ a₁ b₁ : Fin 4 → ℤ}
 private lemma exists_coords_fibonacciRing (z : fibonacciRing) :
     ∃ (a b : Fin 4 → ℤ), (z : ℂ) = evalFin4 a zeta10 + evalFin4 b zeta10 * sqrtTau :=
   Subring.closure_induction
-    (p := fun x _ => ∃ (a b : Fin 4 → ℤ), x = evalFin4 a zeta10 + evalFin4 b zeta10 * sqrtTau)
+    (motive := fun x _ => ∃ (a b : Fin 4 → ℤ), x = evalFin4 a zeta10 + evalFin4 b zeta10 * sqrtTau)
     (by
       rintro _ (rfl | rfl)
       · exact ⟨Pi.single 1 1, 0, by simp⟩

@@ -15,10 +15,10 @@ import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.LowerBound
 import CslibFrontier.Foundations.Data.MvPolynomial.Degrees
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 import CslibFrontier.Foundations.Data.MvPolynomial.WeightSubstitution
+import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.NatDegree
 import CslibFrontier.Tactic.SumRing
-import Mathlib.LinearAlgebra.Lagrange
 import Mathlib.Tactic.Ring
 
 /-!
@@ -40,14 +40,16 @@ four algebraic mechanisms:
    `vandermondeInterpolate`):** over any integral domain or field `K` (building on
    [BenOrTiwari1988] and [Zippel1979]), if `monomialEval ω` is injective on a candidate exponent
    domain `𝒟`, then `2 * s` geometric queries `(ω_i ^ j)_{j < 2s}` uniquely determine every
-   `s`-sparse polynomial supported on `𝒟` (`eq_of_sparse_eval_powerQueryPoint_eq`), and `2 * s - 1`
-   queries are provably insufficient for every `s ≥ 1`
-   (`exists_ne_sparse_eval_powerQueryPoint_eq_lt`). The Prony error-locator polynomial
+   `s`-sparse polynomial supported on `𝒟` (`eq_of_sparse_eval_powerQueryPoint_eq`). Over a field,
+   `2 * s - 1` queries are insufficient for `s ≥ 1` when `𝒟` contains at least `2 * s` exponents
+   (`exists_ne_sparse_eval_powerQueryPoint_eq_lt`). For `s`-sparse `f` with `ω` separating
+   its support, the locator
    `pronyLocator ω f = ∏_{m ∈ f.support} (X - C (monomialEval ω m))` is the unique minimal-degree
    monic annihilator of the `2 * s` Hankel evaluation window (`pronyLocator_dvd_of_hankel_eq_zero`,
-   `eq_pronyLocator_of_monic_hankel`), and Lagrange–Vandermonde duality recovers every coefficient
-   `f.coeff m` directly from `#S` geometric evaluations (`vandermondeExtractCoeff_eq_coeff`,
-   `vandermondeInterpolate_eq_self`). Concrete separating generators are constructed both in
+   `eq_pronyLocator_of_monic_hankel`). Over a field, if `ω` separates a known finite superset
+   `S` of the support, `#S` geometric evaluations recover all coefficients
+   (`vandermondeExtractCoeff_eq_coeff`, `vandermondeInterpolate_eq_self`).
+   Concrete separating generators are constructed both in
    characteristic zero (`injOn_monomialEval_kroneckerGenerator_two`) and in finite fields / prime
    fields `ZMod p` via cyclic unit generators (`exists_unit_injOn_monomialEval_kroneckerGenerator`,
    `exists_zmod_unit_unique_sparse_recovery`).
@@ -64,7 +66,8 @@ four algebraic mechanisms:
    (`reconstructFromProbedPolys_eq_self`).
 4. **End-to-end deterministic black-box `s`-sparse interpolation and explicit `poly(n, d, s)` query
    complexity (`sparsePitQuerySet`, `sparseInterpQuerySet`, `blackBoxSparseInterpolate`,
-   `sparseInterpQueryBound`):** over any field extension `[Field K] [Field L] [Algebra K L]`
+   `sparseInterpQueryBound`):** over a field extension `L/K` with `v` injective on the first
+   `sparseInterpNodeBound n d s` indices, for `s`-sparse `f` of total degree at most `d`
    (specializing to `L = K` over characteristic-zero fields and `ZMod p` for
    `sparseInterpNodeBound n d s ≤ p`, and to `L = GaloisField p (sparseInterpExtDeg p n d s)` over
    arbitrary prime fields `ZMod p` including `ZMod 2` and `ZMod 5` for all `n, d, s`),
@@ -126,13 +129,17 @@ four algebraic mechanisms:
   bijection, sparsity preservation, and multivariate unpacking over any commutative semiring.
 * `Cslib.Circuits.Arithmetic.SparseAllCharInterp.eq_of_sparse_eval_powerQueryPoint_eq`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.exists_ne_sparse_eval_powerQueryPoint_eq_lt`:
-  sharp `2 * s`-query Ben-Or–Tiwari unique recovery and `2 * s - 1` impossibility lower bound.
+   `2 * s`-query recovery under separation and a matching lower bound over fields for
+   `s ≥ 1` and at least `2 * s` candidate exponents.
 * `Cslib.Circuits.Arithmetic.SparseAllCharInterp.pronyLocator_hankel_eq_zero`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.pronyLocator_dvd_of_hankel_eq_zero`,
-  `Cslib.Circuits.Arithmetic.SparseAllCharInterp.eq_pronyLocator_of_monic_hankel`,
-  `Cslib.Circuits.Arithmetic.SparseAllCharInterp.vandermondeExtractCoeff_eq_coeff`,
-  `Cslib.Circuits.Arithmetic.SparseAllCharInterp.vandermondeInterpolate_eq_self`: Prony locator
-  uniqueness from `2 * s` Hankel syndromes and exact Vandermonde–Lagrange coefficient recovery.
+  `Cslib.Circuits.Arithmetic.SparseAllCharInterp.eq_pronyLocator_of_monic_hankel`:
+  over an integral domain, `s` equations on `2 * s` samples determine the minimal monic locator
+  for an `s`-sparse polynomial when `ω` separates its support.
+* `Cslib.Circuits.Arithmetic.SparseAllCharInterp.vandermondeExtractCoeff_eq_coeff`,
+  `Cslib.Circuits.Arithmetic.SparseAllCharInterp.vandermondeInterpolate_eq_self`:
+  over a field, `#S` samples recover the coefficients by Vandermonde–Lagrange interpolation
+  when `ω` separates a known finite superset `S` of the support.
 * `Cslib.Circuits.Arithmetic.SparseAllCharInterp.exists_unit_injOn_monomialEval_kroneckerGenerator`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.exists_zmod_unit_unique_sparse_recovery`:
   primitive-root `2 * s`-query sparse recovery over finite fields and `ZMod p`.
@@ -542,35 +549,25 @@ private theorem eval_eq_zero_of_hankel_eq_zero {σ K : Type*} [CommRing K] [IsDo
       Polynomial.eval_eq_sum_range' (Nat.lt_succ_of_le hPdeg), pow_add]
   exact fun m hm => (mul_eq_zero.mp (hmul m hm)).resolve_left (MvPolynomial.mem_support_iff.mp hm)
 
-private theorem prod_X_sub_C_dvd_of_eval_eq_zero {α K : Type*} [CommRing K] [IsDomain K]
-    {g : α → K} {S : Finset α} (hg : Set.InjOn g S) {P : K[X]}
-    (hroots : ∀ a ∈ S, P.eval (g a) = 0) :
-    (∏ a ∈ S, (Polynomial.X - Polynomial.C (g a))) ∣ P := by
-  classical
-  by_cases hP : P = 0
-  · exact hP ▸ dvd_zero _
-  rw [← Finset.prod_image (f := fun b => Polynomial.X - Polynomial.C b) hg]
-  refine (Multiset.prod_dvd_prod_of_le (Multiset.map_le_map ?_)).trans
-    (Polynomial.prod_multiset_X_sub_C_dvd P)
-  refine Finset.val_le_iff_val_subset.mpr fun b hb => ?_
-  obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hb
-  exact (Polynomial.mem_roots hP).mpr (hroots a ha)
-
-/-- **Prony locator divisibility from `2s` syndromes:** over any integral domain `K`, any
-polynomial `P` of degree at most `s` annihilating the `s × (s + 1)` Hankel matrix formed by the
-first `2 * s` geometric queries is divisible by `pronyLocator ω f` ([BenOrTiwari1988]). -/
+/-- **Prony locator divisibility** (cf. [BenOrTiwari1988], §§2–4). Over an integral domain,
+suppose `f` is `s`-sparse and `ω` separates its support. Then every polynomial `P` of degree at
+most `s` annihilating the `s × (s + 1)` Hankel matrix of the first `2 * s` geometric samples is
+divisible by `pronyLocator ω f`. -/
 theorem pronyLocator_dvd_of_hankel_eq_zero {σ K : Type*} [CommRing K] [IsDomain K] {ω : σ → K}
     {f : MvPolynomial σ K} {s : ℕ} (hs : f.support.card ≤ s)
     (hω : Set.InjOn (monomialEval ω) f.support) {P : K[X]} (hPdeg : P.natDegree ≤ s)
     (hhankel : ∀ k < s,
       ∑ j ∈ Finset.range (s + 1),
         P.coeff j * MvPolynomial.eval (powerQueryPoint ω (k + j)) f = 0) :
-    pronyLocator ω f ∣ P :=
-  prod_X_sub_C_dvd_of_eval_eq_zero hω (eval_eq_zero_of_hankel_eq_zero hs hω hPdeg hhankel)
+    pronyLocator ω f ∣ P := by
+  rw [pronyLocator, ← Lagrange.nodal_eq]
+  exact (ForMathlib.Lagrange.nodal_dvd_iff_of_injOn hω).mpr
+    (eval_eq_zero_of_hankel_eq_zero hs hω hPdeg hhankel)
 
-/-- **Uniqueness of the minimal-degree monic Prony locator from `2s` queries:** over any integral
-domain `K`, `pronyLocator ω f` is the unique monic polynomial of degree at most `f.support.card`
-annihilating the `2 * s` Hankel syndrome equations ([BenOrTiwari1988]). -/
+/-- **Prony locator uniqueness** (cf. [BenOrTiwari1988], §§2–4). Over an integral domain,
+if `f` is `s`-sparse and `ω` separates its support, `pronyLocator ω f` is the unique monic
+polynomial of degree at most `f.support.card` satisfying the `s` Hankel equations formed from
+the first `2 * s` geometric samples. -/
 theorem eq_pronyLocator_of_monic_hankel {σ K : Type*} [CommRing K] [IsDomain K] {ω : σ → K}
     {f : MvPolynomial σ K} {s : ℕ} (hs : f.support.card ≤ s)
     (hω : Set.InjOn (monomialEval ω) f.support) {P : K[X]} (hPmonic : P.Monic)

@@ -24,11 +24,19 @@ import Mathlib.Tactic.Ring
 # Purely top-down protocol hard-core lemma and Yao XOR correlation decay for parity
 
 This module amplifies the purely top-down constant-error parity bound
-(`RoundProtocol.agreement_parity_lt_of_triangular`) into exponential correlation decay against
-parity using only protocol-level combinators (`RoundProtocol.restrictBlock`,
-`RoundProtocol.restrictSuffix`, `RoundProtocol.strictMajorityProtocol`), Impagliazzo's hard-core
-lemma [Impagliazzo1995] (`exists_hardCoreMeasure_kwRoundProtocol`), and Yao's XOR lemma [Yao1982]
-(`RoundProtocol.abs_agreement_parity_sub_half_le`), with no switching lemma.
+(`RoundProtocol.agreement_parity_lt_of_triangular`) into inverse-polynomial (polynomially small)
+correlation decay against parity using only protocol-level combinators
+(`RoundProtocol.restrictBlock`, `RoundProtocol.restrictSuffix`,
+`RoundProtocol.strictMajorityProtocol`), Impagliazzo's hard-core lemma [Impagliazzo1995]
+(`exists_hardCoreMeasure_kwRoundProtocol`), and Yao's XOR lemma [Yao1982]
+(`RoundProtocol.abs_agreement_parity_sub_half_le`), with no switching lemma. The tail term
+`(127 / 128) ^ r` decays exponentially in `r` only down to the additive hard-core floor `ε₀`;
+because `RoundProtocol.strictMajorityProtocol` encodes the `T`-bit evaluation vector over
+`(Fin T → Bool) ⊕ Fin T ⊕ M` and adds `2` rounds, the hard-core and alphabet-budget hypotheses
+force `ε₀ = Ω_d((r / n) ^ (1 / (2 * (d + 1))))`, yielding optimal decay
+`O_d((log n / n) ^ (1 / (2 * (d + 1))))` in `n` (see the circuit corollary
+`Cslib.Circuits.Boolean.Unbounded.abs_agreement_parity_sub_half_le_rpow` in
+`CslibFrontier.Computability.Circuit.Boolean.TopDownCorrelation`).
 
 ## Main definitions
 

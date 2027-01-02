@@ -10,6 +10,7 @@ import datetime as dt
 import itertools
 import json
 import re
+from statistics import median
 import urllib.parse
 import urllib.request
 
@@ -108,7 +109,7 @@ def _comments(url, since, token):
         since = cursor
 
 
-def _reviews(repo, numbers, token):
+def _reviews(repo, numbers, token, review_log=None):
     """Fetch submitted reviews in batches, paging back through the collection when necessary."""
     owner, name = repo.split("/")
     pending = [(number, None) for number in numbers]
@@ -120,9 +121,10 @@ def _reviews(repo, numbers, token):
             cursor = f", before: {json.dumps(before)}" if before else ""
             fields.append(f"""
               p{i}: pullRequest(number: {number}) {{
+                isDraft headRefOid state
                 reviews(last: 20{cursor}) {{
                   pageInfo {{ hasPreviousPage startCursor }}
-                  nodes {{ author {{ login }} body submittedAt url }}
+                  nodes {{ author {{ login }} body submittedAt url state commit {{ oid }} }}
                 }}
               }}
             """)
@@ -136,7 +138,20 @@ def _reviews(repo, numbers, token):
             reviews = pr_node.get("reviews")
             if not reviews:
                 continue
-            yield from (row for row in (reviews.get("nodes") or []) if row and row.get("submittedAt"))
+            rows = [r for r in reviews.get("nodes") or [] if r and r.get("submittedAt")]
+            if review_log is not None:
+                snapshot = review_log.setdefault(number, {
+                    "isDraft": pr_node["isDraft"], "headRefOid": pr_node["headRefOid"],
+                    "state": pr_node["state"], "events": [],
+                })
+                for row in rows:
+                    if row["state"] in ("APPROVED", "CHANGES_REQUESTED"):
+                        snapshot["events"].append((
+                            int(github_prs.parse_iso(row["submittedAt"]).timestamp()), row["state"],
+                            (row.get("commit") or {}).get("oid") or "",
+                            (row.get("author") or {}).get("login") or row["url"],
+                        ))
+            yield from rows
             info = reviews.get("pageInfo") or {}
             if info.get("hasPreviousPage"):
                 cursor = info.get("startCursor")
@@ -153,23 +168,92 @@ def _reviews(repo, numbers, token):
                 pending.append((number, cursor))
 
 
-def fetch(repo: str, token: str, prs: list[dict], now: dt.datetime) -> list[dict]:
+def review_summary(prs, review_log, now):
+    """Describe observed GitHub decisions without inferring who is blocking a PR."""
+    end = int(now.timestamp())
+    first, after_approval, open_rows = [], [], []
+    merged = repeats = missing = 0
+    observed = requested = revised = 0
+    for pr in prs:
+        number = pr["number"]
+        created = int(github_prs.parse_iso(pr["createdAt"]).timestamp())
+        merge = pr.get("mergedAt")
+        finish = int(github_prs.parse_iso(merge).timestamp()) if merge else end
+        if merge and end - 7 * 86400 < finish <= end:
+            merged += 1
+        elif pr["state"] != "OPEN":
+            continue
+        snapshot = review_log.get(number)
+        if not snapshot or snapshot["state"] != pr["state"]:
+            missing += int(pr["state"] == "OPEN")
+            continue
+        # The API pages backwards. Restrict each history to its observation interval.
+        events = sorted((t, state, oid, user) for t, state, oid, user in snapshot["events"]
+                        if created <= t <= finish)
+        approvals = [t for t, state, _, _ in events if state == "APPROVED"]
+        if merge:
+            observed += 1
+            # A different reviewed commit is evidence of follow-up. It cannot say whether
+            # the request was justified or the change addressed the finding.
+            request = next((e for e in events if e[1] == "CHANGES_REQUESTED"), None)
+            if request:
+                requested += 1
+                revised += any(t > request[0] and state == "APPROVED" and oid and
+                               request[2] and oid != request[2] for t, state, oid, _ in events)
+            if events:
+                first.append(events[0][0] - created)
+            if approvals:
+                after_approval.append(finish - approvals[-1])
+                repeats += any(t > approvals[0] and state == "CHANGES_REQUESTED"
+                               for t, state, _, _ in events)
+            continue
+        if snapshot["isDraft"]:
+            continue
+        # An approval from the same reviewer replaces their earlier request.
+        latest = {user: (state, oid) for _, state, oid, user in events}
+        head = snapshot["headRefOid"]
+        if not events:
+            stage = "first"
+        elif not head or any(not oid for _, oid in latest.values()):
+            stage = "unknown"
+        elif ("CHANGES_REQUESTED", head) in latest.values():
+            stage = "changes"
+        elif ("APPROVED", head) not in latest.values():
+            stage = "updated"
+        elif any(state == "CHANGES_REQUESTED" for state, _ in latest.values()):
+            stage = "mixed"
+        else:
+            stage = "approved"
+        open_rows.append([number, stage, events[-1][0] if events else None])
+
+    def sample(values):
+        return {"n": len(values), "median": median(values) if values else None}
+
+    return {"as_of": end, "merged": merged, "first": sample(first),
+            "approval": sample(after_approval), "repeats": repeats,
+            "open": open_rows, "missing": missing,
+            "followup": {"observed": observed, "requested": requested, "revised": revised}}
+
+
+def fetch(repo: str, token: str, prs: list[dict], now: dt.datetime,
+          review_log: dict | None = None) -> list[dict]:
     """Read only the range used by the dashboard. Keep no raw message text in the report."""
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise ValueError("Expected a GitHub repository as owner/name")
     since = now - dt.timedelta(days=max(WINDOWS))
     url = f"https://api.github.com/repos/{repo}/issues"
     query = urllib.parse.urlencode({"since": since.isoformat(), "per_page": 100})
-    prs_with_reviews = [int(p["number"]) for p in prs
-                        if github_prs.parse_iso(p.get("updatedAt") or p["createdAt"]) >= since
-                        and p.get("reviews", {}).get("totalCount", 0)]
+    numbers = [int(p["number"]) for p in prs
+               if (review_log is not None and p.get("state") == "OPEN")
+               or (github_prs.parse_iso(p.get("updatedAt") or p["createdAt"]) >= since
+                   and p.get("reviews", {}).get("totalCount", 0))]
     records = itertools.chain(
         ((row, "created_at", "html_url", "user")
          for row in _records(f"{url}?state=all&{query}", token)),
         ((row, "created_at", "html_url", "user")
          for row in _comments(url, since, token)),
         ((row, "submittedAt", "url", "author")
-         for row in _reviews(repo, prs_with_reviews, token)),
+         for row in _reviews(repo, numbers, token, review_log)),
     )
     public_urls = re.compile(rf"https://github\.com/{re.escape(repo)}/(?:issues|pull)/[0-9]+"
                              r"(?:#(?:issuecomment|pullrequestreview)-[0-9]+)?", re.I)

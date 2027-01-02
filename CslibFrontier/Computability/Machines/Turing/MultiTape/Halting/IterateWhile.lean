@@ -85,7 +85,7 @@ private noncomputable def loopMachine (tm : MultiTapeTM k Symbol State) (mark : 
 
 private lemma transformsTapes_loopRound {tm : MultiTapeTM k Symbol State} (mark : Symbol)
     {vp v v' : List Symbol} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace v v' t s) :
-    TransformsTapes (loopRound tm mark) (fun _ ws => ws = words vp v)
+    TransformsInSpace (loopRound tm mark) (fun _ ws => ws = words vp v)
       (fun _ _ ws' e => ws' = words v v' ∧ e = [])
       (t + 3 * vp.length + 6 * v.length + v'.length + 22)
       (s + vp.length + 7 * v.length + 2 * v'.length + 6 * k + 44) :=
@@ -108,7 +108,7 @@ private theorem computesTidily_loopMachine {tm : MultiTapeTM k Symbol State}
   have hl' (n : ℕ) (hn : n ≤ r) : (w (n + 1)).length ≤ l := by
     rcases hn.lt_or_eq with hn | rfl
     exacts [hl _ hn, by simp [hnil]]
-  have hfirstRound : TransformsTapes (loopRound tm mark) (fun _ ws => ws = words [] (w 0))
+  have hfirstRound : TransformsInSpace (loopRound tm mark) (fun _ ws => ws = words [] (w 0))
       (fun _ _ ws' e => ws' = words (w 0) (w 1) ∧ e = [])
       (t + 10 * l + 23) (s + 10 * l + 6 * k + 44) := by
     have := hl 0 (Nat.zero_le r)
@@ -116,7 +116,7 @@ private theorem computesTidily_loopMachine {tm : MultiTapeTM k Symbol State}
     exact (transformsTapes_loopRound mark (vp := []) (h 0 (Nat.zero_le r))).mono
       (by simp only [List.length_nil]; omega) (by simp only [List.length_nil]; omega)
   have hlaterRound (n : ℕ) (hn : n < r) :
-      TransformsTapes (loopRound tm mark) (fun _ ws => ws = words (w n) (w (n + 1)))
+      TransformsInSpace (loopRound tm mark) (fun _ ws => ws = words (w n) (w (n + 1)))
         (fun _ _ ws' e => ws' = words (w (n + 1)) (w (n + 2)) ∧ e = [])
         (t + 10 * l + 23) (s + 10 * l + 6 * k + 44) := by
     have := hl n hn.le; have := hl (n + 1) hn; have := hl' (n + 1) hn
@@ -138,7 +138,7 @@ private theorem computesTidily_loopMachine {tm : MultiTapeTM k Symbol State}
     (fun _ p ws _ ⟨hp, hws, hem⟩ => by
       rw [hws, hnil]
       exact ⟨by simp [condAt_nextNonEmpty], hp, rfl, hem⟩)
-  have hwhile : TransformsTapes (whileCond (nextNonEmpty k Symbol) (loopRound tm mark))
+  have hwhile : TransformsInSpace (whileCond (nextNonEmpty k Symbol) (loopRound tm mark))
       (fun _ ws => ws = words (w 0) (w 1))
       (fun _ _ ws' e => ws' = words (w r) [] ∧ e = [])
       (r * (t + 10 * l + 24) + 1)
@@ -150,6 +150,7 @@ private theorem computesTidily_loopMachine {tm : MultiTapeTM k Symbol State}
     have hsum : (∑ _ ∈ Finset.range r, (t + 10 * l + 23 + 1)) + 1 = r * (t + 10 * l + 24) + 1 := by
       simp [Finset.sum_const]
     exact ⟨ws', e, hsum ▸ hrun, ⟨hws', he⟩, hsum ▸ hsp⟩
+  rw [computesTidily_iff_transformsInSpace]
   refine ((transformsTapes_load (k := k) (w 0)).seq_eq
     ((hfirstRound.seq_eq (hwhile.seq_eq
       ((transformsTapes_emit mark (w r)).seq_eq (transformsTapes_clearCur Symbol (w r) [])))))).imp

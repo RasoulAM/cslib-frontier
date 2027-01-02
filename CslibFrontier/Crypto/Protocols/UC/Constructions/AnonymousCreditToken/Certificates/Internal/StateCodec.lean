@@ -898,7 +898,7 @@ private theorem anonSendReply_enc_le {cfg : VOLEACTConfig} {n : ℕ} (certA : An
   exact hp (fanonOnInput (actAnonReqDom cfg) (actAnonRepDom cfg) 0 (.sendReply hAnon repWord) a)
     (by
       simp only [fanon, StateT.run, ProbComp.eval_pure, PMF.support_pure]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
 
 /-- Encoded query-length bound for an issuer `sendReply` on `anonPartyPort n`. -/
 theorem length_anonPartyPort_sendReply_le (n hAnon : ℕ) (repWord : List Bool) :

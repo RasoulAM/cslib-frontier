@@ -78,7 +78,7 @@ example :
   have hbase : Game.IndistinguishableWithin (gameBase false) (gameBase true)
       WithinCoinQueries (fun _ _ => 0) :=
     accessSchemeView_indistinguishableWithin (fun _ => S) (fun _ => P)
-      (fun _ => ({0} : Finset (Fin 2)).biUnion assign) (fun _ => Set.mem_singleton _)
+      (fun _ => ({0} : Finset (Fin 2)).biUnion assign) (fun _ => Set.mem_singleton_self _)
       (fun _ => by
         rw [shamirUniformAccessScheme_access, Finset.singleton_biUnion,
           shamirAccessStructure_authorized_iff]
@@ -152,7 +152,7 @@ example :
       simp [AccessStructure.viewDistOf, h0]
       norm_num
   have hup := statisticallyPrivate_indistinguishableWithin (fun _ => hstat) (fun _ => P)
-    (fun _ => Set.mem_singleton _) (fun _ => {1}) (fun _ => by
+    (fun _ => Set.mem_singleton_self _) (fun _ => {1}) (fun _ => by
       rw [AccessStructure.threshold_authorized_iff]
       decide)
     (fun _ => false) (fun _ => true) WithinZeroCoin
@@ -210,7 +210,7 @@ example :
       ProbComp (ZMod 5) := fun _ _ => pure 3
   have hP : PMF.uniformOfFintype (Shamir.Randomness params) ∈ (S.composeDesign d).sources := by
     change PMF.uniformOfFintype (Shamir.Randomness params) ∈ ({_} : Set _)
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   have hs : ¬ (S.composeDesign d).access.authorized {1} := by
     change ¬ (AccessStructure.threshold (Fin 2) 2).authorized {1}
     decide
@@ -257,7 +257,7 @@ example :
   have hacc : S.access = AccessStructure.threshold (Fin 2) 2 :=
     additiveUniformAccessScheme_access 1 (ZMod 5)
   have hsep := threshold_two_two_candidate_separation (t := 2) (n := 3) (by decide) (by decide)
-    (by decide) assignConst S hacc P (Set.mem_singleton _)
+    (by decide) assignConst S hacc P (Set.mem_singleton_self _)
     (by decide : (1 : ZMod 5) ≠ 4) WithinZeroCoin
   refine hsep.resolve_left ?_
   rintro ⟨s, _, hadv⟩
@@ -277,7 +277,7 @@ example :
     simp only [Finset.card_singleton] at hcard
     omega
   simp only [shareViewGame, Bool.false_eq_true, ↓reduceIte,
-    S.view_indist P (Set.mem_singleton _) (s.biUnion assignConst) hunauth 1 4,
+    S.view_indist P (Set.mem_singleton_self _) (s.biUnion assignConst) hunauth 1 4,
     Game.advantage_self] at h0
   exact zero_ne_one h0
 
@@ -300,7 +300,7 @@ example :
   have hacc : S.access = AccessStructure.threshold (Fin 2) 2 :=
     additiveUniformAccessScheme_access 1 (ZMod 5)
   have hsep := threshold_two_two_candidate_separation (t := 2) (n := 3) (by decide) (by decide)
-    (by decide) assignFull S hacc P (Set.mem_singleton _)
+    (by decide) assignFull S hacc P (Set.mem_singleton_self _)
     (by decide : (1 : ZMod 5) ≠ 4) WithinZeroCoin
   obtain ⟨s, hs, hadv⟩ := hsep.resolve_right (by
     rintro ⟨s, hs, _, hnorec⟩
@@ -585,7 +585,7 @@ example :
       (cdsOfAccessScheme scheme Q).IsStatisticallyPrivate (accessPred scheme.access)
         (2 * ((1 / 4 : ℝ≥0) : ℝ≥0∞)) := by
   intro scheme P Q
-  have hP : P ∈ scheme.sources := Set.mem_singleton _
+  have hP : P ∈ scheme.sources := Set.mem_singleton_self _
   have hunauth : ∀ _n : ℕ, ¬ accessPred scheme.access ![true, false] := fun _ hauth => by
     rw [accessPred, additiveUniformAccessScheme_access, additiveAccessStructure,
       AccessStructure.threshold] at hauth
@@ -811,7 +811,7 @@ example :
         fin_cases i <;> simp [CDSScheme.msg, nonCorrectCDS, h0]
   have hstat := statisticallyPrivate_of_cds nonCorrectCDS hpriv
   exact statisticallyPrivate_indistinguishableWithin (Resource := Unit)
-    (fun _ => hstat) (fun _ => nonCorrectCDS.randDist) (fun _ => Set.mem_singleton _)
+    (fun _ => hstat) (fun _ => nonCorrectCDS.randDist) (fun _ => Set.mem_singleton_self _)
     (fun _ => {0}) (fun _ h => by
       have h1 := h 1
       simp at h1)

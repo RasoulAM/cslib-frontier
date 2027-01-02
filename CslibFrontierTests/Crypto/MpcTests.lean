@@ -1780,24 +1780,305 @@ private theorem maskedOT_constPad_refutation :
 /-- Witness for `∀ n, Fact (Nat.Prime 5)` in `ZMod 5` test targets. -/
 private theorem instPrime5 : ∀ _ : ℕ, Fact (Nat.Prime 5) := fun _ => ⟨by decide⟩
 
-/-- Non-vacuity refutation of `¬ ProductRelations`: on valid triple shares `((1,1,1), (0,0,0))` over
-`ZMod 5` (`m = 1`), any honest-dealer output in `deal` support makes `honestPartiesRun` accept with
-probability `1`, refuting `ε = 2 / 3 < 1`. -/
-private theorem zmod5_productRelation_honest_not_sound :
+/-- Witness for `∀ n, Fact (Nat.Prime 23)` in `ZMod 23` authenticated-triple test targets
+(`14 / (23 - 8) = 14 / 15 < 1`). -/
+private theorem instPrime23 : ∀ _ : ℕ, Fact (Nat.Prime 23) := fun _ => ⟨by decide⟩
+
+/-- Honest-tail cheating deal construction: for any triple shares `(t₁, t₂)` over prime `ZMod q`
+with `2 * m < q`, setting `d₁ := e₁.toDeal t₁` and `d₂ := (honestC2 t₁ t₂ e₁ 0 0).toDeal t₂`
+matches the product relation at challenge `r₀ = m + 1 ∈ Challenge q m`, so `verifyPair` accepts on
+`r₀` and `honestPartiesRun` accepts with probability at least `(q - m - 1 : ENNReal)⁻¹`. -/
+private theorem toOuterMeasure_honestPartiesRun_honestC2_ge {q m : ℕ} [Fact (Nat.Prime q)]
+    (hm : 2 * m < q) (hmpos : 0 < m)
+    (t₁ t₂ : Fin m → Beaver.TripleShare (ZMod q)) (e₁ : ProductRelation.DealerExtra q m) :
+    let d₁ := e₁.toDeal t₁
+    let d₂ := (ProductRelation.honestC2 t₁ t₂ e₁ 0 0).toDeal t₂
+    ((q - m - 1 : ℕ) : ENNReal)⁻¹ ≤
+      (ProbComp.eval (ProductRelation.honestPartiesRun q m hm d₁ d₂)).toOuterMeasure
+        { res : Bool × Bool | res.1 = true ∨ res.2 = true } := by
+  intro d₁ d₂
+  have hm' : m + 1 < q := ProductRelation.succ_lt_of_two_mul_lt hm
+  have : Nonempty (ProductRelation.Challenge q m) := ProductRelation.nonempty_challenge q m hm'
+  let k₀ : Fin (2 * m + 1) := ⟨m + 1, by omega⟩
+  let r₀ : ProductRelation.Challenge q m :=
+    ⟨((m + 1 : ℕ) : ZMod q), fun k hk => by
+      have hk' : ProductRelation.natNodes q (m + 2) ⟨m + 1, by omega⟩ =
+          ProductRelation.natNodes q (m + 2) ⟨k.val, by omega⟩ := hk
+      have hval := congrArg Fin.val (ProductRelation.injOn_natNodes q (m + 2) (by omega)
+        (Finset.mem_univ _) (Finset.mem_univ _) hk')
+      dsimp only at hval
+      omega⟩
+  have hacc : (ProductRelation.verifyPair d₁ d₂ r₀.val).1 = true := by
+    have hlt : m < k₀.val := Nat.lt_succ_self m
+    have heq : (d₁.polyA.eval r₀.val + d₂.polyA.eval r₀.val) *
+        (d₁.polyB.eval r₀.val + d₂.polyB.eval r₀.val) =
+        d₁.polyC.eval r₀.val + d₂.polyC.eval r₀.val := by
+      change (d₁.polyA.eval (k₀.val : ZMod q) + d₂.polyA.eval (k₀.val : ZMod q)) *
+        (d₁.polyB.eval (k₀.val : ZMod q) + d₂.polyB.eval (k₀.val : ZMod q)) =
+        d₁.polyC.eval (k₀.val : ZMod q) + d₂.polyC.eval (k₀.val : ZMod q)
+      rw [ProductRelation.PartyDeal.polyC, ProductRelation.PartyDeal.polyC,
+        ProductRelation.eval_interpPoly d₁.c (by omega) k₀,
+        ProductRelation.eval_interpPoly d₂.c (by omega) k₀,
+        ProductRelation.DealerExtra.toDeal_c_of_lt t₁ e₁ hlt,
+        ProductRelation.DealerExtra.toDeal_c_of_lt t₂ _ hlt]
+      simp only [d₁, d₂, k₀, ProductRelation.honestC2_cTail, Nat.sub_self, add_zero,
+        ProductRelation.PartyDeal.polyA, ProductRelation.PartyDeal.polyB,
+        ProductRelation.DealerExtra.toDeal_a, ProductRelation.DealerExtra.toDeal_b,
+        ProductRelation.honestC2_a0, ProductRelation.honestC2_b0,
+        Polynomial.eval_mul, Polynomial.eval_add]
+      ring
+    simp [ProductRelation.verifyPair, heq]
+  have hmap : ProbComp.eval (ProductRelation.honestPartiesRun q m hm d₁ d₂) =
+      (Probability.PMF.uniformOfFintype (ProductRelation.Challenge q m)).map
+        (fun r => ProductRelation.verifyPair d₁ d₂ r.val) := by
+    simp [ProductRelation.honestPartiesRun, bind_pure_comp, ProbComp.eval_map,
+      ProbComp.eval_uniform]
+  rw [hmap, PMF.toOuterMeasure_map_apply]
+  have hsub : ({r₀} : Set (ProductRelation.Challenge q m)) ⊆
+      (fun r => ProductRelation.verifyPair d₁ d₂ r.val) ⁻¹'
+        { res : Bool × Bool | res.1 = true ∨ res.2 = true } := by
+    intro r hr
+    rw [Set.mem_singleton_iff] at hr
+    subst hr
+    exact Or.inl hacc
+  calc ((q - m - 1 : ℕ) : ENNReal)⁻¹
+      = (Probability.PMF.uniformOfFintype (ProductRelation.Challenge q m)).toOuterMeasure
+          {r₀} := by
+        rw [PMF.toOuterMeasure_apply_singleton, Probability.PMF.uniformOfFintype_apply,
+          ProductRelation.card_challenge q m (by omega)]
+    _ ≤ _ :=
+      (Probability.PMF.uniformOfFintype (ProductRelation.Challenge q m)).toOuterMeasure.mono hsub
+
+/-- Guarded `ProductRelation` concrete soundness witnesses over `ZMod 5` (`m = 1`, bound
+`2 / 3 < 1`):
+1. Unconditional `Game.SuccWithin` with `Within := fun _ _ _ => True` (admitting zero-constant and
+   randomized mixed-support adversaries).
+2. Honest `deal` completeness (`PMF.pure (true, true)`) with `0` guarded cheating probability.
+3. Concrete invalid-deal cheating-prover witness achieving cheating probability `≥ 1 / 3 > 0`
+   (refuting `Game.SuccWithin ... (fun _ _ => 1 / 4)`). -/
+theorem zmod5_productRelation_guarded_soundness_witness :
+    Game.SuccWithin
+      (@productRelationSoundnessGame (fun _ => 5) (fun _ => 1) instPrime5 (fun _ => by decide))
+      (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (2 / 3 : ℝ≥0)) ∧
+    ProbComp.eval (do
+        let dd ← @ProductRelation.deal 5 1 (instPrime5 0) (fun _ => ⟨1, 1, 1⟩) (fun _ => ⟨0, 0, 0⟩)
+        @ProductRelation.honestPartiesRun 5 1 (instPrime5 0) (by decide) dd.1 dd.2) =
+      PMF.pure (true, true) ∧
+    Game.succProbability
+      (@productRelationSoundnessGame (fun _ => 5) (fun _ => 1) instPrime5 (fun _ => by decide)
+        (fun _ => @ProductRelation.deal 5 1 (instPrime5 0)
+          (fun _ => ⟨1, 1, 1⟩) (fun _ => ⟨0, 0, 0⟩)) 0) = 0 ∧
+    (1 / 3 : ℝ≥0) ≤ Game.succProbability
+      (@productRelationSoundnessGame (fun _ => 5) (fun _ => 1) instPrime5 (fun _ => by decide)
+        (fun _ => pure (({ a0 := 0, b0 := 0, c0 := 0, cTail := 0 } :
+              ProductRelation.DealerExtra 5 1).toDeal (fun _ => ⟨1, 1, 0⟩),
+          (@ProductRelation.honestC2 5 1 (instPrime5 0) (fun _ => ⟨1, 1, 0⟩) (fun _ => ⟨0, 0, 0⟩)
+            ⟨0, 0, 0, 0⟩ 0 0).toDeal (fun _ => ⟨0, 0, 0⟩))) 0) ∧
     ¬ Game.SuccWithin
       (@productRelationSoundnessGame (fun _ => 5) (fun _ => 1) instPrime5 (fun _ => by decide))
-      (fun (_ : ℕ) (_ : ℕ) _ => True) (fun _ _ => 2 / 3) := by
-  let t₁ : Fin 1 → Beaver.TripleShare (ZMod 5) := fun _ => ⟨1, 1, 1⟩
-  let t₂ : Fin 1 → Beaver.TripleShare (ZMod 5) := fun _ => ⟨0, 0, 0⟩
-  have hrel : ProductRelations t₁ t₂ := by
-    intro k
-    change ((1 : ZMod 5) + 0) * ((1 : ZMod 5) + 0) = 1 + 0
-    decide
-  have : Fact (Nat.Prime 5) := ⟨by decide⟩
-  obtain ⟨dd₀, hdd₀⟩ := (ProbComp.eval (ProductRelation.deal t₁ t₂)).support_nonempty
-  exact @not_productRelation_succWithin_of_relations ℕ (fun _ => 5) (fun _ => 1) instPrime5
-    (fun _ => by decide) 0 t₁ t₂ (fun (_ : ℕ) (_ : ℕ) _ => True) (fun _ _ => 2 / 3)
-    0 hrel (fun _ => dd₀) hdd₀ trivial (by norm_num)
+      (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 / 4 : ℝ≥0)) := by
+  have : Fact (Nat.Prime 5) := instPrime5 0
+  let q : ℕ → ℕ := fun _ => 5
+  let m : ℕ → ℕ := fun _ => 1
+  let hm : ∀ n, 2 * m n < q n := fun _ => by decide
+  let G := @productRelationSoundnessGame q m instPrime5 hm
+  let tGood₁ : Fin 1 → Beaver.TripleShare (ZMod 5) := fun _ => ⟨1, 1, 1⟩
+  let tGood₂ : Fin 1 → Beaver.TripleShare (ZMod 5) := fun _ => ⟨0, 0, 0⟩
+  let tBad₁ : Fin 1 → Beaver.TripleShare (ZMod 5) := fun _ => ⟨1, 1, 0⟩
+  let e0 : ProductRelation.DealerExtra 5 1 := ⟨0, 0, 0, 0⟩
+  let dBad : ProductRelation.PartyDeal 5 1 × ProductRelation.PartyDeal 5 1 :=
+    (e0.toDeal tBad₁, (ProductRelation.honestC2 tBad₁ tGood₂ e0 0 0).toDeal tGood₂)
+  have hrelGood : ProductRelations tGood₁ tGood₂ := by
+    simp [ProductRelations, tGood₁, tGood₂]
+  have hnotBad : ¬ ProductRelations dBad.1.triples dBad.2.triples := by
+    simp [dBad, ProductRelations, tBad₁, tGood₂]
+  have hge : (1 / 3 : ℝ≥0) ≤ Game.succProbability (G (fun _ => pure dBad) 0) := by
+    have h1 := toOuterMeasure_honestPartiesRun_honestC2_ge (q := 5) (m := 1)
+      (by decide) (by decide) tBad₁ tGood₂ e0
+    have hval : ((5 - 1 - 1 : ℕ) : ENNReal)⁻¹ = ((1 / 3 : ℝ≥0) : ENNReal) := by norm_num
+    rw [hval] at h1
+    have hgame : (G (fun _ => pure dBad) 0) true =
+        (ProbComp.eval
+          (ProductRelation.honestPartiesRun 5 1 (by decide) dBad.1 dBad.2)).toOuterMeasure
+          { res : Bool × Bool | res.1 = true ∨ res.2 = true } := by
+      simp only [G, productRelationSoundnessGame, ProbComp.eval_bind, ProbComp.eval_pure,
+        PMF.pure_bind, bind_pure_comp, ProbComp.eval_map, ← PMF.toOuterMeasure_apply_singleton,
+        PMF.toOuterMeasure_map_apply]
+      congr 1
+      ext ⟨a, b⟩
+      simp [hnotBad]
+    exact ENNReal.coe_le_coe.mp (by
+      rw [Game.succProbability, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), hgame]
+      exact h1)
+  refine ⟨?_, ProductRelation.eval_honestProtocol_eq_pure (by decide) hrelGood, ?_, hge, ?_⟩
+  · simpa [G, q, m] using @productRelation_succWithin Unit q m instPrime5 hm (fun _ _ _ => True)
+  · rw [Game.succProbability, ENNReal.toNNReal_eq_zero_iff]
+    left
+    rw [PMF.apply_eq_zero_iff]
+    intro hb
+    simp only [productRelationSoundnessGame, ProbComp.eval_bind, bind_pure_comp,
+      ProbComp.eval_map, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hb
+    rcases hb with ⟨dd, hdd, _, _, hEq⟩
+    simp only [ProductRelation.deal, ProbComp.eval_bind, ProbComp.eval_uniform,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hdd
+    rcases hdd with ⟨_, _, _, _, _, _, rfl⟩
+    simp only [ProductRelation.DealerExtra.toDeal_triples, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not] at hEq
+    exact hEq.1 hrelGood
+  · exact Game.SuccWithin.not_of_lt 0 () (fun _ => pure dBad) trivial
+      ((by norm_num : (1 / 4 : ℝ≥0) < 1 / 3).trans_le hge)
+
+/-- Guarded `macVerifyOpeningGame` concrete witnesses over `ZMod 5` (bound `1 / 5 < 1`):
+unconditional `Game.SuccWithin` with `Within := fun _ _ _ => True` (including uniform guessing),
+honest opening probability `0`, and exact forged-opening success `1 / 5 > 0` refuting `1 / 6`. -/
+theorem zmod5_macVerifyOpening_guarded_soundness_witness :
+    Game.SuccWithin
+      (@macVerifyOpeningGame (fun _ => 5) (fun _ => inferInstance)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0))
+      (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 / 5 : ℝ≥0)) ∧
+    Game.succProbability
+      (@macVerifyOpeningGame (fun _ => 5) (fun _ => inferInstance)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0)
+        (fun _ => ProbComp.uniform (ZMod 5 × ZMod 5)) 0) ≤ (1 / 5 : ℝ≥0) ∧
+    Game.succProbability
+      (@macVerifyOpeningGame (fun _ => 5) (fun _ => inferInstance)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => pure (0, 0)) 0) = 0 ∧
+    Game.succProbability
+      (@macVerifyOpeningGame (fun _ => 5) (fun _ => inferInstance)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => pure (1, 0)) 0) = (1 / 5 : ℝ≥0) ∧
+    ¬ Game.SuccWithin
+      (@macVerifyOpeningGame (fun _ => 5) (fun _ => inferInstance)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0))
+      (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 / 6 : ℝ≥0)) := by
+  let q : ℕ → ℕ := fun _ => 5
+  let z : (n : ℕ) → ZMod (q n) := fun _ => 0
+  let G := @macVerifyOpeningGame q (fun _ => inferInstance) z z z
+  let advUnif : (n : ℕ) → ProbComp (ZMod (q n) × ZMod (q n)) :=
+    fun _ => ProbComp.uniform (ZMod 5 × ZMod 5)
+  let advForge : (n : ℕ) → ProbComp (ZMod (q n) × ZMod (q n)) := fun _ => pure (1, 0)
+  have hsucc : Game.SuccWithin G (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 / 5 : ℝ≥0)) := by
+    simpa [G, q] using @macVerifyOpening_succWithin Unit q instPrime5 z z z (fun _ _ _ => True)
+  have hforge : Game.succProbability (G advForge 0) = (1 / 5 : ℝ≥0) := by
+    apply ENNReal.coe_injective
+    rw [Game.succProbability, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _)]
+    have hne : ((1 : ZMod 5), (0 : ZMod 5)) ≠ (0, 0) := by decide
+    have hpre : (fun key : ZMod 5 => decide (verifyOpening key 0 0 1 0)) ⁻¹' {true} = {0} := by
+      ext key
+      simp only [Set.mem_preimage, Set.mem_singleton_iff, decide_eq_true_eq, verifyOpening,
+        add_zero, mul_one]
+      exact ⟨fun h => h.symm, fun h => h.symm⟩
+    simp only [G, macVerifyOpeningGame, advForge, z, q, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.pure_bind, bind_pure_comp, ProbComp.eval_map, ProbComp.eval_uniform, hne, ne_eq,
+      not_false_eq_true, decide_true, Bool.true_and, add_zero, mul_zero, sub_zero,
+      ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+    rw [hpre, PMF.toOuterMeasure_apply_singleton, Probability.PMF.uniformOfFintype_apply,
+      ZMod.card]
+    norm_num
+  refine ⟨hsucc, hsucc 0 () advUnif trivial, ?_, hforge, ?_⟩
+  · rw [Game.succProbability, ENNReal.toNNReal_eq_zero_iff]
+    left
+    rw [PMF.apply_eq_zero_iff]
+    intro hb
+    simp only [macVerifyOpeningGame, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
+      bind_pure_comp, ProbComp.eval_map, PMF.mem_support_map_iff] at hb
+    rcases hb with ⟨_, _, hEq⟩
+    simp at hEq
+  · exact Game.SuccWithin.not_of_lt 0 () advForge trivial <| by
+      rw [hforge]
+      norm_num
+
+/-- Guarded `authTripleSoundnessGame` concrete witnesses over `ZMod 23`
+(`14 / (23 - 8) = 14 / 15 < 1`): unconditional `Game.SuccWithin` with `Within := fun _ _ _ => True`,
+honest `checkAuthTriple` completeness (`PMF.pure (true, true)`) with `0` guarded cheating
+probability, and an invalid authenticated-triple deal achieving cheating probability `≥ 1 / 15 > 0`
+(refuting `1 / 16`). -/
+theorem zmod23_authTriple_guarded_soundness_witness :
+    Game.SuccWithin
+      (@authTripleSoundnessGame (fun _ => 23) instPrime23 (fun _ => by decide)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0))
+      (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (14 / 15 : ℝ≥0)) ∧
+    ProbComp.eval (@ProductRelation.checkAuthTriple 23 (instPrime23 0) (by decide) 0 0 0 0
+      ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩ ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩) =
+      PMF.pure (true, true) ∧
+    Game.succProbability
+      (@authTripleSoundnessGame (fun _ => 23) instPrime23 (fun _ => by decide)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0)
+        (fun _ => @ProductRelation.deal 23 7 (instPrime23 0)
+          (ProductRelation.toTripleShares 0 0 ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩)
+          (ProductRelation.toTripleShares 0 0 ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩)) 0) = 0 ∧
+    (1 / 15 : ℝ≥0) ≤ Game.succProbability
+      (@authTripleSoundnessGame (fun _ => 23) instPrime23 (fun _ => by decide)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0)
+        (fun _ => pure (({ a0 := 0, b0 := 0, c0 := 0, cTail := 0 } :
+              ProductRelation.DealerExtra 23 7).toDeal
+            (ProductRelation.toTripleShares 0 0 ⟨⟨1, 0, 0⟩, ⟨1, 0, 0⟩, ⟨0, 0, 0⟩⟩),
+          (@ProductRelation.honestC2 23 7 (instPrime23 0)
+            (ProductRelation.toTripleShares 0 0 ⟨⟨1, 0, 0⟩, ⟨1, 0, 0⟩, ⟨0, 0, 0⟩⟩)
+            (ProductRelation.toTripleShares 0 0 ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩)
+            ⟨0, 0, 0, 0⟩ 0 0).toDeal
+            (ProductRelation.toTripleShares 0 0 ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩))) 0) ∧
+    ¬ Game.SuccWithin
+      (@authTripleSoundnessGame (fun _ => 23) instPrime23 (fun _ => by decide)
+        (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0))
+      (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 / 16 : ℝ≥0)) := by
+  have : Fact (Nat.Prime 23) := instPrime23 0
+  let q : ℕ → ℕ := fun _ => 23
+  let hq : ∀ n, 14 < q n := fun _ => by decide
+  let z : (n : ℕ) → ZMod (q n) := fun _ => 0
+  let G := @authTripleSoundnessGame q instPrime23 hq z z z z
+  let trGood : ProductRelation.PartyAuthTriple (ZMod 23) := ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0⟩⟩
+  let trBad : ProductRelation.PartyAuthTriple (ZMod 23) := ⟨⟨1, 0, 0⟩, ⟨1, 0, 0⟩, ⟨0, 0, 0⟩⟩
+  let tBad₁ := ProductRelation.toTripleShares (0 : ZMod 23) 0 trBad
+  let tBad₂ := ProductRelation.toTripleShares (0 : ZMod 23) 0 trGood
+  let e0 : ProductRelation.DealerExtra 23 7 := ⟨0, 0, 0, 0⟩
+  let dBad : ProductRelation.PartyDeal 23 7 × ProductRelation.PartyDeal 23 7 :=
+    (e0.toDeal tBad₁, (ProductRelation.honestC2 tBad₁ tBad₂ e0 0 0).toDeal tBad₂)
+  have hvalidGood : ProductRelation.PartyAuthTriple.Valid (0 : ZMod 23) 0 trGood trGood := by
+    simp [trGood, ProductRelation.PartyAuthTriple.Valid, ProductRelation.PartyAuthShare.Valid]
+  have hnotBad : ¬ ProductRelation.PartyAuthTriple.Valid (0 : ZMod 23) 0
+      (ProductRelation.extractTriple dBad.1.triples)
+      (ProductRelation.extractTriple dBad.2.triples) := by
+    simp [dBad, tBad₁, tBad₂, ProductRelation.PartyAuthTriple.Valid, trBad, trGood]
+  have hge : (1 / 15 : ℝ≥0) ≤ Game.succProbability (G (fun _ => pure dBad) 0) := by
+    have h1 := toOuterMeasure_honestPartiesRun_honestC2_ge (q := 23) (m := 7)
+      (by decide) (by decide) tBad₁ tBad₂ e0
+    have hval : ((23 - 7 - 1 : ℕ) : ENNReal)⁻¹ = ((1 / 15 : ℝ≥0) : ENNReal) := by norm_num
+    rw [hval] at h1
+    have hrun : ProductRelation.honestAuthPartiesRun 23 (by decide) 0 0 0 0 dBad.1 dBad.2 =
+        ProductRelation.honestPartiesRun 23 7 (by decide) dBad.1 dBad.2 := by
+      simp [ProductRelation.honestAuthPartiesRun, dBad, tBad₁, tBad₂]
+    have hgame : (G (fun _ => pure dBad) 0) true =
+        (ProbComp.eval
+          (ProductRelation.honestPartiesRun 23 7 (by decide) dBad.1 dBad.2)).toOuterMeasure
+          { res : Bool × Bool | res.1 = true ∨ res.2 = true } := by
+      simp only [G, authTripleSoundnessGame, z, q, ProbComp.eval_bind, ProbComp.eval_pure,
+        PMF.pure_bind, hrun, bind_pure_comp, ProbComp.eval_map,
+        ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+      congr 1
+      ext ⟨a, b⟩
+      simp [hnotBad]
+    exact ENNReal.coe_le_coe.mp (by
+      rw [Game.succProbability, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), hgame]
+      exact h1)
+  refine ⟨?_, ProductRelation.eval_checkAuthTriple_eq_pure (by decide) (by simpa using hvalidGood),
+    ?_, hge, ?_⟩
+  · simpa [G, q] using @authTriple_succWithin Unit q instPrime23 hq z z z z (fun _ _ _ => True)
+  · rw [Game.succProbability, ENNReal.toNNReal_eq_zero_iff]
+    left
+    rw [PMF.apply_eq_zero_iff]
+    intro hb
+    simp only [authTripleSoundnessGame, ProbComp.eval_bind, bind_pure_comp,
+      ProbComp.eval_map, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hb
+    rcases hb with ⟨dd, hdd, _, _, hEq⟩
+    simp only [ProductRelation.deal, ProbComp.eval_bind, ProbComp.eval_uniform,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hdd
+    rcases hdd with ⟨_, _, _, _, _, _, rfl⟩
+    simp only [ProductRelation.DealerExtra.toDeal_triples,
+      ProductRelation.extractTriple_toTripleShares, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not, add_zero] at hEq
+    exact hEq.1 hvalidGood
+  · exact Game.SuccWithin.not_of_lt 0 () (fun _ => pure dBad) trivial
+      ((by norm_num : (1 / 16 : ℝ≥0) < 1 / 15).trans_le hge)
 
 
 end CslibFrontierTests.Crypto.ConcreteMpcOtTriple
@@ -1906,6 +2187,7 @@ private theorem witness_maliciousGMW_cheating_zk_abort :
   dsimp only [twoPartyMulProtocol] at ho
   rw [execSteps_oracle, PMF.pure_bind] at ho
   dsimp only at ho
+  rw [Bool.true_or, ite_eq_left rfl] at ho
   split_ifs at ho with hhall
   · exfalso
     have h00 : (Function.Embedding.refl (Fin 2)) 0 ∈ ({0} : Finset (Fin 2)) := by decide
@@ -2170,6 +2452,229 @@ private theorem witness_maliciousGMW_noZK_and_noCom_separations :
         (PMF.bind_const _ _)
       simp [mulNoComDistinguisher, hno o ho]
     simp [idealWithAbort, mulNoComDistinguisher, hfalse] at hnc
+
+/-- 3-party relay protocol over `noOracleSpec`: party `0` sends `x 0` to party `1`, party `1`
+forwards the received bit to party `2`, and party `2` outputs it. -/
+private noncomputable def threePartyRelayProtocol :
+    Protocol 3 noOracleSpec [.message 0 1 Bool, .message 1 2 Bool]
+      (fun _ => Bool) (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps :=
+    .message (sender := 0) (receiver := 1) (Msg := Bool) (fun st0 => st0.1)
+      (.message (sender := 1) (receiver := 2) (Msg := Bool)
+        (fun st1 => st1.2 rfl)
+        (.done fun i st =>
+          if hi : i = 2 then st.2 hi else false))
+
+/-- 3-party empty-schedule protocol (`sc = []`): every party outputs its own input bit. -/
+private noncomputable def empty3Proto :
+    Protocol 3 noOracleSpec [] (fun _ => Bool) (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps := .done fun _ st => st.1
+
+/-- 3-party protocol with a single honest-to-honest message `1 → 2`: party `1` sends `x 1` to
+party `2`, who outputs the received bit. -/
+private noncomputable def honestMsg3Proto :
+    Protocol 3 noOracleSpec [.message 1 2 Bool] (fun _ => Bool) (fun _ => Unit)
+      (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps :=
+    .message (sender := 1) (receiver := 2) (Msg := Bool) (fun st1 => st1.1)
+      (.done fun i st => if hi : i = 2 then st.2 hi else st.1.1)
+
+private noncomputable def relayCheat01 :
+    ActiveAdversary threePartyRelayProtocol ({0, 1} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit _ := PMF.pure (fun _ => some false, ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 :=
+    .message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, (false, ())), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, (false, ())), ()))
+        (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+        (.done fun _ => PMF.pure (fun _ => true, ())))
+
+private noncomputable def relayCheat12 :
+    ActiveAdversary threePartyRelayProtocol ({0, 1} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit _ := PMF.pure (fun _ => some false, ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 :=
+    .message (fun _ => PMF.pure (fun _ => true, fun _ => some (false, (false, ())), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, (false, ())), ()))
+        (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+        (.done fun _ => PMF.pure (fun _ => true, ())))
+
+private noncomputable def relayUncompCheat :
+    UncompiledAdversary threePartyRelayProtocol ({0, 1} : Finset (Fin 3)) Unit where
+  State := Unit
+  init _ _ := PMF.pure ()
+  strategy :=
+    .message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, ()), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, ()), ()))
+        (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+        (.done fun _ => PMF.pure (fun _ => true, ())))
+
+/- Witness 6 (`C → C` `F_ZK^Ω` enforcement vs uncompiled `C → C` tampering on `C = {0, 1}`):
+1. In `realHybridExec`, party `0` deviating to `true` on `0 → 1` (`C → C`) after committing `false`
+   is caught by `F_ZK^Ω` and aborts (`o.Aborted`).
+2. In `realHybridExec`, sending honest `false` on `0 → 1` locks party `1`'s reconstructed received
+   bit to `false`, so party `1` forging `true` on `1 → 2` fails `F_ZK^Ω` and aborts.
+3. In `uncompiledRealExec`, party `0` tampers `0 → 1` to `true` and party `1` forwards `true` on
+   `1 → 2`, delivering `some true` to honest party `2`. -/
+example :
+    (∀ o ∈ (realHybridExec threePartyRelayProtocol noOracleWorld ({0, 1} : Finset (Fin 3))
+        relayCheat01 (fun _ => false)).support, o.Aborted) ∧
+    (∀ o ∈ (realHybridExec threePartyRelayProtocol noOracleWorld ({0, 1} : Finset (Fin 3))
+        relayCheat12 (fun _ => false)).support, o.Aborted) ∧
+    (∀ o ∈ (uncompiledRealExec threePartyRelayProtocol noOracleWorld ({0, 1} : Finset (Fin 3))
+        relayUncompCheat (fun _ => false)).support, o.honestOut 2 (by decide) = some true) := by
+  have h0 : (0 : Fin 3) ∈ ({0, 1} : Finset (Fin 3)) := by decide
+  have h1 : (1 : Fin 3) ∈ ({0, 1} : Finset (Fin 3)) := by decide
+  refine ⟨fun o ho => ?_, fun o ho => ?_, fun o ho => ?_⟩
+  · rw [realHybridExec_eq] at ho
+    simp only [relayCheat01, threePartyRelayProtocol, ProbComp.eval_pi_pure, PMF.pure_bind,
+      Option.isSome_some, Option.get_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff,
+      ↓reduceIte, execSteps_message, Bool.true_or, resolveGuard, h0, verifyHybrid_apply] at ho
+    have hfail : fZKProveVerify (patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false)
+        (fun _ => false) 0) ()
+        (fun xi ri => (xi, ri)) (fun st0 : Bool × Unit => st0.1) true false () = false := by
+      by_contra hne
+      have htr : _ = true := Bool.eq_true_of_not_eq_false hne
+      exact Bool.false_ne_true (fZKProveVerify_sound htr).symm
+    simp only [hfail, ↓reduceIte, Option.isSome_none, Bool.false_eq_true, and_false, ↓reduceDIte,
+      PMF.pure_map, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
+  · rw [realHybridExec_eq] at ho
+    simp only [relayCheat12, threePartyRelayProtocol, ProbComp.eval_pi_pure, PMF.pure_bind,
+      Option.isSome_some, Option.get_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff,
+      ↓reduceIte, execSteps_message, Bool.true_or, resolveGuard, h0, verifyHybrid_apply] at ho
+    have hok : fZKProveVerify (patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false)
+        (fun _ => false) 0) ()
+        (fun xi ri => (xi, ri)) (fun st0 : Bool × Unit => st0.1) false false () = true := by
+      have hp : patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false) (fun _ => false) 0 = false :=
+        by simp [patchInput, h0]
+      rw [hp]
+      exact fZKProveVerify_honest false () (fun xi ri => (xi, ri)) (fun st0 : Bool × Unit => st0.1)
+    simp only [hok, ↓reduceIte, Option.isSome_some, Option.get_some, true_and, and_self,
+      ↓reduceDIte, h1] at ho
+    have hfail : fZKProveVerify (patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false)
+        (fun _ => false) 1) ()
+        (fun xi ri => ((xi, ri), Round.deliverMessage (spec := noOracleSpec) (sender := 0)
+          (receiver := 1) false 1))
+        (fun st1 : (Bool × Unit) × ((1 : Fin 3) = 1 → Bool) => st1.2 rfl)
+        true false () = false := by
+      by_contra hne
+      have htr : _ = true := Bool.eq_true_of_not_eq_false hne
+      exact Bool.false_ne_true (fZKProveVerify_sound htr).symm
+    simp only [hfail, ↓reduceIte, Option.isSome_none, Bool.false_eq_true, ↓reduceDIte,
+      PMF.pure_map, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
+  · rw [uncompiledRealExec_eq] at ho
+    simp only [relayUncompCheat, threePartyRelayProtocol, ProbComp.eval_pi_pure, PMF.pure_bind,
+      execSteps_message, execSteps_done, h0, h1, decide_true, Bool.or_true,
+      allCorruptTrue_eq_true_iff, implies_true, ↓reduceIte, resolveGuard, verifyUncompiled_eq,
+      Option.isSome_some, Option.get_some, and_self, ↓reduceDIte, Round.deliverMessage,
+      PMF.pure_map, Bool.not_false, Bool.true_or, PMF.mem_support_pure_iff] at ho
+    subst ho
+    rfl
+
+private noncomputable def uncompDoneAdv0 :
+    UncompiledAdversary empty3Proto ({0} : Finset (Fin 3)) Unit where
+  State := Unit
+  init _ _ := PMF.pure ()
+  strategy := .done fun _ => PMF.pure (fun _ => false, ())
+
+private noncomputable def uncompMsgAdv0 :
+    UncompiledAdversary honestMsg3Proto ({0} : Finset (Fin 3)) Unit where
+  State := Unit
+  init _ _ := PMF.pure ()
+  strategy :=
+    .message (fun _ => PMF.pure (fun _ => false, fun h => absurd h (by decide), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.done fun _ => PMF.pure (fun _ => false, ()))
+
+private noncomputable def hybDoneAdv0 :
+    ActiveAdversary empty3Proto ({0} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit xC := PMF.pure (fun i => some (xC i), ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 := .done fun _ => PMF.pure (fun _ => false, ())
+
+private noncomputable def hybMsgAdv0 :
+    ActiveAdversary honestMsg3Proto ({0} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit xC := PMF.pure (fun i => some (xC i), ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 :=
+    .message (fun _ => PMF.pure (fun _ => false, fun h => absurd h (by decide), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.done fun _ => PMF.pure (fun _ => true, ()))
+
+/- Witness 7 (non-participating coalition abort separation for `C = {0}` on `m = 3`):
+in `uncompiledRealExec`, a non-participating corrupted party setting `cont = false` and
+`finOk = false` cannot abort honest parties on `sc = []` or `[.message 1 2 Bool]`, whereas in
+`realHybridExec` (`allowGlobalAbort = true`) the same flags trigger unanimous `o.Aborted`. -/
+example :
+    (∀ o ∈ (uncompiledRealExec empty3Proto noOracleWorld ({0} : Finset (Fin 3))
+        uncompDoneAdv0 (fun _ => true)).support,
+      o.honestOut 1 (by decide) = some true ∧ o.honestOut 2 (by decide) = some true) ∧
+    (∀ o ∈ (uncompiledRealExec honestMsg3Proto noOracleWorld ({0} : Finset (Fin 3))
+        uncompMsgAdv0 (fun _ => true)).support,
+      o.honestOut 2 (by decide) = some true) ∧
+    (∀ o ∈ (realHybridExec empty3Proto noOracleWorld ({0} : Finset (Fin 3))
+        hybDoneAdv0 (fun _ => true)).support,
+      o.Aborted) ∧
+    (∀ o ∈ (realHybridExec honestMsg3Proto noOracleWorld ({0} : Finset (Fin 3))
+        hybMsgAdv0 (fun _ => true)).support,
+      o.Aborted) := by
+  have h1 : (1 : Fin 3) ∉ ({0} : Finset (Fin 3)) := by decide
+  have h0 : (0 : Fin 3) ∈ ({0} : Finset (Fin 3)) := by decide
+  refine ⟨fun o ho => ?_, fun o ho => ?_, fun o ho => ?_, fun o ho => ?_⟩
+  · rw [uncompiledRealExec_eq] at ho
+    simp only [uncompDoneAdv0, empty3Proto, ProbComp.eval_pi_pure, PMF.pure_bind, execSteps_done,
+      PMF.pure_map, Bool.not_false, Bool.true_or, ↓reduceIte, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact ⟨rfl, rfl⟩
+  · rw [uncompiledRealExec_eq] at ho
+    simp only [uncompMsgAdv0, honestMsg3Proto, ProbComp.eval_pi_pure, PMF.pure_bind,
+      execSteps_message, execSteps_done, h1, decide_false, Bool.or_self, Bool.false_eq_true,
+      ↓reduceIte, resolveGuard, Option.isSome_some, Option.get_some, and_self, ↓reduceDIte,
+      Round.deliverMessage, PMF.pure_map, Bool.not_false, Bool.true_or,
+      PMF.mem_support_pure_iff] at ho
+    subst ho
+    rfl
+  · rw [realHybridExec_eq] at ho
+    simp only [hybDoneAdv0, empty3Proto, ProbComp.eval_pi_pure, PMF.pure_bind, Option.isSome_some,
+      implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff, ↓reduceIte, execSteps_done,
+      PMF.pure_map, Bool.not_true, Bool.false_or, Bool.false_eq_true,
+      PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
+  · rw [realHybridExec_eq] at ho
+    simp only [hybMsgAdv0, honestMsg3Proto, ProbComp.eval_pi_pure, PMF.pure_bind,
+      Option.isSome_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff, ↓reduceIte,
+      execSteps_message, Bool.true_or] at ho
+    rw [dite_eq_right (fun h => Bool.false_ne_true (h.1 ⟨0, h0⟩))] at ho
+    simp only [PMF.pure_map, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
 
 end CslibFrontierTests.Crypto.MaliciousGMW
 

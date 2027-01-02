@@ -16,17 +16,45 @@ import CslibFrontier.Tactic.PPT
 /-!
 # Concrete security of deterministic PRF precomposition
 
-This module gives resource-indexed (`Game.IndistinguishableWithin`) concrete security transfers
-and concrete collision / prefix-extension breaks for deterministic PRF precomposition
+This module gives pointwise advantage identities, resource-indexed (`Game.IndistinguishableWithin`)
+concrete security transfers, and concrete collision / prefix-extension breaks for deterministic
+PRF precomposition
 (`CslibFrontier/Crypto/Computational/PseudorandomFunction/Precomposition.lean`), toward
 [BonehShoup2023], Sections 4.6, 6.6, and 6.8.
 
-For positive computational security, the arbitrary-`{Within}` `…_of_reduction_within` helpers are
-conditional algebraic reduction steps parameterized by an admissibility hypothesis on
-`PRF.reduction` and carry no encoded TM/Word-RAM running-time or `#5285` description-size
-certificate (`#4088`, `#5285`, `#5293`). The `Game.WithinQueries` specializations hold
-unconditionally in the query-bounded model. Negative breaks use `twoQueryRelationDistinguisher` over
-arbitrary `{Within}`.
+## Model, scope, and Shannon key-length barrier (`#4088`, `#5285`, `#5293`)
+
+* **Conditional arbitrary-`{Within}` transfers:** `…_of_reduction_within` helpers are conditional
+  algebraic reduction steps parameterized by an admissibility hypothesis `hmap` on `PRF.reduction`
+  and carry no encoded TM/Word-RAM running-time or `#5285` description-size certificate (`#4088`,
+  `#5285`, `#5293`).
+* **Query-only transfers and Shannon key-length collapse:** `Game.WithinQueries` bounds only
+  oracle query counts without charging running time, control-state count, or encoded description
+  size (`#5285`). Because `prfRealGameOn targetValid F` draws an `n`-bit key
+  (`BitString.sampleList n`), for every function family `F`, every query budget `2 ≤ q`, and any
+  two distinct valid target queries `x₀ n ≠ x₁ n`, the explicit `2`-query key-enumeration
+  distinguisher `Cslib.Crypto.PRF.prfOnTwoQueryKeyEnumDist F x₀ x₁` (in
+  `CslibFrontier/Crypto/Computational/PseudorandomFunction/TwoQueryCollapse.lean`) forces
+  `1 - (2 : ℝ≥0) ^ n / ((2 : ℝ≥0) ^ outLen n * (2 : ℝ≥0) ^ outLen n) ≤ ε n q`
+  (`Cslib.Crypto.PRF.advantage_prfOnTwoQueryKeyEnumDist_ge`,
+  `Cslib.Crypto.PRF.not_prfOn_indistinguishableWithin_queries_of_lt`). Whenever `n ≤ outLen n`
+  (including the length-preserving regime `outLen = id`), this collapses to `1 - 1 / 2 ^ n ≤ ε n q`
+  (`Cslib.Crypto.PRF.not_prfOn_indistinguishableWithin_queries_of_le_outLen`); for `toBitwise`,
+  concrete single-block queries `0 ^ (blockWidth n)` and `1 :: 0 ^ (blockWidth n - 1)` witness this
+  collapse whenever `1 ≤ blockWidth n`. Accordingly, whenever the target domain admits two distinct
+  valid queries and `n ≤ outLen n`, no `Game.WithinQueries` bound strictly below `1 - 1 / 2 ^ n`
+  (for example, `< 1 / 2` for `n ≥ 2` or vanishing in `n`) can hold for `2 ≤ q`: bounds strictly
+  below `1 - 1 / 2 ^ n` in that regime require `q ≤ 1` (for example, a `1`-wise independent /
+  key-output family), while exact zero-error (`ε = 0`) information-theoretic `q`-wise independence
+  over at least `q` valid queries requires the short-output regime `q * outLen n ≤ n`.
+* **Computational security:** For multi-query computational security with `n`-bit keys (including
+  `n ≤ outLen n`), use the uniform strict oracle-PPT theorems
+  `Cslib.Crypto.PseudorandomFunctionOn.precompose_injective`,
+  `Cslib.Crypto.PseudorandomFunctionOn.toBitwise`, and `Cslib.Crypto.PRF.isOraclePPT_reduction` in
+  `CslibFrontier/Crypto/Computational/PseudorandomFunction/Precomposition.lean`, or the exact
+  pointwise black-box advantage equality `advantage_precompose_injective_eq`.
+* **Negative breaks:** `twoQueryRelationDistinguisher` gives concrete collision and
+  prefix-extension refutations over arbitrary `{Within}`.
 
 ## Main definitions
 
@@ -35,10 +63,12 @@ arbitrary `{Within}`.
 
 ## Main results
 
+* `Cslib.Crypto.advantage_precompose_injective_eq`: exact pointwise black-box advantage equality
+  for injective deterministic precomposition via `PRF.reduction`.
 * `Cslib.Crypto.precompose_injective_indistinguishableWithin_of_reduction_within`,
   `Cslib.Crypto.precompose_injective_indistinguishableWithin_queries`: concrete injective domain
-  precomposition transfers (conditional algebraic reduction step and unconditional
-  `Game.WithinQueries` step).
+  precomposition transfers (conditional algebraic reduction step and query-only `Game.WithinQueries`
+  transfer).
 * `Cslib.Crypto.toBitwise_indistinguishableWithin_of_reduction_within`,
   `Cslib.Crypto.toBitwise_indistinguishableWithin_queries`: concrete variable-length bitwise PRF
   transfers via `BitString.pad10star` toward [BonehShoup2023], Section 6.8, Theorem 6.10.
@@ -69,7 +99,26 @@ namespace Cslib.Crypto
 open Cslib.Probability Turing.MultiTapeTM
 open scoped ENNReal NNReal
 
-/-! ### Concrete `IndistinguishableWithin` transfers -/
+/-! ### Pointwise advantage equality and concrete `IndistinguishableWithin` transfers -/
+
+/-- Exact pointwise black-box advantage equality for injective deterministic precomposition via
+`PRF.reduction valid encode A` (holds for arbitrary adversaries `A`, without any `WithinQueries`
+or runtime restriction). For uniform strict oracle-PPT computational security, pair with
+`PRF.isOraclePPT_reduction` (as in `PseudorandomFunctionOn.precompose_injective`). -/
+theorem advantage_precompose_injective_eq
+    {valid targetValid : ℕ → List Bool → Bool} {encode : ℕ → List Bool → List Bool}
+    {outLen : ℕ → ℕ} {F : List Bool → List Bool → List Bool} {n : ℕ}
+    (htarget : ∀ q, valid n q = true → targetValid n (encode n q) = true)
+    (hinj : Set.InjOn (encode n) {q | valid n q = true})
+    (A : OracleDistinguisher) :
+    Game.advantage
+        (ProbComp.eval (prfRealGameOn valid (fun k q => F k (encode k.length q)) A n))
+        (ProbComp.eval (prfIdealGameOn valid outLen A n)) =
+      Game.advantage
+        (ProbComp.eval (prfRealGameOn targetValid F (PRF.reduction valid encode A) n))
+        (ProbComp.eval (prfIdealGameOn targetValid outLen (PRF.reduction valid encode A) n)) := by
+  rw [PRF.real_reduction valid targetValid encode F A n htarget,
+    PRF.ideal_reduction valid targetValid encode outLen A n hinj htarget]
 
 /-- Conditional algebraic reduction step for injective deterministic precomposition
 (`fun k q => F k (encode k.length q)` under `prfRealGameOn valid` vs `prfIdealGameOn valid`),
@@ -100,13 +149,26 @@ theorem precompose_injective_indistinguishableWithin_of_reduction_within
       TargetWithin (fun n r => ε n (mapRes n r)) := by
   refine (Game.IndistinguishableWithin.of_reduction hF
     (PRF.reduction valid encode) mapRes
-    (fun _ _ => 1) (fun _ _ => 0) hmap fun n r A _ => ?_).mono fun _ _ => by simp
-  rw [PRF.real_reduction valid targetValid encode F A n (htarget n),
-    PRF.ideal_reduction valid targetValid encode outLen A n (hinj n) (htarget n),
-    one_mul, add_zero]
+    (fun _ _ => 1) (fun _ _ => 0) hmap fun n _ A _ => ?_).mono fun _ _ => by simp
+  rw [advantage_precompose_injective_eq (htarget n) (hinj n) A, one_mul, add_zero]
 
-/-- Pure query-bounded concrete injective precomposition (`Game.WithinQueries`, without any runtime
-assumption). -/
+/-- Query-only concrete injective precomposition transfer under `Game.WithinQueries` (zero query
+inflation, keeping uniform strict `IsOraclePPT` preservation separate in
+`Cslib.Crypto.PRF.isOraclePPT_reduction`).
+
+**Shannon key-length barrier (`#4088`, `#5285`):** Because `prfRealGameOn targetValid F` draws an
+`n`-bit key while `Game.WithinQueries` leaves runtime, control states, and description size
+unbounded, for every `F`, `2 ≤ q`, and two distinct valid target queries `x₀ n ≠ x₁ n`,
+`Cslib.Crypto.PRF.prfOnTwoQueryKeyEnumDist` (in
+`CslibFrontier/Crypto/Computational/PseudorandomFunction/TwoQueryCollapse.lean`) forces
+`1 - 2 ^ n / (2 ^ outLen n * 2 ^ outLen n) ≤ ε n q`
+(`Cslib.Crypto.PRF.advantage_prfOnTwoQueryKeyEnumDist_ge`), collapsing to `1 - 1 / 2 ^ n ≤ ε n q`
+whenever `n ≤ outLen n` (including `outLen = id`). Assuming two distinct valid target queries and
+`n ≤ outLen n`, bounds strictly below `1 - 1 / 2 ^ n` (for example, `< 1 / 2` for `n ≥ 2` or
+vanishing in `n`) therefore require `q ≤ 1`, while exact `ε = 0` over at least `q` valid queries
+requires the short-output regime `q * outLen n ≤ n`. For multi-query uniform computational
+security, use `Cslib.Crypto.PseudorandomFunctionOn.precompose_injective` in
+`CslibFrontier/Crypto/Computational/PseudorandomFunction/Precomposition.lean`. -/
 theorem precompose_injective_indistinguishableWithin_queries
     {valid targetValid : ℕ → List Bool → Bool} {encode : ℕ → List Bool → List Bool}
     {outLen : ℕ → ℕ} {F : List Bool → List Bool → List Bool} {ε : ℕ → ℕ → ℝ≥0}
@@ -158,7 +220,22 @@ theorem toBitwise_indistinguishableWithin_of_reduction_within
     (fun _ _ hq => PRF.nonemptyBlockWordValid_pad10star hq)
     (fun n _ _ _ _ h => BitString.pad10star_injective (blockWidth n) h) mapRes hmap
 
-/-- Pure query-bounded `toBitwise` transfer (`Game.WithinQueries`). -/
+/-- Query-only `toBitwise` transfer under `Game.WithinQueries` (zero query inflation, keeping
+uniform strict `IsOraclePPT` preservation separate in `Cslib.Crypto.PRF.isOraclePPT_reduction`).
+
+**Shannon key-length barrier (`#4088`, `#5285`):** Because `prfRealGameOn` draws an `n`-bit key
+while `Game.WithinQueries` leaves runtime, control states, and description size unbounded, whenever
+`1 ≤ blockWidth n` and `2 ≤ q` the single-block queries `0 ^ (blockWidth n)` and
+`1 :: 0 ^ (blockWidth n - 1)` witness `1 - 2 ^ n / (2 ^ outLen n * 2 ^ outLen n) ≤ ε n q` via
+`Cslib.Crypto.PRF.advantage_prfOnTwoQueryKeyEnumDist_ge` (in
+`CslibFrontier/Crypto/Computational/PseudorandomFunction/TwoQueryCollapse.lean`), collapsing to
+`1 - 1 / 2 ^ n ≤ ε n q` whenever `n ≤ outLen n` (including `outLen = id`). Whenever
+`1 ≤ blockWidth n` and `n ≤ outLen n`, bounds strictly below `1 - 1 / 2 ^ n` (for example,
+`< 1 / 2` for `n ≥ 2` or vanishing in `n`) therefore require `q ≤ 1`, while exact `ε = 0` over at
+least `q` valid queries requires the short-output regime `q * outLen n ≤ n`. For multi-query
+uniform computational security ([BonehShoup2023], Theorem 6.10), use
+`Cslib.Crypto.PseudorandomFunctionOn.toBitwise` in
+`CslibFrontier/Crypto/Computational/PseudorandomFunction/Precomposition.lean`. -/
 theorem toBitwise_indistinguishableWithin_queries
     {blockWidth maxBlocks outLen : ℕ → ℕ} {F : List Bool → List Bool → List Bool}
     {ε : ℕ → ℕ → ℝ≥0}

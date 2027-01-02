@@ -467,7 +467,7 @@ theorem hetEchoDoubleProto_not_isReplyBounded {n : ℕ} {In Out : Type}
     change _ ∈ OracleComp.support (ProbOracleComp.lowerWith _ _ (pure (w ++ w, PUnit.unit)))
     rw [ProbOracleComp.lowerWith_pure]
     simp only [OracleComp.support, OracleComp.supportWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change (w ++ w).length ≤ _ at h
   simp only [w, List.length_append, List.length_replicate] at h
   omega

@@ -20,6 +20,7 @@ import CslibFrontier.Computability.Complexity.Classes.NP.Projection
 import CslibFrontier.Computability.Complexity.Classes.Time.Subexp
 import CslibFrontier.Computability.Complexity.Problems.CircuitSAT
 import CslibFrontier.Computability.Complexity.Problems.CircuitValue
+import CslibFrontier.Computability.Complexity.Problems.CircuitValue.BasisDeletion
 import CslibFrontier.Computability.Complexity.Problems.Permanent.ZeroOne
 import CslibFrontier.Computability.MCSP.NP
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
@@ -107,6 +108,25 @@ example :
       encCircuitValue { arity := 2, circuit := andNot, input := ![false, false] } :=
   ⟨mem_CircuitValue.2 (by decide), fun h => absurd (mem_CircuitValue.1 h) (by decide),
     by decide⟩
+
+/-- Select the input directly, leaving one gate unused. For every choice of the
+two operations, the unused gate still matters, but its value does not. -/
+example (op ban : Op) (b : Bool) :
+    ({ arity := 1, input := fun _ => b,
+       circuit := ⟨.gate .empty ⟨op, fun _ => .input 0⟩, fun _ => .input 0⟩ } :
+        CircuitValueInstance) ∈ CircuitValueWithout ban ↔ b = true ∧ op ≠ ban := by
+  simp [CircuitValueWithout, Circuit.code, Line.code, Circuit.eval]
+
+/-- The assignment uses both bits but the circuit uses neither constant gate.
+Removing AND or NOT rules it out; removing OR still requires a true output. -/
+example :
+    let yes : CircuitValueInstance := ⟨2, andNot, ![true, false]⟩
+    yes ∈ CircuitValueWithout (.const true) ∧ yes ∈ CircuitValueWithout (.const false) ∧
+      yes ∉ CircuitValueWithout .and ∧ yes ∉ CircuitValueWithout .not ∧
+      yes ∈ CircuitValueWithout .or ∧
+      (⟨2, andNot, ![true, true]⟩ : CircuitValueInstance) ∉ CircuitValueWithout .or := by
+  simp only [CircuitValueWithout, Set.mem_ofPred_eq, mem_CircuitValue]
+  decide
 
 /-! ### Circuit satisfiability -/
 

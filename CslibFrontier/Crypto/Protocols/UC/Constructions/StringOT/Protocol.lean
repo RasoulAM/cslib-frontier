@@ -74,9 +74,12 @@ isolated: party `0`'s activations touch only `sender`, party `1`'s activations t
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.maskMsg_maskMsg`: unmasking recovers width-`l` normalization.
-* `Cslib.Crypto.Protocols.UC.stringOTHybrid_polyBounded`,
-  `Cslib.Crypto.Protocols.UC.stringOTProtocol_polyBounded`: polynomial call-budget bounds under any
-  polynomial length bound `∀ κ, len κ ≤ pLen.eval κ`.
+* `Cslib.Crypto.Protocols.UC.stringOTHybrid_polyBounded`: polynomial call-budget bound for
+  `stringOTHybrid len` under any polynomial length bound `∀ κ, len κ ≤ pLen.eval κ`.
+* `Cslib.Crypto.Protocols.UC.isBounded_stringOTProtocol`,
+  `Cslib.Crypto.Protocols.UC.stringOTProtocol_polyBounded`: uniform total-call budget `2` for
+  `stringOTProtocol len` across all `len`, `κ`, and `C` (each `uniformBits` sample costs `1` and
+  `fot Bool` costs `0`).
 
 ## References
 
@@ -306,22 +309,31 @@ abbrev BitOTDynSpec : DynSessionCall ℕ 2 (OTInput Bool) → Type :=
 @[simp, scoped grind =] theorem pollBitOTLoop_zero :
     pollBitOTLoop 0 = pure (.ready []) := rfl
 
-private theorem sendBitOTLoop_isQueryBounded (r₀ r₁ : List Bool) :
-    ∀ k, OracleComp.IsQueryBounded (sendBitOTLoop r₀ r₁ k) k
-  | 0 => .pure _ 0
-  | k + 1 => (sendBitOTLoop_isQueryBounded r₀ r₁ k).bind fun _ =>
-      (OracleComp.IsCostBounded.query _).bind_pure
+private theorem sendBitOTLoop_isCostBounded (c : ℕ) (r₀ r₁ : List Bool) :
+    ∀ k, OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => c))
+      (sendBitOTLoop r₀ r₁ k) (k * c)
+  | 0 => .pure _ _
+  | k + 1 => ((sendBitOTLoop_isCostBounded c r₀ r₁ k).bind fun _ =>
+      (OracleComp.IsCostBounded.query
+        (cost := Sum.elim (fun _ => 1) (fun _ => c)) _).bind_pure).mono
+      (Nat.le_of_eq (Nat.succ_mul k c).symm)
 
-private theorem chooseBitOTLoop_isQueryBounded (b : Bool) :
-    ∀ k, OracleComp.IsQueryBounded (chooseBitOTLoop b k) k
-  | 0 => .pure _ 0
-  | k + 1 => (chooseBitOTLoop_isQueryBounded b k).bind fun _ =>
-      (OracleComp.IsCostBounded.query _).bind_pure
+private theorem chooseBitOTLoop_isCostBounded (c : ℕ) (b : Bool) :
+    ∀ k, OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => c))
+      (chooseBitOTLoop b k) (k * c)
+  | 0 => .pure _ _
+  | k + 1 => ((chooseBitOTLoop_isCostBounded c b k).bind fun _ =>
+      (OracleComp.IsCostBounded.query
+        (cost := Sum.elim (fun _ => 1) (fun _ => c)) _).bind_pure).mono
+      (Nat.le_of_eq (Nat.succ_mul k c).symm)
 
-private theorem pollBitOTLoop_isQueryBounded : ∀ k, OracleComp.IsQueryBounded (pollBitOTLoop k) k
-  | 0 => .pure _ 0
-  | k + 1 => (pollBitOTLoop_isQueryBounded k).bind fun _ =>
-      (OracleComp.IsCostBounded.query _).bind_pure
+private theorem pollBitOTLoop_isCostBounded (c : ℕ) :
+    ∀ k, OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => c)) (pollBitOTLoop k) (k * c)
+  | 0 => .pure _ _
+  | k + 1 => ((pollBitOTLoop_isCostBounded c k).bind fun _ =>
+      (OracleComp.IsCostBounded.query
+        (cost := Sum.elim (fun _ => 1) (fun _ => c)) _).bind_pure).mono
+      (Nat.le_of_eq (Nat.succ_mul k c).symm)
 
 /-! ### Hybrid protocol `stringOTHybrid` and composed protocol `stringOTProtocol` -/
 
@@ -407,42 +419,98 @@ length schedule `len : ℕ → ℕ`. Honest sender and receiver states are stric
 abbrev stringOTProtocol (len : ℕ → ℕ) :=
   composeDyn (stringOTHybrid len) (fot Bool).toProtocol
 
+private theorem isCostBounded_stringOTHybrid (len : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2))
+    {c : ℕ} (hc : c ≤ 1) (q : (Fin 2 × OTInput (List Bool)) ⊕ StringOTNetQ) (s : StringOTState) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => c))
+      (((stringOTHybrid len κ C).handle q).run s) (stringOTCount len κ * c + 2) := by
+  have hub (m : ℕ) : OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => c))
+      (ProbOracleComp.sample (spec := BitOTDynSpec) (uniformBits m)) 1 :=
+    (Machine.isQueryBounded_sample (uniformBits_isQueryBounded m)).of_le fun x => by
+      cases x <;> simp [hc]
+  rcases q with ⟨_, _ | b | _⟩ | (_ | _ | _ | _) <;>
+    dsimp only [stringOTHybrid, StateT.run] <;> split_ifs
+  all_goals first
+    | exact .pure _ _
+    | exact ((chooseBitOTLoop_isCostBounded c b _).bind_pure).mono (by omega)
+    | exact ((pollBitOTLoop_isCostBounded c _).bind_zero_right fun r => by
+        cases r <;> cases s.receiver.choice <;> cases s.receiver.recvCipher <;>
+          exact .pure _ 0).mono (by omega)
+    | (cases s.sender.msgs <;> dsimp only <;> (try split_ifs) <;>
+        first
+        | exact .pure _ _
+        | exact ((hub _).bind fun _ => (hub _).bind fun _ =>
+            (sendBitOTLoop_isCostBounded c _ _ _).bind_pure).mono (by omega))
+    | (rcases s.sender.msgs with _ | _ <;> rcases s.sender.masks with _ | ⟨_, _⟩ <;>
+        first | exact .pure _ _ | exact ((hub _).bind fun _ => (hub _).bind_pure).mono (by omega))
+    | (cases s.sender.sentCipher <;> exact .pure _ _)
+
 /-- Call-budget bound for `stringOTHybrid len` when `len κ ≤ pLen.eval κ`. -/
 theorem stringOTHybrid_polyBounded {len : ℕ → ℕ} {pLen : Polynomial ℕ}
     (hlen : ∀ κ, len κ ≤ pLen.eval κ) :
     (stringOTHybrid len).PolyBounded (8 * pLen + 3 * Polynomial.X + 5) := fun κ C =>
-  Machine.IsBounded.mono (t := stringOTCount len κ + 2) ⟨.pure _ _, fun q s => by
-    have hub m := Machine.isQueryBounded_sample (I := BitOTDynSpec) (uniformBits_isQueryBounded m)
-    rcases q with ⟨_, _ | b | _⟩ | (_ | _ | _ | _) <;>
-      dsimp only [stringOTHybrid, StateT.run] <;> split_ifs
-    all_goals first
-      | exact .pure _ _
-      | exact ((chooseBitOTLoop_isQueryBounded b _).bind_pure).mono (by omega)
-      | exact ((pollBitOTLoop_isQueryBounded _).bind_zero_right fun r => by
-          cases r <;> cases s.receiver.choice <;> cases s.receiver.recvCipher <;>
-            exact .pure _ 0).mono (by omega)
-      | (cases s.sender.msgs <;> dsimp only <;> (try split_ifs) <;>
-          first
-          | exact .pure _ _
-          | exact (((hub _).bind fun _ =>
-              (hub _).bind fun _ =>
-                (sendBitOTLoop_isQueryBounded _ _ _).bind_pure).mono (by omega)))
-      | (rcases s.sender.msgs with _ | _ <;> rcases s.sender.masks with _ | ⟨_, _⟩ <;>
-          first | exact .pure _ _ | exact ((hub _).bind fun _ => (hub _).bind_pure).mono (by omega))
-      | (cases s.sender.sentCipher <;> exact .pure _ _)⟩ (by
-    have := hlen κ
-    simp only [stringOTCount, stringOTHashInput, Polynomial.eval_add, Polynomial.eval_mul,
-      Polynomial.eval_X, Polynomial.eval_ofNat]
-    omega)
+  Machine.IsBounded.mono (t := stringOTCount len κ + 2)
+    ⟨.pure _ _, fun q s => by
+      simpa only [Nat.mul_one] using
+        (isCostBounded_stringOTHybrid len κ C le_rfl q s).of_le fun x => by cases x <;> rfl⟩
+    (by
+      have := hlen κ
+      simp only [stringOTCount, stringOTHashInput, Polynomial.eval_add, Polynomial.eval_mul,
+        Polynomial.eval_X, Polynomial.eval_ofNat]
+      omega)
 
-/-- Call-budget bound for `stringOTProtocol len` when `len κ ≤ pLen.eval κ`. -/
-theorem stringOTProtocol_polyBounded {len : ℕ → ℕ} {pLen : Polynomial ℕ}
-    (hlen : ∀ κ, len κ ≤ pLen.eval κ) :
-    (stringOTProtocol len).PolyBounded (8 * pLen + 3 * Polynomial.X + 6) :=
-  (composeDyn_polyBounded (stringOTHybrid_polyBounded hlen) (fot_polyBounded Bool)).mono fun κ => by
-    simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_one, Polynomial.eval_zero,
-      Polynomial.eval_X, Polynomial.eval_ofNat]
-    omega
+/-- Uniform per-activation total-call budget `2` for `stringOTProtocol len κ C` across all `len`,
+`κ`, and `C` (each `uniformBits` sample costs `1` and every `fot Bool` activation costs `0`). -/
+theorem isBounded_stringOTProtocol (len : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
+    (stringOTProtocol len κ C).IsBounded 2 := by
+  let coinCost {ι : Type} : ℕ ⊕ ι → ℕ := Sum.elim (fun _ => 1) (fun _ => 0)
+  have hlift {α : Type} {prog : ProbOracleComp BitOTDynSpec α}
+      (h : OracleComp.IsCostBounded coinCost prog 2) :
+      OracleComp.IsCostBounded coinCost
+        (liftDynParty (NQ := RoutedNetQ 2 (OTInput Bool) OTBackdoor)
+          (NR := RoutedNetR (OTOutput Bool) OTBackdoorReply) prog) 2 :=
+    h.interpret fun
+      | .inl k => OracleComp.IsCostBounded.query (cost := coinCost) (Sum.inl k)
+      | .inr c => OracleComp.IsCostBounded.query (cost := coinCost)
+          (Sum.inr (c.sid, Sum.inl (c.party, c.input)))
+  have hH (q : (Fin 2 × OTInput (List Bool)) ⊕ StringOTNetQ) (s : StringOTState) :
+      OracleComp.IsCostBounded coinCost (((stringOTHybrid len κ C).handle q).run s) 2 := by
+    simpa only [Nat.mul_zero, Nat.zero_add] using
+      isCostBounded_stringOTHybrid len κ C (Nat.zero_le 1) q s
+  have hF0 : (dynSessionRouter (SID := ℕ) C ((fot Bool).toProtocol κ C)).IsBounded 0 :=
+    SSP.isBounded_parFinLazy fun _ => isBounded_routeCorrupt C (fot_isBounded Bool κ C)
+  have hwrap : ∀ q s, OracleComp.IsCostBounded coinCost
+      (((dynHybridWrap (NQ := RoutedNetQ 2 (OTInput Bool) OTBackdoor)
+        (NR := RoutedNetR (OTOutput Bool) OTBackdoorReply)
+        (stringOTHybrid len κ C)).handle q).run s) 2 := fun q s => by
+    rcases q with p | oq | ⟨_, _⟩
+    · exact hlift (hH (.inl p) s)
+    · let s' : (stringOTHybrid len κ C).State := s
+      change OracleComp.IsCostBounded coinCost
+        (liftDynParty ((Sum.inl <$> (stringOTHybrid len κ C).handle (.inr oq)).run s')) 2
+      rw [StateT.run_map]
+      exact hlift ((OracleComp.isCostBounded_map_iff _ _ _).mpr (hH (.inr oq) s'))
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        ((OracleComp.IsCostBounded.query (cost := coinCost) (Sum.inr _)).mono (Nat.zero_le 2))
+  refine ⟨.pure _ 2, fun q ⟨sH, sF⟩ => ?_⟩
+  exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+    (OracleComp.IsCostBounded.run_interpret
+      (handler := OracleComp.sumHandler
+        (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
+        (dynSessionRouter (SID := ℕ) C ((fot Bool).toProtocol κ C)).handle)
+      (cost := coinCost) (cost' := fun _ => 1)
+      (fun
+        | .inl k, _ => by
+          simp only [OracleComp.sumHandler, coinCost, Sum.elim_inl, StateT.run_lift, bind_pure_comp]
+          exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+            (Machine.isQueryBounded_sample (OracleComp.IsCostBounded.query (cost := fun _ => 1) k))
+        | .inr jq, s' => hF0.2 jq s')
+      (hwrap q sH) sF)
+
+/-- Constant polynomial call-budget bound `2` for `stringOTProtocol len`, for any length schedule
+`len : ℕ → ℕ`. -/
+theorem stringOTProtocol_polyBounded (len : ℕ → ℕ) :
+    (stringOTProtocol len).PolyBounded 2 := fun κ C => by
+  simpa only [Polynomial.eval_ofNat] using isBounded_stringOTProtocol len κ C
 
 end Cslib.Crypto.Protocols.UC
 

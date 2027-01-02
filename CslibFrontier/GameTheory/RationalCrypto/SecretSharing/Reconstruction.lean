@@ -14,18 +14,34 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# Deterministic Bounded-Round Impossibility and Geometric Stage Game
+# Bounded-Round Cutoff Impossibility and Geometric Stage Game
 
-Halpern–Teague bounded-round `IDoWDS` impossibility for single-round simultaneous `(t, n)` share
-broadcast, `T`-round gradual-release / uniform-ramp protocols, and `T`-round known-final-round
-protocols, together with the one-shot stage game of the randomized geometric-termination protocol
-([HalpernTeague2004]; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Section 8.5.2).
+Halpern-Teague `IDoWDS` impossibility for single-round simultaneous `(t, n)` share broadcast and
+fixed non-adaptive `T`-round cutoff-strategy protocols (`gradualReleaseGame`, `uniformRampGame`,
+`knownHorizonGame`), together with the one-shot stage game of the randomized geometric-termination
+protocol ([HalpernTeague2004]; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Section 8.5.2).
+
+## Model scope
+
+Only single-round simultaneous broadcast (`simultaneousGame`) and fixed non-adaptive `Fin (T + 1)`
+cutoff-strategy games (`gradualReleaseGame`, `uniformRampGame`, `knownHorizonGame`, which abort at
+the first round with fewer than `threshold` broadcasters) are formalized here. General
+bounded-round reconstruction mechanisms, adaptive or history-dependent strategies, randomized
+strategies, arbitrary bounded-support stopping schedules with grim-trigger abort on any single
+abstention, and non-simultaneous message schedules are outside this module's scope.
+
+In `knownHorizonGame T` (`T ≥ 2`), broadcasting through the `T - 1` pure dummy rounds and
+withholding in the final genuine round (`T - 1`) weakly dominates both `Fin.last T` and every
+earlier cutoff `r < T - 1` on `Set.univ`, so `idowdsIter 1` leaves `{⟨T - 1, _⟩}` rather than
+`{0}`, while every surviving profile still pays `uMinus`
+(`payoff_knownHorizonGame_eq_uMinus_of_mem_idowdsIter_one`).
 
 ## Main definitions
 
-* `ReconstructionGame.simultaneousGame`, `ReconstructionGame.gradualReleaseGame`,
+* `ReconstructionGame.simultaneousGame`, `ReconstructionGame.roundActive`,
+  `ReconstructionGame.stopRound`, `ReconstructionGame.gradualReleaseGame`,
   `ReconstructionGame.uniformRampGame`, `ReconstructionGame.knownHorizonGame`: single-round and
-  `T`-round cutoff reconstruction games.
+  causal `T`-round non-adaptive cutoff reconstruction games.
 * `ReconstructionGame.geometricStageGame`: single-stage randomized geometric-termination game.
 
 ## Main results
@@ -35,9 +51,10 @@ protocols, together with the one-shot stage game of the randomized geometric-ter
 * `ReconstructionGame.hasBackwardInductionDominance_gradualReleaseGame`,
   `ReconstructionGame.idowdsIter_gradualReleaseGame`,
   `ReconstructionGame.hasBackwardInductionDominance_uniformRampGame`,
-  `ReconstructionGame.idowdsIter_uniformRampGame`: `T`-round gradual-release `IDoWDS` collapse.
+  `ReconstructionGame.idowdsIter_uniformRampGame`: causal `T`-round gradual-release `IDoWDS`
+  collapse under the exact increment-survival condition.
 * `ReconstructionGame.payoff_knownHorizonGame_eq_uMinus_of_mem_idowdsIter_one`: known-horizon
-  collapse after one `IDoWDS` step.
+  payoff collapse to `uMinus` after one `IDoWDS` step.
 * `ReconstructionGame.honest_isPureNash_geometricStageGame`,
   `ReconstructionGame.honest_isStrictPureNash_geometricStageGame`,
   `ReconstructionGame.honest_isPureNash_geometricStageGame_iff`,
@@ -107,7 +124,7 @@ private theorem exists_pivotal_opponents (i : ι) :
   obtain ⟨S, hSub, hScard⟩ := Finset.exists_subset_card_eq hle
   exact ⟨S, fun hiS => Finset.notMem_erase i Finset.univ (hSub hiS), by omega⟩
 
-/-! ### Theorem 1: Halpern–Teague deterministic bounded-round impossibility -/
+/-! ### Halpern-Teague impossibility for simultaneous and fixed cutoff games -/
 
 /-- The **simultaneous `(t, n)` share-broadcast game** ([HalpernTeague2004]; [DodisRabin2007],
 Section 8.5.2(a)): each player chooses `true` (broadcast share) or `false` (withhold share). -/
@@ -129,7 +146,7 @@ private theorem broadcastSet_update_true (s : ι → Bool) (i : ι) :
   ext j
   by_cases hne : j = i <;> simp [hne]
 
-/-- **Halpern–Teague single-round / final-round weak dominance** ([HalpernTeague2004];
+/-- **Halpern-Teague single-round / final-round weak dominance** ([HalpernTeague2004];
 [DodisRabin2007], Section 8.5.2(a)): in any `(t, n)` reconstruction game (`2 ≤ t ≤ n`),
 withholding (`false`) weakly dominates broadcasting (`true`) for every player. -/
 theorem withhold_weaklyDominates_broadcast (i : ι) :
@@ -155,7 +172,7 @@ theorem withhold_weaklyDominates_broadcast (i : ι) :
       Finset.card_insert_of_notMem hiS]
     split_ifs <;> first | exact R.prefs.uAll_lt_uPlus | omega
 
-/-- **Halpern–Teague single-round `IDoWDS` collapse**: in simultaneous `(t, n)` share broadcast,
+/-- **Halpern-Teague single-round `IDoWDS` collapse**: in simultaneous `(t, n)` share broadcast,
 one round of `IDoWDS` eliminates `true` (`broadcast`) and leaves only `{false}` (`"never
 broadcast"`), yielding `learnedSet = ∅` and utility `uMinus` for every player. -/
 theorem idowdsIter_simultaneousGame_one :
@@ -167,7 +184,7 @@ theorem idowdsIter_simultaneousGame_one :
 omit [DecidableEq ι] in
 /-- Active broadcasters at round `m` under cutoff profile `s : ι → Fin (T + 1)`: players choosing
 cutoff strictly greater than `m`. -/
-private def roundActive {T : ℕ} (s : ι → Fin (T + 1)) (m : ℕ) : Finset ι :=
+@[expose] def roundActive {T : ℕ} (s : ι → Fin (T + 1)) (m : ℕ) : Finset ι :=
   Finset.univ.filter fun j => m < (s j).val
 
 omit [DecidableEq ι] in
@@ -192,8 +209,12 @@ omit [DecidableEq ι] in
 /-- Exact stopping round of a `T`-round cutoff profile `s`: the number of initial rounds `< T` in
 which at least `R.threshold` players broadcast. Because `m ↦ (roundActive s m).card` is antitone,
 passing rounds form `Finset.range (R.stopRound s)`. -/
-private def stopRound (R : ReconstructionGame ι) {T : ℕ} (s : ι → Fin (T + 1)) : ℕ :=
+@[expose] def stopRound (R : ReconstructionGame ι) {T : ℕ} (s : ι → Fin (T + 1)) : ℕ :=
   ((Finset.range T).filter fun m => R.threshold ≤ (roundActive s m).card).card
+
+omit [DecidableEq ι] in
+private theorem stopRound_le {T : ℕ} (s : ι → Fin (T + 1)) : R.stopRound s ≤ T :=
+  (Finset.card_filter_le _ _).trans_eq (Finset.card_range T)
 
 omit [DecidableEq ι] in
 private theorem threshold_le_of_lt_stopRound {T : ℕ} {s : ι → Fin (T + 1)} {m : ℕ}
@@ -217,51 +238,85 @@ private theorem not_threshold_le_stopRound {T : ℕ} {s : ι → Fin (T + 1)}
   exact Nat.not_succ_le_self _ ((Finset.card_range _).symm.trans_le (Finset.card_le_card hsub))
 
 omit [DecidableEq ι] in
-private theorem stopRound_eq_of {T : ℕ} {s : ι → Fin (T + 1)} {k : ℕ} (hk : k ≤ T)
+private theorem stopRound_eq_of {T : ℕ} {s : ι → Fin (T + 1)} {k : ℕ}
     (hpass : ∀ m < k, R.threshold ≤ (roundActive s m).card)
     (hfail : k < T → ¬ R.threshold ≤ (roundActive s k).card) :
     R.stopRound s = k := by
-  have hleT : R.stopRound s ≤ T := (Finset.card_filter_le _ _).trans_eq (Finset.card_range T)
+  have hk : k ≤ T := by
+    by_contra hgt
+    have hT := hpass T (by omega)
+    have hempty : roundActive s T = ∅ :=
+      Finset.eq_empty_iff_forall_notMem.mpr fun j => by
+        simp only [mem_roundActive_iff, not_lt]
+        omega
+    rw [hempty, Finset.card_empty] at hT
+    linarith [R.two_le_threshold]
+  have hleT : R.stopRound s ≤ T := R.stopRound_le s
   apply le_antisymm
   · by_contra hgt
     exact hfail (by omega) (R.threshold_le_of_lt_stopRound (by omega))
   · by_contra hlt
     exact R.not_threshold_le_stopRound (by omega) (hpass _ (by omega))
 
-/-- The **`T`-round `(t, n)` gradual-release / ramp reconstruction game** ([HalpernTeague2004];
-[DodisRabin2007], Section 8.5.2(a)): player `i` chooses how many rounds `s i : Fin (T + 1)` to
-broadcast honestly (`0` = never broadcast, `T` = broadcast in all `T` rounds), with round-`m`
-reconstruction weight `q m`. -/
-def gradualReleaseGame (R : ReconstructionGame ι) (T : ℕ) (q : Fin T → ℝ) :
+/-- The **causal `T`-round `(t, n)` gradual-release / ramp cutoff game** ([HalpernTeague2004];
+[DodisRabin2007], Section 8.5.2(a)): player `i` chooses a non-adaptive cutoff `s i : Fin (T + 1)`
+(`0` = never broadcast, `T` = broadcast in all `T` rounds), and `q : Fin T → ℝ` is the cumulative
+release probability (CDF) through round `m`.
+
+If the first round with fewer than `threshold` broadcasters is `k := R.stopRound s < T`, earlier
+passing rounds `0, ..., k - 1` have already revealed the secret to everyone with probability
+`qPrev := if 0 < k then q (k - 1) else 0`, round `k` reveals to `learnedSet (roundActive s k)`
+with increment probability `q k - qPrev`, and later rounds abort to `uMinus` with probability
+`1 - q k`. If all `T` rounds pass (`k = T`), payoff is `q (T - 1) * uAll + (1 - q (T - 1)) * uMinus`
+for `0 < T`, and `uMinus` for `T = 0`. -/
+@[expose] def gradualReleaseGame (R : ReconstructionGame ι) (T : ℕ) (q : Fin T → ℝ) :
     PayoffGame ι (fun _ => Fin (T + 1)) where
   payoff i s :=
-    if hk : R.stopRound s < T then
-      q ⟨R.stopRound s, hk⟩ *
-          R.prefs.outcomeUtility (R.learnedSet (roundActive s (R.stopRound s))) i +
-        (1 - q ⟨R.stopRound s, hk⟩) * R.prefs.uMinus
+    let k := R.stopRound s
+    if hk : k < T then
+      let qPrev : ℝ := if h0 : 0 < k then q ⟨k - 1, by omega⟩ else 0
+      qPrev * R.prefs.uAll +
+        (q ⟨k, hk⟩ - qPrev) *
+          R.prefs.outcomeUtility (R.learnedSet (roundActive s k)) i +
+        (1 - q ⟨k, hk⟩) * R.prefs.uMinus
+    else if hT : 0 < T then
+      q ⟨T - 1, Nat.sub_lt hT zero_lt_one⟩ * R.prefs.uAll +
+        (1 - q ⟨T - 1, Nat.sub_lt hT zero_lt_one⟩) * R.prefs.uMinus
     else
-      R.prefs.uAll
+      R.prefs.uMinus
 
 private theorem payoff_gradualReleaseGame_of_stopRound_empty {T : ℕ} (q : Fin T → ℝ)
     {s : ι → Fin (T + 1)} (i : ι) {k : ℕ} (hk : R.stopRound s = k)
     (hemp : roundActive s k = ∅) :
-    (R.gradualReleaseGame T q).payoff i s = if k < T then R.prefs.uMinus else R.prefs.uAll := by
-  simp only [gradualReleaseGame, hk]
-  split_ifs with hlt
-  · rw [hemp, learnedSet_empty, SecretSharingPrefs.outcomeUtility_empty]
+    (R.gradualReleaseGame T q).payoff i s =
+      (if h0 : 0 < k then
+          q ⟨k - 1, lt_of_lt_of_le (Nat.sub_lt h0 zero_lt_one) (hk ▸ R.stopRound_le s)⟩
+        else 0) * R.prefs.uAll +
+        (1 - if h0 : 0 < k then
+          q ⟨k - 1, lt_of_lt_of_le (Nat.sub_lt h0 zero_lt_one) (hk ▸ R.stopRound_le s)⟩
+        else 0) * R.prefs.uMinus := by
+  have hkT : k ≤ T := hk ▸ R.stopRound_le s
+  by_cases hlt : k < T
+  · simp only [gradualReleaseGame, hk, hlt, ↓reduceDIte, hemp, learnedSet_empty,
+      SecretSharingPrefs.outcomeUtility_empty]
     ring
-  · rfl
+  · have hkeq : k = T := by omega
+    subst hkeq
+    by_cases hT : 0 < k
+    · simp only [gradualReleaseGame, hk, hlt, hT, ↓reduceDIte]
+    · simp only [gradualReleaseGame, hk, hlt, hT, ↓reduceDIte]
+      ring
 
-/-- Canonical `T`-round uniform-ramp reconstruction game with strictly increasing round weights
-`q m = (m + 1) / T`. -/
-noncomputable def uniformRampGame (R : ReconstructionGame ι) (T : ℕ) :
+/-- Canonical causal `T`-round uniform-ramp cutoff game with uniform release CDF
+`q m = (m + 1) / T` (per-round increment `1 / T`). -/
+@[expose] noncomputable def uniformRampGame (R : ReconstructionGame ι) (T : ℕ) :
     PayoffGame ι (fun _ => Fin (T + 1)) :=
   R.gradualReleaseGame T fun m => ((m.val : ℝ) + 1) / (T : ℝ)
 
-/-- The **`T`-round known-final-round `(t, n)` reconstruction game** ([DodisRabin2007],
+/-- The **causal `T`-round known-final-round `(t, n)` cutoff game** ([DodisRabin2007],
 Section 8.5.2(a)): rounds `< T - 1` are pure dummy check rounds (`q m = 0`) and round `T - 1`
 carries the genuine `(t, n)` secret shares (`q (T - 1) = 1`). -/
-def knownHorizonGame (R : ReconstructionGame ι) (T : ℕ) :
+@[expose] def knownHorizonGame (R : ReconstructionGame ι) (T : ℕ) :
     PayoffGame ι (fun _ => Fin (T + 1)) :=
   R.gradualReleaseGame T fun m => if m.val + 1 = T then 1 else 0
 
@@ -271,17 +326,21 @@ private def pivotalCutoffProfile {T : ℕ} (S : Finset ι) (val : Fin (T + 1)) :
     ι → Fin (T + 1) :=
   fun j => if j ∈ S then val else 0
 
-/-- Exact payoff of `Function.update (pivotalCutoffProfile S val) i a` for any cutoff `a` and
-pivotal opponent set `S` (`i ∉ S`, `S.card + 1 = threshold`): `stopRound = min a.val val.val`,
-yielding pivotal exclusivity if `a < val` and `uMinus`/`uAll` otherwise. -/
+/-- Exact causal payoff of `Function.update (pivotalCutoffProfile S val) i a` for any cutoff `a`
+and pivotal opponent set `S` (`i ∉ S`, `S.card + 1 = threshold`): `stopRound = min a.val val.val`,
+yielding pivotal round-`a` exclusivity if `a < val` and the pre-`val` continuation payoff
+otherwise. -/
 private theorem payoff_gradualReleaseGame_pivotal {T : ℕ} (q : Fin T → ℝ)
     {S : Finset ι} {i : ι} (hiS : i ∉ S) (hScard : S.card + 1 = R.threshold)
     (val a : Fin (T + 1)) :
     (R.gradualReleaseGame T q).payoff i (Function.update (pivotalCutoffProfile S val) i a) =
       if h : a.val < val.val then
-        q ⟨a.val, by omega⟩ * R.prefs.uPlus + (1 - q ⟨a.val, by omega⟩) * R.prefs.uMinus
+        let qPrev : ℝ := if h0 : 0 < a.val then q ⟨a.val - 1, by omega⟩ else 0
+        qPrev * R.prefs.uAll + (q ⟨a.val, by omega⟩ - qPrev) * R.prefs.uPlus +
+          (1 - q ⟨a.val, by omega⟩) * R.prefs.uMinus
       else
-        if val.val < T then R.prefs.uMinus else R.prefs.uAll := by
+        let qPrev : ℝ := if h0 : 0 < val.val then q ⟨val.val - 1, by omega⟩ else 0
+        qPrev * R.prefs.uAll + (1 - qPrev) * R.prefs.uMinus := by
   set s := Function.update (pivotalCutoffProfile S val) i a
   have hlt (r : ℕ) (hrv : r < val.val) :
       roundActive s r = if r < a.val then insert i S else S := by
@@ -302,33 +361,39 @@ private theorem payoff_gradualReleaseGame_pivotal {T : ℕ} (q : Fin T → ℝ)
       · simp only [s, mem_roundActive_iff, Function.update_of_ne hji, pivotalCutoffProfile] at hj
         by_cases hjS : j ∈ S <;> simp [hjS] at hj
   have h2 := R.two_le_threshold
-  split_ifs with hav hvT
-  · have hstop : R.stopRound s = a.val := R.stopRound_eq_of (by omega)
+  by_cases hav : a.val < val.val
+  · have hstop : R.stopRound s = a.val := R.stopRound_eq_of
       (fun r hr => hpass r hr (hr.trans hav)) fun _ => by
         rw [hlt a.val hav, ite_eq_right (lt_irrefl _)]
         omega
     have haT : a.val < T := by omega
-    simp only [gradualReleaseGame, hstop, haT, ↓reduceDIte, hlt a.val hav, lt_irrefl, ↓reduceIte,
-      R.outcomeUtility_of_notMem_broadcast hiS]
+    simp only [gradualReleaseGame, hstop, haT, hav, ↓reduceDIte, hlt a.val hav, lt_irrefl,
+      ↓reduceIte, R.outcomeUtility_of_notMem_broadcast hiS]
     split_ifs <;> first | rfl | omega
-  · have hstop : R.stopRound s = val.val := R.stopRound_eq_of (by omega)
+  · have hstop : R.stopRound s = val.val := R.stopRound_eq_of
       (fun r hr => hpass r (by omega) hr) (fun _ => by finset_card)
-    have hnot : i ∉ R.learnedSet (roundActive s val.val) := by
-      rw [mem_learnedSet_iff]
-      finset_card
-    simp only [gradualReleaseGame, hstop, hvT, ↓reduceDIte,
-      R.prefs.outcomeUtility_of_not_mem hnot]
-    ring
-  · have hstop : R.stopRound s = val.val := R.stopRound_eq_of (by omega)
-      (fun r hr => hpass r (by omega) hr) (fun h => absurd h hvT)
-    simp [gradualReleaseGame, hstop, hvT]
+    by_cases hvT : val.val < T
+    · have hnot : i ∉ R.learnedSet (roundActive s val.val) := by
+        rw [mem_learnedSet_iff]
+        finset_card
+      simp only [gradualReleaseGame, hstop, hvT, hav, ↓reduceDIte,
+        R.prefs.outcomeUtility_of_not_mem hnot]
+      ring
+    · have hvEq : val.val = T := by omega
+      by_cases hT : 0 < T
+      · have h0 : 0 < val.val := by omega
+        have hidx : (⟨T - 1, Nat.sub_lt hT zero_lt_one⟩ : Fin T) = ⟨val.val - 1, by omega⟩ :=
+          Fin.ext (by simp [hvEq])
+        simp only [gradualReleaseGame, hstop, hvT, hav, hT, h0, ↓reduceDIte, hidx]
+      · have h0 : ¬ 0 < val.val := by omega
+        simp only [gradualReleaseGame, hstop, hvT, hav, hT, h0, ↓reduceDIte]
+        ring
 
 /-- Core one-step backward-induction weak dominance: on cutoffs bounded by `m + 1` (`m < T`),
-stopping at `m` weakly dominates continuing to `m + 1` whenever the pivotal round-`m` withholding
-payoff strictly exceeds the post-round-`m` continuation payoff (`uMinus` or `uAll`). -/
+stopping at `m` weakly dominates continuing to `m + 1` whenever the round-`m` CDF increment
+`q m - qPrev m` is strictly positive. -/
 private theorem cutoff_weaklyDominates_succ {T : ℕ} (q : Fin T → ℝ) {m : ℕ} (hm : m < T)
-    (hpiv : (if m + 1 < T then R.prefs.uMinus else R.prefs.uAll) <
-      q ⟨m, hm⟩ * R.prefs.uPlus + (1 - q ⟨m, hm⟩) * R.prefs.uMinus) (i : ι) :
+    (hinc : 0 < q ⟨m, hm⟩ - if h0 : 0 < m then q ⟨m - 1, by omega⟩ else 0) (i : ι) :
     (R.gradualReleaseGame T q).WeaklyDominatesOn
       (fun _ => { r : Fin (T + 1) | r.val ≤ m + 1 }) i ⟨m, by omega⟩ ⟨m + 1, by omega⟩ := by
   let mFin : Fin (T + 1) := ⟨m, by omega⟩
@@ -349,18 +414,19 @@ private theorem cutoff_weaklyDominates_succ {T : ℕ} (q : Fin T → ℝ) {m : �
       have hpass1 (r : ℕ) (hr : r < m + 1) : R.threshold ≤ (roundActive s₁ r).card := by
         have hsub : insert i S ⊆ roundActive s₁ r := hact1 ▸ roundActive_antitone s₁ (by omega)
         finset_card
-      have hst0 : R.stopRound s₀ = m := R.stopRound_eq_of (by omega)
+      have hst0 : R.stopRound s₀ = m := R.stopRound_eq_of
         (fun r hr => hdiff r (by omega) ▸ hpass1 r (by omega)) fun _ => by
           rw [hact0]
           omega
-      have hst1 : R.stopRound s₁ = m + 1 := R.stopRound_eq_of (by omega) hpass1 fun _ => by
+      have hst1 : R.stopRound s₁ = m + 1 := R.stopRound_eq_of hpass1 fun _ => by
         have := R.two_le_threshold
         finset_card
       rw [R.payoff_gradualReleaseGame_of_stopRound_empty q i hst1 hempty]
       simp only [gradualReleaseGame, hst0, hm, ↓reduceDIte, hact0,
         R.outcomeUtility_of_notMem_broadcast hiS,
-        ite_eq_right (show ¬ R.threshold ≤ S.card by omega), ite_eq_left hp]
-      exact hpiv.le
+        ite_eq_right (show ¬ R.threshold ≤ S.card by omega), ite_eq_left hp,
+        Nat.succ_pos, Nat.add_sub_cancel]
+      nlinarith [R.prefs.uAll_lt_uPlus, hinc]
     · have hst : R.stopRound s₀ = R.stopRound s₁ := congrArg Finset.card <|
         Finset.filter_congr fun r _ => by
           by_cases hr : r = m
@@ -382,26 +448,57 @@ private theorem cutoff_weaklyDominates_succ {T : ℕ} (q : Fin T → ℝ) {m : �
       by_cases hj : j ∈ S <;> simp [pivotalCutoffProfile, hj, mSucc], ?_⟩
     rw [R.payoff_gradualReleaseGame_pivotal q hiS hScard mSucc mFin,
       R.payoff_gradualReleaseGame_pivotal q hiS hScard mSucc mSucc]
-    simpa [mFin, mSucc] using hpiv
+    simp only [mFin, mSucc, lt_add_iff_pos_right, zero_lt_one, lt_irrefl, ↓reduceDIte,
+      Nat.succ_pos, Nat.add_sub_cancel]
+    nlinarith [R.prefs.uAll_lt_uPlus, hinc]
 
-/-- **Backward-induction dominance for `gradualReleaseGame`**: whenever `q` has positive, strictly
-increasing round weights ending at `1`, the `T`-round `(t, n)` gradual-release game satisfies
-`PayoffGame.HasBackwardInductionDominance`. -/
+/-- **Backward-induction dominance for causal `gradualReleaseGame`**: whenever the initial release
+probability `q 0` is positive and consecutive CDF increments satisfy the exact increment-survival
+condition `Δ m * (uPlus - uAll) < Δ (m + 1) * (uPlus - uMinus)` (so pivotal withholding payoffs
+strictly increase with the stopping round), the `T`-round `(t, n)` gradual-release cutoff game
+satisfies `PayoffGame.HasBackwardInductionDominance`. -/
 theorem hasBackwardInductionDominance_gradualReleaseGame (R : ReconstructionGame ι) {T : ℕ}
-    {q : Fin T → ℝ} (hq_pos : ∀ m : Fin T, 0 < q m) (hq_mono : StrictMono q)
-    (hq_last : ∀ hT : 0 < T, q ⟨T - 1, Nat.sub_lt hT zero_lt_one⟩ = 1) :
+    {q : Fin T → ℝ}
+    (hq0 : ∀ hT : 0 < T, 0 < q ⟨0, hT⟩)
+    (hq_surv : ∀ (m : ℕ) (hm : m + 1 < T),
+      (q ⟨m, by omega⟩ - if h0 : 0 < m then q ⟨m - 1, by omega⟩ else 0) *
+          (R.prefs.uPlus - R.prefs.uAll) <
+        (q ⟨m + 1, hm⟩ - q ⟨m, by omega⟩) * (R.prefs.uPlus - R.prefs.uMinus)) :
     (R.gradualReleaseGame T q).HasBackwardInductionDominance := by
+  have hinc : ∀ (k : ℕ) (hk : k < T),
+      0 < q ⟨k, hk⟩ - if h0 : 0 < k then q ⟨k - 1, by omega⟩ else 0 := by
+    intro k
+    induction k with
+    | zero =>
+      intro hk
+      simpa using hq0 hk
+    | succ k ih =>
+      intro hk
+      have hprev := ih (by omega)
+      have hs := hq_surv k hk
+      simp only [Nat.succ_pos, Nat.add_sub_cancel, ↓reduceDIte]
+      nlinarith [R.prefs.uAll_lt_uPlus, R.prefs.uMinus_lt_uPlus]
+  let piv (k : Fin T) : ℝ :=
+    let qPrev : ℝ := if h0 : 0 < k.val then q ⟨k.val - 1, by omega⟩ else 0
+    qPrev * R.prefs.uAll + (q k - qPrev) * R.prefs.uPlus + (1 - q k) * R.prefs.uMinus
+  have hpiv_step (k : ℕ) (hk : k + 1 < T) : piv ⟨k, by omega⟩ < piv ⟨k + 1, hk⟩ := by
+    have hs := hq_surv k hk
+    dsimp only [piv]
+    simp only [Nat.succ_pos, Nat.add_sub_cancel, ↓reduceDIte]
+    linarith
+  have hpiv_lt : ∀ {a b : ℕ} (ha : a < T) (hb : b < T), a < b → piv ⟨a, ha⟩ < piv ⟨b, hb⟩ := by
+    intro a b
+    induction b with
+    | zero =>
+      intro _ _ hab
+      omega
+    | succ b ih =>
+      intro ha hb hab
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hab with hlt | rfl
+      · exact (ih ha (by omega) hlt).trans (hpiv_step b hb)
+      · exact hpiv_step a hb
   intro m hm
-  have hpiv (m' : ℕ) (hm' : m' < T) : (if m' + 1 < T then R.prefs.uMinus else R.prefs.uAll) <
-      q ⟨m', hm'⟩ * R.prefs.uPlus + (1 - q ⟨m', hm'⟩) * R.prefs.uMinus := by
-    split_ifs with hm1
-    · nlinarith [R.prefs.uMinus_lt_uPlus, hq_pos ⟨m', hm'⟩]
-    · have hT0 : 0 < T := by omega
-      have hmeq : (⟨m', hm'⟩ : Fin T) = ⟨T - 1, Nat.sub_lt hT0 zero_lt_one⟩ :=
-        Fin.ext (by dsimp; omega)
-      rw [hmeq, hq_last hT0]
-      linarith [R.prefs.uAll_lt_uPlus]
-  refine ⟨fun i => R.cutoff_weaklyDominates_succ q hm (hpiv m hm) i, fun i r hr => ?_⟩
+  refine ⟨fun i => R.cutoff_weaklyDominates_succ q hm (hinc m hm) i, fun i r hr => ?_⟩
   rintro ⟨r', _, hdom⟩
   obtain ⟨S, hiS, hScard⟩ := R.exists_pivotal_opponents i
   have hrT : r.val < T := by omega
@@ -412,40 +509,59 @@ theorem hasBackwardInductionDominance_gradualReleaseGame (R : ReconstructionGame
   rw [R.payoff_gradualReleaseGame_pivotal q hiS hScard rSucc r,
     R.payoff_gradualReleaseGame_pivotal q hiS hScard rSucc r'] at hcmp
   rcases lt_trichotomy r'.val r.val with hlt | heq | hgt
-  · have hq_lt : q ⟨r'.val, by omega⟩ < q ⟨r.val, hrT⟩ := hq_mono hlt
+  · have hplt : piv ⟨r'.val, by omega⟩ < piv ⟨r.val, hrT⟩ := hpiv_lt (by omega) hrT hlt
     simp only [rSucc, show r.val < r.val + 1 by omega, show r'.val < r.val + 1 by omega,
       ↓reduceDIte] at hcmp
-    nlinarith [R.prefs.uMinus_lt_uPlus]
+    dsimp only [piv] at hplt
+    linarith
   · obtain rfl := Fin.ext heq
     exact (R.gradualReleaseGame T q).not_weaklyDominatesOn_self _ i r' hdom
   · simp only [rSucc, show r.val < r.val + 1 by omega, show ¬ r'.val < r.val + 1 by omega,
-      ↓reduceDIte] at hcmp
-    linarith [hpiv r.val hrT]
+      ↓reduceDIte, Nat.succ_pos, Nat.add_sub_cancel] at hcmp
+    nlinarith [R.prefs.uAll_lt_uPlus, hinc r.val hrT]
 
-/-- **Halpern–Teague bounded-round `IDoWDS` impossibility (`T`-round gradual release)**
-([HalpernTeague2004]; [DodisRabin2007], Section 8.5.2(a)): in any `T`-round `(t, n)`
-gradual-release reconstruction game with positive strictly increasing round weights ending at `1`,
-`T` rounds of `IDoWDS` eliminate every positive participation horizon and leave only `{0}`
+/-- **Halpern-Teague bounded-round `IDoWDS` impossibility for causal `T`-round gradual-release
+cutoff games** ([HalpernTeague2004]; [DodisRabin2007], Section 8.5.2(a)): whenever the initial CDF
+weight `q 0` is positive and consecutive increments satisfy the increment-survival condition, `T`
+rounds of `IDoWDS` eliminate every positive cutoff in `Fin (T + 1)` and leave only `{0}`
 (`"never broadcast"`). -/
 theorem idowdsIter_gradualReleaseGame (R : ReconstructionGame ι) {T : ℕ} {q : Fin T → ℝ}
-    (hq_pos : ∀ m : Fin T, 0 < q m) (hq_mono : StrictMono q)
-    (hq_last : ∀ hT : 0 < T, q ⟨T - 1, Nat.sub_lt hT zero_lt_one⟩ = 1) :
+    (hq0 : ∀ hT : 0 < T, 0 < q ⟨0, hT⟩)
+    (hq_surv : ∀ (m : ℕ) (hm : m + 1 < T),
+      (q ⟨m, by omega⟩ - if h0 : 0 < m then q ⟨m - 1, by omega⟩ else 0) *
+          (R.prefs.uPlus - R.prefs.uAll) <
+        (q ⟨m + 1, hm⟩ - q ⟨m, by omega⟩) * (R.prefs.uPlus - R.prefs.uMinus)) :
     (R.gradualReleaseGame T q).idowdsIter T = fun _ => {0} :=
   PayoffGame.idowdsIter_eq_singleton_zero
-    (R.hasBackwardInductionDominance_gradualReleaseGame hq_pos hq_mono hq_last)
+    (R.hasBackwardInductionDominance_gradualReleaseGame hq0 hq_surv)
 
-/-- **Backward-induction dominance for `uniformRampGame`**: for every `T : ℕ` and every `(t, n)`
-reconstruction game (`2 ≤ t ≤ n`), `R.uniformRampGame T` satisfies
+/-- **Backward-induction dominance for causal `uniformRampGame`**: for every `T : ℕ` and every
+`(t, n)` reconstruction game (`2 ≤ t ≤ n`), `R.uniformRampGame T` satisfies
 `PayoffGame.HasBackwardInductionDominance`. -/
 theorem hasBackwardInductionDominance_uniformRampGame (R : ReconstructionGame ι) (T : ℕ) :
     (R.uniformRampGame T).HasBackwardInductionDominance := by
   rcases Nat.eq_zero_or_pos T with rfl | hT
   · exact fun _ hm => absurd hm (Nat.not_lt_zero _)
-  · refine R.hasBackwardInductionDominance_gradualReleaseGame (fun _ => by positivity)
-      (fun a b hab => div_lt_div_of_pos_right (add_lt_add_left (Nat.cast_lt.mpr hab) 1)
-        (Nat.cast_pos.mpr hT)) fun _ => ?_
-    have hcast : ((T - 1 : ℕ) : ℝ) + 1 = (T : ℝ) := by exact_mod_cast Nat.sub_add_cancel hT
-    rw [hcast, div_self (Nat.cast_ne_zero.mpr hT.ne')]
+  · have hTpos : (0 : ℝ) < (T : ℝ) := Nat.cast_pos.mpr hT
+    refine R.hasBackwardInductionDominance_gradualReleaseGame
+      (fun _ => by positivity) fun m hm => ?_
+    have hstep_rhs :
+        (((m + 1 : ℕ) : ℝ) + 1) / (T : ℝ) - ((m : ℝ) + 1) / (T : ℝ) = 1 / (T : ℝ) := by
+      push_cast
+      ring
+    have hstep_lhs :
+        ((m : ℝ) + 1) / (T : ℝ) -
+            (if h0 : 0 < m then (((m - 1 : ℕ) : ℝ) + 1) / (T : ℝ) else 0) = 1 / (T : ℝ) := by
+      split_ifs with h0
+      · have hsub : (((m - 1 : ℕ) : ℝ) + 1) = (m : ℝ) := by exact_mod_cast Nat.sub_add_cancel h0
+        rw [hsub]
+        ring
+      · have hm0 : m = 0 := by omega
+        subst hm0
+        simp
+    rw [hstep_rhs, hstep_lhs]
+    have hinv : (0 : ℝ) < 1 / (T : ℝ) := one_div_pos.mpr hTpos
+    nlinarith [R.prefs.uMinus_lt_uAll]
 
 /-- **Unconditional `T`-round `IDoWDS` collapse for `uniformRampGame`**: for every `T : ℕ` and
 every `(t, n)` reconstruction game (`2 ≤ t ≤ n`), `(R.uniformRampGame T).idowdsIter T = fun _ =>
@@ -454,16 +570,25 @@ theorem idowdsIter_uniformRampGame (R : ReconstructionGame ι) (T : ℕ) :
     (R.uniformRampGame T).idowdsIter T = fun _ => {0} :=
   PayoffGame.idowdsIter_eq_singleton_zero (R.hasBackwardInductionDominance_uniformRampGame T)
 
-/-- In the **`T`-round known-final-round protocol** (`1 ≤ T`, pure dummy rounds `< T - 1` and
-genuine round `T - 1`), withholding in the final round (`T - 1`) weakly dominates honest
-participation through round `T`, so one round of `IDoWDS` eliminates `Fin.last T` and every
-surviving profile gives every player `uMinus` (failure to learn the secret). -/
+/-- In the **causal `T`-round known-final-round cutoff game** (pure dummy rounds `< T - 1` and
+genuine round `T - 1`, or immediate `uMinus` when `T = 0`), withholding in the final round
+(`T - 1`) weakly dominates honest participation through round `T`, so one round of `IDoWDS`
+eliminates `Fin.last T` and every surviving profile gives every player `uMinus` (for `T ≥ 2`,
+`idowdsIter 1` retains only `{⟨T - 1, _⟩}` rather than `{0}`, since cooperating through pure dummy
+rounds before withholding at `T - 1` weakly dominates aborting earlier). -/
 theorem payoff_knownHorizonGame_eq_uMinus_of_mem_idowdsIter_one (R : ReconstructionGame ι)
-    {T : ℕ} (hT : 1 ≤ T)
+    {T : ℕ}
     {s : ι → Fin (T + 1)} (hs : ∀ j, s j ∈ (R.knownHorizonGame T).idowdsIter 1 j) (i : ι) :
     (R.knownHorizonGame T).payoff i s = R.prefs.uMinus := by
+  rcases Nat.eq_zero_or_pos T with rfl | hT
+  · simp [knownHorizonGame, gradualReleaseGame]
   let qK : Fin T → ℝ := fun m => if m.val + 1 = T then 1 else 0
   have hm : T - 1 < T := by omega
+  have hqPrev_zero (k : ℕ) (hk : k ≤ T - 1) :
+      (if h0 : 0 < k then qK ⟨k - 1, by omega⟩ else 0) = 0 := by
+    split_ifs with h0
+    · exact ite_eq_right (by dsimp; omega)
+    · rfl
   have hnot_last (j : ι) : (s j).val ≤ T - 1 := by
     have huniv : (fun _ : ι => { r : Fin (T + 1) | r.val ≤ T - 1 + 1 }) = fun _ => Set.univ :=
       funext fun _ => Set.eq_univ_of_forall fun r => by dsimp; omega
@@ -471,8 +596,9 @@ theorem payoff_knownHorizonGame_eq_uMinus_of_mem_idowdsIter_one (R : Reconstruct
     have hdom : (R.knownHorizonGame T).WeaklyDominatesOn (fun _ => Set.univ) j
         ⟨T - 1, by omega⟩ (Fin.last T) := by
       simpa only [knownHorizonGame, huniv, hlast] using R.cutoff_weaklyDominates_succ qK hm (by
-        rw [ite_eq_right (by omega), show qK ⟨T - 1, hm⟩ = 1 from ite_eq_left (by dsimp; omega)]
-        linarith [R.prefs.uAll_lt_uPlus]) j
+        rw [show qK ⟨T - 1, hm⟩ = 1 from ite_eq_left (by dsimp; omega),
+          hqPrev_zero (T - 1) le_rfl]
+        linarith) j
     by_contra hgt
     have hj : s j = Fin.last T := Fin.ext (by simp; omega)
     refine ((PayoffGame.mem_idowdsIter_succ_iff (G := R.knownHorizonGame T) (k := 0)).mp (hs j)).2
@@ -487,11 +613,19 @@ theorem payoff_knownHorizonGame_eq_uMinus_of_mem_idowdsIter_one (R : Reconstruct
     rw [hempty, Finset.card_empty] at this
     linarith [R.two_le_threshold]
   rcases eq_or_lt_of_le hstop_le with hst | hlt
-  · simpa [knownHorizonGame, hm] using
-      R.payoff_gradualReleaseGame_of_stopRound_empty qK i hst hempty
+  · rw [knownHorizonGame,
+      R.payoff_gradualReleaseGame_of_stopRound_empty qK i hst hempty,
+      hqPrev_zero (T - 1) le_rfl]
+    ring
   · have hstop_lt : R.stopRound s < T := by omega
     have hne : ¬ R.stopRound s + 1 = T := by omega
+    have hqp : (if h0 : 0 < R.stopRound s then qK ⟨R.stopRound s - 1, by omega⟩ else 0) = 0 :=
+      hqPrev_zero (R.stopRound s) hstop_le
     simp only [knownHorizonGame, gradualReleaseGame, hstop_lt, ↓reduceDIte, hne, ↓reduceIte]
+    change (if h0 : 0 < R.stopRound s then qK ⟨R.stopRound s - 1, by omega⟩ else 0) * R.prefs.uAll +
+        (0 - if h0 : 0 < R.stopRound s then qK ⟨R.stopRound s - 1, by omega⟩ else 0) * _ +
+        (1 - 0) * R.prefs.uMinus = R.prefs.uMinus
+    rw [hqp]
     ring
 
 /-! ### Stage analysis of the randomized geometric-termination protocol -/
@@ -560,11 +694,12 @@ theorem honest_isStrictPureNash_geometricStageGame {p : ℝ} (hp0 : 0 ≤ p)
 and `0 ≤ p`, honest simultaneous broadcast is a pure Nash equilibrium of `R.geometricStageGame p`
 if and only if `p ≤ criticalStoppingProb`. -/
 theorem honest_isPureNash_geometricStageGame_iff {p : ℝ} (hp0 : 0 ≤ p)
-    (hfull : R.threshold = Fintype.card ι) [Nonempty ι] :
+    (hfull : R.threshold = Fintype.card ι) :
     (R.geometricStageGame p).IsPureNash (fun _ => true) ↔
       p ≤ R.prefs.criticalStoppingProb := by
   refine ⟨fun h => ?_, R.honest_isPureNash_geometricStageGame hp0⟩
-  obtain ⟨i⟩ := ‹Nonempty ι›
+  obtain ⟨i⟩ := Fintype.card_pos_iff.mp
+    (Nat.lt_of_lt_of_le Nat.zero_lt_two (R.two_le_threshold.trans R.threshold_le_card))
   have hcard : (Finset.univ.erase i).card + 1 = R.threshold := by
     have := R.two_le_threshold
     finset_card

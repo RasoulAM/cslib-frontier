@@ -32,7 +32,7 @@ register_result "memoryless-pairwise-likelihood" where
   review := .agentReviewed
   reviewNote := "Independent agent pair14_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/fec9e3b6147b92cc2e475f48166f657db633278d"
+    https://github.com/cslib-community/cslib-frontier/commit/fec9e3b6147b92cc2e475f48166f657db633278d"
   scope := "For finite channel outputs, the probability that a rival word ties or beats \
     the transmitted word is bounded by the product of affinities over \
     disagreements. For a q-ary symmetric channel on a finite nontrivial \
@@ -53,7 +53,7 @@ register_result "trellis-maximum-likelihood" where
   review := .agentReviewed
   reviewNote := "Independent agent pair14_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/fec9e3b6147b92cc2e475f48166f657db633278d"
+    https://github.com/cslib-community/cslib-frontier/commit/fec9e3b6147b92cc2e475f48166f657db633278d"
   scope := "For a memoryless channel with finite output, complete lists of states and tags \
     and a nonempty code, Viterbi maximizes likelihood among paths to accepted states. \
     Reverse order on products covers zeros and ties. No running time claim."

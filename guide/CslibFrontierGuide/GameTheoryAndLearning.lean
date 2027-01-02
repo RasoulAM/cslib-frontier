@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 import VersoManual
+import CslibFrontier.GameTheory.Bimatrix.ApproxNashSupportSearch.Tightness
 import CslibFrontier.GameTheory.Bimatrix.BestResponsePolytope
 import CslibFrontier.GameTheory.Bimatrix.Existence
 import CslibFrontier.GameTheory.Congestion.Affine
@@ -33,6 +34,7 @@ over general Mathlib real analysis, convexity and measure theory, while making c
 games and hypothesis classes easy to construct and verify.
 
 ```
+import CslibFrontier.GameTheory.Bimatrix.ApproxNashSupportSearch.Tightness
 import CslibFrontier.GameTheory.Bimatrix.BestResponsePolytope
 import CslibFrontier.GameTheory.Bimatrix.Existence
 import CslibFrontier.GameTheory.Congestion.Affine
@@ -85,6 +87,52 @@ example {M N : Type} [Fintype M] [Fintype N] [Nonempty M] [Nonempty N]
 
 end
 ```
+
+## Does Nash's theorem guarantee a pure equilibrium?
+%%%
+tag := "nash-pure-vs-mixed"
+%%%
+
+No. Nash's theorem guarantees a _mixed_ equilibrium: each player may need to
+randomize. Matching pennies is the smallest revealing example. The row player
+receives payoff one when the actions match, while the column player receives
+payoff one when they differ. At every deterministic pair, the player receiving
+zero can switch actions and receive one.
+
+Frontier packages this game as
+{name}`Cslib.GameTheory.BimatrixGame.matchingPenniesBimatrix`. Its checked
+statement is stronger than the four-case argument above: if either player uses a
+pure strategy, the profile is not even an `ε`-Nash equilibrium for any
+`ε < 1 / 3`
+({name}`Cslib.GameTheory.BimatrixGame.not_isApproxNash_lt_third_of_pure_matchingPennies`).
+Setting `ε = 0` rules out every exact pure profile. This does not contradict
+Nash's theorem: randomization supplies an exact equilibrium.
+
+```lean
+open Cslib.GameTheory Cslib.GameTheory.BimatrixGame in
+section
+
+/-- Matching pennies still has an exact mixed Nash equilibrium. -/
+example : ∃ x y, matchingPenniesBimatrix.IsNash x y :=
+  matchingPenniesBimatrix.exists_isNash
+
+/-- No deterministic pair of actions is an exact Nash equilibrium. -/
+example (i j : Fin 2) :
+    ¬ matchingPenniesBimatrix.IsNash (Pi.single i 1) (Pi.single j 1) := by
+  intro h
+  exact
+    (not_isApproxNash_lt_third_of_pure_matchingPennies
+      (x := Pi.single i 1) (y := Pi.single j 1) (Or.inl ⟨i, rfl⟩)
+      (by norm_num : (0 : ℝ) < 1 / 3))
+    (h.isApproxNash le_rfl)
+
+end
+```
+
+Try changing the assumption: allowing one player to randomize does not help
+below the one-third threshold if the other remains pure. The theorem quantifies
+over the other player's entire mixed strategy, not just the four deterministic
+profiles.
 
 Let us build the Prisoner's Dilemma as a two-player {name}`Cslib.GameTheory.CostGame` (using years
 in prison as costs: `1` each if both cooperate (`false`), `2` each if both defect (`true`), and `0`
@@ -300,7 +348,7 @@ theorem card_le_one_of_shatters (W : Finset ℕ)
   obtain ⟨c, ⟨t, rfl⟩, hcb⟩ := hW {b} hb_sub
   -- Step 3: Evaluate set equality at `b` to deduce `b < t`.
   have hb_in : b ∈ (fun n => decide (n < t)) ⁻¹' {true} ∩ (W : Set ℕ) := by
-    rw [hcb]; exact Set.mem_singleton b
+    rw [hcb]; exact Set.mem_singleton_self b
   have hbt : b < t := of_decide_eq_true hb_in.1
   -- Step 4: Since `a < b < t`, `a` also lies in the intersection, so `a = b`!
   have ha_in : a ∈ (fun n => decide (n < t)) ⁻¹' {true} ∩ (W : Set ℕ) :=

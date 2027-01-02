@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+import CslibFrontier.Computability.Complexity.Classes.NP.Image
 import CslibFrontier.Computability.Complexity.Classes.TFNP.SearchToDecision
 import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.PPADS
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
@@ -250,12 +251,13 @@ example : BitSearchComplete (fun {α : Type} (enc : α ↪ List Bool) => TFNP en
     SearchReducible encBool encBits (fun (_ : Bool) (w : List Bool) => w = []) emptyRel := by
   have hcomp : BitSearchComplete (fun {α : Type} (enc : α ↪ List Bool) => TFNP enc ∩ FPSearch enc)
       encBits emptyRel := by
-    refine ⟨⟨emptyRel_mem_TFNP, emptyRel_mem_FPSearch⟩, fun R ⟨hR, hR'⟩ => ?_⟩
+    refine ⟨⟨emptyRel_mem_TFNP, emptyRel_mem_FPSearch⟩, fun R ⟨hR, hR'⟩ => ?_,
+      Decoder.bits.range_mem_P⟩
     obtain ⟨g, hg, hgR⟩ := exists_total_of_mem_FPSearch hR' hR.2
     exact .of_isTotalSearch emptyRel_mem_TFNP.2 (ComputableInPolyTime.const [])
       (hg.comp (ComputableInPolyTime.fst encBits encBits)) fun a _ _ => hgR a
   have hred : SearchReducible encBool encBits (fun (_ : Bool) (w : List Bool) => w = []) emptyRel :=
-    BitSearchHard.searchReducible_of_decoder hcomp.2 Decoder.bool
+    BitSearchHard.searchReducible_of_decoder hcomp.2.1 Decoder.bool
       ⟨emptyRel_mem_TFNP, emptyRel_mem_FPSearch⟩
   exact ⟨hcomp, hred⟩
 
@@ -283,5 +285,31 @@ example : copyRel ∉ TFNP encBits ∧ ¬ BitSearchComplete @TFNP encBits copyRe
   exact mem_FNP.mpr ⟨⟨p, fun a w h => hp a.val w h⟩, fun x => V (x.1.val, x.2),
     hV.comp ((hval.comp (ComputableInPolyTime.fst _ _)).prod (ComputableInPolyTime.snd _ _)),
     fun a w => hRV a.val w⟩
+
+/-- Positive target-encoding witness: transferring `BitSearchComplete` on `encBool` back to
+`encBits` via `BitSearchComplete.preimage_decode` and `Decoder.bool`. -/
+example : BitSearchComplete (fun {α : Type} (enc : α ↪ List Bool) => TFNP enc ∩ FPSearch enc)
+    encBits (fun (_ : List Bool) (w : List Bool) => w = []) := by
+  let emptyBool : Bool → List Bool → Prop := fun _ w => w = []
+  have hFNP : emptyBool ∈ FNP encBool :=
+    mem_FNP.2 ⟨⟨0, fun _ _ (h : _ = []) => by simp [h]⟩, fun x => x.2.isEmpty,
+      by fun_prop, fun _ w => by simp [emptyBool]⟩
+  have hTFNP : emptyBool ∈ TFNP encBool := ⟨hFNP, fun _ => ⟨[], rfl⟩⟩
+  have hFP : emptyBool ∈ FPSearch encBool :=
+    mem_FPSearch_of_total hFNP (ComputableInPolyTime.const []) fun _ => rfl
+  have hcomp : BitSearchComplete (fun {α : Type} (enc : α ↪ List Bool) => TFNP enc ∩ FPSearch enc)
+      encBool emptyBool := by
+    refine ⟨⟨hTFNP, hFP⟩, fun R ⟨hR, hR'⟩ => ?_, Decoder.bool.range_mem_P⟩
+    obtain ⟨g, hg, hgR⟩ := exists_total_of_mem_FPSearch hR' hR.2
+    exact .of_isTotalSearch hTFNP.2 (ComputableInPolyTime.const false)
+      (hg.comp (ComputableInPolyTime.fst encBits encBits)) fun a _ _ => hgR a
+  exact hcomp.preimage_decode Decoder.bool ⟨emptyRel_mem_TFNP, emptyRel_mem_FPSearch⟩
+
+/-- Negative target-encoding witness: no search problem on a promise subtype `{w // w ∈ L}` with
+`L ∉ P encBits` can satisfy `BitSearchComplete @TFNP`. -/
+example {L : Set (List Bool)} (hL : L ∉ P encBits)
+    (T : {w : List Bool // w ∈ L} → List Bool → Prop) :
+    ¬ BitSearchComplete @TFNP ⟨Subtype.val, Subtype.val_injective⟩ T :=
+  fun h => hL (by simpa [Subtype.range_coe_subtype] using h.2.2)
 
 end CslibFrontierTests.TFNP

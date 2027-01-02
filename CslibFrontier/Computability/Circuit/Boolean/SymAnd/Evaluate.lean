@@ -17,6 +17,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Lis
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.RadixSort
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Degree.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OCountedIteration
@@ -120,7 +121,7 @@ theorem count_eq_subsetZeta (C : SymAnd ι) (T : Finset ι) :
   obtain ⟨gates, out⟩ := C
   simp only [count, subsetZeta, gateMultiplicity]
   induction gates using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons G gs ih =>
     rw [Multiset.countP_cons, ih]
     simp only [Multiset.count_cons, sum_add_distrib, sum_ite_eq', mem_powerset]
@@ -1046,10 +1047,10 @@ theorem computableInO_truthTableList_of_computableInO {out : ℕ → Bool} {T S 
       (fun x => (2 ^ x.n + ((encSymAndInstance x).length + 1) ^ c * (S x.gates.length + 1)) *
         (x.n + 1) ^ c) := by
   obtain ⟨c_sz, _, hsz⟩ := (ComputableInPolyTime.unary_to_binary.comp
-    (ComputableInPolyTime.binary_size.comp
-      (ComputableInPolyTime.unary_to_binary.comp (by fun_prop :
-        ComputableInPolyTime (fun x : SymAndInstance => x.gates.length)
-          encSymAndInstance encUnary)))).exists_degree
+    (ComputableInPolyTime.length_size_unary
+      (encSymAndInstance_gates_polyTime (by fun_prop :
+        ComputableInPolyTime (fun x : SymAndInstance => x)
+          encSymAndInstance encSymAndInstance)))).exists_degree
   obtain ⟨c_tab, htab⟩ := computableInO_tabulateOut hT_mono hS_mono hout
   obtain ⟨c_y, hyates⟩ := computableInO_yatesZeta
   let M (x : SymAndInstance) := Nat.log2 ((encSymAndInstance x).length + 1) + 2

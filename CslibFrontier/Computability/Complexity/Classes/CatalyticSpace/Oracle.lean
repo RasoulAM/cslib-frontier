@@ -32,7 +32,8 @@ arXiv:2504.08444v1, §2–§3, Definition 1 & Theorem 7), together with:
    - `Cslib.Complexity.CatalyticStep.DecidesCatalyticallyWithOracle`,
      `Cslib.Complexity.CSPACEWithOracle`, `Cslib.Complexity.CSPACEWithPromiseOracle`: deterministic
      catalytic space with a language or promise oracle, an explicit query-length bound `qLen`,
-     fixed oracle answer-tape head `answerPos = 0`, and addressability `∀ n, c n ≤ 2 ^ s n`.
+     fixed oracle answer-tape head `answerPos = 0`, and `Cslib.Complexity.AdmissibleCatalystBound`
+     (`∀ n, c n ≤ 2 ^ s n` and `O(s)`-space computability of `c`).
    - `Cslib.Complexity.CatalyticStep.DecidesCatalyticallyWithSingleOracleQuery`,
      `Cslib.Complexity.CSPACEWithSinglePromiseOracleQuery`: single-query oracle catalytic space
      whose catalyst restoration holds regardless of the oracle's answer (matching the §3 remark
@@ -130,12 +131,14 @@ theorem stepWithOracle_iterate_eq_interpret_runConfigFrom {k : ℕ} {State : Typ
   (OracleComp.queriesWith (fun q : Unit × List Bool => [oracle q.2])
     (tm.runConfigFrom pure (fun op w => OracleComp.query (op, w)) t cfg)).length
 
-/-- `tm` catalytically decides `A` (under `enc`) relative to any oracle satisfying `Admissible`,
-in clean space `s`, catalytic space `c`, and oracle query length `qLen`: clean heads stay within
-`[-s a, s a]`, tape `Fin.last k` stays strictly binary on `[0, c a)` with head in `[-1, c a]`,
-the write-only query buffer has length `≤ qLen a` and the single-bit oracle answer head stays at
-`0` at every step, and `tm` halts with output `[decide (a ∈ A)]` while restoring tape `Fin.last k`
-identically to `catalyticTape τ`. -/
+/-- Low-level operational predicate stating that `tm` catalytically decides `A` (under `enc`)
+relative to any oracle satisfying `Admissible`, in clean space `s`, catalytic space `c`, and
+oracle query length `qLen`: clean heads stay within `[-s a, s a]`, tape `Fin.last k` stays strictly
+binary on `[0, c a)` with head in `[-1, c a]`, the write-only query buffer has length `≤ qLen a`
+and the single-bit oracle answer head stays at `0` at every step, and `tm` halts with output
+`[decide (a ∈ A)]` while restoring tape `Fin.last k` identically to `catalyticTape τ`. Uniformity
+of the blank-delimited catalyst length `c` is enforced at the class level via
+`Cslib.Complexity.AdmissibleCatalystBound`. -/
 @[expose] def DecidesCatalyticallyWithOracle {α : Type} {k : ℕ} {State : Type}
     (tm : MultiTapeMachine (k + 1) Bool State Unit Id) (enc : α ↪ List Bool) (A : Set α)
     (Admissible : (List Bool → Bool) → Prop) (s c qLen : α → ℕ) : Prop :=
@@ -162,7 +165,9 @@ identically to `catalyticTape τ`. -/
 [KouckyMertzPyneSami2025]: for **every** oracle `oracle : List Bool → Bool` (even off-promise or
 dishonest), the machine makes at most one oracle query, maintains all space, query-length, and
 answer-head bounds, and halts restoring the catalytic tape identically; whenever
-`Admissible oracle`, its output equals `[decide (a ∈ A)]`. -/
+`Admissible oracle`, its output equals `[decide (a ∈ A)]`. Uniformity of the blank-delimited
+catalyst length `c` is enforced at the class level via
+`Cslib.Complexity.AdmissibleCatalystBound`. -/
 @[expose] def DecidesCatalyticallyWithSingleOracleQuery {α : Type} {k : ℕ} {State : Type}
     (tm : MultiTapeMachine (k + 1) Bool State Unit Id) (enc : α ↪ List Bool) (A : Set α)
     (Admissible : (List Bool → Bool) → Prop) (s c qLen : α → ℕ) : Prop :=
@@ -198,11 +203,12 @@ variable {α : Type} {enc : α ↪ List Bool} {s s₁ s₂ c qLen qLen₁ qLen�
 /-! ### Deterministic oracle catalytic space classes -/
 
 /-- Deterministic catalytic space `CSPACE[s, c]^O` relative to a language oracle
-`O : Set (List Bool)` with queries of length at most `qLen(|enc a|)` and addressability
-`∀ n, c n ≤ 2 ^ s n` ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2–§3). -/
+`O : Set (List Bool)` with queries of length at most `qLen(|enc a|)` and
+`AdmissibleCatalystBound s c` (`∀ n, c n ≤ 2 ^ s n` and `O(s)`-space computability of `c`,
+[KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2-§3). -/
 @[expose] def CSPACEWithOracle (enc : α ↪ List Bool) (s c qLen : ℕ → ℕ)
     (O : Set (List Bool)) : Set (Set α) :=
-  {A | (∀ n, c n ≤ 2 ^ s n) ∧
+  {A | AdmissibleCatalystBound s c ∧
     ∃ (k : ℕ) (State : Type) (_ : Finite State)
       (tm : MultiTapeMachine (k + 1) Bool State Unit Id),
       DecidesCatalyticallyWithOracle tm enc A
@@ -210,21 +216,23 @@ variable {α : Type} {enc : α ↪ List Bool} {s s₁ s₂ c qLen qLen₁ qLen�
         (fun a => s (enc a).length) (fun a => c (enc a).length) (fun a => qLen (enc a).length)}
 
 /-- Deterministic catalytic space `CSPACE[s, c]^Q` relative to a promise oracle
-`Q : PromiseProblem (List Bool)` with queries of length at most `qLen(|enc a|)` and addressability
-`∀ n, c n ≤ 2 ^ s n` ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorem 7). -/
+`Q : PromiseProblem (List Bool)` with queries of length at most `qLen(|enc a|)` and
+`AdmissibleCatalystBound s c` (`∀ n, c n ≤ 2 ^ s n` and `O(s)`-space computability of `c`,
+[KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorem 7). -/
 @[expose] def CSPACEWithPromiseOracle (enc : α ↪ List Bool) (s c qLen : ℕ → ℕ)
     (Q : PromiseProblem (List Bool)) : Set (Set α) :=
-  {A | (∀ n, c n ≤ 2 ^ s n) ∧
+  {A | AdmissibleCatalystBound s c ∧
     ∃ (k : ℕ) (State : Type) (_ : Finite State)
       (tm : MultiTapeMachine (k + 1) Bool State Unit Id),
       DecidesCatalyticallyWithOracle tm enc A Q.SolvedBy
         (fun a => s (enc a).length) (fun a => c (enc a).length) (fun a => qLen (enc a).length)}
 
 /-- Single-query universally restoring catalytic space relative to a promise oracle
-`Q : PromiseProblem (List Bool)` (matching the §3 remark in [KouckyMertzPyneSami2025]). -/
+`Q : PromiseProblem (List Bool)` with `AdmissibleCatalystBound s c` (matching the §3 remark in
+[KouckyMertzPyneSami2025]). -/
 @[expose] def CSPACEWithSinglePromiseOracleQuery (enc : α ↪ List Bool) (s c qLen : ℕ → ℕ)
     (Q : PromiseProblem (List Bool)) : Set (Set α) :=
-  {A | (∀ n, c n ≤ 2 ^ s n) ∧
+  {A | AdmissibleCatalystBound s c ∧
     ∃ (k : ℕ) (State : Type) (_ : Finite State)
       (tm : MultiTapeMachine (k + 1) Bool State Unit Id),
       DecidesCatalyticallyWithSingleOracleQuery tm enc A Q.SolvedBy
@@ -256,8 +264,7 @@ theorem CSPACEWithPromiseOracle_mono {Q : PromiseProblem (List Bool)}
     (hs : ∀ n, s₁ n ≤ s₂ n) (hq : ∀ n, qLen₁ n ≤ qLen₂ n) :
     CSPACEWithPromiseOracle enc s₁ c qLen₁ Q ⊆ CSPACEWithPromiseOracle enc s₂ c qLen₂ Q := by
   rintro A ⟨haddr, k, State, hFin, tm, hdec⟩
-  refine ⟨fun n => (haddr n).trans (Nat.pow_le_pow_right (by omega) (hs n)),
-    k, State, hFin, tm, fun a τ hτ oracle hadm => ?_⟩
+  refine ⟨haddr.mono_space hs, k, State, hFin, tm, fun a τ hτ oracle hadm => ?_⟩
   obtain ⟨hclean, hcat, hqbuf, hans, hhalt⟩ := hdec a τ hτ oracle hadm
   exact ⟨fun t i => (hclean t i).trans (hs _), hcat, fun t => (hqbuf t).trans (hq _), hans, hhalt⟩
 

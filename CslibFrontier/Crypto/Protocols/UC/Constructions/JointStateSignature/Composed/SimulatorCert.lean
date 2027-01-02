@@ -117,7 +117,7 @@ private theorem jucSigSim_support_net_zero (m : ℕ) [NeZero m] (κ b : ℕ) (C 
   | none =>
     simp only [hf, pure_bind, ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure] at hy ⊢
     supp_cases hy
-    exact ⟨rfl, Set.mem_singleton _⟩
+    exact ⟨rfl, Set.mem_singleton_self _⟩
   | some d =>
     simp only [hf, bind_assoc, pure_bind, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
       ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery] at hy ⊢
@@ -126,7 +126,7 @@ private theorem jucSigSim_support_net_zero (m : ℕ) [NeZero m] (κ b : ℕ) (C 
       ⟨(WordInterface.net (jucIdealNetPort m)).decodeReply (Sum.inr d) [],
         OracleComp.mem_supportWith_map_iff.mpr ⟨[],
           OracleComp.mem_supportWith_map_iff.mpr ⟨[], by simp [ProbOracleComp.query], rfl⟩, rfl⟩,
-        Set.mem_singleton _⟩⟩
+        Set.mem_singleton_self _⟩⟩
 
 private noncomputable def jucK (m : ℕ) [NeZero m] : PPTParam 2 → ℕ :=
   (jucSigSim_activation_le m).choose

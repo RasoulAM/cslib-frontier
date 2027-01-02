@@ -26,10 +26,10 @@ This module defines the adaptive EUF-ID-CMA security experiment (`hessIBSEufIdCm
 (`CslibFrontier.Crypto.Protocols.HessIBS.Scheme`) together with the Game 0 → Game 1 → Game 2
 intermediate oracle transitions used by `CslibFrontier.Crypto.Protocols.HessIBS.Security`:
 
-1. **Game 0 → Game 1 (`closeTo_hessGameOracle_ideal_step`)**: replaces `sampleExp` signing nonces
-   by ideal uniform `ZMod q` draws at statistical distance `1 / 2 ^ n` per query.
-2. **Game 1 → Game 2 (`closeTo_runWith_hessIdeal_sim`)**: replaces real signing using `msk` by
-   zero-knowledge simulation drawing `(a, v) ← ZMod q × ZMod q` and programming
+1. **Game 0 → Game 1 (`closeTo_hessGameOracle_ideal_step`)**: replaces `sampleNonzeroExp` signing
+   nonces by ideal uniform `ZMod q` draws at statistical distance `1 / q + 1 / 2 ^ n` per query.
+2. **Game 1 → Game 2 (`closeTo_runWith_hessIdeal_sim`)**: replaces real signing using `msk`
+   by zero-knowledge simulation drawing `(a, v) ← ZMod q × ZMod q` and programming
    `H₂(id, msg, r) := v` at statistical distance `B ^ 2 / q` across `B` queries.
 
 ## Main definitions
@@ -53,7 +53,7 @@ intermediate oracle transitions used by `CslibFrontier.Crypto.Protocols.HessIBS.
 ## Main results
 
 * `Cslib.Crypto.Protocols.HessIBS.closeTo_hessGameOracle_ideal_step`: one-step statistical
-  closeness from real `sampleExp` signing to ideal uniform nonces.
+  closeness from real `sampleNonzeroExp` signing to ideal uniform nonces.
 * `Cslib.Crypto.Protocols.HessIBS.closeTo_runWith_hessIdeal_sim`: `B ^ 2 / q` statistical
   closeness from ideal signing to zero-knowledge simulated signing across `B` queries.
 -/
@@ -141,8 +141,8 @@ structure HessGameState (P : PairingGroupFamily) (d : P.G₀.Desc) where
   /-- `(id, msg)` pairs queried to the signing oracle `Sign`. -/
   signed : List (List Bool × List Bool)
 
-/-- Stateful oracle handler of the real adaptive EUF-ID-CMA game with native `sampleExp` signing
-nonces. -/
+/-- Stateful oracle handler of the real adaptive EUF-ID-CMA game with native `sampleNonzeroExp`
+signing nonces. -/
 @[expose] noncomputable def hessGameOracle (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] (mskWord : List Bool) :
     HessOracleOp × List Bool → StateT (HessGameState P d) PMF (List Bool)
@@ -160,7 +160,7 @@ nonces. -/
       let (id, msg) := hessPairDecoder.decode req
       let (qid, h1') ← ROMSignature.oracle (P.G₀.Carrier d) id st.h1Cache
       let skWord := hessExtractWord P d mskWord (P.G₀.encode d qid)
-      let k ← ProbComp.eval (P.G₀.sampleExp n d)
+      let k ← ProbComp.eval (P.G₀.sampleNonzeroExp n d)
       let rWord := hessCommitWord P d k
       let (v, h2') ← ROMSignature.oracle (ZMod (P.G₀.order d))
         (encodeHashPoint id msg rWord) st.h2Cache
@@ -168,25 +168,28 @@ nonces. -/
         { st with h1Cache := h1', h2Cache := h2', signed := (id, msg) :: st.signed })
 
 /-- Final winning predicate of the adaptive EUF-ID-CMA game, sharing `h1Cache` and `h2Cache` with
-the forger's execution. -/
-@[expose] noncomputable def hessGameFinish (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+the forger's execution and failing closed whenever `hessRecoverCommitWord` rejects `mpkWord`,
+`qid`, `uWord`, or `vWord`. -/
+@[expose] noncomputable def hessGameFinish (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] (mpkWord : List Bool)
     (out : (List Bool × List Bool × List Bool) × HessGameState P.toPairingGroupFamily d) :
     PMF Bool := do
   let ((idStar, msgStar, sigStar), st) := out
   let (uWord, vWord) := hessPairDecoder.decode sigStar
   let (qid, _) ← ROMSignature.oracle (P.G₀.Carrier d) idStar st.h1Cache
-  let rWord := hessRecoverCommitWord P.toPairingGroupFamily d mpkWord (P.G₀.encode d qid)
-    uWord vWord
-  let (vStar, _) ← ROMSignature.oracle (ZMod (P.G₀.order d))
-    (encodeHashPoint idStar msgStar rWord) st.h2Cache
-  return hessVerifyCheckWord P d sigStar (P.G₀.encScalar d vStar) &&
-    !st.extracted.contains idStar && !st.signed.contains (idStar, msgStar)
+  match hessRecoverCommitWord P d mpkWord (P.G₀.encode d qid) uWord vWord with
+  | none => return false
+  | some rWord =>
+      let (vStar, _) ← ROMSignature.oracle (ZMod (P.G₀.order d))
+        (encodeHashPoint idStar msgStar rWord) st.h2Cache
+      return hessVerifyCheckWord P.toDecodablePairingGroupFamily d sigStar
+        (P.G₀.encScalar d vStar) &&
+        !st.extracted.contains idStar && !st.signed.contains (idStar, msgStar)
 
 /-- **Adaptive EUF-ID-CMA game for identity-bound word-level Hess IBS**: runs native setup
 `hessSetupWord`, answers `A`'s adaptive `H₁`, `H₂`, `Extract`, and `Sign` queries via
 `hessGameOracle`, and checks validity and freshness via `hessGameFinish`. -/
-@[expose] noncomputable def hessIBSEufIdCmaGame (P : DecodablePairingGroupFamily) (n : ℕ)
+@[expose] noncomputable def hessIBSEufIdCmaGame (P : BiDecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)] (A : HessIBSForger P.toPairingGroupFamily) :
     Game := do
   let (mpkWord, mskWord) ← ProbComp.eval (hessSetupWord P.toPairingGroupFamily n d)
@@ -198,11 +201,12 @@ the forger's execution. -/
 every uniform strict oracle-PPT forger wins `hessIBSEufIdCmaGame` along `description` with
 negligible probability.
 
-Structured after Hess (SAC 2002) Scheme 1 and Bellare–Namprempre–Neven (2009), specialized to an
-identity-bound Fiat–Shamir hash `H₂(id, msg, r)`, an asymmetric Type-3 pairing family with fixed
-`p₁ = g₀`, a deterministic polynomial-time description sequence `description`, and `sampleExp`
-key/nonce sampling (tracked as an unregistered variant/step under `#5293` and `#640`). -/
-@[expose] def HessIBSEufIdCma (P : DecodablePairingGroupFamily)
+Structured after Hess (SAC 2002) Scheme 1 and Bellare-Namprempre-Neven (2009), specialized to an
+identity-bound Fiat-Shamir hash `H₂(id, msg, r)`, an asymmetric Type-3 pairing family with fixed
+`p₁ = g₀`, a deterministic polynomial-time description sequence `description`, and
+`sampleNonzeroExp` key/nonce sampling (tracked as an unregistered variant/step under `#5293` and
+`#640`). -/
+@[expose] def HessIBSEufIdCma (P : BiDecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc) [∀ n, Fintype (P.G₀.Carrier (description n))] : Prop :=
   ∀ A : HessIBSForger P.toPairingGroupFamily, A.IsOraclePPT →
     Negligible fun n => Game.succProbability (hessIBSEufIdCmaGame P n (description n) A)
@@ -244,36 +248,13 @@ and uses master secret `s : ZMod q`. -/
     return (encWordPair (uWord, P.G₀.encScalar d v),
       { st with h1Cache := h1', h2Cache := h2', signed := (id, msg) :: st.signed })
 
-/-- Game 2 oracle parameterized by an explicit `(a, v) : ZMod q × ZMod q` signing sample: signing
-simulates without `s` by setting `u = a • g₀`, computing `r = e(u, g₁) - v • e(qid, mpk)`, and
-programming `H₂` at `(id, msg, r)` with `v`. -/
-@[expose] noncomputable def hessSimPairOracle (s : ZMod (P.G₀.order d))
-    (av : ZMod (P.G₀.order d) × ZMod (P.G₀.order d)) :
-    HessOracleOp × List Bool → StateT (HessGameState P d) PMF (List Bool) :=
-  hessOracleWithSign P d s fun req st => do
-    let (id, msg) := hessPairDecoder.decode req
-    let (qid, h1') ← ROMSignature.oracle (P.G₀.Carrier d) id st.h1Cache
-    let u := av.1 • P.G₀.generator d
-    let mpkWord := P.G₁.encode d (s • P.G₁.generator d)
-    let rWord := hessRecoverCommitWord P d mpkWord (P.G₀.encode d qid)
-      (P.G₀.encode d u) (P.G₀.encScalar d av.2)
-    return (encWordPair (P.G₀.encode d u, P.G₀.encScalar d av.2),
-      ⟨h1', (encodeHashPoint id msg rWord, av.2) :: st.h2Cache, st.extracted,
-        (id, msg) :: st.signed⟩)
-
-/-- Game 2 oracle: draws uniform `(a, v)` on each step and delegates to `hessSimPairOracle`. -/
-@[expose] noncomputable def hessSimOracle (s : ZMod (P.G₀.order d))
-    (q : HessOracleOp × List Bool) (st : HessGameState P d) :
-    PMF (List Bool × HessGameState P d) :=
-  (PMF.uniformOfFintype (ZMod (P.G₀.order d) × ZMod (P.G₀.order d))).bind fun av =>
-    hessSimPairOracle P d s av q st
-
-/-- **One-step ideal-nonce hop**: replacing `sampleExp` signing nonces in `hessGameOracle` by ideal
-uniform `ZMod q` draws in `hessIdealOracle` incurs statistical distance at most `1 / 2 ^ n`. -/
+/-- **One-step ideal-nonce hop**: replacing `sampleNonzeroExp` signing nonces in `hessGameOracle`
+by ideal uniform `ZMod q` draws in `hessIdealOracle` incurs statistical distance at most
+`(P.G₀.order d)⁻¹ + 1 / 2 ^ n`. -/
 theorem closeTo_hessGameOracle_ideal_step (n : ℕ) (s : ZMod (P.G₀.order d))
     (q : HessOracleOp × List Bool) (st : HessGameState P d) :
     CloseTo (hessGameOracle P n d (P.G₀.encScalar d s) q st) (hessIdealOracle P d s q st)
-      (1 / 2 ^ n : ℝ≥0∞) := by
+      (((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   rcases q with ⟨op, req⟩
   cases op with
   | hashId | hashMsg | extract =>
@@ -289,28 +270,61 @@ theorem closeTo_hessGameOracle_ideal_step (n : ℕ) (s : ZMod (P.G₀.order d))
         return (encWordPair (P.G₀.encode d (v • (s • qh.1) + k • P.G₀.generator d),
             P.G₀.encScalar d v),
           { st with h1Cache := qh.2, h2Cache := h2', signed := (dm.1, dm.2) :: st.signed })
-      convert ((P.G₀.closeTo_uniform_sampleExp n d).symm).bind_left body using 1
-      · simp only [rhl_inline, body, dm, hessExtractWord_encode, hessCommitWord_eq,
-          toParams_commit, hessSignCoreWord_encode, encodeSig]
-      · simp
+      convert ((P.G₀.closeTo_sampleNonzeroExp_uniform n d).symm).bind_left body using 1
+      simp only [rhl_inline, body, dm, hessExtractWord_encode, hessCommitWord_eq,
+        toParams_commit, hessSignCoreWord_encode, encodeSig]
+
+end Games
+
+section SimGames
+
+variable (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+
+/-- Game 2 oracle parameterized by an explicit `(a, v) : ZMod q × ZMod q` signing sample: signing
+simulates without `s` by setting `u = a • g₀`, computing `r = e(u, g₁) - v • e(qid, mpk)` (falling
+back to `e(u, g₁)` when `s = 0`, `qid = 0`, or `v = 0`), and programming `H₂` at `(id, msg, r)`
+with `v`. -/
+@[expose] noncomputable def hessSimPairOracle (s : ZMod (P.G₀.order d))
+    (av : ZMod (P.G₀.order d) × ZMod (P.G₀.order d)) :
+    HessOracleOp × List Bool → StateT (HessGameState P.toPairingGroupFamily d) PMF (List Bool) :=
+  hessOracleWithSign P.toPairingGroupFamily d s fun req st => do
+    let (id, msg) := hessPairDecoder.decode req
+    let (qid, h1') ← ROMSignature.oracle (P.G₀.Carrier d) id st.h1Cache
+    let u := av.1 • P.G₀.generator d
+    let mpkWord := P.G₁.encode d (s • P.G₁.generator d)
+    let rWord := (hessRecoverCommitWord P d mpkWord (P.G₀.encode d qid)
+      (P.G₀.encode d u) (P.G₀.encScalar d av.2)).getD
+      (P.pairEncoded (d, P.G₀.encode d u, P.G₁.encode d (P.G₁.generator d)))
+    return (encWordPair (P.G₀.encode d u, P.G₀.encScalar d av.2),
+      ⟨h1', (encodeHashPoint id msg rWord, av.2) :: st.h2Cache, st.extracted,
+        (id, msg) :: st.signed⟩)
+
+/-- Game 2 oracle: draws uniform `(a, v)` on each step and delegates to `hessSimPairOracle`. -/
+@[expose] noncomputable def hessSimOracle (s : ZMod (P.G₀.order d))
+    (q : HessOracleOp × List Bool) (st : HessGameState P.toPairingGroupFamily d) :
+    PMF (List Bool × HessGameState P.toPairingGroupFamily d) :=
+  (PMF.uniformOfFintype (ZMod (P.G₀.order d) × ZMod (P.G₀.order d))).bind fun av =>
+    hessSimPairOracle P d s av q st
 
 omit [Fintype (P.G₀.Carrier d)] in
 private theorem hessSimSign_relabel (s : ZMod (P.G₀.order d)) (id msg : List Bool)
-    (qid : P.G₀.Carrier d) (h1' : List (List Bool × P.G₀.Carrier d)) (st : HessGameState P d) :
+    (qid : P.G₀.Carrier d) (h1' : List (List Bool × P.G₀.Carrier d))
+    (st : HessGameState P.toPairingGroupFamily d) :
     ((PMF.uniformOfFintype (ZMod (P.G₀.order d) × ZMod (P.G₀.order d))).bind fun av =>
         let u := av.1 • P.G₀.generator d
-        let rWord := hessRecoverCommitWord P d (P.G₁.encode d (s • P.G₁.generator d))
-          (P.G₀.encode d qid) (P.G₀.encode d u) (P.G₀.encScalar d av.2)
+        let rWord := (hessRecoverCommitWord P d (P.G₁.encode d (s • P.G₁.generator d))
+          (P.G₀.encode d qid) (P.G₀.encode d u) (P.G₀.encScalar d av.2)).getD
+          (P.pairEncoded (d, P.G₀.encode d u, P.G₁.encode d (P.G₁.generator d)))
         PMF.pure (encWordPair (P.G₀.encode d u, P.G₀.encScalar d av.2),
           (⟨h1', (encodeHashPoint id msg rWord, av.2) :: st.h2Cache, st.extracted,
-            (id, msg) :: st.signed⟩ : HessGameState P d))) =
+            (id, msg) :: st.signed⟩ : HessGameState P.toPairingGroupFamily d))) =
     ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun k =>
       (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun v =>
         let rWord := P.GT.encode d (k • P.GT.generator d)
         let uWord := P.G₀.encode d (v • (s • qid) + k • P.G₀.generator d)
         PMF.pure (encWordPair (uWord, P.G₀.encScalar d v),
           (⟨h1', (encodeHashPoint id msg rWord, v) :: st.h2Cache, st.extracted,
-            (id, msg) :: st.signed⟩ : HessGameState P d))) := by
+            (id, msg) :: st.signed⟩ : HessGameState P.toPairingGroupFamily d))) := by
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   obtain ⟨qLog, hqid⟩ := (P.G₀.smul_generator_bijective d).surjective qid
   simp only [← Probability.PMF.uniformOfFintype_prod, rhl_inline]
@@ -320,13 +334,23 @@ private theorem hessSimSign_relabel (s : ZMod (P.G₀.order d)) (id msg : List B
   relabel_uniform ← (Equiv.addRight (v * (s * qLog))) with k
   have hu : (k + v * (s * qLog)) • P.G₀.generator d = v • (s • qid) + k • P.G₀.generator d := by
     rw [← hqid, smul_smul, smul_smul, ← add_smul, add_comm, mul_assoc]
-  rw [Equiv.coe_addRight, hu, hessRecoverCommitWord_sign]
+  rw [Equiv.coe_addRight, hu]
+  by_cases h : s = 0 ∨ qid = 0 ∨ v = 0
+  · rcases h with rfl | rfl | rfl <;>
+      simp only [hessRecoverCommitWord, PrimeOrderGroupFamily.encScalar,
+        Function.Embedding.coeFn_mk, encNat_apply, ZMod.val_zero,
+        show (0 : ℕ).bits = [] from rfl, zero_smul, smul_zero, zero_add, bne_self_eq_false,
+        Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.getD_none,
+        P.pairEncoded_encode, map_smul, LinearMap.smul_apply, P.pair_generator d]
+  · rw [hessRecoverCommitWord_sign P d (fun h' => h (.inl h'))
+      (fun h' => h (.inr (.inl h'))) k (fun h' => h (.inr (.inr h'))), Option.getD_some]
 
 /-- **One-step zero-knowledge signing simulation**: on any channel `q` when `h2Cache.length ≤ B`,
 replacing `hessIdealOracle` with `hessSimOracle` incurs statistical distance at most `B / q`. -/
 private theorem closeTo_hessIdeal_sim_step (s : ZMod (P.G₀.order d)) (B : ℕ)
-    (q : HessOracleOp × List Bool) (st : HessGameState P d) (hlen : st.h2Cache.length ≤ B) :
-    CloseTo (hessIdealOracle P d s q st) (hessSimOracle P d s q st)
+    (q : HessOracleOp × List Bool) (st : HessGameState P.toPairingGroupFamily d)
+    (hlen : st.h2Cache.length ≤ B) :
+    CloseTo (hessIdealOracle P.toPairingGroupFamily d s q st) (hessSimOracle P d s q st)
       ((B : ℝ≥0∞) / (P.G₀.order d : ℝ≥0∞)) := by
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   rcases q with ⟨op, req⟩
@@ -372,11 +396,11 @@ theorem closeTo_runWith_hessIdeal_sim (s : ZMod (P.G₀.order d)) {α : Type}
     {prog : OracleComp (fun _ : HessOracleOp × List Bool => List Bool) α} {B : ℕ}
     (hB : prog.IsQueryBounded B) :
     CloseTo
-      (OracleComp.runWith (hessIdealOracle P d s) prog ⟨[], [], [], []⟩)
+      (OracleComp.runWith (hessIdealOracle P.toPairingGroupFamily d s) prog ⟨[], [], [], []⟩)
       (OracleComp.runWith (hessSimOracle P d s) prog ⟨[], [], [], []⟩)
       ((B * B : ℕ) / (P.G₀.order d : ℝ≥0∞)) := by
-  have hlenStep : ∀ q (st : HessGameState P d) a st',
-      (a, st') ∈ (hessIdealOracle P d s q st).support →
+  have hlenStep : ∀ q (st : HessGameState P.toPairingGroupFamily d) a st',
+      (a, st') ∈ (hessIdealOracle P.toPairingGroupFamily d s q st).support →
         st'.h2Cache.length ≤ st.h2Cache.length + 1 := by
     rintro ⟨op, req⟩ st a st' hmem
     simp only [hessIdealOracle, hessOracleWithSign] at hmem
@@ -391,8 +415,8 @@ theorem closeTo_runWith_hessIdeal_sim (s : ZMod (P.G₀.order d)) {α : Type}
         supp_cases hmem with ⟨_, _, _, r, hr, _, rfl⟩
         exact ROMSignature.length_le_of_mem_support_oracle hr
   have h := OracleComp.closeTo_run_interpret_simulation_of_budget_invariant
-    (cost := fun _ => 1) (hessIdealOracle P d s) (hessSimOracle P d s) PMF.pure
-    (fun k st => st.h2Cache.length + k ≤ B) ((B : ℝ≥0∞) / (P.G₀.order d : ℝ≥0∞))
+    (cost := fun _ => 1) (hessIdealOracle P.toPairingGroupFamily d s) (hessSimOracle P d s)
+    PMF.pure (fun k st => st.h2Cache.length + k ≤ B) ((B : ℝ≥0∞) / (P.G₀.order d : ℝ≥0∞))
     (fun k q st hinv a st' hmem =>
       (Nat.add_le_add_right (hlenStep q st a st' hmem) k).trans (by omega))
     (fun k q st hinv => by
@@ -402,6 +426,6 @@ theorem closeTo_runWith_hessIdeal_sim (s : ZMod (P.G₀.order d)) {α : Type}
   simpa only [OracleComp.runWith_eq_run_interpret, rhl_inline, Prod.mk.eta, Nat.cast_mul,
     mul_div_assoc] using h
 
-end Games
+end SimGames
 
 end Cslib.Crypto.Protocols.HessIBS

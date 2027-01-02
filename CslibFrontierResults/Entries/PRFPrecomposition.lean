@@ -62,25 +62,25 @@ register_result "randomized-prefix-free-prf-composition" where
   topic := "cryptography"
   sources := [
     { paper := BonehShoup2023, theorem := "Theorem 6.9",
-      locator := "v0.6, Section 6.7, printed pp. 237–238, equations (6.21)–(6.22)" }
+      locator := "v0.6, Section 6.7, printed pp. 237-238, equations (6.21)-(6.22)" }
   ]
   theorems := [
     Cslib.Crypto.PRF.randomizedBlockPrecomposition_indistinguishable,
-    Cslib.Crypto.PRF.exists_prefixFreeReductions_randomizedPrecomposition
+    Cslib.Crypto.PRF.advantage_randomizedPrecomposition_le,
+    Cslib.Crypto.PRF.isQueryBounded_guardedReduction,
+    Cslib.Crypto.PRF.isQueryBounded_guardedConflictDistinguisher,
+    Cslib.Crypto.PRF.isPrefixFreeOraclePPT_guardedReduction,
+    Cslib.Crypto.PRF.isPrefixFreeOraclePPT_guardedConflictDistinguisher
   ]
   scope := "Strict oracle-PPT word model with uniform n-bit PRF keys, an independent efficient \
     encoding-key sampler, and fixed-width bit replies. The target PRF of the bounded-block \
     specialization accepts nonempty aligned words within the cap. Width may be zero at levels \
     with no valid source messages. Both games reject malformed source words. The concrete \
-    inequality works across levels with two certified prefix-free reductions that preserve the \
-    external query cap. Its additive term is the encoding error times the number of unordered \
-    pairs from that cap."
-  review := .externalAgentReviewed
-  reviewNote := "Independent outside-fleet AI agent rev-6d07-12293 checked the Lean \
-    statements and definitions at 762d0e78d02a56fdfceb207574ce32e6cd17124e against \
-    BonehShoup_0_6.pdf (v0.6, Jan. 2023), Theorem 6.9, printed pp. 237–238. \
-    PDF SHA-256 67bc4507f7558c99f0ecc331651da224f0a73b2453fdd8ff5e67c8d4e56cc7dd. \
-    Review: https://github.com/cslib-community/cslib-frontier/pull/12293#issuecomment-7496658285"
+    inequality advantage_randomizedPrecomposition_le charges the bound directly to the explicit \
+    named reductions guardedReduction and guardedConflictDistinguisher, whose external query-cap \
+    preservation and prefix-free strict oracle-PPT certificates are proved separately. Its \
+    additive term is the encoding error times the number of unordered pairs from that cap."
+  review := .recorded
 
 register_result "independent-key-cmac-word-prf" where
   title := "CMAC with independent masks is a secure word PRF"

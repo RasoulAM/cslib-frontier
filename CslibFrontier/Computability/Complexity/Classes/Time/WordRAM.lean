@@ -13,20 +13,28 @@ public import CslibFrontier.Computability.WordRAM.MapOp
 public import CslibFrontier.Computability.WordRAM.OfTuring
 import CslibFrontier.Computability.Complexity.Classes.Constructible.FunctionTime
 import CslibFrontier.Computability.Complexity.Classes.Constructible.Log
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeBinaryPrimitives
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 
 /-!
 # Deterministic time on the word RAM
 
 `Cslib.WordRAM.RAMTIME B enc T` is the class of problems decided by one fixed word-RAM program over
 the basis `B` within `c * T n + c` instructions, for a constant `c`, on instances whose encoding
-under `enc` has length `n`, at every word size of at least the logarithmic threshold
-`logWidth k n`, for a constant `k > 0`. The conventions are those of
+under `enc` has length `n`, at every word size of at least the logarithmic input-length threshold
+`logWidth k n = k * (Nat.log 2 n + 1)`, for a constant `k > 0`. The conventions are those of
 `Cslib.WordRAM.UniformPolynomialTime` in `CslibFrontier.Computability.Complexity.Classes.P.WordRAM`:
 the input words are the bits `(enc a).map Bool.toNat`, and the size is `|enc a|`. The program may
 read the word size; the time bound does not depend on it.
+
+**Model scope (`O(log n)`-word / `poly(n)`-space ceiling).** Because the threshold `logWidth k n`
+depends only on the input length `n = |enc a|` and not on `T n`, it matches `Ω(log(n + T n))`-bit
+word RAMs (up to enlarging `k`) whenever `T` is polynomially bounded. For superpolynomial `T`,
+however, the witness program must still succeed at `w = logWidth k n`, where every register and
+memory address is bounded below `2 ^ w ≤ 2 ^ k * (n + 1) ^ k = poly(n)`. Consequently, for every
+`LinearSpaceBasis B` (in particular `Basis.additive` and `Basis.standard`) and every `T : ℕ → ℕ`,
+a halting run at `w = logWidth k n` has total configuration size `O((r + 2 ^ w) * w) = poly(n)`
+bits and is trapped inside `PSPACE enc`, excluding superpolynomial-space algorithms (such as
+languages in `DTIME(2 ^ (2 ^ n)) \ EXP`). This diverges from the unbounded-register RAM model of
+[CookReckhow1973] and from `Ω(log(n + T n))`-bit word-RAM time for superpolynomial `T`.
 
 The two simulations between the word RAM and multi-tape Turing machines relate `RAMTIME` to
 `Cslib.Complexity.DTIME`:
@@ -38,8 +46,8 @@ The two simulations between the word RAM and multi-tape Turing machines relate `
   the constants `c` and `k` absorbed into the `DTIME` constant.
 * **TM ⇒ RAM.** For a polynomially bounded `g`, a machine in time `O(g)` is simulated by a program
   over `Basis.additive` in time `O(g)` (`Cslib.WordRAM.DTIME_subset_RAMTIME_additive`), the
-  simulation of `Cslib.WordRAM.OfTuring.executes_simProgram`. The polynomial bound is needed for
-  logarithmic words to hold the addresses of the simulated tapes.
+  simulation of `Cslib.WordRAM.OfTuring.executes_simProgram`. The polynomial bound is required
+  because `O(log n)`-bit words address only `poly(n)` simulated tape cells.
 
 ## Main definitions
 
@@ -65,10 +73,16 @@ open Turing.MultiTapeTM Cslib.Complexity
 
 variable {α : Type} {enc : α ↪ List Bool}
 
-/-- **Deterministic time on the word RAM.** The problems decided by one fixed program over the
-basis `B` within `c * T n + c` instructions, for a constant `c`, on the bits of an instance whose
-encoding under `enc` has length `n`, at every word size of at least `logWidth k n`, for a constant
-`k > 0`. -/
+/-- **Deterministic time on the `O(log n)`-word RAM.** The problems decided by one fixed program
+over the basis `B` within `c * T n + c` instructions, for a constant `c`, on the bits of an
+instance whose encoding under `enc` has length `n`, at every word size of at least `logWidth k n`,
+for a constant `k > 0`.
+
+Because the word-size threshold depends only on `n = |enc a|` and not on `T n`, addressable memory
+at `w = logWidth k n` is capped at `2 ^ w = poly(n)` words: this matches `Ω(log(n + T n))`-bit
+word RAMs for polynomially bounded `T`, but traps superpolynomial `RAMTIME` over any
+`LinearSpaceBasis` (including `Basis.additive` and `Basis.standard`) inside `PSPACE enc`,
+diverging from the unbounded-register RAM model of [CookReckhow1973]. -/
 def RAMTIME (B : Basis) (enc : α ↪ List Bool) (T : ℕ → ℕ) : Set (Set α) :=
   {A | ∃ c, UniformDecidableInTimeLogWord B A (fun _ a => (enc a).map Bool.toNat)
     (fun a => (enc a).length) fun a _ => c * T (enc a).length + c}

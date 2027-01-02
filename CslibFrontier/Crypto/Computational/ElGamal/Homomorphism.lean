@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.ElGamal.Decodable
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
@@ -27,12 +27,11 @@ to `e - α • v`. This module formalizes parts (b) and (c) of Exercise 11.5:
    Adding two algebraic ciphertexts on `F.Carrier d × F.Carrier d` adds both their plaintexts and
    their randomness exponents (`elGamalEncrypt_add`), and decryption is a homomorphism
    (`elGamalDecrypt_add`). On encoded ciphertexts, `elGamalAddCiphertext` applies `F.add` to the two
-   framed components in polynomial time (`computableInPolyTime_elGamalAddCiphertext`). Because every
-   canonical residue below `F.order (d n)` lies in the support of `F.sampleExp n (d n)`, combining
-   any two ciphertexts in the support of `elGamalEncryptProb` under an honest public key produces a
-   ciphertext in the support of `elGamalEncryptProb` for `m₁ + m₂`
-   (`elGamalAddCiphertext_mem_support_elGamalEncryptProb`) that decrypts to `encode (m₁ + m₂)`
-   (`elGamalDecryptDet_elGamalAddCiphertext`).
+   framed components in polynomial time (`computableInPolyTime_elGamalAddCiphertext`). Combining any
+   two ciphertexts in the support of `elGamalEncryptProb` under an honest public key decrypts to
+   `encode (m₁ + m₂)` unconditionally (`elGamalDecryptDet_elGamalAddCiphertext`), and lies in the
+   support of `elGamalEncryptProb` for `m₁ + m₂` whenever the combined ephemeral component is
+   non-identity (`elGamalAddCiphertext_mem_support_elGamalEncryptProb`).
 
 2. **Semantic security implies DDH ([BonehShoup2023], Exercise 11.5(b), p. 459):**
    Given a word-level DDH distinguisher `W` and group schedule `d : ℕ → F.Desc`, the two-stage
@@ -42,17 +41,18 @@ to `e - α • v`. This module formalizes parts (b) and (c) of Exercise 11.5:
    (α * β) • g)` reproduces `ddhRealGame` (`ddhRealGame_eq_elGamalGroupCPAGameOn_false`). In world
    `true`, `e = (α * β) • g + c • g` is within statistical distance `1 / 2 ^ n` of a uniform group
    element (`ddhRandomGame`, `advantage_elGamalGroupCPAGameOn_true_ddhRandomGame_le`), and within
-   `5 / 2 ^ n` in the native `Encryption.gameOn` experiment (`advantage_ddhGame_le_gameOn`, adding
-   `2 / 2 ^ n` in each world for `elGamalKeyGenProb` and `elGamalEncryptProb`). Through
-   `ddh_iff_encoded`, semantic security therefore implies `F.DDH`
-   (`ddh_of_indcpaOn_elGamalGroupEncryptProb`), yielding the two-sided characterization
-   `indcpaOn_elGamalGroupEncryptProb_iff_ddh` over a `DecodablePrimeOrderGroupFamily`. Here each
-   public group `F.Carrier (d n)` carries a constant effective-length function (§2.3.2, Definition
-   2.9 and Example 2.13(4), pp. 30–31; Attack Game 11.1 and Definition 11.3(2), pp. 436–438), so
-   `elGamalGroupValid` admits every encoded group-element pair—including `(encode 0,
-   encode (c • g))` when serialized wire lengths differ—rather than requiring equal serialized bit
-   lengths. The equivalence is asymptotic; the exact forward `2ε` bound of Exercise 11.5(a) remains
-   open. Callers obtain `¬ DDH → ¬ INDCPAOn` via `mt`
+   `4 * (F.order (d n))⁻¹ + 5 / 2 ^ n` in the native `Encryption.gameOn` experiment
+   (`advantage_ddhGame_le_gameOn`, adding `2 * (F.order (d n))⁻¹ + 2 / 2 ^ n` in each world for
+   `elGamalKeyGenProb` and `elGamalEncryptProb`). Through `ddh_iff_encoded` (with negligible
+   inverse order discharged directly from `INDCPAOn` via a unit-exponent distinguisher), semantic
+   security therefore implies `F.DDH` (`ddh_of_indcpaOn_elGamalGroupEncryptProb`), yielding the
+   two-sided characterization `indcpaOn_elGamalGroupEncryptProb_iff_ddh` over a
+   `DecodablePrimeOrderGroupFamily`. Here each public group `F.Carrier (d n)` carries a constant
+   effective-length function (§2.3.2, Definition 2.9 and Example 2.13(4), pp. 30-31; Attack Game
+   11.1 and Definition 11.3(2), pp. 436-438), so `elGamalGroupValid` admits every encoded
+   group-element pair, including `(encode 0, encode (c • g))` when serialized wire lengths differ,
+   rather than requiring equal serialized bit lengths. The equivalence is asymptotic; the exact
+   forward `2ε` bound of Exercise 11.5(a) remains open. Callers obtain `¬ DDH → ¬ INDCPAOn` via `mt`
    (`mt (F.indcpaOn_elGamalGroupEncryptProb_iff_ddh hd).mp`).
 
 ## Main definitions
@@ -157,45 +157,73 @@ theorem elGamalAddCiphertext_encodeElGamalEncrypt (d : F.Desc) (u m₁ m₂ : F.
 
 /-- **Homomorphic support closure on `elGamalEncryptProb`** ([BonehShoup2023], Exercise 11.5(c),
 p. 459): for any honest key pair `(pk, sk)` in the support of `elGamalKeyGenProb d n` and any
-ciphertexts `ct₁`, `ct₂` in the supports of `elGamalEncryptProb` for `encode m₁` and `encode m₂`,
-`elGamalAddCiphertext (d n) ct₁ ct₂` lies in the support of `elGamalEncryptProb` for
+ciphertexts `ct₁`, `ct₂` in the supports of `elGamalEncryptProb isElem` for `encode m₁` and
+`encode m₂` whose combined ephemeral component is non-identity (`hnc`),
+`elGamalAddCiphertext (d n) ct₁ ct₂` lies in the support of `elGamalEncryptProb isElem` for
 `encode (m₁ + m₂)`. -/
-theorem elGamalAddCiphertext_mem_support_elGamalEncryptProb (d : ℕ → F.Desc) (n : ℕ)
+theorem elGamalAddCiphertext_mem_support_elGamalEncryptProb
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (d : ℕ → F.Desc) (n : ℕ)
     {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (F.elGamalKeyGenProb d n)).support)
     {m₁ m₂ : F.Carrier (d n)} {ct₁ ct₂ : List Bool}
     (hct₁ : ct₁ ∈ (ProbComp.eval
-      (F.elGamalEncryptProb (fun _ x => x) d n keys.1 (F.encode (d n) m₁))).support)
+      (F.elGamalEncryptProb isElem (fun _ x => x) d n keys.1 (F.encode (d n) m₁))).support)
     (hct₂ : ct₂ ∈ (ProbComp.eval
-      (F.elGamalEncryptProb (fun _ x => x) d n keys.1 (F.encode (d n) m₂))).support) :
+      (F.elGamalEncryptProb isElem (fun _ x => x) d n keys.1 (F.encode (d n) m₂))).support)
+    (hnc : F.add (d n, undelimit ct₁, undelimit ct₂) ≠ F.encode (d n) 0) :
     F.elGamalAddCiphertext (d n) ct₁ ct₂ ∈ (ProbComp.eval
-      (F.elGamalEncryptProb (fun _ x => x) d n keys.1 (F.encode (d n) (m₁ + m₂)))).support := by
+      (F.elGamalEncryptProb isElem (fun _ x => x) d n keys.1
+        (F.encode (d n) (m₁ + m₂)))).support := by
+  have hpk := F.isWellFormedElGamalPublicKey_elGamalKeyGenProb hmem d n hkeys
   supp_cases hkeys [elGamalKeyGenProb] with ⟨a, _, rfl⟩
-  supp_cases hct₁ [elGamalEncryptProb] with ⟨b₁, _, rfl⟩
-  supp_cases hct₂ [elGamalEncryptProb] with ⟨b₂, _, rfl⟩
-  simp only [elGamalEncryptProb, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+  simp only [elGamalEncryptProb, hpk, ↓reduceIte] at hct₁ hct₂ ⊢
+  supp_cases hct₁ with ⟨b₁, _, rfl⟩
+  supp_cases hct₂ with ⟨b₂, _, rfl⟩
+  have hmod_ne : (b₁ + b₂) % F.order (d n) ≠ 0 := by
+    intro h0
+    apply hnc
+    simp only [undelimit_encProd_encBits, dropDelimited_encProd_encBits,
+      encodeElGamalPublicKey_eq_encode, encodeElGamalEncrypt_encode, elGamalEncrypt,
+      ElGamal.encrypt, F.add_encode, ← add_smul, ← Nat.cast_add]
+    rw [← ZMod.natCast_mod (b₁ + b₂) (F.order (d n)), h0, Nat.cast_zero, zero_smul]
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
     PMF.mem_support_pure_iff, dropDelimited_encProd_encBits, encodeElGamalPublicKey_eq_encode]
   refine ⟨(b₁ + b₂) % F.order (d n),
-    F.mem_support_sampleExp_of_lt n (d n) (Nat.mod_lt _ (F.prime_order (d n)).pos), ?_⟩
+    (F.mem_support_sampleNonzeroExp_iff n (d n)).mpr
+      ⟨Nat.pos_of_ne_zero hmod_ne, Nat.mod_lt _ (F.prime_order (d n)).pos⟩, ?_⟩
   rw [F.elGamalAddCiphertext_encodeElGamalEncrypt]
   simp only [encodeElGamalEncrypt_encode, ZMod.natCast_mod]
 
 /-- **Decryption of homomorphically combined `elGamalEncryptProb` ciphertexts**
 ([BonehShoup2023], Exercise 11.5(c), p. 459): for any honest key pair `(pk, sk)` and honest
 encryptions `ct₁`, `ct₂` of `encode m₁`, `encode m₂`, decrypting
-`elGamalAddCiphertext (d n) ct₁ ct₂` recovers `encode (m₁ + m₂)`. -/
-theorem elGamalDecryptDet_elGamalAddCiphertext (d : ℕ → F.Desc) (n : ℕ)
+`elGamalAddCiphertext (d n) ct₁ ct₂` recovers `encode (m₁ + m₂)` unconditionally (even when
+ephemeral exponents cancel modulo `F.order (d n)`). -/
+theorem elGamalDecryptDet_elGamalAddCiphertext
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (d : ℕ → F.Desc) (n : ℕ)
     {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (F.elGamalKeyGenProb d n)).support)
     {m₁ m₂ : F.Carrier (d n)} {ct₁ ct₂ : List Bool}
     (hct₁ : ct₁ ∈ (ProbComp.eval
-      (F.elGamalEncryptProb (fun _ x => x) d n keys.1 (F.encode (d n) m₁))).support)
+      (F.elGamalEncryptProb isElem (fun _ x => x) d n keys.1 (F.encode (d n) m₁))).support)
     (hct₂ : ct₂ ∈ (ProbComp.eval
-      (F.elGamalEncryptProb (fun _ x => x) d n keys.1 (F.encode (d n) m₂))).support) :
+      (F.elGamalEncryptProb isElem (fun _ x => x) d n keys.1 (F.encode (d n) m₂))).support) :
     F.elGamalDecryptDet d n keys.2 (F.elGamalAddCiphertext (d n) ct₁ ct₂) =
-      F.encode (d n) (m₁ + m₂) :=
-  F.elGamalDecryptDet_elGamalEncryptProb d n hkeys (m₁ + m₂)
-    (F.elGamalAddCiphertext_mem_support_elGamalEncryptProb d n hkeys hct₁ hct₂)
+      F.encode (d n) (m₁ + m₂) := by
+  have hpk := F.isWellFormedElGamalPublicKey_elGamalKeyGenProb hmem d n hkeys
+  supp_cases hkeys [elGamalKeyGenProb] with ⟨a, _, rfl⟩
+  simp only [elGamalEncryptProb, hpk, ↓reduceIte] at hct₁ hct₂
+  supp_cases hct₁ with ⟨b₁, _, rfl⟩
+  supp_cases hct₂ with ⟨b₂, _, rfl⟩
+  simp only [dropDelimited_encProd_encBits, encodeElGamalPublicKey_eq_encode,
+    F.elGamalAddCiphertext_encodeElGamalEncrypt, elGamalDecryptDet, ofBits_encNat]
+  rw [← encodeElGamalPublicKey_eq_encode, ← Prod.mk.eta (p := F.encodeElGamalEncrypt _)]
+  simp only [undelimit_encProd_encBits, dropDelimited_encProd_encBits]
+  exact F.decodeElGamal_encodeElGamalEncrypt (d n) a (b₁ + b₂) (m₁ + m₂)
 
 /-! ### Semantic security implies DDH ([BonehShoup2023], Exercise 11.5(b)) -/
 
@@ -278,11 +306,14 @@ private theorem advantage_elGamalGroupCPAGameOn_true_ddhRandomGame_le
       F.encode (d n) (γ • F.generator (d n) + (α * β) • F.generator (d n))))
 
 /-- **Quantitative reduction from word-level DDH to native `Encryption.gameOn`** (after
-[BonehShoup2023], Exercise 11.5(b), p. 459; this step bounds DDH advantage with `5 / 2 ^ n`
-fair-coin sampling slack rather than stating the asymptotic contrapositive): on a parameterized
-group family `d : ℕ → F.Desc`, DDH advantage is at most the native CPA advantage of
-`ddhWordToElGamalAdversary d W` plus `5 / 2 ^ n`. -/
+[BonehShoup2023], Exercise 11.5(b), p. 459; this step bounds DDH advantage with
+`4 * (F.order (d n))⁻¹ + 5 / 2 ^ n` nonzero-exponent and fair-coin sampling slack rather than
+stating the asymptotic contrapositive): on a parameterized group family `d : ℕ → F.Desc`, DDH
+advantage is at most the native CPA advantage of `ddhWordToElGamalAdversary d W` plus
+`4 * (F.order (d n))⁻¹ + 5 / 2 ^ n`. -/
 theorem advantage_ddhGame_le_gameOn
+    (isElem : F.Desc × List Bool → Bool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (valid : ℕ → List Bool → List Bool → List Bool → Bool) (d : ℕ → F.Desc)
     (W : ℕ → F.Desc × List Bool × List Bool × List Bool → ProbComp Bool) (n : ℕ)
     (hvalid : ∀ u m₀ m₁ : F.Carrier (d n),
@@ -295,43 +326,141 @@ theorem advantage_ddhGame_le_gameOn
         (fun m d' u v w => W m (d', F.encode d' u, F.encode d' v, F.encode d' w)) n) ≤
       Game.advantage
         (ProbComp.eval (gameOn valid (F.elGamalKeyGenProb d)
-          (F.elGamalEncryptProb (fun _ m => m) d)
+          (F.elGamalEncryptProb isElem (fun _ m => m) d)
           (F.ddhWordToElGamalAdversary d W) false n))
         (ProbComp.eval (gameOn valid (F.elGamalKeyGenProb d)
-          (F.elGamalEncryptProb (fun _ m => m) d)
+          (F.elGamalEncryptProb isElem (fun _ m => m) d)
           (F.ddhWordToElGamalAdversary d W) true n)) +
-      5 / 2 ^ n := by
+      (4 * (F.order (d n) : ℝ≥0)⁻¹ + 5 / 2 ^ n) := by
   let adv := F.ddhWordToElGamalAdversary d W
   rw [F.ddhRealGame_eq_elGamalGroupCPAGameOn_false valid d W n hvalid]
   game_trans using
-    [F.advantage_gameOn_elGamalMsgCPAGameOn_le valid (fun _ m => m) d adv false n, le_rfl,
-      F.advantage_gameOn_elGamalMsgCPAGameOn_le valid (fun _ m => m) d adv true n,
+    [F.advantage_gameOn_elGamalMsgCPAGameOn_le isElem hmem valid (fun _ m => m) d adv false n,
+      le_rfl,
+      F.advantage_gameOn_elGamalMsgCPAGameOn_le isElem hmem valid (fun _ m => m) d adv true n,
       F.advantage_elGamalGroupCPAGameOn_true_ddhRandomGame_le valid d W n hvalid]
+
+/-- Strict-PPT unit-exponent distinguisher against group-element ElGamal submitting `(0, g)` and
+checking whether `v = g` and `e = u + g`. -/
+private def elGamalUnitExpGroupAdversary (d : ℕ → F.Desc) : Encryption.WordAdversary where
+  choose n pk := pure
+    { msg₀ := F.encode (d n) 0, msg₁ := F.encode (d n) (F.generator (d n)), state := pk }
+  guess n pk ct := pure <|
+    decide (undelimit ct = F.encode (d n) (F.generator (d n))) &&
+    decide (dropDelimited ct =
+      F.add (d n, dropDelimited pk, F.encode (d n) (F.generator (d n))))
+
+private theorem isPPT_elGamalUnitExpGroupAdversary {d : ℕ → F.Desc}
+    (hd : ComputableInPolyTime d encUnary F.encDesc) :
+    (F.elGamalUnitExpGroupAdversary d).IsPPT := by
+  have _ : ComputableInPolyTime (fun n => F.encode (d n) 0) encUnary encBits :=
+    computableInPolyTime_encode_zero hd
+  have _ := F.computableInPolyTime_add
+  have _ := F.computableInPolyTime_generator
+  exact ⟨by realize_ppt [elGamalUnitExpGroupAdversary],
+    by realize_ppt [elGamalUnitExpGroupAdversary]⟩
+
+private theorem eval_gameOn_unitExpGroup_false
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (valid : ℕ → List Bool → List Bool → List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ)
+    (hvalid : ∀ u m₀ m₁ : F.Carrier (d n),
+      valid n (encProd F.encDesc encBits (d n, F.encode (d n) u))
+        (F.encode (d n) m₀) (F.encode (d n) m₁) = true) :
+    ProbComp.eval (gameOn valid (F.elGamalKeyGenProb d)
+      (F.elGamalEncryptProb isElem (fun _ m => m) d)
+      (F.elGamalUnitExpGroupAdversary d) false n) = PMF.pure false := by
+  simp only [gameOn, elGamalKeyGenProb, elGamalEncryptProb, elGamalUnitExpGroupAdversary,
+    encodeElGamalPublicKey_eq_encode, pmf_norm, Bool.false_eq_true, ↓reduceIte]
+  refine (PMF.bind_congr_on_support _ _ _ fun a ha => ?_).trans (PMF.bind_const _ _)
+  simp only [F.isWellFormedElGamalPublicKey_of_mem_sampleNonzeroExp hmem n (d n) ha, hvalid,
+    ↓reduceIte, dropDelimited_encProd_encBits, undelimit_encProd_encBits,
+    encodeElGamalEncrypt_encode, elGamalEncrypt, ElGamal.encrypt, F.add_encode, add_zero,
+    (F.encode_injective (d n)).eq_iff, pmf_norm]
+  refine (PMF.bind_congr_on_support _ _ _ fun b _ => congrArg PMF.pure ?_).trans
+    (PMF.bind_const _ _)
+  refine Bool.eq_false_iff.mpr fun h => ?_
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hb1 : (b : ZMod (F.order (d n))) = 1 :=
+    F.smul_generator_injective (d n) (by simpa only [one_smul] using h.1)
+  have heq := h.2
+  rw [hb1, one_smul] at heq
+  exact F.generator_ne_zero (d n) (add_eq_left.mp heq.symm)
+
+private theorem eval_gameOn_unitExpGroup_true
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (valid : ℕ → List Bool → List Bool → List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ)
+    (hvalid : ∀ u m₀ m₁ : F.Carrier (d n),
+      valid n (encProd F.encDesc encBits (d n, F.encode (d n) u))
+        (F.encode (d n) m₀) (F.encode (d n) m₁) = true) :
+    ProbComp.eval (gameOn valid (F.elGamalKeyGenProb d)
+      (F.elGamalEncryptProb isElem (fun _ m => m) d)
+      (F.elGamalUnitExpGroupAdversary d) true n) =
+      (ProbComp.eval (F.sampleNonzeroExp n (d n))).bind fun b =>
+        PMF.pure (decide ((b : ZMod (F.order (d n))) = 1)) := by
+  simp only [gameOn, elGamalKeyGenProb, elGamalEncryptProb, elGamalUnitExpGroupAdversary,
+    encodeElGamalPublicKey_eq_encode, pmf_norm, ↓reduceIte]
+  refine (PMF.bind_congr_on_support _ _ _ fun a ha => ?_).trans (PMF.bind_const _ _)
+  simp only [F.isWellFormedElGamalPublicKey_of_mem_sampleNonzeroExp hmem n (d n) ha, hvalid,
+    ↓reduceIte, dropDelimited_encProd_encBits, undelimit_encProd_encBits,
+    encodeElGamalEncrypt_encode, elGamalEncrypt, ElGamal.encrypt, F.add_encode,
+    (F.encode_injective (d n)).eq_iff, pmf_norm]
+  refine PMF.bind_congr_on_support _ _ _ fun b _ => congrArg PMF.pure (Bool.eq_iff_iff.mpr ?_)
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · exact fun h => F.smul_generator_injective (d n) (by simpa only [one_smul] using h.1)
+  · rintro hb
+    simp [hb]
+
+private theorem inv_order_le_advantage_unitExpGroup
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (valid : ℕ → List Bool → List Bool → List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ)
+    (hvalid : ∀ u m₀ m₁ : F.Carrier (d n),
+      valid n (encProd F.encDesc encBits (d n, F.encode (d n) u))
+        (F.encode (d n) m₀) (F.encode (d n) m₁) = true) :
+    (F.order (d n) : ℝ≥0)⁻¹ ≤
+      Game.advantage
+        (ProbComp.eval (gameOn valid (F.elGamalKeyGenProb d)
+          (F.elGamalEncryptProb isElem (fun _ m => m) d)
+          (F.elGamalUnitExpGroupAdversary d) false n))
+        (ProbComp.eval (gameOn valid (F.elGamalKeyGenProb d)
+          (F.elGamalEncryptProb isElem (fun _ m => m) d)
+          (F.elGamalUnitExpGroupAdversary d) true n)) + 1 / 2 ^ n := by
+  rw [F.eval_gameOn_unitExpGroup_false hmem valid d n hvalid, Game.advantage_pure_false_left,
+    F.eval_gameOn_unitExpGroup_true hmem valid d n hvalid]
+  exact F.inv_order_le_succProbability_sampleNonzeroExp_eq_one_add n (d n)
 
 /-- **Native `INDCPAOn` security of group-element multiplicative ElGamal implies DDH**
 ([BonehShoup2023], Exercise 11.5(b), p. 459): for a polynomial-time group description family
-`d : ℕ → F.Desc` and any admissibility predicate `valid` admitting all pairs of encoded group
-elements at `d n`, `INDCPAOn valid encBits (F.elGamalKeyGenProb d) (F.elGamalEncryptProb
-(fun _ m => m) d)` implies `F.DDH (fun n => PMF.pure (d n))` (without needing a decoder for
-`F.encDesc` or `DecodablePrimeOrderGroupFamily`). Admitting every encoded group-element pair—so
-the reduction's `(encode 0, encode (c • g))` is valid even when serialized wire lengths
-differ—models Attack Game 11.1 and Definition 11.3(2) (pp. 436–438) under a constant
-effective-length function on each public group `F.Carrier (d n)` (§2.3.2, Definition 2.9 and
-Example 2.13(4), pp. 30–31), as opposed to equality of serialized bit lengths. Callers obtain
-`¬ DDH → ¬ INDCPAOn` via `mt`. -/
-theorem ddh_of_indcpaOn_elGamalGroupEncryptProb {d : ℕ → F.Desc}
+`d : ℕ → F.Desc`, subgroup membership predicate `isElem`, and any admissibility predicate `valid`
+admitting all pairs of encoded group elements at `d n`, `INDCPAOn valid encBits
+(F.elGamalKeyGenProb d) (F.elGamalEncryptProb isElem (fun _ m => m) d)` implies
+`F.DDH (fun n => PMF.pure (d n))` (without needing a decoder for `F.encDesc` or
+`DecodablePrimeOrderGroupFamily`). Admitting every encoded group-element pair, so the reduction's
+`(encode 0, encode (c • g))` is valid even when serialized wire lengths differ, models Attack Game
+11.1 and Definition 11.3(2) (pp. 436-438) under a constant effective-length function on each public
+group `F.Carrier (d n)` (§2.3.2, Definition 2.9 and Example 2.13(4), pp. 30-31), as opposed to
+equality of serialized bit lengths. Callers obtain `¬ DDH → ¬ INDCPAOn` via `mt`. -/
+theorem ddh_of_indcpaOn_elGamalGroupEncryptProb
+    {isElem : F.Desc × List Bool → Bool} {d : ℕ → F.Desc}
     {valid : ℕ → List Bool → List Bool → List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hd : ComputableInPolyTime d encUnary F.encDesc)
     (hvalid : ∀ n (u m₀ m₁ : F.Carrier (d n)),
       valid n (encProd F.encDesc encBits (d n, F.encode (d n) u))
         (F.encode (d n) m₀) (F.encode (d n) m₁) = true)
     (hcpa : INDCPAOn valid encBits (F.elGamalKeyGenProb d)
-      (F.elGamalEncryptProb (fun _ m => m) d)) :
+      (F.elGamalEncryptProb isElem (fun _ m => m) d)) :
     F.DDH (fun n => PMF.pure (d n)) := by
+  have hunit := hcpa _ (F.isPPT_elGamalUnitExpGroupAdversary hd)
+  have hord : Negligible fun n => (F.order (d n) : ℝ≥0)⁻¹ := by
+    negligible using fun n => F.inv_order_le_advantage_unitExpGroup hmem valid d n (hvalid n)
   rw [F.ddh_iff_encoded]
   intro W hW
   have _ := hcpa _ (F.isPPT_ddhWordToElGamalAdversary hd hW)
-  negligible using fun n => F.advantage_ddhGame_le_gameOn valid d W n (hvalid n)
+  negligible using fun n => F.advantage_ddhGame_le_gameOn isElem hmem valid d W n (hvalid n)
 
 end PrimeOrderGroupFamily
 
@@ -340,24 +469,25 @@ namespace DecodablePrimeOrderGroupFamily
 variable (F : DecodablePrimeOrderGroupFamily)
 
 /-- **Native `Encryption.INDCPAOn` security of group-element multiplicative ElGamal is equivalent
-to DDH** ([BonehShoup2023], Exercise 11.5(a)–(b), p. 459): for any `DecodablePrimeOrderGroupFamily`
+to DDH** ([BonehShoup2023], Exercise 11.5(a)-(b), p. 459): for any `DecodablePrimeOrderGroupFamily`
 and polynomial-time group description family `d : ℕ → F.Desc`, `(F.elGamalKeyGenProb d,
-F.elGamalEncryptProb (fun _ m => m) d)` satisfies `INDCPAOn (F.elGamalGroupValid d) encBits` if and
-only if `F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n))` holds. Here `elGamalGroupValid`
-accepts every pair of encoded elements of `F.Carrier (d n)`, modeling Attack Game 11.1 and
-Definition 11.3(2) (pp. 436–438) under a constant effective-length function on each public group
-(§2.3.2, Definition 2.9 and Example 2.13(4), pp. 30–31)—so `(encode 0, encode (c • g))` is
-admissible in the reverse reduction even when serialized wire lengths differ—rather than requiring
-equal serialized bit lengths. This equivalence is asymptotic; the exact concrete forward bound `2ε`
-of Exercise 11.5(a) remains open. When DDH fails in `d`, multiplicative ElGamal is not semantically
-secure (`mt (F.indcpaOn_elGamalGroupEncryptProb_iff_ddh hd).mp`). -/
+F.elGamalEncryptProb F.isElem (fun _ m => m) d)` satisfies `INDCPAOn (F.elGamalGroupValid d)
+encBits` if and only if `F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n))` holds. Here
+`elGamalGroupValid` accepts every pair of encoded elements of `F.Carrier (d n)`, modeling Attack
+Game 11.1 and Definition 11.3(2) (pp. 436-438) under a constant effective-length function on each
+public group (§2.3.2, Definition 2.9 and Example 2.13(4), pp. 30-31), so
+`(encode 0, encode (c • g))` is admissible in the reverse reduction even when serialized wire
+lengths differ, rather than requiring equal serialized bit lengths. This equivalence is asymptotic;
+the exact concrete forward bound `2ε` of Exercise 11.5(a) remains open. When DDH fails in `d`,
+multiplicative ElGamal is not semantically secure
+(`mt (F.indcpaOn_elGamalGroupEncryptProb_iff_ddh hd).mp`). -/
 theorem indcpaOn_elGamalGroupEncryptProb_iff_ddh {d : ℕ → F.Desc}
     (hd : ComputableInPolyTime d encUnary F.encDesc) :
     INDCPAOn (F.elGamalGroupValid d) encBits (F.elGamalKeyGenProb d)
-        (F.elGamalEncryptProb (fun _ m => m) d) ↔
+        (F.elGamalEncryptProb F.isElem (fun _ m => m) d) ↔
       F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n)) :=
-  ⟨F.toPrimeOrderGroupFamily.ddh_of_indcpaOn_elGamalGroupEncryptProb hd fun _ _ m₀ m₁ => by
-      simp only [elGamalGroupValid, F.isElem_encode, Bool.and_self],
+  ⟨F.toPrimeOrderGroupFamily.ddh_of_indcpaOn_elGamalGroupEncryptProb F.isElem_eq_true_iff hd
+      fun _ _ m₀ m₁ => by simp only [elGamalGroupValid, F.isElem_encode, Bool.and_self],
    fun hDDH => DDH.indcpaOn_elGamalGroupEncryptProb hDDH hd⟩
 
 end DecodablePrimeOrderGroupFamily

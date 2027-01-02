@@ -45,8 +45,9 @@ Completes the initialization and push-back side of the shared level-1 root value
   `rootSlabPot_pop_demote`, `rootSlabPot_le_count`: potential invariants.
 * `RootPoolRep.preserveOldSlabs`, `RootPoolRep.preserveSlabs_of_tailOp`: representation
   preservation across old-slab directory and slot updates.
-* `rootPoolPot_congr_cnts`, `rootPoolPot_update_le`: `rootPoolPot` congruence on counts below
-  `e.numRoots`, and single-root hysteresis potential lifting to `rootPoolPot`.
+* `rootPoolPot_congr_cnts`, `rootPoolPot_le_poolCap`, `rootPoolPot_update_le`: `rootPoolPot`
+  congruence on counts below `e.numRoots`, upper bound by `e.poolCap` under `RootPoolRep`, and
+  single-root hysteresis potential lifting to `rootPoolPot`.
 * `poolInitDir_framedTriple`, `realizesBounded_poolInitDirGen`: `Memory.FramedTriple` and
   `RealizesBounded .exact` certificates for `poolInitDirGenProg`.
 * `poolPushBack_framedTriple`, `realizesBounded_poolPushBackGen`: `Memory.FramedTriple` (including
@@ -136,6 +137,14 @@ theorem rootPoolPot_congr_cnts {e : RootPoolEnv} {c₁ c₂ : ℕ → ℕ} {m : 
     (hc : ∀ u < e.numRoots, c₁ u = c₂ u) :
     rootPoolPot e c₁ m = rootPoolPot e c₂ m :=
   Finset.sum_congr rfl fun u hu => by rw [hc u (Finset.mem_range.mp hu)]
+
+/-- Under `RootPoolRep`, the total `rootPoolPot` across all buckets is at most `e.poolCap`. -/
+theorem rootPoolPot_le_poolCap {valCap : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
+    {vals : ℕ → ℕ → ℕ} {mem : ℕ → ℕ} (hrep : RootPoolRep valCap e counts vals mem) :
+    rootPoolPot e counts mem ≤ e.poolCap := by
+  refine (Finset.sum_le_sum fun u hu => ?_).trans hrep.sum_le
+  obtain ⟨_, hqK, _, _⟩ := hrep.root_bounds u (mem_range.mp hu)
+  exact rootSlabPot_le_count hqK
 
 /-! ## Section 2: `O(N_1)` Directory Initialization (`poolInitDirGenProg`) -/
 

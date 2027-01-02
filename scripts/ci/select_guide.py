@@ -29,12 +29,12 @@ import sys
 from typing import NamedTuple
 
 try:
-    from .select_checks import is_subtree_agents_md
+    from .select_checks import is_bib_path, is_subtree_agents_md, manual_markdown_path
 except ImportError:
     _CI_DIR = str(Path(__file__).resolve().parent)
     if _CI_DIR not in sys.path:
         sys.path.insert(0, _CI_DIR)
-    from select_checks import is_subtree_agents_md
+    from select_checks import is_bib_path, is_subtree_agents_md, manual_markdown_path
 
 
 RENDER_FILES = frozenset({
@@ -57,12 +57,10 @@ SAFE_NON_LIBRARY_PATHS = frozenset({
     "AGENTS.md",
     "CONTRIBUTING.md",
     "ROADMAP.md",
-    "references.bib",
 })
 SAFE_NON_LIBRARY_DIRS = (
     "CslibFrontierTests/",
     "CslibFrontierResults/",
-    "bib/",
     "policy/",
     "results/",
     "roadmap/",
@@ -395,12 +393,17 @@ def guide_import_closure(root: Path) -> set[str]:
     guide_files.sort()
     if not guide_files:
         raise AmbiguousHeader("no Lean files under guide/")
+    return library_import_closure(root, guide_files)
+
+
+def library_import_closure(root: Path, sources: list[Path]) -> set[str]:
+    """Collect transitive CslibFrontier imports of standalone clients such as the guide."""
     closure: set[str] = set()
     queue: deque[str] = deque()
-    for gf in guide_files:
-        for mod in parse_header_imports(gf):
+    for source in sources:
+        for mod in parse_header_imports(source):
             if mod.split(".", 1)[0] in ("CslibFrontierResults", "CslibFrontierTests"):
-                raise AmbiguousHeader(f"guide imports non-library module: {mod}")
+                raise AmbiguousHeader(f"{source} imports non-library module: {mod}")
             if mod == "CslibFrontier" or mod.startswith("CslibFrontier."):
                 if mod not in closure:
                     closure.add(mod)
@@ -412,7 +415,7 @@ def guide_import_closure(root: Path) -> set[str]:
         mod = queue.popleft()
         if mod == "CslibFrontier":
             # Importing the root aggregate drags in the entire library.
-            raise AmbiguousHeader("guide transitively imports the root aggregate CslibFrontier")
+            raise AmbiguousHeader("client transitively imports the root aggregate CslibFrontier")
         rel = Path(*mod.split(".")).with_suffix(".lean")
         target = root / rel
         if not target.is_file() or target.is_symlink():
@@ -457,8 +460,10 @@ def is_render_trigger(path: str) -> bool:
 
 
 def is_safe_non_library(path: str) -> bool:
-    if path in SAFE_NON_LIBRARY_PATHS or is_subtree_agents_md(path):
+    if path in SAFE_NON_LIBRARY_PATHS or is_subtree_agents_md(path) or is_bib_path(path):
         return True
+    if path.startswith("manual/sources/"):
+        return manual_markdown_path(path)
     return any(path.startswith(prefix) for prefix in SAFE_NON_LIBRARY_DIRS)
 
 

@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Frontier.Quantum.WireNetwork.ActiveSplit
 public import CslibFrontier.Computability.Circuit.Frontier.Quantum.WireNetwork.Observables
 import CslibFrontier.Tactic.SumRing
-import Mathlib.Data.Fintype.Sum
 
 /-!
 # Single-cut acceptance-probability, correlation, and sign-rank bounds
@@ -207,8 +206,7 @@ theorem signRank_uqp_le_of_capped {n N : ℕ}
     (hloc_out : ∀ v x y₁ y₂ γ, (∀ q, outVert q = v → y₁ q = y₂ q) → F v x y₁ γ = F v x y₂ γ)
     (hloc_edge : ∀ v x y γ₁ γ₂, Set.EqOn γ₁ γ₂ (G.incidenceSet v) → F v x y γ₁ = F v x y γ₂)
     {f : (Fin n → Bool) → Bool} {θ : ℝ}
-    (huqp : ∀ x, (if f x then θ < quantumAcceptProb C q_out e x₀ x
-      else quantumAcceptProb C q_out e x₀ x < θ))
+    (huqp : ∀ x, θ < quantumAcceptProb C q_out e x₀ x ↔ f x = true)
     (P : Set V_fin) :
     let X : Set (Fin n) := {i | inVert ⟨e i, heA ⟨i, rfl⟩⟩ ∈ P}
     Communication.signRank (fun (a : X → Bool) (b : ↥Xᶜ → Bool) =>
@@ -217,16 +215,97 @@ theorem signRank_uqp_le_of_capped {n N : ℕ}
   classical
   intro X
   let glueX := (Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool).symm
+  let S : Finset (Fin n → Bool) := Finset.univ.filter fun x => f x = true
+  let θ' : ℝ := if hS : S.Nonempty then
+    (θ + S.inf' hS (quantumAcceptProb C q_out e x₀)) / 2 else θ + 1
+  have hstrict (x : Fin n → Bool) :
+      if f x then θ' < quantumAcceptProb C q_out e x₀ x
+      else quantumAcceptProb C q_out e x₀ x < θ' := by
+    cases hf : f x
+    · have hle : quantumAcceptProb C q_out e x₀ x ≤ θ :=
+        not_lt.mp fun hlt => by simp [(huqp x).mp hlt] at hf
+      simp only [Bool.false_eq_true, ↓reduceIte, θ']
+      split_ifs with hS
+      · have hlt_inf : θ < S.inf' hS (quantumAcceptProb C q_out e x₀) :=
+          (Finset.lt_inf'_iff hS).mpr fun y hy => (huqp y).mpr (Finset.mem_filter.mp hy).2
+        linarith
+      · linarith
+    · have hxS : x ∈ S := Finset.mem_filter.mpr ⟨Finset.mem_univ x, hf⟩
+      have hS : S.Nonempty := ⟨x, hxS⟩
+      have hlt_inf : θ < S.inf' hS (quantumAcceptProb C q_out e x₀) :=
+        (Finset.lt_inf'_iff hS).mpr fun y hy => (huqp y).mpr (Finset.mem_filter.mp hy).2
+      have hinf_le :
+          S.inf' hS (quantumAcceptProb C q_out e x₀) ≤ quantumAcceptProb C q_out e x₀ x :=
+        Finset.inf'_le _ hxS
+      simp only [↓reduceIte, θ', hS, ↓reduceDIte]
+      linarith
   obtain ⟨κ, _, U_sr, V_sr, hcard_κ, hUV⟩ := exists_quantumAcceptProb_affine_mul x₀ heA hqA
-    hsplit G inVert outVert F hcontract hloc_in hloc_out hloc_edge P (-1) θ
+    hsplit G inVert outVert F hcontract hloc_in hloc_out hloc_edge P (-1) θ'
   have hrep : Communication.SignRepresents (U_sr * V_sr) (fun a b => f (glueX (a, b))) := by
     refine Communication.SignRepresents.iff_lt.mpr fun a b => ?_
     rw [hUV a b]
-    have hu := huqp (glueX (a, b))
+    have hu := hstrict (glueX (a, b))
     cases hf_ab : f (glueX (a, b))
-    · simp only [hf_ab, Bool.false_eq_true, ↓reduceIte] at hu ⊢; linarith
-    · simp only [hf_ab, ↓reduceIte] at hu ⊢; linarith
+    · simp only [hf_ab, Bool.false_eq_true, ↓reduceIte] at hu ⊢
+      linarith
+    · simp only [hf_ab, ↓reduceIte] at hu ⊢
+      linarith
   exact (Communication.signRank_le_card_of_mul hrep).trans hcard_κ
 
+/-- Positive and negative `UQP` threshold-tie witness: a single controlled-Hadamard gate on
+`(0, 1)` with ancilla `|1⟩` achieves `quantumAcceptProb = 1 > 1 / 2` on `x 0 = false` and exact
+tie `quantumAcceptProb = 1 / 2` on `x 0 = true`, satisfying the standard asymmetric threshold
+condition `1 / 2 < prob x ↔ !x 0 = true` while failing strict `< 1 / 2` on the `false` input. -/
+private example :
+    let e : Fin 1 ↪ Fin 2 := ⟨fun _ => 0, fun a b _ => Subsingleton.elim a b⟩
+    let x₀ : Fin 2 → Bool := fun _ => true
+    let ch : Quantum.PlacedGate 2 :=
+      ⟨2, Quantum.Gate.controlled Quantum.Gate.hadamard, ⟨![0, 1], by decide⟩⟩
+    let C : Quantum.Circuit 2 := [ch]
+    let f : (Fin 1 → Bool) → Bool := fun x => !x 0
+    AllBondRankTwo C ∧
+      (∀ x, (1 / 2 : ℝ) < quantumAcceptProb C 1 e x₀ x ↔ f x = true) ∧
+      quantumAcceptProb C 1 e x₀ (fun _ => true) = 1 / 2 ∧
+      ¬ (∀ x, if f x then (1 / 2 : ℝ) < quantumAcceptProb C 1 e x₀ x
+        else quantumAcceptProb C 1 e x₀ x < 1 / 2) := by
+  intro e x₀ ch C f
+  have hamp (x : Fin 1 → Bool) (y : Fin 2 → Bool) :
+      (C.run (Quantum.glue e x x₀)).ofLp y =
+        (Quantum.Gate.controlled Quantum.Gate.hadamard : Matrix _ _ ℂ)
+          (fun i => y (![0, 1] i)) (fun i => Quantum.glue e x x₀ (![0, 1] i)) := by
+    simp only [C, Quantum.Circuit.run, Quantum.Circuit.eval_cons, Quantum.Circuit.eval_nil,
+      Quantum.PlacedGate.eval_ket_apply, Quantum.PlacedGate.matrix_apply, ch]
+    rw [ite_eq_left]
+    · rfl
+    · intro j hj
+      fin_cases j
+      · exact absurd ⟨0, rfl⟩ hj
+      · exact absurd ⟨1, rfl⟩ hj
+  have hprob (x : Fin 1 → Bool) :
+      quantumAcceptProb C 1 e x₀ x = if x 0 then 1 / 2 else 1 := by
+    have h0 : Quantum.glue e x x₀ 0 = x 0 := Quantum.glue_apply_emb e x x₀ 0
+    have h1 : Quantum.glue e x x₀ 1 = true := Quantum.glue_of_not e x x₀ (by decide)
+    rw [quantumAcceptProb, Quantum.measureProb, Finset.sum_filter,
+      Fintype.sum_eq_single (![x 0, true] : Fin 2 → Bool)]
+    · simp only [Matrix.cons_val_one, Matrix.cons_val_zero, ↓reduceIte, hamp,
+        Quantum.Gate.controlled_apply]
+      cases hx : x 0 <;>
+        simp [h0, h1, hx, Quantum.Gate.hadamard, Quantum.Gate.hadamardMatrix, norm_inv,
+          Complex.norm_real, Real.norm_of_nonneg (Real.sqrt_nonneg 2),
+          Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+    · intro y hy
+      by_cases hy1 : y 1 = true
+      · have hy0 : y 0 ≠ x 0 := fun h => hy (funext fun i => by fin_cases i <;> simp [h, hy1])
+        simp [hy1, hamp, Quantum.Gate.controlled_apply, h0, hy0]
+      · simp [hy1]
+  have hbond : AllBondRankTwo C := fun g hg => by
+    simp only [C, List.mem_cons, List.not_mem_nil, or_false] at hg
+    subst hg
+    exact ⟨by decide, fun _ => controlled_hasBondRankTwo _⟩
+  refine ⟨hbond, fun x => ?_, by simp [hprob], fun hstrict => ?_⟩
+  · cases hx : x 0 <;> simp [hprob, f, hx]
+    norm_num
+  · have hbad := hstrict (fun _ => true)
+    simp [f, hprob] at hbad
 
 end Cslib.Circuits.Frontier

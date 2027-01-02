@@ -79,7 +79,7 @@ theorem runFrom_mark (coins input outer : List Bool) :
 /-- Pair preparation reaches its exact output words on the reserved tapes. -/
 theorem runFrom_prepare (prepare : MultiTapeTM (r + 2) Bool PrepareState)
     (coins input outer : List Bool) (t s : ℕ)
-    (h : TransformsTapes prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
+    (h : TransformsInSpace prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
       (fun _ _ ws' emitted =>
         ws' = Fin.append (fun _ : Fin r => []) ![coins, input] ∧ emitted = []) t s) :
     (prepare.extendTapes (prepareTapes k r)).runFrom

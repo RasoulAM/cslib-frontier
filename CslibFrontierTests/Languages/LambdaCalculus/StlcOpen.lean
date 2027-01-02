@@ -7,7 +7,7 @@ Authors: Win Wang
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.ParallelOpen
+import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.PrincipalCREW
 meta import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.ResolvedRows
 import Mathlib.Tactic.FinCases
 
@@ -153,16 +153,16 @@ private theorem impossible (f x : Fin 3) (wrong : f = 0 ∨ x = 1) :
   · cases impossible
   · fin_cases f <;> cases impossible
 
-variable {rule : WriteRule} {M P w : ℕ}
+variable {rule : WriteRule} {M P w logPower : ℕ}
 
-private def input (solver : OpenSolver rule 6 M P w) (f x : Fin 3) : Memory M w :=
+private def input (solver : OpenSolver rule 6 M P w logPower) (f x : Fin 3) : Memory M w :=
   solver.binary.layout.compiler.input (rows f x) ⟨0, Nat.two_pow_pos _⟩
 
-private theorem encoded (solver : OpenSolver rule 6 M P w) (f x : Fin 3) :
+private theorem encoded (solver : OpenSolver rule 6 M P w logPower) (f x : Fin 3) :
     solver.binary.layout.compiler.Encodes (input solver f x) (rows f x) :=
   solver.binary.layout.compiler.encodes_input _ _ solver.binary.width
 
-private def Success (solver : OpenSolver rule 6 M P w) : Prop :=
+private def Success (solver : OpenSolver rule 6 M P w logPower) : Prop :=
   (solver.program (table 2 0).fit).FramedSpec rule (input solver 2 0) Set.univ (solver.limit 2)
     (fun m => PinCheck.Accepts solver.buffer m ∧
       ∃ (labels : Fin 18 → Fin 18)
@@ -170,7 +170,7 @@ private def Success (solver : OpenSolver rule 6 M P w) : Prop :=
         solver.binary.layout.finish.round.graph.components.ReadsFlatLabels m labels ∧
         AtomCheck.readType names dag labels ((source 2 0).ports .result) = .base (.inl 1))
 
-private theorem success (solver : OpenSolver rule 6 M P w) : Success solver := by
+private theorem success (solver : OpenSolver rule 6 M P w logPower) : Success solver := by
   obtain ⟨d, hd, spec⟩ := solver.of_typing (table 2 0) _ (encoded solver 2 0) typed
   have : d = 1 := by exact_mod_cast hd.symm.trans depth
   subst d
@@ -179,11 +179,11 @@ private theorem success (solver : OpenSolver rule 6 M P w) : Success solver := b
   obtain ⟨labels, dag, flat, joint⟩ := result.joint_readback (table 2 0) accepted
   exact ⟨accepted, labels, dag, flat, (types joint).2.2⟩
 
-private def Rejection (solver : OpenSolver rule 6 M P w) (f x : Fin 3) : Prop :=
+private def Rejection (solver : OpenSolver rule 6 M P w logPower) (f x : Fin 3) : Prop :=
   (solver.program (table f x).fit).FramedSpec rule (input solver f x) Set.univ
     (solver.limit 19) (fun m => ¬PinCheck.Accepts solver.buffer m)
 
-private theorem rejection (solver : OpenSolver rule 6 M P w) (f x : Fin 3)
+private theorem rejection (solver : OpenSolver rule 6 M P w logPower) (f x : Fin 3)
     (wrong : f = 0 ∨ x = 1) : Rejection solver f x :=
   (solver.decides_typing (table f x) (wf f x) _ (encoded solver f x)).map
     fun {_} status => mt status.mp (impossible f x wrong)
@@ -199,6 +199,23 @@ example : Rejection (openMinCrcwSolver (crcwWorkspaceWords_le 6) (crcwWidth 6)) 
 
 example : Rejection (openCrewSolver (crewWorkspaceWords_le 6) (crewWidth 6)) 0 1 :=
   rejection _ _ _ (.inl rfl)
+
+example : Success (CHL.openSolver 6) := success _
+
+-- At depth one, the logarithm is measured on the six rows without padding.
+example : ∃ out : Result (CHL.shared 6) (CHL.bits 6),
+    ((CHL.openSolver 6).program (table 2 0).fit).run .crew
+      (input (CHL.openSolver 6) 2 0) = some out ∧
+    out.usage.time ≤ 5242936 * Nat.clog 2 6 := by
+  have valid := encoded (CHL.openSolver 6) 2 0
+  obtain ⟨out, ran, _⟩ := (CHL.of_context (table 2 0) le_rfl).run _ valid
+  refine ⟨out, ran, ?_⟩
+  simpa only [Nat.mul_one] using
+    CHL.open_time_of_pos (table 2 0) le_rfl valid ran (D := 1) depth (by decide)
+
+example : Rejection (CHL.openSolver 6) 2 1 := rejection _ _ _ (.inr rfl)
+
+example : Rejection (CHL.openSolver 6) 0 1 := rejection _ _ _ (.inl rfl)
 
 -- Refer to any binder of an arbitrarily long stack of atoms. No arrow
 -- is introduced by the encoding, even when several binders share a type.
@@ -223,12 +240,28 @@ example {xs : List (Fin 2)} {i : ℕ} (hi : i < xs.length)
     {root : Fin n} {names : Fin k ↪ Fin 2}
     {src : ResolvedLayout rows scope root (.bvar i : Term ℕ)}
     (ctx : ContextLayout src names (schematicStack (xs.map Ty.base) Empty))
-    (solver : OpenSolver rule n M P w)
+    (solver : OpenSolver rule n M P w logPower)
     (mem : Memory M w) (valid : solver.binary.layout.compiler.Encodes mem rows) :
     (solver.program ctx.fit).FramedSpec rule mem Set.univ (solver.limit 1)
       (fun out => PinCheck.Accepts solver.buffer out ∧
         AtomCheck.Result solver.binary.layout ctx.fit solver.buffer (Fin 2) rows out 1) :=
   solver.of_openPrincipalDepth ctx mem valid (D := 0) (atomic_depth hi)
+
+-- The logarithmic estimate still charges the single peeling wave and pin check at depth zero.
+example {xs : List (Fin 2)} {i : ℕ} (hi : i < xs.length)
+    {n k : ℕ} {rows : Fin n → ScopedRow n} {scope : List (Fin n)}
+    {root : Fin n} {names : Fin k ↪ Fin 2}
+    {src : ResolvedLayout rows scope root (.bvar i : Term ℕ)}
+    (ctx : ContextLayout src names (schematicStack (xs.map Ty.base) Empty))
+    {mem : Memory (CHL.shared n) (CHL.bits n)}
+    (valid : (CHL.closedSolver n).layout.compiler.Encodes mem rows) :
+    ∃ out, ((CHL.openSolver n).program ctx.fit).run .crew mem = some out ∧
+      PinCheck.Accepts (CHL.openSolver n).buffer out.memory ∧
+      out.usage.time ≤ 1310734 * Nat.clog 2 (n + 2) := by
+  have depth : openPrincipalDepth _ _ = ↑(0 : ℕ) := atomic_depth hi
+  obtain ⟨out, ran, _, _, ok, _⟩ :=
+    (CHL.openSolver n).of_openPrincipalDepth ctx mem valid depth
+  exact ⟨out, ran, ok, by simpa using CHL.open_time ctx le_rfl valid ran depth⟩
 
 -- Close the outer free name under a local abstraction.
 example : ∃ (n k : ℕ) (rows : Fin n → ScopedRow n) (scope : List (Fin n))
@@ -309,7 +342,7 @@ variable {n k : ℕ} {rows : Fin n → ScopedRow n} {scope : List (Fin n)}
   {root : Fin n} {names : Fin k ↪ Fin 2} {src : ResolvedLayout rows scope root left}
 
 private def SpecializesX (ctx : ContextLayout src names template)
-    (solver : OpenSolver rule n M P w) : Prop :=
+    (solver : OpenSolver rule n M P w logPower) : Prop :=
   let mem := solver.binary.layout.compiler.input rows ⟨0, Nat.two_pow_pos w⟩
   ∃ out, (solver.program ctx.fit).run rule mem = some out ∧
     PinCheck.Accepts solver.buffer out.memory ∧ ∃ (labels : Fin (3 * n) → Fin (3 * n))
@@ -321,7 +354,7 @@ private def SpecializesX (ctx : ContextLayout src names template)
       ty (src.ports .result) = .arrow (.base (.inl 1)) (.base (.inl 0))
 
 private theorem specializesX {ctx : ContextLayout src names template}
-    {solver : OpenSolver rule n M P w} {S a b lanes shared live width : ℕ}
+    {solver : OpenSolver rule n M P w logPower} {S a b lanes shared live width : ℕ}
     (h : OpenSolver.Infers ctx solver S a b lanes shared live width) : SpecializesX ctx solver := by
   obtain ⟨inst, ann, _, valid⟩ := separate.1
   have finite := openPrincipalDepth_lt_top_of_satisfies inst valid
@@ -348,10 +381,12 @@ example : ∃ (n k : ℕ) (rows : Fin n → ScopedRow n) (scope : List (Fin n))
     (r : Fin n) (names : Fin k ↪ Fin 2) (src : ResolvedLayout rows scope r left)
     (ctx : ContextLayout src names template),
     SpecializesX ctx (openMinCrcwSolver (crcwWorkspaceWords_le n) (crcwWidth n)) ∧
-    SpecializesX ctx (openCrewSolver (crewWorkspaceWords_le n) (crewWidth n)) := by
-  obtain ⟨_, _, _, _, _, _, _, ctx, _, both⟩ :=
+    SpecializesX ctx (openCrewSolver (crewWorkspaceWords_le n) (crewWidth n)) ∧
+    SpecializesX ctx (CHL.openSolver n) := by
+  obtain ⟨_, _, _, _, _, _, _, ctx, size, both⟩ :=
     OpenSolver.compact (Δ := template) (t := left) rfl (by decide)
-  exact ⟨_, _, _, _, _, _, _, ctx, specializesX both.minCrcw, specializesX both.crew⟩
+  exact ⟨_, _, _, _, _, _, _, ctx, specializesX both.minCrcw, specializesX both.crew,
+    specializesX (CHL.of_context ctx size)⟩
 
 private theorem incompatible : openPrincipalDepth template (.app left right) = ⊤ := by
   by_contra ne
@@ -370,7 +405,7 @@ private theorem incompatible : openPrincipalDepth template (.app left right) = �
 
 example {n k : ℕ} {rows : Fin n → ScopedRow n} {scope : List (Fin n)} {root : Fin n}
     {names : Fin k ↪ Fin 2} {src : ResolvedLayout rows scope root (.app left right)}
-    (ctx : ContextLayout src names template) (solver : OpenSolver rule n M P w)
+    (ctx : ContextLayout src names template) (solver : OpenSolver rule n M P w logPower)
     (mem : Memory M w) (valid : solver.binary.layout.compiler.Encodes mem rows) :
     (solver.program ctx.fit).FramedSpec rule mem Set.univ (solver.limit (3 * n + 1))
       (fun out => ¬PinCheck.Accepts solver.buffer out) :=
@@ -378,6 +413,51 @@ example {n k : ℕ} {rows : Fin n → ScopedRow n} {scope : List (Fin n)} {root 
     (status.1.mp accepted).ne incompatible
 
 end Shared
+
+-- One free name alone has a principal unknown, and every ordinary choice
+-- for its type specializes the result at the original source port.
+example :
+    let Γ : Context ℕ (Ty (Unit ⊕ ℕ)) := [⟨7, .base (.inr 7)⟩]
+    let s := closeStack 0 Γ.keys (.fvar 7)
+    openPrincipalDepth (stackOf Γ) s = 0 ∧
+    ∃ (n k : ℕ) (rows : Fin n → ScopedRow n) (scope : List (Fin n)) (r : Fin n)
+      (names : Fin k ↪ Unit) (src : ResolvedLayout rows scope r s)
+      (ctx : ContextLayout src names (stackOf Γ)) (mem : Memory (CHL.shared n) (CHL.bits n)),
+    n ≤ 2 ∧ (CHL.closedSolver n).layout.compiler.Encodes mem rows ∧
+    ∃ out, ((CHL.openSolver n).program ctx.fit).run .crew mem = some out ∧
+      PinCheck.Accepts (CHL.openSolver n).buffer out.memory ∧
+      ∃ (labels : Fin (3 * n) → Fin (3 * n))
+        (dag : WellFounded (AtomCheck.returned (CHL.closedSolver n).layout Unit out.memory).Child),
+        (CHL.closedSolver n).layout.finish.round.graph.components.ReadsFlatLabels
+          out.memory labels ∧
+        ∀ A : Ty (Unit ⊕ Unit), ∃ σ : Fin (3 * n) → Ty (Unit ⊕ Unit),
+          (AtomCheck.readType names dag labels (ScopedRow.resultPort r)).subst σ = A := by
+  intro Γ s
+  have depth : openPrincipalDepth (stackOf Γ) s = 0 := by
+    change openPrincipalDepth (stackOf Γ) (.bvar 0 : Term ℕ) = 0
+    let X : Ty (Unit ⊕ Unit) := .base (.inr ())
+    have inst : StackInstance (stackOf Γ) [X] := ⟨fun _ => X, rfl⟩
+    let a : TypeAssignment (Unit ⊕ Unit) (.bvar 0 : Term ℕ) := .bvar X
+    refine le_antisymm (openPrincipalDepth_le (a := a) (d := 0) inst rfl ?_ ?_) bot_le
+    · intro B hb
+      obtain rfl := List.mem_singleton.1 hb
+      exact le_rfl
+    · intro i
+      cases i
+      exact le_rfl
+  have h := CHL.compact_free (t := (.fvar 7 : Term ℕ)) Unit ((Term.lcAt_iff_LC _).mp rfl)
+  simp only [Term.fv, Finset.toList_singleton, List.map_singleton] at h
+  obtain ⟨wf, _, back, n, k, rows, scope, r, names, src, ctx, size, machine⟩ := h
+  obtain ⟨mem, valid⟩ := machine.encoded
+  obtain ⟨out, ran, _, _, _, accepted, ok⟩ := machine.run mem valid
+  have typed (A : Ty (Unit ⊕ Unit)) : Typing (substContext Γ (fun _ => A)) (.fvar 7) A :=
+    .var (by change [7].Nodup; decide) (List.mem_cons_self ..)
+  have opened (A : Ty (Unit ⊕ Unit)) := back.symm ▸ typed A
+  obtain ⟨_, _, labels, dag, flat, joint⟩ := ok 0 depth
+  refine ⟨depth, n, k, rows, scope, r, names, src, ctx, mem, size, valid,
+    out, ran, accepted.mpr (depth.trans_lt (by simp)), labels, dag, flat, fun A => ?_⟩
+  obtain ⟨σ, _, result⟩ := (joint.typing_iff wf (fun _ => A)).mp (opened A)
+  exact ⟨σ, by simpa only [Function.comp_apply, src.ports_result] using result⟩
 
 namespace ResolveValidation
 

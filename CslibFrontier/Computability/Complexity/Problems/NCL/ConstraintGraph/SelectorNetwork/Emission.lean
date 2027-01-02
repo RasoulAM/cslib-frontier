@@ -126,7 +126,7 @@ private theorem enumerated_vertices {a b : List Color} (D : Diagram Prim a b)
     (List.ofFn (Diagram.vertexEquiv Prim.interp D).symm).map (fun w => f (D.graph Prim.interp w)) =
       (D.vertexList Prim.interp).map f := by
   rw [List.map_ofFn]
-  simp only [Function.comp_def, ← get_vertexList, List.ofFn_comp', List.ofFn_get]
+  simp only [Function.comp_def, ← get_vertexList, List.ofFn_comp, List.ofFn_get]
 
 /-- Complete portable emission is the original standard graph with sparse edge names. -/
 private theorem rawVertices_eq

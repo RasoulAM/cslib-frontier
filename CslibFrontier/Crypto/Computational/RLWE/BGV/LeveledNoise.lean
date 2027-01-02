@@ -232,9 +232,8 @@ private theorem bgvLeveled_decrypt_eq {d t L ℓ m B_in : ℕ} (P : LeveledParam
           castPoly_smul_self, add_zero],
         fun i => (abs_encrypt_phase_le (inputs' ⟨idx, h⟩) (he_in ⟨idx, h⟩) i).trans
           (by exact_mod_cast hfresh_bd (Nat.ne_of_gt (Nat.zero_lt_of_lt h)))⟩
-    else ⟨0, by simp only [cts, h, ↓reduceDIte, phase_encrypt,
-        show centerLiftPoly (0 : Negacyclic (ZMod t) d) = 0 from
-          Negacyclic.ext (funext fun _ => by simp), smul_zero, add_zero],
+    else ⟨0, by simp only [cts, h, ↓reduceDIte, phase_encrypt, centerLiftPoly_zero, smul_zero,
+        add_zero],
         by simp only [zeroPadNat_of_not_lt _ h, map_zero], fun _ => by simp⟩
   obtain ⟨v, hph, hmod, hv⟩ := circuit_eval_phase_and_noise_le P s_int hs rlkG e_rlk' hvalid_rlk
     (zeroPadNat inputs') cts hvalid_fresh c

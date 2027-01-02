@@ -28,10 +28,10 @@ This module provides the path-level covering and absorption infrastructure used 
 3. **Non-vacuous path-tail coverings** (`MultiSortedCSP.exists_pathTailCovering`): given a valid
    closed path `q` at `x₀` with `∀ s ∈ q, s.srcPos ≠ s.dstPos` whose `pathRel d q` covers
    `J.domSet d x₀.val` from `B`, constructs a well-formed covering instance `J'` with covering
-   morphism `φ : Fin J'.numVars → Fin J.numVars`, base embedding `incl`, fresh spine
-   `v : Fin (q.length + 1) → Fin J'.numVars` from `root = v 0` to `incl x₀`, lifted path `q'`
-   matching `stepRel` and `pathRel`, solution pullback along `incl`, and solution lifting into
-   `σ' root ∈ B`.
+   morphism `φ : Fin J'.numVars → Fin J.numVars`, base embedding covering `J.IsCovering d J' incl`,
+   fresh spine `v : Fin (q.length + 1) → Fin J'.numVars` from `root = v 0` to `incl x₀`, lifted
+   path `q'` matching `stepRel` and `pathRel`, solution pullback along `incl`, and solution lifting
+   into `σ' root ∈ B`.
 
 Background algebraic definitions follow [Barto and Kozik][BartoKozik2012] and
 [Barto, Krokhin, and Willard][BartoKrokhinWillard2017].
@@ -43,7 +43,8 @@ Background algebraic definitions follow [Barto and Kozik][BartoKozik2012] and
 * `Cslib.Complexity.FinCSP.MultiSortedCSP.isAbsorbingInBy_pathRel_image`: forward propagation of
   `IdemAlg.IsAbsorbingInBy` along `pathRel`.
 * `Cslib.Complexity.FinCSP.MultiSortedCSP.exists_pathTailCovering`: construction of the path-tail
-  covering `(J', φ, incl, root, q', v)` from a closed path with nontrivial step positions.
+  covering `(J', φ, incl, root, q', v)` (with base-embedding covering `J.IsCovering d J' incl`)
+  from a closed path with nontrivial step positions.
 
 ## References
 
@@ -474,6 +475,22 @@ theorem pathTailInst_solution_lift {d : ℕ} {J : MultiSortedCSP}
         · exact (hσ'_v _).trans ((hdst k).symm.trans (congrArg (tup k) (Fin.ext h2.symm)))
         · simp only [σ', Equiv.symm_apply_apply]
 
+/-- The base embedding `pathTailIncl J q` is a covering morphism from `J` into `pathTailInst`. -/
+theorem pathTailInst_incl_isCovering {d : ℕ} {J : MultiSortedCSP} (x₀ : Fin J.numVars)
+    (q : List PathStep)
+    (hJsc : ∀ c ∈ J.constraints, ∀ v ∈ c.scope, v < J.numVars)
+    (hscope : ∀ s ∈ q, ∀ v ∈ s.constraint.scope, v < J.numVars)
+    (u : Fin (q.length + 1) → Fin J.numVars) :
+    J.IsCovering d (pathTailInst J x₀ q hJsc hscope u) (pathTailIncl J q) := by
+  refine ⟨fun x => ((pathTailInst_domSet x₀ q hJsc hscope u _).trans
+    (congrArg (fun v => J.domSet d v.val) (pathTailPhi_incl x))).symm, fun c hc => ?_⟩
+  refine ⟨pathTailBaseConstraint J q c (hJsc c hc),
+    List.mem_append_left _ (List.mem_map.mpr ⟨⟨c, hc⟩, List.mem_attach _ _, rfl⟩),
+    List.length_ofFn,
+    fun i => ⟨hJsc c hc _ (List.getElem_mem i.isLt),
+      by simp only [pathTailBaseConstraint, List.getElem_ofFn]⟩,
+    fun t => mem_relSet_mk_iff List.length_ofFn.symm t⟩
+
 /-! ### Public cross-module path-covering API -/
 
 public section
@@ -525,38 +542,28 @@ theorem MultiSortedCSP.isAbsorbingInBy_pathRel_image
       {a : J.domSet d x₀.val | a.val ∈ B} Set.univ) :
     (J.domWNUAlg d w hw_idem hpoly y).IsAbsorbingInBy t
       {b : J.domSet d y.val | ∃ a ∈ B, (a, b.val) ∈ pathRel d p} Set.univ := by
-  let A := J.domWNUAlg d w hw_idem hpoly x₀
-  let C := J.domWNUAlg d w hw_idem hpoly y
-  let R : Set (J.domSet d x₀.val × J.domSet d y.val) :=
+  let R : SetRel (J.domSet d x₀.val) (J.domSet d y.val) :=
     {q | (q.1.val, q.2.val) ∈ pathRel d p}
-  have hR : (A.prod C).IsSubalg R := isSubalg_pathRel_domWNUAlg hw_idem hpoly hp
+  have hR : ((J.domWNUAlg d w hw_idem hpoly x₀).prod
+      (J.domWNUAlg d w hw_idem hpoly y)).IsSubalg R :=
+    isSubalg_pathRel_domWNUAlg hw_idem hpoly hp
   have hdom : ∀ {b : J.domSet d y.val} {a : Fin d},
       (a, b.val) ∈ pathRel d p → a ∈ J.domSet d x₀.val := fun {b _} hab =>
     mem_domSet_of_mem_pathRel h1c hp.reverse b.property (mem_pathRel_reverse_iff.mpr hab)
-  refine ⟨?_, IdemAlg.isSubalg_univ C, Set.subset_univ _, ?_⟩
-  · intro n f b hb
-    choose a haB hab using hb
-    let a' : Fin n → J.domSet d x₀.val := fun i => ⟨a i, hdom (hab i)⟩
-    exact ⟨(A.op f a').val, hBabs.1 n f a' haB, hR.op_mem f (fun i => (a' i, b i)) hab⟩
-  · intro b j _ hb
-    have hex : ∀ i : Fin k, ∃ a : J.domSet d x₀.val,
-        (a, b i) ∈ R ∧ (i ≠ j → a.val ∈ B) := by
-      intro i
-      by_cases hi : i = j
-      · obtain ⟨a, ha⟩ := exists_mem_pathRel_of_is1Consistent h1c hp.reverse (b i).property
-        have hab : (a, (b i).val) ∈ pathRel d p := mem_pathRel_reverse_iff.mp ha
-        exact ⟨⟨a, hdom hab⟩, hab, fun h => absurd hi h⟩
-      · obtain ⟨a, haB, hab⟩ := hb i hi
-        exact ⟨⟨a, hdom hab⟩, hab, fun _ => haB⟩
-    choose a haR haB using hex
-    refine ⟨(A.eval t a).val, hBabs.2.2.2 a j (fun _ => trivial) haB, ?_⟩
-    have hmem := hR.eval_mem t (x := fun i => (a i, b i)) haR
-    rwa [IdemAlg.eval_prod] at hmem
+  have hR2 : ∀ b : J.domSet d y.val, ∃ a : J.domSet d x₀.val, (a, b) ∈ R := fun b =>
+    let ⟨a, ha⟩ := exists_mem_pathRel_of_is1Consistent h1c hp.reverse b.property
+    let hab : (a, b.val) ∈ pathRel d p := mem_pathRel_reverse_iff.mp ha
+    ⟨⟨a, hdom hab⟩, hab⟩
+  have hset : {b : J.domSet d y.val | ∃ c ∈ {a : J.domSet d x₀.val | a.val ∈ B}, (c, b) ∈ R} =
+      {b : J.domSet d y.val | ∃ a ∈ B, (a, b.val) ∈ pathRel d p} :=
+    Set.ext fun _ => ⟨fun ⟨c, hcB, hcb⟩ => ⟨c.val, hcB, hcb⟩,
+      fun ⟨a, haB, hab⟩ => ⟨⟨a, hdom hab⟩, haB, hab⟩⟩
+  exact hset ▸ hBabs.image_right hR hR2
 
 /-- Construct a well-formed path-tail covering `(J', φ, incl, root, q', v)` of `J` from any valid
 closed path `q` at `x₀` with `∀ s ∈ q, s.srcPos ≠ s.dstPos` whose `pathRel d q` covers
 `J.domSet d x₀.val` from `B`, attaching a fresh spine `v` disjoint from `Set.range incl` on all
-steps of `q` and ending at `incl x₀`. -/
+steps of `q`, ending at `incl x₀`, and exposing the forward embedding `J.IsCovering d J' incl`. -/
 theorem MultiSortedCSP.exists_pathTailCovering
     {d : ℕ} {J : MultiSortedCSP}
     (hwf : J.WellFormed d)
@@ -573,6 +580,7 @@ theorem MultiSortedCSP.exists_pathTailCovering
       (v : Fin (q.length + 1) → Fin J'.numVars),
       J'.WellFormed d ∧
       J'.IsCovering d J φ ∧
+      J.IsCovering d J' incl ∧
       (∀ x : Fin J.numVars, φ (incl x) = x) ∧
       φ root = x₀ ∧
       Function.Injective v ∧
@@ -607,7 +615,8 @@ theorem MultiSortedCSP.exists_pathTailCovering
     pathTailPath J x₀ q,
     hq'len,
     pathTailV J x₀ q,
-    hwf', hcov, hφ_incl, hφ_root, hv_inj, hv0, hvL,
+    hwf', hcov, pathTailInst_incl_isCovering x₀ q hJsc hscope u,
+    hφ_incl, hφ_root, hv_inj, hv0, hvL,
     fun k => ⟨(hsteps k).1, (hsteps k).2, hv_ne_incl k⟩,
     hpath, hpathRel, hpull, hlift⟩
 

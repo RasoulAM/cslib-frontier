@@ -237,22 +237,241 @@ private def finArrowProdEquiv {A B G : Type u} {m₁ m₂ : ℕ}
     (Equiv.sumArrowEquivProdArrow (Fin m₁) (Fin m₂) G).symm).trans
     (Equiv.arrowCongr finSumFinEquiv (Equiv.refl G))
 
-/-- Exact equivalence between `Randomness G F` and `Fin F.numAnd → G`. -/
-def randomnessEquiv (G : Type u) : (F : PosFormula n) → Randomness G F ≃ (Fin F.numAnd → G)
-  | .var _ =>
-      { toFun := fun _ => Fin.elim0
-        invFun := fun _ => PUnit.unit
-        left_inv := fun _ => rfl
-        right_inv := fun _ => funext fun x => Fin.elim0 x }
-  | .and L R =>
-      let eHead : (G × (Fin (L.numAnd + R.numAnd) → G)) ≃ (Fin (L.numAnd + R.numAnd + 1) → G) :=
-        { toFun := fun (g, f) => Fin.cons g f
-          invFun := fun f => (f 0, Fin.tail f)
-          left_inv := fun ⟨_, _⟩ => Prod.ext (by simp) (by ext; simp)
-          right_inv := fun f => Fin.cons_self_tail f }
-      (Equiv.prodCongr (Equiv.refl G)
-        (finArrowProdEquiv (randomnessEquiv G L) (randomnessEquiv G R))).trans eHead
-  | .or L R => finArrowProdEquiv (randomnessEquiv G L) (randomnessEquiv G R)
+private def randomnessToArray {G : Type u} :
+    {F : PosFormula n} → Randomness G F → Array G → Array G
+  | .var _, _, acc => acc
+  | .and _ _, (g, rL, rR), acc => randomnessToArray rR (randomnessToArray rL (acc.push g))
+  | .or _ _, (rL, rR), acc => randomnessToArray rR (randomnessToArray rL acc)
+
+private def randomnessToList {G : Type u} : {F : PosFormula n} → Randomness G F → List G
+  | .var _, _ => []
+  | .and _ _, (g, rL, rR) => g :: (randomnessToList rL ++ randomnessToList rR)
+  | .or _ _, (rL, rR) => randomnessToList rL ++ randomnessToList rR
+
+private theorem length_randomnessToList {G : Type u} :
+    ∀ {F : PosFormula n} (r : Randomness G F), (randomnessToList r).length = F.numAnd
+  | .var _, _ => rfl
+  | .and _ _, (_, rL, rR) => by
+      simp only [randomnessToList, List.length_cons, List.length_append, length_randomnessToList,
+        PosFormula.numAnd_and]
+  | .or _ _, (rL, rR) => by
+      simp only [randomnessToList, List.length_append, length_randomnessToList,
+        PosFormula.numAnd_or]
+
+private theorem toList_randomnessToArray {G : Type u} :
+    ∀ {F : PosFormula n} (r : Randomness G F) (acc : Array G),
+      (randomnessToArray r acc).toList = acc.toList ++ randomnessToList r
+  | .var _, _, _ => by simp [randomnessToArray, randomnessToList]
+  | .and _ _, (_, rL, rR), acc => by
+      simp [randomnessToArray, randomnessToList, toList_randomnessToArray, List.append_assoc]
+  | .or _ _, (rL, rR), acc => by
+      simp [randomnessToArray, randomnessToList, toList_randomnessToArray, List.append_assoc]
+
+private theorem randomnessToList_injective {G : Type u} :
+    ∀ {F : PosFormula n} {r₁ r₂ : Randomness G F},
+      randomnessToList r₁ = randomnessToList r₂ → r₁ = r₂
+  | .var _, PUnit.unit, PUnit.unit, _ => rfl
+  | .and _ _, (_, rL₁, rR₁), (_, rL₂, rR₂), h => by
+      simp only [randomnessToList, List.cons.injEq] at h
+      have hlen : (randomnessToList rL₁).length = (randomnessToList rL₂).length := by
+        rw [length_randomnessToList, length_randomnessToList]
+      obtain ⟨hL, hR⟩ := List.append_inj h.2 hlen
+      exact Prod.ext h.1 (Prod.ext (randomnessToList_injective hL) (randomnessToList_injective hR))
+  | .or _ _, (rL₁, rR₁), (rL₂, rR₂), h => by
+      simp only [randomnessToList] at h
+      have hlen : (randomnessToList rL₁).length = (randomnessToList rL₂).length := by
+        rw [length_randomnessToList, length_randomnessToList]
+      obtain ⟨hL, hR⟩ := List.append_inj h hlen
+      exact Prod.ext (randomnessToList_injective hL) (randomnessToList_injective hR)
+
+private theorem randBound_head {L R : PosFormula n} {off m : ℕ}
+    (hle : off + (PosFormula.and L R).numAnd ≤ m) : off < m := by
+  have := PosFormula.numAnd_and L R
+  omega
+
+private theorem randBound_andLeft {L R : PosFormula n} {off m : ℕ}
+    (hle : off + (PosFormula.and L R).numAnd ≤ m) : off + 1 + L.numAnd ≤ m := by
+  have := PosFormula.numAnd_and L R
+  omega
+
+private theorem randBound_andRight {L R : PosFormula n} {off off₁ m : ℕ}
+    (hle : off + (PosFormula.and L R).numAnd ≤ m) (h₁ : off₁ = off + 1 + L.numAnd) :
+    off₁ + R.numAnd ≤ m := by
+  have := PosFormula.numAnd_and L R
+  omega
+
+private theorem randBound_andEnd {L R : PosFormula n} {off off₁ off₂ : ℕ}
+    (h₁ : off₁ = off + 1 + L.numAnd) (h₂ : off₂ = off₁ + R.numAnd) :
+    off₂ = off + (PosFormula.and L R).numAnd := by
+  have := PosFormula.numAnd_and L R
+  omega
+
+private theorem randBound_orLeft {L R : PosFormula n} {off m : ℕ}
+    (hle : off + (PosFormula.or L R).numAnd ≤ m) : off + L.numAnd ≤ m := by
+  have := PosFormula.numAnd_or L R
+  omega
+
+private theorem randBound_orRight {L R : PosFormula n} {off off₁ m : ℕ}
+    (hle : off + (PosFormula.or L R).numAnd ≤ m) (h₁ : off₁ = off + L.numAnd) :
+    off₁ + R.numAnd ≤ m := by
+  have := PosFormula.numAnd_or L R
+  omega
+
+private theorem randBound_orEnd {L R : PosFormula n} {off off₁ off₂ : ℕ}
+    (h₁ : off₁ = off + L.numAnd) (h₂ : off₂ = off₁ + R.numAnd) :
+    off₂ = off + (PosFormula.or L R).numAnd := by
+  have := PosFormula.numAnd_or L R
+  omega
+
+private def randomnessOfFnAux {G : Type u} {m : ℕ} (f : Fin m → G) :
+    (F : PosFormula n) → (off : ℕ) → off + F.numAnd ≤ m →
+      Randomness G F × { k : ℕ // k = off + F.numAnd }
+  | .var _, off, _ => (PUnit.unit, ⟨off, by simp⟩)
+  | .and L R, off, hle =>
+      let g := f ⟨off, randBound_head hle⟩
+      match randomnessOfFnAux f L (off + 1) (randBound_andLeft hle) with
+      | (rL, ⟨off₁, h₁⟩) =>
+        match randomnessOfFnAux f R off₁ (randBound_andRight hle h₁) with
+        | (rR, ⟨off₂, h₂⟩) => ((g, rL, rR), ⟨off₂, randBound_andEnd h₁ h₂⟩)
+  | .or L R, off, hle =>
+      match randomnessOfFnAux f L off (randBound_orLeft hle) with
+      | (rL, ⟨off₁, h₁⟩) =>
+        match randomnessOfFnAux f R off₁ (randBound_orRight hle h₁) with
+        | (rR, ⟨off₂, h₂⟩) => ((rL, rR), ⟨off₂, randBound_orEnd h₁ h₂⟩)
+
+private theorem toList_randomnessOfFnAux {G : Type u} {m : ℕ} (f : Fin m → G) :
+    ∀ (F : PosFormula n) (off : ℕ) (hle : off + F.numAnd ≤ m),
+      randomnessToList (randomnessOfFnAux f F off hle).1 =
+        List.ofFn fun k : Fin F.numAnd => f ⟨off + k.val, by omega⟩
+  | .var _, _, _ => rfl
+  | .and L R, off, hle => by
+      dsimp only [randomnessOfFnAux]
+      generalize hL : randomnessOfFnAux f L (off + 1) (randBound_andLeft hle) = pL
+      rcases pL with ⟨rL, ⟨off₁, h₁⟩⟩
+      generalize hR : randomnessOfFnAux f R off₁ (randBound_andRight hle h₁) = pR
+      rcases pR with ⟨rR, ⟨off₂, h₂⟩⟩
+      have ihL := toList_randomnessOfFnAux f L (off + 1) (randBound_andLeft hle)
+      have ihR := toList_randomnessOfFnAux f R off₁ (randBound_andRight hle h₁)
+      rw [hL] at ihL
+      rw [hR] at ihR
+      apply List.ext_getElem
+      · simp [randomnessToList, ihL, ihR, PosFormula.numAnd_and]
+      · intro i hi₁ hi₂
+        simp only [randomnessToList, ihL, ihR, List.getElem_ofFn]
+        cases i with
+        | zero =>
+            simp only [List.getElem_cons_zero, Nat.add_zero]
+        | succ j =>
+            simp only [List.getElem_cons_succ, List.getElem_append, List.length_ofFn,
+              List.getElem_ofFn]
+            split_ifs with hj
+            · congr 1
+              apply Fin.ext
+              dsimp only
+              omega
+            · congr 1
+              apply Fin.ext
+              dsimp only
+              omega
+  | .or L R, off, hle => by
+      dsimp only [randomnessOfFnAux]
+      generalize hL : randomnessOfFnAux f L off (randBound_orLeft hle) = pL
+      rcases pL with ⟨rL, ⟨off₁, h₁⟩⟩
+      generalize hR : randomnessOfFnAux f R off₁ (randBound_orRight hle h₁) = pR
+      rcases pR with ⟨rR, ⟨off₂, h₂⟩⟩
+      have ihL := toList_randomnessOfFnAux f L off (randBound_orLeft hle)
+      have ihR := toList_randomnessOfFnAux f R off₁ (randBound_orRight hle h₁)
+      rw [hL] at ihL
+      rw [hR] at ihR
+      apply List.ext_getElem
+      · simp [randomnessToList, ihL, ihR, PosFormula.numAnd_or]
+      · intro i hi₁ hi₂
+        simp only [randomnessToList, ihL, ihR, List.getElem_append, List.length_ofFn,
+          List.getElem_ofFn]
+        split_ifs with hi
+        · rfl
+        · congr 1
+          apply Fin.ext
+          dsimp only
+          omega
+
+@[noinline]
+private def stageCompose {α β γ : Type u} (f : α → β) (g : β → γ) : α → γ :=
+  fun x => g (f x)
+
+private def randomnessToVector {G : Type u} (F : PosFormula n) (r : Randomness G F) :
+    Vector G F.numAnd :=
+  let arr := randomnessToArray r (Array.emptyWithCapacity F.numAnd)
+  have hsize : arr.size = F.numAnd := by
+    rw [← Array.length_toList, toList_randomnessToArray]
+    simp [length_randomnessToList]
+  ⟨arr, hsize⟩
+
+private theorem stageCompose_randomnessToVector_get {G : Type u} (F : PosFormula n)
+    (r : Randomness G F) (i : Fin F.numAnd) :
+    stageCompose (randomnessToVector F) (fun v (j : Fin F.numAnd) => v[j.val]) r i =
+      (randomnessToList r)[i.val]'(by
+        rw [length_randomnessToList]
+        exact i.isLt) := by
+  dsimp only [stageCompose, randomnessToVector]
+  have hlist : (randomnessToArray r (Array.emptyWithCapacity F.numAnd)).toList =
+      randomnessToList r := by
+    rw [toList_randomnessToArray]
+    simp
+  change (randomnessToArray r (Array.emptyWithCapacity F.numAnd))[i.val]'_ = _
+  rw [← Array.getElem_toList]
+  simp only [hlist]
+
+/-- Exact equivalence between `Randomness G F` and `Fin F.numAnd → G`, flattening the `and`-gate
+randomness tree in linear time into a pre-allocated `Array` for `O(1)` coordinate lookups. -/
+def randomnessEquiv (G : Type u) (F : PosFormula n) : Randomness G F ≃ (Fin F.numAnd → G) where
+  toFun := stageCompose (randomnessToVector F) fun v i => v[i.val]
+  invFun f := (randomnessOfFnAux f F 0 (Nat.zero_add F.numAnd).le).1
+  left_inv r := by
+    apply randomnessToList_injective
+    rw [toList_randomnessOfFnAux]
+    apply List.ext_getElem
+    · rw [List.length_ofFn, length_randomnessToList]
+    · intro i _ _
+      simp only [List.getElem_ofFn, Nat.zero_add, stageCompose_randomnessToVector_get]
+  right_inv f := funext fun i => by
+    simp only [stageCompose_randomnessToVector_get, toList_randomnessOfFnAux, List.getElem_ofFn,
+      Nat.zero_add, Fin.eta]
+
+private theorem ofFn_randomnessEquiv_eq_toList {G : Type u} (F : PosFormula n)
+    (r : Randomness G F) :
+    List.ofFn (randomnessEquiv G F r) = randomnessToList r := by
+  apply List.ext_getElem
+  · rw [List.length_ofFn, length_randomnessToList]
+  · intro i _ _
+    simp only [List.getElem_ofFn, randomnessEquiv, Equiv.coe_fn_mk,
+      stageCompose_randomnessToVector_get]
+
+/-- Flattening randomness at a variable leaf via `randomnessEquiv` yields the empty list. -/
+theorem ofFn_randomnessEquiv_var {G : Type u} (i : Fin n) (r : Randomness G (.var i)) :
+    List.ofFn (randomnessEquiv G (.var i) r) = [] := by
+  rw [ofFn_randomnessEquiv_eq_toList]
+  rfl
+
+/-- Flattening randomness at an `and` gate via `randomnessEquiv` preserves preorder traversal:
+the gate's randomness `g`, followed by the left and right subtrees. -/
+theorem ofFn_randomnessEquiv_and {G : Type u} (L R : PosFormula n)
+    (g : G) (rL : Randomness G L) (rR : Randomness G R) :
+    List.ofFn (randomnessEquiv G (.and L R) (g, rL, rR)) =
+      g :: (List.ofFn (randomnessEquiv G L rL) ++ List.ofFn (randomnessEquiv G R rR)) := by
+  rw [ofFn_randomnessEquiv_eq_toList (F := .and L R) (g, rL, rR),
+    ofFn_randomnessEquiv_eq_toList L rL, ofFn_randomnessEquiv_eq_toList R rR]
+  rfl
+
+/-- Flattening randomness at an `or` gate via `randomnessEquiv` concatenates the left and right
+subtree flattenings. -/
+theorem ofFn_randomnessEquiv_or {G : Type u} (L R : PosFormula n)
+    (rL : Randomness G L) (rR : Randomness G R) :
+    List.ofFn (randomnessEquiv G (.or L R) (rL, rR)) =
+      List.ofFn (randomnessEquiv G L rL) ++ List.ofFn (randomnessEquiv G R rR) := by
+  rw [ofFn_randomnessEquiv_eq_toList (F := .or L R) (rL, rR),
+    ofFn_randomnessEquiv_eq_toList L rL, ofFn_randomnessEquiv_eq_toList R rR]
+  rfl
 
 instance randomnessFintype {G : Type u} [Fintype G] (F : PosFormula n) :
     Fintype (Randomness G F) :=

@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Computability.Complexity.Classes.AWPP.Amplification
+import CslibFrontier.Computability.Complexity.Classes.APP
 import CslibFrontier.Computability.Complexity.Classes.AWPP.Lowness
 import CslibFrontier.Computability.Complexity.Classes.AWPP.OracleWeights
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
@@ -95,6 +96,23 @@ example : AWPPAmplification.majorityPolynomial 1 1 12 = 1 := by
   have h2 : 4 * (1 - AWPPAmplification.majorityPolynomial 1 1 12) ≤ 1 := by
     simpa using hb.2.1 (by norm_num)
   lia
+
+/-- One APP witness handles the empty word at the diagonal and separates yes and no words at
+padding length `9`, with error `2⁻¹⁰` there rather than the length-one error `2⁻²`. -/
+example : language ∈ PP encBits ∧
+    ∃ f ∈ GapP (encProd encBits encUnary), ∃ d ∈ GapP encUnary,
+      (0 < d 0 ∧ 2 * f ([], 0) ≤ d 0) ∧
+      0 < d 9 ∧ 1024 * (d 9 - f ([true], 9)) ≤ d 9 ∧ 1024 * f ([false], 9) ≤ d 9 := by
+  have hAPP := AWPP_subset_APP language_mem
+  obtain ⟨f, hf, d, hd, h⟩ := hAPP (Polynomial.X + 1)
+  obtain ⟨h0, _, _, hn0⟩ := h [] 0 (by simp [encBits_apply])
+  obtain ⟨h9, _, hy9, _⟩ := h [true] 9 (by simp [encBits_apply])
+  obtain ⟨_, _, _, hn9⟩ := h [false] 9 (by simp [encBits_apply])
+  refine ⟨APP_subset_PP hAPP, f, hf, d, hd, ⟨h0, ?_⟩, h9, ?_, ?_⟩
+  · simpa only [Polynomial.eval_add, Polynomial.eval_X, Polynomial.eval_one,
+      zero_add, pow_one] using hn0 (by simp [language])
+  · simpa [Polynomial.eval_add] using hy9 (by simp [language])
+  · simpa [Polynomial.eval_add] using hn9 (by simp [language])
 
 end Cslib.Complexity.Tests.UniformAWPP
 

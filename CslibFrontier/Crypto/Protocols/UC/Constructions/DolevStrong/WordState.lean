@@ -557,7 +557,7 @@ private theorem syncSigSub_onInput_bounds {n t : ℕ} [NeZero n] (sender : Fin n
     (s.onInput sender (t + 1) i x) (by
       dsimp only [IdealFunctionality.toProtocol, fSyncSigWord, StateT.run]
       rw [ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
   rw [pow_one] at h
   exact h
 
@@ -573,7 +573,7 @@ private theorem syncSigSub_onBackdoor_bounds {n t : ℕ} [NeZero n] (sender : Fi
     (s.onBackdoor sender (t + 1) bq) (by
       dsimp only [IdealFunctionality.toProtocol, fSyncSigWord, StateT.run]
       rw [ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
   rw [pow_one] at h
   exact h
 
@@ -1865,7 +1865,7 @@ theorem not_isReplyBounded_dsWordProtocol (n : ℕ) [NeZero n] (sender : Fin n) 
       (ProbOracleComp.lowerWith WordInterface.empty 0
         (((dsWordProtocol n sender t 0 ∅).handle q).run s₂)) := by
     rw [dsWordProtocol_lowerWith_handle sender t 0 0 ∅ q s₂]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   exact Nat.not_lt_of_ge (hle p q s₂ _ hmem)
     (dsWordProtocol_reachable_reply_gt n sender t (bound p))
 

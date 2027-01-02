@@ -12,6 +12,7 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.Data.Nat.Log
 public import Mathlib.Data.ZMod.Basic
 public import Mathlib.Data.Nat.Choose.Central
+import CslibFrontier.Foundations.Data.ZMod.PowerOrder
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.FieldTheory.Finite.Basic
 
@@ -188,9 +189,8 @@ theorem exists_lt_orderOf {n : ℕ} (hn : 2 ≤ n) :
   have hord : 0 < orderOf (n : ZMod s) := hunit.isOfFinOrder.orderOf_pos
   by_contra! hle
   have hmem : orderOf (n : ZMod s) ∈ Icc 1 L := mem_Icc.mpr ⟨hord, hle⟩
-  have hsdvd : s ∣ n ^ orderOf (n : ZMod s) - 1 := by
-    rw [← ZMod.natCast_eq_zero_iff, Nat.cast_sub (Nat.one_le_pow _ _ (by omega)), Nat.cast_pow,
-      pow_orderOf_eq_one, Nat.cast_one, sub_self]
+  have hsdvd : s ∣ n ^ orderOf (n : ZMod s) - 1 :=
+    (Cslib.ForMathlib.ZMod.dvd_pow_sub_one_iff (by omega)).mpr dvd_rfl
   exact hs.2 ((hsdvd.trans (dvd_prod_of_mem (fun i => n ^ i - 1) hmem)).trans
     (dvd_mul_left N (n ^ K)))
 

@@ -4,13 +4,12 @@
 Usage: python3 scripts/restack_mechanical.py PR --approved-head SHA [--approved-base REF]
                                              [--dry-run | --push] [--allow-clean]
 
-GitHub ignores the local `leanagg`, `bibkeys`, `sourcesmd`, `assumptionsmd` and `witnessesjson`
-merge drivers (`.gitattributes`), so the merge queue ejects a PR when `main` adds lines next to
-the PR's in the `mk_all` aggregate (`CslibFrontier.lean`), in
-`references.bib`, in `manual/sources.md` or `manual/sources/*.md`, in
-`manual/programs-crypto-and-probability/assumptions.md`, or in
-`scripts/reduction_witnesses_baseline.json`. This script makes that restack one command. It runs
-no code from the PR: only Git, this script and `origin/main`'s scripts. After fetching
+GitHub ignores local merge drivers. Edits to neighboring entries can therefore eject a PR
+from the merge queue. This command handles conflicts in `references.bib`, `bib/*.bib`,
+`manual/sources.md`, `manual/sources/*.md`,
+`manual/programs-crypto-and-probability/assumptions.md`, or
+`scripts/reduction_witnesses_baseline.json`. It runs only Git, this script and the scripts on
+`origin/main`, without executing code from the PR. After fetching
 `origin/main` and the PR head, it
 
 1. accepts an exact match with the approved commit, or runs `origin/main`'s
@@ -18,20 +17,16 @@ no code from the PR: only Git, this script and `origin/main`'s scripts. After fe
    `origin/main` to check an earlier restack; labels this as the approval pre-check and refuses
    any other change;
 2. lists the paths on which the head conflicts with `origin/main` under a plain text merge, as on
-   GitHub, and refuses unless every one is an aggregate, `references.bib`, `manual/sources.md`,
-   `manual/sources/*.md`, `manual/programs-crypto-and-probability/assumptions.md` or
-   `scripts/reduction_witnesses_baseline.json` (`--allow-clean` also restacks a PR with no
+   GitHub, and refuses conflicts outside the paths above (`--allow-clean` also restacks a PR with no
    conflict, for a lower PR that landed or a fix on `main` it needs);
 3. merges `origin/main` into the head with `git merge-tree` from the temporary checkout, using
-   the drivers for that merge only: `origin/main`'s `scripts/resolve_aggregate_conflict.py`,
+   the drivers for that merge only, from `origin/main`:
    `scripts/resolve_bib_conflict.py`, `scripts/resolve_sources_conflict.py`,
    `scripts/resolve_assumptions_conflict.py` and `scripts/resolve_witnesses_conflict.py`, assigned
    by `origin/main`'s `.gitattributes`. Any conflict that its driver refuses (conflicting edits,
    delete-vs-edit conflicts, structural mismatches or malformed schema) is refused;
-4. writes each aggregate exactly as `lake exe mk_all` would for the merged tree, as
-   `check_restack.py` derives it (from `lakefile.toml` and the module files, without running
-   Lake), and commits the merge with `git commit-tree`, so no hook runs and no ref changes. CI's
-   `lake exe mk_all --check` still pins the aggregates;
+4. checks the Lake layout and conflict markers, then commits the driver merge tree unchanged
+   with `git commit-tree`, so no hook runs and no ref changes;
 5. runs `origin/main`'s `scripts/check_restack.py APPROVED NEW` from that checkout, as AGENTS.md
    ("Restacks") requires, and prints its output;
 6. with `--push`, and only when that check passes, pushes the merge to the PR's head branch, and
@@ -58,9 +53,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
+import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -75,9 +73,10 @@ BIB = "references.bib"
 SOURCES = "manual/sources.md"
 ASSUMPTIONS = af.INVENTORY_REL
 WITNESSES = rwf.BASELINE_REL
+COMPONENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 # The only paths whose conflicts this script resolves (`bib/*.bib` shards also use `bibkeys`,
 # and `manual/sources/*.md` also use `sourcesmd`).
-GENERATED = frozenset((*cr.AGGREGATES, BIB, SOURCES, ASSUMPTIONS, WITNESSES))
+GENERATED = frozenset((BIB, SOURCES, ASSUMPTIONS, WITNESSES))
 
 
 def _is_generated(path: str) -> bool:
@@ -155,60 +154,63 @@ def plain_merge(root: Path, head: str, main: str) -> tuple[str, set[str]]:
 
 def driver_merge(root: Path, head: str, main: str, scripts: Path) -> str:
     """The tree of `main` merged into `head` with `origin/main`'s attributes and the resolvers in
-    `scripts`; refuses when a path other than an aggregate is left conflicted."""
+    `scripts`; refuses any remaining conflict."""
     tree, conflicts = cr.merge_tree(root, (f"--attr-source={main}", "-c",
                                            f"core.attributesFile={os.devnull}", *cr.MERGE_CONFIG,
                                            *cr.driver_config(root, scripts)), head, main)
-    if conflicts - set(cr.AGGREGATES):
+    if conflicts:
         raise Refused("the merge drivers left conflicts in "
-                      + ", ".join(sorted(conflicts - set(cr.AGGREGATES)))
+                      + ", ".join(sorted(conflicts))
                       + " (a conflicting entry or structural change needs a person)")
     return tree
 
 
-def write_aggregates(root: Path, tree: str, sides: tuple[str, str, str]) -> str:
-    """`tree` with each aggregate replaced by what `lake exe mk_all` writes for it, as
-    `check_restack` derives it; `sides` (merge base, `main`, head) settle the module style
-    and import order."""
-    entries = cr.tree_entries(root, tree)
-    hash_order = cr.aggregate_hash_order(tuple(cr.commit_hash_order(root, side) for side in sides))
+def directory_parts(value: object) -> list[str]:
+    """The components of a Lake `srcDir` below the repository root."""
+    path = posixpath.normpath(value) if isinstance(value, str) and "\\" not in value else "/"
+    if path.startswith("/") or path == ".." or path.startswith("../"):
+        raise Refused(f"unsupported source directory {value!r} in `lakefile.toml`")
+    return [] if path == "." else path.split("/")
+
+
+def check_lake_layout(root: Path, tree: str, entries: dict[str, str]) -> None:
+    """Keep the existing layout restrictions on automated pushes."""
+    if "lakefile.lean" in entries:
+        raise Refused("Lake reads `lakefile.lean`, which this check does not interpret")
+    content = cr.blob(root, tree, "lakefile.toml")
+    if content is None or entries.get("lakefile.toml") not in ("100644", "100755"):
+        raise Refused("there is no regular `lakefile.toml`")
     try:
-        roots = cr.library_roots(root, tree, entries)
-        replaced = {}
-        for path in cr.AGGREGATES:
-            if path not in entries:
-                continue
-            if path not in roots or "/" in path:
-                raise cr.Underivable("`lakefile.toml` names no library root that `mk_all` writes "
-                                     "here")
-            style, _ = cr.aggregate_style(tuple(cr.blob(root, side, path) for side in sides),
-                                          cr.blob(root, tree, path) or b"")
-            content = cr.canonical_aggregate(entries, *roots[path], style, hash_order=hash_order)
-            replaced[path] = git_input(root, content, "hash-object", "-w", "--stdin")
-    except cr.Underivable as error:
-        raise Refused(f"cannot derive what `mk_all` writes: {error}") from None
-    rows = []
-    for row in git(root, "ls-tree", "-z", tree).stdout.split(b"\0"):
-        if not row:
-            continue
-        info, name = row.split(b"\t", 1)
-        path = name.decode("utf-8", "surrogateescape")
-        if path in replaced:
-            row = f"100644 blob {replaced[path]}\t{path}".encode()
-        rows.append(row + b"\0")
-    return git_input(root, b"".join(rows), "mktree", "-z")
+        config = tomllib.loads(content.decode())
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise Refused(f"`lakefile.toml` does not parse: {error}") from None
+    libraries = config.get("lean_lib", [])
+    if not isinstance(libraries, list) or not all(isinstance(lib, dict) for lib in libraries):
+        raise Refused("`lakefile.toml` has an unexpected `lean_lib` table")
+    for library in libraries:
+        source = directory_parts(config.get("srcDir", ".")) + directory_parts(
+            library.get("srcDir", "."))
+        names = library.get("roots", [library.get("name")])
+        for name in names if isinstance(names, list) else [names]:
+            parts = name.split(".") if isinstance(name, str) else []
+            if not parts or not all(COMPONENT.fullmatch(part) for part in parts):
+                raise Refused(f"unsupported library root {name!r} in `lakefile.toml`")
+            module_parts = source + parts
+            # A symbolic link in an ancestor could alias another root.
+            for depth in range(1, len(module_parts)):
+                if entries.get("/".join(module_parts[:depth]), "040000") != "040000":
+                    raise Refused(f"`{'/'.join(module_parts[:depth])}` is not a directory")
 
 
 def merge(root: Path, head: str, main: str, scripts: Path, branch: str,
           conflicts: set[str] = frozenset()) -> str:
-    """Merge `main` into `head`, write the aggregates and commit; returns the merge commit."""
+    """Merge `main` into `head` and commit the exact tree produced by the drivers."""
     tree = driver_merge(root, head, main, scripts)
-    tree = write_aggregates(root, tree, (cr.merge_base(root, main, head), main, head))
+    entries = cr.tree_entries(root, tree)
+    check_lake_layout(root, tree, entries)
     bib_conflicts = sorted(p for p in conflicts if is_bib_path(p) and p != BIB)
-    src_shards = sorted(
-        p for p in cr.tree_entries(root, tree) if sf.is_sources_path(p) and p != SOURCES
-    )
-    for path in (*cr.AGGREGATES, BIB, *bib_conflicts, SOURCES, *src_shards, ASSUMPTIONS, WITNESSES):
+    src_shards = sorted(p for p in entries if sf.is_sources_path(p) and p != SOURCES)
+    for path in (BIB, *bib_conflicts, SOURCES, *src_shards, ASSUMPTIONS, WITNESSES):
         content = cr.blob(root, tree, path) or b""
         if any(cr.CONFLICT_MARKER.match(line) for line in content.splitlines()):
             raise Refused(f"{path} still has conflict markers")

@@ -49,6 +49,8 @@ This complements the existing flagging and logging primitives in
   `bad q r` via `||`.
 * `Cslib.OracleComp.firstHitHandler`: wrap a stateless handler in `m` into `StateT (Option W) m`,
   retaining the first `some w` produced by `hit q r` via `Option.or`.
+* `Cslib.ProbOracleComp.predHitProb`: probability that a program run against a deterministic
+  oracle triggers a query predicate `pred` under `latchHandler`.
 
 ## Main results
 
@@ -75,10 +77,16 @@ This complements the existing flagging and logging primitives in
   are `IdenticalUntilBad` for `(· = true)` when they agree on every unflagged reply.
 * `Cslib.ProbOracleComp.runWith_latchHandler_eq_eval_runLog`: bridge from `latchHandler` to
   `ProbOracleComp.runLog` via `List.any`.
+* `Cslib.ProbOracleComp.closeTo_eval_run_of_agree_latch`: `CloseTo` bound for two oracles agreeing
+  on unflagged replies, bounded by `ProbOracleComp.runLog` hitting `bad`.
 * `Cslib.ProbOracleComp.runWith_firstHitHandler_map_isSome`: projecting `firstHitHandler` along
   `Option.isSome` yields `latchHandler`.
 * `Cslib.ProbOracleComp.exists_of_mem_support_runWith_firstHitHandler`: any witness recorded by
   `firstHitHandler` starting from `none` comes from a supported oracle reply.
+* `Cslib.ProbOracleComp.abs_run_agree_sub_le`: difference bound between runs against two
+  deterministic oracles agreeing wherever `pred` is `false`.
+* `Cslib.ProbOracleComp.sum_predHitProb_le`: summing `predHitProb` over fibers of a partial
+  projection `proj : D → Option K` is bounded by the program's query budget.
 -/
 
 public section
@@ -358,6 +366,25 @@ theorem runWith_latchHandler_eq_eval_runLog {Q R α : Type}
   simp only [OracleComp.latchHandler_apply, ProbComp.eval_map, PMF.monad_map_eq_map, PMF.map_comp,
     Function.comp_def, List.any_append, List.any_cons, List.any_nil, Bool.or_false]
 
+/-- Two probabilistic oracles that assign equal probability to every unflagged reply induce
+`CloseTo` executions within the probability that `ProbOracleComp.runLog` against the first oracle
+hits `bad`. -/
+theorem closeTo_eval_run_of_agree_latch {Q R α : Type}
+    (first second : Q → ProbComp R) (bad : Q → R → Bool)
+    (program : ProbOracleComp (fun _ : Q => R) α)
+    (hagree : ∀ q r, bad q r = false → ProbComp.eval (first q) r = ProbComp.eval (second q) r) :
+    Probability.CloseTo
+      (ProbComp.eval (program.run first))
+      (ProbComp.eval (program.run second))
+      ((ProbComp.eval (program.runLog first)).map
+        (fun z => z.2.any fun p => bad p.1 p.2) true) := by
+  have hc := ((identicalUntilBad_latchHandler (fun q => ProbComp.eval (first q))
+    (fun q => ProbComp.eval (second q)) bad hagree).closeTo_run program false).map Prod.fst
+  rw [runWith_latchHandler_map_fst, runWith_latchHandler_map_fst, ← eval_run, ← eval_run,
+    runWith_latchHandler_eq_eval_runLog, PMF.toOuterMeasure_map_apply] at hc
+  rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+  exact hc
+
 /-- Projecting the `Option W` state of `OracleComp.firstHitHandler` along `Option.isSome` yields
 `OracleComp.latchHandler` with predicate `fun q r => (hit q r).isSome`. -/
 theorem runWith_firstHitHandler_map_isSome
@@ -391,6 +418,92 @@ theorem exists_of_mem_support_runWith_firstHitHandler
       | some _ => exact hopt v hv
       | none => exact ⟨q, r, hr, hv⟩)
     program none (fun _ h => nomatch h) a (some w) hmem w rfl
+
+/-- Probability that `program` run against deterministic oracle `H` queries some `q` with
+`pred q = true`. -/
+@[expose] noncomputable def predHitProb {D R : Type}
+    (H : D → R) (pred : D → Bool)
+    (program : ProbOracleComp (fun _ : D => R) Bool) : ℝ :=
+  ((runWith (latchHandler (fun q => PMF.pure (H q)) (fun q _ => pred q)) program
+    false).toOuterMeasure {x | x.2 = true}).toReal
+
+/-- Running `program` against deterministic oracles `H₁` and `H₂` that agree wherever
+`pred q = false` yields acceptance probabilities differing by at most `predHitProb H₂ pred`. -/
+theorem abs_run_agree_sub_le {D R : Type} (H₁ H₂ : D → R) (pred : D → Bool)
+    (hagree : ∀ q, pred q = false → H₁ q = H₂ q)
+    (program : ProbOracleComp (fun _ : D => R) Bool) :
+    |(ProbComp.eval (program.run fun x => pure (H₁ x)) true).toReal -
+        (ProbComp.eval (program.run fun x => pure (H₂ x)) true).toReal| ≤
+      predHitProb H₂ pred program := by
+  have hiub := identicalUntilBad_latchHandler
+    (fun q => PMF.pure (H₁ q)) (fun q => PMF.pure (H₂ q)) (fun q _ => pred q)
+    fun q _ hq => by rw [hagree q hq]
+  have hdiff := hiub.abs_sub_le program false (fun x => PMF.pure x.1) true
+  have hfst (K : D → R) :
+      ((runWith (latchHandler (fun q => PMF.pure (K q)) (fun q _ => pred q)) program
+          false).bind fun x => PMF.pure x.1) = ProbComp.eval (program.run fun q => pure (K q)) := by
+    rw [show ((runWith (latchHandler (fun q => PMF.pure (K q)) (fun q _ => pred q)) program
+          false).bind fun x => PMF.pure x.1) =
+        (runWith (latchHandler (fun q => PMF.pure (K q)) (fun q _ => pred q)) program
+          false).map Prod.fst from rfl,
+      runWith_latchHandler_map_fst, eval_run]
+    simp [OracleComp.interpret]
+  rw [hfst, hfst, hiub.bad_eq program false] at hdiff
+  exact hdiff
+
+/-- Summing `predHitProb` over the fibers `proj q = some k` for a `T`-query program is at most
+`T`. -/
+theorem sum_predHitProb_le {D R K : Type} [Fintype K] [DecidableEq K]
+    (H : D → R) (proj : D → Option K)
+    {program : ProbOracleComp (fun _ : D => R) Bool} {T : ℕ} (hp : program.IsQueryBounded T) :
+    ∑ k : K, predHitProb H (fun q => decide (proj q = some k)) program ≤ (T : ℝ) := by
+  open scoped ENNReal in
+  let O : D → ProbComp R := fun q => pure (H q)
+  let μ := ProbComp.eval (program.runLog O)
+  let hitKeys (z : Bool × List (D × R)) : Finset K := (z.2.filterMap fun e => proj e.1).toFinset
+  have hterm (k : K) :
+      (runWith (latchHandler (fun q => PMF.pure (H q))
+        (fun q _ => decide (proj q = some k))) program false).toOuterMeasure {x | x.2 = true} =
+        ∑' z, μ z * if k ∈ hitKeys z then 1 else 0 := by
+    have hlog := runWith_latchHandler_eq_eval_runLog O (fun q _ => decide (proj q = some k)) program
+    simp only [O, ProbComp.eval_pure] at hlog
+    rw [hlog, PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply]
+    refine tsum_congr fun z => ?_
+    have hiff : z ∈ (fun x : Bool × List (D × R) =>
+        (x.1, x.2.any fun e => decide (proj e.1 = some k))) ⁻¹' {x | x.2 = true} ↔
+        k ∈ hitKeys z := by
+      simp [hitKeys, List.any_eq_true]
+    by_cases hk : k ∈ hitKeys z
+    · rw [Set.indicator_of_mem (hiff.mpr hk), ite_eq_left hk, mul_one]
+    · rw [Set.indicator_of_notMem (mt hiff.mp hk), ite_eq_right hk, mul_zero]
+  have hsum_enn : ∑ k : K,
+      (runWith (latchHandler (fun q => PMF.pure (H q))
+        (fun q _ => decide (proj q = some k))) program false).toOuterMeasure {x | x.2 = true} ≤
+      (T : ℝ≥0∞) := by
+    simp_rw [hterm]
+    rw [← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
+    calc ∑' z, ∑ k : K, μ z * (if k ∈ hitKeys z then (1 : ℝ≥0∞) else 0)
+        = ∑' z, μ z * ((hitKeys z).card : ℝ≥0∞) :=
+          tsum_congr fun z => by
+            rw [← Finset.mul_sum, Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const,
+              nsmul_eq_mul, mul_one]
+      _ ≤ ∑' z, μ z * (T : ℝ≥0∞) :=
+          tsum_le_tsum fun z => by
+            by_cases hz : z ∈ μ.support
+            · gcongr
+              exact_mod_cast (List.toFinset_card_le _).trans
+                ((List.length_filterMap_le _ _).trans (hp.length_runLog_le O z hz))
+            · simp [(μ.apply_eq_zero_iff z).mpr hz]
+      _ = (T : ℝ≥0∞) := by rw [ENNReal.tsum_mul_right, μ.tsum_coe, one_mul]
+  have hfin (k : K) :
+      (runWith (latchHandler (fun q => PMF.pure (H q))
+        (fun q _ => decide (proj q = some k))) program false).toOuterMeasure {x | x.2 = true} ≠ ⊤ :=
+    ne_top_of_le_ne_top ENNReal.one_ne_top <| by
+      rw [PMF.toOuterMeasure_apply]
+      exact (tsum_le_tsum fun z => Set.indicator_le_self _ _ z).trans_eq (PMF.tsum_coe _)
+  simp_rw [predHitProb]
+  rw [← ENNReal.toReal_sum fun k _ => hfin k]
+  exact ENNReal.toReal_le_of_le_ofReal (Nat.cast_nonneg T) (by simpa using hsum_enn)
 
 -- Boundary witness: computable `Id` evaluation of `withLatch` (pre/post-state observation and
 -- sticky retention after latching) and `firstHitHandler` (first-hit retention over a later hit).

@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Logics.FirstOrder.Encoding
+public import CslibFrontier.Logics.FirstOrder.Vocabulary
 public import CslibFrontier.Logics.SecondOrder.Existential
 
 /-!

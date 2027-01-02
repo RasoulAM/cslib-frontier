@@ -81,7 +81,7 @@ theorem algebraicIndependent_chartCoordinates (a : I) (x : I → F)
     rw [AlgebraicIndependent.matroid_closure_eq]
     rintro _ ⟨i, hi, rfl⟩
     exact isAlgebraic_of_chart a x (hx.ne_zero a) i
-      (subset_adjoin (mem_image_of_mem y (mem_insert a t)))
+      (subset_adjoin (mem_image_of_mem y (mem_insert_self a t)))
       (subset_adjoin (mem_image_of_mem y hi))
   have hind : M.Indep (x '' s) :=
     AlgebraicIndependent.image (s := s) (f := x) (hx.comp _ Subtype.val_injective)

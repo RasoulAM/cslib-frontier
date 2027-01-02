@@ -8,7 +8,7 @@ module
 -- upstream: candidate (coordinate with crei on #611)
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearShadowed
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.RewindInput
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
@@ -25,6 +25,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Data.Fintype.Option
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Ring
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-! # The existing single-machine tidy normalization construction
 

@@ -236,14 +236,6 @@ private theorem computableInPolyTime_walkFrom_unary {γ : Type} {encIn : γ ↪ 
     polytime
   exact hbase.comp (pair hH hu)
 
-private theorem walkFrom_head_cons :
-    ∀ (fuel : ℕ) (H : List (ℕ × ℕ)) (u : ℕ),
-      (walkFrom fuel H u).1 = u :: (walkFrom fuel H u).1.tail
-  | 0, _, _ => rfl
-  | fuel + 1, H, u => by
-    unfold walkFrom
-    cases H.find? (touches u) <;> rfl
-
 private theorem length_walkFrom_tail_add_le :
     ∀ (fuel : ℕ) (H : List (ℕ × ℕ)) (u : ℕ),
       (encList encUnary (walkFrom fuel H u).1.tail).length +

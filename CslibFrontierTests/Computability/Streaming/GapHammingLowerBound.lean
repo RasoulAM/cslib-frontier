@@ -11,6 +11,8 @@ import CslibFrontier.Computability.Streaming.GapHammingLowerBound
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
+set_option linter.privateModule false
+
 /-!
 # Client tests for `CslibFrontier.Computability.Streaming.GapHammingLowerBound`
 
@@ -52,39 +54,53 @@ example {b : ℕ} (enc : Cslib.BitString 16 → Cslib.BitString b)
   norm_num at hle
   linarith
 
-/-- Concrete finite `SolvesOneWayGapHamming` witness: sending the full `2`-bit input solves
-`GHD_2` with gap `1 / 2` and error `0`. -/
-example :
-    SolvesOneWayGapHamming (N := 2) (b := 2)
-      (PMF.pure (id, fun u v => decide (hammingDist u v ≤ 1))) (1 / 2) 0 := by
+/-- Send the input and compare the distance to an integer separating the promises. -/
+private theorem sendInput {N k : ℕ} {g : ℝ}
+    (hnear : (N : ℝ) / 2 - g < (k : ℝ) + 1) (hfar : (k : ℝ) < (N : ℝ) / 2 + g) :
+    SolvesOneWayGapHamming (N := N) (b := N)
+      (PMF.pure (id, fun u v => decide (hammingDist u v ≤ k))) g 0 := by
   constructor <;> intro u v h <;> rw [PMF.toOuterMeasure_pure_apply]
-  · have hlt : hammingDist u v < 2 := by
-      exact_mod_cast (by linarith : (hammingDist u v : ℝ) < 2)
-    have hnot : ¬ 1 < hammingDist u v := by omega
+  · have hlt : hammingDist u v < k + 1 := by exact_mod_cast h.trans_lt hnear
+    have hnot : ¬ k < hammingDist u v := by omega
     simp [hnot]
-  · have hgt : 1 < hammingDist u v := by
-      exact_mod_cast (by linarith : (1 : ℝ) < (hammingDist u v : ℝ))
-    have hnot : ¬ hammingDist u v ≤ 1 := by omega
+  · have hgt : k < hammingDist u v := by exact_mod_cast hfar.trans_le h
+    have hnot : ¬ hammingDist u v ≤ k := by omega
     simp [hnot]
 
-/-- Concrete parametric `GHD_N` witness exercising `oneWay_gapHamming_lower_bound` directly
-at `N = 100`, `r = 0`, `g = 0`, `δ = 0`, `τ = 1 / 10`, `η = 1 / 5`. -/
+/-- Sending the full two-bit input solves `GHD_2` with gap `1 / 2` and error zero. -/
+example :
+    SolvesOneWayGapHamming (N := 2) (b := 2)
+      (PMF.pure (id, fun u v => decide (hammingDist u v ≤ 1))) (1 / 2) 0 :=
+  sendInput (k := 1) (by norm_num) (by norm_num)
+
+/-- At odd length the zero-gap promises are disjoint. This solver witnesses the exact
+parameters of the lower bound below, including distances 500 and 501. -/
+example :
+    SolvesOneWayGapHamming (N := 1001) (b := 1001)
+      (PMF.pure (id, fun u v => decide (hammingDist u v ≤ 500))) 0 0 :=
+  sendInput (k := 500) (by norm_num) (by norm_num)
+
+/-- The parametric bound with 25 INDEX coordinates rules out a zero-bit message. -/
 example {b : ℕ}
-    (μ : PMF ((Cslib.BitString 100 → Cslib.BitString b) ×
-      (Cslib.BitString b → Cslib.BitString 100 → Bool)))
-    (hμ : SolvesOneWayGapHamming μ 0 0) :
-    2 * (1 / 5 : ℝ) * Real.exp (2 * (1 / 5 : ℝ) ^ 2 * (2 * (0 : ℕ) + 1)) ≤ 2 ^ b := by
-  refine oneWay_gapHamming_lower_bound (N := 100) (r := 0) (g := 0) (δ := 0) (τ := 1 / 10)
-    (η := 1 / 5) (by decide) (by norm_num) (by norm_num) (by positivity) ?_ μ hμ
-  have hsq : (Real.sqrt 2) ^ 2 = 2 := Real.sq_sqrt (by norm_num)
-  have hval : -2 * ((100 : ℕ) / (2 * Real.sqrt (2 * (2 * ((0 : ℕ) : ℝ) + 1))) - 0) ^ 2 /
-      (100 : ℕ) = -25 := by
-    have h2 : (2 * ((0 : ℕ) : ℝ) + 1) = 1 := by norm_num
-    rw [h2, mul_one, sub_zero, div_pow, mul_pow, hsq]
-    norm_num
-  rw [hval, Real.exp_neg]
-  have he25 : (10 : ℝ) ≤ Real.exp 25 := by linarith [Real.add_one_le_exp (25 : ℝ)]
-  exact (inv_anti₀ (by norm_num) he25).trans_eq (by norm_num)
+    (μ : PMF ((Cslib.BitString 1001 → Cslib.BitString b) ×
+      (Cslib.BitString b → Cslib.BitString 1001 → Bool)))
+    (hμ : SolvesOneWayGapHamming μ 0 0) : 1 ≤ b := by
+  have hval : -2 * ((1001 : ℕ) / (2 * Real.sqrt (2 * (2 * ((12 : ℕ) : ℝ) + 1))) - 0) ^ 2 /
+      (1001 : ℕ) = -((1001 : ℝ) / 100) := by
+    rw [sub_zero, div_pow, mul_pow, Real.sq_sqrt] <;> norm_num
+  have htail : Real.exp (-((1001 : ℝ) / 100)) ≤ 1 / 10 := by
+    rw [Real.exp_neg]
+    have he : (10 : ℝ) ≤ Real.exp (1001 / 100) := by
+      linarith [Real.add_one_le_exp ((1001 : ℝ) / 100)]
+    exact (inv_anti₀ (by norm_num) he).trans_eq (by norm_num)
+  have h := oneWay_gapHamming_lower_bound (N := 1001) (r := 12) (g := 0) (δ := 0)
+    (τ := 1 / 10) (η := 1 / 5) (by decide) (by norm_num) (by norm_num) (by positivity)
+    (by rw [hval]; exact htail) μ hμ
+  by_contra hb
+  have hb0 : b = 0 := by omega
+  rw [hb0, pow_zero] at h
+  norm_num at h
+  linarith [Real.add_one_le_exp (2 : ℝ)]
 
 /-- Concrete `GHD_N` witness: solving `GHD_{100000}` with gap `√100000` and error `1 / 3`
 requires `b ≥ 12` bits. -/

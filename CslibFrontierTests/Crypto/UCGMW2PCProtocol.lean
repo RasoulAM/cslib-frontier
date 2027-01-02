@@ -20,7 +20,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.PurePolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2CircuitFamilyOfHCom2
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfBitOTExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Realize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimBothHonest
@@ -1221,8 +1220,7 @@ private example
       sAb.stepBackdoor (.computeMul 0 false) = pure (.ack, sAb)) := by
   have hpb : PolynomiallyBounded (fun κ => κ + 4) := by fun_prop
   refine ⟨fun C => le_antisymm ?_ zero_le, ?_, realizesWithin_hComMul _, realizes_hComMul hpb,
-    realizes_hComMul_of_fot hpb, ⟨_, hComMulProtocolOfFot_polyBounded (pCap := Polynomial.X + 4)
-      fun κ => by simp⟩,
+    realizes_hComMul_of_fot hpb, ⟨_, hComMulProtocolOfFot_polyBounded _⟩,
     fun a b => eval_exec_hComMulHonestEnv (fun κ => κ + 4) 0 (by decide) a b [],
     by decide, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
   · simpa using advantage_hComMul_dummy_le (fun _ => 0) C Z 0 []
@@ -1357,13 +1355,13 @@ private example :
 bound and realizes `fAuthGMW 2 (fun κ => κ + 4)` in the bit-OT hybrid model. -/
 private theorem authGMW2OfFot_linearCap_bounds :
     (∃ p : Polynomial ℕ, (authGMW2ProtocolOfFot (fun κ => κ + 4)).PolyBounded p) ∧
-      Realizes (authGMW2ProtocolOfFot (fun κ => κ + 4)) (fAuthGMW 2 (fun κ => κ + 4)) := by
-  have hcap : ∀ κ, (fun κ => κ + 4) κ ≤ (Polynomial.X + Polynomial.C 4).eval κ := fun κ => by
-    simp
-  exact
-    ⟨⟨_, authGMW2ProtocolOfFot_polyBounded hcap⟩,
-      realizes_authGMW2_of_fot_syncBarrier
-        ⟨2, Filter.eventually_atTop.2 ⟨4, fun n hn => by dsimp only; rw [sq]; nlinarith⟩⟩⟩
+      Realizes (authGMW2ProtocolOfFot (fun κ => κ + 4)) (fAuthGMW 2 (fun κ => κ + 4)) :=
+  ⟨⟨_, authGMW2ProtocolOfFot_polyBounded _⟩,
+    realizes_authGMW2_of_fot_syncBarrier
+      ⟨2, Filter.eventually_atTop.2 ⟨4, fun n hn => by
+        dsimp only
+        rw [sq]
+        nlinarith⟩⟩⟩
 
 /-- Non-vacuity witness: `maliciousGMW2ProtocolOfFot` has a strictly positive polynomial budget at
 `κ = 0` and satisfies `realizes_maliciousGMW2_of_fot_syncBarrier` on both `andCircuit` and the
@@ -3386,7 +3384,7 @@ private example (b : ℕ) :
     OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net hcomMulIdealNetPort) b
       (simHandleWord cap 1 C (hcomMulRealNetPort.queryDecoder.decode w) s))
   rw [hdec, hstep, ProbOracleComp.lowerWith_pure]
-  exact Set.mem_singleton _
+  exact Set.mem_singleton_self _
 
 -- Concrete `eval_exec_fHComMulWord_hComMulSimWord_eq` check on a boundary `cap = 0` execution
 -- whose environment inspects a routed adversary query and outputs `true` deterministically.
@@ -4781,7 +4779,7 @@ private theorem not_steady_saveReplyAdv :
           (.inl ((0 : Fin 2), .query)) (rawOf k) cap
           (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>
@@ -5556,7 +5554,7 @@ private theorem not_steady_mpSaveReplyAdv (n : ℕ) [NeZero n] :
       · exact (WordInterface.net net).mem_support_lowerWith_query (mhProbe n) (rawOf k) cap
           (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>
@@ -7166,7 +7164,7 @@ private theorem not_steady_sideSaveAdv :
         (.inr (.inl ())) (rawOf k) cap
         (Finset.le_sup (f := fun j => (repOf j).length) (Finset.mem_univ k)), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ (k : Fin N) : Fin (L + 1) × (Fin L → Bool) :=
@@ -8514,7 +8512,7 @@ private theorem not_steady_saveReplyAdv (n : ℕ) [NeZero n] :
         (.inr (.inl ())) (rawOf k) cap
         (Finset.le_sup (f := fun j => (repOf j).length) (Finset.mem_univ k)), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ (k : Fin N) : Fin (L + 1) × (Fin L → Bool) :=
@@ -8902,7 +8900,7 @@ private theorem not_steady_ptSaveReplyAdv {NQ NR : Type}
       refine ⟨rawOf k, (WordInterface.net net).mem_support_lowerWith_query q0 (rawOf k) cap
         (Finset.le_sup (f := fun j => (repOf j).length) (Finset.mem_univ k)), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ (k : Fin N) : Fin (L + 1) × (Fin L → Bool) :=

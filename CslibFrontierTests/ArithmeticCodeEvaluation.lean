@@ -6,9 +6,11 @@ Authors: Samuel Schlesinger
 
 import CslibFrontier.Computability.Circuit.Arithmetic.EvaluationTime
 import CslibFrontier.Computability.Circuit.Boolean.EvaluationTime
+import CslibFrontier.Computability.Complexity.Problems.FiniteSemiringCircuitValue
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.ZMod
 import CslibFrontier.Computability.Probabilistic.Sampling.F4
 
-/-! Uniform arithmetic traces, canonical typed agreement and total malformed-code clients. -/
+/-! Uniform arithmetic traces, typed agreement, malformed codes and closed circuit value. -/
 
 namespace CslibFrontierTests.ArithmeticCodeEvaluation
 
@@ -86,5 +88,81 @@ example (x : Fin 1 → Bool) (c : Circuit Boolean.signature 1 1) :
     c.eval Boolean.interpretation x 0 =
       (evalCode Boolean.interpretation false (List.ofFn x) c.code.1).getD
         (c.outputs 0).toNat false := c.eval_eq_getD _ _ _ _
+
+open Cslib.Complexity
+
+-- A repeated input to addition, an unused last gate and two targets for the same output.
+example :
+    let p := (Program.empty : Program (arithSignature (ZMod 3)) 0 0).gate ⟨.const 1, Fin.elim0⟩
+    let c : Circuit (arithSignature (ZMod 3)) 0 1 :=
+      ⟨(p.gate ⟨.add, fun _ => .gate 0⟩).gate ⟨.const 0, Fin.elim0⟩, fun _ => .gate 1⟩
+    ⟨c, 2⟩ ∈ FiniteSemiringCircuitValue (ZMod 3) ∧
+      ⟨c, 0⟩ ∉ FiniteSemiringCircuitValue (ZMod 3) := by
+  simp only [FiniteSemiringCircuitValue, Set.mem_ofPred_eq]
+  decide +kernel
+
+example : ¬HasZeroOneSubsemiring (ZMod 1) := by
+  rintro ⟨_, _, _, _, _, h, _⟩
+  exact h (Subsingleton.elim _ _)
+
+-- Either clear both flags, or keep the left flag for addition and use "left but not right"
+-- for multiplication. The unflagged copy of ℤ/3 is the same in both algebras.
+@[instance_reducible]
+private def flaggedAdd (keep : Bool) : Add (ZMod 3 × Bool) :=
+  ⟨fun x y => (x.1 + y.1, keep && x.2)⟩
+
+@[instance_reducible]
+private def flaggedMul (keep : Bool) : Mul (ZMod 3 × Bool) :=
+  ⟨fun x y => (x.1 * y.1, keep && (x.2 && !y.2))⟩
+
+section Flagged
+
+local instance : Add (ZMod 3 × Bool) := flaggedAdd false
+local instance : Mul (ZMod 3 × Bool) := flaggedMul false
+
+example (x y z : ZMod 3 × Bool) : x + y = y + x ∧ x * y * z = x * (y * z) :=
+  ⟨Prod.ext (add_comm x.1 y.1) rfl, Prod.ext (mul_assoc x.1 y.1 z.1) rfl⟩
+
+example (e : ZMod 3 × Bool) :
+    e + (0, true) ≠ (0, true) ∧ e * (0, true) ≠ (0, true) :=
+  ⟨fun h => Bool.false_ne_true (congrArg Prod.snd h),
+    fun h => Bool.false_ne_true (congrArg Prod.snd h)⟩
+
+end Flagged
+
+-- The second algebra also loses additive commutativity, multiplicative associativity
+-- and absorption by the local zero outside the unflagged copy.
+example :
+    letI := flaggedAdd true
+    letI := flaggedMul true
+    let a : ZMod 3 × Bool := (0, true)
+    let z : ZMod 3 × Bool := (0, false)
+    a + z ≠ z + a ∧ (a * z) * a ≠ a * (z * a) ∧ a * z ≠ z := by
+  decide +kernel
+
+example (keep : Bool) :
+    letI := flaggedAdd keep
+    letI := flaggedMul keep
+    LogSpaceComplete @P (encFiniteSemiringCircuitValue (encProd (encZMod 3) encBool))
+      (FiniteSemiringCircuitValue (ZMod 3 × Bool)) := by
+  let _ := flaggedAdd keep
+  let _ := flaggedMul keep
+  let _ : AddSemigroup (ZMod 3 × Bool) :=
+    { add_assoc := fun x y z => Prod.ext (add_assoc x.1 y.1 z.1) (by cases keep <;> rfl) }
+  let _ : LeftDistribClass (ZMod 3 × Bool) :=
+    ⟨fun x y z => Prod.ext (mul_add x.1 y.1 z.1) (by cases keep <;> rfl)⟩
+  let _ : RightDistribClass (ZMod 3 × Bool) :=
+    ⟨fun x y z => Prod.ext (add_mul x.1 y.1 z.1) (by cases keep <;> rfl)⟩
+  refine FiniteSemiringCircuitValue.logSpaceComplete (encProd (encZMod 3) encBool) ?_
+  have off : (keep && false) = false := by simp
+  refine ⟨Set.range (fun x : ZMod 3 => (x, false)), (0, false), (1, false),
+    ⟨0, rfl⟩, ⟨1, rfl⟩, by decide, ?_, ?_, ?_, ?_, ?_⟩
+  · rintro _ ⟨x, rfl⟩ _ ⟨y, rfl⟩
+    exact ⟨⟨x + y, Prod.ext rfl off.symm⟩, ⟨x * y, Prod.ext rfl off.symm⟩⟩
+  all_goals rintro _ ⟨x, rfl⟩
+  · exact Prod.ext (zero_add x) off
+  · exact Prod.ext (add_zero x) off
+  · exact Prod.ext (one_mul x) off
+  · exact Prod.ext (mul_one x) off
 
 end CslibFrontierTests.ArithmeticCodeEvaluation

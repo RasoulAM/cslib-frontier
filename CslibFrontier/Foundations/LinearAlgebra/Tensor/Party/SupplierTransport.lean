@@ -166,7 +166,7 @@ private theorem value_transport (A : Fin n → Submodule K E) (l l' : Fin n → 
 theorem continuous_supplierValue {I : Type} [Fintype I] [DecidableEq I] (A : I → Submodule K E) :
     Continuous (S.supplierValue A) := by
   let e := (Fintype.equivFin I).symm
-  have hLip : LipschitzWith _ (S.supplierValue (A ∘ e)) := LipschitzWith.of_dist_le'
+  have hLip : LipschitzWith _ (S.supplierValue (A ∘ e)) := LipschitzWith.of_dist_le
       (K := Real.log 2 * ∑ i, (finrank K ((A ∘ e) i) : ℝ) + finrank K E) fun l l' => by
     have h₁ := S.value_transport (A ∘ e) l l'
     have h₂ := S.value_transport (A ∘ e) l' l

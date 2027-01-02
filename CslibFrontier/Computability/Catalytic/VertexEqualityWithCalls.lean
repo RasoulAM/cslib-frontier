@@ -892,7 +892,7 @@ private theorem runs_callKey (hk : P.body ix.key = keyBody (ix.base + 4) (ix.bas
       hm'⟩
   · -- add the entry to the bit
     have hval : (l + (t : ZMod 2)).val = (l.val + t) % 2 := by
-      rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt ht2]
+      rw [ZMod.val_add, ZMod.val_natCast_of_lt ht2]
     rw [ite_eq_right_of_eq_false _ _ (by simp [h])] at hr'
     rw [h] at hcall hr'
     simp only [callKey, VertexMemory.key, h, ↓reduceIte, one_ne_zero, ← ht, hval]

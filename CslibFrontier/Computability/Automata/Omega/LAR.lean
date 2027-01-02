@@ -15,6 +15,7 @@ public import CslibFrontier.Computability.Automata.NA.OmegaHierarchy
 public import Mathlib.Algebra.Ring.Parity
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Computability.Automata.Omega.McNaughton
+import CslibFrontier.Foundations.Data.Finset.Recurrent
 import Mathlib.Data.Finset.Lattice.Fold
 
 /-!
@@ -170,15 +171,10 @@ state space [Thomas1990]. -/
 private theorem exists_limSupPrio {State : Type*} [Finite State] (prio : State → ℕ)
     (r : ωSequence State) :
     ∃ p : ℕ, (∃ᶠ k in atTop, prio (r k) = p) ∧ (∀ᶠ k in atTop, prio (r k) ≤ p) := by
-  classical
-  have : Fintype State := Fintype.ofFinite State
-  let I : Finset State := Finset.univ.filter (· ∈ r.infOcc)
-  obtain ⟨N₀, hN₀⟩ := Filter.eventually_atTop.mp (ωSequence.eventually_mem_infOcc r)
-  obtain ⟨q₀, hq₀, hq₀sup⟩ := Finset.exists_mem_eq_sup I
-    ⟨r N₀, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hN₀ N₀ le_rfl⟩⟩ prio
-  exact ⟨I.sup prio, (Finset.mem_filter.mp hq₀).2.mono fun _ h => by rw [h, ← hq₀sup],
-    Filter.eventually_atTop.mpr ⟨N₀, fun k hk =>
-      Finset.le_sup (f := prio) (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hN₀ k hk⟩)⟩⟩
+  let := Fintype.ofFinite State
+  obtain ⟨p, -, hi, hb⟩ := Cslib.ForMathlib.Finset.sup_recurrent_spec Finset.univ
+    (fun k => r k) prio ⟨0, fun _ _ => Finset.mem_univ _⟩
+  exact ⟨p, frequently_atTop.mpr hi, eventually_atTop.mpr hb⟩
 
 private theorem eq_of_limSupPrio {f : ℕ → ℕ} {p₁ p₂ : ℕ}
     (h1i : ∃ᶠ k in atTop, f k = p₁) (h1b : ∀ᶠ k in atTop, f k ≤ p₁)

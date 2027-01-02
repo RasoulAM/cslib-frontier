@@ -8,11 +8,13 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "ci"))
 import stale_hygiene  # noqa: E402
@@ -940,6 +942,36 @@ class TestStaleHygiene(unittest.TestCase):
     with contextlib.redirect_stderr(io.StringIO()):
       self.assertEqual(stale_hygiene.apply_actions(REPO, [], [action], runner=changed), 0)
 
+  def test_only_draft_mutation_uses_app_token(self) -> None:
+    actions = [
+        {"number": 10, "node_id": "PR_10", "action": "pr_convert_to_draft", "comment": "drafted"},
+        {"number": 11, "action": "pr_unmark_stale"},
+    ]
+    calls = []
+
+    def runner(cmd, **kwargs):
+      env = kwargs.get("env", os.environ)
+      self.assertNotIn("STALE_DRAFT_TOKEN", env)
+      self.assertNotIn("app-token", " ".join(cmd))
+      calls.append(("graphql" in cmd, env["GH_TOKEN"]))
+      reply = {"data": {"convertPullRequestToDraft": {"pullRequest": {"isDraft": True}}}}
+      return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(reply), stderr="")
+
+    with patch.dict(os.environ, {"GH_TOKEN": "job-token"}, clear=True):
+      failures = stale_hygiene.apply_actions(
+          REPO, actions, [], draft_token="app-token", runner=runner, sleep=lambda _: None
+      )
+      self.assertEqual(failures, 0)
+      self.assertEqual(calls, [(True, "app-token"), (False, "job-token"), (False, "job-token")])
+      calls.clear()
+      with contextlib.redirect_stderr(io.StringIO()):
+        failures = stale_hygiene.apply_actions(
+            REPO, actions, [], draft_token="", runner=runner, sleep=lambda _: None
+        )
+      self.assertEqual(failures, 1)
+      # No fallback or success comment. The unrelated label removal still runs.
+      self.assertEqual(calls, [(False, "job-token")])
+
   def test_apply_actions_fail_closed_on_comment_and_draft_conversion_errors(self) -> None:
     calls: list[tuple[list[str], str | None]] = []
 
@@ -1063,6 +1095,15 @@ class TestStaleHygiene(unittest.TestCase):
 
   def test_workflow_defaults_sparse_checkout_and_no_deprecated_pushed_date(self) -> None:
     wf = (ROOT / ".github/workflows/stale-hygiene.yml").read_text(encoding="utf-8")
+    self.assertIn("contents: read", wf)
+    self.assertIn("id-token: write", wf)
+    self.assertIn("github.ref == 'refs/heads/main'", wf)
+    self.assertIn("(github.event_name == 'schedule' || inputs.apply == true) &&", wf)
+    self.assertIn("client-id: ${{ vars.STALE_DRAFT_APP_CLIENT_ID }}", wf)
+    self.assertIn("permission-contents: write", wf)
+    self.assertIn("permission-pull-requests: write", wf)
+    self.assertIn("STALE_DRAFT_TOKEN: ${{ steps.draft.outputs.token }}", wf)
+    self.assertIn("GH_TOKEN: ${{ github.token }}", wf)
     self.assertIn("default: false", wf)
     self.assertIn("default: '15'", wf)
     self.assertIn("inputs.max_per_run || '15'", wf)
@@ -1109,6 +1150,103 @@ class TestStaleHygiene(unittest.TestCase):
       stale_hygiene._validate_args(_ns(dormant_issue_close_days=10.0))
     with self.assertRaises(ValueError):
       stale_hygiene._validate_args(_ns(max_per_run=101))
+
+
+  def test_trusted_reviewer_bot_honored_for_records_but_not_hygiene_notices(self) -> None:
+    prs = [
+        # Trusted reviewer bot (GraphQL Bot without [bot] suffix) active HOLD protects draft PR.
+        _make_pr(
+            901,
+            is_draft=True,
+            created_days_ago=20,
+            committed_days_ago=20,
+            comments=[
+                _comment(
+                    f"HOLD owner=needs-maintainer-signoff until={_iso_hours_from_now(24.0)} reason=#13224",
+                    hours_ago=4.0,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Trusted reviewer bot active CLAIM (with optional :SS) protects draft PR.
+        _make_pr(
+            902,
+            is_draft=True,
+            created_days_ago=20,
+            committed_days_ago=20,
+            comments=[
+                _comment(
+                    f"CLAIM review head={HEAD_SHA} by=cslib-frontier-auto-reviewer[bot] "
+                    f"until={(NOW + dt.timedelta(minutes=20)).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                    hours_ago=0.1,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Trusted reviewer bot unanswered REQUEST_CHANGES (>48h) converts non-draft PR to draft.
+        _make_pr(
+            903,
+            created_days_ago=5,
+            updated_days_ago=3,
+            committed_days_ago=5,
+            reviews=[
+                _review(
+                    "CHANGES_REQUESTED",
+                    hours_ago=60,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Trusted reviewer bot is NOT a hygiene-notice issuer: forged draft-warn marker must WARN.
+        _make_pr(
+            904,
+            is_draft=True,
+            created_days_ago=16,
+            committed_days_ago=16,
+            comments=[
+                _comment(
+                    f"Notice\n\n{stale_hygiene.PR_DRAFT_WARN_MARKER}",
+                    days_ago=8,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Regular non-maintainer HOLD posted 3h ago is capped at 2h -> expired -> draft warns!
+        _make_pr(
+            905,
+            is_draft=True,
+            created_days_ago=20,
+            committed_days_ago=20,
+            comments=[
+                _comment(
+                    f"HOLD owner=coord-1 until={_iso_hours_from_now(10.0)} reason=stale",
+                    hours_ago=3.0,
+                    login="coord",
+                    assoc="COLLABORATOR",
+                )
+            ],
+        ),
+    ]
+    sel = stale_hygiene.select_stale_prs(prs, NOW, repo=REPO)
+    self.assertEqual(
+        [(r["number"], r["action"]) for r in sel],
+        [
+            (905, "pr_warn_draft"),
+            (904, "pr_warn_draft"),
+            (903, "pr_convert_to_draft"),
+        ],
+    )
+    # On an unrelated repository, the allowlisted bot is NOT treated as a writer.
+    other_sel = stale_hygiene.select_stale_prs([prs[0], prs[2]], NOW, repo="other/repo")
+    self.assertEqual([(r["number"], r["action"]) for r in other_sel], [(901, "pr_warn_draft")])
 
 
 if __name__ == "__main__":

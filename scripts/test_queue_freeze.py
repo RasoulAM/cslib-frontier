@@ -206,6 +206,8 @@ class GitHubTests(unittest.TestCase):
     def test_bot_comments_skip_permission_lookup(self) -> None:
         comments = [{"html_url": "u", "created_at": "2026-12-07T11:00:00Z", "body": FREEZE,
                      "user": {"login": "Copilot", "type": "Bot"}},
+                    {"html_url": "u2", "created_at": "2026-12-07T11:02:00Z", "body": FREEZE,
+                     "user": {"login": "cslib-frontier-auto-reviewer[bot]", "type": "Bot"}},
                     {"html_url": "v", "created_at": "2026-12-07T11:05:00Z", "body": "ok",
                      "user": {"login": "alice", "type": "User"}},
                     {"html_url": "w", "created_at": "2026-12-07T11:10:00Z", "body": "hi",
@@ -213,12 +215,27 @@ class GitHubTests(unittest.TestCase):
         with patch.object(queue_pr, "gh_rest_items", return_value=comments), \
              patch.object(queue_pr, "has_write_access",
                           side_effect=lambda *a: a[2] == "alice") as lookup:
-            posts = queue_freeze.fetch_comments("o", "r", 7)
-        self.assertEqual([(p.author, p.writer) for p in posts],
-                         [("Copilot", False), ("alice", True), ("eve", False)])
+            posts = queue_freeze.fetch_comments("cslib-community", "cslib-frontier", 7)
+        self.assertEqual([(p.author, p.writer) for p in posts], [
+            ("Copilot", False),
+            ("cslib-frontier-auto-reviewer[bot]", False),
+            ("alice", True),
+            ("eve", False),
+        ])
         self.assertEqual([c.args for c in lookup.call_args_list],
-                         [("o", "r", "alice"), ("o", "r", "eve")])
+                         [("cslib-community", "cslib-frontier", "alice"),
+                          ("cslib-community", "cslib-frontier", "eve")])
         self.assertIsNone(queue_freeze.freeze_in_force(posts, NOW))
+
+    def test_optional_seconds_and_multi_maintainer_freeze_release(self) -> None:
+        with_sec = post("FREEZE owner=bump-1 until=2026-12-07T18:00:30Z reason=pin bump")
+        state = queue_freeze.freeze_in_force([with_sec], NOW)
+        self.assertIsNotNone(state)
+        assert state is not None
+        self.assertEqual(state[1], NOW.replace(hour=18, second=30))
+        rel = post("FREEZE-RELEASED by=maintainer reason=override", "2026-12-07T11:30:00Z",
+                   author="jessealama")
+        self.assertIsNone(queue_freeze.freeze_in_force([with_sec, rel], NOW))
 
     def test_active_freezes_skips_a_stale_label(self) -> None:
         with patch.object(queue_freeze, "fetch_holders", return_value=[(7, True), (9, False)]), \
@@ -419,7 +436,8 @@ class QueueHookTests(unittest.TestCase):
         with patch.object(queue_pr, "fetch_pr",
                           return_value=pr(check_run(), mergeQueueEntry=entry)), \
              patch.object(queue_pr, "check_queue_prefix", return_value=prefix) as replay, \
-             patch.object(queue_pr, "fetch_review_posts", return_value=[]), \
+             patch.object(queue_pr, "fetch_review_posts", return_value=[
+                 post(f"**APPROVE** at {SHA} by rev-a", "2026-12-07T11:00:00Z")]), \
              patch.object(queue_pr, "changes_library", return_value=False), \
              patch.object(queue_pr, "dependency_refusal", return_value=None, create=True), \
              patch.object(queue_pr, "freeze_check", side_effect=checks), \
@@ -484,7 +502,8 @@ class QueueHookTests(unittest.TestCase):
 
         out = io.StringIO()
         with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run())), \
-             patch.object(queue_pr, "fetch_review_posts", return_value=[]), \
+             patch.object(queue_pr, "fetch_review_posts", return_value=[
+                 post(f"**APPROVE** at {SHA} by rev-a", "2026-12-07T11:00:00Z")]), \
              patch.object(queue_pr, "changes_library", return_value=False), \
              patch.object(queue_pr, "dependency_refusal", return_value=None, create=True), \
              patch.object(queue_pr, "utc_now", side_effect=lambda: clock[0]), \

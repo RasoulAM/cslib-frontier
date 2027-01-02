@@ -629,7 +629,7 @@ theorem mem_orbitPoints_iff (G : PermGroupGen) (hG : G.Valid) {x : ℕ} (hx : x 
     have hind : (∀ z : Fin G.deg, z.val ∈ orbitPoints G x → (σ z).val ∈ orbitPoints G x) ∧
         (∀ z : Fin G.deg, z.val ∈ orbitPoints G x → (σ⁻¹ z).val ∈ orbitPoints G x) := by
       refine Subgroup.closure_induction
-        (p := fun τ _ =>
+        (motive := fun τ _ =>
           (∀ z : Fin G.deg, z.val ∈ orbitPoints G x → (τ z).val ∈ orbitPoints G x) ∧
           (∀ z : Fin G.deg, z.val ∈ orbitPoints G x → (τ⁻¹ z).val ∈ orbitPoints G x))
         ?_ ⟨fun _ h => h, fun _ h => h⟩

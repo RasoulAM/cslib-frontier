@@ -689,7 +689,7 @@ private theorem latticeDet_eval_image_le [FiniteDimensional ℝ E₁] [FiniteDim
     have hId : Matrix.gram ℝ (fun i => (eS i : E₁)) = 1 := Matrix.gram_eq_one_iff_orthonormal.mpr
       (by simpa [orthonormal_iff_ite] using orthonormal_iff_ite.mp eS.orthonormal)
     have hgramQ : Matrix.gram ℝ (fun j => (bQ j : E₁)) = Mᵀ * M := by
-      simpa [funext hcol, hId] using
+      simpa [funext hcol, hId, Matrix.conjTranspose_eq_transpose_of_trivial] using
         Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (eS i : E₁)) M
     rw [latticeDet_eq_sqrt_det_gram bQ, hgramQ, Matrix.det_mul, Matrix.det_transpose, ← sq,
       Real.sqrt_sq_eq_abs]

@@ -438,27 +438,8 @@ theorem stepDir_nonempty_and_absorbing {sig : AlgSig} {α : Type u} {A : IdemAlg
     (stepDir E fwd X).Nonempty ∧ A.IsAbsorbingInBy t (stepDir E fwd X) Set.univ := by
   have hstep : ∀ (R : SetRel α α), (A.prod A).IsSubalg R → IsSubdirect R →
       let Y : Set α := {y | ∃ x ∈ X, (x, y) ∈ R}
-      Y.Nonempty ∧ A.IsAbsorbingInBy t Y Set.univ := by
-    intro R hR hRs
-    refine ⟨?_, ?_, habs.2.1, Set.subset_univ _, ?_⟩
-    · obtain ⟨x, hx⟩ := hne
-      obtain ⟨y, hxy⟩ := hRs.1 x
-      exact ⟨y, x, hx, hxy⟩
-    · intro n f y hy
-      choose x hxX hxR using hy
-      exact ⟨A.op f x, habs.1 n f x hxX, hR.op_mem f (fun i => (x i, y i)) hxR⟩
-    · intro y j _ hy
-      let x : Fin k → α := fun i =>
-        if h : i = j then (hRs.2 (y j)).choose else (hy i h).choose
-      have hxR : ∀ i, (x i, y i) ∈ R := fun i => by
-        by_cases h : i = j
-        · subst h; simpa only [x, ↓reduceDIte] using (hRs.2 (y i)).choose_spec
-        · simpa only [x, h, ↓reduceDIte] using (hy i h).choose_spec.2
-      have hxX : A.eval t x ∈ X := habs.2.2.2 x j (fun _ => trivial) fun i hi => by
-        simpa only [x, hi, ↓reduceDIte] using (hy i hi).choose_spec.1
-      exact ⟨A.eval t x, hxX, by
-        simpa only [eval_prod, Function.comp_def] using
-          hR.eval_mem t (x := fun i => (x i, y i)) hxR⟩
+      Y.Nonempty ∧ A.IsAbsorbingInBy t Y Set.univ := fun R hR hRs =>
+    ⟨let ⟨x, hx⟩ := hne; let ⟨y, hxy⟩ := hRs.1 x; ⟨y, x, hx, hxy⟩, habs.image_right hR hRs.2⟩
   cases fwd
   · exact hstep E.inv (isSubalg_inv hE) ⟨hs.2, hs.1⟩
   · exact hstep E hE hs

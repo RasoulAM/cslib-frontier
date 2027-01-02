@@ -133,7 +133,7 @@ theorem eLpNorm_sub_condExp_le {Ω E : Type*} {m m₀ : MeasurableSpace Ω} {μ 
     exact h ▸ le_top
   have hZi : Integrable Z μ := by simpa using hY.sub (h.integrable one_le_two)
   refine (eLpNorm_congr_ae ?_).trans_le (eLpNorm_sub_condExp_le_of_memLp hm h)
-  filter_upwards [condExp_sub hY hZi m, condExp_of_aestronglyMeasurable' hm hZ hZi] with ω h₁ h₂
+  filter_upwards [condExp_sub hY hZi m, condExp_of_aestronglyMeasurable hm hZ hZi] with ω h₁ h₂
   simp only [Pi.sub_apply, h₁, h₂, sub_sub_sub_cancel_right]
 
 /-- **The conditional expectation is the only best estimate**, up to null sets, if `Y` has a finite

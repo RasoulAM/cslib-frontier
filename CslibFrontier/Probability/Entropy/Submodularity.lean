@@ -39,6 +39,9 @@ protocol-leaf bounds (`CslibFrontier.Computability.Communication.KarchmerWigders
 
 ## Main results
 
+* `Cslib.Probability.PMF.extendedEntropy_triple_add_le` gives strong subadditivity.
+* `Cslib.Probability.PMF.isSubmodular_extendedEntropy_map_restrict` and
+  `Cslib.Probability.PMF.monotone_extendedEntropy_map_restrict` cover infinite entropies.
 * `Cslib.Probability.PMF.entropy_triple_add_eq`,
   `Cslib.Probability.PMF.entropy_triple_add_le`,
   `Cslib.Probability.PMF.conditionalEntropy_triple_add_eq`,
@@ -68,6 +71,7 @@ protocol-leaf bounds (`CslibFrontier.Computability.Communication.KarchmerWigders
 
 * [G. L. Nemhauser, L. A. Wolsey, M. L. Fisher, *An Analysis of Approximations for Maximizing
   Submodular Set Functions—I*][NemhauserWolseyFisher1978].
+* [PolyanskiyWu2025], CUP prepublication 2024-08-16, p. 16, Theorem 1.6.
 -/
 
 public section
@@ -230,9 +234,8 @@ theorem condMutualInfo_le_add_of_condIndep_base [Finite τ] [Finite γ] [Finite 
 
 section SubsetSubmodularity
 
-variable {ι : Type*} {κ : ι → Type*} [∀ i, Finite (κ i)]
+variable {ι : Type*} {κ : ι → Type*}
 
-omit [∀ i, Finite (κ i)] in
 private lemma restrict_union_eq_iff [DecidableEq ι] (S T : Finset ι) (x y : ∀ i, κ i) :
     (S ∪ T).restrict x = (S ∪ T).restrict y ↔
       (S ∩ T).restrict x = (S ∩ T).restrict y ∧
@@ -252,7 +255,6 @@ private lemma restrict_union_eq_iff [DecidableEq ι] (S T : Finset ι) (x y : �
       · exact hI i ⟨hiS, hiT⟩
       · exact hT i ⟨hiT, hiS⟩
 
-omit [∀ i, Finite (κ i)] in
 private lemma restrict_left_eq_iff [DecidableEq ι] (S T : Finset ι) (x y : ∀ i, κ i) :
     S.restrict x = S.restrict y ↔
       (S ∩ T).restrict x = (S ∩ T).restrict y ∧ (S \ T).restrict x = (S \ T).restrict y := by
@@ -265,12 +267,64 @@ private lemma restrict_left_eq_iff [DecidableEq ι] (S T : Finset ι) (x y : ∀
     · exact hI i ⟨hiS, hiT⟩
     · exact hS i ⟨hiS, hiT⟩
 
-omit [∀ i, Finite (κ i)] in
 private lemma restrict_right_eq_iff [DecidableEq ι] (S T : Finset ι) (x y : ∀ i, κ i) :
     T.restrict x = T.restrict y ↔
       (S ∩ T).restrict x = (S ∩ T).restrict y ∧ (T \ S).restrict x = (T \ S).restrict y := by
   rw [Finset.inter_comm]
   exact restrict_left_eq_iff T S x y
+
+/-- Strong subadditivity for discrete laws, including infinite entropies. -/
+theorem extendedEntropy_triple_add_le (p : PMF (α × β × γ)) :
+    extendedEntropy p + extendedEntropy (p.map Prod.fst) ≤
+      extendedEntropy (p.map fun (a, b, _) => (a, b)) +
+        extendedEntropy (p.map fun (a, _, c) => (a, c)) := by
+  let q := p.map Prod.fst
+  let k := conditionalSnd p
+  have h : (∑' a, q a * extendedEntropy (k a)) ≤
+      (∑' a, q a * extendedEntropy ((k a).map Prod.fst)) +
+        ∑' a, q a * extendedEntropy ((k a).map Prod.snd) := by
+    rw [← tsum_add]
+    exact tsum_le_tsum fun a => by
+      rw [← mul_add]
+      exact mul_le_mul_right (extendedEntropy_le_add_marginals (k a)) _
+  rw [extendedEntropy_chain_rule p]
+  have hp : q.bind (fun a => (k a).map (a, ·)) = p := bind_conditionalSnd p
+  change extendedEntropy q + (∑' a, q a * extendedEntropy (k a)) + extendedEntropy q ≤ _
+  refine (add_le_add_left (add_le_add_right h (extendedEntropy q)) (extendedEntropy q)).trans_eq ?_
+  rw [add_assoc, add_comm (_ + _) (extendedEntropy q), ← add_assoc,
+    add_add_add_comm, ← extendedEntropy_bind_pair q (fun a => (k a).map Prod.fst),
+    ← extendedEntropy_bind_pair q (fun a => (k a).map Prod.snd), ← hp]
+  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
+
+/-- Polyanskiy and Wu [PolyanskiyWu2025], Theorem 1.6 (p. 16). The entropy in bits of
+coordinate restrictions is submodular for arbitrary discrete alphabets. -/
+theorem isSubmodular_extendedEntropy_map_restrict [DecidableEq ι] (P : PMF (∀ i, κ i)) :
+    IsSubmodular (fun S : Finset ι => extendedEntropy (P.map S.restrict)) := by
+  intro S T
+  have h := extendedEntropy_triple_add_le (P.map fun x =>
+    ((S ∩ T).restrict x, (S \ T).restrict x, (T \ S).restrict x))
+  simp only [PMF.map_comp, Function.comp_def] at h
+  refine le_trans ?_ (h.trans ?_)
+  · exact le_of_eq (congrArg (· + _) (extendedEntropy_map_eq_of_eq_iff P _ _ fun x y => by
+      simp only [Prod.mk.injEq, restrict_union_eq_iff S T]))
+  · exact le_of_eq (congrArg₂ (· + ·)
+      (extendedEntropy_map_eq_of_eq_iff P _ _ fun x y => by
+        simp only [Prod.mk.injEq, restrict_left_eq_iff S T])
+      (extendedEntropy_map_eq_of_eq_iff P _ _ fun x y => by
+        simp only [Prod.mk.injEq, restrict_right_eq_iff S T]))
+
+/-- **Extended coordinate-subset entropy is monotone:** `S ⊆ T → H(X_S) ≤ H(X_T)`. -/
+theorem monotone_extendedEntropy_map_restrict (P : PMF (∀ i, κ i)) :
+    Monotone (fun S : Finset ι => extendedEntropy (P.map S.restrict)) := by
+  intro S T hST
+  dsimp only
+  have hmap : P.map S.restrict = (P.map T.restrict).map (Finset.restrict₂ hST) := by
+    rw [PMF.map_comp]
+    rfl
+  rw [hmap]
+  exact extendedEntropy_map_le _ _
+
+variable [∀ i, Finite (κ i)]
 
 private lemma entropy_cond_restrict_reencode [DecidableEq ι] [Finite γ]
     (ν : PMF Ω) (X : Ω → ∀ i, κ i) (Z : Ω → γ) (S T : Finset ι) :
@@ -348,12 +402,8 @@ theorem isSubmodular_entropy_map_restrict [DecidableEq ι] (P : PMF (∀ i, κ i
 theorem monotone_entropy_map_restrict (P : PMF (∀ i, κ i)) :
     Monotone (fun S : Finset ι => entropy (P.map S.restrict)) := by
   intro S T hST
-  dsimp only
-  have hmap : P.map S.restrict = (P.map T.restrict).map (Finset.restrict₂ hST) := by
-    rw [PMF.map_comp]
-    rfl
-  rw [hmap]
-  exact entropy_map_le _ _
+  simpa only [extendedEntropy_eq_ofReal, ENNReal.ofReal_le_ofReal_iff (entropy_nonneg _)] using
+    monotone_extendedEntropy_map_restrict P hST
 
 /-- **Conditional Shannon entropy of coordinate restrictions is submodular:**
 `IsSubmodular (fun S : Finset ι => H(X_S | Z))`. -/
@@ -461,7 +511,7 @@ private lemma condMutualInfo_map_unit [Finite α] [Finite β]
     entropy_map_eq_of_comp ν (F := fun ω => (A ω, B ω)) (G := fun ω => ((), A ω, B ω))
       (e := ((), ·)) (Prod.mk_right_injective ()) (fun _ _ => rfl)]
   have hz : entropy (ν.map fun _ => ()) = 0 :=
-    entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ => Subsingleton.elim _ _
+    (entropy_eq_zero_iff _).2 fun _ _ _ _ => Subsingleton.elim _ _
   rw [hz, sub_zero]
 
 /-- For independent product coordinates `PMF.pi p`, coordinate-subset mutual information

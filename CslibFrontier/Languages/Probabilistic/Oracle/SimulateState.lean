@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 
 /-!
 # Stateful oracle substitution preserving private randomness
@@ -28,11 +29,17 @@ protocol challengers) while remaining inside the free-monadic `ProbOracleComp` l
   `StateT σ (ProbOracleComp spec') α`.
 * `Cslib.ProbOracleComp.fuseStateHandler`: fuse two nested stateful oracle handlers over the
   product state `σ × τ`.
+* `Cslib.ProbOracleComp.logHandler`: forward every query while logging `(query, reply)` pairs.
 
 ## Main results
 
 * `Cslib.ProbOracleComp.simulateState_isQueryBounded`: a `k`-query stateful handler scales a
   `Q`-query budget to `k * Q`.
+* `Cslib.ProbOracleComp.isQueryBounded_logHandler`: `logHandler` makes one query per call.
+* `Cslib.ProbOracleComp.run_simulateState_log`: running `simulateState logHandler` from an empty
+  log agrees with `ProbOracleComp.runLog`.
+* `Cslib.ProbOracleComp.map_fst_eval_run_simulateState_log`: dropping the log marginal of
+  `simulateState logHandler` evaluates the original program.
 * `Cslib.ProbOracleComp.QueriesSatisfy.simulateState`,
   `Cslib.ProbOracleComp.simulateState_queriesSatisfy`: outer query predicates propagate through
   stateful substitution.
@@ -74,6 +81,12 @@ targeting an outer oracle `spec'`, forwarding private `unifFin` samples unchange
       (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
       handler)
     program
+
+/-- Stateful handler forwarding every oracle query while logging `(query, reply)` pairs, oldest
+first. -/
+@[expose] def logHandler {Q R : Type} :
+    Q → StateT (List (Q × R)) (ProbOracleComp (fun _ : Q => R)) R :=
+  fun q log => query q >>= fun r => pure (r, log ++ [(q, r)])
 
 /-- Stateful substitution leaves a returned value and state unchanged. -/
 @[simp] theorem simulateState_pure
@@ -133,6 +146,11 @@ theorem simulateState_isQueryBounded {Query Query' : Type}
     ((simulateState handler program).run s₀).IsQueryBounded (k * Q) := by
   exact IsCostBounded.run_interpret hh ((isCostBounded_scale hp k).of_le fun q => by
     cases q <;> simp) s₀
+
+/-- `logHandler` makes at most one outer oracle query per call. -/
+theorem isQueryBounded_logHandler {Q R : Type} (q : Q) (log : List (Q × R)) :
+    (logHandler q log).IsQueryBounded 1 :=
+  (IsQueryBounded.query (spec := fun _ : Q => R) q).bind (m := 0) fun _ => .pure _ 0
 
 /-- If every external query of `program` satisfies `p`, and every handler call on a query
 satisfying `p` satisfies `p'`, then `(simulateState handler program).run s₀` satisfies `p'`. -/
@@ -284,6 +302,32 @@ theorem runWith_simulateState {Query Query' : Type}
             (fun ⟨⟨r, s'⟩, t'⟩ => (r, s', t')))
         program (s₀, t₀)).map (fun ⟨a, s, t⟩ => ((a, s), t)) :=
   runWith_run_interpret handler O program s₀ t₀
+
+/-- Running a `logHandler`-substituted program from an empty log against a memoryless oracle
+equals `ProbOracleComp.runLog`. -/
+theorem run_simulateState_log {Q R α : Type}
+    (program : ProbOracleComp (fun _ : Q => R) α) (O : Q → ProbComp R) :
+    ((simulateState logHandler program).run []).run O = program.runLog O := by
+  rw [run_simulateState, runLog]
+  congr 2 with q s : 2
+  change (query q >>= fun r => pure (r, s ++ [(q, r)])).run O =
+    (fun r => (r, s ++ [(q, r)])) <$> O q
+  simp [bind_pure_comp]
+
+/-- Dropping the log marginal of a `logHandler`-substituted program against a memoryless oracle
+evaluates the original program. -/
+theorem map_fst_eval_run_simulateState_log {Q R α : Type}
+    (program : ProbOracleComp (fun _ : Q => R) α) (log : List (Q × R)) (O : Q → ProbComp R) :
+    (ProbComp.eval (((simulateState logHandler program).run log).run O)).map Prod.fst =
+      ProbComp.eval (program.run O) := by
+  rw [run_simulateState, eval_runState, eval_run, ← OracleComp.evalWith_eq_interpret]
+  exact runWith_map_fst_of_reply _ (fun x => ProbComp.eval (O x))
+    (fun q s => by
+      dsimp only [StateT.run, logHandler]
+      simp only [bind_pure_comp, run_map, run_query, ProbComp.eval_map]
+      rw [PMF.map_comp]
+      exact PMF.map_id _)
+    program log
 
 end Composition
 

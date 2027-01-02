@@ -200,9 +200,14 @@ register_result "culik-kari-minimal-hankel-digital-image-wfa" where
     images over a field `K`: shows that minimal Hankel-rank representations of average-preserving \
     series are automatically average-preserving (`exists_minimal_averagePreserving_rep`), \
     identifies the Hankel row space of `gridSeries k P` with the span of its quadtree subblock \
-    shifts, and under `[NeZero (2 : K)]` yields a minimal-state average-preserving WFA realizing \
-    every `2 ^ k × 2 ^ k` finite picture `P` (`exists_minimal_averagePreserving_rep_grid`) with \
-    exact state count `hankelRank (gridSeries k P) ≤ Fintype.card (GridState k)`. Under \
+    shifts, and under `[NeZero (2 : K)]` yields an average-preserving WFA realizing the canonical \
+    piecewise-constant-upsampled multiresolution completion `gridSeries k P` of every \
+    `2 ^ k × 2 ^ k` finite picture `P` (`exists_minimal_averagePreserving_rep_grid`) with exact \
+    state count `hankelRank (gridSeries k P) ≤ Fintype.card (GridState k)`. State minimality holds \
+    among WFAs realizing `gridSeries k P` at all resolutions (not among arbitrary or \
+    average-preserving WFAs satisfying only `render r'.series k = P`: for \
+    `P := render rampX.series 2`, the 2-state WFA `rampX` renders `P` while \
+    `3 ≤ (gridSeries 2 P).hankelRank`). Under \
     `[NeZero (2 : K)]`, proves exact Hankel rank `1` for nonzero constant images \
     (`hankelRank_gridSeries_const_eq_one`) and `2` for `rampX`/`rampY` (`hankelRank_rampX`, \
     `hankelRank_rampY`), strictly separating minimal WFAs from `repOfGrid` for `k ≥ 1`, and \

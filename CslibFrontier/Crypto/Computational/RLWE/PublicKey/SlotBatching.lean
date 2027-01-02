@@ -164,9 +164,8 @@ rows. -/
 
 /-- Run a word-level encryption algorithm `encF` on the plaintext word produced by an
 `Option`-valued slot encoder `encMsg`, rejecting invalid slot matrices (`none`) with `pure []`
-(which is disjoint from framed `encodeCiphertext` outputs; callers should validate inputs with
-`isValidSlotMatrix` before decrypting, since total `bfvSlotDecryptWord` / `bgvSlotDecryptWord`
-decode `[]` as zero slots). -/
+(which is disjoint from framed `encodeCiphertext` outputs and is rejected with `none` by
+`bfvSlotDecryptWord` / `bgvSlotDecryptWord`). -/
 @[expose] noncomputable def encryptSlotWord
     (encF : ℕ → List Bool → List Bool → ProbComp (List Bool))
     (encMsg : ℕ → List ℕ × List ℕ → Option (List Bool))
@@ -175,13 +174,33 @@ decode `[]` as zero slots). -/
   | some msg => encF κ pk msg
   | none => pure []
 
-/-- Native word-level BFV decryption into `2 × (d / 2)` slot residue rows. -/
-@[expose] def bfvSlotDecryptWord (d t q ζ : ℕ) (sk ct : List Bool) : List ℕ × List ℕ :=
-  slotDecodeResidues t ζ ((Decoder.list Decoder.nat).decode (bfvDecryptWord d t q sk ct))
+/-- Fail-closed native word-level BFV decryption into `2 × (d / 2)` slot residue rows: returns
+`none` whenever `bfvDecryptWord` rejects malformed or non-canonical secret-key or ciphertext
+encodings. -/
+@[expose] def bfvSlotDecryptWord (d t q ζ : ℕ) (sk ct : List Bool) : Option (List ℕ × List ℕ) :=
+  (bfvDecryptWord d t q sk ct).map fun w =>
+    slotDecodeResidues t ζ ((Decoder.list Decoder.nat).decode w)
 
-/-- Native word-level BGV decryption into `2 × (d / 2)` slot residue rows. -/
-@[expose] def bgvSlotDecryptWord (d t q ζ : ℕ) (sk ct : List Bool) : List ℕ × List ℕ :=
-  slotDecodeResidues t ζ ((Decoder.list Decoder.nat).decode (bgvDecryptWord d t q sk ct))
+/-- `bfvSlotDecryptWord` returns `none` iff either the secret-key word or the ciphertext word fails
+canonical wire validation. -/
+@[simp] theorem bfvSlotDecryptWord_eq_none_iff (d t q ζ : ℕ) (sk ct : List Bool) :
+    bfvSlotDecryptWord d t q ζ sk ct = none ↔
+      validMsgWord d q sk = false ∨ validPKWord d q ct = false := by
+  rw [bfvSlotDecryptWord, Option.map_eq_none_iff, bfvDecryptWord_eq_none_iff]
+
+/-- Fail-closed native word-level BGV decryption into `2 × (d / 2)` slot residue rows: returns
+`none` whenever `bgvDecryptWord` rejects malformed or non-canonical secret-key or ciphertext
+encodings. -/
+@[expose] def bgvSlotDecryptWord (d t q ζ : ℕ) (sk ct : List Bool) : Option (List ℕ × List ℕ) :=
+  (bgvDecryptWord d t q sk ct).map fun w =>
+    slotDecodeResidues t ζ ((Decoder.list Decoder.nat).decode w)
+
+/-- `bgvSlotDecryptWord` returns `none` iff either the secret-key word or the ciphertext word fails
+canonical wire validation. -/
+@[simp] theorem bgvSlotDecryptWord_eq_none_iff (d t q ζ : ℕ) (sk ct : List Bool) :
+    bgvSlotDecryptWord d t q ζ sk ct = none ↔
+      validMsgWord d q sk = false ∨ validPKWord d q ct = false := by
+  rw [bgvSlotDecryptWord, Option.map_eq_none_iff, bgvDecryptWord_eq_none_iff]
 
 /-! ### 2. Semantic Bridges -/
 
@@ -231,23 +250,27 @@ theorem bgvSlotEncodeWord_eq {m q t : ℕ} [NeZero q] [Fact t.Prime] (hm : 1 ≤
   rw [valMinAbsResidue_val, ← ZMod.val_intCast, Int.toNat_natCast,
     Nat.mod_eq_of_lt (ZMod.val_lt _)]
 
-/-- `bfvSlotDecryptWord` agrees with `slotMatrixResidues ∘ batchEquiv ∘ BFV.decrypt`. -/
+/-- `bfvSlotDecryptWord` agrees with `some ∘ slotMatrixResidues ∘ batchEquiv ∘ BFV.decrypt` on
+canonical secret-key residue words and canonically encoded ciphertexts. -/
 theorem bfvSlotDecryptWord_eq {m t q : ℕ} [NeZero q] [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (sk : List ℕ) (ct : Ciphertext (2 ^ m) q) :
+    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (sk : List ℕ)
+    (hsk : validMsgWord (2 ^ m) q (encList encNat sk) = true) (ct : Ciphertext (2 ^ m) q) :
     bfvSlotDecryptWord (2 ^ m) t q ζ.val (encList encNat sk) (encodeCiphertext ct) =
-      slotMatrixResidues
-        (batchEquiv hm ζ hprim (BFV.decrypt t (decodePolyResidues (2 ^ m) q sk) ct)) := by
-  rw [bfvSlotDecryptWord, bfvDecryptWord_eq, Decoder.decode_enc, coeffResidues_eq_polyResidues,
-    slotDecodeResidues_eq hm ζ hprim]
+      some (slotMatrixResidues
+        (batchEquiv hm ζ hprim (BFV.decrypt t (decodePolyResidues (2 ^ m) q sk) ct))) := by
+  rw [bfvSlotDecryptWord, bfvDecryptWord_eq sk hsk ct, Option.map_some, Decoder.decode_enc,
+    coeffResidues_eq_polyResidues, slotDecodeResidues_eq hm ζ hprim]
 
-/-- `bgvSlotDecryptWord` agrees with `slotMatrixResidues ∘ batchEquiv ∘ BGV.decrypt`. -/
+/-- `bgvSlotDecryptWord` agrees with `some ∘ slotMatrixResidues ∘ batchEquiv ∘ BGV.decrypt` on
+canonical secret-key residue words and canonically encoded ciphertexts. -/
 theorem bgvSlotDecryptWord_eq {m t q : ℕ} [NeZero q] [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (sk : List ℕ) (ct : Ciphertext (2 ^ m) q) :
+    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (sk : List ℕ)
+    (hsk : validMsgWord (2 ^ m) q (encList encNat sk) = true) (ct : Ciphertext (2 ^ m) q) :
     bgvSlotDecryptWord (2 ^ m) t q ζ.val (encList encNat sk) (encodeCiphertext ct) =
-      slotMatrixResidues
-        (batchEquiv hm ζ hprim (BGV.decrypt t (decodePolyResidues (2 ^ m) q sk) ct)) := by
-  rw [bgvSlotDecryptWord, bgvDecryptWord_eq, Decoder.decode_enc, coeffResidues_eq_polyResidues,
-    slotDecodeResidues_eq hm ζ hprim]
+      some (slotMatrixResidues
+        (batchEquiv hm ζ hprim (BGV.decrypt t (decodePolyResidues (2 ^ m) q sk) ct))) := by
+  rw [bgvSlotDecryptWord, bgvDecryptWord_eq sk hsk ct, Option.map_some, Decoder.decode_enc,
+    coeffResidues_eq_polyResidues, slotDecodeResidues_eq hm ζ hprim]
 
 /-! ### 3. Private Polytime Helpers -/
 
@@ -314,9 +337,9 @@ private theorem computableInPolyTime_bfvSlotDecryptWord {d t q ζ : ℕ → ℕ}
     (hq : ComputableInPolyTime q encUnary encNat)
     (hζ : ComputableInPolyTime ζ encUnary encNat) :
     ComputableInPolyTime
-      (fun p : ℕ × List Bool × List Bool => bfvSlotDecryptWord (d p.1) (t p.1) (q p.1) (ζ p.1)
-        p.2.1 p.2.2)
-      (encKeyedInput encBits) encSlotMatrixResidues := by
+      (fun p : ℕ × List Bool × List Bool =>
+        bfvSlotDecryptWord (d p.1) (t p.1) (q p.1) (ζ p.1) p.2.1 p.2.2)
+      (encKeyedInput encBits) (encOption encSlotMatrixResidues) := by
   have hdec := computableInPolyTime_bfvDecryptWord hd ht hq
   realize_ppt [bfvSlotDecryptWord]
 
@@ -326,9 +349,9 @@ private theorem computableInPolyTime_bgvSlotDecryptWord {d t q ζ : ℕ → ℕ}
     (hq : ComputableInPolyTime q encUnary encNat)
     (hζ : ComputableInPolyTime ζ encUnary encNat) :
     ComputableInPolyTime
-      (fun p : ℕ × List Bool × List Bool => bgvSlotDecryptWord (d p.1) (t p.1) (q p.1) (ζ p.1)
-        p.2.1 p.2.2)
-      (encKeyedInput encBits) encSlotMatrixResidues := by
+      (fun p : ℕ × List Bool × List Bool =>
+        bgvSlotDecryptWord (d p.1) (t p.1) (q p.1) (ζ p.1) p.2.1 p.2.2)
+      (encKeyedInput encBits) (encOption encSlotMatrixResidues) := by
   have hdec := computableInPolyTime_bgvDecryptWord hd ht hq
   realize_ppt [bgvSlotDecryptWord]
 
@@ -584,13 +607,13 @@ private theorem slot_decErr_of_pkDecryptError {F : Family} {m t ζ : ℕ → ℕ
     [∀ κ, Fact (t κ).Prime] (hm : ∀ κ, 1 ≤ m κ) (hd_eq : ∀ κ, F.d κ = 2 ^ m κ)
     (hprim : ∀ κ, IsPrimitiveRoot (ζ κ : ZMod (t κ)) (2 * 2 ^ m κ))
     (encPlain : ℕ → List ℕ × List ℕ → Option (List Bool))
-    (decPoly : ℕ → List Bool → List Bool → List Bool)
-    (decWord : ℕ → List Bool → List Bool → List ℕ × List ℕ)
+    (decPoly : ℕ → List Bool → List Bool → Option (List Bool))
+    (decWord : ℕ → List Bool → List Bool → Option (List ℕ × List ℕ))
     (hsome : ∀ κ u, isValidSlotMatrix (F.d κ) u = true → ∃ msg, encPlain κ u = some msg)
     (hdec_eq : ∀ κ sk ct,
       decWord κ sk ct =
-        slotDecodeResidues (t κ) (ζ κ : ZMod (t κ)).val
-          ((Decoder.list Decoder.nat).decode (decPoly κ sk ct)))
+        (decPoly κ sk ct).map fun w =>
+          slotDecodeResidues (t κ) (ζ κ : ZMod (t κ)).val ((Decoder.list Decoder.nat).decode w))
     (κ : ℕ) (raw : List Bool) (_hlen : raw.length = F.d κ)
     {ε : ℝ≥0}
     (hdec : ∀ u : Fin 2 → Fin (2 ^ m κ / 2) → ZMod (t κ),
@@ -601,7 +624,7 @@ private theorem slot_decErr_of_pkDecryptError {F : Family} {m t ζ : ℕ → ℕ
       let (pk, sk) ← F.keyGen κ
       let ct ← encryptSlotWord F.encrypt encPlain κ pk
         (normSlotMatrix (F.d κ) (bitsToBoolSlots (F.d κ) raw))
-      return decide (decWord κ sk ct ≠ bitsToBoolSlots (F.d κ) raw)) ≤ ε := by
+      return decide ((decWord κ sk ct).getD ([], []) ≠ bitsToBoolSlots (F.d κ) raw)) ≤ ε := by
   let u : Fin 2 → Fin (2 ^ m κ / 2) → ZMod (t κ) := fun row col =>
     (((raw.getD (row.val * (2 ^ m κ / 2) + col.val) false).toNat : ℕ) : ZMod (t κ))
   have hval (i : ℕ) :
@@ -625,10 +648,12 @@ private theorem slot_decErr_of_pkDecryptError {F : Family} {m t ζ : ℕ → ℕ
   refine tsum_le_tsum fun keys => mul_le_mul_of_nonneg_left
     (tsum_le_tsum fun ct => mul_le_mul_of_nonneg_left ?_ (by positivity)) (by positivity)
   by_cases hok : decPoly κ keys.2 ct =
-      encList encNat (coeffResidues ((batchEquiv (hm κ) (ζ κ : ZMod (t κ)) (hprim κ)).symm u))
-  · have hsl : decWord κ keys.2 ct = slotMatrixResidues u := by
-      rw [hdec_eq, hok, Decoder.decode_enc, coeffResidues_eq_polyResidues,
-        slotDecodeResidues_eq (hm κ) _ (hprim κ), RingEquiv.apply_symm_apply]
+      some (encList encNat (coeffResidues
+        ((batchEquiv (hm κ) (ζ κ : ZMod (t κ)) (hprim κ)).symm u)))
+  · have hsl : (decWord κ keys.2 ct).getD ([], []) = slotMatrixResidues u := by
+      rw [hdec_eq, hok, Option.map_some, Option.getD_some, Decoder.decode_enc,
+        coeffResidues_eq_polyResidues, slotDecodeResidues_eq (hm κ) _ (hprim κ),
+        RingEquiv.apply_symm_apply]
     simp [hsl]
   · simp only [PMF.pure_apply, hok, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
     split_ifs <;> norm_num
@@ -637,15 +662,15 @@ private theorem slot_keyRecovery_negligible {F : Family} {m t ζ : ℕ → ℕ}
     [∀ κ, Fact (t κ).Prime] (hm : ∀ κ, 1 ≤ m κ) (hd_eq : ∀ κ, F.d κ = 2 ^ m κ)
     (hprim : ∀ κ, IsPrimitiveRoot (ζ κ : ZMod (t κ)) (2 * 2 ^ m κ))
     (encP : ℕ → List ℕ × List ℕ → Option (List Bool))
-    (decP : ℕ → List Bool → List Bool → List Bool)
-    (decW : ℕ → List Bool → List Bool → List ℕ × List ℕ)
+    (decP : ℕ → List Bool → List Bool → Option (List Bool))
+    (decW : ℕ → List Bool → List Bool → Option (List ℕ × List ℕ))
     (hsome : ∀ κ u, isValidSlotMatrix (F.d κ) u = true → ∃ msg, encP κ u = some msg)
     (hdec_eq : ∀ κ sk ct, decW κ sk ct =
-      slotDecodeResidues (t κ) (ζ κ : ZMod (t κ)).val
-        ((Decoder.list Decoder.nat).decode (decP κ sk ct)))
+      (decP κ sk ct).map fun w =>
+        slotDecodeResidues (t κ) (ζ κ : ZMod (t κ)).val ((Decoder.list Decoder.nat).decode w))
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hdecW : ComputableInPolyTime (fun p : ℕ × List Bool × List Bool => decW p.1 p.2.1 p.2.2)
-      (encKeyedInput encBits) encSlotMatrixResidues)
+      (encKeyedInput encBits) (encOption encSlotMatrixResidues))
     (hd_ge : ∀ κ, κ ≤ F.d κ)
     (hfail : ∃ ε : ℕ → ℝ≥0, Negligible ε ∧ ∀ κ (u : Fin 2 → Fin (2 ^ m κ / 2) → ZMod (t κ)),
       (pkDecryptErrorGame F (decP κ) ((encP κ (slotMatrixResidues u)).getD [])
@@ -660,9 +685,12 @@ private theorem slot_keyRecovery_negligible {F : Family} {m t ζ : ℕ → ℕ}
   have heven (κ : ℕ) : 2 * (F.d κ / 2) = F.d κ := by
     rw [hd_eq κ]
     exact Nat.mul_div_cancel' (dvd_pow_self 2 (Nat.pos_iff_ne_zero.mp (hm κ)))
+  have hdecTot : ComputableInPolyTime
+      (fun p : ℕ × List Bool × List Bool => (decW p.1 p.2.1 p.2.2).getD ([], []))
+      (encKeyedInput encBits) encSlotMatrixResidues := by realize_ppt
   exact hindOf.keyRecovery_negligible F.d
-    (fun κ raw => bitsToBoolSlots (F.d κ) raw) decW
-    hd (by realize_ppt [bitsToBoolSlots]) hdecW
+    (fun κ raw => bitsToBoolSlots (F.d κ) raw) (fun κ sk ct => (decW κ sk ct).getD ([], []))
+    hd (by realize_ppt [bitsToBoolSlots]) hdecTot
     hd_ge (fun κ _ _ => bitsToBoolSlots_inj (heven κ))
     ⟨ε, hε, fun κ raw hlen =>
       slot_decErr_of_pkDecryptError hm hd_eq hprim encP decP decW hsome hdec_eq κ raw hlen (hdec κ)⟩
@@ -777,9 +805,9 @@ private example :
     (bfvSlotEncodeWord 4 2003 17 2 ([15, 11], [16, 13])).isSome = true ∧
     (bgvSlotEncodeWord 4 2003 17 2 ([15, 11], [16, 13])).isSome = true ∧
     bfvSlotDecryptWord 4 17 2003 2 (encList encNat (polyResidues (castPoly (q := 2003) s).coeffs))
-        (encodeCiphertext ctBfv) = ([15, 11], [16, 13]) ∧
+        (encodeCiphertext ctBfv) = some ([15, 11], [16, 13]) ∧
     bgvSlotDecryptWord 4 17 2003 2 (encList encNat (polyResidues (castPoly (q := 2003) s).coeffs))
-        (encodeCiphertext ctBgv) = ([15, 11], [16, 13]) := by
+        (encodeCiphertext ctBgv) = some ([15, 11], [16, 13]) := by
   have : Fact (Nat.Prime 17) := ⟨by decide⟩
   intro u s a e hprim m ctBfv ctBgv
   have hs : ∀ i, |s.coeffs i| ≤ 1 := fun i => by fin_cases i <;> decide
@@ -798,12 +826,14 @@ private example :
     rfl
   · change bfvSlotDecryptWord (2 ^ 2) 17 2003 (2 : ZMod 17).val
       (encList encNat (polyResidues (castPoly (q := 2003) s).coeffs)) (encodeCiphertext ctBfv) = _
-    rw [bfvSlotDecryptWord_eq (m := 2) (by decide) (2 : ZMod 17) hprim,
+    rw [bfvSlotDecryptWord_eq (m := 2) (by decide) (2 : ZMod 17) hprim _
+        (validMsgWord_polyResidues _),
       decodePolyResidues_polyResidues, show ofCoeffs (castPoly (q := 2003) s).coeffs = castPoly s
         from rfl, hbfv, RingEquiv.apply_symm_apply, hsl]
   · change bgvSlotDecryptWord (2 ^ 2) 17 2003 (2 : ZMod 17).val
       (encList encNat (polyResidues (castPoly (q := 2003) s).coeffs)) (encodeCiphertext ctBgv) = _
-    rw [bgvSlotDecryptWord_eq (m := 2) (by decide) (2 : ZMod 17) hprim,
+    rw [bgvSlotDecryptWord_eq (m := 2) (by decide) (2 : ZMod 17) hprim _
+        (validMsgWord_polyResidues _),
       decodePolyResidues_polyResidues, show ofCoeffs (castPoly (q := 2003) s).coeffs = castPoly s
         from rfl, hbgv, RingEquiv.apply_symm_apply, hsl]
 

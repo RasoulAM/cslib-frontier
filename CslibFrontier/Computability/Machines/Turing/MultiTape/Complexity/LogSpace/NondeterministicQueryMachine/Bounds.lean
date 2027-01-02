@@ -78,7 +78,7 @@ private theorem inWindow_of_drop {k' : ℕ} {S : Type} {ntm : MultiTapeNTM k' Bo
 halted self-loop padding after the finalizer ends. -/
 theorem finish_inWindow {input : List Bool} {ws : Fin k → List Bool} {out : List Bool}
     {t s : ℕ}
-    (hF : MultiTapeTM.TransformsTapes F
+    (hF : MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s)
     (p : (machine I P F C).RunPath input)
     (hhead : p.head = wordsCfg input (some (.finish F.q₀)) ws out) : p.InWindow s := by
@@ -109,9 +109,9 @@ preserves `Inv` on tape words and uses at most `s` cells when started at the ori
 has the same bound. These routines can run arbitrarily many times: the conclusion is independent
 of the number of passes and applies to all native choices and all computation prefixes. -/
 theorem choose_inWindow {input : List Bool} (Inv : (Fin k → List Bool) → Prop) {s : ℕ}
-    (hP : ∀ b ws, Inv ws → ∃ t, MultiTapeTM.TransformsTapes (P b)
+    (hP : ∀ b ws, Inv ws → ∃ t, MultiTapeTM.TransformsInSpace (P b)
       (fun inp w => inp = input ∧ w = ws) (fun _ _ w' _ => Inv w') t s)
-    (hF : ∀ ws, Inv ws → ∃ t, MultiTapeTM.TransformsTapes F
+    (hF : ∀ ws, Inv ws → ∃ t, MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s)
     (p : (machine I P F C).RunPath input) {ws : Fin k → List Bool} {out : List Bool}
     (hInv : Inv ws) (hhead : p.head = wordsCfg input (some .choose) ws out) : p.InWindow s := by
@@ -176,9 +176,9 @@ theorem choose_inWindow {input : List Bool} (Inv : (Fin k → List Bool) → Pro
 /-- The initial continuation check either enters the finalizer or the choice loop without
 moving any tape head, so it preserves their common workspace window. -/
 private theorem check_inWindow {input : List Bool} (Inv : (Fin k → List Bool) → Prop) {s : ℕ}
-    (hP : ∀ b ws, Inv ws → ∃ t, MultiTapeTM.TransformsTapes (P b)
+    (hP : ∀ b ws, Inv ws → ∃ t, MultiTapeTM.TransformsInSpace (P b)
       (fun inp w => inp = input ∧ w = ws) (fun _ _ w' _ => Inv w') t s)
-    (hF : ∀ ws, Inv ws → ∃ t, MultiTapeTM.TransformsTapes F
+    (hF : ∀ ws, Inv ws → ∃ t, MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s)
     (p : (machine I P F C).RunPath input) {ws : Fin k → List Bool} {out : List Bool}
     (hInv : Inv ws) (hhead : p.head = wordsCfg input (some .check) ws out) : p.InWindow s := by
@@ -202,11 +202,11 @@ terminates tidily. The number of iterations and their runtimes do not occur in t
 This theorem does not assert that the loop terminates. -/
 theorem runsInSpace_of_transforms {input : List Bool}
     (Inv : (Fin k → List Bool) → Prop) {s tI : ℕ}
-    (hI : MultiTapeTM.TransformsTapes I
+    (hI : MultiTapeTM.TransformsInSpace I
       (fun inp ws => inp = input ∧ ws = fun _ => []) (fun _ _ ws' _ => Inv ws') tI s)
-    (hP : ∀ b ws, Inv ws → ∃ t, MultiTapeTM.TransformsTapes (P b)
+    (hP : ∀ b ws, Inv ws → ∃ t, MultiTapeTM.TransformsInSpace (P b)
       (fun inp w => inp = input ∧ w = ws) (fun _ _ w' _ => Inv w') t s)
-    (hF : ∀ ws, Inv ws → ∃ t, MultiTapeTM.TransformsTapes F
+    (hF : ∀ ws, Inv ws → ∃ t, MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s) :
     (machine I P F C).RunsInSpace input (k * (2 * s + 1)) := by
   intro p

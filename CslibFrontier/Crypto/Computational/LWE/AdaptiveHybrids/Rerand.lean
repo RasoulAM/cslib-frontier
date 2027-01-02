@@ -608,7 +608,7 @@ theorem map_roundSample_rerand_topHybrid (m : ℕ) (Ω : ℝ) :
   let U : Measure (Fin k × Fin n → ZMod q) := uniformOn Set.univ
   have hsample : MeasurePreserving (Prod.map id ((↑) : ℝ → AddCircle (q : ℝ)))
       (U.prod (widthGaussian √Ω)) (U.prod ((widthGaussian √Ω).map (↑))) :=
-    (MeasurePreserving.id U).prod (AddCircle.measurable_mk'.measurePreserving (widthGaussian √Ω))
+    (MeasurePreserving.id U).prod (AddCircle.measurable_mk.measurePreserving (widthGaussian √Ω))
   have hall := ((measurePreserving_pi _ _ fun _ : Fin m => hsample).prod (.id U)).comp
     Measure.measurePreserving_swap
   rw [topHybrid, map_roundSample_rerand_pi, ← hall.map_eq,
@@ -842,7 +842,7 @@ theorem measurable_lastMeasure [Fintype ι] [NeZero q]
   unfold lastMeasure
   split_ifs
   · exact Measure.measurable_dirac.comp
-      (AddCircle.measurable_mk'.comp
+      (AddCircle.measurable_mk.comp
         (Finset.measurable_sum _ fun a _ => measurable_pi_apply a))
   · exact measurable_const
 

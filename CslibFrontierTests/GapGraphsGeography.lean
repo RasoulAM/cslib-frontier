@@ -7,6 +7,8 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 
 import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGeography
+import CslibFrontier.Computability.Complexity.Problems.CliqueCover
+import CslibFrontier.Computability.Complexity.Problems.FeedbackArcSetGap
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
 import CslibFrontier.Computability.Complexity.Problems.SetCover.IncidenceDual
 import CslibFrontier.Computability.Complexity.Problems.XORSAT.Assignment
@@ -18,10 +20,11 @@ import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 
 Minimization gap problems on a concrete objective; the values of small graphs; yes- and
 no-instances of the gap problems of MAX-E3SAT, maximum independent set, maximum clique, minimum
-vertex cover, hitting set, and set cover at the constants of the hardness theorems. Small instances
-of Generalized Geography won and lost by the first player, including
-undeclared targets and revisits; members and non-members of `TQBFCNF`, including a formula with a
-free variable, and their images under the reduction to Generalized Geography.
+vertex cover, hitting set, set cover, and feedback vertex and arc sets at the constants of the
+hardness theorems. Small instances of Generalized Geography won and lost by the first player,
+including undeclared targets and revisits. The fixtures also cover members and non-members of
+`TQBFCNF`, including a formula with a free variable, and their images under the reduction to
+Generalized Geography.
 -/
 
 set_option linter.privateModule false
@@ -87,6 +90,22 @@ private theorem nonempty_of_polyTimeReducible {α β : Type} {encA : α ↪ List
   let ⟨f, _, hyes, hno⟩ := h
   ⟨⟨f a, hyes ha⟩, ⟨f b, hno hb⟩⟩
 
+-- Both sides of the sharper Independent Set and Clique promises at ε = 1/16 are inhabited.
+example :
+    ((∃ x, x ∈ (GapIndependentSet (15 / 16)).yes) ∧
+      ∃ x, x ∈ (GapIndependentSet (15 / 16)).no) ∧
+    ((∃ x, x ∈ (GapClique (15 / 16)).yes) ∧
+      ∃ x, x ∈ (GapClique (15 / 16)).no) := by
+  have hy : satFormula ∈ (GapThreeSAT (15 / 16)).yes := by
+    simpa only [yes_GapThreeSAT] using satFormula_mem_yes.1
+  have hn : GapExactThreeSAT.contradiction ∈ (GapThreeSAT (15 / 16)).no := by
+    obtain ⟨hw, _⟩ := (mem_no_GapThreeSAT (by norm_num [s₀])).mp contradiction_mem_no.1
+    exact (mem_no_GapThreeSAT (by norm_num)).mpr
+      ⟨hw, by norm_num [GapExactThreeSAT.unsatVal_contradiction]⟩
+  have h := polyTimeReducible_GapThreeSAT_GapIndependentSet (s := 15 / 16) (by norm_num)
+  exact ⟨nonempty_of_polyTimeReducible h hy hn,
+    nonempty_of_polyTimeReducible (h.trans polyTimeReducible_GapIndependentSet_GapClique) hy hn⟩
+
 /-- Width-three GapLin has both promised sides at the upper soundness endpoint. Empty formulas
 still emit equations. -/
 example :
@@ -126,6 +145,93 @@ example :
   exact ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩, ⟨⟨_, hy hyes⟩, ⟨_, hn hno⟩⟩,
     ⟨_, hcy hyes⟩, ⟨_, hcn hno⟩⟩
 
+-- The sharper transfer has both promise sides at ε = 1/16. At ε = 1/8 the ratio reaches one.
+example :
+    let Q := (GapHittingSet (33 / 32)).restrict {x | x.system.IsTwoUniform}
+    let R := (GapSetCover (33 / 32)).restrict {x | x.system.IsFrequencyTwo}
+    ((∃ x, x ∈ (GapVertexCover (33 / 32)).yes) ∧
+      ∃ x, x ∈ (GapVertexCover (33 / 32)).no) ∧
+    ((∃ x, x ∈ Q.yes) ∧ ∃ x, x ∈ Q.no) ∧
+    ((∃ x, x ∈ R.yes) ∧ ∃ x, x ∈ R.no) ∧
+    ((∃ x, x ∈ (GapFeedbackVertexSet (33 / 32)).yes) ∧
+      ∃ x, x ∈ (GapFeedbackVertexSet (33 / 32)).no) ∧
+    ((∃ x, x ∈ (GapFeedbackArcSet (33 / 32)).yes) ∧
+      ∃ x, x ∈ (GapFeedbackArcSet (33 / 32)).no) ∧
+    (GapVertexCover 1).no = ∅ := by
+  have h := SAT.mapsTo_toVertexCover_gap (s := 15 / 16) (by norm_num)
+  rw [show (1 + (1 - 15 / 16) / 2 : ℝ) = 33 / 32 by norm_num] at h
+  have hy : satFormula ∈ (GapExactThreeSAT (15 / 16)).yes := by
+    simpa only [yes_GapExactThreeSAT] using satFormula_mem_yes
+  have hn : GapExactThreeSAT.contradiction ∈ (GapExactThreeSAT (15 / 16)).no := by
+    obtain ⟨hw, _⟩ := (mem_no_GapExactThreeSAT (by norm_num [s₀])).mp contradiction_mem_no
+    exact (mem_no_GapExactThreeSAT (by norm_num)).mpr
+      ⟨hw, by norm_num [GapExactThreeSAT.unsatVal_contradiction]⟩
+  let yesCover := IndependentSet.toVertexCover (SAT.toIndependentSet satFormula)
+  let noCover := IndependentSet.toVertexCover (SAT.toIndependentSet GapExactThreeSAT.contradiction)
+  have hyes : yesCover ∈ (GapVertexCover (33 / 32)).yes := h.1 hy
+  have hno : noCover ∈ (GapVertexCover (33 / 32)).no := h.2 hn
+  obtain ⟨hsy, hsn⟩ := VertexCover.mapsTo_toGapHittingSet (33 / 32)
+  obtain ⟨hcy, hcn⟩ := VertexCover.mapsTo_toSetCover_gap (33 / 32)
+  have hfreq (x : VertexCoverInstance) (hnd : x.graph.vertices.Nodup) :
+      (HittingSet.toSetCover (VertexCover.toGapHittingSet x)).system.IsFrequencyTwo :=
+    (VertexCover.isTwoUniform_edgeSetSystem x.graph).isFrequencyTwo_incidenceDual hnd
+  obtain ⟨hfy, hfn⟩ := VertexCover.mapsTo_toGapFeedbackVertexSet (33 / 32)
+  obtain ⟨hay, han⟩ := FeedbackVertexSet.mapsTo_toFeedbackArcSet_gap (33 / 32)
+  refine ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩,
+    ⟨⟨_, hsy hyes, VertexCover.isTwoUniform_edgeSetSystem yesCover.graph⟩,
+      ⟨_, hsn hno, VertexCover.isTwoUniform_edgeSetSystem noCover.graph⟩⟩,
+    ⟨⟨_, hcy hyes, hfreq yesCover (by decide)⟩, ⟨_, hcn hno, hfreq noCover (by decide)⟩⟩,
+    ⟨⟨_, hfy hyes⟩, ⟨_, hfn hno⟩⟩, ⟨⟨_, hay (hfy hyes)⟩, ⟨_, han (hfn hno)⟩⟩, ?_⟩
+  ext x
+  simp [GapVertexCover, PromiseProblem.mem_no_gapMin]
+
+-- A graph with no arcs has feasible budget zero.
+example : (⟨[0], []⟩ : Graph).feedbackArcSetNum = 0 := by
+  refine Nat.eq_zero_of_le_zero (mem_FeedbackArcSet_iff_num_le.1 ?_)
+  refine mem_FeedbackArcSet_iff.2 ⟨∅, by simp, by simp, ?_⟩
+  refine Graph.isDirAcyclic_of_rank (f := fun _ => 0) fun u v h => ?_
+  have he : (u, v) ∈ ([] : List (ℕ × ℕ)) := (Graph.dirAdj_deleteArcs.1 h).1.2.2
+  exact (List.not_mem_nil he).elim
+
+-- Both arcs of a split self-loop decode to the same vertex, with both list entries retained.
+example :
+    let G : Graph := ⟨[3], [(3, 3)]⟩
+    let S : List (ℕ × ℕ) := [(6, 7), (7, 6)]
+    let R := FeedbackVertexSet.verticesOfSplitArcs S
+    R = [3, 3] ∧ (G.deleteVerts R.toFinset).IsDirAcyclic ∧ R ⊆ G.vertices := by
+  let G : Graph := ⟨[3], [(3, 3)]⟩
+  let S : List (ℕ × ℕ) := [(6, 7), (7, 6)]
+  refine ⟨rfl, FeedbackVertexSet.verticesOfSplitArcs_spec (G := G) (S := S) ?_ ?_⟩
+  · intro e he
+    have hm : e = (6, 7) ∨ e = (7, 6) := by simpa [S] using he
+    rcases hm with rfl | rfl <;> simp [Graph.DirAdj, FeedbackVertexSet.splitVertices, G]
+  · refine Graph.isDirAcyclic_of_rank (f := fun _ => 0) fun u v h => ?_
+    have hnil : ((FeedbackVertexSet.splitVertices G).deleteArcs S.toFinset).edges = [] := by decide
+    exact (List.not_mem_nil (hnil ▸ h.2.2)).elim
+
+-- A color equal to the bound and a monochromatic edge each make the check reject.
+example :
+    let x : ChromaticNumberInstance := ⟨⟨[0, 1], [(0, 1)]⟩, 3⟩
+    ChromaticNumber.checkColoring (x, [0, 2]) = true ∧
+      ChromaticNumber.checkColoring (x, [0, 3]) = false ∧
+      ChromaticNumber.checkColoring (x, [1, 1]) = false := by decide
+
+-- The entire edge fits in one clique. The complement's two vertices can share a color.
+example : (⟨[0, 1], [(0, 1)]⟩ : Graph).cliqueCoverNum = 1 := by
+  let G : Graph := ⟨[0, 1], [(0, 1)]⟩
+  change G.cliqueCoverNum = 1
+  have hy : G.cliqueCoverNum ≤ 1 := by
+    apply mem_CliqueCover_iff_num_le.1
+    apply Graph.mem_CliqueCover_iff_compl.2
+    have hcheck : ChromaticNumber.checkColoring (⟨G.compl, 1⟩, [0, 0]) = true := by decide
+    exact mem_KColoring_iff.2 ⟨_, (ChromaticNumber.checkColoring_iff _).1 hcheck⟩
+  have hn : ¬ G.cliqueCoverNum ≤ 0 := by
+    intro h
+    have hcolor := Graph.mem_CliqueCover_iff_compl.1 (mem_CliqueCover_iff_num_le.2 h)
+    obtain ⟨c, hb, _⟩ := mem_KColoring_iff.1 hcolor
+    exact Nat.not_lt_zero (c 0) (hb 0 (by decide))
+  omega
+
 -- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
 example :
     let G : Graph := ⟨[0, 0, 1], [(0, 1)]⟩
@@ -133,6 +239,16 @@ example :
       IndependentSet.verifier (⟨G, 2⟩, [true, true, true]) = false ∧
       Clique.verifier (⟨G.compl, 1⟩, [true, true, false]) = true ∧
       Clique.verifier (⟨G.compl, 2⟩, [true, true, true]) = false := by decide
+
+-- Deleting the shared endpoint breaks both bidirected edges. Deleting only a leaf leaves a cycle.
+example :
+    let G : Graph := ⟨[0, 1, 2], [(0, 1), (1, 2)]⟩
+    ((VertexCover.bidirect G).deleteVerts ([1] : List ℕ).toFinset).IsDirAcyclic ∧
+      ¬ ((VertexCover.bidirect G).deleteVerts ([0] : List ℕ).toFinset).IsDirAcyclic := by
+  intro G
+  simpa only [VertexCover.isDirAcyclic_deleteVerts_bidirect_iff, List.mem_toFinset,
+    ← VertexCover.isCover_eq_true_iff] using
+      (by decide : VertexCover.isCover G [1] = true ∧ ¬ VertexCover.isCover G [0] = true)
 
 -- Repeated candidate values and repeated subsets keep separate incidence indices.
 example : (⟨[7, 7, 8], [[7], [8], [7]]⟩ : SetSystem).incidenceDual =
@@ -171,14 +287,19 @@ example :
     simpa [hempty] using hhit [7, 8] (by simp [S])
 
 -- A budget exceeding the vertex count is legal for the gap yes-case.
-example : (⟨⟨[], []⟩, 1⟩ : VertexCoverInstance) ∈ (GapVertexCover 2).yes ∧
-    (⟨⟨[], []⟩, 1⟩ : VertexCoverInstance) ∉ VertexCover := by
-  constructor
-  · rw [mem_yes_GapVertexCover_iff, mem_VertexCover_iff_mk]
+example :
+    let x : VertexCoverInstance := ⟨⟨[], []⟩, 1⟩
+    x ∈ (GapVertexCover 2).yes ∧ x ∉ VertexCover ∧
+      (VertexCover.toGapFeedbackVertexSet x).bound = x.k ∧
+      VertexCover.toGapFeedbackVertexSet x ∈ (GapFeedbackVertexSet 2).yes := by
+  intro x
+  have hx : x ∈ (GapVertexCover 2).yes := by
+    rw [mem_yes_GapVertexCover_iff, mem_VertexCover_iff_mk]
     exact ⟨∅, by simp, by simp, by simp⟩
-  · intro h
-    have := (mem_VertexCover_iff_exists_card_le_mk.mp h).1
-    simp at this
+  refine ⟨hx, ?_, rfl, (VertexCover.mapsTo_toGapFeedbackVertexSet 2).1 hx⟩
+  intro h
+  have := (mem_VertexCover_iff_exists_card_le_mk.mp h).1
+  simp at this
 
 -- A positive optimum at budget zero is neither yes nor no.
 example : (⟨⟨[0, 1], [(0, 1)]⟩, 0⟩ : VertexCoverInstance) ∉ (GapVertexCover 2).yes ∧

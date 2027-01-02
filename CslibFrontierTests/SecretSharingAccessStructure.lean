@@ -190,14 +190,14 @@ example (v : (({0} : Finset (Fin 3)) → ZMod 5))
       (uniformOfFintype (Randomness params3)) {0})).support) :
     (shamirUniformAccessScheme params3).posteriorSecretDist
       (uniformOfFintype (Randomness params3)) {0} priorZMod5 v hv = priorZMod5 :=
-  (shamirUniformAccessScheme params3).perfectlyPrivate _ (Set.mem_singleton _) {0} (by
+  (shamirUniformAccessScheme params3).perfectlyPrivate _ (Set.mem_singleton_self _) {0} (by
     simp only [shamirUniformAccessScheme_access, shamirAccessStructure,
       AccessStructure.threshold_authorized_iff]
     decide) priorZMod5 v hv
 
 example :
     ((AccessScheme.ofCslibScheme (Shamir.scheme params3)).toCslibScheme
-      (Set.mem_singleton _)).gen = uniformOfFintype (Randomness params3) :=
+      (Set.mem_singleton_self _)).gen = uniformOfFintype (Randomness params3) :=
   rfl
 
 example :
@@ -550,7 +550,7 @@ example :
     ¬ ViewIndist (AccessStructure.threshold (Fin 2) 2)
       {uniformOfFintype (ZMod 3)} leakyShare := by
   intro h
-  have h1 := h (uniformOfFintype (ZMod 3)) (Set.mem_singleton _) {1} (by decide) 0 1
+  have h1 := h (uniformOfFintype (ZMod 3)) (Set.mem_singleton_self _) {1} (by decide) 0 1
   have h0 := congrArg (fun p => p (fun _ => (0 : ZMod 3))) h1
   rw [leakyView_zero, leakyView_one] at h0
   exact one_ne_zero h0

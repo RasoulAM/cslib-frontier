@@ -165,7 +165,7 @@ private theorem dedekind_mod_p_contradiction {m p : ℕ} [hp : Fact p.Prime]
     induction q using Polynomial.induction_on' with
     | add q₁ q₂ ih₁ ih₂ =>
       have hadd : (q₁ + q₂) ^ p = q₁ ^ p + q₂ ^ p :=
-        @add_pow_char (Polynomial (ZMod p)) _ q₁ q₂ p hp hinstCharPoly
+        @add_pow_char (Polynomial (ZMod p)) _ p q₁ q₂ hp hinstCharPoly
       rw [Polynomial.add_comp, ih₁, ih₂, hadd]
     | monomial n a =>
       rw [← Polynomial.C_mul_X_pow_eq_monomial, Polynomial.mul_comp, Polynomial.C_comp,

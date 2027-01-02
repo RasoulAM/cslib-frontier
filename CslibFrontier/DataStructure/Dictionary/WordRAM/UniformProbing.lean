@@ -16,12 +16,9 @@ public import CslibFrontier.DataStructure.WordRAM.Randomized.StateTransition
 import CslibFrontier.DataStructure.WordRAM.Randomized.FixedSeed
 import CslibFrontier.Computability.WordRAM.Randomized.SymbolicExec
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
-import CslibFrontier.Computability.WordRAM.SymbolicExec.MemFrame
-import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.NatLog
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UpdateSimp
-import CslibFrontier.Tactic.WramOmega
 
 /-!
 # Self-Contained Open-Addressed Permutation-Probing Dictionary on the Word-RAM
@@ -31,12 +28,13 @@ This file implements a self-contained open-addressed permutation-probing diction
 on the Word-RAM (`Cslib.WordRAM.Basis.exact` and `Cslib.WordRAM.Basis.standard`), combining the
 power-of-two odd-stride double-hashing construction of
 [Cormen, Leiserson, Rivest, and Stein, *Introduction to Algorithms*, third edition (MIT Press,
-2009), Section 11.4, "Double hashing", pp. 269–277][CLRS2009], the `k`-wise independence double
+2009), Section 11.4, "Double hashing", pp. 269-277][CLRS2009], the `k`-wise independence double
 hashing analysis of [J. P. Schmidt and A. Siegel, *The Analysis of Closed Hashing under Limited
-Randomness*, STOC 1990, pp. 224–234; extended NYU Courant Technical Report `TR1995-687`, May 1995,
-pp. 1–2, 4–7, 37–39][SchmidtSiegel1990], and Mikkel Thorup's Double Tabulation
+Randomness*, STOC 1990, pp. 224-234; extended NYU Courant Technical Report `TR1995-687`, May 1995,
+pp. 1-2, 4-7, 37-39][SchmidtSiegel1990], and Mikkel Thorup's Double Tabulation
 ([M. Thorup, *Simple Tabulation, Fast Expanders, Double Tabulation, and High Independence*, FOCS
-2013, pp. 90–99; `arXiv:1311.3121v2`, pp. 4–5, 11–13][Thorup2013], Theorem 1(a) and Lemma 2).
+2013, pp. 90-99; `arXiv:1311.3121v2`, Theorem 1(a), p. 4, proof in Sections 2-3, pp. 9-14, and
+Lemma 2, p. 5, proof in Appendix A, p. 19][Thorup2013]).
 
 ## Design and reuse of `Cslib.DataStructure.Dictionary.UniformProbing` and `DoubleHashing`
 
@@ -124,12 +122,13 @@ threshold-free `hashEvalSteps c_exp + 47` above the threshold, together with
 
 * [T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein,
   *Introduction to Algorithms*, third edition (MIT Press, 2009), Section 11.4,
-  pp. 269–277][CLRS2009]
+  pp. 269-277][CLRS2009]
 * [J. P. Schmidt and A. Siegel, *The Analysis of Closed Hashing under Limited
-  Randomness*][SchmidtSiegel1990] (STOC 1990, pp. 224–234; NYU Courant Technical Report
-  `TR1995-687`, May 1995, pp. 1–2, 4–7, 37–39)
+  Randomness*][SchmidtSiegel1990] (STOC 1990, pp. 224-234; NYU Courant Technical Report
+  `TR1995-687`, May 1995, pp. 1-2, 4-7, 37-39)
 * [M. Thorup, *Simple Tabulation, Fast Expanders, Double Tabulation, and High
-  Independence*][Thorup2013] (FOCS 2013, pp. 90–99; `arXiv:1311.3121v2`, pp. 4–5, 11–13)
+  Independence*][Thorup2013] (FOCS 2013, pp. 90-99; `arXiv:1311.3121v2`, Theorem 1(a), p. 4,
+  proof in Sections 2-3, pp. 9-14; Lemma 2, p. 5, proof in Appendix A, p. 19)
 -/
 
 @[expose] public section
@@ -1563,27 +1562,5 @@ theorem seq_expected_amortized {w base c_exp U V n_max : ℕ}
   simpa only [Randomized.StateTransitionImpl.initTime, impl,
     Randomized.StateTransitionImpl.ofFn, Nat.cast_zero, mul_zero, tsum_zero, add_zero,
     Nat.cast_add, Nat.cast_ofNat] using hbound
-
-/-- **Ideal uniform-probing expected-step corollary (`≤ hashEvalSteps c_exp + 34`)**:
-when the probe permutation `π` is drawn uniformly from `Equiv.Perm (Fin (numBuckets n_max))` on a
-table `T` with at most `n_max` other occupied slots (`(otherOccupiedSlots T u).card ≤ n_max`), the
-expected Word-RAM step count `13 * probeCount T u π + hashEvalSteps c_exp + 8` is at most
-`hashEvalSteps c_exp + 34` by the two-probe estimate in
-`UniformProbing.expect_unsuccessfulProbes_le_two`. -/
-theorem expect_idealProbeSteps_le {c_exp U n_max : ℕ}
-    (T : Fin (numBuckets n_max) → Option (Fin U × ℕ)) (u : Fin U)
-    (hcard : (UniformProbing.otherOccupiedSlots T u).card ≤ n_max) :
-    (∑' π : Equiv.Perm (Fin (numBuckets n_max)),
-      (PMF.uniformOfFintype (Equiv.Perm (Fin (numBuckets n_max)))) π *
-        ((13 * UniformProbing.probeCount T u π + hashEvalSteps c_exp + 8 : ℕ) : ℝ≥0∞)) ≤
-      (hashEvalSteps c_exp + 34 : ℝ≥0∞) := by
-  have h4 := four_mul_le_numBuckets n_max
-  simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, add_assoc]
-  rw [Cslib.Probability.PMF.tsum_mul_affine]
-  calc
-    _ ≤ 13 * 2 + (hashEvalSteps c_exp + 8 : ℝ≥0∞) := by
-      gcongr
-      exact UniformProbing.expect_unsuccessfulProbes_le_two (numBuckets_pos n_max) (by omega)
-    _ = _ := by ring
 
 end Cslib.DataStructure.Dictionary.WordRAM.UniformProbing

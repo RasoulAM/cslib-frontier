@@ -8,21 +8,22 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeShrinkingArena
-public import Mathlib.Algebra.Ring.Subsemiring.Defs
-public import Mathlib.Algebra.Ring.Pi
+public import CslibFrontier.Computability.WordRAM.LayoutColumns
 
 /-!
 # Arithmetic closure of the shrinking arena
 
-`arenaData` puts every count and address in a given subsemiring of
-natural-valued functions once it contains the volume and starting address.
+`arenaData` puts every count and address in a `WordModule` closed under addition, once it
+contains the volume and starting address.
 -/
 
 public section
 
 namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock.RegisterForms
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+open WordRAM LayoutExpression
+
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
 
 /-- Counts and addresses available in the chosen arithmetic model. -/
 structure ArenaData (a : α → Arena) : Prop where
@@ -42,20 +43,19 @@ structure ArenaData (a : α → Arena) : Prop where
   routes : (fun x => (a x).routes) ∈ A
 
 /-- All seven quantities are affine in the volume and starting address. -/
-theorem arenaData (j out : ℕ) {n r base : α → ℕ}
+theorem arenaData [AddMemClass σ (α → ℕ)] [WordModule R A] (j out : ℕ) {n r base : α → ℕ}
     (volume : (fun x => n x * 2 ^ r x) ∈ A) (hb : base ∈ A) :
     ArenaData (A := A) (fun x => arena (n x) j (r x) out (base x)) := by
-  have literal (k : ℕ) : (fun _ : α => k) ∈ A := natCast_mem A k
-  have scaled (k : ℕ) := A.mul_mem volume (literal k)
-  have offset (k : ℕ) := A.add_mem hb (scaled k)
+  have scaled (k : ℕ) := Word.mul_right volume (Word.literal k)
+  have offset (k : ℕ) := add_mem hb (scaled k)
   have eq : (fun x => arena (n x) j (r x) out (base x)) =
       (fun x => ArenaSetup.layout (ArenaSetup.scales j out) (n x * 2 ^ r x) (base x)) :=
     funext fun _ => (ArenaSetup.layout_eq ..).symm
   rw [eq]
   let a := ArenaSetup.scales j out
-  have widths := A.add_mem (offset a.widths) (literal 18)
-  exact ⟨scaled a.motifs, offset a.desc, A.add_mem (offset a.slots) (literal 16),
-    scaled a.count, A.add_mem (offset a.rankBase) (literal 16), widths,
-    A.add_mem widths (scaled a.count)⟩
+  have widths := add_mem (offset a.widths) (Word.literal 18)
+  exact ⟨scaled a.motifs, offset a.desc, add_mem (offset a.slots) (Word.literal 16),
+    scaled a.count, add_mem (offset a.rankBase) (Word.literal 16), widths,
+    add_mem widths (scaled a.count)⟩
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock.RegisterForms

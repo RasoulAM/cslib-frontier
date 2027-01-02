@@ -150,7 +150,7 @@ theorem isNCode_two_iff :
     · exact isNCode_one_iff.mpr hε F hF (by omega)
     obtain ⟨u, v, huv, rfl⟩ := Finset.card_eq_two.mp (le_antisymm hcard hge)
     rw [Finset.coe_pair] at hF ⊢
-    have hu : u ∈ K := hF (Set.mem_insert _ _)
+    have hu : u ∈ K := hF (Set.mem_insert_self _ _)
     have hv : v ∈ K := hF (by simp)
     exact (isUniquelyDecodable_pair_iff huv).mpr (hcomm u hu v hv huv)
 
@@ -291,7 +291,7 @@ theorem not_isNCode_insert_flatten {ws : List (List α)} (hsub : ∀ w ∈ ws, w
       intro x hx
       simp only [Finset.coe_insert, List.coe_toFinset, Set.mem_insert_iff, Set.mem_ofPred_eq] at hx
       rcases hx with rfl | hx
-      · exact Set.mem_insert _ _
+      · exact Set.mem_insert_self _ _
       · exact Set.mem_insert_of_mem _ (hsub x hx))
     ((Finset.card_insert_le _ _).trans (by
       have := List.toFinset_card_le ws
@@ -375,7 +375,7 @@ theorem isUniquelyDecodable_singleton_unit_and_setOf_forall_wordPow_notMem_eq_em
     exact (List.eq_replicate_iff.mpr ⟨rfl, fun _ _ => rfl⟩).symm
   have hlen := (isPrimitive_iff_forall_wordPow.mp hw).2 _ _ hrep
   rw [hlen, wordPow_singleton] at hrep
-  exact hpow 1 (by rw [← hrep, wordPow_one]; exact Set.mem_singleton _)
+  exact hpow 1 (by rw [← hrep, wordPow_one]; exact Set.mem_singleton_self _)
 
 /-- If `uv = tᵏ` with `u ≠ v` and `u`, `v`, `tʳ` lie in `K`, then `K` is not a `3`-code. If
 `uv = vu`, then `K` is not even a `2`-code (`isNCode_two_iff`); otherwise `k, r ≠ 0` and

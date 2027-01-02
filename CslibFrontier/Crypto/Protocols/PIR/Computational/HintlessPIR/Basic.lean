@@ -17,30 +17,47 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# HintlessPIR Core Protocol, Modulus-Switch Rounding, Correctness, and Online Communication
+# Unpacked Direct-RLWE HintlessPIR Core Protocol, Correctness, and Online Communication
 
-Formalizes the deterministic algebraic core of HintlessPIR, eliminating SimplePIR's offline hint
-`H = D * A` (`r * n * w` bits) by homomorphically evaluating the hint-secret product `H *ᵥ s` over
-the negacyclic ring `R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
+Formalizes an unpacked direct-RLWE zero-hint PIR variant motivated by
+[Li, Micciancio, Raykova, and Schultz-Wu][LiMicciancioRaykovaSchultzWu2024], eliminating
+SimplePIR's offline hint `H = D * A` (`r * n * w` bits) by homomorphically evaluating the
+hint-secret product `H *ᵥ s` over the negacyclic ring `R_Q = ℤ_Q[X] / (X^d + 1)`
+(`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
 
 1. **Parameters** (`HintlessPIRParams`): bundles the outer SimplePIR dimensions `(r, c, n, B, w)`
    (`q = 2^w`) and inner RLWE parameters `(m, Q)` (`d = 2^m`); hint decoding uses
    `ZMod.modulusSwitch` and its scaled-message recovery lemma `ZMod.modulusSwitch_scale_add_eq`.
-2. **Deterministic HintlessPIR Protocol & Exact Correctness** (`HintlessQuery`, `HintlessAnswer`,
-   `hintBlockPoly`, `hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`, `hintlessDecode`,
-   `hintlessDecodeHint_eq`, `hintlessPIR_correct`): recovers `D (i, j)` exactly without an offline
-   client hint under explicit outer SimplePIR and inner RLWE worst-case noise bounds.
+2. **Deterministic Unpacked Direct-RLWE Protocol & Exact Correctness** (`HintlessQuery`,
+   `HintlessAnswer`, `hintBlockPoly`, `hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`,
+   `hintlessDecode`, `hintlessDecodeHint_eq`, `hintlessPIR_correct`): sends `n` separate unkeyed
+   RLWE ciphertexts `ctS` (no key-switching keys) and recovers `D (i, j)` exactly without an
+   offline client hint under explicit outer SimplePIR and inner RLWE worst-case noise bounds.
 3. **Exact Online Communication & Sublinear IT-PIR Separation** (`serializeRLWECtVecFixed`,
    `serializeHintlessQueryFixed`, `serializeHintlessAnswerFixed`, `hintlessUploadBits`,
    `hintlessDownloadBits`, `hintlessOnlineCommBits`, `hintlessPIR_comm_bits`,
    `hintlessOnlineCommBits_le`, `hintlessPIR_beats_itpir`): proves exact unframed fixed-width online
-   bit lengths, an explicit `O((r + c)(w + log Q))` upper bound, and strict communication separation
-   against heterogeneous single-server IT-PIR (`Protocols.PIR.IndexedScheme`).
+   bit lengths, an explicit `c * w + r * (w + 2 * Q.size) + 2 * (n + 1) * d * Q.size` upper bound
+   (`O((r + c)(w + log Q) + n * d * log Q)` vs `r * c * B` database bits), and strict communication
+   separation against heterogeneous single-server IT-PIR (`Protocols.PIR.IndexedScheme`).
 
 ## Scope
 
-This module proves deterministic algebraic correctness under caller-supplied worst-case noise bounds
-and exact unframed fixed-width wire sizes; it does not model sampled-noise decryption failure
+This module formalizes an unpacked direct-RLWE variant motivated by
+[LiMicciancioRaykovaSchultzWu2024], omitting three mechanisms from LMRSW24:
+
+* **LinPIR packed-secret matrix-vector evaluation with Galois/automorphism key-switching keys:**
+  `hintlessQuery` instead uploads `n` separate unkeyed RLWE ciphertexts `ctS` (each embedding a
+  single scaled secret scalar `(Q / q) · s_k` in its constant coefficient, costing
+  `2 * n * d * Q.size` upload bits).
+* **CRT modulus splitting of the outer modulus `q = 2^w`:** this variant uses a single outer
+  modulus `q = 2^w` and single inner RLWE modulus `Q` (so the inner RLWE noise condition requires
+  `Q > q^2 * n * d * B_rlwe` when `w ≥ 1`).
+* **Seeded/CRS compression of RLWE masks and public matrix `A`:** `serializeRLWECtVecFixed`
+  serializes both masks and bodies in full.
+
+It proves deterministic algebraic correctness under caller-supplied worst-case noise bounds and
+exact unframed fixed-width wire sizes; it does not model sampled-noise decryption failure
 probabilities or machine runtime certificates (tracked under #12909). No primary-source internal
 theorem/section locators or `register_result` entries are claimed.
 
@@ -381,10 +398,10 @@ theorem hintlessDecode_eq_of_decodeHint (P : HintlessPIRParams)
   rw [hans, hhint]
   exact congrArg Fin.val (simplePIROnline_correct D A s e i j hBw he hLWE_noise')
 
-/-- **Exact correctness of HintlessPIR (`hintlessPIR_correct`)**: under the outer SimplePIR noise
-bound `2 * 2^B * (c * (2^B - 1) * B_e) < q` and the sharp inner RLWE noise bound
-`2 * (q * (n * d * (q / 2) * B_rlwe) + (Q % q) * (n * (q / 2) * B_s)) < Q`, the client recovers
-the exact database entry `D (i, j)` with no offline hint. -/
+/-- **Exact correctness of the unpacked direct-RLWE HintlessPIR variant (`hintlessPIR_correct`)**:
+under the outer SimplePIR noise bound `2 * 2^B * (c * (2^B - 1) * B_e) < q` and the sharp inner
+RLWE noise bound `2 * (q * (n * d * (q / 2) * B_rlwe) + (Q % q) * (n * (q / 2) * B_s)) < Q`, the
+client recovers the exact database entry `D (i, j)` with no offline hint. -/
 theorem hintlessPIR_correct (P : HintlessPIRParams)
     (D : Fin P.r × Fin P.c → Fin (2 ^ P.B))
     (A : _root_.Matrix (Fin P.c) (Fin P.n) (ZMod P.q))
@@ -565,10 +582,11 @@ private theorem rowVec_ofBinary_take_drop {k w : ℕ} (v : Fin k → ZMod (2 ^ w
 @[expose] def hintlessOnlineCommBits (P : HintlessPIRParams) : ℕ :=
   (P.r + P.c) * P.w + 2 * (P.n + P.numBlocks) * P.d * P.Q.size
 
-/-- **Exact online communication of HintlessPIR**: SimplePIR's server-side hint `H = D * A` has
-serialized length `r * n * w` bits (never sent to the client), while HintlessPIR's unframed
-fixed-width online upload, download, and total communication equal `hintlessUploadBits P`,
-`hintlessDownloadBits P`, and `hintlessOnlineCommBits P`. -/
+/-- **Exact online communication of the unpacked direct-RLWE HintlessPIR variant**: SimplePIR's
+server-side hint `H = D * A` has serialized length `r * n * w` bits (never sent to the client),
+while this unpacked direct-RLWE variant's unframed fixed-width online upload (with full unseeded
+`2 * n * d * Q.size`-bit `ctS` ciphertexts), download, and total communication equal
+`hintlessUploadBits P`, `hintlessDownloadBits P`, and `hintlessOnlineCommBits P`. -/
 theorem hintlessPIR_comm_bits (P : HintlessPIRParams)
     (D : Fin P.r × Fin P.c → Fin (2 ^ P.B)) (A : _root_.Matrix (Fin P.c) (Fin P.n) (ZMod P.q))
     (q : HintlessQuery P) :
@@ -590,7 +608,8 @@ theorem hintlessPIR_comm_bits (P : HintlessPIRParams)
 
 /-- **Sublinear upper bound on `hintlessOnlineCommBits`**: since `numBlocks * d ≤ r + d`,
 total online communication is at most `c * w + r * (w + 2 * Q.size) + 2 * (n + 1) * d * Q.size`
-(growing as `O((r + c)(w + log Q))` vs `r * c * B` database bits). -/
+(growing as `O((r + c)(w + log Q) + n * d * log Q)` vs `r * c * B` database bits, retaining the
+additive `2 * (n + 1) * d * Q.size` unpacked RLWE ciphertext term). -/
 theorem hintlessOnlineCommBits_le (P : HintlessPIRParams) :
     hintlessOnlineCommBits P ≤
       P.c * P.w + P.r * (P.w + 2 * P.Q.size) + 2 * (P.n + 1) * P.d * P.Q.size := by
@@ -605,9 +624,10 @@ theorem hintlessOnlineCommBits_le (P : HintlessPIRParams) :
 
 /-- **Sublinear zero-hint communication separation against single-server IT-PIR**: in the explicit
 parameter regime `3 * w ≤ r * B`, `3 * (w + 2 * Q.size) ≤ c * B`, and
-`3 * (2 * (n + 1) * d * Q.size) < r * c * B`, HintlessPIR's total online communication is strictly
-smaller than `r * c * B` and hence strictly beats every perfectly correct and perfectly private
-one-round single-server IT-PIR `IndexedScheme` over `Fin r × Fin c × Fin B`. -/
+`3 * (2 * (n + 1) * d * Q.size) < r * c * B`, the unpacked direct-RLWE HintlessPIR variant's total
+online communication is strictly smaller than `r * c * B` and hence strictly beats every perfectly
+correct and perfectly private one-round single-server IT-PIR `IndexedScheme` over
+`Fin r × Fin c × Fin B`. -/
 theorem hintlessPIR_beats_itpir (P : HintlessPIRParams) {S R : Type} {QMsg A : S → Type}
     [Fintype S] [Unique S] [∀ s, Fintype (QMsg s)] [∀ s, Fintype (A s)]
     {P_pir : Protocols.PIR.IndexedScheme (Fin P.r × Fin P.c × Fin P.B) S R QMsg A}

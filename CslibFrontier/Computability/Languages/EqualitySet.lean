@@ -45,6 +45,9 @@ equality sets and generalized equality sets from Harju and Karhumäki
   Lean finite deterministic automata constructed by breadth-first state discovery relative to the
   supplied Boolean oracle when the equality set is regular [HarjuKarhumaki1997, Theorems 5.8 and
   5.9, Corollary 5.2, pp. 476–477].
+* `Cslib.Language.effectiveGenStatesImpl`, `Cslib.Language.effectiveEqualityStatesImpl`:
+  non-exposed single-pass frontier-only BFS runtime implementations wired to `effectiveGenStates`
+  and `effectiveEqualityStates` via `@[csimp]`.
 
 ## Main results
 
@@ -71,6 +74,10 @@ equality sets and generalized equality sets from Harju and Karhumäki
   `Cslib.Language.effectiveEqualityDAOfStrong_language`: language correctness of the
   oracle-relative finite-automaton constructions [HarjuKarhumaki1997, Theorems 5.8 and 5.9,
   Corollary 5.2, pp. 476–477].
+* `Cslib.Language.effectiveGenStates_eq_effectiveGenStatesImpl`,
+  `Cslib.Language.effectiveEqualityStates_eq_effectiveEqualityStatesImpl`: unconditional `@[csimp]`
+  equivalences replacing iterated `Nat.find` BFS state enumeration with single-pass frontier-only
+  BFS at runtime.
 
 ## References
 
@@ -1255,6 +1262,234 @@ private theorem mem_activeStatesBFS_iff [Fintype α] [DecidableEq β] (h g : Hom
       simp only [Hom.map_nil, List.append_nil, h0, Option.some.injEq] at ht
       exact hc ((hcoacc s₀).mpr (ht ▸ ht_co))
 
+/-- Pre-extracted image pair `(h [a], g [a])` for one alphabet letter during frontier BFS. -/
+private structure HomImage (β : Type*) where
+  left : List β
+  right : List β
+
+/-- Accumulator storing deduplicated visited overflow states and the next BFS frontier. -/
+private structure BfsAcc (β : Type*) where
+  visited : List (Overflow β)
+  nextFrontier : List (Overflow β)
+
+private def StepClosed [DecidableEq β] (coacc : Overflow β → Bool)
+    (imgs : List (HomImage β)) (R : Set (Overflow β)) : Prop :=
+  ∀ t ∈ R, ∀ img ∈ imgs, ∀ s',
+    Overflow.step t img.left img.right = some s' → coacc s' = true → s' ∈ R
+
+private def expandSteps [DecidableEq β] [BEq (Overflow β)] (coacc : Overflow β → Bool)
+    (t : Overflow β) :
+    List (HomImage β) → List (Overflow β) → List (Overflow β) → BfsAcc β
+  | [], visited, next => ⟨visited, next⟩
+  | img :: imgs, visited, next =>
+    match Overflow.step t img.left img.right with
+    | some s' =>
+      if !visited.contains s' && coacc s' then
+        expandSteps coacc t imgs (s' :: visited) (s' :: next)
+      else
+        expandSteps coacc t imgs visited next
+    | none => expandSteps coacc t imgs visited next
+
+private def expandFrontier [DecidableEq β] [BEq (Overflow β)] (coacc : Overflow β → Bool)
+    (imgs : List (HomImage β)) :
+    List (Overflow β) → List (Overflow β) → List (Overflow β) → BfsAcc β
+  | [], visited, next => ⟨visited, next⟩
+  | t :: ts, visited, next =>
+    let res := expandSteps coacc t imgs visited next
+    expandFrontier coacc imgs ts res.visited res.nextFrontier
+
+private theorem expandSteps_spec [DecidableEq β] [BEq (Overflow β)] [LawfulBEq (Overflow β)]
+    (coacc : Overflow β → Bool) (t : Overflow β)
+    (imgs : List (HomImage β)) (visited next : List (Overflow β)) (hnd : visited.Nodup) :
+    let res := expandSteps coacc t imgs visited next
+    res.visited.Nodup ∧
+      res.nextFrontier.length + visited.length = res.visited.length + next.length ∧
+      (∀ x, x ∈ res.visited ↔
+        x ∈ visited ∨
+          ∃ img ∈ imgs, Overflow.step t img.left img.right = some x ∧ coacc x = true) ∧
+      (∀ x, x ∈ res.nextFrontier ↔ x ∈ next ∨ (x ∉ visited ∧ x ∈ res.visited)) := by
+  induction imgs generalizing visited next with
+  | nil => exact ⟨hnd, Nat.add_comm .., by simp [expandSteps], fun _ => by simp [expandSteps]⟩
+  | cons img imgs ih =>
+    dsimp only [expandSteps]
+    rcases hst : Overflow.step t img.left img.right with _ | s'
+    · simpa [hst] using ih visited next hnd
+    · dsimp only
+      split_ifs with hadd
+      · obtain ⟨hnd', hlen', hvis', hnxt'⟩ := ih (s' :: visited) (s' :: next)
+          (List.nodup_cons.mpr ⟨by grind [List.contains_iff_mem], hnd⟩)
+        exact ⟨hnd', by grind, by grind [List.contains_iff_mem], by grind [List.contains_iff_mem]⟩
+      · obtain ⟨hnd', hlen', hvis', hnxt'⟩ := ih visited next hnd
+        exact ⟨hnd', hlen', by grind [List.contains_iff_mem], hnxt'⟩
+
+private theorem expandFrontier_spec [DecidableEq β] [BEq (Overflow β)] [LawfulBEq (Overflow β)]
+    (coacc : Overflow β → Bool) (imgs : List (HomImage β))
+    (frontier visited next : List (Overflow β)) (hnd : visited.Nodup) :
+    let res := expandFrontier coacc imgs frontier visited next
+    res.visited.Nodup ∧
+      res.nextFrontier.length + visited.length = res.visited.length + next.length ∧
+      (∀ x, x ∈ res.visited ↔
+        x ∈ visited ∨
+          ∃ t ∈ frontier, ∃ img ∈ imgs,
+            Overflow.step t img.left img.right = some x ∧ coacc x = true) ∧
+      (∀ x, x ∈ res.nextFrontier ↔ x ∈ next ∨ (x ∉ visited ∧ x ∈ res.visited)) := by
+  induction frontier generalizing visited next with
+  | nil => exact ⟨hnd, Nat.add_comm .., by simp [expandFrontier], fun _ => by simp [expandFrontier]⟩
+  | cons t ts ih =>
+    dsimp only [expandFrontier]
+    obtain ⟨hnd₁, hlen₁, hvis₁, hnxt₁⟩ := expandSteps_spec coacc t imgs visited next hnd
+    obtain ⟨hnd₂, hlen₂, hvis₂, hnxt₂⟩ := ih _ _ hnd₁
+    exact ⟨hnd₂, by omega, by grind, by grind⟩
+
+private theorem bfsLoop_dec {P : Set (Overflow β)} (hfin : P.Finite)
+    {v v' f : List (Overflow β)} (hnd : v'.Nodup) (hsub : ∀ s ∈ v', s ∈ P)
+    (hlen : f.length + v.length = v'.length) (hne : f ≠ []) :
+    hfin.toFinset.card - v'.length < hfin.toFinset.card - v.length := by
+  have hcard : v'.length ≤ hfin.toFinset.card :=
+    Finset.card_le_card (s := ⟨(v' : Multiset (Overflow β)), Multiset.coe_nodup.mpr hnd⟩)
+      fun s hs => hfin.mem_toFinset.mpr (hsub s hs)
+  grind [List.length_pos_iff]
+
+private def bfsLoop [DecidableEq β] [BEq (Overflow β)] [LawfulBEq (Overflow β)]
+    (coacc : Overflow β → Bool) (imgs : List (HomImage β))
+    (P : Set (Overflow β)) (hfin : P.Finite) (hstep : StepClosed coacc imgs P)
+    (visited frontier : List (Overflow β)) (hnd : visited.Nodup)
+    (hsub : ∀ s ∈ visited, s ∈ P) (hfP : ∀ s ∈ frontier, s ∈ P) : Finset (Overflow β) :=
+  let res := expandFrontier coacc imgs frontier visited []
+  match _hnext : res.nextFrontier with
+  | [] =>
+    have hnd' := (expandFrontier_spec coacc imgs frontier visited [] hnd).1
+    ⟨↑res.visited, Multiset.coe_nodup.mpr hnd'⟩
+  | _ :: _ =>
+    have hspec := expandFrontier_spec coacc imgs frontier visited [] hnd
+    have hsub' : ∀ s ∈ res.visited, s ∈ P := fun s hs =>
+      ((hspec.2.2.1 s).mp hs).elim (hsub s) fun ⟨t, ht, img, himg, hst, hc⟩ =>
+        hstep t (hfP t ht) img himg s hst hc
+    have hfP' : ∀ s ∈ res.nextFrontier, s ∈ P := fun s hs =>
+      hsub' s (((hspec.2.2.2 s).mp hs).resolve_left nofun).2
+    bfsLoop coacc imgs P hfin hstep res.visited res.nextFrontier hspec.1 hsub' hfP'
+termination_by hfin.toFinset.card - visited.length
+decreasing_by
+  exact bfsLoop_dec hfin hspec.1 hsub' (by simpa using hspec.2.1) (_hnext ▸ List.cons_ne_nil _ _)
+
+private theorem bfsLoop_spec [DecidableEq β] [BEq (Overflow β)] [LawfulBEq (Overflow β)]
+    (coacc : Overflow β → Bool) (imgs : List (HomImage β))
+    (P : Set (Overflow β)) (hfin : P.Finite) (hstep : StepClosed coacc imgs P)
+    (visited frontier : List (Overflow β)) (hnd : visited.Nodup)
+    (hsub : ∀ s ∈ visited, s ∈ P) (hfP : ∀ s ∈ frontier, s ∈ P)
+    (hclosed : ∀ t ∈ visited, t ∉ frontier → ∀ img ∈ imgs, ∀ s',
+      Overflow.step t img.left img.right = some s' → coacc s' = true → s' ∈ visited) :
+    let Q := bfsLoop coacc imgs P hfin hstep visited frontier hnd hsub hfP
+    (∀ s ∈ visited, s ∈ Q) ∧
+      StepClosed coacc imgs (Q : Set (Overflow β)) ∧
+      (∀ R : Set (Overflow β), (∀ s ∈ visited, s ∈ R) → (∀ s ∈ frontier, s ∈ R) →
+        StepClosed coacc imgs R → ∀ s ∈ Q, s ∈ R) := by
+  rw [bfsLoop]
+  dsimp only
+  set res := expandFrontier coacc imgs frontier visited []
+  obtain ⟨hnd', hlen', hvis', hnxt'⟩ := expandFrontier_spec coacc imgs frontier visited [] hnd
+  have hcl : ∀ t ∈ res.visited, t ∉ res.nextFrontier → ∀ img ∈ imgs, ∀ s',
+      Overflow.step t img.left img.right = some s' → coacc s' = true → s' ∈ res.visited := by grind
+  have hR (R : Set (Overflow β)) (hv : ∀ s ∈ visited, s ∈ R) (hf : ∀ s ∈ frontier, s ∈ R)
+      (hC : StepClosed coacc imgs R) : ∀ s ∈ res.visited, s ∈ R := by grind [StepClosed]
+  split
+  · rename_i hnext
+    exact ⟨fun s hs => (hvis' s).mpr (Or.inl hs), fun t ht => hcl t ht (hnext ▸ nofun), hR⟩
+  · have hsub' := hR P hsub hfP hstep
+    have ⟨h1, h2, h3⟩ := bfsLoop_spec coacc imgs P hfin hstep res.visited res.nextFrontier hnd'
+      hsub' (fun s hs => hsub' s (by grind)) hcl
+    exact ⟨fun s hs => h1 s (by grind), h2, fun R hv hf hC =>
+      h3 R (hR R hv hf hC) (fun s hs => hR R hv hf hC s (by grind)) hC⟩
+termination_by hfin.toFinset.card - visited.length
+decreasing_by exact bfsLoop_dec hfin hnd' hsub' (by simpa using hlen') (by simp [*])
+
+private theorem activeOverflow_stepClosed [DecidableEq β] (h g : Hom α β)
+    (u₁ u₂ v₁ v₂ : List β) (coacc : Overflow β → Bool)
+    (hcoacc : ∀ s, coacc s = true ↔ CoaccessibleOverflow h g u₂ v₂ s) (alphas : List α) :
+    StepClosed coacc (alphas.map fun a => ⟨h [a], g [a]⟩) (ActiveOverflow h g u₁ u₂ v₁ v₂) := by
+  rintro t ⟨⟨u, hu⟩, -⟩ _ himg s' hst hc
+  obtain ⟨a, -, rfl⟩ := List.mem_map.mp himg
+  refine ⟨⟨u ++ [a], ?_⟩, (hcoacc s').mp hc⟩
+  rwa [ofPair_hom_append, hu, Option.bind_some]
+
+private theorem bfsLoop_perm [DecidableEq β] [BEq (Overflow β)] [LawfulBEq (Overflow β)]
+    (coacc : Overflow β → Bool) {imgs₁ imgs₂ : List (HomImage β)} (hperm : imgs₁.Perm imgs₂)
+    (P : Set (Overflow β)) (hfin : P.Finite)
+    (hstep₁ : StepClosed coacc imgs₁ P) (hstep₂ : StepClosed coacc imgs₂ P)
+    (s₀ : Overflow β) (hs₀ : ∀ s ∈ [s₀], s ∈ P) :
+    bfsLoop coacc imgs₁ P hfin hstep₁ [s₀] [s₀] (List.nodup_singleton s₀) hs₀ hs₀ =
+      bfsLoop coacc imgs₂ P hfin hstep₂ [s₀] [s₀] (List.nodup_singleton s₀) hs₀ hs₀ := by
+  obtain ⟨h1m, h1c, h1s⟩ := bfsLoop_spec coacc imgs₁ P hfin hstep₁ [s₀] [s₀] _ hs₀ hs₀ (by grind)
+  obtain ⟨h2m, h2c, h2s⟩ := bfsLoop_spec coacc imgs₂ P hfin hstep₂ [s₀] [s₀] _ hs₀ hs₀ (by grind)
+  exact Finset.ext fun s =>
+    ⟨h1s _ h2m h2m (fun t ht i hi => h2c t ht i (hperm.subset hi)) s,
+      h2s _ h1m h1m (fun t ht i hi => h1c t ht i (hperm.symm.subset hi)) s⟩
+
+private def bfsFrom [DecidableEq β] [BEq (Overflow β)] [LawfulBEq (Overflow β)]
+    (h g : Hom α β) (u₁ u₂ v₁ v₂ : List β) (coacc : Overflow β → Bool)
+    (hcoacc : ∀ s, coacc s = true ↔ CoaccessibleOverflow h g u₂ v₂ s)
+    (hfin : (ActiveOverflow h g u₁ u₂ v₁ v₂).Finite) (s₀ : Overflow β)
+    (hs₀ : ∀ s ∈ [s₀], s ∈ ActiveOverflow h g u₁ u₂ v₁ v₂) (m : Multiset α) :
+    Finset (Overflow β) :=
+  Quot.liftOn m
+    (fun alphas => bfsLoop coacc (alphas.map fun a => ⟨h [a], g [a]⟩)
+      (ActiveOverflow h g u₁ u₂ v₁ v₂) hfin
+      (activeOverflow_stepClosed h g u₁ u₂ v₁ v₂ coacc hcoacc alphas)
+      [s₀] [s₀] (List.nodup_singleton s₀) hs₀ hs₀)
+    (fun _ _ hperm => bfsLoop_perm coacc (hperm.map _) _ hfin _ _ s₀ hs₀)
+
+/-- Single-pass frontier-only BFS worker implementing `effectiveGenStatesImpl` and
+`effectiveEqualityStatesImpl`. -/
+private def activeStatesBFSImpl [Fintype α] [DecidableEq β] (h g : Hom α β)
+    (u₁ u₂ v₁ v₂ : List β) (coacc : Overflow β → Bool)
+    (hcoacc : ∀ s, coacc s = true ↔ CoaccessibleOverflow h g u₂ v₂ s)
+    (hreg : (genEqualitySet h g u₁ u₂ v₁ v₂).IsRegular) : Finset (Overflow β) :=
+  match h0 : Overflow.ofPair u₁ v₁ with
+  | none => ∅
+  | some s₀ =>
+    if hc : coacc s₀ = true then
+      letI : BEq (Overflow β) := instBEqOfDecidableEq
+      have hfin := (isRegular_genEqualitySet_iff_finite_activeOverflow h g u₁ u₂ v₁ v₂).mp hreg
+      have hs₀ : ∀ s ∈ [s₀], s ∈ ActiveOverflow h g u₁ u₂ v₁ v₂ := fun s hs =>
+        List.mem_singleton.mp hs ▸
+          ⟨⟨[], show Overflow.ofPair (u₁ ++ h []) (v₁ ++ g []) = some s₀ by simpa using h0⟩,
+            (hcoacc s₀).mp hc⟩
+      bfsFrom h g u₁ u₂ v₁ v₂ coacc hcoacc hfin s₀ hs₀ (Finset.univ : Finset α).val
+    else ∅
+
+private theorem mem_activeStatesBFSImpl_iff [Fintype α] [DecidableEq β] (h g : Hom α β)
+    (u₁ u₂ v₁ v₂ : List β) (coacc : Overflow β → Bool)
+    (hcoacc : ∀ s, coacc s = true ↔ CoaccessibleOverflow h g u₂ v₂ s)
+    (hreg : (genEqualitySet h g u₁ u₂ v₁ v₂).IsRegular) (s : Overflow β) :
+    s ∈ activeStatesBFSImpl h g u₁ u₂ v₁ v₂ coacc hcoacc hreg ↔
+      s ∈ ActiveOverflow h g u₁ u₂ v₁ v₂ := by
+  dsimp only [activeStatesBFSImpl]
+  split
+  next h0 =>
+    exact ⟨fun hs => absurd hs (Finset.notMem_empty _),
+      fun ⟨⟨u, hu⟩, _⟩ => by simp [Overflow.ofPair_append, h0] at hu⟩
+  next s₀ h0 =>
+    split_ifs with hc
+    · rcases Quotient.exists_rep (Finset.univ : Finset α).val with ⟨alphas, halphas⟩
+      rw [← halphas]
+      have hs₀ : ∀ t ∈ [s₀], t ∈ ActiveOverflow h g u₁ u₂ v₁ v₂ := fun t ht =>
+        List.mem_singleton.mp ht ▸ ⟨⟨[], by simpa using h0⟩, (hcoacc s₀).mp hc⟩
+      obtain ⟨hmem, hcl, hsub⟩ := bfsLoop_spec coacc (alphas.map fun a => ⟨h [a], g [a]⟩) _ _ _
+        [s₀] [s₀] _ hs₀ hs₀ (by grind)
+      refine ⟨hsub _ hs₀ hs₀ (activeOverflow_stepClosed h g u₁ u₂ v₁ v₂ coacc hcoacc alphas) s, ?_⟩
+      rintro ⟨⟨u, hu⟩, hco⟩
+      induction u using List.reverseRecOn generalizing s hco with
+      | nil => exact (by simpa [h0] using hu : s₀ = s) ▸ hmem s₀ List.mem_cons_self
+      | append_singleton u a ih =>
+        obtain ⟨t, ⟨-, ht_co⟩, ht⟩ := activeOverflow_of_prefix (List.prefix_append u [a]) hu hco
+        rw [ofPair_hom_append, ht, Option.bind_some] at hu
+        exact hcl t (ih t ht_co ht) ⟨h [a], g [a]⟩ (List.mem_map_of_mem
+          (Eq.mp (congrArg (fun m : Multiset α => a ∈ m) halphas.symm) (Finset.mem_univ a)))
+          s hu ((hcoacc s).mpr hco)
+    · refine ⟨fun hs => absurd hs (Finset.notMem_empty _), fun ⟨⟨u, hu⟩, hco⟩ => ?_⟩
+      obtain ⟨t, ⟨-, ht_co⟩, ht⟩ := activeOverflow_of_prefix (u := []) List.nil_prefix hu hco
+      exact absurd ((hcoacc s₀).mpr ((by simpa [h0] using ht : s₀ = t) ▸ ht_co)) hc
+
 /-! #### Theorem 5.9: Effective construction for generalized equality sets -/
 
 private def coaccOfStrong {h g : Hom α β} (ssc : StrongSolvabilityCondition h g)
@@ -1284,6 +1519,21 @@ theorem mem_effectiveGenStates_iff [Fintype α] [DecidableEq β] (h g : Hom α �
       s ∈ ActiveOverflow h g u₁ u₂ v₁ v₂ :=
   mem_activeStatesBFS_iff h g u₁ u₂ v₁ v₂ (coaccOfStrong ssc u₂ v₂)
     (coaccOfStrong_iff ssc u₂ v₂) hreg s
+
+/-- Single-pass frontier-only BFS runtime implementation of `effectiveGenStates`, opaque across
+module boundaries. -/
+def effectiveGenStatesImpl [Fintype α] [DecidableEq β] (h g : Hom α β)
+    (ssc : StrongSolvabilityCondition h g) (u₁ u₂ v₁ v₂ : List β)
+    (hreg : (genEqualitySet h g u₁ u₂ v₁ v₂).IsRegular) : Finset (Overflow β) :=
+  activeStatesBFSImpl h g u₁ u₂ v₁ v₂ (coaccOfStrong ssc u₂ v₂) (coaccOfStrong_iff ssc u₂ v₂) hreg
+
+/-- Unconditional `@[csimp]` equivalence between `effectiveGenStates` and
+`effectiveGenStatesImpl`. -/
+@[csimp] theorem effectiveGenStates_eq_effectiveGenStatesImpl :
+    @effectiveGenStates = @effectiveGenStatesImpl := by
+  funext α β _ _ h g ssc u₁ u₂ v₁ v₂ hreg
+  exact Finset.ext fun s => (mem_effectiveGenStates_iff ..).trans
+    (mem_activeStatesBFSImpl_iff _ _ _ _ _ _ _ _ _ s).symm
 
 /-- Finite deterministic automaton accepting a regular generalized equality set
 `E(h, g, u₁, u₂, v₁, v₂)`, constructed executably relative to a `StrongSolvabilityCondition`
@@ -1344,6 +1594,21 @@ theorem mem_effectiveEqualityStates_iff [Fintype α] [DecidableEq β] (h g : Hom
     (sc : SolvabilityCondition h g) (hreg : (equalitySet h g).IsRegular) (s : Overflow β) :
     s ∈ effectiveEqualityStates h g sc hreg ↔ s ∈ ActiveOverflow h g [] [] [] [] :=
   mem_activeStatesBFS_iff h g [] [] [] [] (coaccOfSolvability sc) (coaccOfSolvability_iff sc) _ s
+
+/-- Single-pass frontier-only BFS runtime implementation of `effectiveEqualityStates`, opaque
+across module boundaries. -/
+def effectiveEqualityStatesImpl [Fintype α] [DecidableEq β] (h g : Hom α β)
+    (sc : SolvabilityCondition h g) (hreg : (equalitySet h g).IsRegular) : Finset (Overflow β) :=
+  activeStatesBFSImpl h g [] [] [] [] (coaccOfSolvability sc) (coaccOfSolvability_iff sc)
+    (genEqualitySet_nil h g ▸ (isRegular_equalitySet_iff_equalitySetZero h g).mp hreg)
+
+/-- Unconditional `@[csimp]` equivalence between `effectiveEqualityStates` and
+`effectiveEqualityStatesImpl`. -/
+@[csimp] theorem effectiveEqualityStates_eq_effectiveEqualityStatesImpl :
+    @effectiveEqualityStates = @effectiveEqualityStatesImpl := by
+  funext α β _ _ h g sc hreg
+  exact Finset.ext fun s => (mem_effectiveEqualityStates_iff ..).trans
+    (mem_activeStatesBFSImpl_iff _ _ _ _ _ _ _ _ _ s).symm
 
 /-- Finite deterministic automaton accepting `E(h, g) ∪ {1}`, constructed executably relative to a
 `SolvabilityCondition` Boolean oracle [HarjuKarhumaki1997, Theorem 5.8, p. 476]. -/
@@ -1523,7 +1788,7 @@ private example :
       simpa using hu.symm
     · rintro rfl
       exact ⟨⟨[], by simp⟩, ⟨[], by simp⟩⟩
-  refine ⟨hL, hAct, ⟨hAct ▸ Set.mem_singleton (Overflow.zero : Overflow Bool), ?_⟩, ?_⟩
+  refine ⟨hL, hAct, ⟨hAct ▸ Set.mem_singleton_self (Overflow.zero : Overflow Bool), ?_⟩, ?_⟩
   · simp [overflowLanguage, hL]
   · rw [encard_range_leftQuotient_genEqualitySet, hAct, Set.encard_singleton]
     have hlive : ¬∃ u : List Bool, ∀ w : List Bool, u ++ w ∉ genEqualitySet h h [] [] [] [] := by

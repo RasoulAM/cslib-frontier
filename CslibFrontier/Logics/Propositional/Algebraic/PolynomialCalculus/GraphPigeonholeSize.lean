@@ -120,92 +120,6 @@ namespace Cslib.Logic.PL.SemanticPC
 
 open Finset Filter Module Cslib.BitString Cslib.Bipartite Cslib.Logic.PL Cslib.Logic.PL.PC
 
-/-! ### Pullback of `ΣΠΣΠ` circuits along Boolean-cube maps -/
-
-/-- Pull back a `ΣΠΣΠ` circuit along a map `φ : (W → Bool) → (V → Bool)` by precomposing every
-bottom gate with `φ`. -/
-@[expose] def pullbackSigmaPiSigmaPi {V W : Type*} (φ : (W → Bool) → (V → Bool))
-    (g : SigmaPiSigmaPi V) : SigmaPiSigmaPi W :=
-  g.map fun T => T.map fun p => p ∘ φ
-
-private theorem eval_map_comp {V W : Type*} (φ : (W → Bool) → (V → Bool)) (T : PiSigmaPi V) :
-    PiSigmaPi.eval (T.map fun p => p ∘ φ) = T.eval ∘ φ := by
-  funext y
-  induction T with
-  | nil => rfl
-  | cons p T ih =>
-    simp only [PiSigmaPi.eval, List.map_cons, List.prod_cons, Pi.mul_apply,
-      Function.comp_apply] at ih ⊢
-    rw [ih]
-
-/-- Evaluating `pullbackSigmaPiSigmaPi φ g` on `y` agrees with evaluating `g` on `φ y`. -/
-theorem eval_pullbackSigmaPiSigmaPi {V W : Type*} (φ : (W → Bool) → (V → Bool))
-    (g : SigmaPiSigmaPi V) (y : W → Bool) :
-    (pullbackSigmaPiSigmaPi φ g).eval y = g.eval (φ y) := by
-  induction g with
-  | nil => rfl
-  | cons T g ih =>
-    simp only [pullbackSigmaPiSigmaPi, List.map_cons, SigmaPiSigmaPi.eval_cons, Pi.add_apply]
-      at ih ⊢
-    rw [ih, eval_map_comp, Function.comp_apply]
-
-private theorem finite_topProductTerms {V ι : Type*} [Finite ι] (π : ι → SigmaPiSigmaPi V) :
-    (topProductTerms π).Finite := by
-  have h : (⋃ i, {T | T ∈ π i}).Finite := Set.finite_iUnion fun i => (π i).finite_toSet
-  refine (h.image PiSigmaPi.eval).subset fun g hg => ?_
-  obtain ⟨-, i, T, hT, rfl⟩ := hg
-  exact ⟨T, Set.mem_iUnion.2 ⟨i, hT⟩, rfl⟩
-
-/-- Pulling back a family of `ΣΠΣΠ` circuits along `φ` does not increase the number of distinct
-non-zero top product classes modulo any ideal `I`. -/
-theorem ncard_topProductClasses_pullback_le {V W ι : Type*} [Finite ι]
-    (I : Ideal ((W → Bool) → ZMod 2)) (φ : (W → Bool) → (V → Bool)) (π : ι → SigmaPiSigmaPi V) :
-    (topProductClasses I fun j => pullbackSigmaPiSigmaPi φ (π j)).ncard ≤
-      (topProductTerms π).ncard := by
-  have hfin := finite_topProductTerms π
-  let q : ((V → Bool) → ZMod 2) → (((W → Bool) → ZMod 2) ⧸ I) :=
-    fun g => Ideal.Quotient.mk I (g ∘ φ)
-  have hsub : topProductClasses I (fun j => pullbackSigmaPiSigmaPi φ (π j)) ⊆
-      q '' topProductTerms π := by
-    rintro c ⟨hc, j, T', hT', rfl⟩
-    obtain ⟨T, hT, rfl⟩ := List.mem_map.1 hT'
-    have heval := eval_map_comp φ T
-    refine ⟨T.eval, ⟨fun h0 => hc ?_, j, T, hT, rfl⟩, ?_⟩
-    · rw [heval, h0]
-      exact map_zero _
-    · simp only [q, heval]
-  exact (Set.ncard_le_ncard hsub (hfin.image q)).trans (Set.ncard_image_le hfin)
-
-/-- Pulling back a family of `ΣΠΣΠ` circuits along `φ` does not increase the number of distinct
-non-zero top product terms. -/
-theorem ncard_topProductTerms_pullback_le {V W ι : Type*} [Finite ι]
-    (φ : (W → Bool) → (V → Bool)) (π : ι → SigmaPiSigmaPi V) :
-    (topProductTerms fun j => pullbackSigmaPiSigmaPi φ (π j)).ncard ≤
-      (topProductTerms π).ncard := by
-  simpa only [ncard_topProductClasses_bot] using ncard_topProductClasses_pullback_le ⊥ φ π
-
-/-- Pulling back a semantic `ΣΠΣΠ`-PC refutation along `φ ∘ ψ` yields a semantic refutation on `Ω`
-whenever the preimage of every initial axiom is either a target axiom or `Set.univ`. -/
-theorem isSemanticRefutation_pullback {V W Ω : Type*} {t : ℕ}
-    (ψ : Ω → W → Bool) (φ : (W → Bool) → (V → Bool))
-    {F : Set (Set (V → Bool))} {F' : Set (Set Ω)} {π : Fin t → SigmaPiSigmaPi V}
-    (hπ : IsSemanticRefutation F fun j => {x | (π j).eval x = 0})
-    (hF : ∀ S ∈ F, (φ ∘ ψ) ⁻¹' S ∈ F' ∨ (φ ∘ ψ) ⁻¹' S = Set.univ) :
-    IsSemanticRefutation F' fun j => {ω | (pullbackSigmaPiSigmaPi φ (π j)).eval (ψ ω) = 0} := by
-  have hpre := hπ.preimage (φ ∘ ψ)
-  have hlines : (fun j => (φ ∘ ψ) ⁻¹' {x | (π j).eval x = 0}) =
-      fun j => {ω | (pullbackSigmaPiSigmaPi φ (π j)).eval (ψ ω) = 0} := by
-    funext j
-    ext ω
-    simp [eval_pullbackSigmaPiSigmaPi]
-  rw [hlines] at hpre
-  refine ⟨fun j => ?_, hpre.2⟩
-  rcases hpre.1 j with ⟨S, hSF, hS⟩ | huniv | ⟨i₁, i₂, h₁, h₂, hsub⟩
-  · rw [← hS]
-    exact (hF S hSF).elim Or.inl (Or.inr ∘ Or.inl)
-  · exact Or.inr (Or.inl huniv)
-  · exact Or.inr (Or.inr ⟨i₁, i₂, h₁, h₂, hsub⟩)
-
 /-! ### Embedding `PHP(G)` into the padded `n`-division clustered axioms -/
 
 section ClusteredGraphPHP
@@ -309,7 +223,7 @@ theorem exists_edgeProj_graphPHPCluster
       (∀ u u' v hu hu', u < u' → ∀ y : nDivisionPoints (Fin n) (Fin (4 * Δ)),
         (CNF.graphHoleClause G u u' v hu hu').eval (φ y.val) = true) := by
   refine ⟨edgeProj hR, fun _ => bitVal_mem_lowDegree _,
-    fun u => ⟨pigeonPoly hR u, Set.mem_singleton _, pigeonPoly_eq_zero_iff hR u⟩,
+    fun u => ⟨pigeonPoly hR u, Set.mem_singleton_self _, pigeonPoly_eq_zero_iff hR u⟩,
     fun u u' v hu hu' hlt y => ?_⟩
   rw [CNF.eval_graphHoleClause]
   by_contra! hboth

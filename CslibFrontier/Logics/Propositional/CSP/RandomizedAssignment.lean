@@ -191,15 +191,21 @@ theorem satFraction_of_ne_nil (sem : Rel → List D → Bool) (σ : V → D) {F 
     sub_eq_iff_eq_add]
   exact_mod_cast List.length_eq_countP_add_countP (Constraint.eval sem σ) (l := F)
 
+/-- On a nonempty instance, one minus the average of `1 - p c` equals the average of `p c`. -/
+theorem one_sub_map_one_sub_sum_div {F : CSP Rel V} (hF : F ≠ [])
+    (p : Constraint Rel V → ℝ) :
+    1 - (F.map fun c => 1 - p c).sum / F.length = (F.map p).sum / F.length := by
+  rw [eq_div_iff (by simpa), sub_mul, div_mul_cancel₀ _ (by simpa), one_mul,
+    sub_eq_iff_eq_add, ← List.ofFn_getElem (xs := F), List.map_ofFn, List.map_ofFn,
+    List.sum_ofFn, List.sum_ofFn]
+  simp
+
 /-- On a nonempty instance, the value of a randomized assignment is the average probability that
 the constraints are satisfied. -/
 theorem expectedSatFraction_of_ne_nil (sem : Rel → List Bool → Bool) (g : V → ℝ) {F : CSP Rel V}
     (hF : F ≠ []) :
     F.expectedSatFraction sem g = (F.map (Constraint.satProb sem g)).sum / F.length := by
-  rw [expectedSatFraction, eq_div_iff (by simpa), sub_mul, div_mul_cancel₀ _ (by simpa), one_mul,
-    sub_eq_iff_eq_add, ← List.ofFn_getElem (xs := F), List.map_ofFn, List.map_ofFn,
-    List.sum_ofFn, List.sum_ofFn]
-  simp
+  rw [expectedSatFraction, one_sub_map_one_sub_sum_div hF]
 
 /-- At the signs of an assignment `σ`, the value of the randomized assignment is the value of
 `σ`. -/

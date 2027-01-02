@@ -316,7 +316,7 @@ every query distinct from the input lies outside the set. -/
 theorem not_logSpaceDTTAutoreducible_singleton (a₀ : α) :
     ¬ LogSpaceDTTAutoreducible encA {a₀} := by
   rintro ⟨r, q, ⟨-, hne⟩, hA⟩
-  obtain ⟨i, hi, hmem⟩ := (hA a₀).mp (Set.mem_singleton a₀)
+  obtain ⟨i, hi, hmem⟩ := (hA a₀).mp (Set.mem_singleton_self a₀)
   exact hne a₀ i hi (Set.mem_singleton_iff.mp hmem)
 
 /-- A co-singleton set is never pure-AND logspace conjunctively autoreducible. -/

@@ -739,6 +739,82 @@ class HubImpactTests(unittest.TestCase):
         self.assertEqual(spy.call_count, 1)
         self.assertIs(spy.call_args.kwargs.get("include_tests"), False)
 
+    def test_monolith_bib_and_sources_growth_advisory(self):
+        self.write(
+            "references.bib",
+            "@book{Base2020,\n  title = {Base}\n}\n",
+        )
+        self.write(
+            "manual/sources.md",
+            '# Sources\n\n<a id="base2020"></a>\n## base2020\nExisting note.\n',
+        )
+        self.git("add", ".")
+        self.git("commit", "-qm", "base-monoliths")
+        base = self.git("rev-parse", "HEAD").strip()
+
+        # 1. Editing existing monolith entries or adding new shard entries stays completely silent.
+        self.write(
+            "references.bib",
+            "@book{Base2020,\n  title = {Base Updated},\n  year = {2020}\n}\n",
+        )
+        self.write(
+            "manual/sources.md",
+            '# Sources\n\n<a id="base2020"></a>\n## base2020\nUpdated note.\n',
+        )
+        self.write("bib/crypto.bib", "@article{Shard2026,\n  title = {Shard}\n}\n")
+        self.write(
+            "manual/sources/crypto.md",
+            '<a id="shard2026"></a>\n## shard2026\nSharded note.\n',
+        )
+        self.assertEqual(hub.added_monolith_entries(self.root, base), [])
+
+        # 2. Adding brand-new keys/headings to monoliths emits advisory notices (exit 0) without
+        #    scanning the Lean import graph or double-counting `<a id>` + `## heading`.
+        self.write(
+            "references.bib",
+            "@book{Base2020,\n  title = {Base Updated}\n}\n\n"
+            "@article{NewKey2026,\n  title = {New}\n}\n",
+        )
+        self.write(
+            "manual/sources.md",
+            '# Sources\n\n<a id="base2020"></a>\n## base2020\nUpdated note.\n\n'
+            '<a id="newkey2026"></a>\n## newkey2026\nBrand-new note.\n',
+        )
+        hits = hub.added_monolith_entries(self.root, base)
+        self.assertEqual(
+            hits,
+            [
+                ("references.bib", "bib/<area>.bib", "BibTeX key", [("NewKey2026", 5)]),
+                ("manual/sources.md", "manual/sources/<area>.md", "source entry", [("newkey2026", 7)]),
+            ],
+        )
+        summary_file = self.root / "summary.md"
+        with patch.object(hub, "_scan_import_graphs", wraps=hub._scan_import_graphs) as spy, \
+             patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary_file)}), \
+             redirect_stdout(io.StringIO()) as buf:
+            rc = hub.main(["--root", str(self.root), "--base", base, "--github"])
+        self.assertEqual(rc, 0)
+        spy.assert_not_called()
+        out = buf.getvalue()
+        self.assertIn("monolith-growth: references.bib adds 1 new BibTeX key(s) (`NewKey2026`)", out)
+        self.assertIn("monolith-growth: manual/sources.md adds 1 new source entry(s) (`newkey2026`)", out)
+        self.assertIn("::notice file=references.bib,line=5,title=New entries in monolithic references.bib::", out)
+        self.assertIn("::notice file=manual/sources.md,line=7,title=New entries in monolithic manual/sources.md::", out)
+        summary_text = summary_file.read_text(encoding="utf-8")
+        self.assertIn("`bib/<area>.bib`", summary_text)
+        self.assertIn("`manual/sources/<area>.md`", summary_text)
+
+        # 3. Committed `--ref` mode matches working-tree results.
+        self.git("add", "references.bib", "manual/sources.md")
+        self.git("commit", "-qm", "add-monolith-entries")
+        head = self.git("rev-parse", "HEAD").strip()
+        self.assertEqual(hub.added_monolith_entries(self.root, base, ref=head), hits)
+
+        # 4. Deleting entries from monoliths stays silent.
+        self.write("references.bib", "@book{Base2020,\n  title = {Base}\n}\n")
+        self.write("manual/sources.md", "# Sources\n")
+        self.assertEqual(hub.added_monolith_entries(self.root, base), [])
+
 
 if __name__ == "__main__":
     unittest.main()

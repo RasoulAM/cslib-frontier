@@ -67,7 +67,7 @@ theorem SetShatters.injOn_of_comp {G : ConceptClass κ Bool} {φ : ι → κ} {W
   by_contra hne
   obtain ⟨_, ⟨g, -, rfl⟩, hg⟩ := hW {i} (singleton_subset_iff.2 hi)
   have hgi : g (φ i) = true := by
-    have : i ∈ (g ∘ φ) ⁻¹' {true} ∩ W := hg ▸ mem_singleton i
+    have : i ∈ (g ∘ φ) ⁻¹' {true} ∩ W := hg ▸ mem_singleton_self i
     exact this.1
   have hgj : j ∈ (g ∘ φ) ⁻¹' {true} ∩ W := ⟨show g (φ j) = true from hij ▸ hgi, hj⟩
   exact hne (hg ▸ hgj : j ∈ ({i} : Set ι)).symm

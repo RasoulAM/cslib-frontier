@@ -597,13 +597,13 @@ end ManyOneAutoreducibleBy
 /-- A singleton set is never fixed-point-free many-one autoreducible. -/
 theorem not_manyOneAutoreducibleBy_singleton {Good : (α → α) → Prop} (a₀ : α) :
     ¬ ManyOneAutoreducibleBy Good ({a₀} : Set α) := fun h => by
-  obtain ⟨y, hy, hne⟩ := h.exists_mem_ne a₀ (Set.mem_singleton a₀)
+  obtain ⟨y, hy, hne⟩ := h.exists_mem_ne a₀ (Set.mem_singleton_self a₀)
   exact hne (Set.mem_singleton_iff.mp hy)
 
 /-- A co-singleton set is never fixed-point-free many-one autoreducible. -/
 theorem not_manyOneAutoreducibleBy_compl_singleton {Good : (α → α) → Prop} (a₀ : α) :
     ¬ ManyOneAutoreducibleBy Good ({a₀}ᶜ : Set α) := fun h => by
-  obtain ⟨n, hn, hne⟩ := h.exists_notMem_ne a₀ (fun ha => ha (Set.mem_singleton a₀))
+  obtain ⟨n, hn, hne⟩ := h.exists_notMem_ne a₀ (fun ha => ha (Set.mem_singleton_self a₀))
   exact hne (Set.mem_singleton_iff.mp (Classical.not_not.mp hn))
 
 /-- `A` is truth-table autoreducible by admissible data: a truth-table reduction of `A` to itself

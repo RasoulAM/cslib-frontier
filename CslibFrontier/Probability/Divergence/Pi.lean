@@ -13,13 +13,9 @@ public import CslibFrontier.Probability.IID
 public import CslibFrontier.Probability.MutualInformation
 public import CslibFrontier.Probability.Product
 public import Mathlib.Data.Fintype.Pi
-import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Expect
-import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.MutualInformation.Projection
 import CslibFrontier.Probability.PMF.RealExpect
-import CslibFrontier.Probability.PMF.Support
-import CslibFrontier.Probability.PMF.SupportTsum
-import CslibFrontier.Probability.PMF.ToReal
+import CslibFrontier.Probability.PMF.ToMeasure
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.SumRing
 
@@ -160,6 +156,8 @@ end Product
 
 section MixtureKL
 
+open ProbabilityTheory
+
 variable {V X : Type*}
 
 /-- First marginal of the observation-first joint law `μ.bind fun v => (P v).map (·, v)`. -/
@@ -195,60 +193,41 @@ theorem mutualInfo_bind_mul_log_two_eq_sum_klDiv_sub [Fintype V] [Finite X]
     mutualInfo (μ.bind fun v => (P v).map (·, v)) * Real.log 2 =
       (∑ v, (μ v).toReal * (klDiv (P v).toMeasure Q.toMeasure).toReal) -
         (klDiv (μ.bind P).toMeasure Q.toMeasure).toReal := by
-  classical
-  let _ := Fintype.ofFinite X
   let : MeasurableSpace V := ⊤
+  have : MeasurableSingletonClass V := ⟨fun _ => trivial⟩
+  let κ : Kernel V X := Kernel.ofFunOfCountable fun v => (P v).toMeasure
+  have : IsMarkovKernel κ := ⟨fun v => (inferInstance : IsProbabilityMeasure (P v).toMeasure)⟩
   let joint : PMF (X × V) := μ.bind fun v => (P v).map (·, v)
-  have hlog : (Real.log 2 : ℝ) ≠ 0 := (Real.log_pos one_lt_two).ne'
-  have hmi : mutualInfo joint * Real.log 2 =
-      ∑ p : X × V, (joint p).toReal *
-        Real.log ((joint p).toReal /
-          (((joint.map Prod.fst) p.1).toReal * ((joint.map Prod.snd) p.2).toReal)) := by
-    have hdiv := entropy_map_fst_add_entropy_map_snd_sub_entropy joint
-    rw [← toMeasure_bind_pair,
-      toReal_klDiv_toMeasure (support_subset_bind_map_prodMk joint)] at hdiv
-    have h1 : mutualInfo joint =
-        entropy (joint.map Prod.fst) + entropy (joint.map Prod.snd) - entropy joint := by
-      simpa only [Prod.mk.eta, ← Function.id_def, _root_.PMF.map_id] using
-        mutualInfo_map joint Prod.fst Prod.snd
-    rw [h1, hdiv, div_mul_cancel₀ _ hlog]
-    refine Finset.sum_congr rfl fun p _ => ?_
-    by_cases hp : joint p = 0
-    · simp [hp]
-    · rw [bind_map_prodMk_apply, ENNReal.toReal_mul]
-  rw [hmi, map_fst_bind_prodMk, map_snd_bind_prodMk,
-    toReal_klDiv_toMeasure (forall_mem_support_bind.mpr hQ)]
-  have hbar_apply (x : X) : ((μ.bind P) x).toReal = ∑ v, (μ v).toReal * (P v x).toReal := by
-    rw [_root_.PMF.bind_apply, tsum_fintype, ENNReal.toReal_sum fun v _ =>
-      ENNReal.mul_ne_top (μ.apply_ne_top v) ((P v).apply_ne_top x)]
-    exact Finset.sum_congr rfl fun v _ => ENNReal.toReal_mul
-  rw [Fintype.sum_prod_type]
-  have hsplit (x : X) (v : V) :
-      (joint (x, v)).toReal *
-          Real.log ((joint (x, v)).toReal / (((μ.bind P) x).toReal * (μ v).toReal)) =
-        (μ v).toReal * ((P v x).toReal * Real.log ((P v x).toReal / (Q x).toReal)) -
-          (μ v).toReal * (P v x).toReal * Real.log (((μ.bind P) x).toReal / (Q x).toReal) := by
-    rw [toReal_bind_map_prodMk_apply μ P x v]
-    by_cases hμv : μ v = 0
-    · simp [hμv]
-    by_cases hPvx : P v x = 0
-    · simp [hPvx]
-    have hx_bar : (μ.bind P) x ≠ 0 := (_root_.PMF.mem_support_iff _ _).mp
-      ((_root_.PMF.mem_support_bind_iff μ P x).mpr ⟨v, hμv, hPvx⟩)
-    have hμv_r : (μ v).toReal ≠ 0 := by ennreal_to_real using hμv
-    have hPvx_r : (P v x).toReal ≠ 0 := by ennreal_to_real using hPvx
-    have hQx_r : (Q x).toReal ≠ 0 := by
-      ennreal_to_real using (_root_.PMF.mem_support_iff Q x).mp (hQ v hμv hPvx)
-    have hbar_r : ((μ.bind P) x).toReal ≠ 0 := by ennreal_to_real using hx_bar
-    have hratio : ((μ v).toReal * (P v x).toReal) / (((μ.bind P) x).toReal * (μ v).toReal) =
-        ((P v x).toReal / (Q x).toReal) / (((μ.bind P) x).toReal / (Q x).toReal) := by field_simp
-    rw [hratio, Real.log_div (div_ne_zero hPvx_r hQx_r) (div_ne_zero hbar_r hQx_r)]; ring
-  simp only [hsplit, Finset.sum_sub_distrib]
-  congr 1
-  · rw [Finset.sum_comm]
-    simp only [← Finset.mul_sum]
-    exact sum_toReal_mul_congr_support μ fun v hv => (toReal_klDiv_toMeasure (hQ v hv)).symm
-  · exact Finset.sum_congr rfl fun x _ => by rw [← Finset.sum_mul, hbar_apply x]
+  have hjoint : (μ.toMeasure ⊗ₘ κ).map Prod.swap = joint.toMeasure := by
+    have h : (fun v => (κ v).map (Prod.mk v)) =
+        fun v => ((P v).map (Prod.mk v)).toMeasure :=
+      funext fun v => _root_.PMF.toMeasure_map (Prod.mk v) (P v) measurable_prodMk_left
+    rw [Measure.compProd_eq_bind_prodMk, h, toMeasure_bind μ _ (measurable_of_countable _),
+      _root_.PMF.toMeasure_map _ _ measurable_swap, _root_.PMF.map_bind]
+    simp only [_root_.PMF.map_comp, Function.comp_def, Prod.swap_prod_mk, joint]
+  have hm : κ ∘ₘ μ.toMeasure = (μ.bind P).toMeasure :=
+    toMeasure_bind μ P (measurable_of_countable _)
+  have h1 : mutualInfo joint =
+      entropy (joint.map Prod.fst) + entropy (joint.map Prod.snd) - entropy joint := by
+    simpa only [Prod.mk.eta, ← Function.id_def, _root_.PMF.map_id] using
+      mutualInfo_map joint Prod.fst Prod.snd
+  have he : mutualInfo joint * Real.log 2 = (measureMutualInfo joint.toMeasure).toReal := by
+    rw [h1, entropy_map_fst_add_entropy_map_snd_sub_entropy,
+      div_mul_cancel₀ _ (Real.log_pos one_lt_two).ne', measureMutualInfo, Measure.fst, Measure.snd,
+      ← _root_.PMF.toMeasure_map _ _ measurable_fst, ← _root_.PMF.toMeasure_map _ _ measurable_snd]
+  have hgold := lintegral_klDiv_eq_measureMutualInfo_add μ.toMeasure Q.toMeasure κ
+  rw [hm, lintegral_toMeasure_fintype μ (measurable_of_countable _)] at hgold
+  have hfin (v : V) (_ : v ∈ Finset.univ) : μ v * klDiv (κ v) Q.toMeasure ≠ ⊤ := by
+    by_cases hv : v ∈ μ.support
+    · exact ENNReal.mul_ne_top (μ.apply_ne_top _) (klDiv_toMeasure_ne_top_iff.mpr (hQ v hv))
+    simp [(μ.apply_eq_zero_iff v).mpr hv]
+  obtain ⟨hi, hq⟩ := ENNReal.add_ne_top.mp (hgold.symm.trans_ne (ENNReal.sum_ne_top.mpr hfin))
+  have ht := congrArg ENNReal.toReal hgold
+  rw [ENNReal.toReal_add hi hq, ENNReal.toReal_sum hfin] at ht
+  simp only [ENNReal.toReal_mul] at ht
+  change mutualInfo joint * Real.log 2 = _
+  rw [he, ← hjoint, measureMutualInfo_swap]
+  exact eq_sub_iff_add_eq.mpr ht.symm
 
 /-- **KL-center upper bound on mutual information** (Yang–Barron / [Tsybakov2009], Section 2.6):
 for any reference law `Q` dominating `P v` on `μ.support`,

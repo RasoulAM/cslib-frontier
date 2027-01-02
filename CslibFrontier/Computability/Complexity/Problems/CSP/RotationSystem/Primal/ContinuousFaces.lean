@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SubdivisionFaces
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.EdgeSideAccess
 import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.Reflection
-import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
 
 /-!
@@ -73,6 +72,8 @@ structure ContinuousScopeFaceWalks.MarkedBoundarySides {F : CSP Rel V} {G : Grap
   drawing : graph.ContinuousDrawing
   /-- The subdivided drawing is an embedding. -/
   embedding : drawing.IsEmbedding
+  /-- Every subdivided edge endpoint is a declared vertex. -/
+  endpoints_declared : ∀ v ∈ graph.incidenceVertices, v ∈ graph.vertices
   /-- The original and subdivided drawings have identical support. -/
   support_eq : drawing.support = D.support
   /-- The two indexed pieces of each original edge. -/
@@ -137,7 +138,7 @@ theorem ScopeFaceWalks.exists_marked_complement_faces {F : CSP Rel V} {G : Graph
       w.darts = walks.darts ∧
         ∃ regions : w.ComplementFaces,
           regions.rotation = r ∧ Nonempty (w.MarkedBoundarySides regions mark) := by
-  obtain ⟨H, B, Q, R, r', s, edge, f, ε, hB, hsupport, _, hroute, hclock, hε, hsmall, hstable,
+  obtain ⟨H, B, Q, R, r', s, edge, f, ε, hB, hH, hsupport, _, hroute, hclock, hε, hsmall, hstable,
     hwalk, _, hsep, haccess⟩ :=
     hD.exists_face_map_with_edge_side_accesses hG hE mark hmark
   obtain ⟨A, hA, hAclock⟩ := hreal ε hε
@@ -153,7 +154,8 @@ theorem ScopeFaceWalks.exists_marked_complement_faces {F : CSP Rel V} {G : Graph
       change Q.AccessesFace r (walks.darts o) (f (walks.faceEmbedding _)).val
       rw [walks.faceEmbedding_eq_of_occurrence]
       exact (haccess (walks.darts o)).1⟩
-  refine ⟨Q, w, rfl, regions, rfl, ⟨⟨H, B, hB, hsupport, edge, hroute, R, s, hclock, hwalk, ?_⟩⟩⟩
+  refine ⟨Q, w, rfl, regions, rfl,
+    ⟨⟨H, B, hB, hH, hsupport, edge, hroute, R, s, hclock, hwalk, ?_⟩⟩⟩
   intro o
   let d := walks.darts o
   let a := Graph.subdivisionFaceDartEquiv edge (d, true)

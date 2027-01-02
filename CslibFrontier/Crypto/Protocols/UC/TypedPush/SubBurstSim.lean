@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.Compose
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Probability.PMF.Option.Compare
 import CslibFrontier.Probability.PMF.Pullback
 import CslibFrontier.Tactic.SuppCases
@@ -52,8 +53,10 @@ requires zero-error coupled standalone bursts (`SubBurstCoupling`).
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_plugSystem_le`,
   `eval_run_plugSystem_le_of_entersNode`: fuel-budgeted contextual substitution under arbitrary
   `AmbientContext` (factor `b₂ + 1` in general, tightened to `max 1 b₂` under `EntersNode`).
-* `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_plugSystem_eq_of_none_eq_zero`: exact equality of
-  `run` output distributions whenever both plugged systems have zero timeout mass.
+* `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_plugSystem_eq_of_none_eq_zero`,
+  `eval_run_plugSystem_eq_of_coupling`, `eval_run_plugSystem_eq_of_coupling_entersNode`: exact
+  equality of `run` output distributions whenever both plugged systems (or the left system alone,
+  with scaled right fuel) have zero timeout mass.
 * `Cslib.Crypto.Protocols.UC.TypedPush.typedPush_plugSystem_indistinguishableWithin`,
   `typedPush_plugSystem_indistinguishableWithin_of_entersNode`,
   `typedPush_plugSystem_indistinguishableWithin_of_none_eq_zero`: concrete
@@ -64,7 +67,8 @@ requires zero-error coupled standalone bursts (`SubBurstCoupling`).
 ## Interface lemmas
 
 `SubBurstCoupling.refl`, `SubBurstCoupling.ofSubExitsWithin`, `SubBurstCoupling.mono`,
-`SubBurstCoupling.symm`, `SubBurstCoupling.trans`, `eval_exec_plugSystem_eq_of_none_eq_zero`.
+`SubBurstCoupling.symm`, `SubBurstCoupling.trans`, `eval_exec_plugSystem_eq_of_none_eq_zero`,
+`eval_runFrom_output_congr`.
 
 ## References
 
@@ -631,9 +635,11 @@ discharged automatically by `subExitsWithin_of_subReactiveWiring`). -/
     obtain ⟨_, hb2, hb3⟩ := hR₂₃ _ h2
     exact ⟨ha1, ha2.trans hb2, ⟨r₂.state, ha3, hb3⟩⟩
 
-/-! #### Private scheduler-congruence and plugged-burst unpacking helpers -/
+/-! #### Scheduler-congruence and private plugged-burst unpacking helpers -/
 
-private theorem eval_runFrom_output_congr {Node : Type} [DecidableEq Node]
+/-- Two scheduler states sharing `token`, `halted`, and `output` induce identical output
+distributions from the same `SystemState` and remaining fuel. -/
+theorem eval_runFrom_output_congr {Node : Type} [DecidableEq Node]
     {envSig : PortSig} {nodeSig : Node → PortSig} (S : TypedSystem envSig nodeSig) (fuel : ℕ)
     {ts₁ ts₂ : SchedulerState envSig nodeSig} (st : SystemState S)
     (htok : ts₁.token = ts₂.token) (hhalt : ts₁.halted = ts₂.halted)
@@ -1300,6 +1306,42 @@ theorem eval_run_plugSystem_le_of_entersNode {Out Sub₁ Sub₂ : Type}
       have hmul : 2 * max 1 b₂ ≤ (1 + pair.1.steps) * max 1 b₂ :=
         Nat.mul_le_mul_right _ (by omega)
       omega⟩ aux n b
+
+/-- Exact `run` equality across a `SubBurstCoupling` from a zero-timeout left run (general factor
+`b₂ + 1`, allowing zero-hop pass-through entries in `sub₁`). -/
+theorem eval_run_plugSystem_eq_of_coupling {Out Sub₁ Sub₂ : Type}
+    [DecidableEq Out] [DecidableEq Sub₁] [DecidableEq Sub₂]
+    [FinEnum Out] [FinEnum Sub₁] [FinEnum Sub₂]
+    {envSig bdrySig : PortSig} {outSig : Out → PortSig}
+    {subSig₁ : Sub₁ → PortSig} {subSig₂ : Sub₂ → PortSig}
+    (ctx : AmbientContext envSig outSig bdrySig)
+    {sub₁ : SubSystem bdrySig subSig₁} {sub₂ : SubSystem bdrySig subSig₂}
+    {b₁ b₂ f₁ f₂ : ℕ} (c : SubBurstCoupling sub₁ sub₂ b₁ b₂) (aux : List Bool)
+    (hnone₁ : (run (plugSystem ctx sub₁) aux f₁).eval none = 0)
+    (hf₂ : f₁ * (b₂ + 1) ≤ f₂) :
+    (run (plugSystem ctx sub₂) aux f₂).eval = (run (plugSystem ctx sub₁) aux f₁).eval :=
+  Eq.symm <| PMF.eq_of_le fun
+    | none => by simp [hnone₁]
+    | some b => (eval_run_plugSystem_le ctx c aux f₁ b).trans (eval_run_some_mono _ aux hf₂ b)
+
+/-- Exact `run` equality across a `SubBurstCoupling` when `sub₁.EntersNode` (tightened factor
+`max 1 b₂`). -/
+theorem eval_run_plugSystem_eq_of_coupling_entersNode {Out Sub₁ Sub₂ : Type}
+    [DecidableEq Out] [DecidableEq Sub₁] [DecidableEq Sub₂]
+    [FinEnum Out] [FinEnum Sub₁] [FinEnum Sub₂]
+    {envSig bdrySig : PortSig} {outSig : Out → PortSig}
+    {subSig₁ : Sub₁ → PortSig} {subSig₂ : Sub₂ → PortSig}
+    (ctx : AmbientContext envSig outSig bdrySig)
+    {sub₁ : SubSystem bdrySig subSig₁} {sub₂ : SubSystem bdrySig subSig₂}
+    {b₁ b₂ f₁ f₂ : ℕ} (c : SubBurstCoupling sub₁ sub₂ b₁ b₂) (hEnter : sub₁.EntersNode)
+    (aux : List Bool) (hnone₁ : (run (plugSystem ctx sub₁) aux f₁).eval none = 0)
+    (hf₂ : f₁ * max 1 b₂ ≤ f₂) :
+    (run (plugSystem ctx sub₂) aux f₂).eval = (run (plugSystem ctx sub₁) aux f₁).eval :=
+  Eq.symm <| PMF.eq_of_le fun
+    | none => by simp [hnone₁]
+    | some b =>
+      (eval_run_plugSystem_le_of_entersNode ctx c hEnter aux f₁ b).trans
+        (eval_run_some_mono _ aux hf₂ b)
 
 /-- **Exact zero-error reactive contextual substitution (`run`)**: whenever both plugged systems
 have zero timeout mass at fuels `f₁` and `f₂` (for instance from `ReactiveTime`), any

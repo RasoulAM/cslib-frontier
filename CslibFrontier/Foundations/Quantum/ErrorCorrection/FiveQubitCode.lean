@@ -27,8 +27,9 @@ labels on `Fin n → Fin 2 × Fin 2` (distinct from the `Fin n → Bool` / `ZMod
 
 1. **The `[[5, 1, 3]]` five-qubit perfect code** (`fiveQubitProjector`): simultaneously saturates
    both the Quantum Singleton bound (`2 = 2^(5 - 4)`) and the non-degenerate Quantum Hamming bound
-   (`2 * (1 + 3 * 5) = 2^5`), and admits an explicit CPTP recovery channel for single-qubit
-   depolarizing noise via `knillLaflamme_iff_exists_recovery`
+   (`2 * (1 + 3 * 5) = 2^5`), and admits a site-independent CPTP recovery channel for unknown-site
+   single-qubit depolarizing noise (`anySiteDepolarizingKraus`,
+   `fiveQubitProjector_anySiteDepolarizing_recovery`, `fiveQubitProjector_singleQubit_recovery`)
    ([Nielsen and Chuang][NielsenChuang2010]).
 2. **The `[[4, 2, 2]]` four-qubit error-detecting code** (`fourQubitProjector`): saturates the
    Quantum Singleton bound (`4 = 2^(4 - 2)`) and witnesses sharpness of the connected-subgroup
@@ -51,6 +52,9 @@ labels on `Fin n → Fin 2 × Fin 2` (distinct from the `Fin n → Bool` / `ZMod
 * `Cslib.Quantum.ErrorCorrection.fiveQubitProjector`,
   `Cslib.Quantum.ErrorCorrection.fourQubitProjector`,
   `Cslib.Quantum.ErrorCorrection.steaneProjector`: concrete stabilizer code projectors.
+* `Cslib.Quantum.ErrorCorrection.singleQubitDepolarizingKraus`,
+  `Cslib.Quantum.ErrorCorrection.anySiteDepolarizingKraus`: fixed-site and uniform unknown-site
+  single-qubit depolarizing Kraus families on `5` qubits.
 * `Cslib.Quantum.ErrorCorrection.fourQubitLogicalX`,
   `Cslib.Quantum.ErrorCorrection.fourQubitLogicalZ`: anticommuting discrete transversal logical
   operators on `[[4, 2, 2]]`.
@@ -67,8 +71,9 @@ labels on `Fin n → Fin 2 × Fin 2` (distinct from the `Fin n → Bool` / `ZMod
   properties of general stabilizer projectors.
 * `Cslib.Quantum.ErrorCorrection.fiveQubitProjector_saturates_singleton`,
   `Cslib.Quantum.ErrorCorrection.fiveQubitProjector_saturates_hamming`,
+  `Cslib.Quantum.ErrorCorrection.fiveQubitProjector_anySiteDepolarizing_recovery`,
   `Cslib.Quantum.ErrorCorrection.fiveQubitProjector_singleQubit_recovery`: sharpness of Singleton
-  and Hamming bounds and explicit single-qubit error recovery on `[[5, 1, 3]]`.
+  and Hamming bounds and unknown-site single-qubit error recovery on `[[5, 1, 3]]`.
 * `Cslib.Quantum.ErrorCorrection.fourQubitLogicalX_not_mem_connectedTransversalSubgroup`,
   `Cslib.Quantum.ErrorCorrection.fourQubitLogicalZ_not_mem_connectedTransversalSubgroup`:
   connected-subgroup Eastin-Knill sharpness on `[[4, 2, 2]]`.
@@ -728,7 +733,8 @@ theorem fiveQubitProjector_saturates_hamming :
 
 /-- Single-qubit depolarizing Kraus family on site `i : Fin 5`:
 `{(1/2) I, (1/2) X_i, (1/2) Z_i, (1/2) Y_i}`. -/
-noncomputable def singleQubitDepolarizingKraus (i : Fin 5) : Fin 2 × Fin 2 → QuditOp 5 2 :=
+@[expose] noncomputable def singleQubitDepolarizingKraus (i : Fin 5) :
+    Fin 2 × Fin 2 → QuditOp 5 2 :=
   fun p => ((2 : ℂ)⁻¹) • oneLocalOp i (hermPauli2 p.fst p.snd)
 
 theorem singleQubitDepolarizingKraus_isCPTP (i : Fin 5) :
@@ -746,17 +752,175 @@ theorem singleQubitDepolarizingKraus_isCPTP (i : Fin 5) :
     ← Nat.cast_smul_eq_nsmul ℂ, smul_smul]
   norm_num
 
-/-- Explicit CPTP error recovery on the `[[5, 1, 3]]` code for single-qubit depolarizing noise on
-any physical qubit `i`, deduced directly via `knillLaflamme_iff_exists_recovery`. -/
-theorem fiveQubitProjector_singleQubit_recovery (i : Fin 5) :
-    ExistsRecoveryChannel fiveQubitProjector (singleQubitDepolarizingKraus i) :=
+/-- Uniform unknown-site single-qubit depolarizing Kraus family on `5` qubits:
+`{(1 / √20) P_i}` over all sites `i : Fin 5` and single-qubit Paulis `P ∈ {I, X, Z, Y}`. -/
+@[expose] noncomputable def anySiteDepolarizingKraus :
+    Fin 5 × (Fin 2 × Fin 2) → QuditOp 5 2 :=
+  fun ⟨i, a, b⟩ => (((Real.sqrt 20)⁻¹ : ℝ) : ℂ) • oneLocalOp i (hermPauli2 a b)
+
+theorem anySiteDepolarizingKraus_isCPTP : IsCPTP anySiteDepolarizingKraus := by
+  rw [IsCPTP]
+  have hterm : ∀ x : Fin 5 × (Fin 2 × Fin 2),
+      (anySiteDepolarizingKraus x)ᴴ * anySiteDepolarizingKraus x =
+        ((20 : ℂ)⁻¹) • (1 : QuditOp 5 2) := fun ⟨i, a, b⟩ => by
+    simp only [anySiteDepolarizingKraus, conjTranspose_smul, Complex.star_def,
+      Complex.conj_ofReal, oneLocalOp_conjTranspose, (hermPauli2_isHermitian a b).eq,
+      Matrix.smul_mul, Matrix.mul_smul, smul_smul, oneLocalOp_mul, hermPauli2_mul_self,
+      oneLocalOp_one]
+    congr 1
+    rw [← Complex.ofReal_mul, ← mul_inv, Real.mul_self_sqrt (by norm_num)]
+    norm_num
+  simp only [hterm, Finset.sum_const, Finset.card_univ, Fintype.card_prod, Fintype.card_fin,
+    ← Nat.cast_smul_eq_nsmul ℂ, smul_smul]
+  norm_num
+
+/-- CPTP error recovery on the `[[5, 1, 3]]` code for the uniform unknown-site single-qubit
+depolarizing channel `anySiteDepolarizingKraus`, deduced via `knillLaflamme_iff_exists_recovery`
+and `fiveQubitProjector_hasDistance` (`({x.1} ∪ {y.1}).card ≤ 2 < 3`). -/
+theorem fiveQubitProjector_anySiteDepolarizing_recovery :
+    ExistsRecoveryChannel fiveQubitProjector anySiteDepolarizingKraus :=
   (knillLaflamme_iff_exists_recovery fiveQubitProjector_isCodeProjector
-    (singleQubitDepolarizingKraus_isCPTP i)).mp <|
-    fiveQubitProjector_hasDistance.knillLaflamme_of_support_union_lt (fun _ => {i}) _
-      (fun p => by
-        obtain ⟨A, hA⟩ := oneLocalOp_isSupportedOn i (hermPauli2 p.1 p.2)
-        exact ⟨_, by rw [singleQubitDepolarizingKraus, hA, liftOp_smul]⟩)
-      (fun _ _ => by simp)
+    anySiteDepolarizingKraus_isCPTP).mp <|
+    fiveQubitProjector_hasDistance.knillLaflamme_of_support_union_lt (fun x => {x.1}) _
+      (fun ⟨i, a, b⟩ => by
+        obtain ⟨A, hA⟩ := oneLocalOp_isSupportedOn i (hermPauli2 a b)
+        exact ⟨_, by rw [anySiteDepolarizingKraus, hA, liftOp_smul]⟩)
+      (fun x y => by
+        have hle := Finset.card_union_le ({x.1} : Finset (Fin 5)) {y.1}
+        simp only [Finset.card_singleton] at hle
+        omega)
+
+/-- Index of the `16` distinct weight-`≤ 1` five-qubit Pauli errors (`none` for `I` and
+`some ⟨i, p⟩` for a non-identity Pauli `p` on qubit `i`). -/
+private abbrev FiveQubitErrorIdx := Option (Fin 5 × {p : Fin 2 × Fin 2 // p ≠ (0, 0)})
+
+private def fiveQubitErrorLabel : FiveQubitErrorIdx → (Fin 5 → Fin 2 × Fin 2)
+  | none => 0
+  | some ⟨i, p⟩ => Function.update 0 i p.val
+
+private theorem oneLocalOp_hermPauli2_eq_hermPauliN {n : ℕ} (i : Fin n) (p : Fin 2 × Fin 2) :
+    oneLocalOp i (hermPauli2 p.1 p.2) = hermPauliN n (Function.update 0 i p) := by
+  ext x y
+  rw [oneLocalOp, hermPauliN, transversalMatrix]
+  split_ifs with hxy
+  · rw [Finset.prod_eq_single i (fun j _ hji => by
+        simp only [Function.update_of_ne hji, Pi.zero_apply, Prod.fst_zero, Prod.snd_zero,
+          hermPauli2_zero_zero, Matrix.one_apply, hxy j hji, ↓reduceIte])
+      (fun hi => (hi (Finset.mem_univ i)).elim), Function.update_self]
+  · push Not at hxy
+    obtain ⟨j, hji, hne⟩ := hxy
+    exact (Finset.prod_eq_zero (Finset.mem_univ j) (by
+      simp only [Function.update_of_ne hji, Pi.zero_apply, Prod.fst_zero, Prod.snd_zero,
+        hermPauli2_zero_zero, Matrix.one_apply, hne, ↓reduceIte])).symm
+
+private theorem fiveQubitErrorLabel_sandwich_zero {a b : FiveQubitErrorIdx} (hab : a ≠ b) :
+    fiveQubitProjector * hermPauliN 5 (fiveQubitErrorLabel a) *
+      hermPauliN 5 (fiveQubitErrorLabel b) * fiveQubitProjector = 0 := by
+  have hne : ∀ x y : FiveQubitErrorIdx, x ≠ y →
+      fiveQubitErrorLabel x + fiveQubitErrorLabel y ≠ 0 := by decide
+  have hwt : ∀ x y : FiveQubitErrorIdx,
+      errorWeight (fiveQubitErrorLabel x + fiveQubitErrorLabel y) < 3 := by decide
+  obtain ⟨z, _, hz⟩ := hermPauliN_mul_eq_smul 5 (fiveQubitErrorLabel a) (fiveQubitErrorLabel b)
+  rw [Matrix.mul_assoc fiveQubitProjector, hz, Matrix.mul_smul, Matrix.smul_mul,
+    fiveQubitProjector_hermPauliN_vanish _ (hne a b hab) (hwt a b), smul_zero]
+
+private noncomputable def fiveQubitRecoveryKraus (a : FiveQubitErrorIdx) : QuditOp 5 2 :=
+  fiveQubitProjector * hermPauliN 5 (fiveQubitErrorLabel a)
+
+private theorem fiveQubitRecoveryKraus_isCPTP : IsCPTP fiveQubitRecoveryKraus := by
+  let Q (a : FiveQubitErrorIdx) : QuditOp 5 2 :=
+    hermPauliN 5 (fiveQubitErrorLabel a) * fiveQubitProjector *
+      hermPauliN 5 (fiveQubitErrorLabel a)
+  have hcompl : IsCodeProjector (1 - ∑ a : FiveQubitErrorIdx, Q a) :=
+    (IsCodeProjector.sum_orthogonal Finset.univ Q
+      (fun a _ => by
+        simpa only [Q, (hermPauliN_isHermitian 5 _).eq] using
+          fiveQubitProjector_isCodeProjector.conj_unitary (hermPauliN_mem_unitaryGroup 5 _))
+      (fun a _ b _ hab => by
+        calc Q a * Q b
+            = hermPauliN 5 (fiveQubitErrorLabel a) *
+                (fiveQubitProjector * hermPauliN 5 (fiveQubitErrorLabel a) *
+                  hermPauliN 5 (fiveQubitErrorLabel b) * fiveQubitProjector) *
+                hermPauliN 5 (fiveQubitErrorLabel b) := by simp only [Q, Matrix.mul_assoc]
+          _ = 0 := by
+            rw [fiveQubitErrorLabel_sandwich_zero hab, Matrix.mul_zero, Matrix.zero_mul])).one_sub
+  have htrQ (a : FiveQubitErrorIdx) : (Q a).trace = 2 := by
+    rw [show (Q a).trace = (hermPauliN 5 (fiveQubitErrorLabel a) *
+        hermPauliN 5 (fiveQubitErrorLabel a) * fiveQubitProjector).trace by
+      rw [Matrix.trace_mul_cycle, Matrix.mul_assoc], hermPauliN_mul_self, Matrix.one_mul,
+      fiveQubitProjector_isCodeProjector.trace_eq_codeDim, fiveQubitProjector_codeDim]
+    norm_num
+  have htr0 : (1 - ∑ a : FiveQubitErrorIdx, Q a).trace = 0 := by
+    rw [trace_sub, trace_one, trace_sum]
+    simp only [htrQ, Finset.sum_const, Finset.card_univ,
+      show Fintype.card FiveQubitErrorIdx = 16 by decide, Fintype.card_fun, Fintype.card_fin,
+      nsmul_eq_mul]
+    norm_num
+  rw [IsCPTP, show (∑ a, (fiveQubitRecoveryKraus a)ᴴ * fiveQubitRecoveryKraus a) = ∑ a, Q a from
+    Finset.sum_congr rfl fun a _ => by
+      simp only [fiveQubitRecoveryKraus, Q, conjTranspose_mul, (hermPauliN_isHermitian 5 _).eq,
+        fiveQubitProjector_isCodeProjector.conjTranspose_eq, Matrix.mul_assoc]
+      rw [← Matrix.mul_assoc fiveQubitProjector, fiveQubitProjector_isCodeProjector.idempotent]]
+  exact (sub_eq_zero.mp (hcompl.posSemidef.trace_eq_zero_iff.mp htr0)).symm
+
+private theorem fiveQubitRecoveryKraus_recovers_pauli (b : FiveQubitErrorIdx)
+    {ρ : QuditOp 5 2} (hρ : fiveQubitProjector * ρ * fiveQubitProjector = ρ) :
+    krausApply fiveQubitRecoveryKraus
+      (hermPauliN 5 (fiveQubitErrorLabel b) * ρ * (hermPauliN 5 (fiveQubitErrorLabel b))ᴴ) = ρ := by
+  rw [krausApply, Finset.sum_eq_single b]
+  · simp only [fiveQubitRecoveryKraus, conjTranspose_mul, (hermPauliN_isHermitian 5 _).eq,
+      fiveQubitProjector_isCodeProjector.conjTranspose_eq, Matrix.mul_assoc]
+    rw [← Matrix.mul_assoc (hermPauliN 5 (fiveQubitErrorLabel b)), hermPauliN_mul_self,
+      Matrix.one_mul, ← Matrix.mul_assoc (hermPauliN 5 (fiveQubitErrorLabel b)),
+      hermPauliN_mul_self, Matrix.one_mul, ← Matrix.mul_assoc, hρ]
+  · intro a _ hab
+    calc fiveQubitRecoveryKraus a * (hermPauliN 5 (fiveQubitErrorLabel b) * ρ *
+            (hermPauliN 5 (fiveQubitErrorLabel b))ᴴ) * (fiveQubitRecoveryKraus a)ᴴ
+        = (fiveQubitProjector * hermPauliN 5 (fiveQubitErrorLabel a) *
+            hermPauliN 5 (fiveQubitErrorLabel b) * fiveQubitProjector) * ρ *
+            (fiveQubitProjector * hermPauliN 5 (fiveQubitErrorLabel b) *
+              hermPauliN 5 (fiveQubitErrorLabel a) * fiveQubitProjector) := by
+          conv_lhs => rw [← hρ]
+          simp only [fiveQubitRecoveryKraus, conjTranspose_mul, (hermPauliN_isHermitian 5 _).eq,
+            fiveQubitProjector_isCodeProjector.conjTranspose_eq, Matrix.mul_assoc]
+      _ = 0 := by rw [fiveQubitErrorLabel_sandwich_zero hab, Matrix.zero_mul, Matrix.zero_mul]
+  · intro hb
+    exact (hb (Finset.mem_univ b)).elim
+
+/-- Unknown-site single-qubit error recovery on the `[[5, 1, 3]]` code: a single site-independent
+CPTP recovery channel `R` simultaneously recovers `singleQubitDepolarizingKraus i` for every
+physical qubit `i : Fin 5`. -/
+theorem fiveQubitProjector_singleQubit_recovery :
+    ∃ (β : Type) (_ : Fintype β) (R : β → QuditOp 5 2),
+      IsCPTP R ∧ ∀ (i : Fin 5) (ρ : QuditOp 5 2),
+        IsCodeState fiveQubitProjector ρ →
+        krausApply R (krausApply (singleQubitDepolarizingKraus i) ρ) = ρ := by
+  refine ⟨FiveQubitErrorIdx, inferInstance, fiveQubitRecoveryKraus,
+    fiveQubitRecoveryKraus_isCPTP, fun i ρ hρ => ?_⟩
+  rw [show krausApply fiveQubitRecoveryKraus (krausApply (singleQubitDepolarizingKraus i) ρ) =
+      ∑ p, krausApply fiveQubitRecoveryKraus
+        (singleQubitDepolarizingKraus i p * ρ * (singleQubitDepolarizingKraus i p)ᴴ) by
+    simp only [krausApply, Matrix.mul_sum, Matrix.sum_mul]
+    exact Finset.sum_comm]
+  have hterm (p : Fin 2 × Fin 2) :
+      krausApply fiveQubitRecoveryKraus
+        (singleQubitDepolarizingKraus i p * ρ * (singleQubitDepolarizingKraus i p)ᴴ) =
+          ((4 : ℂ)⁻¹) • ρ := by
+    rw [show singleQubitDepolarizingKraus i p * ρ * (singleQubitDepolarizingKraus i p)ᴴ =
+        ((4 : ℂ)⁻¹) • (oneLocalOp i (hermPauli2 p.1 p.2) * ρ *
+          (oneLocalOp i (hermPauli2 p.1 p.2))ᴴ) by
+      simp only [singleQubitDepolarizingKraus, conjTranspose_smul, Matrix.smul_mul,
+        Matrix.mul_smul, smul_smul, show star ((2 : ℂ)⁻¹) * (2 : ℂ)⁻¹ = (4 : ℂ)⁻¹ by norm_num],
+      krausApply_smul, oneLocalOp_hermPauli2_eq_hermPauliN]
+    by_cases hp : p = (0, 0)
+    · rw [show Function.update (0 : Fin 5 → Fin 2 × Fin 2) i p = fiveQubitErrorLabel none from
+        Function.update_eq_self_iff.mpr hp,
+        fiveQubitRecoveryKraus_recovers_pauli none hρ.supported]
+    · exact congrArg (((4 : ℂ)⁻¹) • ·)
+        (fiveQubitRecoveryKraus_recovers_pauli (some ⟨i, ⟨p, hp⟩⟩) hρ.supported)
+  simp only [hterm, Finset.sum_const, Finset.card_univ, Fintype.card_prod, Fintype.card_fin,
+    ← Nat.cast_smul_eq_nsmul ℂ, smul_smul]
+  norm_num
 
 end FiveQubitCode
 
@@ -816,12 +980,12 @@ private def fourQubitLogicalZLabel : Fin 4 → Fin 2 × Fin 2 :=
   ![(0, 1), (0, 0), (0, 1), (0, 0)]
 
 /-- Discrete transversal logical `X` operator `X ⊗ X ⊗ I ⊗ I` on `[[4, 2, 2]]`. -/
-noncomputable def fourQubitLogicalX : QuditOp 4 2 :=
-  hermPauliN 4 fourQubitLogicalXLabel
+@[expose] noncomputable def fourQubitLogicalX : QuditOp 4 2 :=
+  hermPauliN 4 ![(1, 0), (1, 0), (0, 0), (0, 0)]
 
 /-- Discrete transversal logical `Z` operator `Z ⊗ I ⊗ Z ⊗ I` on `[[4, 2, 2]]`. -/
-noncomputable def fourQubitLogicalZ : QuditOp 4 2 :=
-  hermPauliN 4 fourQubitLogicalZLabel
+@[expose] noncomputable def fourQubitLogicalZ : QuditOp 4 2 :=
+  hermPauliN 4 ![(0, 1), (0, 0), (0, 1), (0, 0)]
 
 theorem fourQubitLogicalX_mem_unitaryGroup :
     fourQubitLogicalX ∈ unitaryGroup (QuditConfig 4 2) ℂ :=

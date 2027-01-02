@@ -35,6 +35,11 @@ constraints. For mathematics, specify the intended model and strength of the res
 or publication authority explicitly when you want those actions. The agent should read the current
 instructions, check ownership and existing work, and use the appropriate branch or worktree.
 
+Point the agent to the [contributor CLI](workflows/contributing.md#find-work-and-coordinate)
+in a trusted checkout. A worker can check `./frontier status NUMBER --thread` and
+`./frontier conflicts PATH ...` before proposing a change. For automation, request the
+specific evidence you need from `--json`. The agent can choose how to plan the work.
+
 A bounded implementation request can be as simple as:
 
 > Act as a worker on issue `<number>`. Read the current project instructions and inspect existing
@@ -49,11 +54,16 @@ For an investigation, ask for a decision you can use:
 > complete existing client, identify the main difficulty, and propose a bounded next step. State
 > which conclusions come from source inspection and which were checked by running Lean.
 
+For a pattern across PRs or modules, try the [shared investigation skill](workflows/contributing.md#investigate-a-pattern-across-contributions).
+
+> Use `$frontier-investigate` to find out where early contributions wait after review.
+> Check a case that challenges your explanation and keep the case notes private.
+
 For a long-proof refactoring pass ([targeting long proofs](../policy/workflow.md#targeting-long-proofs)):
 
 > Run a read-only triage pass over 10–20 candidate proofs from
 > `python3 scripts/proof_lengths.py --path CslibFrontier/<Area> --top 30`. Check open PRs with
-> `gh pr list --state open --limit 300 --json number,isDraft,title,files` (skip targets covered by
+> `./frontier conflicts CslibFrontier/<Area> --json` (check the exit status and skip targets covered by
 > open non-draft PRs or active drafts targeting that proof) and recent refactors with
 > `git log -n 30 --grep='^refactor' --oneline -- CslibFrontier/<Area>`. Group sibling declarations
 > in the same file or directory, read each proof, its helpers and nearby modules, and classify why
@@ -155,6 +165,11 @@ for misformalizations and refactoring opportunities. Allow at least four concurr
 slots, including the coordinator, both scanners and one PR worker. State which PRs the sweep
 covers and what the coordinator is authorized to post, repair and queue.
 
+From trusted current `main`, `./frontier tender --actions --json` runs the existing
+[tender report](workflows/agent-operations.md#find-ready-stalled-and-finished-work).
+Use `./frontier maintenance` for public signals when you cannot check collaborator permissions.
+Ask a coordinator with write access to verify any review or queue action.
+
 Make the scope and authority clear. A coordinator request can say:
 
 > Coordinate `<issues or PRs>`. Inspect current ownership and existing reviews before assigning
@@ -204,11 +219,9 @@ write the merge with `main` instead of sending the PR back. It refuses any other
 pushes nothing. Pushing its commit to the PR branch is a deliberate step by the author or a
 coordinator acting for them, who records the push. Existing approval carries forward when
 `scripts/check_restack.py` passes and CI passes at the new head, as
-[Restacks](../AGENTS.md#restacks) describes. When the only conflicts are in `references.bib`,
-`manual/sources.md`, `manual/sources/*.md`, `manual/programs-crypto-and-probability/assumptions.md`,
-`scripts/reduction_witnesses_baseline.json` or the `mk_all` aggregates,
-`python3 scripts/restack_mechanical.py <PR> --approved-head <SHA>` does the
-merge, the regeneration and that check in one step. It pushes only with `--push`, under the same
+[Restacks](../AGENTS.md#restacks) describes. For [supported conflicts](../policy/review.md#restacks),
+`python3 scripts/restack_mechanical.py <PR> --approved-head <SHA>` merges with the repository
+drivers and checks the resulting tree. It pushes only with `--push`, under the same
 rule for who pushes, and prints the queue command without running it.
 
 When several coordinators share one host, give them a single limit on concurrent Lean builds,

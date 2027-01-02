@@ -90,7 +90,7 @@ theorem introspective_X (r m : ℕ) : Introspective K r m (X : (ZMod p)[X]) := f
 theorem Introspective.multiset_prod {s : Multiset (ZMod p)[X]}
     (hs : ∀ f ∈ s, Introspective K r m f) : Introspective K r m s.prod := by
   induction s using Multiset.induction_on with
-  | empty => simpa using introspective_one r m
+  | zero => simpa using introspective_one r m
   | cons f s ih =>
     rw [Multiset.prod_cons]
     exact (hs f (Multiset.mem_cons_self f s)).mul_poly

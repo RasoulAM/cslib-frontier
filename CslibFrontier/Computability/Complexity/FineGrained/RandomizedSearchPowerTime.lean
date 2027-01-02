@@ -25,6 +25,8 @@ test of that output and the original input can turn the algorithm into a promise
 
 * `Cslib.Complexity.SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing`:
   compose a search algorithm with a polynomial-time input map with linear parameter growth.
+* `Cslib.Complexity.SearchesWithErrorInPowerExpTime.postprocess`: transform a search output in
+  polynomial time while preserving the power and the seed error.
 * `Cslib.Complexity.SearchesWithErrorInPowerExpTime.solvesWithError`: decide a promise when
   successful search outputs pass the test on yes-instances and all outputs fail on no-instances.
 -/
@@ -110,27 +112,25 @@ private example : SearchesWithErrorInPowerExpTime Set.univ
   · intro a _
     simp [acceptCount_zero]
 
-/-- A polynomial-time test of a search output yields a decision algorithm at the same power.
-For a yes-instance, a related output must pass the test. For a no-instance, every output must
-fail. The search error therefore bounds false negatives and there are no false positives. -/
-theorem SearchesWithErrorInPowerExpTime.solvesWithError {D : Set α} {R : α → β → Prop}
-    {Q : PromiseProblem α} {E : ErrorModel} {test : α × β → Bool}
-    (h : SearchesWithErrorInPowerExpTime D R enc encOut E.yesErr μ p)
-    (hD : Q.yes ⊆ D) (htest : ComputableInPolyTime test (encProd enc encOut) encBool)
-    (hyes : ∀ a ∈ Q.yes, ∀ b, R a b → test (a, b) = true)
-    (hno : ∀ a ∈ Q.no, ∀ b, test (a, b) = false) :
-    SolvesWithErrorInPowerExpTime Q enc E μ p := by
-  classical
-  obtain ⟨C, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, htime, herror⟩ := h
+private theorem exists_searchPostprocessClock {γ : Type} {encResult : γ ↪ List Bool}
+    {post : α × β → γ} (hpost : ComputableInPolyTime post (encProd enc encOut) encResult)
+    {C e c : ℕ} {ℓ Tℓ Sℓ : α → ℕ} {V : α × List Bool → β} {Tv Sv : α × List Bool → ℕ}
+    (hℓ : ComputableInOWithOutput ℓ enc encUnary Tℓ Sℓ)
+    (hV : ComputableInOWithOutput V (encProd enc encBits) encOut Tv Sv)
+    (htime : ∀ a w, w.length = ℓ a → ((enc a).length + Tℓ a + Tv (a, w) : ℝ) ≤
+      c * ((2 : ℝ) ^ (C * (μ a + 1 : ℝ) ^ p) * ((enc a).length + 1) ^ e) + c) :
+    ∃ (C' e' : ℕ) (Tw Sw : α × List Bool → ℕ) (c' : ℕ),
+      ComputableInOWithOutput (fun x => post (x.1, V x)) (encProd enc encBits) encResult Tw Sw ∧
+      ∀ a w, w.length = ℓ a → ((enc a).length + Tℓ a + Tw (a, w) : ℝ) ≤
+        c' * ((2 : ℝ) ^ (C' * (μ a + 1 : ℝ) ^ p) * ((enc a).length + 1) ^ e') + c' := by
   obtain ⟨u, hu⟩ := hℓ.length_le_time
   obtain ⟨v, hv⟩ := hV.length_le_time
-  obtain ⟨d, _, htest⟩ := htest.exists_degree
-  let W (x : α × List Bool) := test (x.1, V x)
+  obtain ⟨d, _, hpost⟩ := hpost.exists_degree
   let B (a : α) : ℝ := 2 ^ (C * (μ a + 1 : ℝ) ^ p) * ((enc a).length + 1) ^ e
   let k := 2 * c
   let m := (3 + u + v) * (k + 1) + 2
-  refine ⟨C * (d + 1), e * (d + 1), ℓ, W, Tℓ, Sℓ, _, _, m + m ^ d, hℓ,
-    htest.inO.comp ((ComputableInOWithOutput.fst enc encBits).prod hV), ?_, ?_, ?_⟩
+  refine ⟨C * (d + 1), e * (d + 1), _, _, m + m ^ d,
+    hpost.inO.comp ((ComputableInOWithOutput.fst enc encBits).prod hV), ?_⟩
   · intro a w hw
     have hB : 1 ≤ B a := one_le_two_rpow_mul_pow (by positivity)
     have hwork : ((enc a).length + Tℓ a + Tv (a, w) : ℝ) ≤ k * B a := by
@@ -173,6 +173,40 @@ theorem SearchesWithErrorInPowerExpTime.solvesWithError {D : Set α} {R : α →
         rw [← add_mul]
         exact (mul_le_mul_of_nonneg_left henv (by positivity)).trans
           (le_add_of_nonneg_right (by positivity))
+
+/-- Polynomial-time postprocessing that sends successful outputs to successful outputs preserves
+the error bound and the power of the clock. The postprocessor may read the original input. -/
+theorem SearchesWithErrorInPowerExpTime.postprocess {γ : Type} {encResult : γ ↪ List Bool}
+    {D : Set α} {R : α → β → Prop} {R' : α → γ → Prop} {ε : ℝ} {post : α × β → γ}
+    (h : SearchesWithErrorInPowerExpTime D R enc encOut ε μ p)
+    (hpost : ComputableInPolyTime post (encProd enc encOut) encResult)
+    (hrel : ∀ a ∈ D, ∀ b, R a b → R' a (post (a, b))) :
+    SearchesWithErrorInPowerExpTime D R' enc encResult ε μ p := by
+  classical
+  obtain ⟨C, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, htime, herror⟩ := h
+  obtain ⟨C', e', Tw, Sw, c', hW, htime'⟩ := exists_searchPostprocessClock hpost hℓ hV htime
+  refine ⟨C', e', ℓ, fun x => post (x.1, V x), Tℓ, Sℓ, Tw, Sw, c', hℓ, hW, htime', ?_⟩
+  intro a ha
+  refine (Nat.cast_le.mpr (Finset.card_le_card ?_)).trans (herror a ha)
+  intro w hw
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and, decide_eq_true_eq] at hw ⊢
+  exact mt (hrel a ha _) hw
+
+/-- A polynomial-time test of a search output yields a decision algorithm at the same power.
+For a yes-instance, a related output must pass the test. For a no-instance, every output must
+fail. The search error therefore bounds false negatives and there are no false positives. -/
+theorem SearchesWithErrorInPowerExpTime.solvesWithError {D : Set α} {R : α → β → Prop}
+    {Q : PromiseProblem α} {E : ErrorModel} {test : α × β → Bool}
+    (h : SearchesWithErrorInPowerExpTime D R enc encOut E.yesErr μ p)
+    (hD : Q.yes ⊆ D) (htest : ComputableInPolyTime test (encProd enc encOut) encBool)
+    (hyes : ∀ a ∈ Q.yes, ∀ b, R a b → test (a, b) = true)
+    (hno : ∀ a ∈ Q.no, ∀ b, test (a, b) = false) :
+    SolvesWithErrorInPowerExpTime Q enc E μ p := by
+  classical
+  obtain ⟨C, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, htime, herror⟩ := h
+  obtain ⟨C', e', Tw, Sw, c', hW, htime'⟩ := exists_searchPostprocessClock htest hℓ hV htime
+  let W (x : α × List Bool) := test (x.1, V x)
+  refine ⟨C', e', ℓ, W, Tℓ, Sℓ, Tw, Sw, c', hℓ, hW, htime', ?_, ?_⟩
   · intro a ha
     have hcount : acceptCount (fun x => !W x) a (ℓ a) ≤
         acceptCount (fun x => decide (¬R x.1 (V x))) a (ℓ a) := by

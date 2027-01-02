@@ -425,7 +425,7 @@ theorem birkhoffMSP_mutualInfo_eq_zero_of_not_polya {F Party : Type*} [Field F] 
       (linearShare (birkhoffMSP tailDim (fun i => (pt i : F)) level)) S secretDist) = 0 :=
   (linearUniformAccessScheme
     (birkhoffMSP tailDim (fun i => (pt i : F)) level)).mutualInfo_view_eq_zero
-    (Set.mem_singleton _)
+    (Set.mem_singleton_self _)
     (not_accepts_birkhoffMSP_charP_of_not_polya hpos hB hmono hp hnp) secretDist
 
 /-! ### Concrete `ZMod 2251` witness -/

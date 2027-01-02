@@ -251,7 +251,7 @@ theorem wedge_mem_span_of_mem_span_two {a : ℕ} (e : OrthonormalBasis (Fin a) �
     simp only [wedgeVec_smul_left, wedgeVec_smul_right, wedgeVec_self, smul_zero, add_zero,
       zero_add, wedgeVec_swap e u₁ u₀]
     module
-  exact hw ▸ Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton _))
+  exact hw ▸ Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton_self _))
 
 /-- Projecting the right factor onto `(span ℝ {s₀, s₁})ᗮ` changes `x ∧ y` (`x ∈ span ℝ {s₀, s₁}`)
 only along `span ℝ {s₀ ∧ s₁}`. -/

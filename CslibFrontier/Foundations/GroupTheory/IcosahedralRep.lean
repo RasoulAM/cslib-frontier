@@ -403,7 +403,8 @@ private theorem mem_ico_factor {x : SL3QPhi} (hx : x ∈ icoSubgroup) :
     rintro _ ⟨j, a, ha, rfl⟩
     exact ⟨⟨(j.val + 1) % 5, Nat.mod_lt _ (by decide)⟩, a, ha, by
       rw [← mul_assoc, ← pow_succ', r5SL_pow_mod]⟩
-  refine Subgroup.closure_induction_left (p := fun z _ => z ∈ S) ⟨0, 1, a4Subgroup.one_mem, by simp⟩
+  refine Subgroup.closure_induction_left (motive := fun z _ => z ∈ S)
+    ⟨0, 1, a4Subgroup.one_mem, by simp⟩
     (fun g hg _ _ hy => by
       simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hg
       rcases hg with rfl | rfl | rfl
@@ -425,7 +426,7 @@ private theorem mem_ico_factor {x : SL3QPhi} (hx : x ∈ icoSubgroup) :
 /-- Every element of `icoSubgroup` is orthogonal (`Mᵀ * M = 1`). -/
 private theorem icoSubgroup_orthogonal {x : SL3QPhi} (hx : x ∈ icoSubgroup) :
     x.valᵀ * x.val = 1 := by
-  refine Subgroup.closure_induction (p := fun z _ => z.valᵀ * z.val = 1) ?_ ?_ ?_ ?_ hx
+  refine Subgroup.closure_induction (motive := fun z _ => z.valᵀ * z.val = 1) ?_ ?_ ?_ ?_ hx
   · rintro g (rfl | rfl | rfl)
     · exact g2Mat_orth
     · exact g3Mat_orth
@@ -541,7 +542,7 @@ private theorem p5Perm_mem_alt : p5Perm ∈ alternatingGroup (Fin 5) := by
     (Perm.mul_mem_alternatingGroup_of_isSwap ⟨0, 2, by decide, rfl⟩ ⟨0, 1, by decide, rfl⟩)
 
 private theorem actIcoPerm_mem_alt (g : icoSubgroup) : actIcoPerm g ∈ alternatingGroup (Fin 5) :=
-  Subgroup.closure_induction (p := fun x hx => actIcoPerm ⟨x, hx⟩ ∈ alternatingGroup (Fin 5))
+  Subgroup.closure_induction (motive := fun x hx => actIcoPerm ⟨x, hx⟩ ∈ alternatingGroup (Fin 5))
     (by
       rintro x (rfl | rfl | rfl)
       · exact actIcoPerm_g2 ▸ p2Perm_mem_alt

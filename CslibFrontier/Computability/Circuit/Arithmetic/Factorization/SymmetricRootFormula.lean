@@ -676,8 +676,8 @@ theorem polynomial_awUniversalFormula {F : Type*} [Field F] (m d : ℕ)
       SPFormula.polynomial_sumOn, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X,
       map_one, one_mul, mul_sum, ← sum_add_distrib]
     exact congrArg (· ^ k) (sum_congr rfl fun s _ => by
-      simp only [RingHom.coe_coe, AlgHom.coe_restrictScalars', map_add, map_mul, Polynomial.aeval_C,
-        Polynomial.aeval_X, map_pow, Algebra.algebraMap_self, RingHom.id_apply]
+      simp only [AlgHom.coe_toRingHom, AlgHom.coe_restrictScalars', map_add, map_mul,
+        Polynomial.aeval_C, Polynomial.aeval_X, map_pow, Algebra.algebraMap_self, RingHom.id_apply]
       ring)
   rw [prod_range_succ', prod_range_succ', prod_congr rfl fun _ _ => by
       rw [ite_eq_right (by omega), ite_eq_right (by omega), awInA, hin],

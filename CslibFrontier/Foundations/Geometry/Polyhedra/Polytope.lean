@@ -506,9 +506,10 @@ private lemma isExposed_of_le_zero {R : Set E} {L₀ : Set (E →ᵃ[ℝ] ℝ)} 
     have hdiff (u v) : g u - g v = ℓ u - ℓ v := by
       simpa [g, ← map_sub] using ℓ.linear_apply_vsub u v
     exact ⟨g, Subset.antisymm
-      (fun x ⟨hxR, hx0⟩ => ⟨hxR, fun y hy => by linarith [hdiff y x, hRle y hy ℓ (mem_insert ℓ s)]⟩)
+      (fun x ⟨hxR, hx0⟩ => ⟨hxR, fun y hy => by
+        linarith [hdiff y x, hRle y hy ℓ (Set.mem_insert_self ℓ s)]⟩)
       fun x ⟨hxR, hmax⟩ =>
-        ⟨hxR, by linarith [hdiff y₀ x, hRle x hxR ℓ (mem_insert ℓ s), hmax y₀ hy₀R]⟩⟩
+        ⟨hxR, by linarith [hdiff y₀ x, hRle x hxR ℓ (Set.mem_insert_self ℓ s), hmax y₀ hy₀R]⟩⟩
 
 omit [FiniteDimensional ℝ E] in
 theorem IsExposed.isPolytopeFace {P F : Set E} (hP : Convex ℝ P) (hPF : IsExposed ℝ P F) :

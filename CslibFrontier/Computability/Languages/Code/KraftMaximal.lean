@@ -755,7 +755,7 @@ theorem isMaximalCode_iff_isCompleteLanguage {S : Finset (List α)}
   refine ⟨isCompleteLanguage_of_isMaximalCode, fun hcomp => ?_⟩
   rcases isEmpty_or_nonempty α with _ | _
   · exact ⟨hud, fun
-      | [], _, hins => hins.epsilon_notMem (Set.mem_insert _ _)
+      | [], _, hins => hins.epsilon_notMem (Set.mem_insert_self _ _)
       | a :: _, _, _ => isEmptyElim a⟩
   · rcases finite_or_infinite α with _ | _
     · have := Fintype.ofFinite α
@@ -781,7 +781,7 @@ theorem isMaximalCode_iff_isCompleteLanguage_of_thin [Finite α] {C : Set (List 
   refine ⟨isCompleteLanguage_of_isMaximalCode, fun hcomp => ⟨hud, fun v hv hins => ?_⟩⟩
   rcases isEmpty_or_nonempty α with _ | _
   · obtain rfl : v = [] := List.eq_nil_iff_forall_not_mem.mpr fun a _ => isEmptyElim a
-    exact hins.epsilon_notMem (Set.mem_insert _ _)
+    exact hins.epsilon_notMem (Set.mem_insert_self _ _)
   have := Fintype.ofFinite α
   have hv0 : 0 < (1 / (Fintype.card α : ℝ)) ^ v.length := by positivity
   obtain ⟨F, hFC, hF⟩ := hcomp.exists_lt_sum_of_thin hthin (q := 1 - _) (sub_lt_self 1 hv0)
@@ -882,7 +882,7 @@ theorem exists_maximalPrefixCode_superset [Finite α] {S : Finset (List α)}
   · exact ⟨S, Finset.Subset.rfl,
       ⟨hpf, hε, fun | [], _, h, _ => h rfl | a :: _, _, _, _ => isEmptyElim a⟩,
       ⟨hpf.isUniquelyDecodable hε, fun
-        | [], _, h => h.epsilon_notMem (Set.mem_insert _ _)
+        | [], _, h => h.epsilon_notMem (Set.mem_insert_self _ _)
         | a :: _, _, _ => isEmptyElim a⟩⟩
   have := Fintype.ofFinite α
   let L : ℕ := max 1 (S.sup List.length)
@@ -948,8 +948,8 @@ private example :
     simpa using congrArg List.length h
   · intro w hw _ hpf
     rcases hcmp w with ⟨n, h⟩ | ⟨n, h⟩
-    · exact hw ⟨n, hpf w (Set.mem_insert _ _) _ (Set.mem_insert_of_mem _ ⟨n, rfl⟩) h⟩
-    · exact hw ⟨n, (hpf _ (Set.mem_insert_of_mem _ ⟨n, rfl⟩) w (Set.mem_insert _ _) h).symm⟩
+    · exact hw ⟨n, hpf w (Set.mem_insert_self _ _) _ (Set.mem_insert_of_mem _ ⟨n, rfl⟩) h⟩
+    · exact hw ⟨n, (hpf _ (Set.mem_insert_of_mem _ ⟨n, rfl⟩) w (Set.mem_insert_self _ _) h).symm⟩
 
 -- Boundary check: `{[]}` is realizable by `IsPrefixFree` with length `0` (Kraft sum `1`),
 -- but NOT by `IsUniquelyDecodable` because `0 < ℓ a` fails.

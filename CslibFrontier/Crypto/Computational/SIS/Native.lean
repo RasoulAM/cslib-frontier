@@ -10,7 +10,8 @@ module
 public import CslibFrontier.Crypto.Computational.SIS.Polynomial.Coefficients
 public import CslibFrontier.Computability.PolyTime.Int.Negacyclic
 public import Mathlib.Data.ZMod.ValMinAbs
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
+import CslibFrontier.Computability.PolyTime.Int.ExactDiv
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -38,12 +39,21 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
 
 * `negacyclicMulResidues_ofFn`, `negacyclicMulIntResidues_ofFn`: exact canonical coefficients for
   positive moduli and exact integer negacyclic products for all dimensions.
-* `addResidues_polyResidues`, `scaleResidues_polyResidues`, `padResidues_eq_polyResidues`,
-  `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
-  list and centered-residue operations match algebraic operations.
+* `addResidues_polyResidues`, `addResidues_replicate_zero`, `foldl_addResidues_replicate_zero`,
+  `scaleResidues_polyResidues`,
+  `padResidues_eq_polyResidues`, `padResidues_eq_self`, `polyResidues_decodePolyResidues_eq_self`,
+  `length_foldl_addResidues`, `addResidues_bounds`,
+  `negacyclicInnerResidues_bounds`,
+  `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`,
+  `valMinAbsResidue_zero`: the
+  list and centered-residue operations match algebraic operations and preserve lengths.
+* `negacyclicMulResidues_zero_of_or`, `padResidues_eq_replicate_zero`,
+  `subResidues_replicate_zero`, `subResidues_polyResidues_replicate_zero`,
+  `negacyclicInnerResidues_zero_left`: all-zero input collapse lemmas.
 * `Turing.MultiTapeTM.ComputableInPolyTime.addResidues`,
   `Turing.MultiTapeTM.ComputableInPolyTime.scaleResidues`,
   `Turing.MultiTapeTM.ComputableInPolyTime.padResidues`,
+  `Turing.MultiTapeTM.ComputableInPolyTime.intListToRes`,
   `Turing.MultiTapeTM.ComputableInPolyTime.negacyclicInnerResidues`,
   `Turing.MultiTapeTM.ComputableInPolyTime.valMinAbsResidue`: their certificates.
 -/
@@ -165,6 +175,12 @@ theorem valMinAbsResidue_eq (m r : ℕ) :
     simp only [valMinAbsResidue, Nat.succ_ne_zero, ↓reduceIte, Int.cast_natCast,
       ZMod.valMinAbs_def_pos, ZMod.val_natCast]
 
+/-- Centered representative of `0` is `0` for every modulus `m` (including `m = 0`). -/
+theorem valMinAbsResidue_zero (m : ℕ) : valMinAbsResidue m 0 = 0 := by
+  cases m with
+  | zero => rfl
+  | succ m => simp [valMinAbsResidue]
+
 /-- `valMinAbsResidue` computes `z.valMinAbs` from the canonical residue `z.val` when `q ≠ 0`. -/
 theorem valMinAbsResidue_val {q : ℕ} [NeZero q] (z : ZMod q) :
     valMinAbsResidue q z.val = z.valMinAbs := by
@@ -182,6 +198,84 @@ theorem addResidues_polyResidues {n q : ℕ} [NeZero q] (f g : Fin n → ZMod q)
   apply List.ext_getElem (by simp [addResidues, polyResidues])
   intro i h₁ h₂
   simp [addResidues, polyResidues, ZMod.val_add]
+
+/-- Adding two all-zero residue lists of length `d` yields `List.replicate d 0` for all
+`d, q : ℕ` (including `d = 0` and `q = 0`). -/
+theorem addResidues_replicate_zero (d q : ℕ) :
+    addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
+  List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
+
+/-- Folding `addResidues q` from `List.replicate d 0` over a list whose entries all equal
+`List.replicate d 0` yields `List.replicate d 0` for all `d, q : ℕ`. -/
+theorem foldl_addResidues_replicate_zero (d q : ℕ) (l : List (List ℕ))
+    (hl : ∀ x ∈ l, x = List.replicate d 0) :
+    l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons, hl x (by simp), addResidues_replicate_zero]
+    exact ih fun y hy => hl y (by simp [hy])
+
+/-- Subtracting two all-zero residue lists of length `d` yields `List.replicate d 0` for all
+`d, q : ℕ` (including `d = 0` and `q = 0`). -/
+theorem subResidues_replicate_zero (d q : ℕ) :
+    subResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
+  List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
+
+/-- Subtracting `List.replicate d 0` from canonical residues `polyResidues f` returns
+`polyResidues f` for all `d, q : ℕ` (including `d = 0` and `q = 0`). -/
+theorem subResidues_polyResidues_replicate_zero {d q : ℕ} (f : Fin d → ZMod q) :
+    subResidues q (polyResidues f) (List.replicate d 0) = polyResidues f := by
+  refine List.ext_getElem (by simp [subResidues, polyResidues]) fun i _ _ => ?_
+  simp only [subResidues, List.getElem_map, List.getElem_zip, List.getElem_replicate, polyResidues,
+    List.getElem_ofFn, Nat.cast_zero, sub_zero]
+  cases q with
+  | zero => simp
+  | succ q' =>
+    rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
+      Int.toNat_natCast]
+
+/-- Native addition has length `min a.length b.length`. -/
+theorem length_addResidues (q : ℕ) (a b : List ℕ) :
+    (addResidues q a b).length = min a.length b.length := by
+  simp [addResidues]
+
+/-- Native subtraction has length `min a.length b.length`. -/
+theorem length_subResidues (q : ℕ) (a b : List ℕ) :
+    (subResidues q a b).length = min a.length b.length := by
+  simp [subResidues]
+
+/-- Folding `addResidues q` from a length-`d` list over length-`d` lists preserves length `d`. -/
+theorem length_foldl_addResidues (q d : ℕ) (xs : List (List ℕ)) (init : List ℕ)
+    (hinit : init.length = d) (hxs : ∀ x ∈ xs, x.length = d) :
+    (xs.foldl (addResidues q) init).length = d := by
+  induction xs generalizing init with
+  | nil => exact hinit
+  | cons x xs ih =>
+    exact ih _ (by rw [length_addResidues, hinit, hxs x (by simp), min_self])
+      fun y hy => hxs y (by simp [hy])
+
+/-- `addResidues q p₁ p₂` has length at most `d` and entries strictly below `q` whenever
+`p₁.length ≤ d` and `d ≠ 0 → q ≠ 0`. -/
+theorem addResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (p₁ p₂ : List ℕ)
+    (h₁ : p₁.length ≤ d) :
+    (addResidues q p₁ p₂).length ≤ d ∧ ∀ r ∈ addResidues q p₁ p₂, r < q := by
+  by_cases hd : d = 0
+  · subst hd
+    simp [addResidues, List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h₁)]
+  have hpos : 0 < q := Nat.pos_of_ne_zero (hq hd)
+  refine ⟨(length_addResidues q p₁ p₂).symm ▸ (Nat.min_le_left _ _).trans h₁, fun r hr => ?_⟩
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hr
+  exact Nat.mod_lt _ hpos
+
+/-- `negacyclicInnerResidues d q a r` has length at most `d` and entries strictly below `q`
+whenever `d ≠ 0 → q ≠ 0`. -/
+theorem negacyclicInnerResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (a r : List (List ℕ)) :
+    (negacyclicInnerResidues d q a r).length ≤ d ∧
+      ∀ x ∈ negacyclicInnerResidues d q a r, x < q := by
+  refine ⟨by simp [negacyclicInnerResidues], fun x hx => ?_⟩
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
+  exact Nat.mod_lt _ (Nat.pos_of_ne_zero (hq (Nat.ne_zero_of_lt (List.mem_range.mp hi))))
 
 /-- Native subtraction computes polynomial subtraction. -/
 theorem subResidues_polyResidues {n q : ℕ} [NeZero q] (f g : Fin n → ZMod q) :
@@ -206,6 +300,80 @@ theorem padResidues_eq_polyResidues {d q : ℕ} (l : List ℕ) :
     padResidues d q l = polyResidues (decodePolyResidues d q l).coeffs :=
   List.ext_getElem (by simp [padResidues, polyResidues]) fun i _ _ => by
     simp [padResidues, polyResidues, decodePolyResidues, ZMod.val_natCast]
+
+/-- A length-`d` list whose entries are already reduced modulo `q` is fixed by `padResidues`. -/
+theorem padResidues_eq_self {d q : ℕ} {l : List ℕ} (hl : l.length = d)
+    (hb : ∀ r ∈ l, r % q = r) : padResidues d q l = l := by
+  refine List.ext_getElem (by simp [padResidues, hl]) fun i hi _ => ?_
+  have hlt : i < l.length := by simpa [padResidues, hl] using hi
+  simp only [padResidues, List.getElem_map, List.getElem_range]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
+  exact hb _ (List.getElem_mem hlt)
+
+/-- Canonical residues of `decodePolyResidues d q l` recover `l` when `l.length = d` and every
+entry of `l` is already reduced modulo `q` (including `q = 0`). -/
+theorem polyResidues_decodePolyResidues_eq_self {d q : ℕ} {l : List ℕ} (hl : l.length = d)
+    (hb : ∀ r ∈ l, r % q = r) :
+    polyResidues (decodePolyResidues d q l).coeffs = l :=
+  (padResidues_eq_polyResidues l).symm.trans (padResidues_eq_self hl hb)
+
+/-- `negacyclicMulResidues d q a b` returns `List.replicate d 0` whenever every entry of `a` or
+every entry of `b` is `0`. -/
+theorem negacyclicMulResidues_zero_of_or (d q : ℕ) (a b : List ℕ)
+    (h : (∀ x ∈ a, x = 0) ∨ (∀ x ∈ b, x = 0)) :
+    negacyclicMulResidues d q a b = List.replicate d 0 := by
+  have hzero (l : List ℕ) (hl : ∀ x ∈ l, x = 0) :
+      Polynomial.ofCoeffList ((l.take d).map Int.ofNat) = 0 := by
+    ext k
+    rw [Polynomial.coeff_zero, Polynomial.coeff_ofCoeffList]
+    cases hk : ((l.take d).map Int.ofNat)[k]? with
+    | none =>
+      rw [List.getD_eq_getElem?_getD, hk]
+      rfl
+    | some z =>
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? hk)
+      rw [List.getD_eq_getElem?_getD, hk]
+      simp [hl x (List.mem_of_mem_take hx)]
+  simp only [negacyclicMulResidues, List.eq_replicate_iff, List.length_map, List.length_range,
+    true_and]
+  intro x hx
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
+  have hlt : i < d := List.mem_range.mp hi
+  rw [← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet (by omega),
+    ← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet (by omega)]
+  rcases h with ha | hb
+  · rw [hzero a ha]
+    simp
+  · rw [hzero b hb]
+    simp
+
+/-- `padResidues d q l` returns `List.replicate d 0` whenever every entry of `l` is `0`. -/
+theorem padResidues_eq_replicate_zero (d q : ℕ) (l : List ℕ) (hl : ∀ x ∈ l, x = 0) :
+    padResidues d q l = List.replicate d 0 := by
+  simp only [padResidues, List.eq_replicate_iff, List.length_map, List.length_range, true_and]
+  intro x hx
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+  have h0 : l.getD i 0 = 0 := (List.getD_mem_or l i 0).elim (hl _) id
+  rw [h0, Nat.zero_mod]
+
+/-- `negacyclicInnerResidues d q a r` returns `List.replicate d 0` whenever every entry of every
+polynomial in `a` is `0`. -/
+theorem negacyclicInnerResidues_zero_left (d q : ℕ) (a r : List (List ℕ))
+    (ha : ∀ p ∈ a, ∀ x ∈ p, x = 0) :
+    negacyclicInnerResidues d q a r = List.replicate d 0 := by
+  simp only [negacyclicInnerResidues, List.eq_replicate_iff, List.length_map, List.length_range,
+    true_and]
+  intro _ hx
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+  have hsum : (((a.zip r).map fun x => negacyclicMulResidues d q x.1 x.2).map fun p =>
+      p.getD i 0).sum = 0 := by
+    refine List.sum_eq_zero fun _ hy => ?_
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hy
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
+    rw [negacyclicMulResidues_zero_of_or d q p.1 p.2 (Or.inl (ha p.1 (List.of_mem_zip hp).1)),
+      List.getD_eq_getElem?_getD, List.getElem?_replicate]
+    split_ifs <;> rfl
+  rw [hsum, Nat.zero_mod]
 
 /-- The native inner product computes `innerPoly`. -/
 theorem negacyclicInnerResidues_polyVecResidues {k n q : ℕ} [NeZero q]
@@ -268,6 +436,20 @@ theorem padResidues {d q : α → ℕ} {l : α → List ℕ} (hd : ComputableInP
     ComputableInPolyTime (fun x => Cslib.Crypto.padResidues (d x) (q x) (l x)) input
       (encList encNat) := by
   realize_ppt [Cslib.Crypto.padResidues]
+
+/-- Converts a list of signed integer coefficients to `d` canonical residues modulo `q`, padding
+with zeros when shorter than `d`. -/
+@[fun_prop]
+theorem intListToRes {d q : α → ℕ} {l : α → List ℤ} (hd : ComputableInPolyTime d input encUnary)
+    (hq : ComputableInPolyTime q input encNat)
+    (hl : ComputableInPolyTime l input (encList encIntBin)) :
+    ComputableInPolyTime (fun x => (l x).map (fun c => (c % (q x : ℤ)).toNat) ++
+      List.replicate (d x - (l x).length) 0) input (encList encNat) := by
+  have hmod : ComputableInPolyTime (fun p : α × ℤ => (p.2 % (q p.1 : ℤ)).toNat)
+      (encProd input encIntBin) encNat :=
+    .comp .intBin_toNat (.intBin_emod' (.snd ..) (by realize_ppt))
+  have hmap := ComputableInPolyTime.mapWith hmod .id' hl
+  realize_ppt
 
 /-- The native inner product with a computed unary degree and binary modulus. -/
 @[fun_prop]

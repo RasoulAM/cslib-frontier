@@ -33,8 +33,10 @@ canonical two-plateau configurations, and singleton-step coincidence between the
   pp. 643–644) and original simultaneous atomic-subset labelled transition systems.
 * `Cslib.Distributed.SelfStabilization.dijkstraPrivilegedSet`,
   `Cslib.Distributed.SelfStabilization.DijkstraLegitimate`,
-  `Cslib.Distributed.SelfStabilization.dijkstraTokenConfig`: privileged set, unique-privilege
-  legitimate configurations, and canonical two-plateau configurations.
+  `Cslib.Distributed.SelfStabilization.dijkstraTokenConfig`,
+  `Cslib.Distributed.SelfStabilization.DijkstraCanonicalLegitimate`: privileged set,
+  unique-privilege configurations, canonical two-plateau configurations, and the canonical
+  legitimate cycle.
 
 ## References
 
@@ -97,8 +99,13 @@ which excludes a distributed daemon, and from the separate read/adjust discussio
     (s : Fin n → Fin K) : Finset (Fin n) :=
   Finset.univ.filter (dijkstraPrivileged s)
 
-/-- Legitimate configurations of Dijkstra's token ring: configurations in which *exactly one*
-machine is privileged ([Dijkstra][Dijkstra1974], p. 644). -/
+/-- Unique-privilege configurations of Dijkstra's token ring: configurations in which *exactly one*
+machine is privileged ([Dijkstra][Dijkstra1974], p. 644).
+
+Note: `DijkstraLegitimate n K` strictly contains `DijkstraCanonicalLegitimate n K` whenever
+`n ≥ 2` and `K ≥ 3` (adding `(n - 1) * K * (K - 2)` transient non-canonical two-plateau states
+unreachable from the canonical cycle, so it fails p. 643 mutual-reachability condition (4) for
+`n ≥ 2, K ≥ 3`), and equals `Set.univ` at `n = 2`. -/
 @[expose] def DijkstraLegitimate (n K : ℕ) [NeZero n] : Set (Fin n → Fin K) :=
   { s | (dijkstraPrivilegedSet s).card = 1 }
 
@@ -106,6 +113,13 @@ machine is privileged ([Dijkstra][Dijkstra1974], p. 644). -/
 @[expose] def dijkstraTokenConfig (n K : ℕ) [NeZero K]
     (p : Fin n) (c : Fin K) : Fin n → Fin K :=
   fun j => if p.val = 0 then c else if j.val < p.val then c + 1 else c
+
+/-- Canonical legitimate configurations of Dijkstra's `K`-state token ring: the `n * K` two-plateau
+configurations `dijkstraTokenConfig n K p c`. This set is a single recurrent cycle satisfying all
+four legitimate-state conditions of [Dijkstra][Dijkstra1974] (p. 643), including privilege
+coverage (3) and mutual reachability (4). -/
+@[expose] def DijkstraCanonicalLegitimate (n K : ℕ) [NeZero K] : Set (Fin n → Fin K) :=
+  { s | ∃ p c, s = dijkstraTokenConfig n K p c }
 
 @[simp]
 theorem dijkstraDistStep_singleton {n K : ℕ} [NeZero n] [NeZero K]

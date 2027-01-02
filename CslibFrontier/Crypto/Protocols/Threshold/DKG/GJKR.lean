@@ -20,11 +20,11 @@ import CslibFrontier.Tactic.UniformRelabel
 /-!
 # Joint-Feldman Rushing Bias and Abstracted Phase-1 Rushing `New-DKG` Step
 
-**Intermediate abstracted-Phase-1 step** complementing the non-rushing `Π_sdkg` model in
-`CslibFrontier.Crypto.Protocols.Threshold.DKG` (tracked under #5684; **not** full GJKR
-`New-DKG` / `[BonehShoup2023]` Theorem 22.12 security). This module formalizes two components of
-Gennaro, Jarecki, Krawczyk, and Rabin's discrete-logarithm DKG analysis over an arbitrary ring or
-field `F` and `F`-module `G` (written additively):
+**Intermediate abstracted-Phase-1 step** complementing the single-shot (pre-Phase-1 fixed)
+`Π_sdkg` model in `CslibFrontier.Crypto.Protocols.Threshold.DKG` (tracked under #5684; **not**
+full GJKR `New-DKG` / `[BonehShoup2023]` Theorem 22.12 security). This module formalizes two
+components of Gennaro, Jarecki, Krawczyk, and Rabin's discrete-logarithm DKG analysis over an
+arbitrary ring or field `F` and `F`-module `G` (written additively):
 
 1. **Joint-Feldman rushing-adversary bias attack:** when every dealer publishes `A_{i,0} = z_i • g`
    and the key is `jointPublicKey A0 QUAL = ∑_{i ∈ QUAL} A_{i,0}`, a rushing corrupted dealer
@@ -59,7 +59,8 @@ field `F` and `F`-module `G` (written additively):
   interactive broadcast complaints, Phase-2 rushing/recovery, and discrete-log binding.
 * **Standalone interface & no honest outputs / PPT certificate:** `realViewKeyDist` covers the
   adversary's view and joint public key without honest parties' secret shares/outputs, does not
-  instantiate `Threshold.DKG.PerfectlySimulatedBy`, and supplies no `IsPPTOn` simulator certificate.
+  instantiate `Threshold.DKG.StaticPerfectlySimulatedBy`, and supplies no `IsPPTOn` simulator
+  certificate.
 
 ## Main definitions
 

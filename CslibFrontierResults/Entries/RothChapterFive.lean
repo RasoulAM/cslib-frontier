@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Crypto.Protocols.McEliece.Goppa.FiniteCode
 import CslibFrontier.Foundations.Data.Code.AlternantDualWeight
 import CslibFrontier.Foundations.Data.Code.AlternantMultipliers
 import CslibFrontier.Foundations.Data.Code.AlternantRepresentation
@@ -103,20 +104,26 @@ register_result "roth-lempel-distance-criterion" where
   title := "Roth–Lempel determinants and an even-field MDS construction"
   topic := "coding theory"
   sources := [
-    { paper := Roth2006, theorem := "Problem 5.3(1–2); Problem 5.3(5)",
-      locator := "Ch. 5, Problems, pp. 164–165; Ch. 5, Problems, p. 165" }
+    { paper := Roth2006, theorem := "Problem 5.3",
+      locator := "Ch. 5, Problems, pp. 164–165" }
   ]
   theorems := [Cslib.Code.det_rothLempelCheckMinor,
     Cslib.Code.rothLempel_parameters_iff,
+    Cslib.Code.rothLempelInfinity_parameters_iff,
+    Cslib.Code.minDist_rothLempelChecks_of_eq_sum,
     Cslib.Code.triplyExtendedRS_parameters]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Problem 5.3(1), p. 164, and parts (2) and (5), p. 165. Source displays the\
-    determinant −(Σβᵢ)∏(βⱼ−βᵢ), the locator-sum avoidance criterion, and a\
-    [q+2,q−1] even-field MDS code."
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-30 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 164–165, at \
+    commit 2a3046d18070. Problem 5.3, all five parts. The source's r rows are r+2 here. \
+    Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24822#issuecomment-8238414531"
   scope := "The determinant factors through a Vandermonde determinant. Subset-sum avoidance \
-    characterizes the MDS case, and the triply extended even-field code has length q+2 \
-    and distance four."
+    characterizes the MDS case, with or without the appended infinity column. When it fails, \
+    the code without that column has minimum distance equal to the number of checks. The \
+    triply extended even-field code has length q+2 and distance four."
 
 register_result "grs-projective-locator-transform" where
   title := "Fractional linear changes of GRS locators preserve the code"
@@ -157,21 +164,30 @@ register_result "grs-lagrange-vandermonde-generator" where
     source generator rows."
 
 register_result "grs-infinity-cauchy-systematic-block" where
-  title := "Extended Cauchy blocks with infinity outside the information set"
+  title := "Systematic generators of extended GRS codes and extended Cauchy blocks"
   topic := "coding theory"
   sources := [
-    { paper := Roth2006, theorem := "Problem 5.9(1–2)",
-      locator := "Ch. 5, Problems, pp. 168–169" }
+    { paper := Roth2006, theorem := "Problem 5.8(3); Problem 5.9(1–2)",
+      locator := "Ch. 5, Problems, pp. 167–169" }
   ]
-  theorems := [Cslib.Code.exists_extendedGRS_systematic_eq,
+  theorems := [Cslib.Code.range_extendedCauchySystematic_eq,
+    Cslib.Code.exists_extendedGRS_systematic_eq,
     Cslib.Code.exists_extendedCauchy_of_extendedGRS_systematic,
+    Cslib.Code.exists_extendedCauchy_of_projectiveGRS_systematic,
     Cslib.Code.isTotallyRegular_extendedCauchy_parityBlock]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Problem 5.9(1–2), pp. 168–169. Source appends η∞(ηᵢ⁻¹)ᵢ to the finite Cauchy\
-    block, and discusses nonsingularity of its square submatrices."
-  scope := "The two matrix-range formulas specialize to distinct projective locators, with \
-    infinity in the parity block and positive dimension. Total regularity uses distinct \
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-31 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 149–150 and 167–169, \
+    at commit 6df3a616ed59. The multipliers, the infinity column and both directions of Problem \
+    5.9(1) match. The converse returns new locators. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24899#issuecomment-8242144883"
+  scope := "The codes have length k + r + 1. In the range theorems and the first converse the \
+    last column is at infinity. The case without such a column is recorded separately. The \
+    systematic generator has explicit multipliers. The projective converse allows infinity \
+    among the information locators, among the parity locators or absent. It needs at least one \
+    parity coordinate, whose locator is moved to infinity. Total regularity uses distinct \
     finite nodes on both sides and nonzero scales."
 
 register_result "cauchy-reciprocal-small-minors" where
@@ -291,17 +307,22 @@ register_result "roth-polynomial-encoding-registers" where
   topic := "coding theory"
   sources := [
     { paper := Roth2006, theorem := "Figure 5.1; Problem 5.16",
-      locator := "Ch. 5, §5.3, p. 153; Ch. 5, Problems, p. 172" }
+      locator := "Ch. 5, §5.3, pp. 153–154; Ch. 5, Problems, p. 172" }
   ]
   theorems := [Cslib.Code.CyclicMultiplicationRegister.output_messageInput_eq_coeff]
-  corollaries := [Cslib.Code.SystematicCyclic.foldl_step_eq_modByMonic]
+  corollaries := [Cslib.Code.SystematicCyclic.wordToPolyF_register_eq_modByMonic,
+    Cslib.Code.SystematicCyclic.foldl_step_eq_modByMonic]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Figure 5.1, §5.3, p. 153, and Problem 5.16, p. 172, with Figure 5.2 on p. 154.\
-    The first emits the descending coefficients of u(X)g(X). The second gives the\
-    remainder of X^(n−k) times the input prefix polynomial."
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-31 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 153–154 and 172, at \
+    commit 6df3a616ed59. Both circuits match Figures 5.1 and 5.2, including signs and taps. \
+    Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24899#issuecomment-8242144883"
   scope := "The feed-forward register emits the descending coefficients of the product. The \
-    remainder register uses the negative of the displayed feedback state."
+    remainder register is stated with the signs of the figure after every tick, and for the \
+    negated state used by the encoder."
 
 register_result "roth-concatenation-product-structure" where
   title := "Linear concatenation and the product-code construction"
@@ -340,36 +361,56 @@ register_result "roth-length-forty-five-concatenation" where
   title := "The length-45 quaternary concatenation and four-error decoding"
   topic := "coding theory"
   sources := [
-    { paper := Roth2006, theorem := "Problem 5.19(1–5)",
+    { paper := Roth2006, theorem := "Problem 5.19",
       locator := "Ch. 5, Problems, p. 173" }
   ]
   theorems := [Cslib.Code.three_le_finrank_of_orderOf_eq_nine,
+    Cslib.Code.exists_orderOf_eq_nine_of_finrank_eq_three,
     Cslib.Code.exists_roth_quaternary_concatenation,
-    Cslib.Code.gmdDecode_normalized_roth_concatenation_eq]
+    Cslib.Code.gmdDecode_normalized_roth_concatenation_eq,
+    Cslib.Code.blockErrors_cases_of_hammingDist_le_four,
+    Cslib.Code.outer_eq_sub_single_of_hammingDist_le_one,
+    Cslib.Code.outer_eq_of_two_blocks_hammingDist_eq_two,
+    Cslib.Code.outer_eq_or_of_hammingDist_le_four,
+    Cslib.Code.outer_eq_of_hammingDist_le_four]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Problem 5.19(1–5), p. 173. Source input parameters are an outer normalized\
-    [9,7] RS code over the least extension of GF(4), and a length-five,\
-    distance-three inner code, with correction of up to four errors."
-  scope := "The extension degree is at least three and GF(64) attains it. The inner code is \
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-30 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), p. 173, at \
+    commit 2a3046d18070. Problem 5.19, parts 1–9. Part 9 is answered by three candidates and a \
+    distance test, not by a single decoder. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24822#issuecomment-8238414531"
+  scope := "The extension degree is at least three, and every cubic \
+    extension attains it. The inner code is \
     extended GRS and the concatenation has dimension 21 and distance at least 9. The \
-    companion theorem gives a decoder using two GMD thresholds. The separate cases \
-    in parts (6–9) remain outside this result."
+    companion theorem gives a decoder using two GMD thresholds. Four \
+    errors fall into the three cases of parts (6–8), each with its recovery, for \
+    any outer length and any inner code of distance at least three. For part (9), one of the \
+    three recoveries gives the transmitted word, and an outer codeword encoded within \
+    distance four of the received word is the transmitted one."
 
 register_result "roth-concatenated-burst-correction" where
-  title := "Burst correction for three fifteen-block concatenations"
+  title := "Parameters and burst correction of three fifteen-block concatenations"
   topic := "coding theory"
   sources := [
-    { paper := Roth2006, theorem := "Problems 5.20(3), 5.21, and 5.22",
-      locator := "Ch. 5, Problems, p. 174" }
+    { paper := Roth2006, theorem := "Problems 5.20–5.22",
+      locator := "Ch. 5, Problems, pp. 173–174" }
   ]
-  theorems := [Cslib.Code.exists_decode_concatenated_burst]
+  theorems := [Cslib.Code.concatenated_burst_code_parameters,
+    Cslib.Code.exists_burst_inner_encoder,
+    Cslib.Code.exists_decode_concatenated_burst]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Problems 5.20(3), 5.21 and 5.22, p. 174, with the 5.20 constituent codes\
-    specified on p. 173. Source burst bounds are 5, 11 and 13 with respective inner\
-    parameters [4,4,1], [7,4,3], [8,4,4] and fifteen outer symbols."
-  scope := "For the three specified inner length and distance choices, the union of two \
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-31 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 154–155 and 173–174, \
+    at commit 6df3a616ed59. Lengths, dimension, distances and burst widths match for any inner \
+    code with the stated parameters. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24899#issuecomment-8242144883"
+  scope := "For a [15, 11] GRS outer code and any binary inner code of dimension 4, length 4, 7 or \
+    8 and distance at least 1, 3 or 4, the code has dimension 44 and minimum distance at \
+    least 5, 15 or 20. Such inner codes exist. The union of two \
     possible burst windows can affect fewer than five blocks sufficiently to support a \
     codeword disagreement. The conclusion is existence of a decoder without a runtime \
     claim."
@@ -456,6 +497,48 @@ register_result "roth-qary-reed-muller-duality" where
   scope := "The reduced-polynomial model gives the same evaluations. The one-variable case is \
     full-field Reed–Solomon, and complementing reduced exponent vectors yields the dual \
     formula when the complementary degree is nonnegative."
+
+register_result "roth-alternant-dual-puncture" where
+  title := "Punctured and shortened duals of alternant codes"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Remarks on the punctured and shortened dual codes",
+      locator := "Ch. 5, Notes to §5.5, p. 181" }
+  ]
+  theorems := [Cslib.Code.orthogonal_alternantCode_comp,
+    Cslib.Code.orthogonal_alternantCode_narrow_eq_shortenLinear]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-31 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 149–150, 157 and \
+    180–181, at commit 6df3a616ed59. Both remarks match. The source leaves the designed \
+    distance D + 1 implicit. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24899#issuecomment-8242144883"
+  scope := "The puncturing identity holds for any retained coordinates, locators and multipliers. \
+    The source's case has all field elements as locators, multipliers one, and removes the \
+    locator zero. The narrow-sense dual at designed distance D is the shortened extended dual \
+    at D + 1, a value the source leaves implicit."
+
+register_result "roth-goppa-alternant" where
+  title := "Binary Goppa codes are alternant codes"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Classical Goppa codes",
+      locator := "Ch. 5, Notes to §5.6, p. 182" }
+  ]
+  theorems := [Cslib.Crypto.Protocols.McEliece.Goppa.goppaCode_eq_alternantCode]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-31 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 157, 170–171 and \
+    182, at commit 6df3a616ed59. The multipliers and the designed distance match. Only the \
+    binary case is stated. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24899#issuecomment-8242144883"
+  scope := "For binary Goppa codes, defined by the syndrome Σ cᵢ/(X − αᵢ) modulo g. The code is \
+    the alternant code of designed distance deg g + 1 with multipliers 1/g(αᵢ). The source \
+    defines the family by these multipliers, over any finite base field."
 
 register_result "roth-alternant-dual-trace-weight-one" where
   title := "A trace condition gives a weight-one alternant dual word"

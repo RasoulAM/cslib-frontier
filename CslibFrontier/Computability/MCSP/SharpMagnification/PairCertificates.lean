@@ -527,7 +527,7 @@ private theorem pair {s : Signals n} (A : G r → X n → F) (hr : 1 ≤ r)
       rw [check_eq, Fintype.sum_eq_single 0 (fun u hu => (hu (he u)).elim)]
       have ho : check (low A) x = false := by unfold check; rw [he (∑ v, low A v x • v)]; simp
       rw [ho, Bool.false_or]
-    rw [funext hl, funext hc, Set.insert_eq_of_mem (Set.mem_singleton _)]
+    rw [funext hl, funext hc, Set.insert_eq_of_mem (Set.mem_singleton_self _)]
     exact Synthesis.of_mem (ha i hi)
   | succ r hr ih =>
     have hhi (u : G r) := ha (cons 1 u) (by simp [cons_zero])

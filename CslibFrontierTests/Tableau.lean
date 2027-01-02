@@ -8,12 +8,12 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Circuit.Boolean.Tableau.Decoder.Assembly
-import CslibFrontier.Computability.Circuit.Boolean.Tableau.LocalValueGame
-import CslibFrontier.Computability.Circuit.Boolean.Tableau.Succinct
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.WordGame
+import CslibFrontier.Computability.Circuit.Boolean.Tableau.GuessHorizon
+import CslibFrontier.Computability.Complexity.Classes.Alternation.AcceptingSpace
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Palindrome
 
 /-! Tests for succinct tableau formulas, the field-stage decoder, local value-game encodings and
-word-game potential bounds. -/
+acceptance, and word-game potential bounds. -/
 
 set_option linter.privateModule false
 
@@ -111,6 +111,31 @@ example {k : ℕ} {State : Type} [Fintype State] [DecidableEq State]
     exact hc lc₀ x T w v choices hw
 
 end LocalValueGame
+
+section GuessHorizon
+
+open Cslib.Circuits.Boolean.Tableau.ValueGame Cslib.Complexity Turing.MultiTapeTM
+
+example : (horizonMachine palindromeDecider).AcceptsFrom
+    [] (horizonStart ([] : List Bool).length) :=
+  (accepts_horizonMachine_iff (computesInTimeAndSpace_palindromeDecider [])).mpr
+    (decide_eq_true List.Palindrome.nil)
+
+example : ¬ (horizonMachine palindromeDecider).AcceptsFrom
+    [true, false] (horizonStart ([true, false] : List Bool).length) := by
+  intro h
+  have hv := (accepts_horizonMachine_iff
+    (computesInTimeAndSpace_palindromeDecider [true, false])).mp h
+  exact (by decide : ([true, false] : List Bool).reverse ≠ [true, false])
+    (List.Palindrome.iff_reverse_eq.mp (of_decide_eq_true hv))
+
+example : {x : List Bool | x.Palindrome} ∈
+    AcceptingTreeASPACE (Function.Embedding.refl _) (fun n => Nat.size n + 1) :=
+  DTIME_subset_acceptingTreeASPACE id (fun _ => le_rfl) <|
+    mem_DTIME_iff_exists_space.mpr
+      ⟨3, 3, fun n => 3 * n + 4, decidableInTimeAndSpace_palindrome⟩
+
+end GuessHorizon
 
 section Succinct
 

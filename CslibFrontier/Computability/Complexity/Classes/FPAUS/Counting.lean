@@ -371,7 +371,7 @@ private theorem approxWithin_of_good {x : α} {p : ℕ} (hp : 0 < p) {s : State 
     linarith only [hm, hℓ, show (1 + (ℓ : ℝ) * -(1 / (2 * (ℓ + 1) * (p + 1)))) * (p + 1) =
       p + 1 - ℓ * (1 / (2 * (ℓ + 1) * (p + 1))) * (p + 1) by ring]
   refine abs_sub_le_iff.2 ⟨?_, ?_⟩
-  · rw [div_sub' hdenR.ne', div_le_div_iff₀ hdenR hpR]
+  · rw [div_sub hdenR.ne', div_le_div_iff₀ hdenR hpR]
     have hm1 := mul_le_mul_of_nonneg_right h5 (by positivity : (0 : ℝ) ≤ p + 1)
     have hm2 := mul_le_mul_of_nonneg_left hKp hnum
     linarith only [hm1, hm2, show (s.num : ℝ) * (K * (p + 1)) = K * s.num * (p + 1) by ring,

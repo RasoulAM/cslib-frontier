@@ -17,7 +17,7 @@ import CslibFrontier.Computability.Complexity.CookLevin.Completeness
 
 Specializes the general `TFNP` / `FNP` barriers of
 `CslibFrontier.Computability.Complexity.Classes.TFNP.CoNP` to two-player rational bimatrix Nash
-equilibrium (`BimatrixCode.BimatrixNash`, [Papadimitriou2007], Section 2.2, p. 32):
+equilibrium (`BimatrixCode.BimatrixNash`, [Papadimitriou2007], Section 2.2, pp. 31-33):
 
 * `NP_eq_coNP_of_SAT_forall_bimatrixNash`: if polynomial-time `f` and `P` satisfy
   `φ ∈ SAT ↔ ∀ w, BimatrixNash (f φ) w → P (φ, w) = true`, then `NP = coNP` for every encoding.
@@ -38,7 +38,7 @@ equilibrium (`BimatrixCode.BimatrixNash`, [Papadimitriou2007], Section 2.2, p. 3
 * [N. Megiddo and C. H. Papadimitriou, *On Total Functions, Existence Theorems and Computational
   Complexity*][MegiddoPapadimitriou1991]
 * [C. H. Papadimitriou, *The Complexity of Finding Nash Equilibria*][Papadimitriou2007],
-  Section 2.2, p. 32
+  Section 2.2, pp. 31-33
 -/
 
 public section
@@ -48,7 +48,7 @@ namespace Cslib.GameTheory.BimatrixCode
 open Cslib.Complexity Turing.MultiTapeTM
 
 /-- **Two-player Nash equilibrium barrier (universal-property form)** ([Papadimitriou2007],
-Section 2.2, p. 32): if `SAT` reduces via polynomial-time `f` and `P` to `BimatrixNash` in the
+Section 2.2, pp. 31-32): if `SAT` reduces via polynomial-time `f` and `P` to `BimatrixNash` in the
 sense that `φ ∈ SAT` iff every Nash equilibrium witness of `f φ` satisfies `P`, then `NP = coNP`.
 This corollary relies only on `BimatrixNash_mem_FNP` (not `BimatrixNash_mem_TFNP`), because the
 universal biconditional already ensures an existential counterexample `w` when `φ ∉ SAT`. -/
@@ -62,7 +62,7 @@ theorem NP_eq_coNP_of_SAT_forall_bimatrixNash
   NP_eq_coNP_of_NPHard_forall_rel_iff CookLevin.SAT_npHard BimatrixNash_mem_FNP hf hP hiff
 
 /-- **Two-player Nash equilibrium barrier (adaptive Turing reduction form)**
-([MegiddoPapadimitriou1991]; [Papadimitriou2007], Section 2.2, p. 32): if `SAT` has a
+([MegiddoPapadimitriou1991]; [Papadimitriou2007], Section 2.2, pp. 31-33): if `SAT` has a
 polynomial-time adaptive multi-query Turing reduction to `BimatrixNash`, then `NP = coNP`.
 This corollary uses totality via `BimatrixNash_mem_TFNP`. -/
 theorem NP_eq_coNP_of_SAT_adaptiveSearchReduction_bimatrixNash

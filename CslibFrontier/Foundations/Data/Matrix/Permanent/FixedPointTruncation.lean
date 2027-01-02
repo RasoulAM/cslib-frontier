@@ -11,7 +11,8 @@ public import Mathlib.Data.Fintype.Perm
 public import Mathlib.GroupTheory.Perm.Support.Finset.Basic
 public import Mathlib.LinearAlgebra.Matrix.Permanent
 
-import Mathlib.Data.Nat.Choose.Sum
+import CslibFrontier.Foundations.Data.Nat.Choose.Alternating
+import Mathlib.Algebra.Order.Interval.Finset.SuccPred
 
 /-!
 # Fixed-Point Inclusion–Exclusion and Off-Diagonal Attenuation for Matrix Permanents
@@ -64,53 +65,13 @@ namespace Cslib.ForMathlib.Matrix
 
 section AlternatingBinomial
 
-private theorem sum_neg_one_pow_mul_choose_self {R : Type*} [CommRing R] (s : ℕ) :
-    (∑ n ∈ Finset.range (s + 1), (-1 : R) ^ n * (s.choose n : R)) =
-      if s = 0 then 1 else 0 := by
-  have hcast := congrArg (Int.cast (R := R)) (Int.alternating_sum_range_choose (n := s))
-  split_ifs at hcast ⊢ <;>
-    simpa only [Int.cast_sum, Int.cast_mul, Int.cast_pow, Int.cast_neg, Int.cast_one,
-      Int.cast_zero, Int.cast_natCast] using hcast
-
-private theorem sum_Icc_neg_one_pow_choose_mul_choose {R : Type*} [CommRing R] {r n N : ℕ}
-    (hrN : r ≤ N) :
-    (∑ s ∈ Finset.Icc n N, (-1 : R) ^ (s - n) * (s.choose n : R) * (r.choose s : R)) =
-      if r = n then 1 else 0 := by
-  by_cases hnr : n ≤ r
-  · rw [← Finset.sum_subset (Finset.Icc_subset_Icc_right hrN) fun s hs hns ↦ by
-      simp only [Finset.mem_Icc] at hs hns
-      simp [Nat.choose_eq_zero_of_lt (by omega : r < s)]]
-    have hreidx : (∑ s ∈ Finset.Icc n r,
-        (-1 : R) ^ (s - n) * (s.choose n : R) * (r.choose s : R)) =
-        (r.choose n : R) *
-          ∑ j ∈ Finset.range (r - n + 1), (-1 : R) ^ j * ((r - n).choose j : R) := by
-      rw [Finset.mul_sum]
-      refine Finset.sum_nbij' (· - n) (n + ·)
-        (fun s hs ↦ by simp only [Finset.mem_Icc, Finset.mem_range] at hs ⊢; omega)
-        (fun j hj ↦ by simp only [Finset.mem_Icc, Finset.mem_range] at hj ⊢; omega)
-        (fun s hs ↦ by simp only [Finset.mem_Icc] at hs; omega)
-        (fun _ _ ↦ by omega)
-        fun s hs ↦ ?_
-      have hch := Nat.choose_mul (n := r) (k := s) (s := n) (Finset.mem_Icc.mp hs).1
-      calc (-1 : R) ^ (s - n) * (s.choose n : R) * (r.choose s : R)
-          = (-1 : R) ^ (s - n) * ((r.choose s * s.choose n : ℕ) : R) := by push_cast; ring
-        _ = (r.choose n : R) * ((-1 : R) ^ (s - n) * ((r - n).choose (s - n) : R)) := by
-            rw [hch]; push_cast; ring
-    rw [hreidx, sum_neg_one_pow_mul_choose_self]
-    by_cases hrn : r = n
-    · subst hrn; simp
-    · simp [hrn, show r - n ≠ 0 by omega]
-  · rw [ite_eq_right (by omega)]
-    refine Finset.sum_eq_zero fun s hs ↦ ?_
-    simp [Nat.choose_eq_zero_of_lt (by have := (Finset.mem_Icc.mp hs).1; omega : r < s)]
-
 private theorem sum_Icc_tail_choose {R : Type*} [CommRing R] {r N : ℕ} (hrN : r ≤ N) (m : ℕ) :
     (∑ s ∈ Finset.Icc (m + 1) N,
       (-1 : R) ^ (s - (m + 1)) * ((s - 1).choose m : R) * (r.choose s : R)) =
       if r ≤ m then 0 else 1 := by
   induction m with
   | zero =>
-    have h0 := sum_Icc_neg_one_pow_choose_mul_choose (R := R) (n := 0) hrN
+    have h0 := sum_Icc_alternating_choose_mul_choose (R := R) hrN 0
     rw [← Finset.insert_Icc_add_one_left_eq_Icc (Nat.zero_le N),
       Finset.sum_insert (by simp)] at h0
     simp only [Nat.zero_add, Nat.sub_zero, pow_zero, Nat.choose_zero_right, Nat.cast_one,
@@ -134,11 +95,11 @@ private theorem sum_Icc_tail_choose {R : Type*} [CommRing R] {r N : ℕ} (hrN : 
           (∑ s ∈ Finset.Icc (m + 1 + 1) N,
             (-1 : R) ^ (s - (m + 1 + 1)) * ((s - 1).choose (m + 1) : R) * (r.choose s : R)) =
           if r = m + 1 then 1 else 0 := by
-        rw [← sum_Icc_neg_one_pow_choose_mul_choose (R := R) (n := m + 1) hrN,
+        rw [← sum_Icc_alternating_choose_mul_choose (R := R) hrN (m + 1),
           ← Finset.insert_Icc_add_one_left_eq_Icc hmN, Finset.sum_insert (by simp),
           Finset.sum_insert (by simp), add_sub_assoc, ← Finset.sum_sub_distrib]
         simp only [Nat.sub_self, pow_zero, Nat.add_sub_cancel, Nat.choose_self, Nat.cast_one,
-          one_mul]
+          one_mul, mul_one]
         congr 1
         refine Finset.sum_congr rfl fun s hs ↦ ?_
         have hs2 : m + 2 ≤ s := (Finset.mem_Icc.mp hs).1
@@ -194,8 +155,12 @@ theorem sum_perm_fixed_eq_inclusion_exclusion [CommRing R] (f : Equiv.Perm α �
   simp_rw [fixedSubsetSum_eq_sum_choose, Finset.mul_sum]
   rw [Finset.sum_comm, Finset.sum_filter]
   refine Finset.sum_congr rfl fun σ _ ↦ ?_
-  simp_rw [← mul_assoc, ← Finset.sum_mul]
-  rw [sum_Icc_neg_one_pow_choose_mul_choose (Finset.card_le_univ _)]
+  have hswap (s : ℕ) :
+      (-1 : R) ^ (s - n) * (s.choose n : R) * (σ.supportFinsetᶜ.card.choose s : R) =
+        (-1 : R) ^ (s - n) * (σ.supportFinsetᶜ.card.choose s : R) * (s.choose n : R) :=
+    mul_right_comm _ _ _
+  simp_rw [← mul_assoc, ← Finset.sum_mul, hswap]
+  rw [sum_Icc_alternating_choose_mul_choose (Finset.card_le_univ σ.supportFinsetᶜ) n]
   split_ifs <;> simp
 
 /-- Tail inclusion–exclusion over permutations fixing strictly fewer than `card α - K` elements

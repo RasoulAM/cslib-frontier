@@ -70,6 +70,9 @@ word, so only binary polynomial-time computability of `q` is needed.
   `Cslib.Crypto.PrimeLWE.computableInPolyTime_prepareNormalWord`,
   `Cslib.Crypto.PrimeLWE.computableInPolyTime_recoverNormalSearchWord`: polynomial-time
   certificates for the matrix codecs, dimension extractors, and word-level helpers.
+* `Cslib.Crypto.PrimeLWE.decodeZModRows_encMatrix`,
+  `Cslib.Crypto.PrimeLWE.decodeZModVecRows_encZModVec`: exact matrix and vector decoding
+  round-trips for any nonzero modulus `q`.
 * `Cslib.Crypto.PrimeLWE.reduceNormalDecision_eq_prepare`,
   `Cslib.Crypto.PrimeLWE.reduceNormalSearch_eq_prepare`: equivalence identities relating the fixed
   reductions to `prepareNormalWord` and `recoverNormalSearchWord`.
@@ -1130,6 +1133,31 @@ private theorem decodeZModRows_getD_cast {n m q : ℕ} (hq : 0 < q) (word : List
   · simp
   · simpa [decodeZModVecRows, decodeZModVec, List.getD_eq_getElem?_getD] using
       decodeZModVecRows_getD_cast (n := m) hq r j
+
+/-- Decoding `encZModVec n q v` with `decodeZModVecRows q` recovers `(v i).val`. -/
+theorem decodeZModVecRows_encZModVec {n q : ℕ} [NeZero q] (v : Fin n → ZMod q) :
+    decodeZModVecRows q (encZModVec n q v) = List.ofFn fun i => (v i).val := by
+  dsimp only [decodeZModVecRows, encZModVec, Function.Embedding.coeFn_mk]
+  rw [frames_encList, List.map_ofFn]
+  refine List.ext_getElem (by simp) fun i hi₁ hi₂ => ?_
+  have hi' : i < n := by simpa using hi₂
+  simp only [List.getElem_ofFn, List.getElem_map, Function.comp_def]
+  dsimp only [encZMod, Function.Embedding.coeFn_mk]
+  rw [decodeIntBin_encIntBin, ZMod.cast_eq_val]
+  norm_cast
+  exact Nat.mod_eq_of_lt (ZMod.val_lt (v ⟨i, hi'⟩))
+
+/-- Decoding `encMatrix rows cols q M` with `decodeZModRows q` recovers `(M i j).val`. -/
+theorem decodeZModRows_encMatrix {rows cols q : ℕ} [NeZero q]
+    (M : Matrix (Fin rows) (Fin cols) (ZMod q)) :
+    decodeZModRows q (encMatrix rows cols q M) =
+      List.ofFn fun i => List.ofFn fun j => (M i j).val := by
+  dsimp only [decodeZModRows, encMatrix, Function.Embedding.coeFn_mk]
+  rw [frames_encList, List.map_ofFn]
+  refine List.ext_getElem (by simp) fun i hi₁ hi₂ => ?_
+  have hi' : i < rows := by simpa using hi₂
+  simp only [List.getElem_map, List.getElem_ofFn, Function.comp_def]
+  exact decodeZModVecRows_encZModVec (M ⟨i, hi'⟩)
 
 /-- Canonical residue vectors encode identically under `encodeNatVec` and `encZModVec`. -/
 theorem encodeNatVec_eq_encZModVec {n q : ℕ} [NeZero q] (xs : List ℕ)

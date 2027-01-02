@@ -9,35 +9,24 @@ Printed page numbers equal PDF page numbers minus 12 across all 14 chapters (pri
 Snapshot checked: `origin/main` at `979cf21b13` (2026-11-29), inspecting `CslibFrontier/Logics/`,
 `CslibFrontier/Computability/`, `CslibFrontier/Foundations/`, `CslibFrontierResults/`, pinned CSLib,
 and Mathlib (`Mathlib.ModelTheory`, `Mathlib.Order.FixedPoints`). Source inspection only; no Lean build was run.
-Every numbered body item (`Definition`, `Theorem`, `Proposition`, `Lemma`, `Corollary`, `Claim` — 278 items)
-and every numbered end-of-chapter exercise (208 exercises, including all 10 starred open problems) across
-Chapters 1–14 is audited below (486 items total, zero numbering gaps).
+Every numbered body item (`Definition`, `Theorem`, `Proposition`, `Lemma`, `Corollary`, or `Claim`)
+and every numbered end-of-chapter exercise across Chapters 1–14 is audited below.
 
 ## Summary by Kind
 
-| Kind | Total | Formalizable | Covered (direct+corrected) | Partial | Source issue | Not located | Not reusable | Covered / Formalizable | Covered / Total | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 68 | 68 | 21 (21+0) | 13 | 0 | 34 | 0 | 30.9% | 30.9% | 0.0% |
-| Theorem | 169 | 169 | 39 (39+0) | 19 | 0 | 111 | 0 | 23.1% | 23.1% | 0.0% |
-| Lemma | 41 | 38 | 10 (10+0) | 4 | 0 | 24 | 3 | 26.3% | 24.4% | 7.3% |
-| Exercise | 208 | 159 | 13 (12+1) | 4 | 0 | 142 | 49 | 8.2% | 6.2% | 23.6% |
-| **All** | 486 | 434 | 83 (82+1) | 40 | 0 | 311 | 52 | 19.1% | 17.1% | 10.7% |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=libkin) · latest site build
 
-- **Overall formalizable coverage:** **83 / 434 (19.1%)** covered
-  (40 partial, 311 not located), or **83 / 486 (17.1%)**
-  of all audited items.
 - **Strongest coverage areas:** Chapters 2–4 (FO foundations, Ehrenfeucht–Fraïssé games, Hanf/Gaifman locality and exact `2^n - 1` / `2^(n-1) - 1` ranks),
   Chapter 6 (bounded-depth FO circuit compilation, Håstad parity lower bound, `FO(<, BIT)` addition and multiplication),
   Chapter 7 (Büchi–Elgot–Trakhtenbrot and McNaughton–Papert on finite words), Chapter 9 (Trakhtenbrot's theorem, monadic decidability dichotomy, Fagin's theorem, Cook–Levin),
   Chapter 10 (`FO(LFP)` syntax and Immerman–Vardi `LFP = P`, `TrCl = posTrCl = NL`, Immerman–Szelepcsényi, `DetTrCl = L`, `∃SO-Horn = P`),
   Chapter 11 (`FO^k`, `L^k_{∞ω}`, pebble games, and `EVEN ∉ L^ω_{∞ω}`), and Chapter 12 (zero-one laws for `FO` and `L^ω_{∞ω}`, extension axioms, and the Rado graph).
-- **Rationale for `Not reusable` (52 / 486 = 10.7%):**
-  Exclusions are concentrated almost entirely in Exercises (49 / 208 = 23.6%)
-  and 3 proof-local Lemma/Claim items (3 / 41 = 7.3%), with **0% of Definitions and 0% of Theorems** excluded:
-  1. **Redundant proof-completion & alternative-proof exercises (30 items):** Exercises whose statement is literally "Prove Theorem/Proposition/Lemma/Corollary X.Y", "Complete the proof of X.Y", or "Give an alternative proof / write out internal step formula of X.Y" for a body item already audited in the same chapter (Ex. 3.3, 4.2–4.5, 4.9, 5.6, 5.9, 6.10, 7.1, 7.8–7.9, 7.17, 8.2–8.5, 9.4–9.5, 10.1, 10.3–10.6, 10.9, 11.1–11.4, 13.5). Counting these as separate formalizable targets would double-count the same mathematical statement.
-  2. **Starred open problems (10 items):** Exercises `3.19*`, `5.12*`, `6.20*`, `7.28*`, `8.17*`, `9.15*`, `10.28*`, `11.20*`, `12.13*`, and `13.17*`, explicitly flagged by Libkin in the Preface (p. IX: *"for these, I do not know solutions"*) as unsolved research questions (several remain major open problems in complexity theory, such as `TC^0 ≠ NL` in Ex. 8.17* and the ordered conjecture in Ex. 10.28*).
-  3. **Routine syntax/translation drills & small ad-hoc counterexamples (9 items):** Introductory formula-writing drills on fixed toy graph or calculus properties (Ex. 1.1, 1.2, 3.1, 5.3, 5.10, 6.7, 6.17, 13.1, 13.3) that produce no reusable library API.
-  4. **Proof-local intermediate bookkeeping claims (3 items):** Claim 5.12, Lemma 10.9, and Lemma 13.20, whose statements are tightly coupled to notation internal to a single textbook proof and are superseded by the surrounding headline theorems.
+- **Rationale for `Not reusable`**
+  The exclusions are exercises and proof-local lemmas or claims.
+  1. **Redundant proof-completion & alternative-proof exercises:** Exercises whose statement is literally "Prove Theorem/Proposition/Lemma/Corollary X.Y", "Complete the proof of X.Y", or "Give an alternative proof / write out internal step formula of X.Y" for a body item already audited in the same chapter (Ex. 3.3, 4.2–4.5, 4.9, 5.6, 5.9, 6.10, 7.1, 7.8–7.9, 7.17, 8.2–8.5, 9.4–9.5, 10.1, 10.3–10.6, 10.9, 11.1–11.4, 13.5). Counting these as separate formalizable targets would double-count the same mathematical statement.
+  2. **Starred open problems:** Exercises `3.19*`, `5.12*`, `6.20*`, `7.28*`, `8.17*`, `9.15*`, `10.28*`, `11.20*`, `12.13*`, and `13.17*`, explicitly flagged by Libkin in the Preface (p. IX: *"for these, I do not know solutions"*) as unsolved research questions (several remain major open problems in complexity theory, such as `TC^0 ≠ NL` in Ex. 8.17* and the ordered conjecture in Ex. 10.28*).
+  3. **Routine syntax/translation drills & small ad-hoc counterexamples:** Introductory formula-writing drills on fixed toy graph or calculus properties (Ex. 1.1, 1.2, 3.1, 5.3, 5.10, 6.7, 6.17, 13.1, 13.3) that produce no reusable library API.
+  4. **Proof-local intermediate bookkeeping claims:** Claim 5.12, Lemma 10.9, and Lemma 13.20, whose statements are tightly coupled to notation internal to a single textbook proof and are superseded by the surrounding headline theorems.
 
 ## Chapter 1: Introduction
 
@@ -184,8 +173,8 @@ Chapters 1–14 is audited below (486 items total, zero numbering gaps).
 | 6.1, Definition 6.1 (Data, expression, and combined complexity) | Definition | 88 / 100 | **Partial.** Data complexity via encoded structure query languages is formalized for fixed sentences (`Cslib.Logic.Vocabulary.queryLanguage_mem_L` in [LogSpace/FirstOrder.lean](../CslibFrontier/Computability/Complexity/Classes/LogSpace/FirstOrder.lean), `Cslib.Logic.FO.Ordered.Query.encodedLanguage` in [Ordered/Query.lean](../CslibFrontier/Logics/FirstOrder/Ordered/Query.lean)); expression and combined complexity definitions are not formalized. |
 | 6.2, Definition 6.2 (Boolean circuit) | Definition | 89 / 101 | **Covered.** Boolean circuits over standard and unbounded fan-in bases are formalized in CSLib (`Cslib.Circuits.Circuit`) and [Circuit/Boolean/Unbounded.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded.lean). |
 | 6.3, Definition 6.3 (Circuit families, size, depth, and nonuniform AC^0) | Definition | 90 / 102 | **Covered.** Circuit families, polynomial size, constant depth, and nonuniform `AC^0` are `Cslib.Circuits.Boolean.ConstDepth` in [ConstDepth.lean](../CslibFrontier/Computability/Circuit/Boolean/ConstDepth.lean) and `Cslib.Circuits.Boolean.AC0` in [AC0.lean](../CslibFrontier/Computability/Circuit/Boolean/AC0.lean). |
-| 6.4, Theorem 6.4 (FO(All) ⊆ nonuniform AC^0) | Theorem | 92 / 104 | **Partial.** `Cslib.Circuits.Boolean.ModelChecking.toUnbounded`, `eval_toUnbounded_atomsOf`, `depth_toUnbounded_le`, `size_toUnbounded_le`, and `exists_formula_realize_structure` in [Circuit/Boolean/FirstOrder.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder.lean) (and ordered form in [Circuit/Boolean/FirstOrder/Ordered.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder/Ordered.lean)) compile a fixed relational `L.Sentence` on `Fin n` into bounded-depth, polynomial-size unbounded fan-in formulas over `atomsOf`, without packaging arbitrary per-size `All` expansions or encoded structure classes into `Cslib.Circuits.Boolean.AC0`. |
-| 6.5, Corollary 6.5 (Data complexity of FO(All) is nonuniform AC^0) | Theorem | 92 / 104 | **Partial.** Per-sentence constant-depth polynomial-size compilation over `atomsOf` is proved in [Circuit/Boolean/FirstOrder.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder.lean) (and `Cslib.Complexity.LH_subset_AC0` in [LogarithmicTimeHierarchy.lean](../CslibFrontier/Computability/Complexity/Classes/LogarithmicTimeHierarchy.lean) proves `FO(≤, BIT) ⊆ AC^0` on binary words), but general `FO(All)` data complexity over arbitrary per-size numerical expansions and encoded structure languages is not packaged in `Cslib.Circuits.Boolean.AC0`. |
+| 6.4, Theorem 6.4 (FO(All) ⊆ nonuniform AC^0) | Theorem | 92 / 104 | **Covered.** `Cslib.Circuits.Boolean.ModelChecking.encodedLanguage_mem_constDepthAt` in [FirstOrder/Encoded.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder/Encoded.lean) gives depth at most `foSize φ + 1` (syntax tree nodes plus one) and polynomial size in word length. As on p. 88 the vocabulary has only relation symbols. Numerical predicates may vary by universe size; fixed predicates on the naturals specialize by restriction to `Fin n`. The [encoding](../CslibFrontier/Logics/FirstOrder/Encoding/Lexicographic.lean) follows (6.1)–(6.2) for each numbering; impossible lengths and incorrect headers are rejected. |
+| 6.5, Corollary 6.5 (Data complexity of FO(All) is nonuniform AC^0) | Theorem | 92 / 104 | **Covered.** `Cslib.Circuits.Boolean.ModelChecking.encodedLanguage_mem_AC0` in [FirstOrder/Encoded.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder/Encoded.lean) puts the exact language of satisfying encodings in `AC0` with the sentence, input vocabulary and family of numerical predicates fixed. |
 | 6.6, Proposition 6.6 (FO model checking in time O(‖Φ‖ · ‖A‖^k) for width k) | Theorem | 92 / 104 | **Not located.** No matching formalization located in `CslibFrontier/Logics/` or `CslibFrontier/Computability/` on this snapshot. |
 | 6.7, Theorem 6.7 (Furst–Saxe–Sipser, Ajtai: PARITY not in AC^0) | Theorem | 94 / 106 | **Covered.** `Cslib.Circuits.Boolean.Unbounded.two_pow_le_size_of_computes_parity_of_depthWith_le` in [Hastad/Sharp.lean](../CslibFrontier/Computability/Circuit/Boolean/Hastad/Sharp.lean) (`constant-depth`) and `parity_notMem_AC0` in [AC0.lean](../CslibFrontier/Computability/Circuit/Boolean/AC0.lean). |
 | 6.8, Corollary 6.8 (PARITY is not expressible in FO(All)) | Theorem | 94 / 106 | **Covered.** `Cslib.Circuits.Boolean.ModelChecking.not_eventually_forall_realize_expansion_iff_even` and `not_forall_realize_iff_even_card` in [Circuit/Boolean/FirstOrder/Parity.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder/Parity.lean) (and ordered form `Ordered.not_definable_even_card` in [Ordered/Parity.lean](../CslibFrontier/Computability/Circuit/Boolean/FirstOrder/Ordered/Parity.lean)). |

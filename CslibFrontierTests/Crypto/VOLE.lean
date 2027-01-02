@@ -9,8 +9,10 @@ module
 
 import CslibFrontier.Crypto.Protocols.AnonymousToken.RandomTarget
 import CslibFrontier.Crypto.Protocols.CircuitPSI.SilentVOLE
+import CslibFrontier.Crypto.Protocols.SigmaProtocol.Linear
 import CslibFrontier.Crypto.Protocols.UOV.Attacks
 import CslibFrontier.Crypto.Protocols.VOLE.RingMAC
+meta import CslibFrontier.Crypto.Protocols.VOLE.SPVOLE
 import CslibFrontier.Foundations.Data.ZMod.PolynomialRoots
 import Mathlib.Tactic.NormNum.Prime
 
@@ -28,7 +30,7 @@ Concrete examples over `ZMod 5` and `ZMod 7` exercising `VOLECorrelation`, `vole
 commitment (`voleCommitWitness`, `voleAdjustReceiver`), IT-MAC unforgeability
 (`voleOpen_unique_delta_of_ne`, `card_filter_voleVerifyOpening_le_one`,
 `toOuterMeasure_voleVerifyOpening_le`), the Quicksilver / VOLE degree-2 multiplication check
-(`voleMulCheck`), and `voleInTheHeadSigma`.
+(`voleMulCheck`), and `SigmaProtocol.linear`.
 -/
 
 namespace CslibFrontierTests.Crypto.VOLE
@@ -139,8 +141,7 @@ example :
       voleMulCrossTerm x vx y vy vz * delta + voleMulConstTerm vx vy :=
   voleMulCheck rfl rfl rfl (by decide)
 
--- Concrete instance of `voleInTheHeadSigma`, the linear Sigma protocol in VOLE notation, over
--- ZMod 5.
+-- Concrete instance of `SigmaProtocol.linear` over `ZMod 5`.
 section SigmaTest
 
 noncomputable abbrev linearMap5 : Unit → (Fin 2 → ZMod 5) →ₗ[ZMod 5] ZMod 5 :=
@@ -150,22 +151,54 @@ abbrev target5 : Unit → ZMod 5 := fun _ => 0
 
 noncomputable abbrev sigma5 :
     SigmaProtocol (Fin 2 → ZMod 5) Unit (ZMod 5) (ZMod 5) (Fin 2 → ZMod 5) :=
-  voleInTheHeadSigma linearMap5 target5 (Function.Embedding.refl (ZMod 5))
+  SigmaProtocol.linear linearMap5 target5 (Function.Embedding.refl (ZMod 5))
 
 example : sigma5.Complete fun x y => linearMap5 y x = target5 y :=
-  voleInTheHeadSigma_complete linearMap5 target5 (Function.Embedding.refl (ZMod 5))
+  SigmaProtocol.linear_complete linearMap5 target5 (Function.Embedding.refl (ZMod 5))
 
 example :
     sigma5.SpecialSoundness (fun x y => linearMap5 y x = target5 y)
-      (voleInTheHeadExtract (Function.Embedding.refl (ZMod 5))) :=
-  voleInTheHeadSigma_specialSoundness linearMap5 target5 (Function.Embedding.refl (ZMod 5))
+      (SigmaProtocol.linearExtract (Function.Embedding.refl (ZMod 5))) :=
+  SigmaProtocol.linear_specialSoundness linearMap5 target5 (Function.Embedding.refl (ZMod 5))
 
 example :
     sigma5.SpecialHVZK (fun x y => linearMap5 y x = target5 y)
-      (voleInTheHeadSimulate linearMap5 target5 (Function.Embedding.refl (ZMod 5))) :=
-  voleInTheHeadSigma_specialHVZK linearMap5 target5 (Function.Embedding.refl (ZMod 5))
+      (SigmaProtocol.linearSimulate linearMap5 target5 (Function.Embedding.refl (ZMod 5))) :=
+  SigmaProtocol.linear_specialHVZK linearMap5 target5 (Function.Embedding.refl (ZMod 5))
 
 end SigmaTest
+
+section SPVOLERuntimeTest
+
+set_option linter.hashCommand false
+
+private def spvoleTestPRG4 :
+    Cslib.Crypto.PRG.Generator (Cslib.BitString 4) (Cslib.BitString (2 * 4)) :=
+  ⟨fun s i =>
+    let k : Fin 4 := ⟨i.val % 4, Nat.mod_lt _ (by omega)⟩
+    let k1 : Fin 4 := ⟨(i.val + 1) % 4, Nat.mod_lt _ (by omega)⟩
+    xor (s k) (s k1)⟩
+
+-- Compiled runtime checks exercising the `@[csimp]` `O(2 ^ d)` SPVOLE peeling and level-sum
+-- implementations: `d = 12` full `spvoleSibSums -> spvolePeelCopath -> spvoleSibSumsOfCopath`
+-- roundtrip and `d = 16` deep peeling (eliminating the `Theta(3 ^ d)` closure blowup).
+#guard
+  let s : Cslib.BitString 4 := fun i => decide (i.val % 2 = 0)
+  let α : Cslib.BitString 12 := fun i => decide (i.val % 2 = 1)
+  let sib := spvoleSibSums spvoleTestPRG4 s α
+  let pk := spvolePeelCopath spvoleTestPRG4 α sib
+  let sib' := spvoleSibSumsOfCopath spvoleTestPRG4 pk
+  (List.finRange 12).all fun i =>
+    (List.finRange 4).all fun j => sib i j == sib' i j
+
+#guard
+  let α : Cslib.BitString 16 := fun i => decide (i.val % 2 = 1)
+  let sib : Fin 16 → Cslib.BitString 4 := fun l i => decide ((l.val + i.val) % 2 = 0)
+  let pk := spvolePeelCopath spvoleTestPRG4 α sib
+  let last : Fin 16 := ⟨15, by omega⟩
+  pk.copath last ⟨0, by omega⟩ == true
+
+end SPVOLERuntimeTest
 
 end CslibFrontierTests.Crypto.VOLE
 

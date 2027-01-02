@@ -1537,6 +1537,16 @@ class AgentsSizeTests(unittest.TestCase):
             parsed = bib_loader.iter_raw_entries_text("@misc{Bad}Key,\n  title = {T}\n}\n")
             self.assertEqual(len(parsed), 1)
             self.assertEqual(bib_loader.parse_bib_fields(parsed[0].body), {"title": "T"})
+            # `_find_repo_root` recognizes a shard-only checkout (`bib/` without `references.bib`).
+            with tempfile.TemporaryDirectory() as shard_only_tmp:
+                so_root = pathlib.Path(shard_only_tmp)
+                (so_root / "bib").mkdir()
+                (so_root / "bib" / "only.bib").write_text("@book{Only2026,\n}\n")
+                (so_root / "lakefile.toml").write_text('name = "x"\n')
+                (so_root / "CslibFrontier").mkdir()
+                mod = so_root / "CslibFrontier" / "Mod.lean"
+                mod.write_text("/-! [Only2026] -/\n")
+                self.assertEqual(check_hygiene._find_repo_root(mod), so_root.resolve())
 
 
 if __name__ == "__main__":

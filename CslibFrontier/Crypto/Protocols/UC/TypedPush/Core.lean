@@ -104,8 +104,8 @@ record-update equations, single-step monotonicity, and `TraceEntry.toToken` rout
 multi-step execution results live in `CslibFrontier/Crypto/Protocols/UC/TypedPush/Link.lean`:
 
 * `PortSig.dual_dual`: involutivity of `PortSig.dual`.
-* `PushComponent.isBounded_ofPure`, `EnvComponent.isBounded_ofPure`: zero-budget certificates for
-  deterministic constructors.
+* `PushComponent.isBounded_ofPure`, `EnvComponent.isBounded_ofPure`, `PushComponent.IsBounded.mono`,
+  `EnvComponent.IsBounded.mono`: zero-budget certificates and budget monotonicity.
 * `TypedSystem.replaceNode_self`, `TypedSystem.replaceNode_ne`, `SchedulerState.stepEnv_emit`,
   `SchedulerState.stepEnv_decide`, `SchedulerState.stepNode_emit`, `SchedulerState.stepNode_yield`,
   `SchedulerState.stepNode_halt`: simp equations for system updates and scheduler rows.
@@ -206,6 +206,11 @@ theorem PushComponent.isBounded_ofPure {sig : PortSig} (S : Type) (s₀ : S)
     (PushComponent.ofPure S s₀ step).IsBounded 0 :=
   ⟨OracleComp.IsCostBounded.pure _ 0, fun _ _ => OracleComp.IsCostBounded.pure _ 0⟩
 
+/-- Enlarging the sampling-call budget preserves `PushComponent.IsBounded`. -/
+theorem PushComponent.IsBounded.mono {sig : PortSig} {C : PushComponent sig} {t₁ t₂ : ℕ}
+    (h : C.IsBounded t₁) (hle : t₁ ≤ t₂) : C.IsBounded t₂ :=
+  ⟨h.1.mono hle, fun inp s => (h.2 inp s).mono hle⟩
+
 /-- Delivery activating the distinguished environment component `Z`. -/
 inductive EnvDelivery (sig : PortSig) : Type where
   /-- Initial activation carrying auxiliary input `aux`. -/
@@ -256,6 +261,11 @@ theorem EnvComponent.isBounded_ofPure {sig : PortSig} (S : Type) (s₀ : S)
     (step : EnvDelivery sig → S → EnvOutcome sig × S) :
     (EnvComponent.ofPure S s₀ step).IsBounded 0 :=
   ⟨OracleComp.IsCostBounded.pure _ 0, fun _ _ => OracleComp.IsCostBounded.pure _ 0⟩
+
+/-- Enlarging the sampling-call budget preserves `EnvComponent.IsBounded`. -/
+theorem EnvComponent.IsBounded.mono {sig : PortSig} {Z : EnvComponent sig} {t₁ t₂ : ℕ}
+    (h : Z.IsBounded t₁) (hle : t₁ ≤ t₂) : Z.IsBounded t₂ :=
+  ⟨h.1.mono hle, fun d s => (h.2 d s).mono hle⟩
 
 /-! ### Static well-typed wiring and systems -/
 

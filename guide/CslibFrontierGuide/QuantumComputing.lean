@@ -39,9 +39,9 @@ answers cancel.
 
 This chapter introduces quantum states, gates and circuits, and an algorithm that needs fewer looks
 at its input than any deterministic one. It ends with the class `BQP` of problems that quantum
-computers can solve in polynomial time, and Shor's algorithm for factoring integers. No knowledge of
-physics is needed. We use vectors and matrices of complex numbers, and the bit strings and
-distributions from the chapter {ref "bit-strings-and-probability"}[Bit Strings and Probability].
+computers can solve in polynomial time, Shor's algorithm for factoring integers, and the limits of
+Grover search. No knowledge of physics is needed. We use vectors and matrices of complex numbers,
+and the bit strings and distributions from the chapter {ref "bit-strings-and-probability"}[Bit Strings and Probability].
 
 ```
 import CslibFrontier.Algorithms.Quantum.ShorDecision
@@ -52,6 +52,7 @@ import CslibFrontier.Computability.Complexity.Classes.BQP.Counting
 import CslibFrontier.Computability.Complexity.Classes.Counting.Space
 import CslibFrontier.Computability.Complexity.Classes.QMA.MA
 import CslibFrontier.Computability.QueryComplexity.Quantum.DeutschJozsa
+import CslibFrontier.Computability.QueryComplexity.Quantum.Grover
 
 open Cslib Cslib.Quantum Cslib.QueryComplexity Cslib.BitString
 ```
@@ -495,14 +496,87 @@ example : DISCRETE_LOG ∈ BQP encDiscreteLogBoundInstance :=
   DISCRETE_LOG_mem_BQP
 ```
 
+# How Far Can Grover's Speedup Go?
+%%%
+tag := "quantum-grover-limit"
+%%%
+
+Can a black-box quantum search keep improving from square-root queries to
+constant queries?
+
+*Answer.* Not in the black-box model used here. If exactly one of `N`
+positions is marked and `N ≥ 2`, Grover's algorithm finds it with probability
+at least `1 - 1/N` using `O(√N)` queries. The BBBV hybrid argument proves that
+every algorithm which succeeds with probability at least `2/3` on all `N`
+possible marked positions needs `Ω(√N)` queries. The two results therefore
+match up to constants (for `N ≥ 3`, `1 - 1/N ≥ 2/3`). With just one position,
+the marked position is known without querying.
+
+## Grover search: the upper bound
+%%%
+tag := "quantum-grover-upper-bound"
+%%%
+
+The promise matters. The input to the upper bound is {name}`marked` `z`, the
+Boolean function which is true only at `z`. The algorithm begins in the
+uniform state, alternates a phase query with a reflection, and measures the
+query register. For four positions, the theorem's lower bound is
+`1 - 1/4 = 3/4`. The exact success formula ({name}`regProb_run_grover`) shows that one query
+actually succeeds with certainty in this case.
+
+The general theorem {name}`grover_success` chooses
+`⌊π / (4 * arcsin (1 / √N))⌋` queries. It proves both that the marked
+position is returned with probability at least `1 - 1/N` and that the number
+of queries is at most `π√N/4`. Its source mapping follows
+[Grover's algorithm][grover-paper] and the tighter analysis of
+[Boyer, Brassard, Høyer and Tapp][bbht-paper].
+
+## The hybrid argument: the lower bound
+%%%
+tag := "quantum-grover-lower-bound"
+%%%
+
+Could a different quantum algorithm do better? The lower bound allows arbitrary
+input-independent isometries between queries and an arbitrary finite workspace `W`.
+It assumes that one fixed algorithm and unit initial state return every possible
+marked position with probability at least `2/3`. Then
+{name}`card_sub_two_le` proves
+
+> `N - 2 ≤ 144 T²`.
+
+Why does limited querying force this bound? Compare the final state for each
+marked input with the final state for the all-zero input. The latter is a
+comparison input, not a member of the search promise. For all but at most two
+indices, its probability of returning that index is at most `1/3`. Success with
+probability at least `2/3` on the corresponding marked input then forces a
+state-vector distance of at least `1/6` ({name}`regProb_sub_le`). But the sum of
+these squared distances is at most `4 T²` ({name}`sum_sq_norm_run_sub_le`). Hence
+`(N - 2)/36 ≤ 4 T²`, in real arithmetic, giving the displayed lower bound.
+
+Even its coarse explicit constant makes the consequence visible. At
+`N = 146` and `T = 0`, the checked inequality would read `144 ≤ 0`.
+Therefore a zero-query algorithm cannot meet the uniform success hypothesis.
+
+This comparison charges only calls to the oracle. The isometries between calls
+are free, and {name}`grover` is a noncomputable mathematical construction.
+So this is a tight theorem about *query complexity*, not by itself a
+uniform-circuit or wall-clock implementation theorem. It also does not rule out
+faster algorithms for inputs with additional structure or a different promise.
+
+The upper-bound proof and its source comparison are in the
+[Grover module][grover-source]. The lower-bound proof is the
+[BBBV hybrid argument][search-source], with its model and constants stated in
+the module docstring. The linked declarations are checked by Lean; the
+proof explanation and numerical consequences above are derivations from them.
+The historical explanation comes from the source mappings.
+
 # Where to Go Next
 %%%
 tag := "quantum-next"
 %%%
 
-* *Searching.* Grover's algorithm finds one marked item among `N` with at most `π * √N / 4` queries
-  and probability at least `1 - 1 / N` ({name}`grover_success`). No quantum algorithm can find
-  every item reliably with much fewer than `√N` queries ({name}`card_sub_two_le`).
+* *Searching.* Compare the exact upper and lower bounds for one marked item in
+  {ref "quantum-grover-limit"}[How Far Can Grover's Speedup Go?].
 * *Teleportation.* {name}`teleportation` moves the state of a qubit with an entangled pair and two
   ordinary bits.
 * *Checking quantum proofs.* {name}`QMA` is the quantum version of {name}`NP`: the proof is a
@@ -517,6 +591,10 @@ tag := "quantum-next"
 
 The [reference manual][quantum-manual] describes the circuit model and the classes in more detail.
 
+[grover-paper]: https://arxiv.org/abs/quant-ph/9605043
+[bbht-paper]: https://arxiv.org/abs/quant-ph/9605034
+[grover-source]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Grover.lean
+[search-source]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Search.lean
 [teleportation]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/Circuit/Quantum/Teleportation.lean
 [simon]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Simon.lean
 [quantum-manual]: https://github.com/cslib-community/cslib-frontier/blob/main/manual/circuits-logic-and-other-models/algebraic-and-quantum.md

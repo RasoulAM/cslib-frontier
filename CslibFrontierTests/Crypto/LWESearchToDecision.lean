@@ -9,6 +9,7 @@ import CslibFrontier.Crypto.Computational.LWE.Module
 import CslibFrontier.Crypto.Computational.LWE.SearchToDecision
 import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Concrete
 import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient
+import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Quantum
 import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.WorstCase
 import CslibFrontier.Crypto.Computational.LWE.Trapdoor.FRD
 import CslibFrontier.Crypto.Computational.LWE.Trapdoor.FRDPolyTime
@@ -262,6 +263,13 @@ theorem not_primeDecisionLWE_const :
           posGapDistinguisher)) = fun _ => (4⁻¹ : ℝ≥0) := funext hadv
   rw [heq] at hneg
   exact not_negligible_const (by norm_num) hneg
+
+/-- Nonvacuity witness for `QuantumPrimeDecisionLWE`: at fixed dimension `n = 1`, sample count
+`m = 1`, modulus `q = 2`, and zero noise, refutes `QuantumPrimeDecisionLWE` via
+`QuantumPrimeDecisionLWE.toPrimeDecisionLWE` and `not_primeDecisionLWE_const`. -/
+theorem not_quantumPrimeDecisionLWE_const :
+    ¬ QuantumPrimeDecisionLWE (fun _ => 1) (fun _ => 1) (fun _ => 2) (fun _ => PMF.pure 0) :=
+  fun h => not_primeDecisionLWE_const h.toPrimeDecisionLWE
 
 /-- Nonvacuity witness for `PrimeSearchLWE`: for fixed dimension `n = 1` and modulus `q = 2`,
 guessing the constant zero secret vector succeeds with probability `1 / 2`. -/

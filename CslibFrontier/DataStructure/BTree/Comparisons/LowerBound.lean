@@ -8,9 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.DataStructure.BTree.Comparisons.BinarySearch
-import Mathlib.Data.Fintype.EquivFin
-import Mathlib.Order.Sum.Order
-import Mathlib.SetTheory.Cardinal.Order
 
 /-!
 # Comparison lower bound for B-tree rank search
@@ -34,14 +31,18 @@ positions `0, …, n` of `xs` defines `n + 1` linear orders on `α`. Every one o
 these `n + 1` linear orders keeps `xs` strictly increasing while giving `k` a distinct rank in
 `{0, …, n}`. Applying `FreeM.exists_countQueries_ge_clog` to the binary-response query type
 `LEQuery α` shows that at least one of those `n + 1` oracles forces `⌈log₂(n + 1)⌉` comparisons
-(`rank_lowerBound_infinite`). Bulk-loading `n` distinct keys via `ofSortedList` lifts this
-per-tree bound to `Cslib.Query.LowerBound` both over arbitrary `BTree α β × α` inputs
+(`rank_lowerBound_infinite`, returning the fresh key `k`, the witnessing `LinearOrder α`, and
+the strict sortedness of `xs` under that order). Bulk-loading `n` distinct keys via `ofSortedList`
+lifts this per-tree bound to `Cslib.Query.LowerBound` both over arbitrary `BTree α β × α` inputs
 (`IsRank.lowerBound_infinite`, requiring no ambient order on `α`) and over well-formed trees
 `WFInput α β t` of minimum degree `t ≥ 2` (`IsRank.lowerBound_wfInput_infinite`, matching
-`rankBinQ_upperBound_size` so `LowerBound.le_upperBound` applies directly). The trees come from
-`exists_isWF_toList_map_snd_eq`, which bulk-loads any prescribed list of values under distinct
-increasing keys; the form over arbitrary inputs follows from the well-formed one under any linear
-order on `α`.
+`rankBinQ_upperBound_size` so `LowerBound.le_upperBound` applies directly). Because
+`Cslib.Query.LowerBound` quantifies existentially over arbitrary `LEQuery α` oracles (and inputs
+of size at most `n`), the lifted bounds compose with all-oracle upper bounds; the witnessing
+linear order varies with the program and is not in general the ambient `[LinearOrder α]`. The trees
+come from `exists_isWF_toList_map_snd_eq`, which bulk-loads any prescribed list of values under
+distinct increasing keys; the form over arbitrary inputs follows from the well-formed one under any
+linear order on `α`.
 
 This module covers comparison-based `rank` in `FreeM (LEQuery α)` (not machine-instruction lower
 bounds). The companion comparison lower bound for `lookup`, in
@@ -60,7 +61,8 @@ equality is outside the oracle and a lookup program can be correct without askin
   and binary in-node B-tree rank queries satisfy `IsRank`.
 * `Cslib.DataStructure.BTree.rank_lowerBound_infinite`: on any tree of size `n` with distinct
   keys over an infinite key type, any `IsRank` program makes at least `⌈log₂(n + 1)⌉`
-  comparisons on some query key and comparison oracle.
+  comparisons on some fresh query key `k` and linear-order oracle `orderOracle` that strictly
+  orders the tree's keys.
 * `Cslib.DataStructure.BTree.IsRank.lowerBound_infinite`: `Cslib.Query.LowerBound` of
   `⌈log₂(n + 1)⌉` over `BTree α β × α` with size `p.1.size`.
 * `Cslib.DataStructure.BTree.IsRank.lowerBound_wfInput_infinite`: `Cslib.Query.LowerBound` of
@@ -178,12 +180,16 @@ private theorem pairwise_prefixOrder {L : List α} (h : L.Nodup) :
 
 /-- **Per-tree comparison lower bound for rank.** On any B-tree `tree` with distinct keys over an
 infinite key type `α`, any `IsRank` program makes at least `⌈log₂(tree.size + 1)⌉` comparisons
-for some query key `k` and comparison oracle. -/
+for some fresh query key `k ∉ tree.toList.map Prod.fst` and some linear order `lo : LinearOrder α`
+under which `tree.toList.map Prod.fst` is strictly increasing, queried through
+`@orderOracle α lo`. -/
 theorem rank_lowerBound_infinite [Infinite α]
     {rankProg : α → BTree α β → FreeM (LEQuery α) ℕ} (h_corr : IsRank rankProg)
     (tree : BTree α β) (h_nodup : (tree.toList.map Prod.fst).Nodup) :
-    ∃ (k : α) (oracle : {ι : Type} → LEQuery α ι → ι),
-      Nat.clog 2 (tree.size + 1) ≤ (rankProg k tree).countQueries oracle := by
+    ∃ (k : α) (lo : LinearOrder α),
+      k ∉ tree.toList.map Prod.fst ∧
+      (tree.toList.map Prod.fst).Pairwise (@LT.lt α lo.toLT) ∧
+      Nat.clog 2 (tree.size + 1) ≤ (rankProg k tree).countQueries (@orderOracle α lo) := by
   let xs := tree.toList.map Prod.fst
   have hxs : xs.length = tree.size := by simp [xs, ← length_toList]
   obtain ⟨k, hk⟩ : ∃ k : α, k ∉ xs := by
@@ -197,15 +203,17 @@ theorem rank_lowerBound_infinite [Infinite α]
     List.perm_middle.nodup_iff.mpr (by
       rw [splitKeys i, List.nodup_cons]
       exact ⟨hk, h_nodup⟩)
+  have hxsSorted (i : Fin (tree.size + 1)) :
+      xs.Pairwise (@LT.lt α (prefixOrder (hnodup i)).toLT) := by
+    rw [← splitKeys i]
+    exact (pairwise_prefixOrder (hnodup i)).sublist
+      ((List.sublist_cons_self k (afterKeys i)).append_left (beforeKeys i))
   let progOracles (i : Fin (tree.size + 1)) := @orderOracle α (prefixOrder (hnodup i))
   have eval_eq (i : Fin (tree.size + 1)) : (rankProg k tree).eval (progOracles i) = i := by
     let _ := prefixOrder (hnodup i)
     have hsorted := pairwise_prefixOrder (hnodup i)
-    have hxsSorted : xs.Pairwise (· < ·) := by
-      rw [← splitKeys i]
-      exact hsorted.sublist ((List.sublist_cons_self k (afterKeys i)).append_left (beforeKeys i))
     rw [h_corr.correct k tree (progOracles i) (· ≤ ·) (fun _ _ => rfl)
-      (hxsSorted.imp fun h => lt_iff_le_not_ge.mp h)]
+      ((hxsSorted i).imp fun h => lt_iff_le_not_ge.mp h)]
     simp only [← lt_iff_le_not_ge, ← List.countP_eq_length_filter]
     change tree.toList.countP ((fun x : α => decide (x < k)) ∘ Prod.fst) = (i : ℕ)
     rw [← List.countP_map, List.countP_eq_length_filter]
@@ -222,12 +230,17 @@ theorem rank_lowerBound_infinite [Infinite α]
   obtain ⟨i, hi⟩ := FreeM.exists_countQueries_ge_clog 2 LEQuery.cardResponse_le_two
     (rankProg k tree) progOracles (by omega)
     fun i j h => Fin.ext ((eval_eq i).symm.trans (h.trans (eval_eq j)))
-  exact ⟨k, progOracles i, hi⟩
+  exact ⟨k, prefixOrder (hnodup i), hk, hxsSorted i, hi⟩
 
 /-- **Comparison lower bound for B-tree rank over well-formed inputs (`WFInput`).** When `2 ≤ t`,
 any `IsRank` program restricted to well-formed B-trees of minimum degree `t` (`WFInput α β t`,
 matching `rankBinQ_upperBound_size`) still has worst-case comparison query complexity at least
-`⌈log₂(n + 1)⌉` at every input size `n`. -/
+`⌈log₂(n + 1)⌉` at every input size `n`.
+
+Note that `Cslib.Query.LowerBound` quantifies over arbitrary `LEQuery α` oracles (and inputs of
+size at most `n`) so it composes with all-oracle upper bounds via `LowerBound.le_upperBound`;
+the witnessing oracle supplied by `rank_lowerBound_infinite` is a linear-order oracle that strictly
+sorts the tree's keys, not in general the ambient `[LinearOrder α]` used by `IsWF`. -/
 theorem IsRank.lowerBound_wfInput_infinite [LinearOrder α] [Infinite α] [Nonempty β]
     {t : ℕ} (ht : 2 ≤ t) {rankProg : α → BTree α β → FreeM (LEQuery α) ℕ}
     (h_corr : IsRank rankProg) :
@@ -237,12 +250,16 @@ theorem IsRank.lowerBound_wfInput_infinite [LinearOrder α] [Infinite α] [Nonem
   obtain ⟨tree, hwf, hsize, hnodup, -⟩ :=
     exists_isWF_toList_map_snd_eq (α := α) ht (List.replicate n (Classical.arbitrary β))
   rw [List.length_replicate] at hsize
-  obtain ⟨k, oracle, hi⟩ := rank_lowerBound_infinite h_corr tree hnodup
-  exact ⟨⟨(tree, k), hwf⟩, hsize.le, oracle, hsize ▸ hi⟩
+  obtain ⟨k, lo, -, -, hi⟩ := rank_lowerBound_infinite h_corr tree hnodup
+  exact ⟨⟨(tree, k), hwf⟩, hsize.le, @orderOracle α lo, hsize ▸ hi⟩
 
 /-- **Comparison lower bound for B-tree rank (`Cslib.Query.LowerBound`).** Any `IsRank` program on
 an infinite key type `α` and nonempty value type `β` has worst-case comparison query complexity at
-least `⌈log₂(n + 1)⌉` on trees of size at most `n`. -/
+least `⌈log₂(n + 1)⌉` on trees of size at most `n`.
+
+As a `Cslib.Query.LowerBound`, the existential oracle ranges over arbitrary `LEQuery α` oracles
+(matching all-oracle `UpperBound`s); for a per-tree witness guaranteed to be a linear-order oracle
+strictly sorting the tree, use `rank_lowerBound_infinite`. -/
 theorem IsRank.lowerBound_infinite [Infinite α] [Nonempty β]
     {rankProg : α → BTree α β → FreeM (LEQuery α) ℕ} (h_corr : IsRank rankProg) :
     LowerBound (fun p : BTree α β × α => rankProg p.2 p.1) (fun p => p.1.size)

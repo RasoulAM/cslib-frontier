@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.Curves.Curve25519
+public import CslibFrontier.Crypto.Primitives.Hash.Keccak
 public import CslibFrontier.Crypto.Primitives.Hash.SHA2
 public import CslibFrontier.Crypto.Protocols.KEM.MLKEM
 public import CslibFrontier.Crypto.Protocols.SSH.Wire
@@ -40,19 +41,26 @@ In both methods:
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.SSH.HybridKexMethod`, `mlkem768x25519Sha256`, `sntrup761x25519Sha512`:
-  method parameter records and canonical RFC 10042 / RFC 9941 instantiations.
+* `Cslib.Crypto.Protocols.SSH.HybridKexMethod`, `HybridKexMethod.Valid`, `mlkem768x25519Sha256`,
+  `sntrup761x25519Sha512`: method parameter records, validity invariant, and canonical RFC 10042 /
+  RFC 9941 instantiations.
 * `Cslib.Crypto.Protocols.SSH.HybridClientInit`, `encodeCInit`, `decodeCInit`,
   `HybridServerReply`, `encodeSReply`, `decodeSReply`: concatenated hybrid KEX wire payloads.
 * `Cslib.Crypto.Protocols.SSH.isAllZeroBytes`, `combineSharedSecret`: combined secret derivation
   `K = HASH(K_PQ ‖ K_CL)` with all-zero classical shared-secret rejection.
 * `Cslib.Crypto.Protocols.SSH.ExchangeHashInput`, `encodeExchangeHashInput`, `computeExchangeHash`:
   8-field RFC 10042 / RFC 9941 exchange hash framing.
-* `Cslib.Crypto.Protocols.SSH.KeyLabel`, `deriveKeyInitial`, `deriveKeyExpand`, `deriveKey64`:
-  RFC 4253 Section 7.2 key derivation and 64-byte OpenSSH ChaCha20-Poly1305 key expansion.
+* `Cslib.Crypto.Protocols.SSH.KeyLabel`, `deriveKeyInitial`, `deriveKeyExpand`,
+  `deriveKeyExpandLoop`, `deriveKeyN`, `deriveKey64`: RFC 4253 Section 7.2 key derivation and
+  arbitrary-length / 64-byte OpenSSH ChaCha20-Poly1305 key expansion.
+* `Cslib.Crypto.Protocols.SSH.bits256ToBytes`: FIPS 203 Section 4.2.1 Algorithm 3 LSB-first
+  256-bit shared-secret serialization reusing `Cslib.Crypto.Keccak.bitsToByteLE`.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.SSH.valid_mlkem768x25519Sha256`,
+  `Cslib.Crypto.Protocols.SSH.valid_sntrup761x25519Sha512`: validity of the RFC 10042 and RFC 9941
+  method instantiations.
 * `Cslib.Crypto.Protocols.SSH.decodeCInit_encodeCInit`, `decodeSReply_encodeSReply`,
   `encodeCInit_injective`, `encodeSReply_injective`: round-trip and injectivity of `C_INIT` and
   `S_REPLY` framing.
@@ -62,6 +70,11 @@ In both methods:
   transcript injectivity of `encodeExchangeHashInput`.
 * `Cslib.Crypto.Protocols.SSH.KeyLabel.toByte_injective`, `deriveKeyInitialInput_injective`:
   domain separation across SSH key labels `'A'`–`'F'`.
+* `Cslib.Crypto.Protocols.SSH.length_deriveKeyN`, `length_deriveKey64`,
+  `exists_deriveKeyN_of_valid`, `deriveKeyN_eq_none_of_hashLen_zero`: exact output length,
+  validity-backed completeness, and zero-length hash rejection for RFC 4253 Section 7.2 expansion.
+* `Cslib.Crypto.Protocols.SSH.bits256ToBytes_eq_fixedBytesEquivBitsLE_symm`: agreement of
+  `bits256ToBytes` with `Cslib.Crypto.Keccak.fixedBytesEquivBitsLE 32`.
 * `Cslib.Crypto.Protocols.SSH.hybridKex_x25519_agreement`,
   `Cslib.Crypto.Protocols.SSH.hybridKex_mlkem_x25519_agreement`: honest client–server agreement
   reusing `Cslib.Crypto.Curve25519.x25519_dh_comm` and
@@ -80,7 +93,7 @@ In both methods:
 * [National Institute of Standards and Technology, *Secure Hash Standard*, FIPS PUB 180-4,
   August 2015][NISTFIPS1804].
 * [NIST, *Module-Lattice-Based Key-Encapsulation Mechanism Standard*, FIPS 203][NISTFIPS203],
-  Section 7.
+  Section 4.2.1 (Algorithm 3) and Section 7.
 -/
 
 @[expose] public section
@@ -148,6 +161,24 @@ theorem length_mlkem768x25519Sha256_hashBytes (bs : List Byte) :
 theorem length_sntrup761x25519Sha512_hashBytes (bs : List Byte) :
     (sntrup761x25519Sha512.hashBytes bs).length = sntrup761x25519Sha512.hashLen :=
   length_sha512Bytes bs
+
+/-- Validity invariant for an SSH hybrid KEX method: the declared digest length `hashLen` is
+strictly positive and `hashBytes` always produces digests of exact length `hashLen`. -/
+structure HybridKexMethod.Valid (m : HybridKexMethod) : Prop where
+  /-- The hash output length is strictly positive. -/
+  hashLen_pos : 0 < m.hashLen
+  /-- `hashBytes` always outputs exactly `hashLen` bytes. -/
+  hashBytes_length : ∀ bs, (m.hashBytes bs).length = m.hashLen
+
+/-- `mlkem768x25519Sha256` satisfies `HybridKexMethod.Valid`. -/
+theorem valid_mlkem768x25519Sha256 : mlkem768x25519Sha256.Valid where
+  hashLen_pos := by decide
+  hashBytes_length := length_sha256Bytes
+
+/-- `sntrup761x25519Sha512` satisfies `HybridKexMethod.Valid`. -/
+theorem valid_sntrup761x25519Sha512 : sntrup761x25519Sha512.Valid where
+  hashLen_pos := by decide
+  hashBytes_length := length_sha512Bytes
 
 /-! ### 2. `C_INIT`, `S_REPLY`, and SSH hybrid KEX message framing -/
 
@@ -400,53 +431,195 @@ def deriveKeyExpand (m : HybridKexMethod) (sharedK exchangeH prevBlocks : List B
     Option (List Byte) :=
   (encodeSSHString sharedK).map fun kEnc => m.hashBytes (kEnc ++ exchangeH ++ prevBlocks)
 
-/-- Derive a 64-byte symmetric key (as required by OpenSSH `chacha20-poly1305@openssh.com`):
-* if `m.hashLen ≥ 64` (e.g., SHA-512 in RFC 9941), take the first 64 bytes of `K1`;
-* otherwise (e.g., 32-byte SHA-256 in RFC 10042), expand via `K1 ‖ K2` where
-  `K2 = HASH(string(K) ‖ H ‖ K1)` and take the first 64 bytes. -/
+/-- Iteratively expand RFC 4253 Section 7.2 key material `K_1 ‖ K_2 ‖ …` for at most `fuel`
+additional `deriveKeyExpand` blocks until at least `targetLen` bytes are accumulated, returning
+`none` if any block fails to produce exact length `m.hashLen`. -/
+def deriveKeyExpandLoop (m : HybridKexMethod) (sharedK exchangeH : List Byte)
+    (targetLen : ℕ) : ℕ → List Byte → Option (List Byte)
+  | 0, acc => some acc
+  | fuel + 1, acc =>
+    if targetLen ≤ acc.length then
+      some acc
+    else
+      (deriveKeyExpand m sharedK exchangeH acc).bind fun next =>
+        if next.length = m.hashLen then
+          deriveKeyExpandLoop m sharedK exchangeH targetLen fuel (acc ++ next)
+        else
+          none
+
+/-- Derive an `n`-byte symmetric key per RFC 4253 Section 7.2: compute
+`K1 = HASH(string(K) ‖ H ‖ X ‖ session_id)` and iteratively expand via
+`K_{i+1} = HASH(string(K) ‖ H ‖ K1 ‖ … ‖ Ki)` until at least `n` bytes are accumulated, then
+take the first `n` bytes. Returns `none` if `m.hashLen = 0`, if `sharedK` reaches `2 ^ 32` bytes,
+or if any hash block fails to produce exact length `m.hashLen` (preventing silently truncated
+outputs). -/
+def deriveKeyN (n : ℕ) (m : HybridKexMethod) (sharedK exchangeH sessionId : List Byte)
+    (lbl : KeyLabel) : Option (List Byte) :=
+  if m.hashLen = 0 then
+    none
+  else
+    (deriveKeyInitial m sharedK exchangeH sessionId lbl).bind fun k1 =>
+      if k1.length = m.hashLen then
+        (deriveKeyExpandLoop m sharedK exchangeH n n k1).bind fun acc =>
+          if n ≤ acc.length then some (acc.take n) else none
+      else
+        none
+
+/-- Derive a 64-byte symmetric key (as required by OpenSSH `chacha20-poly1305@openssh.com`) via
+`deriveKeyN 64`: returns `K1.take 64` when `64 ≤ m.hashLen` (e.g., SHA-512 in RFC 9941) and
+iteratively expands `K1 ‖ K2 ‖ …` when `m.hashLen < 64` (e.g., SHA-256 in RFC 10042), returning
+`none` when `m.hashLen = 0` or any hash block fails to produce `m.hashLen` bytes. -/
 def deriveKey64 (m : HybridKexMethod) (sharedK exchangeH sessionId : List Byte)
     (lbl : KeyLabel) : Option (List Byte) :=
-  (deriveKeyInitial m sharedK exchangeH sessionId lbl).bind fun k1 =>
-    if 64 ≤ m.hashLen then
-      some (k1.take 64)
-    else
-      (deriveKeyExpand m sharedK exchangeH k1).map fun k2 => (k1 ++ k2).take 64
+  deriveKeyN 64 m sharedK exchangeH sessionId lbl
+
+/-- `deriveKeyN` rejects any method with zero declared digest length (`m.hashLen = 0`). -/
+theorem deriveKeyN_eq_none_of_hashLen_zero (n : ℕ) {m : HybridKexMethod} (h0 : m.hashLen = 0)
+    (sharedK exchangeH sessionId : List Byte) (lbl : KeyLabel) :
+    deriveKeyN n m sharedK exchangeH sessionId lbl = none := by
+  simp only [deriveKeyN, h0, ↓reduceIte]
+
+/-- Any successful `deriveKeyN n` output has exact byte length `n`. -/
+theorem length_deriveKeyN {n : ℕ} {m : HybridKexMethod}
+    {sharedK exchangeH sessionId key : List Byte} {lbl : KeyLabel}
+    (h : deriveKeyN n m sharedK exchangeH sessionId lbl = some key) :
+    key.length = n := by
+  simp only [deriveKeyN] at h
+  by_cases hzero : m.hashLen = 0
+  · simp only [hzero, ↓reduceIte, reduceCtorEq] at h
+  · simp only [hzero, ↓reduceIte, Option.bind_eq_some_iff] at h
+    obtain ⟨k1, _, hmid⟩ := h
+    by_cases hk1 : k1.length = m.hashLen
+    · simp only [hk1, ↓reduceIte, Option.bind_eq_some_iff] at hmid
+      obtain ⟨acc, _, hret⟩ := hmid
+      by_cases hle : n ≤ acc.length
+      · simp only [hle, ↓reduceIte, Option.some.injEq] at hret
+        rw [← hret]
+        exact List.length_take_of_le hle
+      · simp only [hle, ↓reduceIte, reduceCtorEq] at hret
+    · simp only [hk1, ↓reduceIte, reduceCtorEq] at hmid
+
+/-- Any successful `deriveKey64` output has exact byte length `64`, covering
+`mlkem768x25519Sha256`, `sntrup761x25519Sha512`, and arbitrary methods. -/
+theorem length_deriveKey64 {m : HybridKexMethod}
+    {sharedK exchangeH sessionId key64 : List Byte} {lbl : KeyLabel}
+    (h : deriveKey64 m sharedK exchangeH sessionId lbl = some key64) :
+    key64.length = 64 :=
+  length_deriveKeyN h
 
 /-- For `mlkem768x25519Sha256`, `deriveKey64` returns exactly 64 bytes whenever
 `sharedK.length < 2 ^ 32`. -/
 theorem length_deriveKey64_mlkem {sharedK exchangeH sessionId key64 : List Byte} {lbl : KeyLabel}
     (h : deriveKey64 mlkem768x25519Sha256 sharedK exchangeH sessionId lbl = some key64) :
-    key64.length = 64 := by
-  simp only [deriveKey64, deriveKeyInitial, deriveKeyInitialInput, deriveKeyExpand,
-    mlkem768x25519Sha256, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-  obtain ⟨k1, ⟨_, ⟨_, _, rfl⟩, rfl⟩, hrest⟩ := h
-  simp only [show ¬ (64 ≤ 32) by decide, ↓reduceIte, Option.map_eq_some_iff] at hrest
-  obtain ⟨k2, ⟨_, _, rfl⟩, rfl⟩ := hrest
-  simp only [List.length_take, List.length_append, length_sha256Bytes]
-  omega
+    key64.length = 64 :=
+  length_deriveKey64 h
+
+/-- Any `HybridKexMethod.Valid` method succeeds on `deriveKeyN n` whenever
+`sharedK.length < 2 ^ 32`, returning an exact `n`-byte key. -/
+theorem exists_deriveKeyN_of_valid {n : ℕ} {m : HybridKexMethod} (hm : m.Valid)
+    {sharedK exchangeH sessionId : List Byte} (hk : sharedK.length < 2 ^ 32) (lbl : KeyLabel) :
+    ∃ key, deriveKeyN n m sharedK exchangeH sessionId lbl = some key ∧ key.length = n := by
+  have hEnc : encodeSSHString sharedK = some (encodeSSHStringBytes sharedK) :=
+    encodeSSHString_eq_some_bytes hk
+  have haux : ∀ (fuel : ℕ) (acc : List Byte),
+      n ≤ acc.length + fuel * m.hashLen →
+      ∃ out, deriveKeyExpandLoop m sharedK exchangeH n fuel acc = some out ∧
+        n ≤ out.length := by
+    intro fuel
+    induction fuel with
+    | zero =>
+      intro acc hle
+      exact ⟨acc, rfl, by simpa only [Nat.zero_mul, Nat.add_zero] using hle⟩
+    | succ fuel ih =>
+      intro acc hle
+      simp only [deriveKeyExpandLoop]
+      split_ifs with hacc
+      · exact ⟨acc, rfl, hacc⟩
+      · have hexp : deriveKeyExpand m sharedK exchangeH acc =
+            some (m.hashBytes (encodeSSHStringBytes sharedK ++ exchangeH ++ acc)) := by
+          simp only [deriveKeyExpand, hEnc, Option.map_some]
+        have hbl : (m.hashBytes (encodeSSHStringBytes sharedK ++ exchangeH ++ acc)).length =
+            m.hashLen := hm.hashBytes_length _
+        simp only [hexp, Option.bind_some, hbl, ↓reduceIte]
+        refine ih _ ?_
+        rw [List.length_append, hbl]
+        have hmul : (fuel + 1) * m.hashLen = m.hashLen + fuel * m.hashLen := by
+          rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+        omega
+  have hne : m.hashLen ≠ 0 := Nat.ne_of_gt hm.hashLen_pos
+  have hinit : deriveKeyInitial m sharedK exchangeH sessionId lbl =
+      some (m.hashBytes (encodeSSHStringBytes sharedK ++ exchangeH ++ [lbl.toByte] ++
+        sessionId)) := by
+    simp only [deriveKeyInitial, deriveKeyInitialInput, hEnc, Option.map_some]
+  have hk1Len : (m.hashBytes (encodeSSHStringBytes sharedK ++ exchangeH ++ [lbl.toByte] ++
+      sessionId)).length = m.hashLen := hm.hashBytes_length _
+  have hbound : n ≤ (m.hashBytes (encodeSSHStringBytes sharedK ++ exchangeH ++ [lbl.toByte] ++
+      sessionId)).length + n * m.hashLen := by
+    have hmul : n ≤ n * m.hashLen := Nat.le_mul_of_pos_right n hm.hashLen_pos
+    omega
+  obtain ⟨out, hout, houtLen⟩ := haux n _ hbound
+  refine ⟨out.take n, ?_, List.length_take_of_le houtLen⟩
+  simp only [deriveKeyN, hne, ↓reduceIte, hinit, Option.bind_some, hk1Len, hout, houtLen]
 
 /-! ### 5. End-to-end honest client–server agreement (ML-KEM + X25519) -/
 
 /-- Serialize a 256-bit boolean vector (such as an `MLKEM` shared secret `Fin 256 → Bool`) into a
-32-byte big-endian byte list. -/
+32-byte list using NIST FIPS 203 Section 4.2.1 Algorithm 3 (`BitsToBytes`)
+least-significant-bit-first ordering within each byte (bit `8 * i + j` carries weight `2 ^ j`),
+reusing `Cslib.Crypto.Keccak.bitsToByteLE`. -/
 def bits256ToBytes (bits : Fin 256 → Bool) : List Byte :=
   List.ofFn fun i : Fin 32 =>
-    let b0 : ℕ := if bits ⟨8 * i.val, by omega⟩ then 128 else 0
-    let b1 : ℕ := if bits ⟨8 * i.val + 1, by omega⟩ then 64 else 0
-    let b2 : ℕ := if bits ⟨8 * i.val + 2, by omega⟩ then 32 else 0
-    let b3 : ℕ := if bits ⟨8 * i.val + 3, by omega⟩ then 16 else 0
-    let b4 : ℕ := if bits ⟨8 * i.val + 4, by omega⟩ then 8 else 0
-    let b5 : ℕ := if bits ⟨8 * i.val + 5, by omega⟩ then 4 else 0
-    let b6 : ℕ := if bits ⟨8 * i.val + 6, by omega⟩ then 2 else 0
-    let b7 : ℕ := if bits ⟨8 * i.val + 7, by omega⟩ then 1 else 0
-    ⟨b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7, by
-      dsimp only [b0, b1, b2, b3, b4, b5, b6, b7]
-      split_ifs <;> omega⟩
+    Keccak.bitsToByteLE (List.ofFn fun j : Fin 8 => bits ⟨8 * i.val + j.val, by omega⟩)
 
 /-- `bits256ToBytes` always produces exactly 32 bytes. -/
 @[simp, scoped grind =]
 theorem length_bits256ToBytes (bits : Fin 256 → Bool) : (bits256ToBytes bits).length = 32 := by
-  simp [bits256ToBytes]
+  simp only [bits256ToBytes, List.length_ofFn]
+
+/-- `bits256ToBytes` agrees identically with the FIPS 203 Section 4.2.1 Algorithm 3 LSB-first
+equivalence `Cslib.Crypto.Keccak.fixedBytesEquivBitsLE 32`. -/
+theorem bits256ToBytes_eq_fixedBytesEquivBitsLE_symm (bits : Fin 256 → Bool) :
+    bits256ToBytes bits = ((Keccak.fixedBytesEquivBitsLE 32).symm bits).toList := by
+  have hgen : ∀ (m : ℕ) (bs : Fin (8 * m) → Bool),
+      Keccak.bytesToBitsLE (List.ofFn fun i : Fin m =>
+        Keccak.bitsToByteLE (List.ofFn fun j : Fin 8 =>
+          bs ⟨8 * i.val + j.val, by omega⟩)) = List.ofFn bs := by
+    intro m
+    induction m with
+    | zero =>
+      intro bs
+      simp only [List.ofFn_zero, Keccak.bytesToBitsLE, List.flatMap_nil]
+    | succ m ih =>
+      intro bs
+      rw [List.ofFn_succ, Keccak.bytesToBitsLE, List.flatMap_cons,
+        Keccak.byteBitsLE_bitsToByteLE _ List.length_ofFn]
+      have hshift :
+          (List.ofFn fun i : Fin m => Keccak.bitsToByteLE
+            (List.ofFn fun j : Fin 8 => bs ⟨8 * i.succ.val + j.val, by omega⟩)) =
+          List.ofFn fun i : Fin m => Keccak.bitsToByteLE
+            (List.ofFn fun j : Fin 8 => bs ⟨8 + (8 * i.val + j.val), by omega⟩) := by
+        refine congrArg List.ofFn (funext fun i => congrArg Keccak.bitsToByteLE
+          (congrArg List.ofFn (funext fun j => ?_)))
+        exact congrArg bs (Fin.ext (by
+          simp only [Fin.val_succ]
+          omega))
+      rw [hshift, ← Keccak.bytesToBitsLE, ih (fun k => bs ⟨8 + k.val, by omega⟩)]
+      refine List.ext_getElem ?_ fun k hk _ => ?_
+      · simp only [List.length_append, List.length_ofFn]
+        omega
+      · by_cases hk8 : k < 8
+        · rw [List.getElem_append_left (by simpa only [List.length_ofFn] using hk8),
+            List.getElem_ofFn, List.getElem_ofFn]
+          exact congrArg bs (Fin.ext (by simp only [Fin.val_zero, Nat.mul_zero, Nat.zero_add]))
+        · rw [List.getElem_append_right
+              (by simpa only [List.length_ofFn] using Nat.not_lt.mp hk8),
+            List.getElem_ofFn, List.getElem_ofFn]
+          refine congrArg bs (Fin.ext ?_)
+          simp only [List.length_ofFn]
+          omega
+  apply Keccak.bytesToBitsLE_injective
+  rw [← Keccak.ofFn_fixedBytesEquivBitsLE, Equiv.apply_symm_apply]
+  exact hgen 32 bits
 
 /-- **Honest X25519 hybrid KEX agreement**: whenever client and server agree on the post-quantum
 shared secret `ssPQ` and compute X25519 ephemeral shares from secret keys `clientClSk` and

@@ -70,7 +70,7 @@ theorem exists_balanced_hash {A B κ : Type*} [Finite A] [Fintype B] [Nonempty B
   have hbad (kb : κ × B) : ((PMF.pi p).toOuterMeasure (Bad kb)).toReal ≤
       2 * Real.exp (-(ε ^ 2 * μ₀ / 3)) := by
     refine (PMF.pi_sum_abs_sub_mean_ge_mul p (score kb) (fun a x _ => by
-      simp only [score]; split_ifs <;> norm_num) hε hε₁).trans ?_
+      simp only [score]; split_ifs <;> norm_num) hε hε₁).le.trans ?_
     rw [hmean]
     gcongr
     exact hcell kb.1

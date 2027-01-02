@@ -6,22 +6,16 @@ Snapshot verified against `origin/main` commit `582296583b79fff0908c7c4756e19d84
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 14 | 14 | 5 | 1 | 0 | 8 | 0 | 35.7% | 35.7% | 0.0% |
-| Theorem | 256 | 256 | 62 | 12 | 0 | 182 | 0 | 24.2% | 24.2% | 0.0% |
-| Lemma | 310 | 152 | 39 | 8 | 0 | 105 | 158 | 25.7% | 12.6% | 51.0% |
-| Exercise | 230 | 171 | 9 | 0 | 0 | 162 | 59 | 5.3% | 3.9% | 25.7% |
-| **Total** | **810** | **593** | **115** | **21** | **0** | **457** | **217** | **19.4%** | **14.2%** | **26.8%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=jukna) · latest site build
 
 ### Rationale for non-reusable items
 
-Of the 810 numbered items in `bool-V7.pdf`, **217 (26.8%)** are classified as **Not reusable** and excluded from the formalizable denominator (593 items):
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
-1. **Unsolved Research Problems and Conjectures (43 items):** Open `Research Problem` entries (in-text and exercise-labeled, excluding the 2 sensitivity problems `14.5` and `14.16` resolved by Huang 2019 which are formalized and counted as **Covered**) plus 4 named conjectures (`4.19` Log-Rank, `4.20` Nisan–Wigderson monochromatic rectangle, `4.21` Positive Rank, `4.27` Chromatic Number). Unsolved conjectures are not formalizable theorems.
-2. **Expository remarks (61 items) and illustrative examples (25 items):** Numbered `Remark` and `Example` environments sharing the main theorem counter in `bool-V7.pdf` (literature notes, informal commentary, and fixed small examples such as `Maj₃` in Example 14.35 or the 2-variable triangle trick in Example 19.1) do not state reusable library theorems.
-3. **Proof-internal intermediate claims (72 items):** Local `Claim` steps nested inside a single theorem's proof and referencing proof-local symbols; under `policy/taste.md` these belong as `private` lemmas inside their parent proof rather than public API.
-4. **Routine/duplicate exercises (16 items):** Elementary notation checks, one-line arithmetic/Fourier identities (`Ex. 2.6`, `2.7`, `2.13`, `8.1`, `14.13`, `14.14`, `18.3`), Mathlib background (`Ex. 8.2` Vandermonde), and proof-exercise duplicates (`Ex. 19.9`).
+1. **Unsolved Research Problems and Conjectures:** Open `Research Problem` entries (in-text and exercise-labeled, excluding the 2 sensitivity problems `14.5` and `14.16` resolved by Huang 2019 which are formalized and counted as **Covered**) plus 4 named conjectures (`4.19` Log-Rank, `4.20` Nisan–Wigderson monochromatic rectangle, `4.21` Positive Rank, `4.27` Chromatic Number). Unsolved conjectures are not formalizable theorems.
+2. **Expository remarks and illustrative examples:** Numbered `Remark` and `Example` environments sharing the main theorem counter in `bool-V7.pdf` (literature notes, informal commentary, and fixed small examples such as `Maj₃` in Example 14.35 or the 2-variable triangle trick in Example 19.1) do not state reusable library theorems.
+3. **Proof-internal intermediate claims:** Local `Claim` steps nested inside a single theorem's proof and referencing proof-local symbols; under `policy/taste.md` these belong as `private` lemmas inside their parent proof rather than public API.
+4. **Routine/duplicate exercises:** Elementary notation checks, one-line arithmetic/Fourier identities (`Ex. 2.6`, `2.7`, `2.13`, `8.1`, `14.13`, `14.14`, `18.3`), Mathlib background (`Ex. 8.2` Vandermonde), and proof-exercise duplicates (`Ex. 19.9`).
 
 ### Highlights of current `origin/main` coverage
 
@@ -237,7 +231,7 @@ Of the 810 numbered items in `bool-V7.pdf`, **217 (26.8%)** are classified as **
 | 5.6, Theorem 5.6 (Streaming memory lower bound Ω(n^{1-2/d}) for d-th frequency moment) | Theorem | 137 / 144 | **Not located.** Not located in `CslibFrontier/` on this snapshot (checked circuit, communication, decision-tree, branching-program, Boolean-analysis, and proof-complexity modules). |
 | 5.7, Proposition 5.7 (Leaves of k-party NOF protocol are cylinder intersections) | Theorem | 139 / 146 | **Covered.** `Cslib.Communication.NOF.Protocol.isCylinderIntersection_leaf` in [Discrepancy.lean](../CslibFrontier/Computability/Communication/NOF/Discrepancy.lean). |
 | 5.8, Proposition 5.8 (Closed sets iff cylinder intersections) | Theorem | 140 / 147 | **Partial.** `Cslib.Communication.NOF.isCylinderIntersection_iff` and `Cslib.Communication.NOF.Protocol.isCylinderIntersection_leaf` in [Discrepancy.lean](../CslibFrontier/Computability/Communication/NOF/Discrepancy.lean) prove that protocol leaves are cylinder intersections, without the converse closed-set characterization. |
-| 5.9, Lemma 5.9 (c_k(f) ≥ log χ_k(f) in NOF model) | Lemma | 140 / 147 | **Partial.** `Cslib.Communication.ViewProtocol.one_le_two_pow_mul_discrepancy_of_ecomplexityFun_le` in [ViewProtocol/Discrepancy.lean](../CslibFrontier/Computability/Communication/ViewProtocol/Discrepancy.lean) (instantiated at `NOF.view` via `NOF.discrepancy` in [NOF/Discrepancy.lean](../CslibFrontier/Computability/Communication/NOF/Discrepancy.lean)) proves the NOF discrepancy lower bound directly, without a standalone cylinder-intersection tiling-number `χ_k` bound. |
+| 5.9, Lemma 5.9 ($c_k(f) \ge \log_2 \chi_k(f)$ in NOF model) | Lemma | 140 / 147 | **Covered.** [`NOF.tilingNumber_le_two_pow_of_ecomplexityFun_le`](../CslibFrontier/Computability/Communication/NOF/Tiling.lean) proves $\chi_k(f) \le 2^c$ for every feasible budget $c$, with arbitrary coordinate and output types. Taking the optimal budget gives the rounded-up log bound on Jukna's nonempty finite input product with $k \ge 2$. A [truncation bridge](../CslibFrontier/Computability/Communication/ViewProtocol/RunCost.lean) identifies feasible depth budgets with feasible bit budgets on actual inputs. |
 | 5.10, Proposition 5.10 (NOF discrepancy bound c_k(f) ≥ log(1 / disc(f))) | Theorem | 141 / 148 | **Covered.** `Cslib.Communication.ViewProtocol.two_mul_le_two_pow_mul_discrepancy` and `Cslib.Communication.ViewProtocol.one_le_two_pow_mul_discrepancy` in [ViewProtocol/Discrepancy.lean](../CslibFrontier/Computability/Communication/ViewProtocol/Discrepancy.lean) (instantiated at `NOF.view` via `NOF.discrepancy` in [NOF/Discrepancy.lean](../CslibFrontier/Computability/Communication/NOF/Discrepancy.lean)). |
 | 5.11, Example 5.11 (Discrepancy disc(f) versus cube measure E(f) for two players) | Lemma | 142 / 149 | **Not reusable.** Illustrative concrete example motivating a definition or lower-bound technique; not a reusable general theorem for library API. |
 | 5.12, Theorem 5.12 (Babai–Nisan–Szegedy cube-norm discrepancy bound) | Theorem | 142 / 149 | **Covered.** `Cslib.Communication.NOF.cubeExpectation` and `Cslib.Communication.NOF.discrepancy_uniformOfFintype_pow_le` in [Cube.lean](../CslibFrontier/Computability/Communication/NOF/Cube.lean). |

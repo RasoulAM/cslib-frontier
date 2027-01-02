@@ -108,7 +108,7 @@ theorem matrix_isometry [Fintype ι'] [DecidableEq ι]
     Matrix.toLpLin_mul_same]
   change (Matrix.toEuclideanLin _).comp (Matrix.toEuclideanLin _) = _
   rw [Matrix.toEuclideanLin_conjTranspose_eq_adjoint, LinearEquiv.apply_symm_apply,
-    LinearIsometry.adjoint_comp_self']
+    LinearIsometry.adjoint_comp_toLinearMap]
   exact (Matrix.toLpLin_one 2).symm
 
 /-- Conjugating a rank-one state is exactly the corresponding linear evolution of its vector. -/

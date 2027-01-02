@@ -29,8 +29,6 @@ by an oracle machine that never queries its own input ([Ambos-Spies 1984][AmbosS
 
 ## Main results
 
-* `Cslib.Complexity.PolyTimeTuringAutoreducible.polyTimeTuringReducible`: an autoreduction is in
-  particular a Turing reduction of `A` to `A`.
 * `Cslib.Complexity.polyTimeTuringAutoreducible_bits_iff`: simplified characterization for bitstring
   languages with `encBits`.
 * `Cslib.Complexity.polyTimeTuringAutoreducible_of_polyTimeReducible_fixedPointFree`,
@@ -80,14 +78,6 @@ def PolyTimeTuringAutoreducible (encA : α ↪ List Bool) (A : Set α) : Prop :=
     IsOraclePPTOn encA encBool (fun a => OracleComp.interpret ProbOracleComp.query (program a)) ∧
     (∀ a, ∀ q ∈ OracleComp.queriesWith (languageOracle (encA '' A)) (program a), q.2 ≠ encA a) ∧
     ∀ a, a ∈ A ↔ OracleComp.interpret (m := Id) (languageOracle (encA '' A)) (program a) = true
-
-/-- A polynomial-time Turing autoreduction is in particular a polynomial-time Turing reduction of
-`A` to `A`. -/
-theorem PolyTimeTuringAutoreducible.polyTimeTuringReducible
-    (h : PolyTimeTuringAutoreducible encA A) : PolyTimeTuringReducible encA encA A A := by
-  obtain ⟨program, hPPT, _, hdec⟩ := h
-  exact ⟨fun a => OracleComp.interpret (m := Id) (languageOracle (encA '' A)) (program a),
-    .of_program hPPT.isOraclePolyTimeOn fun _ => rfl, hdec⟩
 
 /-- On bitstring languages with the default encoding `encBits`, the no-self-query condition
 simply requires `q.2 ≠ a`. -/

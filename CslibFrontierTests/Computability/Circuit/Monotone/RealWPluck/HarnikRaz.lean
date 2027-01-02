@@ -9,21 +9,18 @@ module
 
 import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazApprox
 import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazAsymptotics
-import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazDefs
-import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazInterpolation
 import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazLowerBound
-import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazParams
 import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.HarnikRazTriangleDAG
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 /-!
-# Harnik–Raz tests for `RealWPluck`
+# Harnik-Raz tests for `RealWPluck`
 
 Concrete parameter schedule, `padToN` out-of-range truncation, degree-`0` (`k = 0`) boundary,
-`IsValid` positive/negative witnesses, `approxWire` active vs. dummy coordinate evaluation,
-YES/NO/inactive-regime (`k = 1`) boundaries for `harnikRazFn`, quantitative `10^6 < S` lower-bound
-non-vacuity for `MonotoneRealCircuit` and `TriangleDAG`, and asymptotic slope positivity
+canonical `BinaryField` encoding (`gf2Equiv`, `hrPolyEvalMod`, `hrPolyEval`), computable
+`decidableHarnikRazFn`, rejection of the swapped-`0/1` encoding graph, `IsValid` positive/negative
+witnesses, `approxWire` active vs. dummy coordinate evaluation, YES/NO/inactive-regime (`k = 1`)
+boundaries for `harnikRazFn`, quantitative `10^6 < S` lower-bound non-vacuity for
+`MonotoneRealCircuit` and `TriangleDAG`, and asymptotic slope positivity
 (`1 / 10 < 1 / (4 √3)`, `1 / 20 < 1 / (8 √3)`) with a concrete active-regime witness for
 `HarnikRazAsymptotics`.
 -/
@@ -48,17 +45,124 @@ example (P Q : Fin (hrD 0 1) → Fin (hrQ 0 1)) (x y : Fin (hrQ 0 1)) :
     hrPolyEval 0 1 P x = hrPolyEval 0 1 Q y ∧
       hrPolyProb 0 1 (fun R => hrGraph 0 1 R = ∅) = 1 := by
   constructor
-  · unfold hrPolyEval
-    have hzero (f : Fin (hrD 0 1) → GaloisField 2 (hrBits 0 1)) : (∑ j, f j) = 0 :=
+  · rw [hrPolyEval_eq_binaryField, hrPolyEval_eq_binaryField]
+    have hzero (f : Fin (hrD 0 1) → Cslib.BinaryField (hrBits 0 1)) : (∑ j, f j) = 0 :=
       Finset.sum_eq_zero fun j _ => Fin.elim0 j
-    simp only [hzero]; rfl
+    simp only [hzero]
+    rfl
   · have htrue : (fun R : Fin (hrD 0 1) → Fin (hrQ 0 1) => hrGraph 0 1 R = ∅) = fun _ => True := by
-      funext R; apply propext
+      funext R
+      apply propext
       refine ⟨fun _ => trivial, fun _ => ?_⟩
       unfold hrGraph
       refine Finset.image_eq_empty.mpr ?_
-      ext i; exact absurd i.isLt (by unfold hrCol; omega)
+      ext i
+      exact absurd i.isLt (by unfold hrCol; omega)
     rw [htrue, hrPolyProb_true]
+
+/-! ### Canonical computable `BinaryField` encoding and swapped-encoding rejection -/
+
+example (b : ℕ) (hb : b ≠ 0) (x : Fin (hrQ 2 1)) :
+    gf2Equiv b hb 0 = 0 ∧
+      gf2Equiv b hb 1 = 1 ∧
+      hrPolyEval 2 1 (fun j => if j.val = 1 then ⟨1, Nat.one_lt_two_pow (by grind)⟩
+        else ⟨0, hrQ_pos 2 1⟩) x = x ∧
+      hrPolyEvalMod 2 1 ((4105 : ℕ).bits)
+        (fun j => if j.val = 0 then ⟨3, by decide⟩ else ⟨5, by decide⟩)
+        ⟨7, by decide⟩ = ⟨24, by decide⟩ ∧
+      decide (harnikRazFn 1 0 Finset.univ) = false ∧
+      decide (harnikRazFn 2 0 ∅) = false := by
+  refine ⟨gf2Equiv_zero b hb, gf2Equiv_one b hb, ?_, ?_, by decide, by decide⟩
+  · apply (gf2Equiv (hrBits 2 1) (by grind)).injective
+    rw [hrPolyEval_eq_binaryField, Equiv.apply_symm_apply]
+    change (∑ j : Fin 2, _) = _
+    simp only [Fin.sum_univ_two, Fin.val_zero, Fin.val_one, Nat.zero_ne_one, ↓reduceIte,
+      pow_zero, pow_one]
+    change gf2Equiv (hrBits 2 1) (by grind) 0 * 1 +
+      gf2Equiv (hrBits 2 1) (by grind) 1 * _ = _
+    rw [gf2Equiv_zero, gf2Equiv_one, zero_mul, zero_add, one_mul]
+  · apply Fin.ext
+    dsimp only [hrPolyEvalMod]
+    simp only [show hrBits 2 1 = 12 by decide, apply_ite Fin.val]
+    change Cslib.BitString.lsbValue (Cslib.BinaryField.hornerBits 12
+      (Cslib.BinaryField.fieldMulMod ((4105 : ℕ).bits)) (Cslib.BitString.lowBits 12 7)
+      (fun j : Fin 2 => Cslib.BitString.lowBits 12 (if j.val = 0 then 3 else 5))) = 24
+    rw [Cslib.BinaryField.hornerBits_succ, Cslib.BinaryField.hornerBits_succ,
+      Cslib.BinaryField.hornerBits_zero]
+    decide
+
+example {ℓ : ℕ} (hℓ : 10 ≤ ℓ) :
+    let hb : hrBits 2 ℓ ≠ 0 := by grind
+    let e : Fin (hrQ 2 ℓ) ≃ _ := gf2Equiv (hrBits 2 ℓ) hb
+    let p0 : Fin (hrQ 2 ℓ) := ⟨0, hrQ_pos 2 ℓ⟩
+    let p1 : Fin (hrQ 2 ℓ) := ⟨1, Nat.one_lt_two_pow hb⟩
+    let p2 : Fin (hrQ 2 ℓ) := ⟨2, Nat.lt_of_lt_of_le (by decide : 2 < 4)
+      (Nat.pow_le_pow_right (by decide : 0 < 2) (hrBits_ge_two 2 ℓ))⟩
+    let τ : Equiv.Perm (Fin (hrQ 2 ℓ)) := Equiv.swap p0 p1
+    let f : Fin (hrCol 2 ℓ) → Fin (hrQ 2 ℓ) :=
+      fun i => τ (e.symm (e p2 * e (τ (hrColElem 2 ℓ i))))
+    let Γ₁ : Finset (Fin (hrCol 2 ℓ) × Fin (hrQ 2 ℓ)) := Finset.univ.image fun i => (i, f i)
+    ¬ harnikRazFn 2 (hrN 2 ℓ) (padToN (hrN 2 ℓ) Γ₁) := by
+  intro hb e p0 p1 p2 τ f Γ₁ hacc
+  have hmq := hrCol_lt_hrQ (k := 2) (ℓ := ℓ) le_rfl (by omega)
+  have hcol : 2 * ℓ * 2 ≤ hrCol 2 ℓ := Nat.mul_le_mul_left (2 * ℓ) (hrBits_ge_two 2 ℓ)
+  have he0 : e p0 = 0 := (congrArg (gf2Equiv _ hb) (Fin.mk_zero' _)).trans (gf2Equiv_zero _ hb)
+  have he1 : e p1 = 1 := (congrArg (gf2Equiv _ hb)
+    (Fin.ext (Nat.mod_eq_of_lt (Nat.one_lt_two_pow hb)).symm)).trans (gf2Equiv_one _ hb)
+  rw [harnikRazFn, ite_eq_left_iff.mpr fun h => absurd
+    ⟨le_rfl, hrN_mono_from (ℓ₁ := max 10 2) (ℓ₂ := ℓ) le_rfl le_rfl (by omega)⟩ h,
+    hrEll_hrN (k := 2) le_rfl (by omega)] at hacc
+  rcases hacc with ⟨Q, hsub⟩
+  have hpt (i : Fin (hrCol 2 ℓ)) : hrPolyEval 2 ℓ Q (hrColElem 2 ℓ i) =
+      τ (e.symm (e p2 * e (τ (hrColElem 2 ℓ i)))) :=
+    let ⟨_, _, hi'⟩ := Finset.mem_image.mp ((padToN_subset_iff (hrQ_pos 2 ℓ) le_rfl _ _).mp
+      hsub (mem_hrGraph (p := (i, hrPolyEval 2 ℓ Q (hrColElem 2 ℓ i))).mpr rfl))
+    (Prod.mk.inj hi').2.symm.trans (congrArg f (Prod.mk.inj hi').1)
+  have hcv (i) : (hrColElem 2 ℓ i).val = i.val := Nat.mod_eq_of_lt (lt_trans i.isLt hmq)
+  let P := Function.update (fun _ : Fin (hrD 2 ℓ) => p0) ⟨1, (by omega : 1 < 2 * ℓ)⟩ p2
+  have hP (x) : hrPolyEval 2 ℓ P x = e.symm (e p2 * e x) :=
+    (hrPolyEval_eq_binaryField 2 ℓ P x).trans <| congrArg e.symm <| (Finset.sum_eq_single
+      ⟨1, (by omega : 1 < 2 * ℓ)⟩ (fun j _ hj => by
+        rw [show P j = p0 from Function.update_of_ne hj _ _, show gf2Equiv _ _ p0 = 0 from he0,
+          zero_mul]) (fun h => absurd (Finset.mem_univ _) h)).trans (by
+        rw [show P ⟨1, (by omega : 1 < 2 * ℓ)⟩ = p2 from Function.update_self _ _ _, pow_one]
+        rfl)
+  let invIdx : Fin (hrCol 2 ℓ) := ⟨(e.symm (e p2)⁻¹).val % hrCol 2 ℓ, Nat.mod_lt _ (by omega)⟩
+  let bad : Finset (Fin (hrCol 2 ℓ)) := {⟨0, by omega⟩, ⟨1, by omega⟩, invIdx}
+  obtain ⟨S, hSsub, hSc⟩ := Finset.exists_subset_card_eq (s := Finset.univ \ bad) (by
+    have := Finset.le_card_sdiff bad Finset.univ
+    have : bad.card ≤ 3 := (Finset.card_insert_le _ _).trans (Nat.succ_le_succ Finset.card_le_two)
+    simp only [Finset.card_univ, Fintype.card_fin, hrD] at *
+    omega : hrD 2 ℓ ≤ _)
+  let T := S.image fun i => (i, hrPolyEval 2 ℓ P (hrColElem 2 ℓ i))
+  have hc : T.card = hrD 2 ℓ := (S.card_image_of_injective fun _ _ h => (Prod.mk.inj h).1).trans hSc
+  have hP' : T ⊆ hrGraph 2 ℓ P := Finset.image_subset_iff.mpr fun _ _ => mem_hrGraph.mpr rfl
+  have hQ' : T ⊆ hrGraph 2 ℓ Q := Finset.image_subset_iff.mpr fun i hi => by
+    have hd := (Finset.mem_sdiff.mp (hSsub hi)).2
+    simp only [bad, Finset.mem_insert, Finset.mem_singleton, not_or] at hd
+    let c := hrColElem 2 ℓ i
+    have hi0 : c ≠ p0 := fun h => hd.1 (Fin.ext ((hcv i).symm.trans (congrArg Fin.val h : _ = 0)))
+    have hi1 : c ≠ p1 := fun h => hd.2.1 (Fin.ext ((hcv i).symm.trans (congrArg Fin.val h : _ = 1)))
+    exact mem_hrGraph.mpr (by rw [hpt i, hP, Equiv.swap_apply_of_ne_of_ne hi0 hi1,
+      Equiv.swap_apply_of_ne_of_ne (e.symm_apply_eq.not.mpr (he0.symm ▸ mul_ne_zero
+        (he0 ▸ e.injective.ne (Fin.ne_of_val_ne (Nat.succ_ne_zero 1))) (he0 ▸ e.injective.ne hi0)))
+      (fun h => hd.2.2 (Fin.ext <| (Nat.mod_eq_of_lt i.isLt).symm.trans <| congrArg (· % hrCol 2 ℓ)
+        ((hcv i).symm.trans <| congrArg Fin.val <| e.eq_symm_apply.mpr <|
+          eq_inv_of_mul_eq_one_right (he1 ▸ e.symm_apply_eq.mp h))))])
+  have hQP : Q = P := by_contra fun hn => by
+    have hp := hrPolyProb_subset_hrGraph hmq.le T (isValid_subset hP' (isValid_hrGraph 2 ℓ P)) hc.le
+    rw [hc, hrPolyProb, inv_eq_one_div,
+      div_left_inj₀ (pow_ne_zero _ (Nat.cast_ne_zero.mpr (hrQ_pos 2 ℓ).ne'))] at hp
+    have h := (Finset.sum_le_univ_sum_of_nonneg (s := ({Q, P} : Finset _))
+      (f := fun R => @ite ℝ (T ⊆ hrGraph 2 ℓ R) (Classical.propDecidable _) 1 0)
+      fun _ => by split_ifs <;> norm_num).trans_eq hp
+    linarith [show (1 : ℝ) + 1 ≤ 1 by simpa only [Finset.sum_pair hn, hQ', hP', ↓reduceIte] using h]
+  have h0 := hpt ⟨0, by omega⟩
+  rw [hQP, hP, show hrColElem 2 ℓ ⟨0, by omega⟩ = p0 from Fin.ext (hcv ⟨0, by omega⟩ : _ = 0),
+    Equiv.swap_apply_left, he0, he1, mul_zero, mul_one, ← he0, Equiv.symm_apply_apply,
+    Equiv.symm_apply_apply, Equiv.swap_apply_of_ne_of_ne (Fin.ne_of_val_ne (Nat.succ_ne_zero 1))
+      (Fin.ne_of_val_ne (Nat.succ_ne_self 1))] at h0
+  exact absurd (congrArg Fin.val h0) (Nat.zero_ne_add_one 1)
 
 /-! ### `IsValid` boundary and `2`-wise independence -/
 

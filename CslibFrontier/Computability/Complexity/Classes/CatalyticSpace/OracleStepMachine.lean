@@ -380,7 +380,7 @@ private noncomputable def drop7Slot6TM {K : ℕ} (inT outT scratchT : Fin K)
 with 6 leading slot zeros (or `[]` on 3-bit `.halt`). -/
 private theorem transformsTapes_drop7Slot6 {K : ℕ} (inT outT scratchT : Fin K)
     (hio : inT ≠ outT) (his : inT ≠ scratchT) (hos : outT ≠ scratchT) (v : List Bool) :
-    TransformsTapes (drop7Slot6TM inT outT scratchT hio his hos)
+    TransformsInSpace (drop7Slot6TM inT outT scratchT hio his hos)
       (fun _ ws => ws outT = v ∧ ws inT = [] ∧ ws scratchT = [])
       (fun _ ws ws' em => ws' = Function.update ws inT (drop7Slot6T.run 0 v) ∧ em = [])
       (4 * v.length + 8 + (drop7Slot6T.run 0 v).length + 6)
@@ -1002,7 +1002,7 @@ private theorem oracleStepMachine_round_tail {K : ℕ} (inT' outT' flagT scratch
     (ws := wsIn) ⟨by simp [wsIn], by simp [wsIn, hio, hif], by simp [wsIn, hos.symm, hfs.symm]⟩
     hbin' (w := w) (inPos := inPos') (out := out')
   obtain ⟨_, _, ⟨rfl, rfl⟩, hr4⟩ := CatRuns.of_clean
-    (transformsTapes_clearWork_tapeEmb outT' actW) (s := s) hs2
+    (transformsInSpace_clearWork_tapeEmb outT' actW) (s := s) hs2
     (ws := Function.update wsIn inT' (drop7Slot6T.run 0 actW))
     (by simp [wsIn, hio.symm]) hbin' (w := w) (inPos := inPos') (out := out')
   rw [List.append_nil] at hr3'
@@ -1160,7 +1160,7 @@ private theorem oracleStepMachine_round_step {σ : Type} {encS : σ ↪ List Boo
     (inT outT : Fin (k1 + 1 + 2)) (hne : inT ≠ outT)
     (hlen0 : ∀ x, (encOracleStepAction encS (M.step x)).length ≤
       cN * ((encOracleStepInput encS x).length + 1))
-    (htrW : ∀ x, TransformsTapes tmW
+    (htrW : ∀ x, TransformsInSpace tmW
       (fun _ ws => ws = Function.update (fun _ => []) inT (encOracleStepInput encS x))
       (fun _ ws ws' em => ws' = Function.update ws outT (encOracleStepAction encS (M.step x)) ∧
         em = [])
@@ -1228,11 +1228,11 @@ private theorem oracleStepMachine_init_run {σ : Type} {encS : σ ↪ List Bool}
     (M : CatalyticOracleStepMachine σ) {K : ℕ} (inT' flagT : Fin K) (hif : inT' ≠ flagT)
     {Sw1 Sw2 : Type} (writeInitTM : MultiTapeTM K Bool Sw1) (writeFlagTM : MultiTapeTM K Bool Sw2)
     {tW1 tW2 : ℕ}
-    (hW1 : TransformsTapes writeInitTM (fun inp ws => inp = [] ∧ ws inT' = [])
+    (hW1 : TransformsInSpace writeInitTM (fun inp ws => inp = [] ∧ ws inT' = [])
       (fun _ ws ws' e => ws' = Function.update ws inT'
         ([false, false, false, false, false, false] ++ encS M.init) ∧ e = [])
       tW1 (2 * ([false, false, false, false, false, false] ++ encS M.init).length + K + 4))
-    (hW2 : TransformsTapes writeFlagTM (fun inp ws => inp = [] ∧ ws flagT = [])
+    (hW2 : TransformsInSpace writeFlagTM (fun inp ws => inp = [] ∧ ws flagT = [])
       (fun _ ws ws' e => ws' = Function.update ws flagT [true] ∧ e = [])
       tW2 (2 * ([true] : List Bool).length + K + 4))
     (w τ : List Bool) (oracle : List Bool → Bool) (s qLen : ℕ)
@@ -1358,7 +1358,8 @@ private theorem CatalyticOracleStepMachine.exists_native_machine {σ : Type} {en
     by simp [hfin_eq, loopCfg, oracleLoopCfg, cfgWithState, oracleCatCfg, catCfg, Cfg.withState]⟩
 
 /-- **Compiling a `CatalyticOracleStepMachine` into `CSPACEWithPromiseOracle`**: if `M.step` runs
-in space linear in `encOracleStepInput`, `c n ≤ 2 ^ (D₀ * (L n + 1))`, and for every admissible
+in space linear in `encOracleStepInput`, `AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c`,
+and for every admissible
 oracle solving `Q` the run halts deciding `A` within state-encoding length `L`, catalytic head in
 `[-1, c]`, and query buffer length `≤ qLen` while restoring the catalytic tape identically, then
 `A ∈ CSPACEWithPromiseOracle enc (fun n => D * (L n + 1)) c qLen Q`. -/
@@ -1368,7 +1369,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithPromiseOracle {α σ : Type} {e
     (hstep : ComputableInSpaceWithOutput M.step (encOracleStepInput encS) (encOracleStepAction encS)
       fun x => (encOracleStepInput encS x).length)
     (L c qLen : ℕ → ℕ)
-    (haddr : ∃ D₀ : ℕ, ∀ n, c n ≤ 2 ^ (D₀ * (L n + 1)))
+    (haddr : ∃ D₀ : ℕ, AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c)
     (hrun : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∀ oracle : List Bool → Bool, Q.SolvedBy oracle →
         ∃ T,
@@ -1387,8 +1388,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithPromiseOracle {α σ : Type} {e
     ∃ D : ℕ, A ∈ CSPACEWithPromiseOracle enc (fun n => D * (L n + 1)) c qLen Q := by
   obtain ⟨D₀, hD₀⟩ := haddr
   obtain ⟨D, K, State, hFin, tm, htm⟩ := M.exists_native_machine hstep
-  refine ⟨max D D₀, fun n => (hD₀ n).trans (Nat.pow_le_pow_right (by omega)
-      (Nat.mul_le_mul_right _ (le_max_right D D₀))),
+  refine ⟨max D D₀, hD₀.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D D₀),
     K, State, hFin, tm, fun a τ hτ oracle hadm => ?_⟩
   obtain ⟨T, hpre, hpos, hqbuf, hhalt, hrest, hout⟩ := hrun a τ hτ oracle hadm
   obtain ⟨hclean, hcat, hq, hans, Ttm, _, hTtm, hcatT, houtT⟩ :=
@@ -1404,7 +1404,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithSinglePromiseOracleQuery {α σ
     (hstep : ComputableInSpaceWithOutput M.step (encOracleStepInput encS) (encOracleStepAction encS)
       fun x => (encOracleStepInput encS x).length)
     (L c qLen : ℕ → ℕ)
-    (haddr : ∃ D₀ : ℕ, ∀ n, c n ≤ 2 ^ (D₀ * (L n + 1)))
+    (haddr : ∃ D₀ : ℕ, AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c)
     (hrun : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∀ oracle : List Bool → Bool,
         ∃ T,
@@ -1425,8 +1425,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithSinglePromiseOracleQuery {α σ
     ∃ D : ℕ, A ∈ CSPACEWithSinglePromiseOracleQuery enc (fun n => D * (L n + 1)) c qLen Q := by
   obtain ⟨D₀, hD₀⟩ := haddr
   obtain ⟨D, K, State, hFin, tm, htm⟩ := M.exists_native_machine hstep
-  refine ⟨max D D₀, fun n => (hD₀ n).trans (Nat.pow_le_pow_right (by omega)
-      (Nat.mul_le_mul_right _ (le_max_right D D₀))),
+  refine ⟨max D D₀, hD₀.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D D₀),
     K, State, hFin, tm, fun a τ hτ oracle => ?_⟩
   obtain ⟨T, hpre, hpos, hqbuf, hq1, hhalt, hrest, hout⟩ := hrun a τ hτ oracle
   obtain ⟨hclean, hcat, hq, hans, Ttm, hqc, hTtm, hcatT, houtT⟩ :=

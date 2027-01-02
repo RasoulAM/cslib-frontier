@@ -27,7 +27,7 @@ expansion of the result graph into trees.
 
 * `crewSolver` supplies `ClosedSolver.spec` and `ClosedSolver.of_principalDepth` on
   at most `224 * (n + 1)` processors by `crewWorkers_le`. At joint depth *D*, time is at most
-  `262344 * (D + 1) * clog₂(n + 2)²`, hence `O(D log² n)`.
+  `131368 * (D + 1) * clog₂(n + 2)²`, hence `O(D log² n)`.
 * `crewWorkspaceWords_le` and `crewWidth` give sufficient shared space and word
   width, respectively `O(n)` and `O(log n)`. With `341 * (n + 1)` shared words,
   `ClosedSolver.limit` bounds peak storage by `2133 * (n + 1)` words including registers.
@@ -142,7 +142,7 @@ theorem crewWidth (n : ℕ) :
   width := (le_max_left _ _).trans width
   capacity := le_max_left _ _
   kernels := crewKernels fit width
-  spanFactor := 262344
+  spanFactor := 131368
   spaceFactor := 1792
   bounds d := by
     obtain ⟨pub, label⟩ := crewKernels_limits fit width

@@ -340,7 +340,7 @@ private theorem dagAccepts_of_eqOn {v : DAGNode L S U} {x y : ι → U}
   rcases v with ⟨t, q⟩ | ⟨t, a⟩ | ⟨t, q, a⟩
   · dsimp only [dagAccepts, Set.mem_ofPred_eq] at hx ⊢
     rwa [← P.runFrom_congr ord (L - t.val) t q rfl fun j hj => h ⟨j, hj, rfl⟩]
-  · exact (h (Set.mem_singleton (ord t))).symm.trans hx
+  · exact (h (Set.mem_singleton_self (ord t))).symm.trans hx
   · refine ⟨(h ⟨t, le_rfl, rfl⟩).symm.trans hx.1, ?_⟩
     dsimp only [dagAccepts, Set.mem_ofPred_eq] at hx ⊢
     rw [← P.runFrom_congr ord (L - t.succ.val) t.succ (P.step t q a) rfl fun j hj =>

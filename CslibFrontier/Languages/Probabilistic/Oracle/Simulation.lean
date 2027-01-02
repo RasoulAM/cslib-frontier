@@ -12,6 +12,7 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Sum.Lift
 import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Stateful simulation with private randomness
@@ -39,6 +40,7 @@ from the first by `Cslib.ProbOracleComp.runWith_eq_run_interpret`.
 * `Cslib.ProbOracleComp.run_interpret_run_interpret`: a handler with private coins and external
   calls, followed by the external oracle, is one stateful handler on the joint state.
 * `Cslib.ProbOracleComp.runWith_readOnly`, `Cslib.ProbOracleComp.runWith_invariant`,
+  `Cslib.ProbOracleComp.runWith_bind_inv`,
   `Cslib.ProbOracleComp.runWith_simulation_of_invariant`,
   `Cslib.ProbOracleComp.runWith_map_fst_simulation_of_invariant`,
   `Cslib.ProbOracleComp.runWith_simulation`, `Cslib.ProbOracleComp.runWith_map_state_of_invariant`,
@@ -104,6 +106,24 @@ theorem runWith_invariant (oracle : (q : Query) → StateT State PMF (spec q))
     invariant s' :=
   run_interpret_invariant oracle invariant step program s hs result s'
     (runWith_eq_run_interpret oracle program s ▸ h)
+
+/-- If every external oracle step preserves a distribution-valued function `f : State → PMF β` of
+the oracle state, then running any `ProbOracleComp` program with `runWith` preserves `f` on the
+final state. -/
+theorem runWith_bind_inv {β : Type} (oracle : (q : Query) → StateT State PMF (spec q))
+    (f : State → PMF β)
+    (hstep : ∀ q s, (oracle q s).bind (fun p => f p.2) = f s)
+    (program : ProbOracleComp spec α) (s : State) :
+    (runWith oracle program s).bind (fun x => f x.2) = f s := by
+  induction program using ProbOracleComp.induction generalizing s with
+  | pure a => simp [runWith_pure]
+  | sample_bind n cont ih =>
+    rw [runWith_sample_bind, PMF.bind_bind]
+    drop_uniform with i
+    exact ih i s
+  | query_bind q cont ih =>
+    rw [runWith_bind, runWith_query, PMF.bind_bind]
+    exact (congrArg (PMF.bind _) (funext fun ⟨a, s'⟩ => ih a s')).trans (hstep q s)
 
 /-- A probabilistic state simulation that holds on invariant states extends to clients with fresh
 private samples. Only supported transitions of `oracle` must preserve the invariant. -/

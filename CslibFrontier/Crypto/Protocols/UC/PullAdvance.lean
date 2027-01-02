@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Execution
+public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Protocols.UC.Norm
 
 /-!
@@ -16,7 +17,7 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 Extracts the single-activation stepping normal form (`CompStep`, `advance`) together with generic
 `runFrom` and `closeProgram` execution unfoldings used by the typed push bridge
 (`CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean`) after retirement of the legacy
-untyped `UC.Push` runtime under `#8377`, keeping these helpers in a low-fan-out leaf module
+untyped `UC.Push` runtime, keeping these helpers in a low-fan-out leaf module
 instead of appending to `CslibFrontier/Crypto/Protocols/UC/Execution.lean`.
 
 ## Main definitions
@@ -27,11 +28,18 @@ instead of appending to `CslibFrontier/Crypto/Protocols/UC/Execution.lean`.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.advance_sample_bind`: unfolding `advance` across
+  `ProbOracleComp.sample` followed by a continuation.
 * `Cslib.Crypto.Protocols.UC.machine_runFrom_sample`: unfolding `M.runFrom` across an internal
   coin flip for any `Machine I E`.
 * `Cslib.Crypto.Protocols.UC.liftRight_runFrom_sample`,
   `Cslib.Crypto.Protocols.UC.liftRight_runFrom_query`: unfolding `M.runFrom` over
   `Machine.liftRightProgram` for any `Machine I (L ⊕ₒ R)`.
+* `Cslib.Crypto.Protocols.UC.liftAdversary_runFrom_inl`,
+  `Cslib.Crypto.Protocols.UC.liftAdversary_runFrom_inr`,
+  `Cslib.Crypto.Protocols.UC.liftAdversary_runFrom_congr`: unfolding `(liftAdversary M).runFrom`
+  across environment party and adversary queries, and handler congruence under a unit-growth state
+  potential.
 * `Cslib.Crypto.Protocols.UC.execMachine_runFrom_party`,
   `Cslib.Crypto.Protocols.UC.execMachine_runFrom_adv_split`: unfolding `execMachine.runFrom`
   across environment party and adversary queries.
@@ -84,6 +92,20 @@ theorem advance_query {ι : Type} {spec : ι → Type} {α : Type} (q : ι)
         cont) =
       pure (.wait q cont) := rfl
 
+/-- Advancing a private `ProbComp` sample followed by `f` samples `m` and then advances `f`. -/
+theorem advance_sample_bind {ι α β : Type} {spec : ι → Type} (m : ProbComp α)
+    (f : α → ProbOracleComp spec β) :
+    advance (ProbOracleComp.sample m >>= f) = m >>= fun a => advance (f a) := by
+  induction m using OracleComp.induction with
+  | pure a => simp only [ProbOracleComp.sample_pure, pure_bind]
+  | query_bind k cont ih =>
+    rw [PFunctor.FreeM.bind_eq_bind, ProbOracleComp.sample_bind, bind_assoc]
+    change advance (PFunctor.FreeM.bind (OracleComp.query (Sum.inl k))
+      (fun a => ProbOracleComp.sample (cont a) >>= f)) = _
+    rw [advance_sample, bind_assoc]
+    simp only [ih]
+    rfl
+
 /-- Unfolding `Machine.runFrom` across an internal coin flip for any machine `M`. -/
 theorem machine_runFrom_sample {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
     (M : Machine I E) {α : Type} (k : ℕ) (cont : Fin (k + 1) → ProbOracleComp E α)
@@ -118,6 +140,70 @@ theorem liftRight_runFrom_query {ιI ιL ιR : Type} {I : ιI → Type} (L : ιL
 section ExecUnfoldings
 
 variable {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+
+/-- Unfolding `(liftAdversary M).runFrom` across an environment party query. -/
+theorem liftAdversary_runFrom_inl {α : Type}
+    (M : Machine (netSpec NetQ NetR) (netSpec AdvQ AdvR)) (p : Fin n × In)
+    (cont : Option Out → ProbOracleComp (execSpec n In Out AdvQ AdvR) α) (s : M.State) :
+    (liftAdversary (Out := Out) M).runFrom
+        (PFunctor.FreeM.bind (OracleComp.query (Sum.inr (.inl p))) cont) s =
+      ProbOracleComp.query (Sum.inl p) >>= fun r =>
+        (liftAdversary (Out := Out) M).runFrom (cont r) s := by
+  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
+  let sL : LA.State := s
+  have hL : (LA.handle (.inl p)).run sL =
+      (fun a => (a, sL)) <$> ProbOracleComp.query (Sum.inl p) := liftAdversary_handle_inl M p s
+  exact (Machine.runFrom_bind LA (ProbOracleComp.query (.inl p)) cont sL).trans
+    (by rw [Machine.runFrom_query, hL, bind_map_left])
+
+/-- Unfolding `(liftAdversary M).runFrom` across an environment adversary query. -/
+theorem liftAdversary_runFrom_inr {α : Type}
+    (M : Machine (netSpec NetQ NetR) (netSpec AdvQ AdvR)) (q : AdvQ)
+    (cont : AdvR → ProbOracleComp (execSpec n In Out AdvQ AdvR) α) (s : M.State) :
+    (liftAdversary (Out := Out) M).runFrom
+        (PFunctor.FreeM.bind (OracleComp.query (Sum.inr (.inr q))) cont) s =
+      Machine.liftRightProgram (partySpec n In Out) ((M.handle q).run s) >>= fun y =>
+        (liftAdversary (Out := Out) M).runFrom (cont y.1) y.2 := by
+  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
+  let sL : LA.State := s
+  exact (Machine.runFrom_bind LA (ProbOracleComp.query (.inr q)) cont sL).trans
+    (congrArg (· >>= _) (Machine.runFrom_query LA (.inr q) sL))
+
+/-- Congruence for `(liftAdversary M).runFrom` when a replacement handler `h` agrees with `M.handle`
+on states of potential at most `B`, each activation of `M` raises `pot` by at most `1`, and `prog`
+makes at most `k` external queries with `pot s + k ≤ B`. -/
+theorem liftAdversary_runFrom_congr {α : Type}
+    (M : Machine (netSpec NetQ NetR) (netSpec AdvQ AdvR))
+    (h : (q : AdvQ) → StateT M.State (ProbOracleComp (netSpec NetQ NetR)) (netSpec AdvQ AdvR q))
+    (pot : M.State → ℕ) (B : ℕ)
+    (hagree : ∀ q s, pot s ≤ B → (h q).run s = (M.handle q).run s)
+    (hgrow : ∀ q s, ∀ y ∈ OracleComp.support ((M.handle q).run s), pot y.2 ≤ pot s + 1)
+    (prog : ProbOracleComp (execSpec n In Out AdvQ AdvR) α) {k : ℕ}
+    (hprog : ProbOracleComp.IsQueryBounded prog k) (s : M.State) (hs : pot s + k ≤ B) :
+    (liftAdversary (n := n) (In := In) (Out := Out) { M with handle := h }).runFrom prog s =
+      (liftAdversary (n := n) (In := In) (Out := Out) M).runFrom prog s := by
+  let M' : Machine (netSpec NetQ NetR) (netSpec AdvQ AdvR) := { M with handle := h }
+  induction prog using OracleComp.induction generalizing k s with
+  | pure a => rfl
+  | query_bind u cont ih =>
+    obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hprog
+    rcases u with m | (p | q)
+    · refine (machine_runFrom_sample (liftAdversary M') m cont s).trans
+        (Eq.trans ?_ (machine_runFrom_sample (liftAdversary M) m cont s).symm)
+      exact bind_congr fun a => ih a (hcont a) s hs
+    · simp only [Sum.elim_inr] at hle hcont
+      refine (liftAdversary_runFrom_inl M' p cont s).trans
+        (Eq.trans ?_ (liftAdversary_runFrom_inl M p cont s).symm)
+      exact bind_congr fun a => ih a (hcont a) s (by omega)
+    · simp only [Sum.elim_inr] at hle hcont
+      refine (liftAdversary_runFrom_inr M' q cont s).trans
+        (Eq.trans ?_ (liftAdversary_runFrom_inr M q cont s).symm)
+      rw [show (M'.handle q).run s = (M.handle q).run s from hagree q s (by omega)]
+      refine OracleComp.bind_congr_on_support fun y hy => ih y.1 (hcont y.1) y.2 ?_
+      simp only [Machine.liftRightProgram, OracleComp.support,
+        OracleComp.supportWith_interpret] at hy
+      have := hgrow q s y (OracleComp.supportWith_mono (fun _ _ _ => Set.mem_univ _) _ hy)
+      omega
 
 /-- Unfolding `execMachine.runFrom` across an environment party query. -/
 theorem execMachine_runFrom_party (π : Protocol n In Out NetQ NetR)

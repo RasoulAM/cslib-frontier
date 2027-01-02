@@ -33,7 +33,7 @@
     original: ["tb-good", "★"],
   };
   const KERNEL_META = {
-    verified: ["tb-good", "✓", "0 sorry", "Kernel-checked in Lean; zero sorryAx anywhere in its transitive dependency cone."],
+    verified: ["tb-good", "✓", "Kernel-checked", "Kernel-checked in Lean; zero sorryAx anywhere in its transitive dependency cone."],
     sorry: ["tb-crit", "⚠", "Contains sorryAx", "At least one declaration in its transitive cone references sorryAx."],
     missing: ["tb-warn", "⚠", "Partial cone", "One or more registered theorems were not found in the build output."],
     uncensused: ["tb-muted", "◌", "No .olean census", "Built from source text without --lean-lib; run the Lean census to inspect its kernel dependency cone."],
@@ -106,6 +106,8 @@
     if (!b) return true;
     if (b === "kernel:verified") return r.kernel === "verified";
     if (b === "kernel:sorry") return r.kernel === "sorry";
+    if (b === "kernel:missing") return r.kernel === "missing";
+    if (b === "kernel:uncensused") return r.kernel === "uncensused";
     if (b.startsWith("review:")) return r.review === b.slice(7);
     if (b === "assumption:any") return (r.assumptions || []).length > 0;
     if (b === "assumption:novel") return (r.assumptions || []).some((i) => ASSUMPTIONS[i] && ASSUMPTIONS[i].status === "novel");
@@ -116,8 +118,10 @@
   }
 
   const candidateBadges = [
-    ["kernel:verified", "✓ 0 sorry", "Kernel-checked with zero sorryAx in dependency cone"],
+    ["kernel:verified", "✓ Kernel-checked", "Kernel-checked with zero sorryAx in dependency cone"],
     ["kernel:sorry", "⚠ sorryAx", "Dependency cone contains sorryAx"],
+    ["kernel:missing", "⚠ Partial cone", KERNEL_META.missing[3]],
+    ["kernel:uncensused", "◌ No .olean census", KERNEL_META.uncensused[3]],
     ["review:human", "✓ Human source-checked", REVIEW_META.human.desc],
     ["review:external_agent", "◈ Outside-fleet check", REVIEW_META.external_agent.desc],
     ["review:agent", "◇ Agent source-checked", REVIEW_META.agent.desc],
@@ -138,27 +142,59 @@
 
   function buildBadgeChips() {
     if (!badgesEl) return;
+    const sorryCount = R.filter((r) => r.kernel === "sorry").length;
+    const allVerified = R.length > 0 && R.every((r) => r.kernel === "verified");
     const active = candidateBadges
       .map(([id, label, tip]) => [id, label, tip, R.filter((r) => matchesBadge(r, id)).length])
       .filter(([id, , , n]) => n > 0 || id === state.badge);
-    badgesEl.innerHTML = active.map(([id, label, tip, n]) =>
-      `<button type="button" class="chip" data-badge="${esc(id)}" aria-pressed="${state.badge === id}"${tip ? ` data-tip="${esc(tip)}"` : ""}>` +
-      `${esc(label)} <span class="muted num" style="margin-left:4px">${int(n)}</span></button>`
-    ).join("");
+    badgesEl.innerHTML = active.map(([id, label, tip, n]) => {
+      if (id === "kernel:verified" && allVerified) {
+        const allTip = `All ${int(n)} indexed results are kernel-checked in Lean with zero sorryAx in their transitive dependency cones.`;
+        if (state.badge !== "kernel:verified") {
+          return `<span class="chip tb-good" style="cursor:default" data-kernel-summary="all-verified" data-tip="${esc(allTip)}">` +
+            `✓ All ${int(n)}: 0 sorry</span>`;
+        }
+        return `<button type="button" class="chip" data-badge="${esc(id)}" aria-pressed="true" data-tip="${esc(allTip)}">` +
+          `✓ All (0 sorry) <span class="muted num" style="margin-left:4px">${int(n)}</span></button>`;
+      }
+      let effLabel = label;
+      let effTip = tip;
+      if (id === "kernel:verified" && !allVerified) {
+        if (sorryCount > 0) {
+          effLabel = "✓ 0 sorry";
+        } else {
+          effLabel = "✓ Kernel-checked";
+          effTip = "Kernel-checked with zero sorryAx in dependency cone; remaining entries have incomplete or unavailable .olean census data (sorryAx status unverified).";
+        }
+      }
+      return `<button type="button" class="chip" data-badge="${esc(id)}" aria-pressed="${state.badge === id}"${effTip ? ` data-tip="${esc(effTip)}"` : ""}>` +
+        `${esc(effLabel)} <span class="muted num" style="margin-left:4px">${int(n)}</span></button>`;
+    }).join("");
     badgesEl.querySelectorAll("button[data-badge]").forEach((btn) => {
       btn.onclick = () => {
         const id = btn.dataset.badge;
         state.badge = state.badge === id ? "" : id;
-        syncBadgeButtons();
+        syncBadgeButtons(id);
         render(true);
       };
     });
   }
-  function syncBadgeButtons() {
+  function syncBadgeButtons(restoreFocusId = "") {
     if (!badgesEl) return;
-    badgesEl.querySelectorAll("button[data-badge]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.badge === state.badge));
-    });
+    const activeEl = document.activeElement;
+    const wasInside = !!(activeEl && badgesEl.contains(activeEl));
+    const prevButtons = Array.from(badgesEl.querySelectorAll("button[data-badge]"));
+    const prevFocus = restoreFocusId || (wasInside ? activeEl.dataset.badge || "" : "");
+    const prevIdx = prevFocus ? prevButtons.findIndex((b) => b.dataset.badge === prevFocus) : -1;
+    buildBadgeChips();
+    if (prevFocus) {
+      const nextButtons = Array.from(badgesEl.querySelectorAll("button[data-badge]"));
+      const target =
+        nextButtons.find((b) => b.dataset.badge === prevFocus) ||
+        nextButtons[Math.min(Math.max(prevIdx, 0), nextButtons.length - 1)] ||
+        q;
+      if (target && typeof target.focus === "function") target.focus();
+    }
   }
   buildBadgeChips();
 

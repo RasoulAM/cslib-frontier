@@ -11,8 +11,6 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.Crossov
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Geometry
 import CslibFrontier.Foundations.Data.List.NodupFlatMap
 import CslibFrontier.Foundations.Data.List.TakeQuantifiers
-import Mathlib.Data.List.Nodup
-import Mathlib.Data.List.Zip
 
 /-!
 # Finite certificates for the fixed orthogonal crossover
@@ -176,7 +174,7 @@ theorem geometry_check : LocalGeometry.Check geometry :=
     (clause := IncidenceRoute.clause) (label := IncidenceRoute.var) (route := IncidenceRoute.route)
     rfl rfl mem_splitVariables
     variablePositions_nodup clausePositions_nodup variablePosition_not_mem_clauses
-    incidenceEndpoints_nodup rfl rfl local_checked routes_contact_check
+    (by decide +kernel) incidenceEndpoints_nodup local_checked routes_contact_check
     variable_avoidance_check clause_avoidance_check (by decide +kernel)
 
 /-- Four orthogonal access routes, each with its prescribed endpoints. -/

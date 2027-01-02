@@ -604,7 +604,7 @@ theorem exists_adaptive_reachable_not_replyBounded_separation (n : ℕ) [NeZero 
       change (big, big) ∈ OracleComp.support
         (ProbOracleComp.lowerWith WordInterface.empty 0 (pure (big, big)))
       rw [ProbOracleComp.lowerWith_pure, OracleComp.support]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
     simp only [big, List.length_replicate] at h
     omega
   · intro mode C₀ ⟨b, _, hle⟩
@@ -614,7 +614,7 @@ theorem exists_adaptive_reachable_not_replyBounded_separation (n : ℕ) [NeZero 
         change _ ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty 0
           (pure (AdaptiveNetR.net big, P.recordSnapshot 0 big ∅ (fun _ => []))))
         rw [ProbOracleComp.lowerWith_pure, OracleComp.support]
-        exact Set.mem_singleton _)
+        exact Set.mem_singleton_self _)
     simp only [big, List.length_replicate] at h
     omega
 

@@ -26,8 +26,8 @@ for `KWRoundProtocol`s [Korten2026]:
 * `CslibFrontier.Computability.Communication.TopDown.Correlation.Parity`: protocol restriction
   and strict-majority combinators (`RoundProtocol.restrictBlock`, `RoundProtocol.restrictSuffix`,
   `RoundProtocol.strictMajorityProtocol`), Impagliazzo's hard-core lemma [Impagliazzo1995]
-  (`exists_hardCoreMeasure_kwRoundProtocol`), and Yao XOR correlation decay [Yao1982] for parity
-  (`RoundProtocol.abs_agreement_parity_sub_half_le`).
+  (`exists_hardCoreMeasure_kwRoundProtocol`), and inverse-polynomial Yao XOR correlation decay
+  [Yao1982] for parity (`RoundProtocol.abs_agreement_parity_sub_half_le`).
 
 ## References
 

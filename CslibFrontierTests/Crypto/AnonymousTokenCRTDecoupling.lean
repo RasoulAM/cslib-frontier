@@ -70,7 +70,7 @@ private noncomputable def knownOpeningSetup :
 /-- In the raw-`H5` batch model, replacing just `d` need not preserve the joint law. With a known
 opening, the `r`-first complementary-label query (`candidateLabel` at zero active label) always
 recovers its table entry in `G8`, but not after independent resampling. The same label dependency
-is used by `rFirst_breaks_witnessKnowingZK` for honest CRT tables and parity checks. The raw-table
+is used by `rFirst_distinguishes_uniformSim` for honest CRT tables and parity checks. The raw-table
 separation below is a one-gate counterexample in the batch model, not an EUF-CMA attack. -/
 private theorem correctionOnlyBatchGame_can_change_advantage :
     ∃ setup : G85Setup Unit (Fin 1 → ZMod 2) Unit Unit Unit 1 1 1 1,

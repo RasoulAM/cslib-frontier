@@ -36,6 +36,10 @@ suite directly invoking canonical `Cslib.Crypto.Protocols.HPKE`, `Cslib.Crypto.C
 * **RFC 9180 Appendix A.2.2 (PSK mode) and A.2.3 (Auth mode) (locators not verified):**
   `keyScheduleContext`, `keySchedule`, `HPKEContext.seal`/`open` (`seq = 0`), exporter check, Auth
   `ExtractAndExpand`, and `verifyPSKInputs` rejection (`false` causing `keySchedule = none`).
+* **Negative length-validation and `kem_id`-binding regressions (RFC 9180 Sections 4.1, 5.1, 5.2,
+  6.1, and 9.6):** `computeNonce`, `HPKEContext.seal`, and `HPKEContext.open` rejection on empty,
+  short, and overlong `baseNonce` or `key` inputs, plus matched-vs-mismatched `dhkem.kemId`
+  validation across all eight Base/Auth setup and single-shot APIs.
 -/
 
 -- This test module verifies concrete vectors and exports no library declarations.
@@ -108,8 +112,8 @@ private theorem keySchedule_eq_of_parts {suite : HPKESuiteParams} {mode : HPKEMo
     keySchedule suite mode ss info psk pskId = some ⟨k, bn, exp⟩ := by
   simp only [keySchedule, hpsk, ↓reduceIte, hctx, hsec, hk, hbn, hexp, Option.get_some]
 
-private theorem eq_some_ctx_of_proj {o : Option (List Byte × HPKEContext)}
-    {msg : List Byte} {ctx : HPKEContext}
+private theorem eq_some_ctx_of_proj {role : HPKERole} {o : Option (List Byte × HPKEContext role)}
+    {msg : List Byte} {ctx : HPKEContext role}
     (h : o.map (fun p => (p.1, p.2.key, p.2.baseNonce, p.2.exporterSecret, p.2.seq)) =
       some (msg, ctx.key, ctx.baseNonce, ctx.exporterSecret, ctx.seq)) :
     o = some (msg, ctx) := by
@@ -117,8 +121,8 @@ private theorem eq_some_ctx_of_proj {o : Option (List Byte × HPKEContext)}
   | none => cases h
   | some p =>
     rcases p with ⟨m, c⟩
-    cases c
-    cases ctx
+    rcases c with ⟨⟨⟨_, _, _⟩, _⟩⟩
+    rcases ctx with ⟨⟨⟨_, _, _⟩, _⟩⟩
     simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
     rfl
@@ -300,8 +304,8 @@ private def a21ExportTestContext : List Byte :=
    0xa3, 0x0e, 0xe7, 0x18, 0x8b, 0xa8, 0xb0, 0xa9,
    0xa1, 0xcc, 0xf0, 0xc2, 0x29, 0x28, 0x3e, 0x53]
 
-private def a21Ctx0 : HPKEContext :=
-  HPKEContext.ofKeySchedule ⟨a21Key, a21BaseNonce, a21ExporterSecret⟩
+private def a21Ctx0 : HPKEState :=
+  HPKEState.ofKeySchedule ⟨a21Key, a21BaseNonce, a21ExporterSecret⟩
 
 /-- RFC 9180 Sections 4.1 & 5.1 (locator not verified): exact `kemSuiteId 0x0020` and
 `hpkeSuiteId 0x0020 0x0001 0x0003` wire encodings. -/
@@ -394,12 +398,12 @@ theorem rfc9180_a21_multimessage_seal_open :
     let ctx1 := { a21Ctx0 with seq := 1 }
     let ctx2 := { a21Ctx0 with seq := 2 }
     let ctx3 := { a21Ctx0 with seq := 3 }
-    a21Ctx0.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = some (a21Ct0, ctx1) ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = some (rfc9180Pt, ctx1) ∧
-    ctx1.seal hpkeSuiteX25519ChaCha rfc9180Aad1 rfc9180Pt = some (a21Ct1, ctx2) ∧
-    ctx1.open hpkeSuiteX25519ChaCha rfc9180Aad1 a21Ct1 = some (rfc9180Pt, ctx2) ∧
-    ctx2.seal hpkeSuiteX25519ChaCha rfc9180Aad2 rfc9180Pt = some (a21Ct2, ctx3) ∧
-    ctx2.open hpkeSuiteX25519ChaCha rfc9180Aad2 a21Ct2 = some (rfc9180Pt, ctx3) :=
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨a21Ctx0⟩ rfc9180Aad0 rfc9180Pt = some (a21Ct0, ⟨ctx1⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨a21Ctx0⟩ rfc9180Aad0 a21Ct0 = some (rfc9180Pt, ⟨ctx1⟩) ∧
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx1⟩ rfc9180Aad1 rfc9180Pt = some (a21Ct1, ⟨ctx2⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx1⟩ rfc9180Aad1 a21Ct1 = some (rfc9180Pt, ⟨ctx2⟩) ∧
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx2⟩ rfc9180Aad2 rfc9180Pt = some (a21Ct2, ⟨ctx3⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx2⟩ rfc9180Aad2 a21Ct2 = some (rfc9180Pt, ⟨ctx3⟩) :=
   ⟨eq_some_ctx_of_proj (by decide +kernel),
    eq_some_ctx_of_proj (by decide +kernel),
    eq_some_ctx_of_proj (by decide +kernel),
@@ -425,11 +429,12 @@ theorem rfc9180_a21_exported_values :
 ciphertext body, 1-bit flip in Poly1305 tag, 1-bit flip in AAD, sequence-number mismatch, and
 truncated `< 16`-byte ciphertext are all rejected with `none` by `HPKEContext.open`. -/
 theorem rfc9180_a21_open_tamper_rejection :
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt 0 a21Ct0) = none ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt (a21Ct0.length - 1) a21Ct0) = none ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha (flipByteAt 0 rfc9180Aad0) a21Ct0 = none ∧
-    { a21Ctx0 with seq := 1 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 (a21Ct0.take 15) = none := by
+    let rctx : HPKEContext .recipient := ⟨a21Ctx0⟩
+    rctx.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt 0 a21Ct0) = none ∧
+    rctx.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt (a21Ct0.length - 1) a21Ct0) = none ∧
+    rctx.open hpkeSuiteX25519ChaCha (flipByteAt 0 rfc9180Aad0) a21Ct0 = none ∧
+    { rctx with seq := 1 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    rctx.open hpkeSuiteX25519ChaCha rfc9180Aad0 (a21Ct0.take 15) = none := by
   decide +kernel
 
 /-! ### RFC 9180 Appendix A.2.2 (PSK Mode, locator not verified) and PSK validation -/
@@ -507,14 +512,14 @@ private def a22Secret : List Byte :=
 /-- RFC 9180 Appendix A.2.2 (PSK Mode, locator not verified): `keyScheduleContext`, `keySchedule`,
 `HPKEContext.seal`/`open` at `seq = 0`, and empty-context exporter value. -/
 theorem rfc9180_a22_psk_mode :
-    let ctx0 := HPKEContext.ofKeySchedule ⟨a22Key, a22BaseNonce, a22ExporterSecret⟩
+    let ctx0 := HPKEState.ofKeySchedule ⟨a22Key, a22BaseNonce, a22ExporterSecret⟩
     let ctx1 := { ctx0 with seq := 1 }
     keyScheduleContext hpkeSuiteX25519ChaCha .modePSK rfc9180Info a22PskId =
       a22KeyScheduleContext ∧
     keySchedule hpkeSuiteX25519ChaCha .modePSK a22SharedSecret rfc9180Info a22Psk a22PskId =
       some ⟨a22Key, a22BaseNonce, a22ExporterSecret⟩ ∧
-    ctx0.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = some (a22Ct0, ctx1) ∧
-    ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 a22Ct0 = some (rfc9180Pt, ctx1) ∧
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 rfc9180Pt = some (a22Ct0, ⟨ctx1⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 a22Ct0 = some (rfc9180Pt, ⟨ctx1⟩) ∧
     labeledExpand HKDF.byteKDFSHA256 hpkeSuiteX25519ChaCha.suiteId ctx0.exporterSecret
       (asciiBytes "sec") [] 32 = some a22ExportEmpty := by
   have hpih :
@@ -635,15 +640,16 @@ private def a23Secret : List Byte :=
 theorem rfc9180_a23_auth_mode :
     let eaePrk :=
       labeledExtract HKDF.byteKDFSHA256 x25519KemSuiteId [] HPKELabel.eaePrk.toBytes a23Dh
-    let ctx0 := HPKEContext.ofKeySchedule ⟨a23Key, a23BaseNonce, a23ExporterSecret⟩
+    let ctx0 := HPKEState.ofKeySchedule ⟨a23Key, a23BaseNonce, a23ExporterSecret⟩
     let ctx1 := { ctx0 with seq := 1 }
     labeledExpand HKDF.byteKDFSHA256 x25519KemSuiteId eaePrk HPKELabel.sharedSecret.toBytes
       (a23PkEm ++ a23PkRm ++ a23PkSm) 32 = some a23SharedSecret ∧
     keyScheduleContext hpkeSuiteX25519ChaCha .modeAuth rfc9180Info [] = a23KeyScheduleContext ∧
     keySchedule hpkeSuiteX25519ChaCha .modeAuth a23SharedSecret rfc9180Info [] [] =
       some ⟨a23Key, a23BaseNonce, a23ExporterSecret⟩ ∧
-    ctx0.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = some (a23Ct0, ctx1) ∧
-    ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 a23Ct0 = some (rfc9180Pt, ctx1) := by
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 rfc9180Pt = some (a23Ct0, ⟨ctx1⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 a23Ct0 =
+      some (rfc9180Pt, ⟨ctx1⟩) := by
   have hctx :
       keyScheduleContext hpkeSuiteX25519ChaCha .modeAuth rfc9180Info [] =
         a23KeyScheduleContext :=
@@ -657,5 +663,147 @@ theorem rfc9180_a23_auth_mode :
       (by decide +kernel) (by decide +kernel) (by decide +kernel),
     eq_some_ctx_of_proj (by decide +kernel),
     eq_some_ctx_of_proj (by decide +kernel)⟩
+
+/-! ### Negative length-validation and `kem_id`-binding regressions (RFC 9180 §§4.1, 5.1, 5.2) -/
+
+/-- RFC 9180 Section 5.2 `computeNonce` length validation: empty, short (`1`-byte and `11`-byte),
+and overlong (`13`-byte and `14`-byte) `base_nonce` inputs are rejected with `none` for `nN = 12`,
+while the valid 12-byte `a21BaseNonce` succeeds. -/
+theorem rfc9180_computeNonce_length_rejection :
+    computeNonce 12 [] 0 = none ∧
+    computeNonce 12 [] 1 = none ∧
+    computeNonce 12 [0xaa] 0 = none ∧
+    computeNonce 12 [0xaa] 1 = none ∧
+    computeNonce 12 (a21BaseNonce.take 11) 0 = none ∧
+    computeNonce 12 (a21BaseNonce ++ [0x00]) 0 = none ∧
+    computeNonce 12 (a21BaseNonce ++ [0xde, 0xad]) 1 = none ∧
+    (computeNonce 12 a21BaseNonce 0).isSome = true := by
+  decide
+
+/-- RFC 9180 Section 5.2 `HPKEContext.seal` and `HPKEContext.open` length validation: isolating
+mismatched `baseNonce.length ≠ 12` (with valid 32-byte `a21Key`) and mismatched `key.length ≠ 32`
+(with valid 12-byte `a21BaseNonce`) rejects every empty, short, and overlong input with `none`. -/
+theorem rfc9180_context_length_rejection :
+    let sctx : HPKEContext .sender := ⟨a21Ctx0⟩
+    let rctx : HPKEContext .recipient := ⟨a21Ctx0⟩
+    { sctx with baseNonce := [] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with baseNonce := [] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with baseNonce := [0xaa] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with baseNonce := [0xaa] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with baseNonce := a21BaseNonce.take 11 }.seal
+      hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with baseNonce := a21BaseNonce.take 11 }.open
+      hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with baseNonce := a21BaseNonce ++ [0x00] }.seal
+      hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with baseNonce := a21BaseNonce ++ [0x00] }.open
+      hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := [] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := [] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := [0x42] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := [0x42] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := a21Key.take 31 }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := a21Key.take 31 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := a21Key ++ [0x00] }.seal
+      hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := a21Key ++ [0x00] }.open
+      hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none := by
+  decide
+
+/-- RFC 9180 Sections 4.1, 5.1, 6.1, and 9.6 `dhkem.kemId = suite.kemId` binding: pairing a
+`DHKEM(0x0020)` instance with a matching `kemId = 0x0020` suite succeeds and round-trips in both
+Base and Auth modes, whereas changing only `suite.kemId` to `0x0010` causes all eight top-level
+APIs (`setupBaseS`, `setupBaseR`, `sealBase`, `openBase`, `setupAuthS`, `setupAuthR`, `sealAuth`,
+`openAuth`) to reject with `none`. -/
+theorem rfc9180_kemId_mismatch_rejection :
+    let toyKdf : KDF.ByteKDF :=
+      { digestLen := 2
+        extract := fun s i => [⟨(s.length + i.length) % 256, Nat.mod_lt _ (by decide)⟩, 0x42]
+        expand := fun prk info L =>
+          if L ≤ 255 * 2 then
+            some (List.replicate L ⟨(prk.length + info.length) % 256, Nat.mod_lt _ (by decide)⟩)
+          else none
+        extract_length := fun _ _ => rfl
+        expand_length := fun _ _ L => by split_ifs <;> simp }
+    let pad (k n : List Byte) (len : ℕ) : List Byte :=
+      List.replicate len ⟨(k.length + n.length) % 256, Nat.mod_lt _ (by decide)⟩
+    let tag (k d n c : List Byte) : Byte :=
+      ⟨(k.length + d.length + n.length + c.length) % 256, Nat.mod_lt _ (by decide)⟩
+    let toyAead : NonceCipher (List Byte) (List Byte) (List Byte) (List Byte) (List Byte) :=
+      { encrypt := fun k m d n =>
+          let body := xorBytes m (pad k n m.length)
+          tag k d n body :: body
+        decrypt := fun k c d n =>
+          match c with
+          | [] => none
+          | t :: body => if t == tag k d n body then some (xorBytes body (pad k n body.length))
+              else none }
+    let dhkem : DHKEMParams 7 (ZMod 7) :=
+      { kemId := 0x0020
+        kemId_lt := by decide
+        kdf := toyKdf
+        nSecret := 2
+        nSecret_lt := by decide
+        nSecret_le := by decide
+        g := (1 : ZMod 7)
+        encode := fun x => [⟨x.val, by have := x.val_lt; omega⟩]
+        decode := fun bs => match bs with
+          | [b] => if b.val < 7 then some (b.val : ZMod 7) else none
+          | _ => none
+        decode_encode := fun x => by simp [x.val_lt]
+        encode_of_decode := fun bs x h => by
+          match bs with
+          | [b] =>
+            simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+            obtain ⟨hb, rfl⟩ := h
+            simp [ZMod.val_natCast_of_lt hb]
+          | [] | _ :: _ :: _ => cases h
+        encodeShared := fun x => [⟨x.val, by have := x.val_lt; omega⟩] }
+    let suiteMatch : HPKESuiteParams :=
+      { kemId := 0x0020, kemId_lt := by decide
+        kdfId := 0x0001, kdfId_lt := by decide
+        aeadId := 0x0001, aeadId_lt := by decide
+        kdf := toyKdf, nH_lt := by decide, nH_le := by decide
+        nK := 16, nK_lt := by decide, nK_le := by decide
+        nN := 12, nN_lt := by decide, nN_le := by decide
+        aead := toyAead }
+    let suiteMismatch : HPKESuiteParams :=
+      { suiteMatch with kemId := 0x0010, kemId_lt := by decide }
+    let skR : (ZMod 7)ˣ := ⟨2, 4, by decide, by decide⟩
+    let skS : (ZMod 7)ˣ := ⟨3, 5, by decide, by decide⟩
+    let skE : (ZMod 7)ˣ := ⟨5, 3, by decide, by decide⟩
+    let pkR := dhkem.pkOfSk skR
+    let pkS := dhkem.pkOfSk skS
+    let encE := dhkem.pkOfSk skE
+    let info : List Byte := [0x01]
+    let aad : List Byte := [0x02]
+    let pt : List Byte := [0x0a, 0x0b]
+    ((do
+      let (enc, ctxS) ← setupBaseS dhkem suiteMatch pkR info skE
+      let ctxR ← setupBaseR dhkem suiteMatch enc skR info
+      let (enc', ct) ← sealBase dhkem suiteMatch pkR info aad pt skE
+      let pt' ← openBase dhkem suiteMatch enc' skR info aad ct
+      return (ctxS.key == ctxR.key && ctxS.baseNonce == ctxR.baseNonce &&
+        ctxS.exporterSecret == ctxR.exporterSecret && ctxS.seq == ctxR.seq && pt' == pt &&
+        (setupBaseR dhkem suiteMismatch enc skR info).isNone &&
+        (openBase dhkem suiteMismatch enc' skR info aad ct).isNone)) = some true) ∧
+    ((do
+      let (enc, ctxS) ← setupAuthS dhkem suiteMatch pkR info skS skE
+      let ctxR ← setupAuthR dhkem suiteMatch enc skR info pkS
+      let (enc', ct) ← sealAuth dhkem suiteMatch pkR info aad pt skS skE
+      let pt' ← openAuth dhkem suiteMatch enc' skR info aad ct pkS
+      return (ctxS.key == ctxR.key && ctxS.baseNonce == ctxR.baseNonce &&
+        ctxS.exporterSecret == ctxR.exporterSecret && ctxS.seq == ctxR.seq && pt' == pt &&
+        (setupAuthR dhkem suiteMismatch enc skR info pkS).isNone &&
+        (openAuth dhkem suiteMismatch enc' skR info aad ct pkS).isNone)) = some true) ∧
+    setupBaseS dhkem suiteMismatch pkR info skE = none ∧
+    setupBaseR dhkem suiteMismatch encE skR info = none ∧
+    sealBase dhkem suiteMismatch pkR info aad pt skE = none ∧
+    openBase dhkem suiteMismatch encE skR info aad pt = none ∧
+    setupAuthS dhkem suiteMismatch pkR info skS skE = none ∧
+    setupAuthR dhkem suiteMismatch encE skR info pkS = none ∧
+    sealAuth dhkem suiteMismatch pkR info aad pt skS skE = none ∧
+    openAuth dhkem suiteMismatch encE skR info aad pt pkS = none := by
+  decide
 
 end CslibFrontierTests.Crypto.Vectors.RFC9180Hpke

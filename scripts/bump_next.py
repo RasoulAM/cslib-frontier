@@ -2,6 +2,10 @@
 """Keep the branch `bump/next` at `main` plus the next cslib pin.
 
 Usage: scripts/bump_next.py [--dry-run] [--no-pin] [--keep-worktree] [--repo OWNER/NAME]
+       scripts/bump_next.py --report-ci [--dry-run]
+
+`--report-ci` handles a completed Lean workflow from the trusted main checkout. It
+only reconciles the CI part of the tracking issue, without a push or dispatch.
 
 `bump/next` is `main`, the pins advanced to the head of upstream cslib `main`, and whatever
 repairs that needs (policy/build-and-files.md, "The bump/next branch"). The scheduled workflow
@@ -848,19 +852,69 @@ def ci_failure_digest(repo: str, run_url: str, *, cwd: Path = ROOT,
     return FailureDigest(job_name, failed_steps, failures, truncated=truncated)
 
 
-def ci_state(repo: str, sha: str, *, cwd: Path) -> tuple[str, str]:
-    """`(state, url)` of the newest manual Lean CI run for `sha` on the branch: `success`,
-    `failure`, `running` or `none`."""
+def latest_ci_run(repo: str, sha: str, *, cwd: Path) -> dict | None:
+    """Newest Lean dispatch on this branch at the specified revision."""
     runs = gh_json(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch={BRANCH}"
                    f"&head_sha={sha}&event=workflow_dispatch&per_page=20", cwd=cwd)["workflow_runs"]
-    if not runs:
+    return max(runs, key=lambda item: (item["created_at"], item.get("id", 0)), default=None)
+
+
+def ci_state(repo: str, sha: str, *, cwd: Path) -> tuple[str, str]:
+    """`(state, url)` of the newest manual Lean CI run for `sha` on the branch."""
+    run = latest_ci_run(repo, sha, cwd=cwd)
+    if run is None:
         return "none", ""
-    run = max(runs, key=lambda item: item["created_at"])
     if run["status"] != "completed":
         return "running", run["html_url"]
     if run["conclusion"] == "success":
         return "success", run["html_url"]
     return ("failure" if run["conclusion"] in FAILED else "none"), run["html_url"]
+
+
+def ci_problem(repo: str, sha: str, url: str, *, cwd: Path) -> tuple[str, str]:
+    digest = ci_failure_digest(repo, url, cwd=cwd)
+    if digest is not None:
+        return digest.marker_kind, digest.format_markdown(BRANCH, sha, url)
+    return "ci", f"Lean CI failed on `{BRANCH}` at `{sha}`: {url}"
+
+
+def report_ci_event(event: dict, *, cwd: Path, dry_run: bool) -> str:
+    """Only a live, same-repository bump dispatch can update the issue."""
+    run = event["workflow_run"]
+    sha, result = run["head_sha"], run["conclusion"]
+    if (event["action"] != "completed" or event["repository"]["full_name"] != REPO
+            or run["head_repository"]["full_name"] != REPO or run["head_branch"] != BRANCH
+            or run["event"] != "workflow_dispatch" or not re.fullmatch(r"[a-f0-9]{40}", sha)
+            or result not in FAILED | {"success"}):
+        return "ignoring unrelated or cancelled run"
+
+    def current() -> bool:
+        # A merge may delete the branch before its last dispatch finishes.
+        refs = gh_json(f"repos/{REPO}/git/matching-refs/heads/{BRANCH}", cwd=cwd)
+        if not any(r["ref"] == f"refs/heads/{BRANCH}" and r["object"]["sha"] == sha for r in refs):
+            return False
+        latest = latest_ci_run(REPO, sha, cwd=cwd)
+        return (latest is not None and latest["status"] == "completed"
+                and latest["head_repository"]["full_name"] == REPO
+                and all(latest[k] == run[k] for k in
+                        ("id", "run_attempt", "event", "head_branch", "head_sha", "conclusion")))
+
+    if not current():
+        return "ignoring superseded run"
+    url = f"https://github.com/{REPO}/actions/runs/{run['id']}"
+    problems = [] if result == "success" else [ci_problem(REPO, sha, url, cwd=cwd)]
+    issue = tracking_issue(REPO, cwd=cwd)
+    if issue is not None:
+        # A green Lean run cannot resolve pin, documentation, merge or push problems.
+        other = [k for k in (issue["marker"] or "").split() if k != "ci" and not k.startswith("ci:")]
+        if not problems and (other or not issue["marker"]):
+            return "leaving non-CI issues for the daily job"
+        problems.extend((k, f"Still tracked by the daily job: `{k}`.") for k in other)
+    # Digest generation can take minutes. Recheck both the head and attempt before writing.
+    if not current():
+        return "ignoring superseded run"
+    return write_report(REPO, problems, issue, green=result == "success", head=sha,
+                        cwd=cwd, dry_run=dry_run)
 
 
 def tracking_issue(repo: str, *, cwd: Path, title: str = ISSUE_TITLE,
@@ -895,7 +949,12 @@ def report(repo: str, problems: list[tuple[str, str]], *, green: bool, head: str
            dry_run: bool) -> str:
     """Bring the tracking issue in line with `problems`, each a `(kind, text)`; return what was
     done. `green` says the branch is current and its CI passed at `head`."""
-    issue = tracking_issue(repo, cwd=cwd)
+    return write_report(repo, problems, tracking_issue(repo, cwd=cwd), green=green,
+                        head=head, cwd=cwd, dry_run=dry_run)
+
+
+def write_report(repo: str, problems: list[tuple[str, str]], issue: dict | None, *, green: bool,
+                 head: str, cwd: Path, dry_run: bool) -> str:
     if not problems:
         if issue is None or not green:
             return "nothing to report"
@@ -908,8 +967,8 @@ def report(repo: str, problems: list[tuple[str, str]], *, green: bool, head: str
         return f"#{issue['number']} already reports this"
     body = ("\n\n".join(text for _, text in problems)
             + f"\n\nRepairs go in through pull requests into `{BRANCH}` or a maintainer's push "
-            "(policy/build-and-files.md, \"The bump/next branch\"). The daily job closes this "
-            f"issue when the branch is current and green.\n\n<!-- bump-next: {marker} -->")
+            "(policy/build-and-files.md, \"The bump/next branch\"). The reporter closes CI-only "
+            f"issues on green. The daily job reconciles other problems.\n\n<!-- bump-next: {marker} -->")
     if dry_run:
         return "would report:\n" + body
     if issue is None:
@@ -953,11 +1012,7 @@ def run(repo: str, tree: Path, *, dry_run: bool, pin: bool, token: str = "",
     log.append(f"{BRANCH} {'is at' if exists else 'does not exist; starting from main at'} {old}")
     state, url = ci_state(repo, old, cwd=root) if exists else ("none", "")
     if state == "failure":
-        digest = ci_failure_digest(repo, url, cwd=root)
-        if digest is not None:
-            problems.append((digest.marker_kind, digest.format_markdown(BRANCH, old, url)))
-        else:
-            problems.append(("ci", f"Lean CI failed on `{BRANCH}` at `{old}`: {url}"))
+        problems.append(ci_problem(repo, old, url, cwd=root))
 
     merged = True
     try:
@@ -1020,17 +1075,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="push nothing, start no run and leave the issue alone")
     parser.add_argument("--no-pin", action="store_true", help="merge main but keep the pins")
+    parser.add_argument("--report-ci", action="store_true", help="only report a completed Lean dispatch")
     parser.add_argument("--keep-worktree", action="store_true",
                         help="leave the temporary worktree in place and print its path")
     parser.add_argument("--repo", default=REPO, help=f"OWNER/NAME (default {REPO})")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[^/\s]+/[^/\s]+", args.repo):
         parser.error("--repo must be OWNER/NAME")
-    tree = Path(tempfile.mkdtemp(prefix="bump-next-")) / "tree"
+    tree = None
     # Only the push gets the credential: no other command inherits it from here on.
     token = os.environ.pop("PUSH_TOKEN", "")
     protect(token)
     try:
+        if args.report_ci:
+            event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+            print(report_ci_event(event, cwd=ROOT, dry_run=args.dry_run))
+            return 0
+        tree = Path(tempfile.mkdtemp(prefix="bump-next-")) / "tree"
         log, updated = run(args.repo, tree, dry_run=args.dry_run, pin=not args.no_pin,
                            token=token,
                            require_token=os.environ.get("GITHUB_ACTIONS") == "true")
@@ -1048,9 +1109,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"bump_next: {type(error).__name__}: {redact(str(error))}", file=sys.stderr)
         return 1
     finally:
-        if args.keep_worktree:
+        if tree is not None and args.keep_worktree:
             print(f"worktree kept at {tree}")
-        elif tree.exists():
+        elif tree is not None and tree.exists():
             try:
                 sh(["git", "worktree", "remove", "--force", str(tree)], cwd=ROOT)
             except Failure as error:

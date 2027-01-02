@@ -402,8 +402,8 @@ private theorem win_cases (hlen : ∀ k m, (H k m).length = k.length) {n : ℕ} 
   obtain ⟨⟨u, m, sig⟩, signed⟩ := r
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     verify, publicKey, encProd_apply, undelimit_delimit_append, dropDelimited_delimit_append,
-    encBits_apply, hk] at hwin
-  obtain ⟨hnot, hopen, hots⟩ := hwin
+    encBits_apply, beq_self_eq_true, Bool.true_and, hk] at hwin
+  obtain ⟨hnot, ⟨_, hopen⟩, hots⟩ := hwin
   have hu : u < 2 ^ depth n := (merkleVerify_eq_true_iff.mp hopen).2.1
   have hdepth : Nat.clog 2 (keys.map Prod.fst).length = depth n := by
     rw [List.length_map, hkeys, Nat.clog_pow _ _ (by norm_num)]

@@ -66,7 +66,7 @@ theorem natDegree_swap_mul [IsDomain R] {p q : R[X][Y]} (hp : p ≠ 0) (hq : q �
 /-- Substitution for the outer variable is coefficient-wise evaluation after swapping. -/
 theorem eval_C_eq_map_swap (p : R[X][Y]) (x : R) :
     p.eval (C x) = (swap p).map (evalRingHom x) := by
-  simpa only [coe_mapAlgHom, coe_aeval_eq_evalRingHom, aeval_def, algebraMap_def,
+  simpa only [coe_mapAlgHom, toRingHom_aeval_eq_evalRingHom, aeval_def, algebraMap_def,
     Algebra.algebraMap_self, mapRingHom_id, eval₂_id] using aeval_eq_map_swap x p
 
 /-- After a coefficient map, swapping the polynomial exchanges the two evaluation points. -/

@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Circuit.Boolean.SuccinctVerifier.Encoding
+import CslibFrontier.Computability.Complexity.Problems.Succinct3SAT
 
 /-!
 # Succinct witness verification and certificate-encoding regression tests
@@ -17,6 +18,7 @@ Concrete witnesses covering:
   and zero clause-address bits (`r = 0`)
 - `decodeCertificate` valid, empty-at-width-0, self-loop-NOT, and 0-gate-with-input cases
 - `certificateCircuit` UNSAT/SAT behavior, raw `certificateCircuitCode`, poly-time uniformity
+- One-clause, one-label-bit satisfiability through both truth-table translations
 -/
 
 set_option linter.privateModule false
@@ -139,5 +141,36 @@ example : ComputableInPolyTime
     (ComputableInPolyTime.const 1) (ComputableInPolyTime.const positiveClause.code) (by fun_prop)
 
 end CertificateEncoding
+
+section RepresentationBridge
+
+open Cslib.Circuits Cslib.Circuits.Boolean Cslib.Complexity
+open Cslib.Complexity.MIP (Succinct3CNFInstance Succinct3SAT)
+
+example : (TruthTable3SATCode.mk 10 ([(.not, [0])], [10])).parseCircuit.isSome := by
+  apply (TruthTable3SATCode.isSome_parseCircuit_iff _).mpr
+  simp [TruthTable3SATCode.width, Program.IsCodeFrom]
+
+private def oneClauseDecoder : Circuit signature 0 (3 * (1 + 1)) :=
+  Circuit.pi fun _ => Circuit.oneGate (.const true) Fin.elim0
+
+-- A zero-bit clause address and the smallest allowed label width survive both translations.
+example :
+    let x : Succinct3CNFInstance := ⟨0, 1, oneClauseDecoder.code⟩
+    let w := TruthTable3SAT.fromSuccinctDecoder x
+    w ∈ truthTableSuccinct3SAT ∧
+      TruthTable3SAT.toSuccinctDecoder w ∈ {y | y ∈ Succinct3SAT ∧ 0 < y.labelBits} := by
+  intro x w
+  have hs : (SuccinctVerifier.toCNF oneClauseDecoder).Satisfiable := by
+    refine ⟨fun _ => true, (SuccinctVerifier.eval_toCNF_eq_true_iff _ _).mpr ?_⟩
+    intro c
+    refine (SuccinctVerifier.eval_clause_eq_true_iff _ _ _).mpr ⟨0, ?_⟩
+    simp [oneClauseDecoder, Circuit.eval_pi, interpretation]
+  have hx : x ∈ {y | y ∈ Succinct3SAT ∧ 0 < y.labelBits} :=
+    ⟨⟨oneClauseDecoder, rfl, hs⟩, by decide⟩
+  have hw : w ∈ truthTableSuccinct3SAT := (TruthTable3SAT.mem_fromSuccinctDecoder_iff x).mpr hx
+  exact ⟨hw, (TruthTable3SAT.mem_toSuccinctDecoder_iff w).mpr hw⟩
+
+end RepresentationBridge
 
 end CslibFrontierTests.SuccinctVerifier

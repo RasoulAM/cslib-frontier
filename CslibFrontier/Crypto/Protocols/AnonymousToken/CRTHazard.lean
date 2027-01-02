@@ -8,6 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.CRTHazard.Tables
+public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Tactic.UniformRelabel
 import CslibFrontier.Tactic.ENNRealToReal
 
@@ -52,8 +54,9 @@ bounds.
   `crtSpendBalancePrefixGame`: Spend-time brute-force distinguisher over trailing randomness
   when public balance `t` enters the CRT prefix.
 * `rFirstCRTMaskView`, `rFirstDecoupledView`, `witnessKnowingRealGame`,
-  `witnessKnowingSimGame`: witness-order repair placing fresh uniform opening `r` in the first
-  `lam` prefix bits and the witness-knowing real/simulated distinguisher games.
+  `witnessKnowingUniformSimGame`: zero-query witness-order repair view defined directly from
+  `honestCRTMaskTable` placing fresh uniform `lam`-bit opening `r` first, and the witness-knowing
+  real vs. unprogrammed uniform-`(d, cmult)` simulator distinguisher games.
 
 ## Main results
 
@@ -68,10 +71,13 @@ bounds.
 * `crtSpendPrefixTest_isQueryBounded`, `crtSpendPrefixTest_correct`,
   `crtSpendPrefixTest_wrong_t_le`, `crtSpendBalancePrefix_advantage_ge`: Spend-time `(t, r_lo)`
   brute-force distinguishing bound.
-* `rFirstCRTMaskView_eq_decoupled`, `rFirstCRTMaskView_eq`, `rFirst_breaks_witnessKnowingZK`:
-  placing uniform `r` first makes the `H5`-unqueried CRT view equal `rFirstDecoupledView`
-  and independent of semantic metadata (`Game.advantage = 0`), while a witness-knowing
-  distinguisher given `r` still distinguishes real tables from uniform ones.
+* `rFirstCRTMaskView_closeTo_decoupled`, `rFirstCRTMaskView_closeTo`,
+  `rFirst_distinguishes_uniformSim`: placing uniform `r` first makes the zero-query
+  `honestCRTMaskTable` CRT view `2⁻¹ ^ lam`-close in total variation (`CloseTo`) to
+  `rFirstDecoupledView` and across distinct metadata (matching the `u = 0` offset collision where
+  `L0 e + u = L0 e` cancels `H5` and exposes `F *ᵥ maskInput`), while a witness-knowing
+  distinguisher given `r` still distinguishes real tables from the unprogrammed uniform-`(d, cmult)`
+  simulator `witnessKnowingUniformSimGame`.
 
 ## Implementation notes
 
@@ -81,9 +87,9 @@ bounds.
 * Honest-table oracle experiments factor through `runOnHonestCRTTable` so completeness,
   single-guess soundness, and exhaustive Spend-prefix bounds share one interface.
 * Single-guess soundness (`crtPrefixTest_wrong_guess_prob`) and witness-knowing separation
-  (`rFirst_breaks_witnessKnowingZK`) both reduce to `crtPrefixTest_uniform_shift_prob`, which
-  pushes a uniform shifted parity-check evaluation through
-  `multiMask_parityCheck_uniform_zero_prob`.
+  against the unprogrammed uniform simulator (`rFirst_distinguishes_uniformSim`) both reduce to
+  `crtPrefixTest_uniform_shift_prob`, which pushes a uniform shifted parity-check evaluation
+  through `multiMask_parityCheck_uniform_zero_prob`.
 
 ## References
 
@@ -449,61 +455,160 @@ theorem crtSpendBalancePrefix_advantage_ge [Fintype IV] [DecidableEq IV]
   rw [Game.coe_advantage, hfalse_succ, NNReal.coe_one]
   exact le_trans (by linarith) (le_abs_self _)
 
-/-- Witness-order repair view (in the witness-reuse CRT mode that reuses the witness prefix as the
-CRT mask offset, placing fresh uniform opening `r` at
-bytes `0..lam` and `H5` unqueried on complementary labels): given public `L0` and `active`, the
-uniform opening `r`, uniform VOLE secret `u`, and uniform `H5` mask padding `hXor` produce
-`dPrefix := r + u` and `cmult` shifted by `F *ᵥ maskInput metaData`. -/
-noncomputable def rFirstCRTMaskView
+/-- Zero-query witness-order repair view (in the witness-reuse CRT mode placing fresh uniform
+`lam`-bit opening `r` at bits `0..lam`), defined directly from `honestCRTMaskTable` with uniform
+`H5` and uniform `(r, u)`. This zero-query view excludes adaptive `H5` oracle queries, commitment
+`Com(metaData, r)`, and `metaData`-dependent `active` bits (handled by the `H5`-adaptive
+commitment-hiding/binding decoupling hop in `CRTDecoupling`). On the `u = 0` offset collision
+(probability `2⁻¹ ^ lam`), `L0 e + u = L0 e` cancels the `H5` mask pair in `honestCRTMaskTable`
+and exposes `F *ᵥ maskInput metaData` directly. -/
+@[expose] noncomputable def rFirstCRTMaskView [Fintype IV] [DecidableEq IV]
     (iv : IV) (L0 : Fin nMult → (Fin lam → ZMod 2)) (active : Fin nMult → Bool)
     (F : Matrix (Fin nMult) (Fin lam) (ZMod 2))
     (maskInput : Meta → Fin nMask → (Fin lam → ZMod 2))
     (metaData : Meta) : PMF (CRTMaskTable IV nMult lam nMask) := do
   let r ← uniformOfFintype (Fin lam → ZMod 2)
   let u ← uniformOfFintype (Fin lam → ZMod 2)
-  let hXor ← uniformOfFintype (Fin nMask → Fin nMult → ZMod 2)
-  return {
-    iv := iv
-    activeLabel := fun e => if active e then L0 e + u else L0 e
-    dPrefix := r + u
-    cmult := fun mask e => hXor mask e + (F *ᵥ maskInput metaData mask) e }
+  let h5 ← uniformOfFintype (H5Query IV nMult lam → Fin nMask → ZMod 2)
+  return honestCRTMaskTable iv L0 u r active F (maskInput metaData) h5
 
 /-- Idealized decoupled CRT table distribution (`G8.5`, this library's intermediate hop between
 FAEST v3.0 Theorem 10.42's `G8` and `G9` in [BaumEtAl2026FAEST]) with uniform `dPrefix` and
 `cmult`, independent of the witness opening `r`. -/
-noncomputable def rFirstDecoupledView
+@[expose] noncomputable def rFirstDecoupledView
     (iv : IV) (activeLabel : Fin nMult → (Fin lam → ZMod 2)) :
     PMF (CRTMaskTable IV nMult lam nMask) := do
   let d ← uniformOfFintype (Fin lam → ZMod 2)
   let c ← uniformOfFintype (Fin nMask → Fin nMult → ZMod 2)
   return ⟨iv, activeLabel, d, c⟩
 
-/-- When `H5` answers on active and complementary labels are uniform and fresh uniform opening
-`r` is placed first, both `r ↦ r + u` and `hXor ↦ hXor + F *ᵥ maskInput metaData` are uniform
-bijections, so `rFirstCRTMaskView` equals `(uniformOfFintype _).bind (fun u => rFirstDecoupledView
-...)`, completely decoupling `(dPrefix, cmult)` from `u` and `metaData`. -/
-theorem rFirstCRTMaskView_eq_decoupled
+/-- Conditioned on any nonzero offset `u ≠ 0`, the shifted `H5` queries `⟨iv, e, L0 e + u⟩` are
+pairwise distinct and disjoint from `⟨iv, e, L0 e⟩`, so `honestCRTMaskTable` under uniform `(r, h5)`
+coincides exactly with `rFirstDecoupledView`. -/
+private lemma rFirstCRTMaskView_of_ne_zero [Fintype IV] [DecidableEq IV]
+    (iv : IV) (L0 : Fin nMult → (Fin lam → ZMod 2)) (active : Fin nMult → Bool)
+    (F : Matrix (Fin nMult) (Fin lam) (ZMod 2))
+    (maskInput : Meta → Fin nMask → (Fin lam → ZMod 2))
+    (metaData : Meta) {u : Fin lam → ZMod 2} (hu : u ≠ 0) :
+    ((uniformOfFintype (Fin lam → ZMod 2)).bind fun r =>
+      (uniformOfFintype (H5Query IV nMult lam → Fin nMask → ZMod 2)).bind fun h5 =>
+        PMF.pure (honestCRTMaskTable iv L0 u r active F (maskInput metaData) h5)) =
+      rFirstDecoupledView iv (fun e => if active e then L0 e + u else L0 e) := by
+  let emb : Fin nMult ↪ H5Query IV nMult lam :=
+    ⟨fun e => ⟨iv, e, L0 e + u⟩, fun _ _ h => congrArg H5Query.gate h⟩
+  set I : Finset (H5Query IV nMult lam) := Finset.univ.image emb
+  have hnot0 (e : Fin nMult) : (⟨iv, e, L0 e⟩ : H5Query IV nMult lam) ∉ I := by
+    intro hmem
+    obtain ⟨e', -, he'⟩ := Finset.mem_image.mp hmem
+    have hge : e' = e := congrArg H5Query.gate he'
+    have hlb : L0 e' + u = L0 e := congrArg H5Query.label he'
+    rw [hge] at hlb
+    exact hu (add_left_cancel (hlb.trans (add_zero (L0 e)).symm))
+  let eIdx : Fin nMult ≃ I := Equiv.ofBijective
+    (fun e => ⟨emb e, Finset.mem_image_of_mem _ (Finset.mem_univ e)⟩)
+    (by
+      rw [Fintype.bijective_iff_injective_and_card, Fintype.card_coe,
+        Finset.card_image_of_injective _ emb.injective, Finset.card_univ]
+      exact ⟨fun _ _ h => emb.injective (congrArg Subtype.val h), rfl⟩)
+  let eSplit := Equiv.piEquivPiSubtypeProd (fun q => q ∈ I)
+    (fun _ : H5Query IV nMult lam => Fin nMask → ZMod 2)
+  let eIn : (∀ _ : I, Fin nMask → ZMod 2) ≃ (Fin nMask → Fin nMult → ZMod 2) :=
+    ⟨fun hIn mask e => hIn (eIdx e) mask, fun y q mask => y mask (eIdx.symm q),
+      fun _ => funext fun _ => by simp, fun _ => funext fun _ => funext fun _ => by simp⟩
+  dsimp only [rFirstDecoupledView, bind, pure]
+  conv_rhs => rw [← uniformOfFintype_map_equiv (Equiv.addRight u), PMF.bind_map]
+  refine congrArg (PMF.bind _) (funext fun r => ?_)
+  trans (uniformOfFintype (∀ _ : {q // q ∉ I}, Fin nMask → ZMod 2)).bind fun hOut =>
+      (uniformOfFintype (∀ _ : I, Fin nMask → ZMod 2)).bind fun hIn =>
+        PMF.pure (honestCRTMaskTable iv L0 u r active F (maskInput metaData)
+          (eSplit.symm (hIn, hOut)))
+  · relabel_uniform ((Equiv.prodComm _ _).trans eSplit.symm)
+  · suffices ∀ hOut : ∀ _ : {q // q ∉ I}, Fin nMask → ZMod 2,
+        ((uniformOfFintype (∀ _ : I, Fin nMask → ZMod 2)).bind fun hIn =>
+          PMF.pure (honestCRTMaskTable iv L0 u r active F (maskInput metaData)
+            (eSplit.symm (hIn, hOut)))) =
+        (uniformOfFintype (Fin nMask → Fin nMult → ZMod 2)).bind fun c =>
+          PMF.pure ⟨iv, (fun e => if active e then L0 e + u else L0 e), r + u, c⟩ by
+      simp_rw [this, PMF.bind_const]
+      rfl
+    intro hOut
+    let base : Fin nMask → Fin nMult → ZMod 2 := fun mask e =>
+      hOut ⟨⟨iv, e, L0 e⟩, hnot0 e⟩ mask + (F *ᵥ maskInput metaData mask) e
+    have htbl (hIn : ∀ _ : I, Fin nMask → ZMod 2) :
+        honestCRTMaskTable iv L0 u r active F (maskInput metaData) (eSplit.symm (hIn, hOut)) =
+        ⟨iv, (fun e => if active e then L0 e + u else L0 e), r + u, eIn hIn + base⟩ := by
+      simp only [honestCRTMaskTable]
+      congr 1
+      funext mask e
+      have hmem : emb e ∈ I := Finset.mem_image_of_mem emb (Finset.mem_univ e)
+      have h1 : eSplit.symm (hIn, hOut) ⟨iv, e, L0 e⟩ mask = hOut ⟨_, hnot0 e⟩ mask := by
+        simp [eSplit, hnot0 e]
+      have h2 : eSplit.symm (hIn, hOut) ⟨iv, e, L0 e + u⟩ mask = hIn (eIdx e) mask := by
+        change eSplit.symm (hIn, hOut) (emb e) mask = hIn (eIdx e) mask
+        simp [eSplit, eIdx, hmem]
+      rw [h1, h2]
+      change _ = hIn (eIdx e) mask + base mask e
+      dsimp only [base]
+      ring
+    simp_rw [htbl]
+    relabel_uniform (eIn.trans (Equiv.addRight base))
+
+/-- Swap the outer `r` and `u` draws in `rFirstCRTMaskView` so `u` is sampled first. -/
+private lemma rFirstCRTMaskView_swap_u [Fintype IV] [DecidableEq IV]
     (iv : IV) (L0 : Fin nMult → (Fin lam → ZMod 2)) (active : Fin nMult → Bool)
     (F : Matrix (Fin nMult) (Fin lam) (ZMod 2))
     (maskInput : Meta → Fin nMask → (Fin lam → ZMod 2))
     (metaData : Meta) :
     rFirstCRTMaskView iv L0 active F maskInput metaData =
       (uniformOfFintype (Fin lam → ZMod 2)).bind fun u =>
-        rFirstDecoupledView iv (fun e => if active e then L0 e + u else L0 e) := by
-  dsimp only [rFirstCRTMaskView, rFirstDecoupledView, bind, pure]
-  relabel_uniform (fun p => (p.2, p.1 + p.2)) with p
-  relabel_uniform (fun f => f + fun mask e => (F *ᵥ maskInput metaData mask) e)
+        (uniformOfFintype (Fin lam → ZMod 2)).bind fun r =>
+          (uniformOfFintype (H5Query IV nMult lam → Fin nMask → ZMod 2)).bind fun h5 =>
+            PMF.pure (honestCRTMaskTable iv L0 u r active F (maskInput metaData) h5) := by
+  simpa [rFirstCRTMaskView, bind, pure] using
+    PMF.bind_comm (uniformOfFintype (Fin lam → ZMod 2)) (uniformOfFintype (Fin lam → ZMod 2)) _
 
-/-- Corollary: `rFirstCRTMaskView` is identically distributed across arbitrary semantic metadata
-`meta₀` and `meta₁` once `r` is placed first and `H5` answers are unqueried. -/
-theorem rFirstCRTMaskView_eq
+/-- In the zero-query `honestCRTMaskTable` model with uniform `H5` and fresh uniform `lam`-bit
+opening `r` placed first, `rFirstCRTMaskView` is `2⁻¹ ^ lam`-close in total variation (`CloseTo`)
+to `(uniformOfFintype _).bind (fun u => rFirstDecoupledView ...)`: on every `u ≠ 0` the two
+distributions coincide identically, while the `u = 0` offset collision occurs with probability
+`2⁻¹ ^ lam`. This excludes `H5` oracle queries, `Com(metaData, r)`, and `metaData`-dependent
+`active` bits. -/
+theorem rFirstCRTMaskView_closeTo_decoupled [Fintype IV] [DecidableEq IV]
+    (iv : IV) (L0 : Fin nMult → (Fin lam → ZMod 2)) (active : Fin nMult → Bool)
+    (F : Matrix (Fin nMult) (Fin lam) (ZMod 2))
+    (maskInput : Meta → Fin nMask → (Fin lam → ZMod 2))
+    (metaData : Meta) :
+    CloseTo
+      (rFirstCRTMaskView iv L0 active F maskInput metaData)
+      ((uniformOfFintype (Fin lam → ZMod 2)).bind fun u =>
+        rFirstDecoupledView iv (fun e => if active e then L0 e + u else L0 e))
+      (((2 : ℝ≥0)⁻¹ ^ lam : ℝ≥0)) := by
+  rw [rFirstCRTMaskView_swap_u]
+  have hcl := Interactive.CloseTo.bind_of_eq_on (uniformOfFintype (Fin lam → ZMod 2)) _ _
+    ({0} : Set (Fin lam → ZMod 2)) fun u _ hu =>
+      rFirstCRTMaskView_of_ne_zero iv L0 active F maskInput metaData hu
+  simpa [PMF.toOuterMeasure_apply_singleton, uniformOfFintype_apply, ZMod.card,
+    ENNReal.inv_pow] using hcl
+
+/-- Zero-query metadata indistinguishability bound: across arbitrary semantic metadata `meta₀` and
+`meta₁`, `rFirstCRTMaskView` differs in total variation (`CloseTo`) by at most `2⁻¹ ^ lam`, sharp
+at the `u = 0` offset collision where `honestCRTMaskTable` leaks `F *ᵥ maskInput`. -/
+theorem rFirstCRTMaskView_closeTo [Fintype IV] [DecidableEq IV]
     (iv : IV) (L0 : Fin nMult → (Fin lam → ZMod 2)) (active : Fin nMult → Bool)
     (F : Matrix (Fin nMult) (Fin lam) (ZMod 2))
     (maskInput : Meta → Fin nMask → (Fin lam → ZMod 2))
     (meta₀ meta₁ : Meta) :
-    rFirstCRTMaskView iv L0 active F maskInput meta₀ =
-      rFirstCRTMaskView iv L0 active F maskInput meta₁ := by
-  rw [rFirstCRTMaskView_eq_decoupled, rFirstCRTMaskView_eq_decoupled]
+    CloseTo
+      (rFirstCRTMaskView iv L0 active F maskInput meta₀)
+      (rFirstCRTMaskView iv L0 active F maskInput meta₁)
+      (((2 : ℝ≥0)⁻¹ ^ lam : ℝ≥0)) := by
+  rw [rFirstCRTMaskView_swap_u, rFirstCRTMaskView_swap_u]
+  have hcl := Interactive.CloseTo.bind_of_eq_on (uniformOfFintype (Fin lam → ZMod 2)) _ _
+    ({0} : Set (Fin lam → ZMod 2)) fun u _ hu =>
+      (rFirstCRTMaskView_of_ne_zero iv L0 active F maskInput meta₀ hu).trans
+        (rFirstCRTMaskView_of_ne_zero iv L0 active F maskInput meta₁ hu).symm
+  simpa [PMF.toOuterMeasure_apply_singleton, uniformOfFintype_apply, ZMod.card,
+    ENNReal.inv_pow] using hcl
 
 /-- Real CRT experiment for a witness-knowing distinguisher supplied with `r`: runs
 `crtPrefixTest` on `w* = r` against an honest CRT mask table under uniform `H5`. -/
@@ -517,9 +622,10 @@ theorem rFirstCRTMaskView_eq
     runOnHonestCRTTable sub iv L0 uPrefix r active F maskInput h5
       (fun tbl hActive => crtPrefixTest sub Hsub tbl hActive r)
 
-/-- Simulated CRT experiment for a witness-knowing distinguisher supplied with `r`: draws uniform
-`(cmultSim, dSim)` independently of `H5` and runs `crtPrefixTest` on `w* = r`. -/
-@[expose] noncomputable def witnessKnowingSimGame [Fintype IV] [DecidableEq IV]
+/-- Unprogrammed uniform-`(d, cmult)` simulator experiment for a witness-knowing distinguisher
+supplied with `r`: draws uniform `(cmultSim, dSim)` independently of an unprogrammed `H5` (the
+`G8.5` uniform-table simulator) and runs `crtPrefixTest` on `w* = r`. -/
+@[expose] noncomputable def witnessKnowingUniformSimGame [Fintype IV] [DecidableEq IV]
     (nMask : ℕ) (sub : Fin kGates ↪ Fin nMult) (Hsub : Matrix (Fin rSub) (Fin kGates) (ZMod 2))
     (iv : IV) (L0 : Fin nMult → (Fin lam → ZMod 2))
     (uPrefix r : Fin lam → ZMod 2) (active : Fin nMult → Bool) : Game :=
@@ -532,10 +638,13 @@ theorem rFirstCRTMaskView_eq
         ProbComp.eval ((crtPrefixTest sub Hsub tbl
           (fun i => h5 ⟨iv, sub i, actL (sub i)⟩) r).run fun q => pure (h5 q))
 
-/-- Even when `r` is placed first, a **witness-knowing** ZK distinguisher (supplied with `r`) runs
-`crtPrefixTest` on `w* = r` and distinguishes real `honestCRTMaskTable` tables from uniform
-`cmult` simulations with probability `1` vs `2⁻¹ ^ (nMask * rSub)` (`advantage = 1 - ...`). -/
-theorem rFirst_breaks_witnessKnowingZK [Fintype IV] [DecidableEq IV]
+/-- Even when `r` is placed first, a witness-knowing distinguisher supplied with `r` runs
+`crtPrefixTest` on `w* = r` and distinguishes `witnessKnowingRealGame` (accepting with probability
+`1`) from the single hardcoded unprogrammed uniform-`(d, cmult)` simulator
+`witnessKnowingUniformSimGame` (accepting with probability `2⁻¹ ^ (nMask * rSub)`), achieving
+`advantage ≥ 1 - 2⁻¹ ^ (nMask * rSub)`. This rules out only the unprogrammed uniform simulator and
+does not quantify over arbitrary, `H5`-dependent, or programmable-RO simulators. -/
+theorem rFirst_distinguishes_uniformSim [Fintype IV] [DecidableEq IV]
     (sub : Fin kGates ↪ Fin nMult) (Hsub : Matrix (Fin rSub) (Fin kGates) (ZMod 2))
     (F : Matrix (Fin nMult) (Fin lam) (ZMod 2))
     (hHF : Hsub * F.submatrix sub id = 0)
@@ -546,15 +655,15 @@ theorem rFirst_breaks_witnessKnowingZK [Fintype IV] [DecidableEq IV]
     1 - (2 : ℝ)⁻¹ ^ (nMask * rSub) ≤
       (Game.advantage
         (witnessKnowingRealGame sub Hsub iv L0 uPrefix r active F maskInput)
-        (witnessKnowingSimGame nMask sub Hsub iv L0 uPrefix r active) : ℝ) := by
+        (witnessKnowingUniformSimGame nMask sub Hsub iv L0 uPrefix r active) : ℝ) := by
   have hreal_succ :
       Game.succProbability (witnessKnowingRealGame sub Hsub iv L0 uPrefix r active F maskInput) =
         1 := by
     have h1 (h5) := crtPrefixTest_honest_true sub Hsub F hHF iv L0 uPrefix r active maskInput h5
     simp [witnessKnowingRealGame, h1, PMF.bind_const, Game.succProbability]
-  -- Under `witnessKnowingSimGame`, `cmultSim` is uniform and independent of `(hAct, h5 at L*)`.
+  -- Under `witnessKnowingUniformSimGame`, `cmultSim` is uniform and independent of `(hAct, h5)`.
   have hsim_val :
-      witnessKnowingSimGame nMask sub Hsub iv L0 uPrefix r active true =
+      witnessKnowingUniformSimGame nMask sub Hsub iv L0 uPrefix r active true =
         (2 : ℝ≥0∞)⁻¹ ^ (nMask * rSub) := by
     let actL : Fin nMult → Fin lam → ZMod 2 := fun e => if active e then L0 e + uPrefix else L0 e
     have hinner (dSim : Fin lam → ZMod 2)
@@ -580,7 +689,7 @@ theorem rFirst_breaks_witnessKnowingZK [Fintype IV] [DecidableEq IV]
         (fun cmultSim => ⟨iv, actL, dSim, cmultSim⟩) (fun _ => hAct) (fun _ => h5) r
         (fun cmultSim mask i => cmultSim mask (sub i)) hperm base fun cmultSim mask i => by
           simp only [candidateLabel, actL, base, add_assoc]
-    dsimp only [witnessKnowingSimGame]
+    dsimp only [witnessKnowingUniformSimGame]
     dsimp only [actL] at hinner
     rw [PMF.bind_comm]
     simp only [PMF.bind_comm (uniformOfFintype (Fin nMask → Fin nMult → ZMod 2))]
@@ -588,7 +697,8 @@ theorem rFirst_breaks_witnessKnowingZK [Fintype IV] [DecidableEq IV]
     simp_rw [PMF.bind_apply (uniformOfFintype (H5Query IV nMult lam → Fin nMask → ZMod 2)),
       hinner, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
   have hsim_succR :
-      (Game.succProbability (witnessKnowingSimGame nMask sub Hsub iv L0 uPrefix r active) : ℝ) ≤
+      (Game.succProbability
+          (witnessKnowingUniformSimGame nMask sub Hsub iv L0 uPrefix r active) : ℝ) ≤
         (2 : ℝ)⁻¹ ^ (nMask * rSub) := by
     rw [Game.coe_succProbability]
     ennreal_to_real using hsim_val.le

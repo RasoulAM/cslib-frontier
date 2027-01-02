@@ -10,12 +10,9 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.WPP.Robustness
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Products
 public import CslibFrontier.Computability.Complexity.Reduction.TruthTable
-import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Foundations.Data.List.Lookup
-import Cslib.Foundations.Data.Polynomial.Monotone
 
 /-!
 # Truth-table closure of wide-gap classes
@@ -46,10 +43,12 @@ The LWPP result is a deduction using the counting algebra of
 [Hemaspaandra, Hemaspaandra, Spakowski and Watanabe, Theorem 3.1][HemaspaandraEtAl2018].
 These are results for the encoded verifier model. They do not prove adaptive WPP closure:
 [Spakowski, Thakur and Tripathi, Theorem 5.9][SpakowskiThakurTripathi2005] give a relativized
-obstruction to that stronger statement. Their separate UP-oracle containment is not formalized.
+obstruction to that stronger statement. For their separate UP-oracle containment, see
+`UPWithOracle_subset_coCeqP_of_mem_WPP` in
+`CslibFrontier/Computability/Complexity/Classes/WPP/NonzeroGap.lean`.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Complexity
 

@@ -3490,7 +3490,7 @@ private theorem not_steady_lastReplyAdv :
         OracleComp.mem_supportWith_bind_iff.mpr ⟨r k,
           (WordInterface.net net).mem_support_lowerWith_query pollQuery (r k) _ le_rfl, ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve _ req s₀ _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ _ []) _)
   refine Set.infinite_range_of_injective (f := st) (fun a b h => ?_)

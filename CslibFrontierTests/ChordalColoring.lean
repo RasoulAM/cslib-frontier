@@ -9,11 +9,13 @@ module
 
 -- Executable checks reduce LexBFS and its private fuel worker.
 import all CslibFrontier.Algorithms.Lean.LexBFS.Basic
-import CslibFrontier.Algorithms.Lean.ChordalColoring.Basic
+import CslibFrontier.Algorithms.Lean.ChordalColoring.PolyTime
+meta import CslibFrontier.Algorithms.Lean.ChordalColoring.PolyTime
 import Mathlib.Combinatorics.SimpleGraph.Hasse
 
-/-! Executable coloring examples, a nonoptimal greedy order, duplicate-input checks, and the
-empty-input and induced-subgraph boundaries. -/
+/-! Executable coloring examples, a nonoptimal greedy order, duplicate-input checks, the
+empty-input and induced-subgraph boundaries, and regression tests for the compiled `@[csimp]`
+LexBFS recognition and coloring implementations. -/
 
 set_option linter.privateModule false
 
@@ -104,5 +106,93 @@ example {k : ℕ} (c : (fan.induce {v | v ∈ ([1, 2, 3] : List (Fin 5))}).Color
 
 /-- Smaller colors are genuinely occupied, even when the exclusion set has a gap. -/
 example : Cslib.ForMathlib.Finset.firstMissing 4 {0, 1, 3, 4} = 2 := by decide
+
+/-! ### Compiled `@[csimp]` implementation parity and scaling checks -/
+
+private def fan6Graph : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 2, 3, 4, 5],
+    [(0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (1, 2), (2, 3), (3, 4), (4, 5)]⟩
+
+private def pentagonGraph : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 2, 3, 4], [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]⟩
+
+private def dupLoopGraph : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 0], [(0, 0), (1, 0)]⟩
+
+private def undeclaredGraph : Cslib.Complexity.Graph :=
+  ⟨[0, 1], [(0, 8), (8, 1)]⟩
+
+private def largeIdGraph : Cslib.Complexity.Graph :=
+  ⟨[0, 2 ^ 80], [(0, 2 ^ 80)]⟩
+
+private def cliqueGraph (n : ℕ) : Cslib.Complexity.Graph :=
+  let vs := List.range n
+  let es := vs.flatMap fun i =>
+    (List.range n).filterMap fun j => if i < j then some (i, j) else none
+  ⟨vs, es⟩
+
+private def pathGraphObj (n : ℕ) : Cslib.Complexity.Graph :=
+  ⟨List.range n, (List.range (n - 1)).map fun i => (i, i + 1)⟩
+
+private def cycleGraphObj (n : ℕ) : Cslib.Complexity.Graph :=
+  ⟨List.range n, (n - 1, 0) :: (List.range (n - 1)).map fun i => (i, i + 1)⟩
+
+example : lexBFSGraphImpl fan6Graph = [0, 1, 2, 3, 4, 5] ∧
+    lexBFSGraphImpl pentagonGraph = [0, 1, 4, 2, 3] ∧
+    lexBFSGraphImpl ⟨[], []⟩ = [] ∧
+    lexBFSGraphImpl dupLoopGraph = [0, 1] ∧
+    lexBFSGraphImpl undeclaredGraph = [0, 1] ∧
+    lexBFSGraphImpl largeIdGraph = [0, 2 ^ 80] := by
+  rw [← lexBFSGraph_eq_lexBFSGraphImpl]
+  simp only [lexBFSGraph_eq]
+  decide
+
+example : chordalColorsGraphImpl fan6Graph = [(5, 1), (4, 2), (3, 1), (2, 2), (1, 1), (0, 0)] ∧
+    chordalColorsGraphImpl ⟨[], []⟩ = [] ∧
+    chordalColorsGraphImpl dupLoopGraph = [(1, 1), (0, 0)] ∧
+    chordalColorsGraphImpl undeclaredGraph = [(1, 0), (0, 0)] ∧
+    chordalColorsGraphImpl largeIdGraph = [(2 ^ 80, 1), (0, 0)] := by
+  rw [← chordalColorsGraph_eq_chordalColorsGraphImpl]
+  simp only [chordalColorsGraph_eq]
+  decide
+
+example : isChordalDecideImpl ⟨[], []⟩ = true ∧
+    chordalKColoringDecideImpl ⟨⟨[], []⟩, 0⟩ = true := by
+  rw [← isChordalDecide_eq_isChordalDecideImpl,
+    ← chordalKColoringDecide_eq_chordalKColoringDecideImpl]
+  refine ⟨(mem_chordalGraphs_iff _).mp (fun x => nomatch x.property),
+    (mem_chordalKColoring_iff _).mp ⟨(fun x => nomatch x.property),
+      ⟨SimpleGraph.Coloring.mk (fun v => nomatch v.property) (fun {v} => nomatch v.property)⟩⟩⟩
+
+/-- info: ([0, 1, 2, 3, 4, 5], [(5, 1), (4, 2), (3, 1), (2, 2), (1, 1), (0, 0)]) -/
+#guard_msgs in
+#eval (lexBFSGraph fan6Graph, chordalColorsGraph fan6Graph)
+
+/-- info: (true, true, false, false, false) -/
+#guard_msgs in
+#eval
+  (isChordalDecide fan6Graph, chordalKColoringDecide ⟨fan6Graph, 3⟩,
+    chordalKColoringDecide ⟨fan6Graph, 2⟩, isChordalDecide pentagonGraph,
+    chordalKColoringDecide ⟨pentagonGraph, 5⟩)
+
+/-- info: ([], [], true, true, false, true, true, false, true, true, true) -/
+#guard_msgs in
+#eval
+  (lexBFSGraph ⟨[], []⟩, chordalColorsGraph ⟨[], []⟩, isChordalDecide ⟨[], []⟩,
+    chordalKColoringDecide ⟨⟨[], []⟩, 0⟩, chordalKColoringDecide ⟨⟨[7], []⟩, 0⟩,
+    chordalKColoringDecide ⟨⟨[7], []⟩, 1⟩, chordalKColoringDecide ⟨dupLoopGraph, 2⟩,
+    chordalKColoringDecide ⟨dupLoopGraph, 1⟩, chordalKColoringDecide ⟨undeclaredGraph, 1⟩,
+    chordalKColoringDecide ⟨fan6Graph, 2 ^ 80⟩, chordalKColoringDecide ⟨largeIdGraph, 2⟩)
+
+/-- info: (70, 70, true, true, false, true, true, false, false, false) -/
+#guard_msgs in
+#eval
+  let k70 := cliqueGraph 70
+  let p500 := pathGraphObj 500
+  let c500 := cycleGraphObj 500
+  ((lexBFSGraph k70).length, (chordalColorsGraph k70).length, isChordalDecide k70,
+    chordalKColoringDecide ⟨k70, 70⟩, chordalKColoringDecide ⟨k70, 69⟩,
+    isChordalDecide p500, chordalKColoringDecide ⟨p500, 2⟩, chordalKColoringDecide ⟨p500, 1⟩,
+    isChordalDecide c500, chordalKColoringDecide ⟨c500, 500⟩)
 
 end CslibFrontierTests.ChordalColoring

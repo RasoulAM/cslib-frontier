@@ -2,31 +2,11 @@
 
 Audit: Christian Reitwiessner, with Claude Code assistance.
 
-The 2026-11-16 HAVE-row recheck against `c6ebd6bd86` (`origin/main`) moves one row
-(7 §10) from T to C; the chapter counts below include that change. 18 §12 remains
-partial: the list-encoded NP-completeness does not cover the dense `(A, b)` encoding.
-Source inspection only; no Lean build was run.
-
-The 2026-11-24 samplable-ensemble update moves 15 §4 from T to C; the Chapter 15 counts below
-include that change.
-
-The 2026-12-08 random-oracle update moves 3 §7 from T to C; the Chapter 3 counts below include
-that change.
-
-The 2026-12-16 adaptive-PCP update moves 18 §3 from T to C; the Chapter 18 counts below include
-that change.
-
-The 2026-12-19 check of the circuit inclusion moves 7 §5 from T to C. The Chapter 7 counts
-below include that change.
-
-The 2026-12-21 alphabet-reduction update marks 1 §5 Partial (native model); it stays T, so the
-Chapter 1 counts are unchanged.
-
-The 2026-11-29 audit-schema pass against `979cf21b13` (`origin/main`) places the four previously
-bulleted Chapter 6–7 source-issue rows (6 §8, 6 §11, 7 §9(b) main inequality, 7 §12) directly into
-their chapter tables for uniform parsing, updates the renamed declaration in 4 §2
-(`computableInO_budgetedUniversal`), and expands terse routine (`R`, not reusable) rationales
-without altering existing dispositions.
+The 2026-11-16 source check at `c6ebd6bd86` covered 7 §10. For 18 §12, the
+list-encoded result leaves the dense `(A, b)` encoding open. No Lean build ran for that check.
+The 2026-11-29 pass at `979cf21b13` moved the Chapter 6–7 source issues into the tables.
+See the [earlier audit notes](https://github.com/cslib-community/cslib-frontier/blob/48326125909bb4936cc542bfe2571c8a462d8cc0/results/arora-barak-2007-exercises.md#L5-L29)
+for the individual updates.
 
 This inventory classifies every end-of-chapter exercise of the
 [public web draft dated 2007-01-08](https://theory.cs.princeton.edu/complexity/book.pdf)
@@ -61,29 +41,33 @@ checks in its implementing PR; it does not imply whole-library validation. Owner
 full-text search was rate-limited, so issue and PR titles of all states were scanned and the
 linked issue bodies read; a mention only in an older body may be missed.
 
-| Chapter | Exercises | T rows | C rows | S items | Owned or claimed T work |
-|---|---|---|---|---|---|
-| 1 | 17 | 8 | 0 | 1 | — |
-| 2 | 23 | 2 | 16 | 3 | §1(a), §1(b): [#4213](https://github.com/cslib-community/cslib-frontier/issues/4213) |
-| 3 | 7 | 3 | 3 | 1 | — |
-| 4 | 9 | 5 | 2 | 2 | §3 (partial, degenerate source class as audit 4.16): [#5461](https://github.com/cslib-community/cslib-frontier/issues/5461); §4 (partial, degenerate source class as audit 4.16): [#5283](https://github.com/cslib-community/cslib-frontier/issues/5283) |
-| 5 | 11 | 4 | 7 | 1 | — |
-| 6 | 15 | 8 | 7 | 2 | §9(a)–(b), and the uniform halves of §11 (corrected) and §12: [#4224](https://github.com/cslib-community/cslib-frontier/issues/4224) |
-| 7 | 12 | 2 | 9 | 2 | — |
-| 8 | 11 | 5 | 8 | 2 | — |
-| 9 | 7 | 1 | 8 | 0 | — |
-| 10 | 9 | 3 | 5 | 0 | — |
-| 11 | 4 | 0 | 4 | 0 | — |
-| 12 | 12 | 0 | 8 | 2 | — |
-| 13 | 9 | 0 | 9 | 1 | — |
-| 15 | 6 | 2 | 1 | 1 | §3 (corrected) listed in [#2865](https://github.com/cslib-community/cslib-frontier/issues/2865) |
-| 16 | 16 | 4 | 9 | 5 | — |
-| 17 | 10 | 2 | 5 | 6 | — |
-| 18 | 16 | 6 | 10 | 5 | — |
-| 19 | 5 | 1 | 4 | 1 | — |
-| 20 | 11 | 3 | 5 | 1 | — |
-| 21 | 0 | — | — | — | — |
-| 22 | 5 | 3 | 1 | 1 | — |
+The index counts printed exercises. Subparts can have different classifications.
+Update each disposition in its chapter. [Count the classes from this inventory](README.md#exercise-counts-by-chapter)
+or see the [combined book audit](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=arora-barak) from the latest site build.
+
+| Chapter | Printed exercises | Owned or claimed T work |
+|---|---|---|
+| [1](#chapter-1-exercises) | 17 | — |
+| [2](#chapter-2-exercises) | 23 | §1(a), §1(b): [#4213](https://github.com/cslib-community/cslib-frontier/issues/4213) |
+| [3](#chapter-3-exercises) | 7 | — |
+| [4](#chapter-4-exercises) | 9 | §3 (partial, degenerate source class as audit 4.16): [#5461](https://github.com/cslib-community/cslib-frontier/issues/5461); §4 (partial, degenerate source class as audit 4.16): [#5283](https://github.com/cslib-community/cslib-frontier/issues/5283) |
+| [5](#chapter-5-exercises) | 11 | — |
+| [6](#chapter-6-exercises) | 15 | §9(a)–(b), and the uniform halves of §11 (corrected) and §12: [#4224](https://github.com/cslib-community/cslib-frontier/issues/4224) |
+| [7](#chapter-7-exercises) | 12 | — |
+| [8](#chapter-8-exercises) | 11 | — |
+| [9](#chapter-9-exercises) | 7 | — |
+| [10](#chapter-10-exercises) | 9 | — |
+| [11](#chapter-11-exercises) | 4 | — |
+| [12](#chapter-12-exercises) | 12 | — |
+| [13](#chapter-13-exercises) | 9 | — |
+| [15](#chapter-15-exercises) | 6 | §3 (corrected) listed in [#2865](https://github.com/cslib-community/cslib-frontier/issues/2865) |
+| [16](#chapter-16-exercises) | 16 | — |
+| [17](#chapter-17-exercises) | 10 | — |
+| [18](#chapter-18-exercises) | 16 | — |
+| [19](#chapter-19-exercises) | 5 | — |
+| [20](#chapter-20-exercises) | 11 | — |
+| [21](#chapter-21-no-exercises) | 0 | — |
+| [22](#chapter-22-exercises) | 5 | — |
 
 S rows and corrected endpoints are candidates for the draft's source-error record
 [#4771](https://github.com/cslib-community/cslib-frontier/issues/4771); this inventory does not
@@ -185,10 +169,10 @@ Conventions: `SigmaP`/`PiP` are bounded-quantifier verifier classes over explici
 | Exercise | Printed / PDF page | Class | Endpoint and disposition |
 |---|---|---|---|
 | 5 §1 | 100 / 116 | **C** | `SigmaSAT_sigmaPComplete` and `PiSAT_piPComplete` in [QuantifiedSAT/Completeness.lean](../CslibFrontier/Computability/Complexity/Problems/QuantifiedSAT/Completeness.lean) prove formula-level completeness for every $i\ge1$, in the native polynomial-time multitape verifier model, under Karp reductions quantified over every source encoding. Instances use the existing `QBF ℕ` syntax and `encQBF`; matrices are arbitrary quantifier-free Boolean formulas. `PrenexQBF` is the explicitly encoded grouped-prefix record. Empty blocks pad smaller levels; level zero has membership only. [Checked clients](../CslibFrontierTests/QuantifiedSAT.lean), [#5450](https://github.com/cslib-community/cslib-frontier/issues/5450). |
-| 5 §2 | 100 / 116 | **T** | Claim 5.11: for every $i$, $\Sigma_i^p=\bigcup_c\Sigma_iTIME(n^c)$ and $\Pi_i^p=\bigcup_c\Pi_iTIME(n^c)$, where $\Sigma_iTIME(T)$ means $T$-time ATMs that start in an ∃ state and make at most $i-1$ alternations (printed 96 / PDF 112). Points at audit row 5.11 (**Partial**): `ATIME`/`AP` in [Alternation.lean](../CslibFrontier/Computability/Complexity/Classes/Alternation.lean) and bounded-quantifier `SigmaP` exist, but no bounded-alternation ATM class or level-wise bridge was located. Related: #4086. |
+| 5 §2 | 100 / 116 | **T** | Claim 5.11 (printed 96 / PDF 112) characterizes $\Sigma_i^p$ and $\Pi_i^p$ for every $i\ge 1$ by polynomial-time ATMs with at most $i-1$ switches and existential and universal initial states, respectively. **Partial (source model):** `mem_SigmaP_succ_iff_exists_boundedATM` and `mem_PiP_succ_iff_exists_boundedATM` in [Alternation/PolynomialHierarchy.lean](../CslibFrontier/Computability/Complexity/Classes/Alternation/PolynomialHierarchy.lean) give both directions for every explicit injective encoding in the native finite-state binary multitape model. Time and switches are bounded on all branches, including rejecting branches. See audit row 5.11. The source tape-model comparison and fixed-exponent transfer are not proved. |
 | 5 §3 | 100 / 116 | **C** | If $3SAT\le_p\overline{3SAT}$ then $PH=NP$: `Cslib.Complexity.PH_eq_NP_of_ThreeSAT_reducible_compl` in [ThreeSAT/Collapse.lean](../CslibFrontier/Computability/Complexity/Problems/ThreeSAT/Collapse.lean), using the reusable NP-complete-language bridge in [PH/Complete.lean](../CslibFrontier/Computability/Complexity/Classes/PH/Complete.lean). Native polynomial-time many-one reductions use `encCNF`; ThreeSAT has width at most three, with complement in all CNF Nat including wider formulas. The conclusion holds for every explicit encoding. The broader book objective remains open. |
 | 5 §4 | 100 / 116 | **C** | PH has a complete language (under polynomial-time reductions) iff $PH=\Sigma_i^p$ for some $i$: `PHComplete` in [PH/Reduction.lean](../CslibFrontier/Computability/Complexity/Classes/PH/Reduction.lean), `TMSigmaSAT.sigmaPComplete` in [Problems/TMSigmaSAT.lean](../CslibFrontier/Computability/Complexity/Problems/TMSigmaSAT.lean), and `PHComplete.exists_forall_PH_eq_SigmaP`, `SigmaPComplete.phComplete_of_forall_PH_eq_SigmaP`, `exists_phComplete_iff_exists_forall_PH_eq_SigmaP`, `exists_phComplete_iff_exists_PH_encBits_eq_SigmaP`, and `exists_phComplete_iff_exists_PiP_encBits_eq_SigmaP` in [PH/Complete.lean](../CslibFrontier/Computability/Complexity/Classes/PH/Complete.lean) (audit row 5.7, [#5449](https://github.com/cslib-community/cslib-frontier/issues/5449)). Formula-level $\Sigma_iSAT$ completeness is supplied by §1 ([#5450](https://github.com/cslib-community/cslib-frontier/issues/5450)). |
-| 5 §5 | 100 / 116 | **T** | The ATM definition of PH (PH = $\bigcup_i\bigcup_c\Sigma_iTIME(n^c)$) coincides with the quantifier and oracle definitions. Same endpoint family as §2 (level-wise) together with §7 (oracle characterization). Points at audit rows 5.11 and 5.15 (both Partial). |
+| 5 §5 | 100 / 116 | **T** | The ATM definition of PH ($\mathrm{PH}=\bigcup_i\bigcup_c\Sigma_i\mathrm{TIME}(n^c)$) coincides with the quantifier and oracle definitions. The native ATM–quantifier bridge is the level-wise result from §2; the source tape-model comparison remains open (audit row 5.11). The oracle characterization is covered in §7 (audit row 5.15). |
 | 5 §6 | 100 / 116 | **S** | APSPACE = EXP (alternating polynomial-space machines). False under the draft's ever-non-blank measure: the clocked diagonal with clock $2^{2^n}$ lies outside EXP, yet it has a decider with only its tape origins ever non-blank, so it lies in the draft's APSPACE ([checked client](../CslibFrontierTests/HeadCounters.lean), [ever-nonblank space collapses](arora-barak-2007.md#ever-nonblank-space-collapses)). **Corrected endpoint** (visited cells), covered: `Cslib.Complexity.APSPACE_eq_EXP` in [Alternation/SpaceGame.lean](../CslibFrontier/Computability/Complexity/Classes/Alternation/SpaceGame.lean) (with `APSPACE_subset_EXP` in [Alternation/Space.lean](../CslibFrontier/Computability/Complexity/Classes/Alternation/Space.lean); `APSPACE` requires all branches to halt, finite-state binary ATMs, least-fixed-point acceptance). The ATMs' space counts visited cells. Issue #2873 (open) is the originating issue for this theorem. |
 | 5 §7 | 100 / 116 | **C** | `SigmaP_two_eq_NPWithOracle_SAT` proves $\Sigma_2^p=NP^{SAT}$ with `encCNF` and native oracle verifiers; `SigmaP_succ_eq_NPWithOracle_SigmaSAT` proves the all-level generalization, in [QuantifiedSAT/Oracle.lean](../CslibFrontier/Computability/Complexity/Problems/QuantifiedSAT/Oracle.lean). Arbitrary instance encodings; malformed oracle words are rejected. Transcript certificates verify both yes (Σₖ) and no (Πₖ) replies. See audit row 5.15. |
 | 5 §8(a) | 100 / 116 | **C** | Membership half of DP-completeness: EXACT INDSET $=\{\langle G,k\rangle : \text{largest independent set has size exactly } k\}$ (printed 91 / PDF 107) is in DP. **Covered:** [`Cslib.Complexity.ExactIndependentSet_mem_DP`](../CslibFrontier/Computability/Complexity/Problems/IndependentSet/Exact.lean), with `ExactIndependentSet` the instances `⟨G, k⟩` of `IndependentSetInstance` with `G.indepNum = k` (independent sets of declared vertices; framed graph and binary `k` under `encIndependentSetInstance`). EXACT INDSET is `IndependentSet` minus the preimage of `IndependentSet` under `⟨G, k⟩ ↦ ⟨G, k + 1⟩` (`mem_ExactIndependentSet_iff`, `mem_DP_iff_diff`). [Checked client](../CslibFrontierTests/ExactIndependentSet.lean). Registered as `arora-barak-exact-indset-dp`. |
@@ -379,13 +363,13 @@ Routine (R): §5, an essay prompt ("identify reasons why Razborov–Smolensky fa
 
 ## Chapter 15 exercises
 
-Source: PDF p. 295 / printed p. 279. 6 exercises (§1–§6). Model conventions are those of the Chapter 15 audit. The library uses length-indexed ensembles (`Cslib.Complexity.Ensemble`) with `PComp` (cdf as a polytime ratio) and `PSamp` (a strict-PPT sampler given $1^n$ with output law *exactly* `D.dist n`). The draft uses one distribution on $\{0,1\}^*$. Its dist P is moment-based, while the library's `AvgP` uses errorless schemes; their equivalence is open under #2865. The text cites §3 and §4 on p. 272/288: "(Exercise.)" and "(See exercises.)".
+Source: PDF p. 295 / printed p. 279. 6 exercises (§1–§6). Model conventions are those of the Chapter 15 audit. The reduction and sampling comparisons use length-indexed ensembles (`Cslib.Complexity.Ensemble`) with `PComp` (cdf as a polytime ratio) and `PSamp` (a strict-PPT sampler given $1^n$ with output law *exactly* `D.dist n`). Lemma 15.9 and §5 instead use the draft's single distribution on $\{0,1\}^*$. The draft's dist P is moment-based, while the library's `AvgP` uses errorless schemes; their equivalence is open under #2865. The text cites §3 and §4 on p. 272/288: "(Exercise.)" and "(See exercises.)".
 
 | Exercise | Printed / PDF page | Class | Endpoint and disposition |
 |---|---|---|---|
 | 15 §3 | 279 / 295 | **S** | The prompt says polynomial-time computable ⇒ polynomial-time samplable, with no hypothesis. The text itself (p. 279/295) adds condition (13): $\mu'(x)\ge2^{-\mathrm{poly}(\|x\|)}$ or $\mu'(x)=0$. Without (13), a sampler that runs in time $\mathrm{poly}(\|x\|)$ when it outputs $x$ cannot produce a string of probability $2^{-2^{\|x\|}}$. **Corrected endpoint:** every P-computable distribution satisfying (13) is P-samplable in the sense of Definition 15.12. Library caveat: `Ensemble.PSamp` demands exact sampling by strict PPT, so non-dyadic probabilities such as $1/3$ are not samplable. A library version needs a dyadic hypothesis, or an expected-time or approximate sampler notion. **Owned:** #2865 lists "`PComp ⊆ PSamp` (BT §3.3)" as a remaining objective. |
 | 15 §4 | 279 / 295 | **C** | If $\mathrm{P}^{\#\mathrm{P}}\ne\mathrm{P}$, then some polynomial-time samplable distribution is not polynomial-time computable. Covered for the library's length-indexed ensembles: `Cslib.Complexity.Ensemble.exists_pSamp_not_pComp_of_P_ne_PWithSharpPOracle` in [AverageCase/SharpP](../CslibFrontier/Computability/Complexity/Classes/AverageCase/SharpP.lean) assumes `P enc ≠ PWithSharpPOracle enc` at any instance encoding and concludes `∃ D, D.PSamp ∧ ¬ D.PComp`. If #P on words were in FP, `P^#P` would collapse to `P` (`Cslib.Complexity.PWithSharpPOracle_subset_P_of_SharpP_subset` in [Counting/OracleSpace](../CslibFrontier/Computability/Complexity/Classes/Counting/OracleSpace.lean), through the total word extension `SharpP.exists_extension`), so the claim follows from the #P ⊄ FP form (Goldreich Exercise 10.26). The sampler outputs a uniform $x$ followed by the verifier's verdict on $x$ and a uniform certificate. Model note: the draft's Definition 15.12 and §15.1.1 use one distribution on $\{0,1\}^*$ with a sampler running in (expected) time polynomial in its output; the library states the exercise for ensembles, as in the chapter audit. Registered as `samplable-not-computable-unless-sharp-p-easy`; the outside-fleet source check is pending. |
-| 15 §5 | 279 / 295 | **T** | Peak-elimination map $g$ of Lemma 15.9 is efficiently invertible: from $y=g(x)$, $x$ can be recovered in time $\|x\|^{O(1)}$. In the library's per-length form: there is a polytime map that, given $n$ and $y=$ `Compression.compress num den x` with $\|x\|=n$, returns $x$. **Partial:** `Cslib.Complexity.Compression.compress_injective` and `compress_polyTime` in [Compression](../CslibFrontier/Computability/Complexity/Classes/AverageCase/Compression.lean) give injectivity within a length and polytime evaluation. A polytime inverse was not located; it needs binary search over the cdf for heavy words. |
+| 15 §5 | 279 / 295 | **C** | For the globally injective code $g$ of Lemma 15.9, under the same exact-rational, polynomial-time cumulative distribution model, [`Cslib.Complexity.PeakElimination.exists_compress_inverter`](../CslibFrontier/Computability/Complexity/Classes/AverageCase/PeakElimination.lean) gives one fixed binary multitape Turing machine that recovers $x$ from $g(x)$ alone, without being given $\lvert x\rvert$. The time guarantee is polynomial in $\lvert x\rvert$, not in $\lvert g(x)\rvert$. |
 | 15 §6 | 279 / 295 | **T** | If one-way functions exist, then dist NP ⊄ dist P. In library form: `OneWay f` for some $f$ ⇒ `¬ DistNP ⊆ AvgP` (and for `HeurP` if desired). Not located. Prerequisites: `Cslib.Crypto.OneWay` ([OneWay](../CslibFrontier/Crypto/Computational/OneWay.lean)); `DistNP`, `SampNP`, `AvgP` ([Distributional](../CslibFrontier/Computability/Complexity/Classes/AverageCase/Distributional.lean)); `BoundedHalting.distComplete_problem` ([Completeness](../CslibFrontier/Computability/Complexity/Classes/AverageCase/Completeness.lean)). The standard route goes through a hard samplable problem and the Impagliazzo–Levin samplable-to-computable reduction, which is absent. #2865 lists OWF bridges as remaining. |
 
 Routine (R): §1, a linear-expected-time 3-colouring algorithm on almost all graphs. §2, an $n^{2}\log n$ CLIQUE algorithm on almost all graphs. Both are worked example algorithms that the text does not reuse.

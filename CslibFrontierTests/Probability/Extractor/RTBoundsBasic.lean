@@ -12,6 +12,7 @@ import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Extractor.LeftoverHash
 import CslibFrontier.Probability.Extractor.RTBounds
 import CslibFrontier.Probability.Extractor.RTBounds.Basic
+import CslibFrontier.Probability.PMF.Coin.Moments
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.NormNum
 

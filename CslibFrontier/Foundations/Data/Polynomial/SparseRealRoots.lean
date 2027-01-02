@@ -123,7 +123,7 @@ theorem roots_countP_ne_zero_le (P : Polynomial ℝ) :
       P.roots.countP (fun x : ℝ ↦ decide (x < 0)) := by
     simp only [decide_eq_true_eq]
     induction P.roots using Multiset.induction_on with
-    | empty => simp
+    | zero => simp
     | cons a s ih =>
       rcases lt_trichotomy a 0 with h | rfl | h
       · simp [h, h.ne, h.not_gt, ih]

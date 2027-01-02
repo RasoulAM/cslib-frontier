@@ -193,10 +193,10 @@ private example [Finite α] (a : α) :
       change _ ∈ A + (A * A * A) * A∗
       refine Or.inr (_root_.Language.append_mem_mul ?_ ?_)
       · exact _root_.Language.append_mem_mul
-          (_root_.Language.append_mem_mul (Set.mem_singleton _) (Set.mem_singleton _))
-          (Set.mem_singleton _)
+          (_root_.Language.append_mem_mul (Set.mem_singleton_self _) (Set.mem_singleton_self _))
+          (Set.mem_singleton_self _)
       · exact _root_.Language.join_mem_kstar (fun x hx =>
-          List.eq_of_mem_replicate hx ▸ Set.mem_singleton _)
+          List.eq_of_mem_replicate hx ▸ Set.mem_singleton_self _)
     have hinj : Function.Injective (fun n => [a, a, a] ++ (List.replicate n [a]).flatten) := by
       intro m n hm
       have hlen := congrArg List.length hm

@@ -484,7 +484,7 @@ private example :
       change (big, big) ∈ OracleComp.supportWith (fun _ => Set.univ)
         (ProbOracleComp.lowerWith WordInterface.empty p.replyBound (pure (big, big)))
       rw [ProbOracleComp.lowerWith_pure, OracleComp.supportWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     have h : big.length ≤ bound p := hle p [] big (big, big) hmem
     simp only [big, List.length_replicate] at h
     omega

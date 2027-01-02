@@ -34,14 +34,15 @@ selected for the input of `onWords`, its other tapes blank. -/
 public theorem transformsTapes_onWords_embed {k K : ℕ} {Symbol S : Type*}
     {tm : MultiTapeTM k Symbol S}
     {x y : List Symbol} {t s : ℕ}
-    (h : TransformsTapes tm (fun inp ws => inp = x ∧ ws = fun _ => [])
+    (h : TransformsInSpace tm (fun inp ws => inp = x ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = y) t s) (mark : Symbol)
     (e : Fin (k + 1 + 2) ↪ Fin K) :
-    TransformsTapes ((tm.onWords mark).extendTapes e)
+    TransformsInSpace ((tm.onWords mark).extendTapes e)
       (fun _ ws => ws (e (Fin.natAdd (k + 1) 0)) = x ∧
         ∀ j ≠ Fin.natAdd (k + 1) 0, ws (e j) = [])
       (fun _ ws ws' em => ws' = Function.update ws (e ((Fin.last k).castAdd 2)) y ∧ em = [])
       (t + y.length + 6) (s + 2 * x.length + 2 * y.length + 3 * k + 18 + (K - (k + 1 + 2))) := by
+  rw [← computesTidily_iff_transformsInSpace] at h
   refine ((ComputesTidilyInTimeAndSpace.onWords mark h).extendTapes e).imp
     (fun _ ws ⟨hx, hb⟩ => ?_)
     (fun _ ws ws' _ _ ⟨⟨hv, hy⟩, hx⟩ => ⟨?_, hy⟩) le_rfl le_rfl
@@ -200,7 +201,8 @@ public theorem Transducer.transformsWordsAt_projectWorkWord {k : ℕ} {Symbol Q 
       (Function.update ws (e 0) dst) []
       (4 * src.length + dst.length + 14) (2 * src.length + 2 * dst.length + 18 + (k - 3)) := by
   dsimp only
-  have he := (transformsTapes_onWords_embed (τ.computesTidily (ws (e 1))) mark e).freezeInput
+  have hτ := computesTidily_iff_transformsInSpace.mp (τ.computesTidily (ws (e 1)))
+  have he := (transformsTapes_onWords_embed hτ mark e).freezeInput
   have hb : ∀ j : Fin 3, j ≠ 1 → ws (e j) = [] := by
     intro j hj
     fin_cases j
@@ -219,7 +221,7 @@ public theorem ComputableInOWithOutput.exists_loadWorkWords {α : Type} {tapes :
     {enc : α ↪ List Bool} {word : Fin tapes → α → List Bool} {B : α → ℕ}
     (hword : ∀ i, ComputableInOWithOutput (word i) enc encBits B B) :
     ∃ (scratch C : ℕ) (Q : Type) (_ : Finite Q) (tm : MultiTapeTM (tapes + scratch) Bool Q),
-      ∀ a, TransformsTapes tm (fun input ws => input = enc a ∧ ws = fun _ => [])
+      ∀ a, TransformsInSpace tm (fun input ws => input = enc a ∧ ws = fun _ => [])
         (fun _ _ ws out => ws = Fin.append (fun i => word i a) (fun _ => []) ∧ out = [])
         (C * (B a + 1)) (C * (B a + 1)) := by
   classical
@@ -239,14 +241,14 @@ public theorem ComputableInOWithOutput.exists_loadWorkWords {α : Type} {tapes :
     Fin.append (fun i => if i ∈ s then word i a else []) (fun _ => [])
   have prep (s : Finset (Fin tapes)) : ∃ (C : ℕ) (S : Type) (_ : Finite S)
       (M : MultiTapeTM K Bool S), ∀ a,
-      TransformsTapes M (fun input ws => input = enc a ∧ ws = fun _ => [])
+      TransformsInSpace M (fun input ws => input = enc a ∧ ws = fun _ => [])
         (fun _ _ ws out => ws = words s a ∧ out = [])
         (C * (B a + 1)) (C * (B a + 1)) := by
     induction s using Finset.induction_on with
     | empty =>
       refine ⟨K + 1, _, inferInstance, nop K Bool, fun a => ?_⟩
       have hb : K + 1 ≤ (K + 1) * (B a + 1) := Nat.le_mul_of_pos_right _ (by omega)
-      refine (transformsTapes_nop K Bool).imp (fun _ _ _ => trivial) ?_ (by omega) (by omega)
+      refine (transformsInSpace_nop K Bool).imp (fun _ _ _ => trivial) ?_ (by omega) (by omega)
       rintro _ _ _ _ ⟨_, rfl⟩ ⟨rfl, rfl⟩
       refine ⟨funext (Fin.addCases ?_ ?_), rfl⟩ <;> simp [words]
     | insert i s hi ih =>
@@ -286,7 +288,7 @@ public theorem ComputableInOWithOutput.exists_loadWorkWords {α : Type} {tapes :
         simp only [D, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
       have hK : K + 4 ≤ (K + 4) * (B a + 1) := Nat.le_mul_of_pos_right _ (by omega)
       simp only [encBits_apply] at hone
-      have phase := transformsTapes_seq (hM a) hone (by
+      have phase := transformsInSpace_seq (hM a) hone (by
         rintro _ _ _ _ ⟨rfl, _⟩ ⟨rfl, _⟩
         exact ⟨rfl, hblank⟩)
       refine phase.imp (fun _ _ h => h) ?_ ?_ ?_
@@ -308,7 +310,8 @@ variable {β δ : Type*} {k K : ℕ} {S : Type*} {tm : MultiTapeTM k Bool S} {en
 /-- A tidy machine writing its output to tape `V`. -/
 public lemma transformsTapes_outputToWord (h : ComputesFunTidilyInTimeAndSpace tm encB encD f t s)
     {e : Fin (k + 1) ↪ Fin K} {V : Fin K} (he : e (Fin.last k) = V) (b : β) :
-    TransformsTapes (tm.outputToWord.extendTapes e) (fun inp ws => inp = encB b ∧ ws = fun _ => [])
+    TransformsInSpace (tm.outputToWord.extendTapes e)
+      (fun inp ws => inp = encB b ∧ ws = fun _ => [])
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) V (encD (f b)) ∧ em = [])
       (t b + (encD (f b)).length + 2) (s b + 2 * (encD (f b)).length + 2 * K + 3) := by
   have hk : k + 1 ≤ K := by simpa using Fintype.card_le_of_embedding e
@@ -326,7 +329,7 @@ public lemma transformsTapes_outputToWord (h : ComputesFunTidilyInTimeAndSpace t
 public lemma transformsTapes_inputFromWord_fun
     (h : ComputesFunTidilyInTimeAndSpace tm encB encD f t s)
     {e : Fin (k + 2) ↪ Fin K} {V : Fin K} (he : e (Fin.natAdd k 0) = V) (b : β) :
-    TransformsTapes ((tm.inputFromWord true).extendTapes e)
+    TransformsInSpace ((tm.inputFromWord true).extendTapes e)
       (fun _ ws => ws = Function.update (fun _ => []) V (encB b))
       (fun _ ws ws' em => ws' = ws ∧ em = encD (f b))
       (t b + 4) (s b + 2 * (encB b).length + 3 * K + 10) := by
@@ -338,7 +341,7 @@ public lemma transformsTapes_inputFromWord_fun
 public lemma transformsTapes_onWords (h : ComputesFunTidilyInTimeAndSpace tm encB encD f t s)
     {e : Fin (k + 1 + 2) ↪ Fin K} {V O : Fin K} (hi : e (Fin.natAdd (k + 1) 0) = V)
     (ho : e ((Fin.last k).castAdd 2) = O) (b : β) :
-    TransformsTapes ((tm.onWords true).extendTapes e)
+    TransformsInSpace ((tm.onWords true).extendTapes e)
       (fun _ ws => ws = Function.update (fun _ => []) V (encB b))
       (fun _ ws ws' em => ws' = Function.update ws O (encD (f b)) ∧ em = [])
       (t b + (encD (f b)).length + 6)

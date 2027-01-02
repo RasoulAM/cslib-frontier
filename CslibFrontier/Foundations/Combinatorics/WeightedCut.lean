@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+public import Mathlib.Algebra.Order.Monoid.Defs
 public import Mathlib.Data.ENat.Lattice
 public import Mathlib.Data.Fintype.Card
 import Mathlib.Algebra.BigOperators.Fin
@@ -48,6 +49,7 @@ weights; see `CslibFrontier.Foundations.Combinatorics.WeightedCut.Multigraph`.
 
 ## Main results
 
+* `Cslib.WeightedCut.cutWeight_eq_sum_ite`: sum over all ordered pairs leaving the cut.
 * `Cslib.WeightedCut.cutWeight_compl`: a cut and its complement have the same weight.
 * `Cslib.WeightedCut.cutWeight_singleton`: a singleton cut weighs the degree of its vertex.
 * `Cslib.WeightedCut.cutWeight_fin_two`, `Cslib.WeightedCut.totalDoubledWeight_fin_two`: on two
@@ -98,12 +100,13 @@ theorem exists_isNonTrivialCut (hV : 2 ≤ Fintype.card V) :
   have ⟨a⟩ : Nonempty V := Fintype.card_pos_iff.mp (by omega)
   ⟨{a}, isNonTrivialCut_singleton hV a⟩
 
-/-- Weighted degree of vertex `u` in `W`. -/
-def rowDeg (W : V → V → ℕ) (u : V) : ℕ :=
+/-- Weighted degree of vertex `u` in `W`, for weights in any additive commutative monoid. -/
+def rowDeg {M : Type*} [AddCommMonoid M] (W : V → V → M) (u : V) : M :=
   ∑ v : V, W u v
 
-/-- Sum of all row degrees `∑ u, ∑ v, W u v`, equal to twice the total edge weight of `W`. -/
-def totalDoubledWeight (W : V → V → ℕ) : ℕ :=
+/-- Sum of all row degrees `∑ u, ∑ v, W u v`, equal to twice the total edge weight of `W`, for
+weights in any additive commutative monoid. -/
+def totalDoubledWeight {M : Type*} [AddCommMonoid M] (W : V → V → M) : M :=
   ∑ u : V, rowDeg W u
 
 theorem entry_le_rowDeg (W : V → V → ℕ) (u v : V) :
@@ -132,6 +135,17 @@ commutative monoid (natural numbers for multigraphs, or a linearly ordered field
 def cutWeight {M : Type*} [AddCommMonoid M] (W : V → V → M) (C : Finset V) : M :=
   ∑ u ∈ C, ∑ v ∈ Finset.univ \ C, W u v
 
+/-- Which ordered pairs contribute to a cut? Exactly those leaving `C`. This form lets
+submodularity compare cuts one arc at a time and lets flow proofs split the sum by vertex
+type. It needs no symmetry or order on the weights. Swapping the endpoints counts incoming
+arcs instead, which can have a different total. -/
+theorem cutWeight_eq_sum_ite {M : Type*} [AddCommMonoid M] (W : V → V → M) (C : Finset V) :
+    cutWeight W C = ∑ u, ∑ v, if u ∈ C ∧ v ∉ C then W u v else 0 := by
+  rw [cutWeight, ← Finset.univ_inter C, ← Finset.sum_ite_mem]
+  refine Finset.sum_congr rfl fun u _ => ?_
+  rw [Finset.sdiff_eq_filter, Finset.sum_filter]
+  by_cases hu : u ∈ C <;> simp [hu]
+
 /-- For symmetric weights, the cut `(Finset.univ \ C, C)` weighs as much as `(C, Finset.univ \ C)`.
 -/
 theorem cutWeight_univ_sdiff_of_symm {M : Type*} [AddCommMonoid M] {W : V → V → M}
@@ -145,16 +159,32 @@ theorem cutWeight_compl {W : V → V → ℕ} (hW : IsMultigraph W) (C : Finset 
     cutWeight W (Finset.univ \ C) = cutWeight W C :=
   cutWeight_univ_sdiff_of_symm hW.1 C
 
+/-- For nonnegative weights in an ordered additive commutative monoid, `cutWeight W C` is at most
+the sum of row degrees over `C`. -/
+theorem cutWeight_le_sum_rowDeg_of_nonneg {M : Type*} [AddCommMonoid M] [PartialOrder M]
+    [IsOrderedAddMonoid M] {W : V → V → M} (hnn : ∀ u v, 0 ≤ W u v) (C : Finset V) :
+    cutWeight W C ≤ ∑ u ∈ C, rowDeg W u :=
+  Finset.sum_le_sum fun u _ => Finset.sum_le_univ_sum_of_nonneg fun v => hnn u v
+
 theorem cutWeight_le_sum_rowDeg (W : V → V → ℕ) (C : Finset V) :
     cutWeight W C ≤ ∑ u ∈ C, rowDeg W u :=
-  Finset.sum_le_sum fun _ _ => Finset.sum_le_univ_sum_of_nonneg fun _ => Nat.zero_le _
+  cutWeight_le_sum_rowDeg_of_nonneg (fun _ _ => Nat.zero_le _) C
+
+/-- For nonnegative symmetric weights in an ordered semiring, twice any cut weight is at most
+`totalDoubledWeight W`. -/
+theorem two_mul_cutWeight_le_totalDoubledWeight_of_symm {M : Type*} [Semiring M] [PartialOrder M]
+    [IsOrderedAddMonoid M] {W : V → V → M} (hnn : ∀ u v, 0 ≤ W u v)
+    (hsym : ∀ u v, W u v = W v u) (C : Finset V) :
+    2 * cutWeight W C ≤ totalDoubledWeight W := by
+  rw [two_mul]
+  exact (add_le_add
+    (cutWeight_univ_sdiff_of_symm hsym C ▸ cutWeight_le_sum_rowDeg_of_nonneg hnn _)
+    (cutWeight_le_sum_rowDeg_of_nonneg hnn C)).trans_eq (Finset.sum_sdiff (Finset.subset_univ C))
 
 theorem two_mul_cutWeight_le_totalDoubledWeight {W : V → V → ℕ} (hW : IsMultigraph W)
     (C : Finset V) :
-    2 * cutWeight W C ≤ totalDoubledWeight W := by
-  rw [two_mul]
-  exact (Nat.add_le_add (cutWeight_compl hW C ▸ cutWeight_le_sum_rowDeg W _)
-    (cutWeight_le_sum_rowDeg W C)).trans_eq (Finset.sum_sdiff (Finset.subset_univ C))
+    2 * cutWeight W C ≤ totalDoubledWeight W :=
+  two_mul_cutWeight_le_totalDoubledWeight_of_symm (fun _ _ => Nat.zero_le _) hW.1 C
 
 theorem cutWeight_singleton {W : V → V → ℕ} (hW : IsMultigraph W) (a : V) :
     cutWeight W {a} = rowDeg W a := by

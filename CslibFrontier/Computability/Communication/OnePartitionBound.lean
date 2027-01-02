@@ -100,7 +100,8 @@ private theorem partitionCoverNumberFun_alice_step {f : X → Y → Bool} {A : S
     partitionCoverNumberFun true f A B ≤ ((k₀ + k₁ : ℕ) : ℕ∞) := by
   have hfib := partitionCoverNumber_le_sum_fibers (z := true) (R := fun x y b => f x y = b)
     (A := A) (B := B) send (fun _ => ())
-  simp only [Fintype.sum_unique, Fintype.sum_bool, Set.preimage_const_of_mem (Set.mem_singleton ()),
+  simp only [Fintype.sum_unique, Fintype.sum_bool,
+    Set.preimage_const_of_mem (Set.mem_singleton_self ()),
     Set.inter_univ] at hfib
   rw [partitionCoverNumberFun] at h₀ h₁ ⊢
   exact hfib.trans (by rw [Nat.cast_add, add_comm (k₀ : ℕ∞)]; exact add_le_add h₁ h₀)

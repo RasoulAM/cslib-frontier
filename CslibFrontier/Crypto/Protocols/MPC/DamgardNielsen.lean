@@ -31,13 +31,20 @@ on `Cslib.Crypto.Protocols.SecretSharing.Shamir` and `Cslib.Crypto.Protocols.MPC
    DoubleShare F)` (`eval_map_secret_and_restrict_sampleDoubleShare`, and in batches via
    `eval_map_secrets_and_restrict_sampleDoubleShareBatch`).
 2. **Vandermonde MDS Batch Extraction (`vandermondeExtractMatrix`, `vandermondeExtract`,
-   `sampleDoubleShareBatch`, `dealWithCorrupt`, `eval_map_vandermondeExtract_dealWithCorrupt`):**
-   combining `m` party-dealt double-sharings via the `(m - t) × m` Vandermonde MDS matrix over
-   `params.point` extracts `m - t` independent uniform double-sharings whenever at most `t`
-   corrupted parties supply arbitrary deterministic valid double-sharings. Every `(m - t) ×
-   (m - t)` column submatrix of `vandermondeExtractMatrix` is invertible by
-   `Matrix.det_vandermonde_ne_zero_iff`, yielding exact distributional equality with
-   `sampleDoubleShareBatch`.
+  `sampleDoubleShareBatch`, `dealWithCorrupt`, `HonestDealingView`, `RushingDealingView`,
+  `RushingDealingView.dealingTranscript`, `dealWithRushingCorrupt`, `dealWithRushingCorruptView`,
+  `eval_map_vandermondeExtract_dealWithCorrupt`,
+  `eval_map_secrets_and_dealingView_dealWithRushingCorrupt`):** combining `m` party-dealt
+  double-sharings via the `(m - t) × m` Vandermonde MDS matrix over `params.point` extracts
+  `m - t` independent uniform double-sharings whenever at most `t` corrupted parties supply
+  arbitrary deterministic valid double-sharings, and keeps all `m - t` extracted secrets jointly
+  uniform and independent of the full coalition view `RushingDealingView` (`honView`, complete
+  corrupt dealings `corr`, and adversary state/coins `advState : Aux`, deterministically
+  projecting via `dealingTranscript` to `fun j : Fin m => I.restrict (dealt j)`) even against
+  rushing probabilistic valid corrupt dealings. Every `(m - t) × (m - t)` column submatrix of
+  `vandermondeExtractMatrix` is invertible by `Matrix.det_vandermonde_ne_zero_iff`, yielding exact
+  distributional equality with `sampleDoubleShareBatch` (for static `dealWithCorrupt`) and exact
+  secret-view independence (for rushing `dealWithRushingCorrupt`).
 3. **1-Round Broadcast Online Multiplication (`dn07MulStep`, `dn07MulFinish`, `dn07MulSchedule`,
    `dn07MulProtocol`, `dn07MulFunctionality`, `dn07MulSim`):** given degree-`t` shares of `x` and
    `y` and a double-sharing `([r]_t, [r]_{2t})` from `doubleShareWorld`, parties locally compute
@@ -52,9 +59,14 @@ on `Cslib.Crypto.Protocols.SecretSharing.Shamir` and `Cslib.Crypto.Protocols.MPC
 
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.eval_map_secret_and_restrict_sampleDoubleShare`:
   joint uniformity of the secret and any `≤ t` coalition's view under `sampleDoubleShare`.
+* `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtract_deal`: linearity of
+  `vandermondeExtract` on `DealtDoubleShare.deal`.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.eval_map_vandermondeExtract_dealWithCorrupt`:
   exact distributional equality of `vandermondeExtract` applied to `dealWithCorrupt` with
   `sampleDoubleShareBatch`.
+* `eval_map_secrets_and_dealingView_dealWithRushingCorrupt`:
+  joint uniformity and independence of the `m - t` Vandermonde-extracted secrets and the full
+  rushing coalition view `RushingDealingView` (`honView`, `corr`, `advState`).
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.eval_map_secrets_and_restrict_sampleDoubleShareBatch`:
   joint uniformity of the secrets and any `≤ t` coalition's views under `sampleDoubleShareBatch`.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.evalWith_dn07MulProtocol`: world-parametric execution
@@ -62,7 +74,8 @@ on `Cslib.Crypto.Protocols.SecretSharing.Shamir` and `Cslib.Crypto.Protocols.MPC
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.reconstruct_output_dn07MulProtocol`:
   all-party Lagrange reconstruction of `dn07MulProtocol` outputs to `a * b` on degree-`t` inputs.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.idealJoint_eq_realJoint_dn07MulProtocol_of_shares`:
-  exact real/ideal joint view-and-output simulation on degree-`t` Shamir inputs for `2 * t < m`.
+  exact passive (semi-honest) real/ideal joint view-and-output simulation on degree-`t` Shamir
+  inputs for `2 * t < m`.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.perfectSemiHonestPrivate_dn07Mul`:
   unconditional `PerfectSemiHonestPrivate` of `dn07MulProtocol` in `doubleShareWorld` at the
   tight threshold `2 * t + 1 = m`.
@@ -75,10 +88,15 @@ on `Cslib.Crypto.Protocols.SecretSharing.Shamir` and `Cslib.Crypto.Protocols.MPC
 * `dn07MulProtocol` uses a 1-round all-to-all broadcast (`O(n²)` field messages via
   `allToAllSchedule`) rather than the `O(n)` designated-king opening optimization.
 * `dealWithCorrupt` models a standalone `ProbComp` with static deterministic valid adversarial
-  dealings `adv : (i : I) → DealtDoubleShare` rather than an interactive subprotocol realizing
-  `doubleShareWorld`; `eval_map_vandermondeExtract_dealWithCorrupt` characterizes the extracted
-  output distribution (`sampleDoubleShareBatch`) without modeling joint input-share views of
-  corrupted dealers.
+  dealings `adv : (i : I) → DealtDoubleShare`, and `eval_map_vandermondeExtract_dealWithCorrupt`
+  characterizes only the extracted output distribution (`sampleDoubleShareBatch`) without modeling
+  dealing-phase views; `dealWithRushingCorrupt` generalizes this to rushing probabilistic valid
+  dealings chosen after seeing `honView : HonestDealingView F I` while retaining the full
+  coalition view `RushingDealingView` (`honView`, complete corrupt `DealtDoubleShare` dealings
+  `corr`, and arbitrary adversary state/coins `advState : Aux`), and
+  `eval_map_secrets_and_dealingView_dealWithRushingCorrupt` proves extracted-secret independence
+  from that full coalition view (still assuming valid `DealtDoubleShare` corrupt dealings rather
+  than an interactive complaint/dispute VSS subprotocol realizing `doubleShareWorld`).
 * `PerfectSemiHonestPrivate` for `dn07MulProtocol` is proved against unbounded `ProbComp`
   simulators under passive (semi-honest) static corruptions.
 
@@ -451,19 +469,115 @@ noncomputable def dealWithCorrupt {F : Type} [Field F] [Fintype F] {m : ℕ}
   return fun j =>
     if hj : j ∈ I then (adv ⟨j, hj⟩).deal else (hon ⟨j, Finset.mem_compl.mpr hj⟩).deal
 
-private noncomputable def vandermondeExtractLinHom {F : Type} [Field F] {m : ℕ}
+/-- Raw `(t, 2t)` double-shares received by coalition `I` from honest dealers `j ∈ Iᶜ`. -/
+abbrev HonestDealingView (F : Type*) {m : ℕ} (I : Finset (Fin m)) :=
+  (j : (Iᶜ : Finset (Fin m))) → I → DoubleShare F
+
+/-- Full coalition view in a rushing Vandermonde dealing experiment: all honest-to-`I` raw
+double-shares `honView`, complete valid `(t, 2t)` dealings `corr` (secrets, both Shamir
+polynomials, and all outgoing shares) chosen by corrupted dealers `i ∈ I`, and arbitrary
+auxiliary adversary state/coins `advState : Aux`. -/
+structure RushingDealingView {F : Type*} [Field F] {m : ℕ}
     (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
-    (I : Finset (Fin m)) :
-    ((j : (Iᶜ : Finset (Fin m))) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)) →+
-      (Fin (m - params.threshold) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)) where
+    (I : Finset (Fin m)) (Aux : Type*) where
+  /-- Raw `(t, 2t)` double-shares received by `I` from honest dealers `j ∈ Iᶜ`. -/
+  honView : HonestDealingView F I
+  /-- Complete valid `(t, 2t)` dealings chosen by corrupted dealers `i ∈ I`. -/
+  corr : (i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)
+  /-- Arbitrary auxiliary state or random coins retained by the rushing adversary. -/
+  advState : Aux
+
+namespace RushingDealingView
+
+section
+variable {F Aux : Type*} [Field F] {m : ℕ}
+  {params : Shamir.Params F (Fin m)} {h2t : 2 * params.threshold < m} {I : Finset (Fin m)}
+
+instance [Fintype F] [Fintype Aux] : Fintype (RushingDealingView params h2t I Aux) :=
+  Fintype.ofEquiv
+    (HonestDealingView F I ×
+      ((i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)) × Aux)
+    { toFun := fun (h, c, a) => ⟨h, c, a⟩
+      invFun := fun v => (v.honView, v.corr, v.advState)
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+
+/-- Deterministic projection from the full rushing coalition view to the `m`-dealer dealing
+transcript `fun j : Fin m => I.restrict (dealt j)` received by `I`. -/
+@[expose] noncomputable def dealingTranscript
+    (v : RushingDealingView params h2t I Aux) (j : Fin m) : I → DoubleShare F :=
+  if hj : j ∈ I then I.restrict (v.corr ⟨j, hj⟩).deal
+  else v.honView ⟨j, Finset.mem_compl.mpr hj⟩
+
+/-- On a corrupted dealer `j ∈ I`, `dealingTranscript` returns `I`'s shares of
+`v.corr ⟨j, hj⟩`. -/
+@[simp] theorem dealingTranscript_of_mem
+    (v : RushingDealingView params h2t I Aux) {j : Fin m} (hj : j ∈ I) :
+    v.dealingTranscript j = I.restrict (v.corr ⟨j, hj⟩).deal := by
+  simp only [dealingTranscript, hj, ↓reduceDIte]
+
+/-- On an honest dealer `j ∉ I`, `dealingTranscript` returns `v.honView ⟨j, _⟩`. -/
+@[simp] theorem dealingTranscript_of_notMem
+    (v : RushingDealingView params h2t I Aux) {j : Fin m} (hj : j ∉ I) :
+    v.dealingTranscript j = v.honView ⟨j, Finset.mem_compl.mpr hj⟩ := by
+  simp only [dealingTranscript, hj, ↓reduceDIte]
+
+end
+end RushingDealingView
+
+/-- Experiment where honest dealers `j ∈ Iᶜ` deal independent uniform `(t, 2t)` double-sharings
+and corrupted dealers `i ∈ I` rushingly and probabilistically choose valid double-sharings and
+auxiliary state `ca ← adv honView` after observing `honView`, returning both all `m` dealt share
+vectors and the full coalition view `RushingDealingView`. -/
+@[expose] noncomputable def dealWithRushingCorrupt {F Aux : Type} [Field F] [Fintype F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m))
+    (adv : HonestDealingView F I →
+      ProbComp (((i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)) × Aux)) :
+    ProbComp ((Fin m → Fin m → DoubleShare F) × RushingDealingView params h2t I Aux) := do
+  let hon ← ProbComp.uniform
+    ((j : (Iᶜ : Finset (Fin m))) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))
+  let honView : HonestDealingView F I := fun j => I.restrict (hon j).deal
+  let ca ← adv honView
+  let dealt : Fin m → Fin m → DoubleShare F := fun j =>
+    if hj : j ∈ I then (ca.1 ⟨j, hj⟩).deal else (hon ⟨j, Finset.mem_compl.mpr hj⟩).deal
+  return (dealt, ⟨honView, ca.1, ca.2⟩)
+
+/-- Ideal full coalition view simulator for `dealWithRushingCorrupt`: samples uniform honest-to-`I`
+raw double-shares `honView` without sampling any honest secrets, invokes `ca ← adv honView`, and
+returns the full coalition view `⟨honView, ca.1, ca.2⟩ : RushingDealingView`. -/
+@[expose] noncomputable def dealWithRushingCorruptView {F Aux : Type} [Field F] [Fintype F]
+    {m : ℕ} (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m))
+    (adv : HonestDealingView F I →
+      ProbComp (((i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)) × Aux)) :
+    ProbComp (RushingDealingView params h2t I Aux) := do
+  let honView ← ProbComp.uniform (HonestDealingView F I)
+  let ca ← adv honView
+  return ⟨honView, ca.1, ca.2⟩
+
+/-- Applying `vandermondeExtract` to `m` dealt double-sharings produces the dealt shares of the
+corresponding `vandermondeExtractMatrix`-weighted linear combination of `DealtDoubleShare`s. -/
+theorem vandermondeExtract_deal {F : Type*} [Field F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (d : Fin m → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))
+    (l : Fin (m - params.threshold)) :
+    vandermondeExtract params (fun j => (d j).deal) l =
+      (∑ j : Fin m, vandermondeExtractMatrix params l j • d j).deal := by
+  funext p
+  simp [vandermondeExtract, DealtDoubleShare.deal_sum, DealtDoubleShare.deal_smul]
+
+private noncomputable def vandermondeLinHom {F M : Type*} [Field F] [AddCommGroup M]
+    [Module F M] {m : ℕ} (params : Shamir.Params F (Fin m)) (I : Finset (Fin m)) :
+    ((j : (Iᶜ : Finset (Fin m))) → M) →+ (Fin (m - params.threshold) → M) where
   toFun hon i := ∑ j : (Iᶜ : Finset (Fin m)), vandermondeExtractMatrix params i j.val • hon j
   map_zero' := funext fun i => by simp
   map_add' x y := funext fun i => by simp [smul_add, Finset.sum_add_distrib]
 
-private theorem vandermondeExtractLinHom_surjective {F : Type} [Field F] {m : ℕ}
-    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+private theorem vandermondeLinHom_surjective {F M : Type*} [Field F] [AddCommGroup M]
+    [Module F M] {m : ℕ} (params : Shamir.Params F (Fin m))
     (I : Finset (Fin m)) (hI : I.card ≤ params.threshold) :
-    Function.Surjective (vandermondeExtractLinHom params h2t I) := by
+    Function.Surjective (vandermondeLinHom (M := M) params I) := by
   classical
   obtain ⟨H₀, hH₀, hcard⟩ := Finset.exists_subset_card_eq (s := (Iᶜ : Finset (Fin m)))
     (n := m - params.threshold) (by simpa [Finset.card_compl] using Nat.sub_le_sub_left hI m)
@@ -476,7 +590,7 @@ private theorem vandermondeExtractLinHom_surjective {F : Type} [Field F] {m : �
   intro out
   refine ⟨∑ c, Pi.single (⟨(eH c).val, hH₀ (eH c).property⟩ : (Iᶜ : Finset (Fin m)))
     (∑ r, A⁻¹ c r • out r), funext fun i => ?_⟩
-  simp only [map_sum, Finset.sum_apply, vandermondeExtractLinHom, AddMonoidHom.coe_mk,
+  simp only [map_sum, Finset.sum_apply, vandermondeLinHom, AddMonoidHom.coe_mk,
     ZeroHom.coe_mk, Pi.single_apply, smul_ite, smul_zero, Finset.sum_ite_eq', Finset.mem_univ,
     ↓reduceIte, Finset.smul_sum, smul_smul]
   rw [Finset.sum_comm]
@@ -484,6 +598,32 @@ private theorem vandermondeExtractLinHom_surjective {F : Type} [Field F] {m : �
   have hmul (r) : ∑ c, vandermondeExtractMatrix params i (eH c).val * A⁻¹ c r = (A * A⁻¹) i r := by
     simp [A, Matrix.mul_apply, vandermondeExtractMatrix, Matrix.vandermonde_apply]
   simp [hmul, Matrix.mul_nonsing_inv A hdet, Matrix.one_apply]
+
+private theorem vandermondeExtract_dealt_eq_deal {F : Type} [Field F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m))
+    (hon : (j : (Iᶜ : Finset (Fin m))) →
+      DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))
+    (corr : (i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))
+    (l : Fin (m - params.threshold)) :
+    vandermondeExtract params
+        (fun j => if hj : j ∈ I then (corr ⟨j, hj⟩).deal
+          else (hon ⟨j, Finset.mem_compl.mpr hj⟩).deal) l =
+      (vandermondeLinHom params I hon l +
+        ∑ j : I, vandermondeExtractMatrix params l j.val • corr j).deal := by
+  have hdealt :
+      (fun j => if hj : j ∈ I then (corr ⟨j, hj⟩).deal
+        else (hon ⟨j, Finset.mem_compl.mpr hj⟩).deal) =
+      fun j => (if hj : j ∈ I then corr ⟨j, hj⟩ else hon ⟨j, Finset.mem_compl.mpr hj⟩).deal :=
+    funext fun j => by split_ifs <;> rfl
+  rw [hdealt, vandermondeExtract_deal params h2t]
+  congr 1
+  rw [← Finset.sum_add_sum_compl I, add_comm]
+  congr 1
+  · rw [← Finset.sum_attach (Iᶜ : Finset (Fin m))]
+    exact Finset.sum_congr rfl fun ⟨j, hj⟩ _ => by simp [Finset.mem_compl.mp hj]
+  · rw [← Finset.sum_attach I]
+    exact Finset.sum_congr rfl fun ⟨j, hj⟩ _ => by simp [hj]
 
 /-- **Vandermonde Batch Extraction Uniformity and Independence:** when `I.card ≤ params.threshold`
 and corrupted parties `I` deal arbitrary deterministic valid double-sharings `adv`, applying
@@ -497,20 +637,101 @@ theorem eval_map_vandermondeExtract_dealWithCorrupt {F : Type} [Field F] [Fintyp
       ProbComp.eval (sampleDoubleShareBatch params h2t (m - params.threshold)) := by
   let advShift i := ∑ j : I, vandermondeExtractMatrix params i j.val • adv j
   rw [eval_sampleDoubleShareBatch, ← PMF.uniformOfFintype_map_add_right advShift,
-    ← PMF.uniformOfFintype_map_addHom (vandermondeExtractLinHom params h2t I)
-      (vandermondeExtractLinHom_surjective params h2t I hI)]
+    ← PMF.uniformOfFintype_map_addHom (vandermondeLinHom params I)
+      (vandermondeLinHom_surjective params I hI)]
   simp only [dealWithCorrupt, bind_pure_comp, pmf_norm, ProbComp.eval_uniform]
   congr 1
-  refine funext fun hon => funext fun i => funext fun p => ?_
-  simp only [vandermondeExtract, vandermondeExtractLinHom, advShift, AddMonoidHom.coe_mk,
-    ZeroHom.coe_mk, Pi.add_apply, DealtDoubleShare.deal_add, DealtDoubleShare.deal_sum,
-    DealtDoubleShare.deal_smul]
-  rw [← Finset.sum_add_sum_compl I, add_comm]
-  congr 1
-  · rw [← Finset.sum_attach (Iᶜ : Finset (Fin m))]
-    exact Finset.sum_congr rfl fun ⟨j, hj⟩ _ => by simp [Finset.mem_compl.mp hj]
-  · rw [← Finset.sum_attach I]
-    exact Finset.sum_congr rfl fun ⟨j, hj⟩ _ => by simp [hj]
+  exact funext fun hon => funext fun l => vandermondeExtract_dealt_eq_deal params h2t I hon adv l
+
+private theorem uniform_map_dealt_secrets_and_views {ι F : Type} [Fintype ι] [DecidableEq ι]
+    [Field F] [Fintype F] {m : ℕ} (params : Shamir.Params F (Fin m))
+    (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m)) (hI : I.card ≤ params.threshold) :
+    (PMF.uniformOfFintype (ι → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))).map
+      (fun ds => (fun j => (ds j).secret, fun j => I.restrict (ds j).deal)) =
+      PMF.uniformOfFintype ((ι → F) × (ι → I → DoubleShare F)) := by
+  have hpi :
+      (PMF.uniformOfFintype (ι → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))).map
+        (fun ds j => ((ds j).secret, I.restrict (ds j).deal)) =
+      PMF.uniformOfFintype (ι → F × (I → DoubleShare F)) := by
+    simp_rw [← PMF.pi_uniformOfFintype,
+      ← eval_map_secret_and_restrict_sampleDoubleShare
+        params ((Fintype.card_fin m).symm ▸ h2t) I hI,
+      eval_sampleDoubleShare, PMF.map_comp, PMF.pi_map]
+    simp only [Function.comp_def, DealtDoubleShare.reconstruct_degT_deal]
+  let e := Equiv.arrowProdEquivProdArrow ι (fun _ => F) (fun _ => I → DoubleShare F)
+  rw [show (fun ds : ι → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t) =>
+        (fun j => (ds j).secret, fun j => I.restrict (ds j).deal)) =
+      e ∘ (fun ds j => ((ds j).secret, I.restrict (ds j).deal)) from rfl,
+    ← PMF.map_comp, hpi]
+  relabel_uniform e with x
+
+/-- **Joint uniformity and independence of Vandermonde-extracted secrets and the full rushing
+coalition view:** when `I.card ≤ params.threshold`, even against a rushing probabilistic adversary
+`adv` choosing valid corrupt dealings and arbitrary state/coins `advState : Aux` after observing
+`honView`, the `m - params.threshold` extracted secrets are jointly uniform on
+`Fin (m - params.threshold) → F` and completely independent of the full coalition view
+`RushingDealingView` (`honView`, complete corrupt dealings `corr`, and `advState`), which
+deterministically projects via `RushingDealingView.dealingTranscript` to the `m`-dealer dealing
+transcript `fun j : Fin m => I.restrict (dealt j)`. -/
+theorem eval_map_secrets_and_dealingView_dealWithRushingCorrupt {F Aux : Type}
+    [Field F] [Fintype F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m)) (hI : I.card ≤ params.threshold)
+    (adv : HonestDealingView F I →
+      ProbComp (((i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t)) × Aux)) :
+    (ProbComp.eval (dealWithRushingCorrupt params h2t I adv)).map (fun res =>
+      (fun l => Shamir.Polynomial.reconstruct params.point
+          (degTShares (vandermondeExtract params res.1 l)),
+       res.2)) =
+      (PMF.uniformOfFintype (Fin (m - params.threshold) → F)).bind fun secrets =>
+        (ProbComp.eval (dealWithRushingCorruptView params h2t I adv)).map fun view =>
+          (secrets, view) := by
+  let advSec (corr : (i : I) → DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))
+      (l : Fin (m - params.threshold)) : F :=
+    ∑ j : I, vandermondeExtractMatrix params l j.val * (corr j).secret
+  trans ((PMF.uniformOfFintype ((j : (Iᶜ : Finset (Fin m))) →
+      DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))).map
+    (fun hon => (fun j => (hon j).secret, fun j => I.restrict (hon j).deal))).bind fun p =>
+      (ProbComp.eval (adv p.2)).bind fun ca =>
+        PMF.pure (vandermondeLinHom params I p.1 + advSec ca.1, ⟨p.2, ca.1, ca.2⟩)
+  · simp only [dealWithRushingCorrupt, pmf_norm, ProbComp.eval_uniform]
+    congr 1
+    funext hon
+    congr 1
+    funext ca
+    refine congrArg PMF.pure (Prod.ext (funext fun l => ?_) rfl)
+    dsimp only
+    rw [vandermondeExtract_dealt_eq_deal params h2t I hon ca.1 l,
+      DealtDoubleShare.reconstruct_degT_deal]
+    simp [vandermondeLinHom, advSec, smul_eq_mul]
+  · have hshift (corr) (v : RushingDealingView params h2t I Aux) :
+        ((PMF.uniformOfFintype ((j : (Iᶜ : Finset (Fin m))) → F)).bind fun honSec =>
+          PMF.pure (vandermondeLinHom params I honSec + advSec corr, v)) =
+        (PMF.uniformOfFintype (Fin (m - params.threshold) → F)).bind fun s => PMF.pure (s, v) := by
+      change PMF.map ((fun s => (s, v)) ∘ (· + advSec corr) ∘ vandermondeLinHom params I) _ = _
+      rw [← PMF.map_comp, ← PMF.map_comp,
+        PMF.uniformOfFintype_map_addHom (vandermondeLinHom (M := F) params I)
+          (vandermondeLinHom_surjective (M := F) params I hI),
+        PMF.uniformOfFintype_map_add_right (advSec corr)]
+      rfl
+    have hinner (honView : HonestDealingView F I) :
+        ((PMF.uniformOfFintype ((j : (Iᶜ : Finset (Fin m))) → F)).bind fun honSec =>
+          (ProbComp.eval (adv honView)).bind fun ca =>
+            PMF.pure (vandermondeLinHom params I honSec + advSec ca.1,
+              RushingDealingView.mk (h2t := h2t) honView ca.1 ca.2)) =
+        (PMF.uniformOfFintype (Fin (m - params.threshold) → F)).bind fun secrets =>
+          (ProbComp.eval (adv honView)).bind fun ca =>
+            PMF.pure (secrets, RushingDealingView.mk (h2t := h2t) honView ca.1 ca.2) := by
+      rw [PMF.bind_comm]
+      simp_rw [hshift]
+      rw [PMF.bind_comm]
+    rw [uniform_map_dealt_secrets_and_views params h2t I hI, ← PMF.uniformOfFintype_prod]
+    simp only [pmf_norm]
+    rw [PMF.bind_comm]
+    simp_rw [hinner]
+    rw [PMF.bind_comm]
+    simp only [dealWithRushingCorruptView, pmf_norm, ProbComp.eval_uniform]
 
 /-- **Batch Joint-View Independence for `sampleDoubleShareBatch`:** for any unauthorized
 coalition `I` (`I.card ≤ params.threshold`), the `k` secrets and the `k` coalition share views
@@ -523,14 +744,9 @@ theorem eval_map_secrets_and_restrict_sampleDoubleShareBatch {F : Type} [Field F
           (fun l => Shamir.Polynomial.reconstruct params.point (degTShares (sh l)),
            fun l => I.restrict (sh l))) =
       PMF.uniformOfFintype ((Fin k → F) × (Fin k → (I → DoubleShare F))) := by
-  rw [← PMF.uniformOfFintype_map_equiv
-      (Equiv.arrowProdEquivProdArrow (Fin k) (fun _ => F) (fun _ => I → DoubleShare F)),
-    ← PMF.pi_uniformOfFintype]
-  simp_rw [← eval_map_secret_and_restrict_sampleDoubleShare
-      params ((Fintype.card_fin m).symm ▸ h2t) I hI,
-    eval_sampleDoubleShare, eval_sampleDoubleShareBatch, ← PMF.pi_uniformOfFintype,
-    PMF.map_comp, PMF.pi_map, PMF.map_comp]
-  rfl
+  rw [eval_sampleDoubleShareBatch, PMF.map_comp]
+  simpa only [Function.comp_def, DealtDoubleShare.reconstruct_degT_deal] using
+    uniform_map_dealt_secrets_and_views (ι := Fin k) params h2t I hI
 
 /-! ### 3. Damgård–Nielsen 1-Round Online Multiplication -/
 
@@ -701,10 +917,10 @@ private theorem idealJoint_eq_realJoint_dn07MulProtocol_of_deg2T {F : Type} [Fie
     (congrArg (· - (sec - dd.secret))
       (Shamir.share_add_const params dd.randT dd.secret (sec - dd.secret) i.val)).symm
 
-/-- **DN07 Online Privacy on Degree-`t` Shamir Inputs:** for any `2 * params.threshold < m`
-and any degree-`t` Shamir input shares `(x, y)`, the ideal joint distribution under
-`dn07MulFunctionality` and `dn07MulSim` equals the real joint view-and-output distribution of
-`dn07MulProtocol` for every static coalition `I`. -/
+/-- **Passive (Semi-Honest) DN07 Online Privacy on Degree-`t` Shamir Inputs:** for any
+`2 * params.threshold < m` and any degree-`t` Shamir input shares `(x, y)`, the ideal joint
+distribution under `dn07MulFunctionality` and `dn07MulSim` equals the passive (semi-honest) real
+joint view-and-output distribution of `dn07MulProtocol` for every static coalition `I`. -/
 theorem idealJoint_eq_realJoint_dn07MulProtocol_of_shares {F : Type} [Field F] [Fintype F]
     {m : ℕ} (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
     (I : Finset (Fin m)) (r₁ r₂ : Shamir.Randomness params) (a b : F) :

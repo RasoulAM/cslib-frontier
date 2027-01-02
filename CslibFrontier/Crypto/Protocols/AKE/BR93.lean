@@ -16,26 +16,38 @@ import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# Bellare–Rogaway 1993 (BR93) authenticated key exchange security proof
+# Two-party fixed-role Bellare-Rogaway 1993 (BR93) authenticated key exchange security proof
 
 Re-exports the BR93 definitions, `unauthDH` active MITM attack (`br93Advantage = 1`), and
 `signedDH` protocol from `CslibFrontier.Crypto.Protocols.AKE.BR93.Defs`, defines the certified
 EUF-CMA reductions `signedDHToEUFCMAA` and `signedDHToEUFCMAB` and the certified DDH distinguisher
 `signedDHToDDH`, and proves the concrete multi-session advantage bound `br93Advantage_signedDH_le`
-and asymptotic `BR93Secure` theorem `br93Secure_signedDH`.
+and asymptotic `TwoPartyFixedRoleBR93Secure` theorem `twoPartyFixedRoleBR93Secure_signedDH`.
 
 Mathematical background context: M. Bellare and P. Rogaway, *Entity Authentication and Key
-Distribution*, CRYPTO 1993; compare [BonehShoup2023], §21.9, pp. 885–888.
+Distribution*, CRYPTO 1993; compare [BonehShoup2023], §21.9, pp. 885-888.
 
 ## Model scope
 
-The BR93 experiment models two honest long-term identities (`Role.left` / Alice and `Role.right` /
-Bob) with unbounded concurrent sessions, active `Send` / `Reveal` / `Corrupt` / `Test` queries,
-and timeless BR93 freshness (neither party may be corrupted before `Test`, and `Corrupt` is
-disabled after `Test`). Under this model, `signedDH F S` achieves concrete and asymptotic
-`BR93Secure` under `F.DDH` ([BonehShoup2023], Attack Game 10.6 and Definition 10.8, pp. 410–411)
-and `S.EUFCMA` ([BonehShoup2023], Attack Game 13.1 and Definition 13.2, pp. 529–530), with an
-efficiently samplable group setup `setupComp` (used by the EUF-CMA reductions).
+The BR93 experiment models two fixed honest long-term identities (`Role.left` initiator Alice and
+`Role.right` responder Bob) with unbounded concurrent sessions, active `Send` / `Reveal` /
+`Corrupt` / `Test` queries, a game-fixed uniform group-element ideal key distribution, canonical
+query framing on `.sendFinish` / `.reveal` / `.corrupt` / `.test`, and timeless BR93 freshness
+(neither party may be corrupted before `Test`, and `Corrupt` is refused once `Test` has succeeded).
+Because there are only two parties and post-`Test` corruption is disallowed, `Corrupt` is
+functionally inert in the advantage (Hop 1 eliminates it identically), and the model excludes
+multi-party unknown key-share (UKS), role reversal/reflection, key-compromise impersonation (KCI),
+and forward secrecy (FS). Partnering uses the explicit share-only SID extractor
+`fun m => (decSignedShareMsg.decode m).share` (stripping signature bytes so non-strong `EUFCMA`
+signature malleability cannot split partners; full wire-transcript partnering requires `SUFCMA`),
+and responder authentication checks only that some honest initiator flow emitted `slot.share1`
+(so replaying `msg1` to multiple responder sessions is authenticated by that initiator flow).
+Under this model, `signedDH F S` (over `F : DecodablePrimeOrderGroupFamily`, sampling nonzero
+exponents and rejecting non-subgroup/identity peer shares and non-canonical ephemeral states)
+achieves concrete and asymptotic `TwoPartyFixedRoleBR93Secure` under `F.DDH`
+([BonehShoup2023], Attack Game 10.6 and Definition 10.8, pp. 410-411) and `S.EUFCMA`
+([BonehShoup2023], Attack Game 13.1 and Definition 13.2, pp. 529-530), with an efficiently
+samplable group setup `setupComp` (used by the EUF-CMA reductions).
 
 ## Main results
 
@@ -43,14 +55,14 @@ efficiently samplable group setup `setupComp` (used by the EUF-CMA reductions).
   `Cslib.Crypto.Protocols.AKE.signedDHToDDH`: certified EUF-CMA and DDH reductions for `signedDH`.
 * `Cslib.Crypto.Protocols.AKE.br93Advantage_signedDH_le`: concrete multi-session BR93 advantage
   bound for `signedDH F S`.
-* `Cslib.Crypto.Protocols.AKE.br93Secure_signedDH`: asymptotic `BR93Secure` of `signedDH F S`
-  from `F.DDH` and `S.EUFCMA`.
+* `Cslib.Crypto.Protocols.AKE.twoPartyFixedRoleBR93Secure_signedDH`: asymptotic
+  `TwoPartyFixedRoleBR93Secure` of `signedDH F S` from `F.DDH` and `S.EUFCMA`.
 
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 10.5 (Attack Game 10.6, Definition 10.8, pp. 410–411),
-  Section 13.1 (Attack Game 13.1, Definition 13.2, pp. 529–530), and Section 21.9 (pp. 885–888).
+  Version 0.6][BonehShoup2023], Section 10.5 (Attack Game 10.6, Definition 10.8, pp. 410-411),
+  Section 13.1 (Attack Game 13.1, Definition 13.2, pp. 529-530), and Section 21.9 (pp. 885-888).
 -/
 
 public section
@@ -63,27 +75,27 @@ open scoped ENNReal NNReal Cslib.Probability.PMF
 /-! ### Certified EUF-CMA and DDH reductions -/
 
 /-- EUF-CMA reduction attacking Alice's signing key (`forBob = false`) in the BR93 game. -/
-noncomputable def signedDHToEUFCMAA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+noncomputable def signedDHToEUFCMAA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : BR93Adversary) : Forger :=
   signedDHToEUFCMA F S setupComp sigBound false ideal adversary
 
 /-- EUF-CMA reduction attacking Bob's signing key (`forBob = true`) in the BR93 game. -/
-noncomputable def signedDHToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+noncomputable def signedDHToEUFCMAB (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : BR93Adversary) : Forger :=
   signedDHToEUFCMA F S setupComp sigBound true ideal adversary
 
 /-- Certified DDH distinguisher built from a multi-session BR93 adversary against `signedDH`. -/
-noncomputable def signedDHToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (qBound : ℕ → ℕ) (adversary : BR93Adversary) : F.DDHDistinguisher :=
+noncomputable def signedDHToDDH (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
+    (qBound : ℕ → ℕ) (adversary : BR93Adversary) : F.toPrimeOrderGroupFamily.DDHDistinguisher :=
   fun n d u v w => do
     let (pkA, skA) ← S.keyGen n
     let (pkB, skB) ← S.keyGen n
     let iStar ← ProbComp.sampleDyadicIndex (qBound n)
     let jStar ← ProbComp.sampleDyadicIndex (qBound n)
-    let ctx : DDHSimCtx F := ⟨n, d, F.encode d u, F.encode d v, F.encode d w,
-      pkA, skA, pkB, skB, iStar, jStar⟩
+    let ctx : DDHSimCtx F.toPrimeOrderGroupFamily := ⟨n, d, F.encode d u, F.encode d v,
+      F.encode d w, pkA, skA, pkB, skB, iStar, jStar⟩
     let (b, ds) ← (OracleComp.interpret
       (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
         (ddhSimHandler F S ctx))
@@ -92,7 +104,7 @@ noncomputable def signedDHToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureSc
       !ds.aborted && isTargetPair iStar jStar ds.st)
 
 /-- Efficiency certificate: `signedDHToEUFCMAA` is `IsOraclePPT`. -/
-theorem isOraclePPT_signedDHToEUFCMAA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isOraclePPT_signedDHToEUFCMAA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : BR93Adversary) (hsetup : IsPPTOn encUnary F.encDesc setupComp)
     (hsigPoly : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
@@ -103,7 +115,7 @@ theorem isOraclePPT_signedDHToEUFCMAA (F : PrimeOrderGroupFamily) (S : WordSigna
   isOraclePPT_signedDHToEUFCMA F S setupComp sigBound false ideal adversary hsetup hsigPoly hadv
 
 /-- Efficiency certificate: `signedDHToEUFCMAB` is `IsOraclePPT`. -/
-theorem isOraclePPT_signedDHToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isOraclePPT_signedDHToEUFCMAB (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : BR93Adversary) (hsetup : IsPPTOn encUnary F.encDesc setupComp)
     (hsigPoly : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
@@ -114,30 +126,31 @@ theorem isOraclePPT_signedDHToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSigna
   isOraclePPT_signedDHToEUFCMA F S setupComp sigBound true ideal adversary hsetup hsigPoly hadv
 
 /-- Efficiency certificate: `signedDHToDDH` is strict PPT. -/
-theorem isPPT_signedDHToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isPPT_signedDHToDDH (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (qBound : ℕ → ℕ) (adversary : BR93Adversary)
     (hqBound : ComputableInPolyTime qBound encUnary encUnary)
     (hadv : IsOraclePPT encBool adversary) :
     (signedDHToDDH F S qBound adversary).IsPPT := by
+  let Fp := F.toPrimeOrderGroupFamily
   have hprep : ComputableInPolyTime
-      (fun x : F.DDHInput => (x.secParam, x.groupParameters, F.encode _ x.leftPublic,
-        F.encode _ x.rightPublic, F.encode _ x.candidateShared))
-      F.encDDHInput
-      (encProd encUnary (encProd F.encDesc (encProd encBits (encProd encBits encBits)))) :=
-    (ComputableInPolyTime.id' (encIn := F.encDDHInput)).of_enc_eq fun x =>
-      (F.encDDHInput_apply x).symm
+      (fun x : Fp.DDHInput => (x.secParam, x.groupParameters, Fp.encode _ x.leftPublic,
+        Fp.encode _ x.rightPublic, Fp.encode _ x.candidateShared))
+      Fp.encDDHInput
+      (encProd encUnary (encProd Fp.encDesc (encProd encBits (encProd encBits encBits)))) :=
+    (ComputableInPolyTime.id' (encIn := Fp.encDDHInput)).of_enc_eq fun x =>
+      (Fp.encDDHInput_apply x).symm
   have _ : ComputableInPolyTime (fun n : ℕ => n) encUnary encNat :=
     ComputableInPolyTime.unary_to_binary
-  have _ : ComputableInPolyTime (fun x : F.DDHInput => x.secParam) F.encDDHInput encUnary :=
+  have _ : ComputableInPolyTime (fun x : Fp.DDHInput => x.secParam) Fp.encDDHInput encUnary :=
     hprep.fst'
-  have _ : ComputableInPolyTime (fun x : F.DDHInput => x.groupParameters)
-      F.encDDHInput F.encDesc := hprep.snd'.fst'
-  have _ : ComputableInPolyTime (fun x : F.DDHInput => F.encode _ x.leftPublic)
-      F.encDDHInput encBits := hprep.snd'.snd'.fst'
-  have _ : ComputableInPolyTime (fun x : F.DDHInput => F.encode _ x.rightPublic)
-      F.encDDHInput encBits := hprep.snd'.snd'.snd'.fst'
-  have _ : ComputableInPolyTime (fun x : F.DDHInput => F.encode _ x.candidateShared)
-      F.encDDHInput encBits := hprep.snd'.snd'.snd'.snd'
+  have _ : ComputableInPolyTime (fun x : Fp.DDHInput => x.groupParameters)
+      Fp.encDDHInput Fp.encDesc := hprep.snd'.fst'
+  have _ : ComputableInPolyTime (fun x : Fp.DDHInput => Fp.encode _ x.leftPublic)
+      Fp.encDDHInput encBits := hprep.snd'.snd'.fst'
+  have _ : ComputableInPolyTime (fun x : Fp.DDHInput => Fp.encode _ x.rightPublic)
+      Fp.encDDHInput encBits := hprep.snd'.snd'.snd'.fst'
+  have _ : ComputableInPolyTime (fun x : Fp.DDHInput => Fp.encode _ x.candidateShared)
+      Fp.encDDHInput encBits := hprep.snd'.snd'.snd'.snd'
   have _ := S.keyGen_ppt
   have _ := isPPTOn_sampleDyadicIndex hqBound
   have _ := isPPTOn_ddhSimRun F S adversary hadv
@@ -147,19 +160,23 @@ theorem isPPT_signedDHToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme
 
 /-! ### Main BR93 concrete and asymptotic security theorems -/
 
-/-- **Concrete multi-session BR93 security bound for signed ephemeral Diffie–Hellman.**
-For any adversary making at most `qBound n` queries and any signature-length upper bound
-`sigBound`, the BR93 distinguishing advantage of `adversary` against `signedDH F S` is bounded by
-four EUF-CMA terms (two for Alice's key and two for Bob's key, in real and ideal hybrids),
-`(dyadicSize (qBound n)) ^ 2` times the DDH advantage of `signedDHToDDH`, plus an explicit
-exponentially small exponent-sampling error `(4 * (dyadicSize (qBound n)) ^ 2 + 2) / 2 ^ n`. -/
-theorem br93Advantage_signedDH_le (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+/-- **Concrete multi-session two-party fixed-role BR93 security bound for signed ephemeral
+Diffie-Hellman.** For any adversary making at most `qBound n` queries and any signature-length
+upper bound `sigBound`, the BR93 distinguishing advantage of `adversary` against `signedDH F S`
+(with share extractor `fun m => (decSignedShareMsg.decode m).share`) is bounded by four EUF-CMA
+terms (two for Alice's key and two for Bob's key, in real and ideal hybrids),
+`(dyadicSize (qBound n)) ^ 2` times the DDH advantage of `signedDHToDDH`, an explicit
+exponentially small sampling error `(4 * (dyadicSize (qBound n)) ^ 2 + 2) / 2 ^ n`, and
+`4 * (dyadicSize (qBound n)) ^ 2` times the expected inverse group order from nonzero ephemeral
+sampling. -/
+theorem br93Advantage_signedDH_le (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (qBound : ℕ → ℕ)
     (adversary : BR93Adversary) (n : ℕ)
     (hsigBound : ∀ keys ∈ (ProbComp.eval (S.keyGen n)).support, ∀ msg sig,
       sig ∈ (ProbComp.eval (S.sign keys.2 msg)).support → sig.length ≤ sigBound n msg.length)
     (hQ : (adversary n []).IsQueryBounded (qBound n)) :
-    br93Advantage (signedDH F S) (fun m => ProbComp.eval (setupComp m)) adversary n ≤
+    br93Advantage (signedDH F S) (fun m => (decSignedShareMsg.decode m).share)
+        (fun m => ProbComp.eval (setupComp m)) adversary n ≤
       Game.succProbability (ProbComp.eval (S.eufCmaGame
         (signedDHToEUFCMAA F S setupComp sigBound false adversary) n)) +
       Game.succProbability (ProbComp.eval (S.eufCmaGame
@@ -170,22 +187,28 @@ theorem br93Advantage_signedDH_le (F : PrimeOrderGroupFamily) (S : WordSignature
         (signedDHToEUFCMAB F S setupComp sigBound true adversary) n)) +
       (dyadicSize (qBound n) : ℝ≥0) ^ 2 *
         Game.advantage
-          (F.ddhRealGame (fun m => ProbComp.eval (setupComp m))
+          (F.toPrimeOrderGroupFamily.ddhRealGame (fun m => ProbComp.eval (setupComp m))
             (signedDHToDDH F S qBound adversary) n)
-          (F.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
+          (F.toPrimeOrderGroupFamily.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
             (signedDHToDDH F S qBound adversary) n) +
-      (4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 + 2) / 2 ^ n := by
+      (4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 + 2) / 2 ^ n +
+      4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 *
+        ∑' d, (ProbComp.eval (setupComp n) d).toNNReal * (F.order d : ℝ≥0)⁻¹ := by
   let setup := fun m => ProbComp.eval (setupComp m)
+  let idealK (d : F.Desc) : PMF (List Bool) :=
+    (PMF.uniformOfFintype (ZMod (F.order d))).map fun c => F.encode d (c • F.generator d)
   rw [br93Advantage_signedDH_eq_sim F S setup adversary n]
   let g0 := simBR93Game F S setup false false (fun _ => none) adversary n
   let g1 := simBR93Game F S setup true false (fun _ => none) adversary n
   let g2 := simBR93Game F S setup true true (fun _ => none) adversary n
-  let g3 := simBR93Game F S setup true true (fun d => some ((signedDH F S).idealKey d)) adversary n
-  let g4 := simBR93Game F S setup true true (fun d => some (sampleExpKeyLaw F n d)) adversary n
-  let g5 := simBR93Game F S setup true false (fun d => some (sampleExpKeyLaw F n d)) adversary n
-  let g6 := simBR93Game F S setup false false (fun d => some (sampleExpKeyLaw F n d)) adversary n
-  let g7 :=
-    simBR93Game F S setup false false (fun d => some ((signedDH F S).idealKey d)) adversary n
+  let g3 := simBR93Game F S setup true true (fun d => some (idealK d)) adversary n
+  let g4 := simBR93Game F S setup true true
+    (fun d => some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n
+  let g5 := simBR93Game F S setup true false
+    (fun d => some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n
+  let g6 := simBR93Game F S setup false false
+    (fun d => some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n
+  let g7 := simBR93Game F S setup false false (fun d => some (idealK d)) adversary n
   have h01 := advantage_simBR93Game_forge_le F S setupComp sigBound false false adversary n
     hsigBound
   have h12 := advantage_simBR93Game_forge_le F S setupComp sigBound true false adversary n
@@ -216,20 +239,23 @@ theorem br93Advantage_signedDH_le (F : PrimeOrderGroupFamily) (S : WordSignature
     congr 1
     ring
   rw [← hDiv]
-  have hRearr (a b c d e f g h : ℝ≥0) :
-      a + b + (c + f) + g + e + d + h = a + b + d + e + c + (f + g + h) := by
+  have hRearr (a b c d e f g h k : ℝ≥0) :
+      a + b + (c + f + k) + g + e + d + h = a + b + d + e + c + (f + g + h) + k := by
     ring
-  exact hRearr _ _ _ _ _ _ _ _
+  exact hRearr _ _ _ _ _ _ _ _ _
 
-/-- **Asymptotic BR93 security of signed ephemeral Diffie–Hellman.**
+/-- **Asymptotic two-party fixed-role BR93 security of signed ephemeral Diffie-Hellman.**
 When `setupComp` is uniform strict PPT, `F.DDH` holds for `setupComp`, and `S.EUFCMA` holds,
-`signedDH F S` satisfies `BR93Secure` in the two-identity multi-session BR93 model. -/
-theorem br93Secure_signedDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (setupComp : ℕ → ProbComp F.Desc)
+`signedDH F S` satisfies `TwoPartyFixedRoleBR93Secure` with share extractor
+`fun m => (decSignedShareMsg.decode m).share` in the two-identity multi-session fixed-role BR93
+model. -/
+theorem twoPartyFixedRoleBR93Secure_signedDH (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (setupComp : ℕ → ProbComp F.Desc)
     (hsetup : IsPPTOn encUnary F.encDesc setupComp)
-    (hDDH : F.DDH fun n => ProbComp.eval (setupComp n))
+    (hDDH : F.toPrimeOrderGroupFamily.DDH fun n => ProbComp.eval (setupComp n))
     (hSig : S.EUFCMA) :
-    BR93Secure (signedDH F S) (fun n => ProbComp.eval (setupComp n)) := by
+    TwoPartyFixedRoleBR93Secure (signedDH F S) (fun m => (decSignedShareMsg.decode m).share)
+      (fun n => ProbComp.eval (setupComp n)) := by
   intro adversary hadv
   obtain ⟨sigBound, hsigPoly, hsigBound⟩ := S.toSignatureScheme.exists_sign_length_bound
   obtain ⟨c, deg, hq⟩ := hadv.query_bounds
@@ -250,46 +276,35 @@ theorem br93Secure_signedDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme
       hSig _ (isOraclePPT_signedDHToEUFCMAB F S setupComp sigBound id adversary
         hsetup hsigPoly hadv)
   have hD := hDDH _ (isPPT_signedDHToDDH F S qBound adversary hqPoly hadv)
-  have hM2Neg : Negligible fun n =>
-      (dyadicSize (qBound n) : ℝ≥0) ^ 2 *
-        Game.advantage
-          (F.ddhRealGame (fun m => ProbComp.eval (setupComp m))
-            (signedDHToDDH F S qBound adversary) n)
-          (F.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
-            (signedDHToDDH F S qBound adversary) n) := by
-    have hSq : ∀ n, (dyadicSize (qBound n) : ℝ≥0) ^ 2 ≤
-        ((2 * (c * (n + 2) ^ deg + 1)) ^ 2 : ℕ) := fun n => by
-      have h1 : dyadicSize (qBound n) ≤ 2 * (c * (n + 2) ^ deg + 1) := dyadicSize_le (qBound n)
-      exact_mod_cast Nat.pow_le_pow_left h1 2
+  have hSq : ∀ n, (dyadicSize (qBound n) : ℝ≥0) ^ 2 ≤
+      ((2 * (c * (n + 2) ^ deg + 1)) ^ 2 : ℕ) := fun n => by
+    exact_mod_cast Nat.pow_le_pow_left (dyadicSize_le (qBound n)) 2
+  have hM2Neg : Negligible fun n => (dyadicSize (qBound n) : ℝ≥0) ^ 2 * Game.advantage
+      (F.toPrimeOrderGroupFamily.ddhRealGame (fun m => ProbComp.eval (setupComp m))
+        (signedDHToDDH F S qBound adversary) n)
+      (F.toPrimeOrderGroupFamily.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
+        (signedDHToDDH F S qBound adversary) n) := by
     negligible using fun n => mul_le_mul_of_nonneg_right (hSq n) (by positivity)
   have hErrNeg : Negligible fun n => (4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 + 2) / 2 ^ n := by
     have hNum : ∀ n, (4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 + 2) / 2 ^ n ≤
         ((4 * (2 * (c * (n + 2) ^ deg + 1)) ^ 2 + 2 : ℕ) : ℝ≥0) * ((1 : ℝ≥0) / 2 ^ n) := fun n => by
-      have h1 : dyadicSize (qBound n) ≤ 2 * (c * (n + 2) ^ deg + 1) := dyadicSize_le (qBound n)
-      have h2 : 4 * (dyadicSize (qBound n)) ^ 2 + 2 ≤
-          4 * (2 * (c * (n + 2) ^ deg + 1)) ^ 2 + 2 := by
-        have := Nat.pow_le_pow_left h1 2
-        omega
+      have h2 : dyadicSize (qBound n) ^ 2 ≤ (2 * (c * (n + 2) ^ deg + 1)) ^ 2 :=
+        Nat.pow_le_pow_left (dyadicSize_le (qBound n)) 2
+      have h3 : 4 * (dyadicSize (qBound n)) ^ 2 + 2 ≤
+          4 * (2 * (c * (n + 2) ^ deg + 1)) ^ 2 + 2 := by omega
       rw [mul_one_div]
-      exact div_le_div_of_nonneg_right (by exact_mod_cast h2) (by positivity)
+      exact div_le_div_of_nonneg_right (by exact_mod_cast h3) (by positivity)
     negligible using hNum
-  have hSumNeg : Negligible fun n =>
-      Game.succProbability (ProbComp.eval (S.eufCmaGame
-        (signedDHToEUFCMAA F S setupComp sigBound false adversary) n)) +
-      Game.succProbability (ProbComp.eval (S.eufCmaGame
-        (signedDHToEUFCMAB F S setupComp sigBound false adversary) n)) +
-      Game.succProbability (ProbComp.eval (S.eufCmaGame
-        (signedDHToEUFCMAA F S setupComp sigBound true adversary) n)) +
-      Game.succProbability (ProbComp.eval (S.eufCmaGame
-        (signedDHToEUFCMAB F S setupComp sigBound true adversary) n)) +
-      (dyadicSize (qBound n) : ℝ≥0) ^ 2 *
-        Game.advantage
-          (F.ddhRealGame (fun m => ProbComp.eval (setupComp m))
-            (signedDHToDDH F S qBound adversary) n)
-          (F.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
-            (signedDHToDDH F S qBound adversary) n) +
-      (4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 + 2) / 2 ^ n :=
-    ((((hFA false |>.add (hFB false)).add (hFA true)).add (hFB true)).add hM2Neg).add hErrNeg
+  have hInv : Negligible fun n =>
+      ∑' d, (ProbComp.eval (setupComp n) d).toNNReal * (F.order d : ℝ≥0)⁻¹ :=
+    ddh_negligible_expected_inv_order_nnreal hDDH
+  have hInvNeg : Negligible fun n => 4 * (dyadicSize (qBound n) : ℝ≥0) ^ 2 *
+      ∑' d, (ProbComp.eval (setupComp n) d).toNNReal * (F.order d : ℝ≥0)⁻¹ := by
+    negligible using fun n => mul_le_mul_of_nonneg_right
+      (by simpa only [Nat.cast_mul, Nat.cast_ofNat] using
+        mul_le_mul_of_nonneg_left (hSq n) (by positivity)) (by positivity)
+  have hSumNeg := (((((hFA false |>.add (hFB false)).add (hFA true)).add (hFB true)).add
+    hM2Neg).add hErrNeg).add hInvNeg
   exact negligible_of_le hSumNeg fun n =>
     br93Advantage_signedDH_le F S setupComp sigBound qBound adversary n (hsigBound n) (hQ n)
 

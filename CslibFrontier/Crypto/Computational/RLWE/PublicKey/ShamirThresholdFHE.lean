@@ -101,7 +101,7 @@ Shamir threshold RLWE public-key encryption scheme on top of
 * `PublicKey.encryptWithAuxKey` validates canonical public-key framing and canonical length-`d`
   residue plaintexts modulo `q`, so security holds as `Encryption.INDCPAOn F.validMessages`.
 
-No `CslibFrontierResults/` entry is claimed.
+Registered under `shamir-threshold-rlwe` in the results registry.
 
 ## Main definitions
 
@@ -235,17 +235,20 @@ theorem shamirShareWord_eq {d q k n : ℕ} [Fact q.Prime] (hkn : k < n) (hnq : n
           ((i.val + 1 : ℕ) : ZMod q) = _
   rw [Shamir.Polynomial.eval_tailPolynomial]
 
-/-- `shamirShareWord` is computable in uniform polynomial time for unary `(d, k)` and binary
-`(q, i)` and residue lists `(s, rsFlat)`. -/
-theorem computableInPolyTime_shamirShareWord {d q k : ℕ → ℕ}
-    (hd : ComputableInPolyTime d encUnary encUnary)
-    (hq : ComputableInPolyTime q encUnary encNat)
-    (hk : ComputableInPolyTime k encUnary encUnary) :
+/-- `shamirShareWord` is computable in uniform polynomial time for any encoding `enc` with unary
+`(d, k)` and binary `(q, i)` and residue lists `(s, rsFlat)`. -/
+@[fun_prop]
+theorem computableInPolyTime_shamirShareWord {α : Type} {enc : α ↪ List Bool}
+    {d q k i : α → ℕ} {s rsFlat : α → List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hk : ComputableInPolyTime k enc encUnary)
+    (hs : ComputableInPolyTime s enc (encList encNat))
+    (hrs : ComputableInPolyTime rsFlat enc (encList encNat))
+    (hi : ComputableInPolyTime i enc encNat) :
     ComputableInPolyTime
-      (fun p : ℕ × List ℕ × List ℕ × ℕ =>
-        shamirShareWord (d p.1) (q p.1) (k p.1) p.2.1 p.2.2.1 p.2.2.2)
-      (encProd encUnary (encProd (encList encNat) (encProd (encList encNat) encNat)))
-      (encList encNat) := by
+      (fun x => shamirShareWord (d x) (q x) (k x) (s x) (rsFlat x) (i x))
+      enc (encList encNat) := by
   realize_ppt [shamirShareWord]
 
 /-- Bit-string encoding of a list of static-passive corrupt Shamir shares: framed list (`encList`)
@@ -318,7 +321,13 @@ theorem isPPTOn_passiveShamirKeyGen {F : Family} {k : ℕ → ℕ} {C : ℕ → 
     (hEPk : IsPPTOn encUnary (encList encNat) F.sampleEPk) :
     IsPPTOn encUnary (encProd encBits encBits) (passiveShamirKeyGen F k C) := by
   have _ := Family.isPPTOn_keyGen hd hq hη hS hEPk
-  have _ := computableInPolyTime_shamirShareWord hd hq hk
+  have _ : ComputableInPolyTime
+      (fun p : ℕ × List ℕ × List ℕ × ℕ =>
+        shamirShareWord (F.d p.1) (F.q p.1) (k p.1) p.2.1 p.2.2.1 p.2.2.2)
+      (encProd encUnary (encProd (encList encNat) (encProd (encList encNat) encNat)))
+      (encList encNat) :=
+    computableInPolyTime_shamirShareWord (hd.comp (by fun_prop)) (hq.comp (by fun_prop))
+      (hk.comp (by fun_prop)) (by fun_prop) (by fun_prop) (by fun_prop)
   have hkd : ComputableInPolyTime (fun κ => k κ * F.d κ) encUnary encUnary := by realize_ppt
   have _ : IsPPTOn encUnary encNat
       (fun κ => ProbComp.sampleModNat (κ + k κ * F.d κ + (F.q κ).size) (F.q κ)) :=
@@ -957,7 +966,7 @@ def shamirCorruptAdversary (F : Family) : Encryption.AdversaryOf (List Bool) whe
     let m1 := encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)
     pure { msg₀ := m0, msg₁ := m1, state := skRec }
   guess κ skRec ct :=
-    let r := (phaseWordResidues (F.d κ) (F.q κ) skRec ct).getD 0 0
+    let r := ((phaseWordResidues (F.d κ) (F.q κ) skRec ct).getD []).getD 0 0
     pure (decide (F.q κ / 4 < r && r < F.q κ - F.q κ / 4))
 
 /-- `shamirCorruptAdversary` is uniform strict PPT whenever `d` (unary) and `q` (binary) are
@@ -988,7 +997,7 @@ theorem isPPT_shamirCorruptAdversary {F : Family}
           (encList encNat (reconstructShamirWord (F.d a.1) (F.q a.1) corr)))
       (encProd encUnary encBits) (Encryption.encChoiceOut encBits) :=
     Encryption.encChoiceOut_mk_polyTime encBits (by realize_ppt) (by realize_ppt)
-  exact ⟨hch.isPPTOn, by realize_ppt [shamirCorruptAdversary, phaseWordResidues]⟩
+  exact ⟨hch.isPPTOn, by realize_ppt [shamirCorruptAdversary]⟩
 
 private theorem decide_phase_zero_eq_bit {d q : ℕ} (hd_pos : 1 ≤ d)
     (hprime : Nat.Prime q) (noiseZ : Negacyclic ℤ d)
@@ -1047,13 +1056,13 @@ private theorem corrupt_shares_phase_eq {d q η k n : ℕ} [Fact q.Prime]
           (decodePolyResidues d q eL))
         (decodePolyResidues d q uL) (decodePolyResidues d q e0L) (decodePolyResidues d q e1L)
         (decodePolyResidues d q mL))) =
-    polyResidues (castPoly (q := q)
+    some (polyResidues (castPoly (q := q)
       ((η : ℤ) • (centerLiftPoly (decodePolyResidues d q eL) *
           centerLiftPoly (decodePolyResidues d q uL) +
         centerLiftPoly (decodePolyResidues d q e1L) -
         centerLiftPoly (decodePolyResidues d q e0L) *
           centerLiftPoly (decodePolyResidues d q sL))) +
-      decodePolyResidues d q mL).coeffs := by
+      decodePolyResidues d q mL).coeffs) := by
   have hrec := reconstructShamirWord_eq hkn hnq (decodeShamirRand d q k rsFlat hkn hnq)
     (decodePolyResidues d q sL)
     (C.attach.map fun i => (i.val, polyResidues (ThresholdFHE.shamirShare hkn hnq
@@ -1063,9 +1072,10 @@ private theorem corrupt_shares_phase_eq {d q η k n : ℕ} [Fact q.Prime]
     (fun _ p hp => (List.mem_map.mp hp).elim fun i hi => hi.2 ▸ hC_lt i.val i.property)
     (fun _ => by simpa using hC_ge)
     (fun _ p hp => (List.mem_map.mp hp).elim fun _ hi => hi.2 ▸ rfl)
-  rw [hrec, phaseWordResidues_eq, decodePolyResidues_polyResidues, phase_encryptDet_keyGenDet]
+  rw [hrec, phaseWordResidues_eq _ (validMsgWord_polyResidues _), decodePolyResidues_polyResidues,
+    phase_encryptDet_keyGenDet]
   refine congrArg
-    (fun p : Negacyclic (ZMod q) d => polyResidues (p + decodePolyResidues d q mL).coeffs) ?_
+    (fun p : Negacyclic (ZMod q) d => some (polyResidues (p + decodePolyResidues d q mL).coeffs)) ?_
   simp only [map_sub, map_add, map_mul, BGV.castPoly_smul_nat, castPoly_centerLiftPoly]
 
 /-- **Exact `Adv = 1` `(k + 1)`-corruption break**: when `k κ + 1 ≤ (C κ).length` with duplicate-
@@ -1140,7 +1150,7 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k : ℕ → ℕ} {
       centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e0L) *
         centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) sL))
     rw [corrupt_shares_phase_eq hkn hnq (C κ) hC_lt' hC_nd hC_ge aL sL eL rsFlat uL e0L e1L _]
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    simp only [Option.getD_some, Bool.and_eq_true, decide_eq_true_eq]
     by_cases hη0 : (F.η κ : ZMod (F.q κ)) = 0
     · rw [show castPoly (q := F.q κ) noiseZ = castPoly (q := F.q κ) (0 : Negacyclic ℤ (F.d κ)) by
         simp only [noiseZ, map_zero, map_sub, map_add, map_mul, BGV.castPoly_smul_nat, hη0,

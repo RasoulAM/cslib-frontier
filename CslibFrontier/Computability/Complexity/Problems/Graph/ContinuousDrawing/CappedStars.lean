@@ -247,7 +247,7 @@ private theorem exists_embedding_of_capped_star {ι : Type*} [Finite ι] {c : �
   rw [hcover, ← union_assoc]
   apply subset_antisymm
   · rintro z ((⟨v | i, rfl⟩ | hz) | hz)
-    · exact Or.inl (mem_insert _ _)
+    · exact Or.inl (mem_insert_self _ _)
     · exact Or.inr (hcp i)
     · exact Or.inl (mem_insert_of_mem _ hz)
     · exact Or.inr hz

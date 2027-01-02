@@ -14,6 +14,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Clique
 public import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
 import CslibFrontier.Computability.Circuit.Monotone.Clique.Closure.Asymptotic
 import CslibFrontier.Computability.Circuit.Monotone.Tardos.Invariant
+import CslibFrontier.Computability.Complexity.Problems.Graph.FinGraph
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryLog
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Sqrt
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
@@ -1062,10 +1063,6 @@ theorem exists_monotone_in_P_exponential_size :
 
 /-! ### 6. Clique-instance monotone polynomial-time separator -/
 
-/-- Simple graph on `Fin G.distinctVertices.length` induced by `G.toSimpleGraph`. -/
-private def finGraph (G : Graph) : SimpleGraph (Fin G.distinctVertices.length) :=
-  SimpleGraph.comap (fun i => G.distinctVertices.getD i.val 0) G.toSimpleGraph
-
 /-- Executable `0/1` adjacency table for a `Cslib.Complexity.Graph` on its deduplicated vertices. -/
 private def graphAdjTable (G : Graph) : List (List ℤ) :=
   let V := G.distinctVertices
@@ -1074,13 +1071,13 @@ private def graphAdjTable (G : Graph) : List (List ℤ) :=
     if decide (i ≠ j) && G.adjBool (V.getD i 0) (V.getD j 0) then 1 else 0
 
 private theorem representsGraph_graphAdjTable (G : Graph) :
-    RepresentsGraph G.distinctVertices.length (graphAdjTable G) (finGraph G) := by
+    RepresentsGraph G.distinctVertices.length (graphAdjTable G) G.finGraph := by
   refine ⟨isTableShape_tabulateTable _ _ _, fun i j => ?_⟩
   have hiff : (decide (i.val ≠ j.val) &&
       G.adjBool (G.distinctVertices.getD i.val 0) (G.distinctVertices.getD j.val 0)) = true ↔
-      (finGraph G).Adj i j := by
-    simp only [Bool.and_eq_true, decide_eq_true_eq, Graph.adjBool_eq_true_iff, finGraph,
-      SimpleGraph.comap_adj]
+      G.finGraph.Adj i j := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Graph.adjBool_eq_true_iff, Graph.finGraph_adj,
+      Graph.induced_adj, Graph.vertexEquiv_apply]
     exact ⟨And.right,
       fun h => ⟨fun heq => h.ne (congrArg (fun t => G.distinctVertices.getD t 0) heq), h⟩⟩
   simp only [graphAdjTable, rowEntry_tabulateTable_of_lt _ i.isLt j.isLt]
@@ -1127,40 +1124,40 @@ theorem tardos_monotone_clique_coloring_in_P :
           (encTableIndex_col_polyTime encCliqueInstance .id') 0)
       polytime
     exact computableInPolyTime_tardosCoreDecider hn (by polytime) hadj fun x _ =>
-      ⟨finGraph x.graph, representsGraph_graphAdjTable x.graph⟩
+      ⟨x.graph.finGraph, representsGraph_graphAdjTable x.graph⟩
   · intro G₁ G₂ k hV hE hacc
     have hdist : G₁.distinctVertices = G₂.distinctVertices := by
       simp only [Graph.distinctVertices, hV]
     have hN : G₁.distinctVertices.length = G₂.distinctVertices.length := congrArg List.length hdist
     change tardosCoreDecider G₂.distinctVertices.length k (graphAdjTable G₂) = true
     rw [← hN]
-    refine tardosCoreDecider_mono (G₂ := (finGraph G₂).comap (Fin.cast hN))
+    refine tardosCoreDecider_mono (G₂ := G₂.finGraph.comap (Fin.cast hN))
       (representsGraph_graphAdjTable G₁)
       ⟨hN ▸ (representsGraph_graphAdjTable G₂).1, fun i j => by
         simpa only [SimpleGraph.comap_adj, Fin.val_cast] using
           (representsGraph_graphAdjTable G₂).2 (Fin.cast hN i) (Fin.cast hN j)⟩
       (fun i j hij => by
-        simpa only [SimpleGraph.comap_adj, finGraph, Fin.val_cast, hdist] using
+        simpa only [SimpleGraph.comap_adj, Graph.finGraph_adj, Graph.induced_adj,
+          Graph.vertexEquiv_apply, Fin.val_cast, hdist] using
           hE _ (show G₁.distinctVertices.getD i.val 0 ∈ G₁.vertices from
               Graph.vertexEquiv_apply G₁ i ▸ (G₁.vertexEquiv i).property)
             _ (show G₁.distinctVertices.getD j.val 0 ∈ G₁.vertices from
-              Graph.vertexEquiv_apply G₁ j ▸ (G₁.vertexEquiv j).property) hij)
+              Graph.vertexEquiv_apply G₁ j ▸ (G₁.vertexEquiv j).property)
+            (by simpa only [Graph.finGraph_adj, Graph.induced_adj,
+              Graph.vertexEquiv_apply] using hij))
       hacc
   · rintro G k ⟨S, hS⟩
     refine tardosCoreDecider_of_isNClique (representsGraph_graphAdjTable G)
       (S := S.map G.vertexEquiv.symm.toEmbedding)
       ⟨fun _ ha _ hb hab => ?_, by rw [Finset.card_map, hS.card_eq]⟩
     rcases Finset.mem_map.mp ha, Finset.mem_map.mp hb with ⟨⟨u, hu, rfl⟩, ⟨v, hv, rfl⟩⟩
-    simpa only [finGraph, SimpleGraph.comap_adj, Equiv.coe_toEmbedding, ← Graph.vertexEquiv_apply,
-      Equiv.apply_symm_apply] using
-      (by simpa only [Graph.induced, SimpleGraph.induce_adj] using
-        hS.isClique hu hv fun h => hab (by rw [h]))
+    simpa only [Graph.finGraph_adj, Equiv.coe_toEmbedding, Equiv.apply_symm_apply] using
+      hS.isClique hu hv fun h => hab (by rw [h])
   · intro G k hk1 ⟨C⟩
     change ¬ tardosCoreDecider G.distinctVertices.length k (graphAdjTable G) = true
     rw [tardosCoreDecider_eq_false_of_colorable hk1 (representsGraph_graphAdjTable G)
       ⟨SimpleGraph.Coloring.mk (fun i => C (G.vertexEquiv i)) fun {i j} hij =>
-        C.valid (by simpa only [Graph.induced, finGraph, SimpleGraph.comap_adj,
-          Function.Embedding.coe_subtype, Graph.vertexEquiv_apply] using hij)⟩]
+        C.valid (by simpa only [Graph.finGraph_adj] using hij)⟩]
     decide
 
 end Cslib.Circuits.Monotone.Tardos

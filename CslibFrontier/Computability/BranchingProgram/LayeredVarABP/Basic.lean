@@ -455,7 +455,7 @@ theorem eval_map {S : Type w} [CommSemiring S] (φ : R →+* S) (A : LayeredVarA
 theorem aeval_eval {S : Type w} [CommSemiring S] [Algebra R S] (v : σ → S)
     (A : LayeredVarABP σ) :
     MvPolynomial.aeval v (A.eval (R := R)) = A.evalAt v := by
-  simpa only [eval_eq_evalAt, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, Function.comp_def,
+  simpa only [eval_eq_evalAt, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, Function.comp_def,
     MvPolynomial.aeval_X] using
     A.map_evalAt (MvPolynomial.aeval v).toRingHom (MvPolynomial.X (R := R))
 

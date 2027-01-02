@@ -607,7 +607,7 @@ theorem birkhoff_zmod7_reconstruct_and_privacy :
     linearReconstruct_linearShare _ _ _ hacc12, hrec0, hno0,
     linearView_eq_of_not_accepts _ hunif hno0 4 6,
     (linearUniformAccessScheme (birkhoffMSP 2 pt7 lvl5)).mutualInfo_view_eq_zero
-      (Set.mem_singleton _) hno0 (PMF.uniformOfFintype (ZMod 7))⟩
+      (Set.mem_singleton_self _) hno0 (PMF.uniformOfFintype (ZMod 7))⟩
 
 /-- Non-field `[CommRing]` `(1, 2)` Birkhoff recovery over `ZMod 6`: `birkhoffMatrix` is
 unimodular (`det = 1`) and `inv_mulVec_birkhoffShare_zero` recovers `secret = 5`. -/

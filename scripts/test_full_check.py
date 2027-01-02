@@ -76,6 +76,7 @@ PR_NOTICE_NAMES = frozenset({
     "Repeated-proof-block notice (advisory)",
     "Long-proof notice (advisory)",
     "High-fan-in module impact (advisory)",
+    "Semantic faithfulness notices (advisory)",
     "PR description names (advisory)",
     "Quality pass notice (advisory)",
     "Negative witness coverage (advisory)",
@@ -416,6 +417,27 @@ class WorkflowParityTests(unittest.TestCase):
                     self.assertIn(required, condition)
                 self.assertNotIn("||", condition)
 
+    def test_bump_compatibility_checks_follow_cache_recovery_before_full_build(self):
+        lookup = next(step for step in job_steps(self.text, "select-checks") if step.get("id") == "bump-base")
+        steps = self.named_by_job["lean-checks"]
+        names = [s["name"] for s in steps]
+        i = names.index("lake build (bump/next compatibility)")
+        step = steps[i]
+        self.assertLess(names.index("Recover a missed bump cache from the verified Actions publication"), i)
+        self.assertEqual(names[i + 1], "lake build")
+        self.assertEqual(step["if"], "(github.event_name == 'workflow_dispatch' && "
+                         "github.ref == 'refs/heads/bump/next') || (github.event_name == 'pull_request' && "
+                         "github.base_ref == 'bump/next' && github.event.pull_request.head.repo.full_name == "
+                         "github.repository)")
+        self.assertEqual(lookup["if"], step["if"])
+        self.assertEqual(lookup["continue-on-error"], "true")
+        self.assertIn("bump_base: ${{ steps.bump-base.outputs.sha }}", self.text)
+        self.assertIn("head=$(git rev-parse HEAD^1)", lookup["run"])
+        self.assertIn('compare/main...$head?per_page=1" --jq .merge_base_commit.sha', lookup["run"])
+        self.assertNotIn("continue-on-error", step)
+        self.assertEqual(step["env"], ["BUMP_BASE: ${{ needs.select-checks.outputs.bump_base }}"])
+        self.assertEqual(step["run"], "python3 -B scripts/ci/bump_preflight.py")
+
     def test_merge_groups_build_the_same_targets_with_fail_fast(self):
         # The merge-group build must check exactly what the mirrored build checks; it may only
         # stop scheduling after the first failure. Exactly one of the two runs for every event.
@@ -547,7 +569,8 @@ class AncestorHandoffFailurePolicyTests(unittest.TestCase):
         readers = [step for step in self.steps
                    if step.get("run", "").find("scripts/cache_handoff.py restore") >= 0]
         self.assertEqual([step.get("id") for step in readers],
-                         ["ancestor-handoff", "pr-handoff", "main-handoff", "pr-publication"])
+                         ["ancestor-handoff", "pr-handoff", "main-handoff", "pr-publication",
+                          "bump-publication"])
         for step in readers:
             self.assertIn("GH_TOKEN: ${{ github.token }}", step["env"])
             if step["id"] == "pr-publication":  # Uses gh only, never the ranged build downloader.
@@ -558,6 +581,28 @@ class AncestorHandoffFailurePolicyTests(unittest.TestCase):
                               "github.event.pull_request.head.repo.full_name == github.repository",
                               step["if"])
                 self.assertNotIn("continue-on-error", step)
+            elif step["id"] == "bump-publication":
+                self.assertIn("steps.bump-cache.outcome == 'success'", step["if"])
+                self.assertIn("steps.bump-cache.outputs.bump-miss == 'true'", step["if"])
+                for condition in ("steps.remote-cache.outcome == 'success'",
+                                  "steps.remote-cache.outputs.bump-miss == 'true'",
+                                  "vars.BUMP_CACHE_BUCKET != ''",
+                                  "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next'",
+                                  "github.event_name == 'pull_request' && github.base_ref == 'bump/next'",
+                                  "github.event.pull_request.head.repo.full_name == github.repository"):
+                    self.assertIn(condition, step["if"])
+                for source in ("lake-cache", "legacy-lake-cache", "lake-cache-fallback"):
+                    self.assertIn(f"steps.{source}.outputs.cache-matched-key == ''", step["if"])
+                for source in ("remote-cache", "pr-publication"):
+                    self.assertIn(f"steps.{source}.outputs.restored != 'true'", step["if"])
+                self.assertIn("steps.lake-volume.outputs.hit != 'true'", step["if"])
+                self.assertIn("steps.packages-cache.outputs.cache-hit != 'true'", step["if"])
+                self.assertIn("vars.DISABLE_BUILD_HANDOFF", step["if"])
+                self.assertIn("vars.DISABLE_PR_BUILD_HANDOFF", step["if"])
+                self.assertIn("PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}",
+                              step["env"])
+                self.assertNotIn("continue-on-error", step)
+                self.assertEqual(step["run"], "python3 -B scripts/cache_handoff.py restore --bump-publication")
             else:
                 self.assertIn("HANDOFF_DOWNLOAD: ${{ vars.HANDOFF_DOWNLOAD }}", step["env"])
 
@@ -753,7 +798,7 @@ class HandoffOrderingTests(unittest.TestCase):
             self.assertEqual(miss.returncode, 1)
             self.assertIn("::error title=PR build cache unavailable::", miss.stdout)
             self.assertIn("Base lower", miss.stdout)
-            pub_dir = root / ".lake/pr-cache-123"
+            pub_dir = root / ".lake/handoff-publication-123"
             pub_dir.mkdir(parents=True)
             self.assertEqual(check_guard(LAKE_CACHE_DIR=str(pub_dir)).returncode, 0)
             (root / ".lake/build/lib/lean/CslibFrontier").mkdir(parents=True)
@@ -1084,7 +1129,8 @@ class RunnerTests(unittest.TestCase):
             env = run.call_args.kwargs["env"]
             with patch.dict(os.environ, env, clear=True):
                 selected = post_build.select_checks(None, env["BASE"])
-            self.assertEqual(len(selected), 11)
+            self.assertEqual(len(selected), 12)
+            self.assertIn("Crypto vector runners", [check.name for check, _ in selected])
             self.assertEqual(selected, post_build.select_checks("pull_request", env["BASE"]))
             self.assertEqual(os.environ["GITHUB_EVENT_NAME"], "push")
 
@@ -1132,6 +1178,7 @@ class PrePushAdvisoryTests(unittest.TestCase):
             "scripts/proof_copies.py",
             "scripts/proof_lengths.py",
             "scripts/check_hub_impact.py",
+            "scripts/check_semantic_advisory.py",
             "scripts/parallel_defs.py --base",
             "scripts/parallel_defs.py --theorems",
             "scripts/frontier_lint.py tactics",
@@ -1431,18 +1478,27 @@ class AdvisoryNoticeTests(unittest.TestCase):
         lean_steps = job_steps(self.text, "lean-checks")
         names = [s.get("name") for s in lean_steps]
         parallel_idx = names.index("Parallel-definition and duplicate-statement notices (advisory)")
+        fallback_idx = names.index("Record interrupted duplication advisory")
         tactic_idx = names.index("Tactic adoption and hygiene notice (advisory)")
         pure_idx = names.index("Unused private and pure-lemma imports (advisory)")
         upload_idx = names.index("Upload early Lean advisory notices")
         self.assertGreater(parallel_idx, names.index("lake lint"))
-        self.assertEqual(tactic_idx, parallel_idx + 1)
+        self.assertEqual(fallback_idx, parallel_idx + 1)
+        self.assertEqual(tactic_idx, fallback_idx + 1)
         self.assertEqual(pure_idx, tactic_idx + 1)
         self.assertEqual(upload_idx, pure_idx + 1)
         self.assertLess(upload_idx, names.index("Post-build audits"))
         parallel_step = lean_steps[parallel_idx]
+        fallback_step = lean_steps[fallback_idx]
         tactic_step = lean_steps[tactic_idx]
         pure_step = lean_steps[pure_idx]
         upload_step = lean_steps[upload_idx]
+        self.assertEqual(parallel_step.get("id"), "parallel-defs-advisory")
+        self.assertEqual(
+            fallback_step.get("if"),
+            "github.event_name == 'pull_request' && steps.parallel-defs-advisory.outcome == 'failure'",
+        )
+        self.assertEqual(fallback_step.get("continue-on-error"), "true")
         for step in (parallel_step, tactic_step, pure_step):
             self.assertEqual(step.get("if"), "github.event_name == 'pull_request'")
             self.assertEqual(step.get("continue-on-error"), "true")
@@ -1458,6 +1514,8 @@ class AdvisoryNoticeTests(unittest.TestCase):
         lean_steps = job_steps(self.text, "lean-checks")
         script = next(s["run"] for s in lean_steps
                       if s.get("name") == "Parallel-definition and duplicate-statement notices (advisory)")
+        fallback_script = next(s["run"] for s in lean_steps
+                               if s.get("name") == "Record interrupted duplication advisory")
         with tempfile.TemporaryDirectory(prefix="advisory-step-") as tmp:
             tmp_path = Path(tmp)
             env_git = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
@@ -1477,21 +1535,40 @@ class AdvisoryNoticeTests(unittest.TestCase):
             (work / "scripts/ci").mkdir(parents=True)
             shutil.copy(REPO / "scripts/ci/comparison_base.sh", work / "scripts/ci")
 
-            def run_step(stub_body: str, recorded_base: str = base_sha) -> tuple[int, str, str, str]:
+            def run_step(
+                stub_body: str,
+                recorded_base: str = base_sha,
+                extra_env: dict[str, str] | None = None,
+                run_fallback_on_fail: bool = False,
+            ) -> tuple[int, str, str, str]:
                 (work / "scripts/parallel_defs.py").write_text(stub_body, encoding="utf-8")
                 runner_temp = tmp_path / "runner_temp"
                 shutil.rmtree(runner_temp, ignore_errors=True)
                 runner_temp.mkdir()
                 step_summary = tmp_path / "step_summary.md"
                 step_summary.write_text("", encoding="utf-8")
+                env = {
+                    **os.environ,
+                    "RUNNER_TEMP": str(runner_temp),
+                    "GITHUB_STEP_SUMMARY": str(step_summary),
+                    "GITHUB_EVENT_NAME": "pull_request",
+                    "RECORDED_BASE": recorded_base,
+                    **(extra_env or {}),
+                }
                 res = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
                     cwd=work,
-                    env={**os.environ, "RUNNER_TEMP": str(runner_temp),
-                         "GITHUB_STEP_SUMMARY": str(step_summary),
-                         "GITHUB_EVENT_NAME": "pull_request", "RECORDED_BASE": recorded_base},
+                    env=env,
                     capture_output=True, text=True,
                 )
+                if run_fallback_on_fail and res.returncode != 0:
+                    fb = subprocess.run(
+                        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", fallback_script],
+                        cwd=work,
+                        env=env,
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(fb.returncode, 0, fb.stderr)
                 artifact_md = (runner_temp / "lean-advisory-notices.md").read_text(encoding="utf-8")
                 return res.returncode, res.stdout, artifact_md, step_summary.read_text(encoding="utf-8")
 
@@ -1529,6 +1606,51 @@ class AdvisoryNoticeTests(unittest.TestCase):
             self.assertIn("**Incomplete advisory check:** `parallel_defs.py --both` exited with status 2.",
                           artifact_md)
             self.assertIn("**Incomplete advisory check:**", summary_md)
+
+            # 3. If the scanner exceeds the internal budget, `timeout` terminates it cleanly and
+            #    writes a single incomplete notice; the fallback step does not duplicate it.
+            if shutil.which("timeout") is not None:
+                slow_stub = "import time\ntime.sleep(5)\n"
+                rc, _, artifact_md, summary_md = run_step(
+                    slow_stub,
+                    extra_env={"PARALLEL_DEFS_TIMEOUT_SEC": "1"},
+                    run_fallback_on_fail=True,
+                )
+                self.assertIn(rc, (124, 137))
+                self.assertIn("exceeded its 1s time budget", artifact_md)
+                self.assertEqual(
+                    artifact_md.count("### Parallel-definition and duplicate-statement notices (incomplete)"),
+                    1,
+                )
+                self.assertEqual(
+                    summary_md.count("### Parallel-definition and duplicate-statement notices (incomplete)"),
+                    1,
+                )
+
+            # 4. If the step is killed externally before writing any marker, the fallback step
+            #    records an explicit incomplete notice in both the artifact and job summary.
+            killed_temp = tmp_path / "killed_temp"
+            killed_temp.mkdir()
+            (killed_temp / "lean-advisory-notices.md").write_text("", encoding="utf-8")
+            killed_summary = tmp_path / "killed_summary.md"
+            killed_summary.write_text("", encoding="utf-8")
+            fb = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", fallback_script],
+                cwd=work,
+                env={
+                    **os.environ,
+                    "RUNNER_TEMP": str(killed_temp),
+                    "GITHUB_STEP_SUMMARY": str(killed_summary),
+                },
+                capture_output=True, text=True,
+            )
+            self.assertEqual(fb.returncode, 0, fb.stderr)
+            killed_artifact = (killed_temp / "lean-advisory-notices.md").read_text(encoding="utf-8")
+            killed_sum_text = killed_summary.read_text(encoding="utf-8")
+            self.assertIn("### Parallel-definition and duplicate-statement notices (incomplete)", killed_artifact)
+            self.assertIn("**Incomplete advisory check:**", killed_artifact)
+            self.assertIn("### Parallel-definition and duplicate-statement notices (incomplete)", killed_sum_text)
+            self.assertIn("**Incomplete advisory check:**", killed_sum_text)
 
             # A missing commit must leave both scans explicitly incomplete.
             subprocess.run(["git", "remote", "set-url", "origin", str(tmp_path / "missing.git")],

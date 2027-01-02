@@ -114,8 +114,6 @@ family, certified strict-PPT adaptive extractors (both witness-free simulation-e
 * `Cslib.Crypto.Protocols.SigmaProtocol.fiatShamirNIZKProve`,
   `Cslib.Crypto.Protocols.SigmaProtocol.fiatShamirNIZKVerify`: Fiat–Shamir non-interactive prover
   and verifier programs.
-* `Cslib.Crypto.Protocols.SigmaProtocol.UnpredictableCommitments`: `δ`-unpredictable commitments
-  on a relation.
 * `Cslib.Crypto.Protocols.SigmaProtocol.NIZKDistinguisherSpec`,
   `Cslib.Crypto.Protocols.SigmaProtocol.NIZKCallBounded`: two-channel prove/hash oracle interface
   and separate call budgets.
@@ -293,19 +291,6 @@ theorem fiatShamirNIZK_complete [DecidableEq Y] [DecidableEq T] [Fintype C] [Non
   exact congrArg PMF.pure (fiatShamirNIZK_verify_of_prove hP hxy hcoins cache hproved hverified)
 
 /-! ### Unpredictable commitments and adaptive multi-theorem zero knowledge -/
-
-/-- Commitments of `P` are `δ`-unpredictable on `R` ([BonehShoup2023], Definition 19.7): for every
-witness-statement pair `(x, y)` in `R`, no commitment value occurs with probability greater than
-`δ`. -/
-@[expose] def UnpredictableCommitments (P : SigmaProtocol X Y T C Z) (R : X → Y → Prop)
-    (δ : ℝ≥0) : Prop :=
-  ∀ x y, R x y → ∀ t, (P.commit x y).map Prod.fst t ≤ (δ : ℝ≥0∞)
-
-/-- Monotonicity of `UnpredictableCommitments` in both the relation and the collision bound. -/
-theorem UnpredictableCommitments.mono {P : SigmaProtocol X Y T C Z} {R R' : X → Y → Prop}
-    {δ δ' : ℝ≥0} (h : P.UnpredictableCommitments R δ) (hR : ∀ x y, R' x y → R x y)
-    (hδ : δ ≤ δ') : P.UnpredictableCommitments R' δ' :=
-  fun x y hxy t => (h x y (hR x y hxy) t).trans (ENNReal.coe_le_coe.mpr hδ)
 
 /-- Two-channel oracle specification for adaptive multi-theorem Fiat–Shamir NIZK experiments
 ([BonehShoup2023], Section 20.3.5, Attack Game 20.3): `.inl (x, y)` requests a proof for candidate

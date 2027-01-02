@@ -63,18 +63,12 @@ private def vote (f : BooleanFunction n) (J S : Finset (Fin n)) (t : KMTriplet) 
   (f (ofList n (splice (indicatorList J) x z)) ^^ listDot x (indicatorList S)) ^^
     (f (ofList n (splice (indicatorList J) y z)) ^^ listDot y (indicatorList S))
 
-private theorem splice_eq (J : Finset (Fin n)) (x z : BitString n) :
-    splice (indicatorList J) (List.ofFn x) (List.ofFn z) = List.ofFn (J.piecewise x z) := by
-  refine List.ext_getElem (by simp [splice]) fun i hi hj => ?_
-  simp only [splice, List.getElem_zipWith, List.getElem_ofFn, indicatorList, Finset.piecewise]
-  split <;> simp_all
-
 private theorem vote_eq (f : BooleanFunction n) (J S : Finset (Fin n))
     (t : KMTriple (Fin n)) :
     signVal (vote f J S (tripleWords t)) =
       signVal (f (J.piecewise t.1 t.2.2)) * chi ℝ S t.1 *
         (signVal (f (J.piecewise t.2.1 t.2.2)) * chi ℝ S t.2.1) := by
-  simp only [vote, tripleWords, Prod.map, splice_eq, ofList_ofFn, signVal_xor]
+  simp only [vote, tripleWords, Prod.map, splice_indicatorList, ofList_ofFn, signVal_xor]
   simp [indicatorList, listDot_ofFn, dotProduct_eq_parityOn, chi_eq_signVal_parityOn]
 
 private def initial (J S : Finset (Fin n)) (mode : Bool) (total m r : ℕ) : BucketCounter :=

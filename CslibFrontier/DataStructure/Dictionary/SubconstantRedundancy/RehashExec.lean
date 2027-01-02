@@ -69,6 +69,11 @@ Material deviations from [LiLiangYuZhou2024, Section 5.5, Lemma 5.3]:
   `sqQueryCost`.
 * `TreeSchedule.expectedCost_stepIdealTrunc_mono_prefix`: monotonicity of `stepIdealTrunc`
   expected query cost in the truncation depth on `truncOfSeeds`.
+* `TreeSchedule.nFloor_sq_le_expectedCost_of_bad`: any bad seed at level `ℓ₀ < ℓ` forces expected
+  `sqQueryCost` of `stepIdealTrunc ℓ` to be at least `(P.nFloor ℓ₀) ^ 2` on a root-window-valid
+  target set.
+* `TreeSchedule.expectedCost_runIdealTruncSteps_restrict_le`: restricting a `TruncSeeds (ℓ + 1)`
+  padded-step history to its first `ℓ` levels does not increase expected oracle query cost.
 * `TreeSchedule.expectedCost_execIdealTruncHistory_zero_le`,
   `TreeSchedule.expectedCost_execIdealTruncHistory_succ_le`: level-`0` and `ℓ → ℓ + 1` recurrences.
 * `TreeSchedule.expectedCost_runIdealTruncSteps_le`,
@@ -459,6 +464,80 @@ theorem expectedCost_stepIdealTrunc_mono_prefix (cost : P.GoodSeedQuery → ℝ�
     · dsimp only [stepIdealTrunc]
       rw [expectedCost_bind]
       exact (ih (Nat.le_of_lt_succ hlt) (Nat.le_of_succ_le hk)).trans le_self_add
+
+/-- On any root-window-valid target set `S'`, if a seed at level `ℓ₀ < ℓ` of `ts` is not good on
+`S'`, the expected `sqQueryCost` of `stepIdealTrunc ℓ` starting from `ts` is at least
+`(P.nFloor ℓ₀) ^ 2`. -/
+theorem nFloor_sq_le_expectedCost_of_bad {ℓ : ℕ} (hℓ : ℓ ≤ P.depth + 1)
+    (ts : P.TruncSeeds ℓ) {S' : Finset (Fin P.paddedUniv)}
+    (hS' : P.nLow 0 ≤ #S' ∧ #S' ≤ P.nHigh 0)
+    {ℓ₀ : ℕ} (hlt : ℓ₀ < ℓ) (w_bad : Fin (P.numNodes ℓ₀))
+    (hw_bad : ¬P.IsGoodNodeSeed ℓ₀
+      (ts.seed ℓ₀ hlt (Nat.lt_succ_iff.mp (hlt.trans_le hℓ)) w_bad)
+      (ts.toFull.primSetAt S' ℓ₀ (Nat.lt_succ_iff.mp (hlt.trans_le hℓ)) w_bad)) :
+    (P.nFloor ℓ₀ : ℝ≥0∞) ^ 2 ≤
+      expectedCost h P.sqQueryCost (P.stepIdealTrunc ℓ hℓ S' ts) := by
+  have hℓ₀ : ℓ₀ ≤ P.depth := Nat.lt_succ_iff.mp (hlt.trans_le hℓ)
+  let g := ts.toFull
+  have hone : (1 : ℝ≥0∞) ≤ expectedCost h (P.levelQueryCost ℓ₀)
+      (P.stepIdealTrunc (ℓ₀ + 1) (Nat.succ_le_succ hℓ₀) S' (P.truncOfSeeds (ℓ₀ + 1) g)) := by
+    rw [expectedCost_stepIdealTrunc_self h hℓ₀ hS']
+    refine PMF.le_tsum_mul_of_support _ fun res hres => ?_
+    obtain ⟨hgood, hanc⟩ := mem_support_stepIdealTrunc (ℓ₀ + 1)
+      (Nat.succ_le_succ hℓ₀) S' hS' (P.truncOfSeeds (ℓ₀ + 1) g)
+      (mem_support_of_mem_support_evalWith hres)
+    have hreh : res.rehashed (Nat.succ_pos ℓ₀) w_bad = true := by
+      cases hval : res.rehashed (Nat.succ_pos ℓ₀) w_bad with
+      | true => rfl
+      | false =>
+        exfalso
+        have hseed : res.seeds.seed ℓ₀ (Nat.lt_succ_self ℓ₀) hℓ₀ (P.ancestorAt le_rfl w_bad) =
+            g.seed ℓ₀ hℓ₀ (P.ancestorAt le_rfl w_bad) :=
+          hanc (Nat.succ_pos ℓ₀) w_bad hval ℓ₀ le_rfl
+        rw [P.ancestorAt_refl] at hseed
+        have hprim : res.seeds.toFull.primSetAt S' ℓ₀ hℓ₀ w_bad =
+            g.primSetAt S' ℓ₀ hℓ₀ w_bad :=
+          SeedAssignment.primSetAt_congr_ancestors S' hℓ₀ w_bad fun j hj => by
+            rw [res.seeds.toFull_seed (Nat.lt_succ_of_lt hj) (hj.le.trans hℓ₀)]
+            exact hanc (Nat.succ_pos ℓ₀) w_bad hval j hj.le
+        have hok := hgood.2 ℓ₀ (Nat.lt_succ_self ℓ₀) hℓ₀ w_bad
+        rw [hseed, hprim] at hok
+        dsimp only [g] at hok
+        rw [ts.toFull_seed hlt hℓ₀ w_bad] at hok
+        exact hw_bad hok
+    rw [← Nat.cast_one (R := ℝ≥0∞)]
+    refine Nat.cast_le.mpr (le_trans (le_of_eq ?_)
+      (Finset.single_le_sum (fun _ _ => Nat.zero_le _) (Finset.mem_univ w_bad)))
+    rw [ite_eq_left hreh]
+  have hpref := hone.trans (expectedCost_stepIdealTrunc_mono_prefix h
+    (P.levelQueryCost ℓ₀) S' g (Nat.succ_le_of_lt hlt) hℓ)
+  dsimp only [g] at hpref
+  rw [truncOfSeeds_toFull] at hpref
+  rw [expectedCost_sqQueryCost_eq]
+  refine le_trans ?_ (Finset.single_le_sum (fun _ _ => zero_le)
+    (Finset.mem_range.mpr (Nat.lt_succ_of_le hℓ₀)))
+  exact (mul_one _).symm.trans_le (mul_le_mul_of_nonneg_left hpref zero_le)
+
+/-- Restricting a `TruncSeeds (ℓ + 1)` padded-step history to its first `ℓ` levels does not
+increase expected oracle query cost. -/
+theorem expectedCost_runIdealTruncSteps_restrict_le
+    (cost : P.GoodSeedQuery → ℝ≥0∞) {ℓ : ℕ} (hℓ1 : ℓ + 1 ≤ P.depth + 1)
+    (sts : List P.PaddedStep) (ts : P.TruncSeeds (ℓ + 1)) :
+    expectedCost h cost (P.runIdealTruncSteps ℓ (Nat.le_of_succ_le hℓ1) sts ts.restrict) ≤
+      expectedCost h cost (P.runIdealTruncSteps (ℓ + 1) hℓ1 sts ts) := by
+  induction sts generalizing ts with
+  | nil =>
+    dsimp only [runIdealTruncSteps]
+    rw [List.foldlM_nil, List.foldlM_nil, expectedCost_pure, expectedCost_pure]
+  | cons st rest ih =>
+    rw [runIdealTruncSteps_cons, runIdealTruncSteps_cons,
+      expectedCost_bind, expectedCost_bind, expectedCost_map, expectedCost_map]
+    refine add_le_add ?_ ?_
+    · dsimp only [stepIdealTrunc]
+      rw [expectedCost_bind]
+      exact le_self_add
+    · rw [← stepIdealTrunc_succ_map_restrict h hℓ1 st.postSet ts, PMF.tsum_map_mul]
+      exact tsum_le_tsum fun ts' => mul_le_mul_of_nonneg_left (ih ts') zero_le
 
 private theorem expectedCost_runIdealTruncSteps_eq_trace {ℓ : ℕ} (hℓ : ℓ ≤ P.depth) :
     ∀ (sts : List P.PaddedStep) (a : P.TruncSeeds (ℓ + 1)),

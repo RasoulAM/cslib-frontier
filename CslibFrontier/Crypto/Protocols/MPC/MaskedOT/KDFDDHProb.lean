@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Protocols.MPC.MaskedOT.KDF
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Probabilistic.PPT.Extension
 import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
@@ -1172,67 +1171,139 @@ theorem DDH.negligible_bind_padTransfer {F : PrimeOrderGroupFamily}
         · exact absurd hEq (by simp)
 
 open Turing.MultiTapeTM in
-/-- Non-vacuity witness for `MaskedOTDDHProbRoundEnv.IsPPT`, `isPPT_padHidingEnv`,
-`isPPT_padTransferEnv`, `SecureKDF.negligible_bind_padHiding`, and
-`DDH.negligible_bind_padTransfer` using an input-reading environment across security parameters
-`n` and group parameters `d`. -/
-private example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
-    (hKDF : F.SecureKDF setup (fun p => List.replicate 1 (p.2.headD false)) (fun _ => 1))
-    (hDDH : F.DDH setup)
-    (Sm : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
-      (maskedOTSchedule (F.Carrier d) (List Bool)) (OTIn (List Bool))
-      (MaskedOTCoins (F.Carrier d)) (OTOut (List Bool)) J)
-    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSim
-      (F.kdfMask (fun p => List.replicate 1 (p.2.headD false)) d) (F.kdfPadsProb n d)
-      (Cslib.BitString.sampleList 1))
-    (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →
-      CoalitionSimulator (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
-        (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
-    (hS₂ : ∀ n d, S₂ n d {1} = F.ddhOTReceiverSimProb n d) :
-    let H : F.Desc × List Bool → List Bool := fun p => [p.2.headD false]
+/-- Unconditional non-vacuity witness for `MaskedOTDDHProbRoundEnv.IsPPT`: requires no hardness
+assumptions (`SecureKDF`, `DDH`) or abstract simulators, reads `n` and `d` in `choose`, and
+decodes `y.view` via `maskedOTDDHProbReceiverViewWords` alongside `y.output` and `y.state` in
+`guess`. -/
+private example (F : PrimeOrderGroupFamily) :
     let E : F.MaskedOTDDHProbRoundEnv :=
       { choose := fun n d =>
           let b := (F.encDesc d).headD false
           pure (.inr ⟨false, true, [b], [!b], decide (n % 2 = 1), [b]⟩)
-        guess := fun _ _ st r =>
+        guess := fun _ d st r =>
           let out : List Bool := r.2 1
-          pure (out == st) }
+          let vw := F.maskedOTDDHProbReceiverViewWords encBits d
+            (r.1 ⟨1, Finset.mem_singleton_self 1⟩)
+          pure (out == st && vw.masked₀ == st && vw.padView.choiceBit) }
+    E.IsPPT := by
+  intro E
+  refine ⟨by realize_ppt [E], ?_⟩
+  have hrvw : ComputableInPolyTime
+      (fun y : F.MaskedOTDDHProbGuessInput (List Bool) =>
+        F.maskedOTDDHProbReceiverViewWords encBits y.desc y.view)
+      (F.encMaskedOTDDHProbGuessInput encBits) encMaskedOTDDHProbReceiverViewWords :=
+    (encMaskedOTDDHProbGuessInput_view_polyTime F encBits .id').of_enc_eq fun _ => rfl
+  have _ := encMaskedOTDDHProbReceiverViewWords_masked₀_polyTime hrvw
+  have _ := encDDHOTReceiverViewWords_choiceBit_polyTime
+    (encMaskedOTDDHProbReceiverViewWords_padView_polyTime hrvw)
+  have h1 : ComputableInPolyTime
+      (fun y : F.MaskedOTDDHProbGuessInput (List Bool) =>
+        let vw := F.maskedOTDDHProbReceiverViewWords encBits y.desc y.view
+        y.output == y.state && vw.masked₀ == y.state && vw.padView.choiceBit)
+      (F.encMaskedOTDDHProbGuessInput encBits) encBool := by
+    realize_ppt
+  exact h1.isPPTOn
+
+open Turing.MultiTapeTM in
+/-- Non-vacuity witness for `isPPT_padHidingEnv`, `isPPT_padTransferEnv`,
+`SecureKDF.negligible_bind_padHiding`, and `DDH.negligible_bind_padTransfer` using an abstract
+polynomial-time key-derivation function `H`, concrete all-coalition simulators (`Sm` and
+`F.ddhOTProbSimAll`), and a view-reading round environment `E` whose `choose` reads `n` and `d`
+and whose `guess` inspects `y.view`, `y.output`, and `y.state`. Both `Negligible` conclusions
+appear directly in the statement. -/
+private example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
+    (H : F.Desc × List Bool → List Bool) (msgLen : ℕ → ℕ)
+    (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
+    (hH_len : ∀ n, ∀ d ∈ (setup n).support, ∀ r : F.Carrier d,
+      (H (d, F.encode d r)).length = msgLen n)
+    (hKDF : F.SecureKDF setup H msgLen) (hDDH : F.DDH setup) :
+    let Sm : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
+        (maskedOTSchedule (F.Carrier d) (List Bool)) (OTIn (List Bool))
+        (MaskedOTCoins (F.Carrier d)) (OTOut (List Bool)) J := fun n d J =>
+      if h : J = {1} then h ▸ maskedOTReceiverSim (F.kdfMask H d) (F.kdfPadsProb n d)
+        (Cslib.BitString.sampleList (msgLen n))
+      else fun xI _ => pure fun i =>
+        match i.val, xI i with
+        | 0, m => maskedOTSenderView m (F.generator d, F.generator d)
+        | 1, σ => maskedOTReceiverView σ (F.generator d) ([], [])
+    let E : F.MaskedOTDDHProbRoundEnv :=
+      { choose := fun n d =>
+          let m₀ := H (d, F.encode d 0)
+          let m₁ := H (d, F.encode d (F.generator d))
+          pure (.inr ⟨false, true, m₀, m₁, decide (n % 2 = 1), m₀⟩)
+        guess := fun _ d st r =>
+          let out : List Bool := r.2 1
+          let vw := F.maskedOTDDHProbReceiverViewWords encBits d
+            (r.1 ⟨1, Finset.mem_singleton_self 1⟩)
+          pure (out == st && vw.masked₀ == st && vw.padView.choiceBit) }
     E.IsPPT ∧
-    (F.roundEnvToKDFDistinguisher H (F.padHidingEnv H F.kdfPadsProb S₂ E.toRoundEnv)).IsPPT ∧
-    (F.roundEnvToDDHDistinguisher (F.padTransferEnv H F.kdfPadsProb S₂ E.toRoundEnv)).IsPPT := by
-  let H : F.Desc × List Bool → List Bool := fun p => [p.2.headD false]
-  let E : F.MaskedOTDDHProbRoundEnv :=
-    { choose := fun n d =>
-        let b := (F.encDesc d).headD false
-        pure (.inr ⟨false, true, [b], [!b], decide (n % 2 = 1), [b]⟩)
-      guess := fun _ _ st r =>
-        let out : List Bool := r.2 1
-        pure (out == st) }
-  have hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits := by
-    realize_ppt [H]
+    (F.roundEnvToKDFDistinguisher H
+      (F.padHidingEnv H F.kdfPadsProb F.ddhOTProbSimAll E.toRoundEnv)).IsPPT ∧
+    (F.roundEnvToDDHDistinguisher
+      (F.padTransferEnv H F.kdfPadsProb F.ddhOTProbSimAll E.toRoundEnv)).IsPPT ∧
+    Negligible (fun n => Game.advantage
+      ((setup n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind (Sum.elim PMF.pure fun c =>
+        (ProbComp.eval (idealJoint (otFunctionality (List Bool)) c.coalition
+          (Sm n d c.coalition) c.query)).bind fun r =>
+            ProbComp.eval (composeDistinguisher
+              (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+              (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess r)))
+      ((setup n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind (Sum.elim PMF.pure fun c =>
+        ((maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d)).realJoint
+          (otWorld (F.Carrier d)) c.coalition c.query).bind fun r =>
+            ProbComp.eval (composeDistinguisher
+              (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+              (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess r)))) ∧
+    Negligible (fun n => Game.advantage
+      ((setup n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind (Sum.elim PMF.pure fun c =>
+        (composeRoundEnv (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+          (otWorld (F.Carrier d)) noOracleWorld (fun _ => F.ddhOTProbProtocol n d)
+          (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess 0).bind
+            (roundGame fun op J q =>
+              ProbComp.eval (idealJoint (otWorld (F.Carrier d) op) J
+                (F.ddhOTProbSimAll n d J) q))))
+      ((setup n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind (Sum.elim PMF.pure fun c =>
+        (composeRoundEnv (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+          (otWorld (F.Carrier d)) noOracleWorld (fun _ => F.ddhOTProbProtocol n d)
+          (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess 0).bind
+            (roundGame fun _ J q =>
+              (F.ddhOTProbProtocol n d).realJoint noOracleWorld J q)))) := by
+  intro Sm E
+  have hd : ComputableInPolyTime (fun p : ℕ × F.Desc => p.2) (encProd encUnary F.encDesc)
+      F.encDesc := ComputableInPolyTime.snd encUnary F.encDesc
+  have _ := computableInPolyTime_encode_zero hd
+  have _ := computableInPolyTime_encode_generator hd
+  have hrvw : ComputableInPolyTime
+      (fun y : F.MaskedOTDDHProbGuessInput (List Bool) =>
+        F.maskedOTDDHProbReceiverViewWords encBits y.desc y.view)
+      (F.encMaskedOTDDHProbGuessInput encBits) encMaskedOTDDHProbReceiverViewWords :=
+    (encMaskedOTDDHProbGuessInput_view_polyTime F encBits .id').of_enc_eq fun _ => rfl
+  have _ := encMaskedOTDDHProbReceiverViewWords_masked₀_polyTime hrvw
+  have _ := encDDHOTReceiverViewWords_choiceBit_polyTime
+    (encMaskedOTDDHProbReceiverViewWords_padView_polyTime hrvw)
   have hE : E.IsPPT :=
     { choose := by realize_ppt [E]
-      guess := by
-        have h1 : ComputableInPolyTime
-            (fun y : F.MaskedOTDDHProbGuessInput (List Bool) => y.output == y.state)
-            (encMaskedOTDDHProbGuessInput F encBits) encBool := by
-          realize_ppt
-        exact h1.isPPTOn }
+      guess := (show ComputableInPolyTime
+          (fun y : F.MaskedOTDDHProbGuessInput (List Bool) =>
+            let vw := F.maskedOTDDHProbReceiverViewWords encBits y.desc y.view
+            y.output == y.state && vw.masked₀ == y.state && vw.padView.choiceBit)
+          (F.encMaskedOTDDHProbGuessInput encBits) encBool by realize_ppt).isPPTOn }
   have hS₂_ppt : SimulatorFamily.IsPPT (P := F.ddhOTProbFamily) F.ddhOTEncoding
-      (fun n d => S₂ n d {1}) := by
-    have heq : (fun n d => S₂ n d {1}) = F.ddhOTReceiverSimProb :=
-      funext fun n => funext fun d => hS₂ n d
+      (fun n d => F.ddhOTProbSimAll n d {1}) := by
+    have heq : (fun n d => F.ddhOTProbSimAll n d {1}) = F.ddhOTReceiverSimProb :=
+      funext fun n => funext fun d => F.ddhOTProbSimAll_receiver n d
     rw [heq]
     exact F.isPPT_ddhOTReceiverSimProb
-  have hsamp := F.isPPTOn_kdfPadsProb (ComputableInPolyTime.fst encUnary F.encDesc)
-    (ComputableInPolyTime.snd encUnary F.encDesc)
-  have _ := SecureKDF.negligible_bind_padHiding hKDF hH Sm hSm S₂ hS₂_ppt
-    (fun _ _ _ _ => rfl) hE (fun n d _ ch hch _ => by
-      rw [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hch
-      obtain rfl := Sum.inr.inj hch
-      cases decide (n % 2 = 1) <;> rfl)
-  have _ := DDH.negligible_bind_padTransfer hDDH hH hsamp S₂ hS₂ hE
-  exact ⟨hE, F.isPPT_padHidingEnv hH F.kdfPadsProb S₂ hS₂_ppt hE,
-    F.isPPT_padTransferEnv hH hsamp S₂ hE⟩
+  have hsamp := F.isPPTOn_kdfPadsProb (ComputableInPolyTime.fst encUnary F.encDesc) hd
+  refine ⟨hE, F.isPPT_padHidingEnv hH F.kdfPadsProb F.ddhOTProbSimAll hS₂_ppt hE,
+    F.isPPT_padTransferEnv hH hsamp F.ddhOTProbSimAll hE,
+    SecureKDF.negligible_bind_padHiding hKDF hH Sm (fun _ _ => dite_eq_left rfl) F.ddhOTProbSimAll
+      hS₂_ppt hH_len hE fun n d hdS ch hch _ => ?_,
+    DDH.negligible_bind_padTransfer hDDH hH hsamp F.ddhOTProbSimAll F.ddhOTProbSimAll_receiver hE⟩
+  rw [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hch
+  obtain rfl := Sum.inr.inj hch
+  cases decide (n % 2 = 1)
+  · exact hH_len n d hdS 0
+  · exact hH_len n d hdS (F.generator d)
 
 end Cslib.Crypto.PrimeOrderGroupFamily

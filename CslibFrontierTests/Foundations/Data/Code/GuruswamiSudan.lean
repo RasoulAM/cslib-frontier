@@ -1058,7 +1058,7 @@ example :
       rw [ite_eq_right hcond, ite_eq_left rfl]
       congr 2
     rw [heq, Cslib.ProbComp.eval_pure, PMF.support_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   exact ⟨FieldOps.sudanDecodeBin_none_lt (p := 65537) 2 1 1 pts65537, hhalf,
     FieldOps.gsDecodeBin_none_lt (p := 65537) 2 1 2 pts65537,
     FieldOps.gsSoftDecodeBin_none_lt (p := 65537) 2 8 1 wpts65537,

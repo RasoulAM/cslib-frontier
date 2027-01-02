@@ -707,7 +707,11 @@ fixing `aux` or quantifying a per-`(κ, Z)` environment. -/
     (dhMultiMultiDDHDistinguisherProg F SID Q
       (dhMultiLoweredAbsorbedProg F descDecoder sidDecoder L A Z draw))
 
-private theorem toNNReal_tsum_invOrder (F : PrimeOrderGroupFamily) (p : PMF F.Desc) :
+/-- Converts the expected inverse group order
+`(∑' d : F.Desc, p d * (F.order d : ℝ≥0∞)⁻¹).toNNReal` over `p : PMF F.Desc` to the `ℝ≥0`
+tsum `∑' d : F.Desc, (p d).toNNReal * (F.order d : ℝ≥0)⁻¹`. -/
+-- game-spelling: exempt[ennreal-in-signature] (bridges Order.lean ENNReal tsum to NNReal)
+theorem toNNReal_tsum_invOrder (F : PrimeOrderGroupFamily) (p : PMF F.Desc) :
     (∑' d : F.Desc, p d * (F.order d : ℝ≥0∞)⁻¹).toNNReal =
       ∑' d : F.Desc, (p d).toNNReal * (F.order d : ℝ≥0)⁻¹ := by
   have hle : (∑' d : F.Desc, p d * (F.order d : ℝ≥0∞)⁻¹) ≤ 1 :=

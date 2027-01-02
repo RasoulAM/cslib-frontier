@@ -45,6 +45,9 @@ then the directory scan. On rejection it returns zeros.
   the public test. On acceptance it also returns the cheaper layouts of the accepted iteration and
   writes the width and slice-start tables of the directory. It changes no other memory below the
   packing configurations.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.AdmissionAndDirectory.staticTables_fit`:
+  the initial registers of the decision and the stage words of the iteration fit when the table
+  bound of the iteration does.
 -/
 
 public section
@@ -372,6 +375,55 @@ theorem source_fits (T : BlockTables K D) (i t : Params) {src r k W w : ℕ}
     simp only [s, stateAt]
     omega
   exact (base_fits T table).of_le (shapes.trans (shapes_le_cursor ..))
+
+/-- **Word sizes of the admission tables.** Let the packing configurations at `cfg` end at or
+below the copy target `src`, and let the table bound of the iteration from `src` fit `w` bits.
+Then every initial register of `DecisionRoot.program` over the zero memory and both words of every
+stage of the iteration fit `w` bits. The base of the root's cursor bounds the addresses and sizes
+among the registers, the arc count of the root's shrinking step is a word of the room of the first
+frame, `T.fieldGrowth * (W + 1)` bounds the other registers, and the stage rows end below the
+frontier of their frame (`stage_end_fits`). -/
+theorem staticTables_fit (T : BlockTables K D) {i t : Params} {extra cfg src r k W w : ℕ}
+    (configuration : cfg + 28 * (k + 1) ≤ src)
+    (table : Fits w (tableBound T r (stateAt T i t src r (k + 1) W).shapes (k + 1)
+      (T.inputLanes r (k + 1)) (stateAt T i t src r (k + 1) W).cursor
+      (stateAt T i t src r (k + 1) W).raw)) :
+    (∀ x ∈ List.ofFn (programInitial T i t extra cfg src r k W fun _ => 0).regs, Fits w x) ∧
+      ∀ q ∈ iterationLayoutStages T r (k + 1) (T.inputLanes r (k + 1))
+        (stateAt T i t src r (k + 1) W).cursor, Fits w q.1 ∧ Fits w q.2 := by
+  let s := stateAt T i t src r (k + 1) W
+  have base : Fits w s.cursor.base := base_fits T table
+  have grow : Fits w (T.fieldGrowth * (W + 1)) :=
+    table.of_le ((le_max_right _ _).trans ((le_max_right _ _).trans (le_max_left _ _)))
+  have pos : 0 < T.fieldGrowth := Nat.mul_pos (Nat.succ_pos _) (Nat.pow_pos (Nat.succ_pos _))
+  have width : Fits w (W + 1) := grow.of_le (Nat.le_mul_of_pos_left _ pos)
+  have one : Fits w 1 := by fits
+  have rows : Fits w s.cursor.guesses := base.of_le ((Nat.le_add_right ..).trans
+    ((Nat.le_add_right ..).trans (shapes_le_cursor ..)))
+  have room := fits_roomBound_iff.mp (table.of_le ((le_max_left _ _).trans
+    ((le_max_left _ _).trans (le_max_left _ _))))
+  have arcs : Fits w (2 ^ shrinkBits (T.degrees.headD T.port)
+      (laneBits T.port (T.inputLanes r k) T.degrees.tail)) := by
+    revert room
+    cases T.degrees.tail with
+    | nil => exact fun room => room.2.of_le ((Nat.le_add_left _ _).trans (Nat.le_add_right _ _))
+    | cons => exact fun room => room.2.1.of_le ((Nat.le_add_left _ _).trans (Nat.le_add_right _ _))
+  have loop : ∀ j, Fits w ((RegisterLoop.Decision.initial (r := rowSize T i t) s.address
+      (k + 1) (fun _ => 0)).regs j) := by
+    rw [Fin.forall_fin_add]
+    simp only [RegisterLoop.Decision.initial, Fin.append_left, Fin.append_right]
+    exact ⟨fun _ => one, Fin.cases (rows.of_le (Nat.le_add_right ..))
+      (Fin.cases rows (Fin.cases one fun i => i.elim0))⟩
+  refine ⟨List.forall_mem_ofFn_iff.mpr ((Data.banks_fits_iff _ _).mpr
+    ⟨(initial_bounded base arcs (width.of_le (Nat.le_succ _)) fun _ => fits_zero _).1,
+      (Data.banks_fits_iff _ _).mpr ⟨(prepareState_bounded T configuration width
+        (grow.of_le (Nat.le_mul_of_pos_right _ W.succ_pos)) base fun _ => fits_zero _).1,
+        (Data.banks_fits_iff _ _).mpr ⟨(RegisterLoop.initial_bounded_iff.mpr
+          ⟨(source_fits T i t table).of_le (configuration.trans (Nat.le_add_right ..)), one,
+            fun _ => fits_zero _⟩).1, loop⟩⟩⟩), fun q hq => ?_⟩
+  have h := stage_end_fits T (k + 1) _ _ _ table q hq
+  exact ⟨h.of_le (Nat.le_add_right ..),
+    h.of_le ((Nat.le_mul_of_pos_left _ (by decide)).trans (Nat.le_add_left ..))⟩
 
 variable [CommSemiring K] [DecidableEq D] (T : BlockTables K D) (v : T.Valid)
   (e : D ≃ Fin (Fintype.card D)) {i t : Params} {extra per : ℕ}

@@ -533,7 +533,7 @@ private theorem richmanLift_eval (m : ℕ) (t : ZMod p) (f : MvPolynomial (Fin (
       (polyAct (richmanRep p m) (Multiplicative.ofAdd t)).toRingHom := by
     apply MvPolynomial.ringHom_ext
     · intro r
-      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, richmanLift,
+      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, richmanLift,
         MvPolynomial.aeval_C]
       rw [IsScalarTower.algebraMap_apply (ZMod p) (Polynomial (ZMod p))
           (MvPolynomial (Fin (2 * m)) (Polynomial (ZMod p))) r,
@@ -541,7 +541,7 @@ private theorem richmanLift_eval (m : ℕ) (t : ZMod p) (f : MvPolynomial (Fin (
         Polynomial.coe_evalRingHom, Polynomial.eval_C, ← MvPolynomial.algebraMap_eq,
         AlgHom.commutes, MvPolynomial.algebraMap_eq]
     · intro j
-      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, richmanLift,
+      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, richmanLift,
         MvPolynomial.aeval_X]
       by_cases hlt : j.val < m
       · rw [dite_eq_left hlt, MvPolynomial.map_X]

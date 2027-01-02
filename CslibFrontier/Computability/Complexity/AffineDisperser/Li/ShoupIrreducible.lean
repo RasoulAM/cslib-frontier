@@ -23,17 +23,23 @@ import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusRoots
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Data.List.GetD
+import Mathlib.FieldTheory.KummerExtension
 import Mathlib.NumberTheory.Bertrand
 import Mathlib.RingTheory.Polynomial.Cyclotomic.Factorization
 
 /-!
 # Shoup's deterministic irreducible polynomials and an unconditional `O(N^(4/5))` affine disperser
 
-For every input length `N`, this module chooses an odd prime `q = primeDeg N ∈ (M, 2M]` with
-`M = (max 2 (fifthRoot N)) ^ 3 ≈ N ^ (3 / 5)`, constructs an explicit irreducible polynomial
-`shoupIrreducibleBits q : List Bool` of degree `q` over `𝔽₂` deterministically using Shoup's
-algorithm [Shoup1990], and evaluates Ben-Sasson and Kopparty's `traceSym 1 r t` over the single
-prime-degree field `𝔽_{2 ^ q}` (`r = ⌊N / q⌋`, `t = max 1 (fifthRoot N)`).
+For a positive power `d` of an odd prime `q`, `shoupPrimePowerIrreducibleBits q d` constructs
+an irreducible binary polynomial of exact degree `d`. It follows [Shoup1990], §2, Step 1,
+Case 1: the base prime selects the coefficient field, and `d` determines the binomial
+quotient and the number of squarings between successive trace summands. The degree-`q`
+constructor `shoupIrreducibleBits q` is the specialization `d = q`.
+
+For input length `N`, the affine disperser chooses an odd prime `q = primeDeg N ∈ (M, 2M]` with
+`M = (max 2 (fifthRoot N)) ^ 3 ≈ N ^ (3 / 5)` and evaluates Ben-Sasson and Kopparty's
+`traceSym 1 r t` over the resulting prime-degree field `𝔽_{2 ^ q}` (`r = ⌊N / q⌋`,
+`t = max 1 (fifthRoot N)`).
 
 Because `𝔽_{2 ^ q}` (`q` prime) has only `𝔽₂` (`2 ^ 1` elements) as a proper subfield, applying
 `Cslib.AffineDisperser.exists_traceSymBits_ne` yields an unconditional explicit affine disperser
@@ -48,13 +54,15 @@ further from `O(N ^ (4 / 5))` to `O(log N)` [Li2023] remains open.
 * `Cslib.AffineDisperser.Li.fifthRoot`, `primeThresholdBound`, `primeDeg`: single-prime parameter
   selection (`q ≈ N ^ (3 / 5)`).
 * `Cslib.AffineDisperser.Li.ordTwoMod`, `qAdicValTwoPowSubOne`, `shoupCyclicFactor`,
-  `shoupBeta`, `shoupPowers`, `shoupMinPolyMatrix`, `shoupIrreducibleBits`: Shoup's deterministic
-  irreducible polynomial algorithm over `𝔽₂`.
+  `shoupBeta`, `shoupPowers`, `shoupMinPolyMatrix`, `shoupPrimePowerIrreducibleBits`,
+  `shoupIrreducibleBits`: Shoup's deterministic irreducible polynomial algorithm over `𝔽₂`.
 * `Cslib.AffineDisperser.Li.primeDisperserBits`, `primeDisperser`,
   `primeThreshold`: the single-prime affine disperser and its dimension threshold.
 
 ## Main results
 
+* `Cslib.AffineDisperser.Li.shoupPrimePowerIrreducibleBits_spec`: the algorithm returns an
+  irreducible polynomial of exact degree `q ^ (e + 1)` for every odd prime `q` and `e : ℕ`.
 * `Cslib.AffineDisperser.Li.irreducible_polyOfBits_shoupIrreducibleBits` and
   `Cslib.AffineDisperser.Li.natDegree_polyOfBits_shoupIrreducibleBits`: correctness of Shoup's
   irreducible polynomial of degree `q` for every odd prime `q`.
@@ -362,14 +370,15 @@ theorem length_shoupCyclicFactor_iterate_le {q : ℕ} (hq : q.Prime) (hq3 : 3 �
   have := natDegree_polyOfBits_of_polyTrim ht fun h => by simp [h] at hdeg_pos
   omega
 
-/-! ### Irreducibility of `Y ^ q - ζ` over `K = 𝔽₂[Z] / (f)` -/
+/-! ### Irreducibility of `Y ^ (q ^ e) - ζ` over `K = 𝔽₂[Z] / (f)` -/
 
 private theorem irreducible_X_pow_sub_C_of_orderOf {q k m : ℕ} {f : (ZMod 2)[X]}
     [Fact (Irreducible f)] [Finite (AdjoinRoot f)] (hq : q.Prime) (hq3 : 3 ≤ q) (hk1 : 1 ≤ k)
+    (e : ℕ)
     (hcardK : Nat.card (AdjoinRoot f) = 2 ^ m)
     (hdvd : f ∣ cyclotomic (q ^ k) (ZMod 2))
     (hk1_ndvd : ¬ q ^ (k + 1) ∣ 2 ^ m - 1) :
-    Irreducible (X ^ q - C (AdjoinRoot.root f)) := by
+    Irreducible (X ^ (q ^ e) - C (AdjoinRoot.root f)) := by
   let K := AdjoinRoot f
   set ζ : K := AdjoinRoot.root f
   have : NeZero ((q ^ k : ℕ) : K) := ⟨fun h => not_two_dvd_prime_pow hq hq3 k
@@ -379,7 +388,7 @@ private theorem irreducible_X_pow_sub_C_of_orderOf {q k m : ℕ} {f : (ZMod 2)[X
     simpa [Polynomial.map_cyclotomic] using
       (AdjoinRoot.isRoot_root f).dvd (map_dvd (algebraMap (ZMod 2) K) hdvd)
   have hζ_ne : ζ ≠ 0 := hζ_prim.ne_zero (pow_ne_zero k hq.ne_zero)
-  refine irreducible_X_pow_sub_C_of_prime hq fun η hη => ?_
+  refine irreducible_X_pow_sub_C_of_prime_pow_of_ne_two hq (by omega) e fun η hη => ?_
   have hη_ne : η ≠ 0 := fun h0 => hζ_ne (by simpa [h0, hq.ne_zero] using hη.symm)
   let ηu := Units.mk0 η hη_ne
   have hdiv : orderOf ηu / (orderOf ηu).gcd q = q ^ k := by
@@ -392,13 +401,18 @@ private theorem irreducible_X_pow_sub_C_of_orderOf {q k m : ℕ} {f : (ZMod 2)[X
     rw [← Nat.mul_div_cancel' hdvd_q, hdiv, pow_succ']
   exact hk1_ndvd <| by simpa only [hord, Nat.card_units, hcardK] using orderOf_dvd_natCard ηu
 
-/-! ### Explicit arithmetic in `L = K[Y] / (Y ^ q - Z)` and Shoup's irreducible polynomial -/
+/-! ### Explicit arithmetic in `L = K[Y] / (Y ^ d - Z)` and Shoup's irreducible polynomial
 
-/-- Addition in `L = K[Y] / (Y ^ q - Z)`. -/
+The arithmetic routines below take the quotient width `d` as their first argument, named `q`.
+This width need not be the base prime used to construct `K`.
+-/
+
+/-- Add two coefficient vectors in the width-`d` quotient `L`. -/
 @[expose] def shoupLAdd (q : ℕ) (a b : List (List Bool)) : List (List Bool) :=
   (List.range q).map fun i => polyAdd (a.getD i []) (b.getD i [])
 
-/-- Multiplication in `L = K[Y] / (Y ^ q - Z)` with modulus `f` for `K = 𝔽₂[Z] / (f)`. -/
+/-- Multiply two coefficient vectors in the width-`d` quotient `L`, with modulus `f` for
+`K = 𝔽₂[Z] / (f)`. -/
 @[expose] def shoupLMul (q : ℕ) (f : List Bool) (a b : List (List Bool)) : List (List Bool) :=
   (List.range q).map fun k =>
     let low := (List.range (k + 1)).foldl
@@ -409,12 +423,13 @@ private theorem irreducible_X_pow_sub_C_of_orderOf {q k m : ℕ} {f : (ZMod 2)[X
         polyAdd acc (polyMul (a.getD i []) (b.getD (q + k - i) []))) []
     polyMod (polyAdd low (false :: high)) f
 
-/-- Frobenius power `a ^ (2 ^ q)` in `L = K[Y] / (Y ^ q - Z)`. -/
+/-- Apply `d` successive squarings to `a` in the width-`d` quotient `L`. -/
 @[expose] def shoupLFrobQ (q : ℕ) (f : List Bool) (a : List (List Bool)) :
     List (List Bool) :=
   (fun x => shoupLMul q f x x)^[q] a
 
-/-- Element `β = ∑_{s=0}^{m-1} Y ^ (2 ^ (s * q))` in `L`. -/
+/-- Element `β = ∑_{s=0}^{m-1} Y ^ (2 ^ (s * d))` in the width-`d` quotient `L`,
+where `m` is the degree of the coefficient modulus. -/
 @[expose] def shoupBeta (q : ℕ) (f : List Bool) : List (List Bool) :=
   let m := f.length - 1
   let y := (List.range q).map fun i => if i == 1 then [true] else []
@@ -422,14 +437,15 @@ private theorem irreducible_X_pow_sub_C_of_orderOf {q k m : ℕ} {f : (ZMod 2)[X
     (fun st _ => (shoupLAdd q st.1 st.2, shoupLFrobQ q f st.2))
     (List.replicate q [], y)).1
 
-/-- Powers `[1, β, …, β ^ q]` in `L`. -/
+/-- Powers `[1, β, …, β ^ d]` in the width-`d` quotient `L`. -/
 @[expose] def shoupPowers (q : ℕ) (f : List Bool) (β : List (List Bool)) :
     List (List (List Bool)) :=
   let one := (List.range q).map fun i => if i == 0 then [true] else []
   ((List.range (q + 1)).foldl
     (fun st _ => (st.1 ++ [st.2], shoupLMul q f st.2 β)) ([], one)).1
 
-/-- `(q * m) × (q + 1)` Boolean matrix whose columns are `[1, β, …, β ^ q]` in basis `{Z^j Y^i}`. -/
+/-- Boolean matrix with `d * m` rows for the coordinates in basis `{Z^j Y^i}`.
+The powers `[1, β, …, β ^ d]` give its `d + 1` columns. -/
 @[expose] def shoupMinPolyMatrix (q m : ℕ) (pows : List (List (List Bool))) :
     List (List Bool) :=
   (List.range (q * m)).map fun idx =>
@@ -437,17 +453,23 @@ private theorem irreducible_X_pow_sub_C_of_orderOf {q k m : ℕ} {f : (ZMod 2)[X
     let j := idx % m
     pows.map fun v => (v.getD i []).getD j false
 
-/-- Deterministic Shoup algorithm returning an irreducible binary polynomial of degree `q`
-over `𝔽₂` (for every odd prime `q`). -/
-@[expose] def shoupIrreducibleBits (q : ℕ) : List Bool :=
+/-- Shoup's algorithm with base prime `q` and quotient width `d`. The correctness guarantee
+applies when `q` is an odd prime and `d` is a positive power of `q`. If `q` is not an odd prime,
+the algorithm returns the empty list. -/
+@[expose] def shoupPrimePowerIrreducibleBits (q d : ℕ) : List Bool :=
   if q.Prime ∧ 3 ≤ q then
     let m := ordTwoMod q
     let k := qAdicValTwoPowSubOne q m
     let f := shoupCyclicFactor q k
-    let β := shoupBeta q f
-    let pows := shoupPowers q f β
-    kernelVecBits (q + 1) (shoupMinPolyMatrix q m pows)
+    let β := shoupBeta d f
+    let pows := shoupPowers d f β
+    kernelVecBits (d + 1) (shoupMinPolyMatrix d m pows)
   else []
+
+/-- Deterministic Shoup algorithm returning an irreducible binary polynomial of degree `q`
+over `𝔽₂` (for every odd prime `q`). -/
+@[expose] def shoupIrreducibleBits (q : ℕ) : List Bool :=
+  shoupPrimePowerIrreducibleBits q q
 
 section FieldInterpretation
 
@@ -624,18 +646,31 @@ private theorem shoupMinPolyMatrix_mulVec_zero_iff {K L : Type*} [Field K] [Fiel
     Fintype.linearIndependent_iff.mp pbK.basis.linearIndependent _
       (Fintype.linearIndependent_iff.mp pbL.basis.linearIndependent _ h0 i) j⟩
 
+private theorem shoup_root_pow_basis_repr {K L : Type*} [Field K] [Field L] [Algebra K L]
+    (pb : PowerBasis K L) (ζ : K) (hy_pow : pb.gen ^ pb.dim = algebraMap K L ζ)
+    (n : ℕ) (i : Fin pb.dim) :
+    pb.basis.repr (pb.gen ^ n) i = if n % pb.dim = i.val then ζ ^ (n / pb.dim) else 0 := by
+  let j : Fin pb.dim := ⟨n % pb.dim, Nat.mod_lt _ pb.dim_pos⟩
+  nth_rw 1 [← Nat.div_add_mod n pb.dim]
+  rw [pow_add, pow_mul, hy_pow, ← map_pow, ← Algebra.smul_def,
+    ← pb.basis_eq_pow j, map_smul, smul_apply, Basis.repr_self, Finsupp.single_apply]
+  by_cases h : j = i
+  · simp [h, show n % pb.dim = i.val from congrArg Fin.val h]
+  · simp [Ne.symm h, show n % pb.dim ≠ i.val from fun he => h (Fin.ext he)]
+
 private theorem shoupBeta_minpoly_natDegree {K L : Type*} [Field K] [Field L]
-    [Algebra (ZMod 2) K] [Algebra K L] [Algebra (ZMod 2) L] [IsScalarTower (ZMod 2) K L]
-    [Module.Finite (ZMod 2) L] [CharP L 2]
-    {q m : ℕ} (hq : q.Prime) (hq3 : 3 ≤ q) (hm2 : 2 ≤ m)
+    [Algebra K L] [Algebra (ZMod 2) L] [Module.Finite (ZMod 2) L] [CharP L 2]
+    {q m e : ℕ} (hq : q.Prime) (hm_pos : 0 < m) (hm_pow : (2 : ZMod q) ^ m = 1)
     (hm_min : ∀ j, 0 < j → j < m → 2 ^ j % q ≠ 1)
-    (ζ : K) (pbL : PowerBasis K L) (hdimL : pbL.dim = q)
-    (hy_pow : pbL.gen ^ q = algebraMap K L ζ)
-    (hy_card : pbL.gen ^ (2 ^ (m * q)) = pbL.gen) :
-    (minpoly (ZMod 2) (∑ s ∈ Finset.range m, pbL.gen ^ (2 ^ (s * q)))).natDegree = q := by
-  subst hdimL
+    (ζ : K) (pbL : PowerBasis K L) (hdimL : pbL.dim = q ^ (e + 1))
+    (hy_pow : pbL.gen ^ pbL.dim = algebraMap K L ζ)
+    (hy_period : ∀ t, pbL.gen ^ (2 ^ (m * t)) = pbL.gen ↔ pbL.dim ∣ t) :
+    (minpoly (ZMod 2) (∑ s ∈ Finset.range m, pbL.gen ^ (2 ^ (s * pbL.dim)))).natDegree =
+      q ^ (e + 1) := by
   let βL : L := ∑ s ∈ Finset.range m, pbL.gen ^ (2 ^ (s * pbL.dim))
   have : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  have : Fact q.Prime := ⟨hq⟩
+  have hy_card := (hy_period pbL.dim).mpr dvd_rfl
   have hβ_frob : βL ^ (2 ^ pbL.dim) = βL := by
     dsimp only [βL]
     rw [sum_pow_char_pow, ← Nat.sub_add_cancel (by omega : 1 ≤ m), Finset.sum_range_succ,
@@ -643,28 +678,55 @@ private theorem shoupBeta_minpoly_natDegree {K L : Type*} [Field K] [Field L]
     simp only [zero_mul, pow_zero, pow_one, ← pow_mul, ← pow_add, ← Nat.succ_mul,
       Nat.succ_eq_add_one]
     rw [Nat.sub_add_cancel (by omega : 1 ≤ m), hy_card, add_comm]
-  refine (hq.eq_one_or_self_of_dvd _ <| (Cslib.pow_card_pow_eq_self_iff
-    (minpoly.irreducible (IsIntegral.of_finite (ZMod 2) βL)) (minpoly.aeval (ZMod 2) βL)).mp
-      (by rwa [ZMod.card])).resolve_left fun h1 => ?_
-  obtain ⟨a, ha⟩ := minpoly.natDegree_eq_one_iff.mp h1
-  have : Fact pbL.dim.Prime := ⟨hq⟩
-  have hmod (s : ℕ) : 2 ^ (s * pbL.dim) % pbL.dim = 2 ^ s % pbL.dim :=
-    (ZMod.natCast_eq_natCast_iff' ..).mp (by simp [mul_comm s pbL.dim, pow_mul, ZMod.pow_card])
-  have hrepr := congrArg (fun x => pbL.basis.repr x ⟨1, by omega⟩) ha.symm
-  rw [map_sum, sum_apply, Finset.sum_eq_single 0] at hrepr
-  · rw [zero_mul, pow_zero, pow_one, ← pow_one pbL.gen, ← pbL.basis_eq_pow ⟨1, by omega⟩,
-      IsScalarTower.algebraMap_apply (ZMod 2) K L, Algebra.algebraMap_eq_smul_one,
-      ← pow_zero pbL.gen, ← pbL.basis_eq_pow ⟨0, by omega⟩,
-      map_smul, smul_apply, Basis.repr_self, Basis.repr_self] at hrepr
-    simp at hrepr
-  · intro s hs hs0
-    nth_rw 1 [← Nat.div_add_mod (2 ^ (s * pbL.dim)) pbL.dim]
-    rw [pow_add, pow_mul, hy_pow, ← map_pow, ← Algebra.smul_def,
-      ← pbL.basis_eq_pow ⟨2 ^ (s * pbL.dim) % pbL.dim, Nat.mod_lt _ (by omega)⟩,
-      map_smul, smul_apply, Basis.repr_self, Finsupp.single_apply,
-      ite_eq_right fun hfin => hm_min s (Nat.pos_of_ne_zero hs0) (Finset.mem_range.mp hs)
-        (hmod s ▸ congrArg Fin.val hfin.symm), smul_zero]
-  · exact fun hm0 => absurd (Finset.mem_range.mpr (by omega : 0 < m)) hm0
+  have hperiod {t : ℕ} : βL ^ (2 ^ t) = βL ↔ (minpoly (ZMod 2) βL).natDegree ∣ t := by
+    simpa only [ZMod.card] using Cslib.pow_card_pow_eq_self_iff
+      (minpoly.irreducible (IsIntegral.of_finite (ZMod 2) βL)) (minpoly.aeval (ZMod 2) βL)
+      (s := t)
+  have hdim_lt : 1 < pbL.dim := by
+    rw [hdimL]
+    exact Nat.one_lt_pow (by omega) hq.one_lt
+  have hqd : q ∣ pbL.dim := hdimL.symm ▸ dvd_pow_self q (Nat.succ_ne_zero e)
+  let i : Fin pbL.dim := ⟨1, hdim_lt⟩
+  -- Only the initial summand can occupy the generator coordinate, even after shifting.
+  have hcoord (t : ℕ) (ht : (2 : ZMod q) ^ t = 1) :
+      pbL.basis.repr (βL ^ (2 ^ t)) i = pbL.basis.repr (pbL.gen ^ (2 ^ t)) i := by
+    dsimp only [βL]
+    rw [sum_pow_char_pow, map_sum, sum_apply, Finset.sum_eq_single 0]
+    · simp only [zero_mul, pow_zero, pow_one]
+    · intro s hs hs0
+      rw [← pow_mul, ← pow_add, shoup_root_pow_basis_repr pbL ζ hy_pow]
+      apply ite_eq_right
+      intro hi
+      have hmod : 2 ^ (s * pbL.dim + t) % q = 2 ^ s % q :=
+        (ZMod.natCast_eq_natCast_iff' _ _ q).mp (by
+          simp only [pow_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, ht, mul_one]
+          rw [mul_comm s pbL.dim, pow_mul, hdimL, ZMod.pow_card_pow])
+      apply hm_min s (Nat.pos_of_ne_zero hs0) (Finset.mem_range.mp hs)
+      rw [← hmod, ← Nat.mod_mod_of_dvd _ hqd, hi]
+      exact Nat.mod_eq_of_lt hq.one_lt
+    · exact fun hm0 => (hm0 (Finset.mem_range.mpr hm_pos)).elim
+  refine Nat.eq_prime_pow_of_dvd_least_prime_pow hq ?_ (hdimL ▸ hperiod.mp hβ_frob)
+  intro hprev
+  let t := m * q ^ e
+  have hβ_shift : βL ^ (2 ^ t) = βL :=
+    hperiod.mpr (dvd_mul_of_dvd_right hprev m)
+  have ht : (2 : ZMod q) ^ t = 1 := by simp only [t, pow_mul, hm_pow, one_pow]
+  have hgen : pbL.basis.repr pbL.gen i = 1 := by
+    simpa only [pow_one, Nat.mod_eq_of_lt hdim_lt, Nat.div_eq_of_lt hdim_lt, pow_zero, i,
+      ↓reduceIte] using shoup_root_pow_basis_repr pbL ζ hy_pow 1 i
+  have hrepr : pbL.basis.repr (pbL.gen ^ (2 ^ t)) i = pbL.basis.repr pbL.gen i := by
+    rw [← hcoord t ht, hβ_shift]
+    simpa only [pow_zero, pow_one] using hcoord 0 (pow_zero _)
+  rw [hgen, shoup_root_pow_basis_repr pbL ζ hy_pow] at hrepr
+  split at hrepr
+  · rename_i hslot
+    change 2 ^ t % pbL.dim = 1 at hslot
+    have hy_shift : pbL.gen ^ (2 ^ t) = pbL.gen := by
+      nth_rw 1 [← Nat.div_add_mod (2 ^ t) pbL.dim]
+      rw [pow_add, pow_mul, hy_pow, ← map_pow, hrepr, map_one, hslot, pow_one, one_mul]
+    exact (Nat.not_succ_le_self e) ((Nat.pow_dvd_pow_iff_le_right hq.one_lt).mp
+      (hdimL ▸ (hy_period (q ^ e)).mp hy_shift))
+  · exact zero_ne_one hrepr
 
 private theorem kernelVecBits_eq_minpoly {L : Type*} [Field L] [Algebra (ZMod 2) L]
     {q r : ℕ} {βL : L} (hβ_int : IsIntegral (ZMod 2) βL)
@@ -704,17 +766,21 @@ private theorem kernelVecBits_eq_minpoly {L : Type*} [Field L] [Algebra (ZMod 2)
     by rw [← List.dropLast_append_getLast (List.ne_nil_of_length_pos (by omega : 0 < kv.length)),
       hlast, polyTrim_append_true], hkv_len⟩
 
-/-- Correctness of Shoup's deterministic algorithm: `shoupIrreducibleBits q` is trimmed and
-represents an irreducible binary polynomial of degree `q`. -/
-theorem shoupIrreducibleBits_spec {q : ℕ} (hq : q.Prime) (hq3 : 3 ≤ q) :
-    Irreducible (polyOfBits (shoupIrreducibleBits q)) ∧
-      (polyOfBits (shoupIrreducibleBits q)).natDegree = q ∧
-      polyTrim (shoupIrreducibleBits q) = shoupIrreducibleBits q ∧
-      (shoupIrreducibleBits q).length = q + 1 := by
+/-- In odd prime-power degree `d`, `shoupPrimePowerIrreducibleBits q d` is trimmed and
+represents an irreducible binary polynomial with degree exactly `d`. -/
+theorem shoupPrimePowerIrreducibleBits_spec {q e : ℕ} (hq : q.Prime) (hq3 : 3 ≤ q) :
+    let d := q ^ (e + 1)
+    Irreducible (polyOfBits (shoupPrimePowerIrreducibleBits q d)) ∧
+      (polyOfBits (shoupPrimePowerIrreducibleBits q d)).natDegree = d ∧
+      polyTrim (shoupPrimePowerIrreducibleBits q d) = shoupPrimePowerIrreducibleBits q d ∧
+      (shoupPrimePowerIrreducibleBits q d).length = d + 1 := by
+  dsimp only
+  set d := q ^ (e + 1) with hd
+  have hd3 : 3 ≤ d := hq3.trans (Nat.le_self_pow (Nat.succ_ne_zero e) q)
   set m := ordTwoMod q
   set k := qAdicValTwoPowSubOne q m
   set f := shoupCyclicFactor q k
-  obtain ⟨hm2, _, -, hm_min, -⟩ := ordTwoMod_spec hq hq3
+  obtain ⟨hm2, _, hm_dvd, hm_min, -⟩ := ordTwoMod_spec hq hq3
   obtain ⟨hk1, -, _, hk1_ndvd⟩ := qAdicValTwoPowSubOne_spec hq hq3
   obtain ⟨hf_trim, hf_cyc, hf_irr, hf_deg, hf_len⟩ := shoupCyclicFactor_spec hq hq3
   have : Fact (Irreducible (polyOfBits f)) := ⟨hf_irr⟩
@@ -723,41 +789,61 @@ theorem shoupIrreducibleBits_spec {q : ℕ} (hq : q.Prime) (hq3 : 3 ≤ q) :
   have hdimK : pbK.dim = m := by simpa [pbK, AdjoinRoot.powerBasis_dim] using hf_deg
   have : Module.Finite (ZMod 2) K := pbK.finite
   have : Finite K := Module.finite_of_finite (ZMod 2)
-  have hG_irr := irreducible_X_pow_sub_C_of_orderOf hq hq3 hk1
-    (by rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod, pbK.finrank, hdimK])
-    hf_cyc hk1_ndvd
-  have : Fact (Irreducible (X ^ q - C (AdjoinRoot.root (polyOfBits f)))) := ⟨hG_irr⟩
-  let L := AdjoinRoot (X ^ q - C (AdjoinRoot.root (polyOfBits f)))
+  let : Fintype K := Fintype.ofFinite K
+  have hcardK : Nat.card (AdjoinRoot (polyOfBits f)) = 2 ^ m := by
+    change Nat.card K = 2 ^ m
+    rw [Nat.card_eq_fintype_card, Module.card_eq_pow_finrank (K := ZMod 2), ZMod.card,
+      pbK.finrank, hdimK]
+  have hG_irr : Irreducible (X ^ d - C (AdjoinRoot.root (polyOfBits f))) :=
+    irreducible_X_pow_sub_C_of_orderOf hq hq3 hk1 (e + 1) hcardK hf_cyc hk1_ndvd
+  have : Fact (Irreducible (X ^ d - C (AdjoinRoot.root (polyOfBits f)))) := ⟨hG_irr⟩
+  let L := AdjoinRoot (X ^ d - C (AdjoinRoot.root (polyOfBits f)))
   let pbL := AdjoinRoot.powerBasis hG_irr.ne_zero
-  have hdimL : pbL.dim = q := (AdjoinRoot.powerBasis_dim _).trans (natDegree_X_pow_sub_C ..)
+  have hdimL : pbL.dim = d := (AdjoinRoot.powerBasis_dim _).trans (natDegree_X_pow_sub_C ..)
   have : Module.Finite K L := pbL.finite
   have : Module.Finite (ZMod 2) L := Module.Finite.trans K L
-  have : Finite L := Module.finite_of_finite (ZMod 2)
-  let : Fintype L := Fintype.ofFinite L
-  have hcardL : Fintype.card L = 2 ^ (m * q) := by
-    rw [Module.card_eq_pow_finrank (K := ZMod 2), ZMod.card,
-      ← Module.finrank_mul_finrank (ZMod 2) K, pbK.finrank, pbL.finrank, hdimK, hdimL]
   have hζ_root : (polyOfBits f).aeval pbK.gen = 0 := by
     rw [AdjoinRoot.powerBasis_gen, AdjoinRoot.aeval_eq, AdjoinRoot.mk_self]
-  have hy_pow : pbL.gen ^ q = algebraMap K L pbK.gen := by
-    have hy0 := AdjoinRoot.eval₂_root (X ^ q - C (AdjoinRoot.root (polyOfBits f)))
+  have hy_root : (X ^ d - C (AdjoinRoot.root (polyOfBits f))).aeval pbL.gen = 0 := by
+    rw [AdjoinRoot.powerBasis_gen, AdjoinRoot.aeval_eq, AdjoinRoot.mk_self]
+  have hy_period (t : ℕ) : pbL.gen ^ (2 ^ (m * t)) = pbL.gen ↔ pbL.dim ∣ t := by
+    simpa only [← Nat.card_eq_fintype_card, hcardK, ← pow_mul, natDegree_X_pow_sub_C, hdimL] using
+      Cslib.pow_card_pow_eq_self_iff hG_irr hy_root (s := t)
+  have hy_pow : pbL.gen ^ d = algebraMap K L pbK.gen := by
+    have hy0 := AdjoinRoot.eval₂_root (X ^ d - C (AdjoinRoot.root (polyOfBits f)))
     simp only [eval₂_sub, eval₂_X_pow, eval₂_C, sub_eq_zero] at hy0
     exact hy0
+  have hm_pow : (2 : ZMod q) ^ m = 1 := by
+    simpa only [Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using
+      (ZMod.natCast_eq_natCast_iff' (2 ^ m) 1 q).mpr
+        (((dvd_two_pow_sub_one_iff_modEq hq.one_lt).mp hm_dvd).trans
+          (Nat.mod_eq_of_lt hq.one_lt).symm)
   obtain ⟨hpows_len, hpows_eval, hpows_entry⟩ := shoupPowers_spec (by omega) (by omega)
-    hf_trim hf_len hf_irr.ne_zero hζ_root hy_pow (shoupBeta q f)
-  simp only [shoupIrreducibleBits, hq, hq3, and_self, ↓reduceIte]
+    hf_trim hf_len hf_irr.ne_zero hζ_root hy_pow (shoupBeta d f)
+  simp only [shoupPrimePowerIrreducibleBits, hq, hq3, and_self, ↓reduceIte]
   exact kernelVecBits_eq_minpoly (IsIntegral.of_finite (ZMod 2) _)
     ((by simpa only [hf_len, Nat.add_sub_cancel] using
         evalL_shoupBeta (by omega) hf_irr.ne_zero hζ_root hy_pow :
-        evalL pbK.gen pbL.gen q (shoupBeta q f) = _).symm ▸
-      shoupBeta_minpoly_natDegree hq hq3 hm2 hm_min pbK.gen pbL hdimL hy_pow
-        (hcardL ▸ FiniteField.pow_card pbL.gen))
+        evalL pbK.gen pbL.gen d (shoupBeta d f) = _).symm ▸
+      (by
+        simpa only [hdimL, ← hd] using
+          shoupBeta_minpoly_natDegree hq (by omega) hm_pow hm_min pbK.gen pbL
+            (hdimL.trans hd) (hdimL.symm ▸ hy_pow) hy_period))
     (by simp [shoupMinPolyMatrix, m])
     (List.forall_mem_map.mpr fun _ _ => (List.length_map ..).trans hpows_len)
     (shoupMinPolyMatrix_mulVec_zero_iff (by omega) pbK pbL hdimK hdimL _
-      (shoupPowers q f (shoupBeta q f)) hpows_len hpows_eval hpows_entry)
+      (shoupPowers d f (shoupBeta d f)) hpows_len hpows_eval hpows_entry)
 
 end FieldInterpretation
+
+/-- Correctness of Shoup's deterministic algorithm in odd prime degree. -/
+theorem shoupIrreducibleBits_spec {q : ℕ} (hq : q.Prime) (hq3 : 3 ≤ q) :
+    Irreducible (polyOfBits (shoupIrreducibleBits q)) ∧
+      (polyOfBits (shoupIrreducibleBits q)).natDegree = q ∧
+      polyTrim (shoupIrreducibleBits q) = shoupIrreducibleBits q ∧
+      (shoupIrreducibleBits q).length = q + 1 := by
+  simpa only [shoupIrreducibleBits, Nat.zero_add, pow_one] using
+    shoupPrimePowerIrreducibleBits_spec (e := 0) hq hq3
 
 /-- `polyOfBits (shoupIrreducibleBits q)` is irreducible for any odd prime `q`. -/
 theorem irreducible_polyOfBits_shoupIrreducibleBits {q : ℕ} (hq : q.Prime) (hq3 : 3 ≤ q) :

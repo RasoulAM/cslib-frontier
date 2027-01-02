@@ -130,7 +130,7 @@ private theorem ofPair_eq_of_append_eq [DecidableEq γ] {p₁ p₂ q₁ q₂ s t
 
 /-- If every accepted run shorter than twice the number of states has equal outputs, then every
 accepted run has equal outputs. -/
-private theorem forall_filterMap_eq_of_short [Fintype σ]
+theorem forall_filterMap_eq_of_short [Fintype σ]
     (h : ∀ z ∈ D.accepts, z.length < 2 * Fintype.card σ → z.filterMap o₁ = z.filterMap o₂)
     {z : List Γ} (hz : z ∈ D.accepts) : z.filterMap o₁ = z.filterMap o₂ := by
   classical
@@ -499,7 +499,7 @@ private theorem mem_accepts_trackDFA {t : List (β × Option α)} :
       exact List.forall_mem_cons.mpr ⟨⟨by simpa [emptyPrefix] using hf, hs⟩, hL⟩
   · rintro ⟨L, hL, rfl⟩
     rw [DFA.mem_accepts, DFA.eval, trackDFA_evalFrom_encodeLabeled hL]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
 
 private theorem mem_accepts_labeledPairDFA {z : List (PairLetter α β)} :
     z ∈ (labeledPairDFA f).accepts ↔ z.map (fun x => (x.letter, x.left)) ∈ (trackDFA f).accepts ∧

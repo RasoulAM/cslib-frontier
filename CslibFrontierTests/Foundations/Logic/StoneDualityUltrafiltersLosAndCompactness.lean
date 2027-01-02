@@ -147,7 +147,7 @@ example :
   have hmem0 : ({(0 : Fin 3)} : Set (Fin 3)) ∈ primeFilterSetEquivUltrafilter (Fin 3) U := by
     dsimp only [U]
     rw [Equiv.apply_symm_apply]
-    exact Set.mem_singleton (0 : Fin 3)
+    exact Set.mem_singleton_self (0 : Fin 3)
   have hnot12 : ({(1 : Fin 3), (2 : Fin 3)} : Set (Fin 3)) ∉
       primeFilterSetEquivUltrafilter (Fin 3) U := by
     dsimp only [U]

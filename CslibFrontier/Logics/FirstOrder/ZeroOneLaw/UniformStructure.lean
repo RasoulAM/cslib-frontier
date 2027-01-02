@@ -37,7 +37,6 @@ Random structures in which each relation symbol has its own constant probability
 
 ## Main definitions
 
-* `Cslib.Logic.FO.atomStructure`: the structure on `Fin n` given by a truth table of atomic facts.
 * `Cslib.Logic.FO.atomStructureEquiv`: truth tables and structures correspond.
 * `Cslib.Logic.FO.uniformStructure`: the uniform random structure on `Fin n`.
 
@@ -65,11 +64,6 @@ universe u v
 
 variable {L : Language.{u, v}} [L.IsRelational]
 
-/-- The structure on `Fin n` whose true atomic facts are those given by `y`: the structure of
-`Cslib.Logic.FO.Model y`. -/
-abbrev atomStructure {n : ℕ} (y : Atom L n → Bool) : L.Structure (Fin n) :=
-  inferInstanceAs (L.Structure (Model y))
-
 theorem relMap_atomStructure {n l : ℕ} (y : Atom L n → Bool) (R : L.Relations l)
     (t : Fin l → Fin n) : @RelMap L (Fin n) (atomStructure y) l R t ↔ y ⟨⟨l, R⟩, t⟩ = true :=
   Iff.rfl
@@ -80,10 +74,8 @@ atomic facts. The inverse reads off the atomic facts with `Cslib.Logic.FO.atomsO
 noncomputable def atomStructureEquiv (n : ℕ) : (Atom L n → Bool) ≃ L.Structure (Fin n) where
   toFun := atomStructure
   invFun S := letI := S; atomsOf (L := L) (Equiv.refl (Fin n))
-  left_inv y := by
-    funext a
-    exact Bool.decide_eq_true
-  right_inv S := Structure.ext_of_isRelational fun R x => decide_eq_true_iff
+  left_inv := atomsOf_atomStructure
+  right_inv _ := Structure.ext_of_isRelational fun _ _ => decide_eq_true_iff
 
 @[simp]
 theorem atomStructureEquiv_apply {n : ℕ} (y : Atom L n → Bool) :

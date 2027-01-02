@@ -23,6 +23,7 @@ import CslibFrontier.Foundations.Combinatorics.MajorityVote.Weighted
 import CslibFrontier.Foundations.Data.BitString.Balanced
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.ExpectPi
+import CslibFrontier.Foundations.Data.Finset.SumSubadd
 import CslibFrontier.Foundations.Probability.CoordinateExpectation
 import CslibFrontier.Probability.BitString.Rademacher
 import CslibFrontier.Tactic.LinarithCast
@@ -716,16 +717,6 @@ private def hybridDNF {n r : ℕ} (T : Fin (2 ^ r) → Fin r → Fin n) (s : Fin
     (L : Fin (2 ^ r) → Fin n) (x : BitString n) : Bool :=
   truncMiddleDNF T (fun k₀ => if k₀ ∈ s then x (L k₀) else !x (L k₀)) x
 
-private theorem indicator_exists_le_sum {ι : Type*} (s : Finset ι) (P : ι → Prop)
-    [DecidablePred P] [Decidable (∃ i ∈ s, P i)] :
-    (if ∃ i ∈ s, P i then (1 : ℝ) else 0) ≤ ∑ i ∈ s, if P i then (1 : ℝ) else 0 := by
-  split_ifs with h
-  · obtain ⟨i, hi, hPi⟩ := h
-    exact (ite_eq_left hPi).symm.trans_le
-      (Finset.single_le_sum (f := fun i => if P i then (1 : ℝ) else 0)
-        (fun _ _ => by split_ifs <;> norm_num) hi)
-  · exact Finset.sum_nonneg fun _ _ => by split_ifs <;> norm_num
-
 open scoped Classical in
 private theorem pair_collision_prob_le_pow {n r : ℕ} (hn_pos : 0 < n) (x y : BitString n) :
     (𝔼 T : Fin (2 ^ r) → Fin r → Fin n,
@@ -746,8 +737,9 @@ private theorem pair_collision_prob_le_pow {n r : ℕ} (hn_pos : 0 < n) (x y : B
           if (∀ j : Fin r, x (T k j) = true) ∧ (∀ j : Fin r, y (T k j) = true)
           then (1 : ℝ) else 0 := Finset.expect_le_expect fun T _ => by
             simpa only [mem_univ, true_and] using
-              indicator_exists_le_sum (univ : Finset (Fin (2 ^ r)))
-                fun k => (∀ j : Fin r, x (T k j) = true) ∧ (∀ j : Fin r, y (T k j) = true)
+              Cslib.ForMathlib.Finset.ite_exists_le_sum (univ : Finset (Fin (2 ^ r)))
+                (fun k => (∀ j : Fin r, x (T k j) = true) ∧ (∀ j : Fin r, y (T k j) = true))
+                zero_le_one
     _ = ∑ k : Fin (2 ^ r), 𝔼 T : Fin (2 ^ r) → Fin r → Fin n,
           if (∀ j : Fin r, x (T k j) = true) ∧ (∀ j : Fin r, y (T k j) = true)
           then (1 : ℝ) else 0 := by rw [Finset.expect_sum_comm]
@@ -871,9 +863,11 @@ private theorem far_collision_prob_le {n q' : ℕ} (hn : 2 ^ 62 ≤ n) (hq' : 1 
           if ∃ k : Fin (2 ^ r),
             (∀ j : Fin r, p.1 (T k j) = true) ∧ (∀ j : Fin r, p.2 (T k j) = true)
           then (1 : ℝ) else 0 := Finset.expect_le_expect fun T _ => by
-            simpa only [hhas_iff T] using indicator_exists_le_sum FarPairs fun p =>
+            simpa only [hhas_iff T] using
+              Cslib.ForMathlib.Finset.ite_exists_le_sum FarPairs (fun p =>
               ∃ k : Fin (2 ^ r),
-                (∀ j : Fin r, p.1 (T k j) = true) ∧ (∀ j : Fin r, p.2 (T k j) = true)
+                (∀ j : Fin r, p.1 (T k j) = true) ∧ (∀ j : Fin r, p.2 (T k j) = true))
+              zero_le_one
     _ = ∑ p ∈ FarPairs, 𝔼 T : Fin (2 ^ r) → Fin r → Fin n,
           if ∃ k : Fin (2 ^ r),
             (∀ j : Fin r, p.1 (T k j) = true) ∧ (∀ j : Fin r, p.2 (T k j) = true)

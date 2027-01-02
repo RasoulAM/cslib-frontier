@@ -41,7 +41,7 @@ private theorem exists_scalar_field {p : ℕ} [Fact p.Prime] {ι : Type*} [Finit
   obtain ⟨d, _, hcard⟩ := FiniteField.card T p
   let e : T ≃ₐ[ZMod p] GaloisField p d := GaloisField.algEquivGaloisFieldOfFintype p d hcard
   let b (i : ι) : T := ⟨a i, IntermediateField.subset_adjoin _ _ (Set.mem_range_self _)⟩
-  refine ⟨d, d.property, T.subtype.comp e.symm.toRingEquiv.toRingHom,
+  refine ⟨d, d.val_pos, T.subtype.comp e.symm.toRingEquiv.toRingHom,
     fun i => e (b i), fun i => ?_⟩
   change ((e.symm (e (b i)) : T) : AlgebraicClosure (ZMod p)) = a i
   rw [e.symm_apply_apply]

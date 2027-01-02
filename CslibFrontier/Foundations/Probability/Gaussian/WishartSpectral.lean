@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 import CslibFrontier.Foundations.Probability.Gaussian.Gordon
 import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
+import CslibFrontier.Foundations.Probability.Gaussian.Standard
 import Mathlib.MeasureTheory.Constructions.HaarToSphere
 import Mathlib.MeasureTheory.Integral.Gamma
 import Mathlib.Probability.Distributions.Gaussian.Fernique

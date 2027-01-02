@@ -8,14 +8,19 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitLocalJob
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalLocalRoom
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalLayout
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalScale
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompressorMatrixTally
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryDirectoryInput
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeIndexedVisit
 import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompressorDirectoryTally
+import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.NativeLinkedClock
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.SelectedScalarCoverage
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PrivateWeight
 import CslibFrontier.Foundations.Data.List.GetD
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Tactic.EncLen
 
 /-!
 # The local guard sum of the free verifier diagram
@@ -45,6 +50,21 @@ on the same tapes, so they agree under translation by the zero lane, and one has
 position exactly when the other does. So the local guard sum of the coefficient network equals
 that of any network with the same widths, such as one with zero tensors.
 
+The theorem is stated at the choices of the diagonal verifier: the root `clockRoot m`, the witness
+cap `NativeLocalJob.localPadded`, claim words of `m.log2` bits and the least directory width. It
+takes the room of the local jobs (the witness cap and the budget of
+`NativeLocalJob.DiagonalJobRoom`, and the copy bound of `NativeLocalJob.DiagonalRecordBounds`)
+and derives the bounds that the tally needs from it. Every recipe has at most `localPadded` hidden
+bits (`NativeLocalJob.hidden_le_localPadded`), every claim fits in `m.log2` bits, and every issued
+job is short enough for the local processor
+(`NativeLocalJob.length_eLocalJob_le_diagonalJobLength`). The literal advice is never empty, so
+the coefficient clock fits in `wc + 1` bits.
+
+At the scales of one diagonal verifier run, `NativeLocalJob.DiagonalScale`, the theorem takes a
+shorter form (`NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum_of_diagonalScale`): the
+scales give the bounds on the clocks, the queries, the headers and the local jobs, and the start
+row depends on the advice only through its length.
+
 ## Main definitions
 
 * `NativeLocalJob.decodedLevel`: the terminal level of the decoded summand.
@@ -60,6 +80,8 @@ that of any network with the same widths, such as one with zero tensors.
 
 * `NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum`: the wiring count modulo `q` is
   the flat guard sum of the local jobs.
+* `NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum_of_diagonalScale`: the same at the
+  diagonal scales.
 * `NativeLocalJob.localGuardFlatSum_congr`: the local guard sum reads the input network only
   through its widths.
 * `NativeLocalJob.flatGuard_read`: memory that holds the flat guard array holds its admission
@@ -587,17 +609,22 @@ theorem localGuardFlatSum_congr {K D : Type} [CommSemiring K] [Nontrivial K] [Fi
     orbitCompactHead, hseed, hhead]
 
 /-- **The local guard sum of the free verifier diagram.** Let `N` be the coefficient clock of
-the augmented free diagram, and let the width-level plan `plan` of the padded butterfly level
-`Lp` expand it into the summand networks `M i` (`hd`, `hval`), whose directory widths are below
-`2 ^ qDir` (`hMwidth`) and whose directory layouts have extent at most `Rc` (`hMext`). Let every
-summand have a scalar bank at every terminal position (`bank`), let the old checks be ready
-(`hBReady`, `hRReady`), and let `root ^ 10` dominate the compile ceiling, `2 ^ low` and the
-witness cap `padded`, and `root ^ 40` the clock `m`. Let the hidden fields of every recipe fit in
-`padded` bits and the claims in `digits` bits. Let the private weight of every issued job be its
-verdict count, and let `eval` reduce the scalar monomials modulo `q`. Then the number of wiring
-records of the verifier diagram, modulo `q`, is the sum over the claim array `cA` and the guard
-array `cB` that admit a tape and a public directory, of the evaluated claim totals times the
-private weight of the encoded local jobs, listed in the order `pos` (`localGuardFlatSum`). -/
+the augmented free diagram, and let the width-level plan `plan` of the padded butterfly level `Lp`
+expand it into the summand networks `M i` (`hd`, `hval`), whose directory layouts have extent at
+most `Rc` (`hMext`), with a scalar bank into `scalar` at every terminal position (`bank`) and the
+old checks ready (`hBReady`, `hRReady`). Take the choices of the diagonal verifier: lane bits
+`low = m.log2 / 20`, public widths from the port width `W0`, directory words of
+`qDir = ⌈log₂ (T.fieldGrowth ^ depth * (W0 + 1) + 1)⌉` bits, claim words of `m.log2` bits, the
+root `clockRoot m` and the witness cap `localPadded T depth W0`. Let the witness cap be at most
+`clockRoot m ^ 10` (`hPadded`) and the copy bound below `2 ^ m.log2` (`hCopies`). Let `P_loc`
+count the accepting witnesses of every local job `j` with
+`c_loc * ((eLocalJob j).length + 1) ^ d_loc ≤ n ^ 20` (`hproc`), and let this budget hold at the
+job length `diagonalJobLength` of an encoded base of at most `diagonalBaseLength` bits
+(`hBudget`), for headers of at most `hdrBound` bits (`hChecker`, `hProcessor`) and window records
+with the room `DiagonalWindowRoom rV wc low`. Let `eval` reduce the scalar monomials modulo `q`.
+Then the number of wiring records of the verifier diagram, modulo `q`, is the local guard sum
+`localGuardFlatSum` of any network `N'` with the widths of `N`, for any selection `fixed'` of the
+summands of its plan. -/
 theorem freeDiagramCoefficient_eq_localGuardFlatSum
     {q : ℕ} {K D : Type} [CommRing K] [Nontrivial K] [Fintype D] [DecidableEq D]
     (T : BlockTables K D) (v : T.Valid) (e : D ≃ Fin (Fintype.card D)) {card : ℕ}
@@ -621,20 +648,27 @@ theorem freeDiagramCoefficient_eq_localGuardFlatSum
     (origStartRow : List ℕ)
     (hstart : ∀ c : Fin (rV + 2),
       origStartRow.getD c.val 0 = (RowAdjacency.columnAt c).observe (some (.next s)))
-    (P_loc : Desc) :
+    (P_loc : Desc) {c_loc d_loc : ℕ}
+    (hproc : ∀ j : LocalJob, c_loc * ((eLocalJob j).length + 1) ^ d_loc ≤ n ^ 20 →
+      privateWeight n P_loc [eLocalJob j] =
+        (Nat.card {g : BitString (localJobLen j) //
+          localJobVerdict (numberedCatalog label T) (2 ^ T.degrees.headD T.port)
+            (desc eBucket eBit bucketMachine) (desc eRelay eBit relayMachine)
+            emit addr sel cmp family alu p dst (j, List.ofFn g) = true} : ℤ)) :
     let C := augmentedGraphCircuit emit addr sel cmp family alu w n t p s adviceV dst hfit
     let Nl := nativeLayout C (checkerCircuitBase checker innerProcessor src n)
     let links := 2 * (PairSweep.consumerLayout C Nl.consumers).count +
       processorCount (w + 1) n t * (n / 8)
     let free := augmentedFreeSiteCount rV (w + 1) n t s.pc C.size
     ∀ (hcap : checkerWordCount C n + processorCount (w + 1) n t ≤ R)
-      {wc sz r depth low clock m root Wd qDir Rc digits padded : ℕ}
+      {wc sz r depth clock m Rc hdrBound : ℕ}
       (ν : Param (n * 2) sz n →₀ ℕ)
-      (hhigh : 2 ≤ T.inputLanes r depth) (hdeg : 2 ≤ 2 ^ T.degrees.headD T.port)
+      (hhigh : 2 ≤ T.inputLanes r depth)
       (hop : Fits wc (maxOperand (NativeLinked.program.map Jobs.Instruction.native)))
       (hspace : Fits wc (NativeVerifier.space sz n (2 * n - 1) R))
       (hqν : ∀ a, Fits wc (ν a))
       (hclock : pathTicks wc sz n (2 * n - 1) R (links + free) ≤ clock),
+      let low := m.log2 / 20
       let F_aug := augmentedFreeDiagram emit addr sel cmp family alu w n t p s adviceV dst
         (by omega) hfit checker innerProcessor src R hn hh hp hcap
       let m_lit := (NativeVerifier.packedLayout sz n (2 * n - 1) R).leaves
@@ -649,7 +683,7 @@ theorem freeDiagramCoefficient_eq_localGuardFlatSum
       ∀ (hcapC : adviceC.length + clock ≤ 2 ^ (T.inputLanes r depth + low))
       (cmpC : RowAdjacency.Family) (controlC : PublicControl.Family)
       (aluC : ExactArithmetic.Family),
-      let N := freeCoefficientClock (R := K) F_aug ν hhigh hdeg clock adviceC hcapC
+      let N := freeCoefficientClock (R := K) F_aug ν hhigh T.two_le_degree clock adviceC hcapC
         cmpC controlC aluC
       let kBus := RowAdjacency.busWidth 115 wc 0 clock
       let xStart := start wc sz n (2 * n - 1) R (links + free) 0
@@ -658,69 +692,113 @@ theorem freeDiagramCoefficient_eq_localGuardFlatSum
       let W0 := PhysicalBucket.inputPortSize (T.inputLanes r depth) low 115 kBus wc
       let Lp := paddedButterflyLevel hhigh (2 ^ T.degrees.headD T.port)
       let plan := T.widthIteration v r depth Lp N.width
-      let rep := widthRep T v Lp N.width
+      let outB := T.outputBases depth (T.inputLanes r depth)
+      let qDir := Nat.clog 2 (T.fieldGrowth ^ depth * (W0 + 1) + 1)
       ∀ (M : (i : plan.Index) → (plan.final i).Network K)
         (hd : T.IterationDecision v r depth Lp N plan.Index plan.final M plan.paths plan.decoder)
         (fixed : ∀ i, (plan.paths i).MatchesGridWords T v N (M i) (plan.decoder.write i))
         (hval : N.value = ∑ i, (M i).value)
-        (bound : ∀ i, TapeFits T e T.fieldGrowth r depth (T.inputLanes r depth) Wd
-          (plan.decoder.write i))
-        (hMwidth : ∀ i e', (M i).width e' < 2 ^ qDir)
         (hMext : ∀ i, (DirectoryTape.layout (M i).width).extent ≤ Rc)
         (bank : ∀ i y, ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords
           (fixed i)).prepared (RecordFamily.original _)).ScalarBank y scalar)
         (profile : NativeLinked.BorderBucketBounds m (T.inputLanes r depth) low kBus wc)
         (hBReady : bucketThreshold ≤ m) (hRReady : relayThreshold ≤ m)
-        (hCompile : compileCeiling T depth W0 Wd ≤ root ^ 10)
-        (hClockRoot : m ≤ root ^ 40) (hCapRoot : padded ≤ root ^ 10),
-        2 ^ low ≤ root ^ 10 →
-        (∀ i x, ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords
-            (fixed i)).extract (laneOrders canonicalOrders) x (bank i x)).recipe.hidden ≤
-              padded) →
-        (∀ i x z bits c', ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords
-            (fixed i)).prepared (RecordFamily.original _)).claim x (bank i x) z bits c' <
-              2 ^ digits) →
-        let G := guessBitCharge T T.fieldGrowth r depth (T.inputLanes r depth) Wd
-        let outB := T.outputBases depth (T.inputLanes r depth)
-        let decode := (chargedDecoder T e T.fieldGrowth plan.decoder bound).read
-        let admit : BitString G → Prop := fun c => (decode c).isSome
-        let lam : BitString G → List (List Bool) :=
-          fun c => (decode c).elim [] fun j => (plan.paths j).layouts
-        let finalAt := fun c => decodedLevel T v Lp N.width (decode c)
-        let job := fun c u recv (claim : Claim card digits) =>
-          orbitLocalJob e scalar fixed rep emit addr sel cmp family alu w n t p s.pc origStartRow
-            adviceV dst checker innerProcessor Wd root m padded qDir R wc sz low clock kBus m_lit
-            startRow ν (lam c) c u recv claim
-        let count := fun c u recv claim =>
-          Nat.card {g : BitString (localJobLen (job c u recv claim)) //
-            localJobVerdict (numberedCatalog label T) (2 ^ T.degrees.headD T.port)
-              (desc eBucket eBit bucketMachine) (desc eRelay eBit relayMachine)
-              emit addr sel cmp family alu p dst (job c u recv claim, List.ofFn g) = true}
-        ∀ (pos : NumberedPosition outB r ≃ Fin (outB * 2 ^ r)) (eval : (Fin card → ℕ) → ℕ),
-        (∀ c, admit c → ∀ dir : DirectoryTape.Rec outB (2 ^ T.degrees.headD T.port) r qDir Rc,
-          DirectoryTape.PubOK dir → ∀ u claim,
-            privateWeight n P_loc
-              [eLocalJob (job c u (DirectoryTape.recvList (finalAt c) u dir) claim)] =
-              count c u (DirectoryTape.recvList (finalAt c) u dir) claim) →
+        (hPadded : localPadded T depth W0 ≤ clockRoot m ^ 10)
+        (hCopies : T.localCopyBound depth W0 < 2 ^ m.log2)
+        (hChecker : (Cslib.Encoding.delimit (eDesc checker)).length ≤ hdrBound)
+        (hProcessor : (Cslib.Encoding.delimit (eDesc innerProcessor)).length ≤ hdrBound)
+        (hBudget : c_loc * (diagonalJobLength T depth W0 (diagonalBaseLength T depth W0 W0.size
+          (clockRoot m) m (localPadded T depth W0) qDir wc hdrBound) rV wc low card m.log2 qDir +
+            1) ^ d_loc ≤ n ^ 20),
+        (∀ ℓ < 2 ^ T.inputLanes r depth, DiagonalWindowRoom rV wc low
+          (freeWindowForLane emit addr sel cmp family alu w n t p s.pc dst origStartRow adviceV
+            (Cslib.Encoding.delimit (eDesc checker)).length R wc sz (T.inputLanes r depth) low
+            clock m_lit ν ℓ)) →
+      ∀ {N' : Lp.Network K}
+        {M' : (i : (T.widthIteration v r depth Lp N'.width).Index) →
+          ((T.widthIteration v r depth Lp N'.width).final i).Network K}
+        (hw : ∀ a, N.width a = N'.width a)
+        (fixed' : ∀ i, ((T.widthIteration v r depth Lp N'.width).paths i).MatchesGridWords T v
+          N' (M' i) ((T.widthIteration v r depth Lp N'.width).decoder.write i))
+        (pos : NumberedPosition outB r ≃ Fin (outB * 2 ^ r)) (eval : (Fin card → ℕ) → ℕ),
         CompressorMatrix.ReducesTo scalar (fun t => (eval t : ZMod q))
-          (Fintype.card (NumberedPosition outB r) * (2 ^ digits - 1) + 1) →
+          (Fintype.card (NumberedPosition outB r) * (2 ^ m.log2 - 1) + 1) →
+        let bound' i := tapeFits_of_matchesWords e _
+          (VertexIteration.MatchesAnnotatedWords.matchesWords T (fixed' i))
+          fun a => (hw a).symm.trans_le (paddedButterflyWidth_le W0 a)
         let Dg := verifierDiagram (src := src) (augmentedExteriorSpec w n t s) hn hh hp
           (augmentedReadOutputIndex rV (w + 1) n t)
           (augmentedReadOutputIndex_injective rV (w + 1) n t) hcap
         ((wiringRecords sz (diagramWords Dg) ν).card : ZMod q) =
-          (localGuardFlatSum T v e scalar fixed bound emit addr sel cmp family alu w n t p s.pc
-            origStartRow adviceV dst checker innerProcessor root m padded qDir R wc sz low clock
-            kBus m_lit startRow ν Rc digits pos eval P_loc : ZMod q) := by
-  intro C Nl links free hcap wc sz r depth low clock m root Wd qDir Rc digits padded ν
-    hhigh hdeg hop hspace hqν hclock F_aug m_lit hm_lit hb_lit adviceC hcapC cmpC controlC aluC
-    N kBus xStart startRow W0 Lp plan rep M hd fixed hval bound hMwidth hMext bank profile
-    hBReady hRReady hCompile hClockRoot hCapRoot hLowRoot hFitsHid hClaimWidth
-    G outB decode admit lam finalAt job count pos eval hLoc hred Dg
+          (localGuardFlatSum T v e scalar fixed' bound' emit addr sel cmp family alu w n t p s.pc
+            origStartRow adviceV dst checker innerProcessor (clockRoot m) m
+            (localPadded T depth W0) qDir R wc sz low clock kBus m_lit startRow ν Rc m.log2 pos
+            eval P_loc : ZMod q) := by
+  intro C Nl links free hcap wc sz r depth clock m Rc hdrBound ν hhigh hop hspace hqν hclock
+    low F_aug m_lit hm_lit hb_lit adviceC hcapC cmpC controlC aluC N kBus xStart startRow W0 Lp
+    plan outB qDir M hd fixed hval hMext bank profile hBReady hRReady hPadded hCopies hChecker
+    hProcessor hBudget hwin N' M' hw fixed' pos eval hred bound' Dg
+  have hdeg : 2 ≤ 2 ^ T.degrees.headD T.port := T.two_le_degree
+  have hN_W0 (a) : N.width a ≤ W0 := paddedButterflyWidth_le W0 a
+  have bound (i) : TapeFits T e T.fieldGrowth r depth (T.inputLanes r depth) W0
+      (plan.decoder.write i) :=
+    tapeFits_of_matchesWords e (plan.paths i)
+      (VertexIteration.MatchesAnnotatedWords.matchesWords T (fixed i)) hN_W0
+  rw [← localGuardFlatSum_congr e scalar fixed fixed' bound bound' hw]
+  have hMwidth (i) (a) : (M i).width a < 2 ^ qDir := Nat.lt_of_lt_of_le (hd.width_le W0 hN_W0 i a)
+    ((Nat.le_succ _).trans (Nat.le_pow_clog Nat.one_lt_two _))
+  have hCompile := (compileCeiling_le_localPadded T depth W0).trans hPadded
+  have hLowRoot := two_pow_log2_div_le_clockRoot_pow
+    ((by omega : 0 < 2 * wc + 17).trans_le profile.wordWidth)
+  have hlanes : T.inputLanes r depth ≤ wc + 1 := (Nat.le_add_right ..).trans profile.clockWidth
+  -- The literal advice is not empty, so the coefficient clock is below `2 ^ (wc + 1)`.
+  have hclk : clock.size ≤ wc + 1 := by
+    have hlit : 0 < adviceC.length := by
+      simp only [adviceC, literalAdvice, List.length_ofFn, m_lit, NativeVerifier.packedLayout]
+      positivity
+    exact Nat.size_le.mpr (Nat.lt_of_lt_of_le (by omega)
+      (hcapC.trans (Nat.pow_le_pow_right (by decide) profile.clockWidth)))
+  have hbase (lam) (b) := diagonal_base_bounds e scalar fixed (widthRep T v Lp N.width) checker
+    innerProcessor W0 W0.size (clockRoot m) m (localPadded T depth W0) qDir low clock kBus wc m_lit
+    hdrBound startRow (fun a => Nat.size_le_size (hN_W0 a)) (hlanes.trans Nat.lt_two_pow_self.le)
+    hlanes ((Nat.le_add_left ..).trans profile.clockWidth) profile.busWidth hclk
+    (Nat.size_le.mpr (hm_lit.trans_lt (Nat.pow_lt_pow_succ (by decide)))) hChecker hProcessor lam b
+  let decode := (chargedDecoder T e T.fieldGrowth plan.decoder bound).read
+  let admit : BitString (guessBitCharge T T.fieldGrowth r depth (T.inputLanes r depth) W0) →
+      Prop := fun c => (decode c).isSome
+  let lam := fun c => (decode c).elim [] fun j => (plan.paths j).layouts
+  let finalAt := fun c => decodedLevel T v Lp N.width (decode c)
+  let job := fun c u recv (claim : Claim card m.log2) =>
+    orbitLocalJob e scalar fixed (widthRep T v Lp N.width) emit addr sel cmp family alu w n t p
+      s.pc origStartRow adviceV dst checker innerProcessor W0 (clockRoot m) m
+      (localPadded T depth W0) qDir R wc sz low clock kBus m_lit startRow ν (lam c) c u recv claim
+  let count := fun c u recv claim =>
+    Nat.card {g : BitString (localJobLen (job c u recv claim)) //
+      localJobVerdict (numberedCatalog label T) (2 ^ T.degrees.headD T.port)
+        (desc eBucket eBit bucketMachine) (desc eRelay eBit relayMachine)
+        emit addr sel cmp family alu p dst (job c u recv claim, List.ofFn g) = true}
+  have hLoc (c) (_ : admit c) (dir : DirectoryTape.Rec outB (2 ^ T.degrees.headD T.port) r qDir Rc)
+      (_ : DirectoryTape.PubOK dir) (u) (claim) :
+      privateWeight n P_loc [eLocalJob (job c u (DirectoryTape.recvList (finalAt c) u dir) claim)] =
+        count c u (DirectoryTape.recvList (finalAt c) u dir) claim :=
+    hproc _ ((Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.succ_le_succ
+      (length_eLocalJob_le_diagonalJobLength e scalar fixed _ emit addr sel cmp family alu w n t p
+        s.pc origStartRow adviceV dst checker innerProcessor W0 (clockRoot m) m
+        (localPadded T depth W0) qDir R wc sz low clock kBus m_lit startRow ν _ c _ dir u claim
+        (hbase _ u.1) hlanes hwin)) _)).trans hBudget)
+  have hFitsHid (i) (x) := hidden_le_localPadded e fixed
+    (fun a b h => Fin.ext (by rw [← hlabel a, ← hlabel b, h])) bound hd x (fun _ => rfl) hN_W0 i
+    (bank i x)
+  have hClaimWidth (i) (x) (z) (bits) (c') :=
+    (NativeOwnerSchedule.SelectedBlocks.claim_le_localCopyBound
+      (NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed i)) (RecordFamily.original _)
+      hN_W0 x (bank i x) z bits c').trans_lt hCopies
+  have hCapRoot := hPadded
+  have hClockRoot := le_clockRoot_pow m
   obtain ⟨-, hmemC, hdense⟩ := literalAdvice_spec hm_lit hb_lit
     (fun a ha => diagramImage.zero (2 * n - 1) F_aug.endpointSlot F_aug.diagram.literal ν
       F_aug.endpoint_tape_le a (by
         simpa only [m_lit, NativeVerifier.packedLayout, Nat.add_assoc] using ha))
-  have hN_W0 : ∀ a, N.width a ≤ W0 := fun a => paddedButterflyWidth_le W0 a
   have hlam (c j) (hj : decode c = some j) : lam c = (plan.paths j).layouts := by simp [lam, hj]
   have hdep_regs (c j) (hj : decode c = some j) (u) := by
     have h := runCompactRegs_summandCompactHead_departure e (laneOrders canonicalOrders) scalar
@@ -769,5 +847,183 @@ theorem freeDiagramCoefficient_eq_localGuardFlatSum
       ((departure_of_card_ne_zero (job c u (DirectoryTape.recvList (finalAt c) u rec) claim)
         (map_decide_map_toNat _) hne k).trans
         ((hdep_regs c j hj u).2 k))
+
+section DiagonalScale
+
+variable {K D : Type} [Fintype D] {T : BlockTables K D} {card : ℕ} {iDec tDec : Params}
+  {per C eDir rV hdrBound c_loc d_loc n R sz wc clock clockC m r k Rc pad budget : ℕ}
+  (hscale : DiagonalScale T card iDec tDec per C eDir rV hdrBound c_loc d_loc n R sz wc clock
+    clockC m r k Rc pad budget)
+include hscale
+
+/-- At the diagonal scales, `16 * hdrBound + 32 ≤ n`: the job length is at most `n.sqrt` and at
+least four times the base bound, which has the term `4 * hdrBound + 8`. -/
+private theorem DiagonalScale.header_room : 16 * hdrBound + 32 ≤ n := by
+  have := (four_mul_le_diagonalJobLength ..).trans (hscale.jobs.budget.1.trans n.sqrt_le_self)
+  unfold diagonalBaseLength at this
+  omega
+
+/-- At the diagonal scales, a delimited checker header of at most `hdrBound` bits fits the
+verifier's input. -/
+theorem DiagonalScale.checker_fits {x : List Bool}
+    (h : (Cslib.Encoding.delimit x).length ≤ hdrBound) :
+    2 * ((Cslib.Encoding.delimit x).length + 1) ≤ n := by
+  have := hscale.header_room
+  omega
+
+/-- At the diagonal scales, a processor whose delimited header has at most `hdrBound` bits fits
+the verifier's input. -/
+theorem DiagonalScale.processor_fits {x : List Bool}
+    (h : (Cslib.Encoding.delimit x).length ≤ hdrBound) : 16 * x.length + 64 ≤ n := by
+  have := hscale.header_room
+  have := hscale.large
+  enc_len at h ⊢
+
+end DiagonalScale
+
+open NativeOwnerSchedule in
+/-- **The local guard sum at the diagonal scales.** Let the scales of a diagonal verifier run
+satisfy `DiagonalScale`, with input length `n`, `R` active words, border size `sz`, word width
+`wc`, the verifier's clock `t`, the large clock `clockC`, local clock `m`, suffix `r`, depth `k + 1`
+and record charge `Rc`. Let every scalar of the grid and of the tables occur in `scalar`
+(`hS`, `hR`), let the checker rows and the processors fit in `R` rows (`hcap`), let every exponent
+of the query `ν` fit in `wc` bits (`hqν`), let the headers have at most `hdrBound` bits
+(`hChecker`, `hProcessor`), and let `P_loc` count the accepting witnesses of every local job short
+enough for its budget (`hproc`). Let every network `N` with the widths of the port width
+`W0 = diagonalPortWidth T r k m wc clockC` expand through its width-level plan into summands whose
+directory layouts have extent at most `Rc` (`hexp`), and let the window records have the room
+`DiagonalWindowRoom rV wc low`. Let `eval` reduce the scalar monomials modulo `q` (`hred`). Then
+the number of wiring records of the verifier diagram, modulo `q`, is the local guard sum
+`localGuardFlatSum` of any network `N'` with these widths, for any selection `fixed'` of the
+summands of its plan, at the start row that depends on the advice only through its length.
+
+This is `freeDiagramCoefficient_eq_localGuardFlatSum` with its bounds taken from the scales: the
+input bound, the header bounds, the operands, the clock of the coefficient parser, the word width
+of the verifier's space, the capacity of the literal tape, the bucket bounds, the room of the
+local jobs and the copy bound. -/
+theorem freeDiagramCoefficient_eq_localGuardFlatSum_of_diagonalScale
+    {q : ℕ} {K D : Type} [CommRing K] [Nontrivial K] [Fintype D] [DecidableEq D]
+    (T : BlockTables K D) (v : T.Valid) (e : D ≃ Fin (Fintype.card D)) {card : ℕ}
+    (scalar : Fin card → K) (label : K → ℕ) (hlabel : ∀ i, label (scalar i) = i.val)
+    (hS : ∀ z i, T.grid.scalar z i ∈ Set.range scalar)
+    (hR : ∀ z i u x y, (T.table z).entry i u x y ∈ Set.range scalar)
+    {bucketTapes relayTapes : ℕ} {BQ RQ : Type} [Fintype BQ] [Fintype RQ]
+    (eBucket : BQ ↪ ℕ) (eRelay : RQ ↪ ℕ)
+    (bucketMachine : MultiTapeTM bucketTapes Bool BQ)
+    (relayMachine : MultiTapeTM relayTapes Bool RQ)
+    {bucketThreshold relayThreshold : ℕ}
+    (hBucket : VerifiesOldBucket bucketThreshold bucketMachine)
+    (hRelay : VerifiesOldRelay relayThreshold relayMachine)
+    (emit : EventOutput.Family) (addr : PublicWiring.AddressFamily)
+    (sel : PublicWiring.SelectFamily) (cmp : RowAdjacency.Family)
+    (family : PublicControl.Family) (alu : ExactArithmetic.Family)
+    {rV : ℕ} (w n t : ℕ) (p : List (Instruction .exact rV)) (s : Registers rV)
+    (adviceV : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (dst : Fin 23) (hrV : 1 ≤ rV) (hfit : WriterFits rV (w + 1) n t)
+    (checker innerProcessor : Desc) (src R : ℕ)
+    (origStartRow : List ℕ)
+    (hstart : ∀ c : Fin (rV + 2),
+      origStartRow.getD c.val 0 = (RowAdjacency.columnAt c).observe (some (.next s)))
+    (P_loc : Desc) {c_loc d_loc : ℕ}
+    (hproc : ∀ j : LocalJob, c_loc * ((eLocalJob j).length + 1) ^ d_loc ≤ n ^ 20 →
+      privateWeight n P_loc [eLocalJob j] =
+        (Nat.card {g : BitString (localJobLen j) //
+          localJobVerdict (numberedCatalog label T) (2 ^ T.degrees.headD T.port)
+            (desc eBucket eBit bucketMachine) (desc eRelay eBit relayMachine)
+            emit addr sel cmp family alu p dst (j, List.ofFn g) = true} : ℤ))
+    {iDec tDec : Params} {per C eDir hdrBound sz wc clockC m r k Rc pad budget : ℕ}
+    (hscale : DiagonalScale T card iDec tDec per C eDir rV hdrBound c_loc d_loc n R sz wc t clockC
+      m r k Rc pad budget)
+    (hcap : checkerWordCount (augmentedGraphCircuit emit addr sel cmp family alu w n t p s adviceV
+      dst hfit) n + processorCount (w + 1) n t ≤ R)
+    (ν : Param (n * 2) sz n →₀ ℕ) (hqν : ∀ a, Fits wc (ν a))
+    (hBReady : bucketThreshold ≤ m) (hRReady : relayThreshold ≤ m)
+    (hChecker : (Cslib.Encoding.delimit (eDesc checker)).length ≤ hdrBound)
+    (hProcessor : (Cslib.Encoding.delimit (eDesc innerProcessor)).length ≤ hdrBound) :
+    let low := m.log2 / 20
+    let W0 := diagonalPortWidth T r k m wc clockC
+    let Lp := paddedButterflyLevel (T.inputLanes_two_le v.degrees_ne_nil r (k + 1)
+      (Nat.zero_lt_succ k)) (2 ^ T.degrees.headD T.port)
+    let m_lit := (NativeVerifier.packedLayout sz n (2 * n - 1) R).leaves
+    let kBus := RowAdjacency.busWidth 115 wc 0 clockC
+    let outB := T.outputBases (k + 1) (T.inputLanes r (k + 1))
+    let links := diagonalLinkCount emit addr sel cmp family alu w n t p s.pc dst adviceV.length
+    let startRow := PublicBuses.initialRow kBus
+      (⟨0, (start wc sz n (2 * n - 1) R links 0 fun _ => 0).regs⟩ : Registers 115)
+    (∀ N : Lp.Network K, (∀ a, N.width a = paddedButterflyWidth W0 a) →
+      let plan := T.widthIteration v r (k + 1) Lp N.width
+      ∃ M : (i : plan.Index) → (plan.final i).Network K,
+        T.IterationDecision v r (k + 1) Lp N plan.Index plan.final M plan.paths plan.decoder ∧
+        (∀ i, (plan.paths i).MatchesGridWords T v N (M i) (plan.decoder.write i)) ∧
+        N.value = ∑ i, (M i).value ∧ ∀ i, (DirectoryTape.layout (M i).width).extent ≤ Rc) →
+    (∀ ℓ < 2 ^ T.inputLanes r (k + 1), DiagonalWindowRoom rV wc low
+      (freeWindowForLane emit addr sel cmp family alu w n t p s.pc dst origStartRow adviceV
+        (Cslib.Encoding.delimit (eDesc checker)).length R wc sz (T.inputLanes r (k + 1)) low
+        clockC m_lit ν ℓ)) →
+    ∀ {N' : Lp.Network K}
+      {M' : (i : (T.widthIteration v r (k + 1) Lp N'.width).Index) →
+        ((T.widthIteration v r (k + 1) Lp N'.width).final i).Network K}
+      (hw : ∀ a, N'.width a = paddedButterflyWidth W0 a)
+      (fixed' : ∀ i, ((T.widthIteration v r (k + 1) Lp N'.width).paths i).MatchesGridWords T v
+        N' (M' i) ((T.widthIteration v r (k + 1) Lp N'.width).decoder.write i))
+      (pos : NumberedPosition outB r ≃ Fin (outB * 2 ^ r)) (eval : (Fin card → ℕ) → ℕ),
+      CompressorMatrix.ReducesTo scalar (fun t => (eval t : ZMod q))
+        (Fintype.card (NumberedPosition outB r) * (2 ^ m.log2 - 1) + 1) →
+      let bound' i := tapeFits_of_matchesWords e _
+        (VertexIteration.MatchesAnnotatedWords.matchesWords T (fixed' i))
+        fun a => (hw a).trans_le (paddedButterflyWidth_le W0 a)
+      let Dg := verifierDiagram (src := src) (augmentedExteriorSpec w n t s) hscale.large
+        (hscale.checker_fits hChecker) (hscale.processor_fits hProcessor)
+        (augmentedReadOutputIndex rV (w + 1) n t)
+        (augmentedReadOutputIndex_injective rV (w + 1) n t) hcap
+      ((wiringRecords sz (diagramWords Dg) ν).card : ZMod q) =
+        (localGuardFlatSum T v e scalar fixed' bound' emit addr sel cmp family alu w n t p s.pc
+          origStartRow adviceV dst checker innerProcessor (clockRoot m) m
+          (localPadded T (k + 1) W0) (Nat.clog 2 (T.fieldGrowth ^ (k + 1) * (W0 + 1) + 1)) R wc
+          sz low clockC kBus m_lit startRow ν Rc m.log2 pos eval P_loc : ZMod q) := by
+  intro low W0 Lp m_lit kBus outB links startRow hexp hwin N' M' hw fixed' pos eval hred bound' Dg
+  have hn := hscale.large
+  have ht2 : 2 ≤ t := (by decide : 2 ≤ 4096).trans (hn.trans hscale.inputTime)
+  have hspace : Fits wc (NativeVerifier.space sz n (2 * n - 1) R) := by
+    have := hscale.space
+    fits
+  have hh := hscale.checker_fits hChecker
+  have hp := hscale.processor_fits hProcessor
+  let F := augmentedFreeDiagram emit addr sel cmp family alu w n t p s adviceV dst (by omega) hfit
+    checker innerProcessor src R hn hh hp hcap
+  -- The parser's clock and literal tape take at most `columnParameterBudget` parameters.
+  have hspan : counterSpan (n * 2) sz n ≤ columnParameterBudget (sz + n + wc) :=
+    counterSpan_eq_card (n * 2) sz n ▸ card_signedColumnParam_le (by omega) (by omega)
+  have hclock := (pathTicks_le_of_links_le wc sz (by omega) F.links_add_free_le).trans
+    ((Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left 14 hspan) _) 21).trans
+      hscale.parser)
+  have hhigh := T.inputLanes_two_le v.degrees_ne_nil r (k + 1) (Nat.zero_lt_succ k)
+  let adviceC := literalAdvice m_lit (diagonal_freeDiagram_fits F hspace).1.le
+    (freeDiagramInput (2 * n - 1) F ν) fun a _ =>
+      diagramImage.fits_of_space wc (2 * n - 1) F.endpointSlot F.diagram.literal ν
+        (Fits.of_le (NativeVerifier.records_fit hspace)
+          ((Nat.le_mul_of_pos_right R (show 0 < 2 * n - 1 by omega)).trans
+            (Nat.le_mul_of_pos_right _ (by decide)))) hspace hqν a
+  have hcapC : adviceC.length + clockC ≤ 2 ^ (T.inputLanes r (k + 1) + low) := by
+    simp only [adviceC, literalAdvice, List.length_ofFn]
+    exact (Nat.add_le_add_right (Nat.add_le_add_left hspan _) clockC).trans hscale.tape
+  obtain ⟨M, hd, fixed, hval, hMext⟩ := hexp (freeCoefficientClock (R := K) F ν hhigh
+    T.two_le_degree clockC adviceC hcapC cmp family alu) fun _ => rfl
+  -- The start row depends on the advice only through its length.
+  have hrow := congrArg (fun regs => PublicBuses.initialRow kBus (⟨0, regs⟩ : Registers 115))
+    (diagonal_start_regs emit addr sel cmp family alu w n t p s adviceV dst hfit wc sz
+      (2 * n - 1) R 0 (nativeLayout (augmentedGraphCircuit emit addr sel cmp family alu w n t p s
+        adviceV dst hfit) (checkerCircuitBase checker innerProcessor src n)).consumers
+      (freeDiagramInput (2 * n - 1) F ν))
+  rw [show startRow = _ from hrow.symm]
+  exact freeDiagramCoefficient_eq_localGuardFlatSum T v e scalar label hlabel eBucket
+    eRelay bucketMachine relayMachine hBucket hRelay emit addr sel cmp family alu w n t p s adviceV
+    dst hrV ht2 hfit checker innerProcessor src R hn hh hp origStartRow hstart P_loc hproc hcap ν
+    hhigh hscale.operand hspace hqν hclock hcapC cmp family alu M hd fixed hval hMext
+    (fun i y => PreparedContraction.ScalarBank.ofCovers ((SelectedBlocks.ofMatchesGridWords
+      (fixed i)).scalar_mem_range hS hR (RecordFamily.original _)
+        (SelectedBlocks.ofMatchesGridWords_allFollowGrid _) y))
+    hscale.profile hBReady hRReady hscale.jobs.padded hscale.copies hChecker hProcessor
+    hscale.jobs.budget.2 hwin (fun a => (hw a).symm) fixed' pos eval hred
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob

@@ -44,7 +44,8 @@ Tietäväinen–van Lint–Zinoviev–Leontiev prime-power perfect-code classifi
 
 * The projective Hamming parity-check construction is factored through normalized projective
   columns (`SimplexPoint`), whose cardinality identity (`card_simplexPoint_mul`) and pairwise
-  linear independence (`hammingParityCheck_minWeight_ge_three`) give a direct proof of minimum
+  linear independence
+  (`three_le_card_ne_zero_of_projectiveCheckMatrix_mulVec_eq_zero`) give a direct proof of minimum
   weight `≥ 3` and `1`-perfection.
 -/
 
@@ -114,43 +115,6 @@ lemma exists_binaryRepetition_perfect {α : Type u} [Fintype α] [DecidableEq α
 
 section ProjectiveHamming
 
-/-- Distinct normalized projective columns are pairwise linearly independent, so every nonzero
-vector in the parity-check kernel has Hamming weight at least `3`. -/
-private lemma hammingParityCheck_minWeight_ge_three {F : Type*} [Field F]
-    [DecidableEq F] {n r : ℕ} (eCol : Fin n ≃ SimplexPoint F r)
-    {c : Fin n → F} (hHc : ∀ i : Fin r, ∑ j : Fin n, c j * (eCol j).val i = 0)
-    (hne : c ≠ 0) :
-    3 ≤ codeWordWeight c := by
-  unfold codeWordWeight
-  set S := univ.filter fun j : Fin n => c j ≠ 0
-  have hsum : ∑ j ∈ S, c j • (eCol j).val = 0 := by
-    ext i
-    rw [Finset.sum_apply, Finset.sum_subset (subset_univ S) fun j _ hj =>
-      by simp [show c j = 0 by simpa [S] using hj]]
-    simpa [smul_eq_mul] using hHc i
-  have hpos : 0 < S.card := Nat.pos_of_ne_zero (mt codeWordWeight_eq_zero.mp hne)
-  by_contra hlt
-  rcases (by omega : S.card = 1 ∨ S.card = 2) with hw1 | hw2
-  · obtain ⟨j₀, hj₀⟩ := Finset.card_eq_one.mp hw1
-    have hcj0 : c j₀ ≠ 0 := by simpa [S] using (hj₀ ▸ mem_singleton_self j₀ : j₀ ∈ S)
-    rw [hj₀, Finset.sum_singleton] at hsum
-    obtain ⟨k, hvk, _⟩ := (eCol j₀).property
-    exact hcj0 (by simpa [hvk] using congr_fun hsum k)
-  · obtain ⟨j₁, j₂, hjne, hj12⟩ := Finset.card_eq_two.mp hw2
-    have hcj1 : c j₁ ≠ 0 := by simpa [S] using (hj12 ▸ mem_insert_self j₁ {j₂} : j₁ ∈ S)
-    have hcj2 : c j₂ ≠ 0 := by
-      simpa [S] using (hj12 ▸ mem_insert_of_mem (mem_singleton_self j₂) : j₂ ∈ S)
-    rw [hj12, Finset.sum_pair hjne] at hsum
-    have heq : c j₁ • (eCol j₁).val = (-c j₂) • (eCol j₂).val := by
-      rw [neg_smul]
-      exact eq_neg_of_add_eq_zero_left hsum
-    have hp := (simplexPointProdUnitsEquivNeZero F r).injective
-      (show simplexPointProdUnitsEquivNeZero F r
-          (eCol j₁, Units.mk0 (c j₁) hcj1) =
-        simplexPointProdUnitsEquivNeZero F r
-          (eCol j₂, Units.mk0 (-c j₂) (neg_ne_zero.mpr hcj2)) from Subtype.ext heq)
-    exact hjne (eCol.injective (congrArg Prod.fst hp))
-
 /-- Existence of a `1`-perfect `q`-ary Hamming code of length `(q^r - 1) / (q - 1)` over any
 prime-power alphabet `|α| = p^f`. -/
 lemma exists_hamming_perfect {α : Type u} [Fintype α] [DecidableEq α]
@@ -176,15 +140,7 @@ lemma exists_hamming_perfect {α : Type u} [Fintype α] [DecidableEq α]
   let eCol : Fin n ≃ cols := (Fintype.equivFinOfCardEq hcols_card).symm
   let H : (Fin n → GaloisField p f) →ₗ[GaloisField p f] (Fin r → GaloisField p f) :=
     (projectiveCheckMatrix eCol).mulVecLin
-  have hH_single (j : Fin n) : H (Pi.single j 1) = (eCol j).val := by
-    funext i
-    simp [H, projectiveCheckMatrix, Matrix.mulVec, dotProduct_single]
-  have hH_surj : Function.Surjective H := fun y => by
-    let basis (s : Fin r) : cols :=
-      ⟨Pi.single s 1, s, Pi.single_eq_same s 1, fun j hj => Pi.single_eq_of_ne hj.ne _⟩
-    refine ⟨∑ s : Fin r, y s • Pi.single (eCol.symm (basis s)) 1, ?_⟩
-    ext i
-    simp [map_sum, hH_single, basis, Pi.single_apply]
+  have hH_surj : Function.Surjective H := mulVec_projectiveCheckMatrix_surjective eCol
   let C := LinearMap.ker H
   have hrank : r + Module.finrank (GaloisField p f) C = n := by
     have hs := LinearMap.finrank_range_add_finrank_ker H
@@ -196,12 +152,8 @@ lemma exists_hamming_perfect {α : Type u} [Fintype α] [DecidableEq α]
   have hperfF : IsPerfectCode 1 (univ.filter (· ∈ C)) := by
     refine isPerfectCode_of_minDist_of_card (fun c₁ hc₁ c₂ hc₂ hne => ?_) ?_
     · rw [codeWordDist_sub]
-      exact hammingParityCheck_minWeight_ge_three eCol
-        (fun i => by
-          have hh := congr_fun
-            (LinearMap.mem_ker.mp (C.sub_mem (mem_filter.mp hc₁).2 (mem_filter.mp hc₂).2)) i
-          simpa only [H, projectiveCheckMatrix, Matrix.mulVecLin_apply, Matrix.mulVec,
-            dotProduct_comm, dotProduct, Matrix.of_apply, Pi.zero_apply, mul_comm] using hh)
+      exact three_le_card_ne_zero_of_projectiveCheckMatrix_mulVec_eq_zero eCol
+        (LinearMap.mem_ker.mp (C.sub_mem (mem_filter.mp hc₁).2 (mem_filter.mp hc₂).2))
         (sub_ne_zero.mpr hne)
     · rw [hCcard, hFcard]
       have hvol : ∑ j ∈ range 2, n.choose j * (p ^ f - 1) ^ j = p ^ (f * r) := by

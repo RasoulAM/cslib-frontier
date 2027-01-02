@@ -10,6 +10,7 @@ module
 import CslibFrontier.Algorithms.Reachability.Reingold
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.Amplification
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.BPLAmplification
+import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.Positive
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.USTCON
 import CslibFrontier.Computability.Complexity.Problems.STCON.Completeness
 import CslibFrontier.Computability.Complexity.Problems.STCON.Search
@@ -77,6 +78,16 @@ example : STCON.searchProgram.toNondeterministicQueryMachine.Accepts pathInstanc
 
 example : ¬ STCON.searchProgram.toNondeterministicQueryMachine.Accepts backInstance.encode :=
   fun h => backInstance_notMem ((STCON.accepts_searchProgram_iff _).mp h)
+
+-- The same fair-coin machine has an accepting string on the directed path and none on the
+-- reversed edge. Unlike the undirected walk below, no constant lower bound is promised.
+example : ∃ (k : ℕ) (State : Type) (_ : Finite State) (M : Turing.MultiTapePTM k Bool State)
+    (c d : ℕ), M.RunsInLogSpace encSTCON c d ∧
+      0 < M.acceptCoins pathInstance.encode (Turing.polyClock d pathInstance.encode.length) ∧
+      M.acceptCoins backInstance.encode (Turing.polyClock d backInstance.encode.length) = 0 := by
+  obtain ⟨k, State, hfin, M, c, d, hM, h⟩ := mem_NL_iff_exists_acceptCoins_pos.mp STCON.mem_NL
+  exact ⟨k, State, hfin, M, c, d, hM, (h pathInstance).mp pathInstance_mem,
+    Nat.eq_zero_of_not_pos (fun hp => backInstance_notMem ((h backInstance).mpr hp))⟩
 
 /-- The edge on two vertices, from `0` to `1`. -/
 private def edgeInstance : USTCONInstance where

@@ -258,7 +258,7 @@ theorem polymatroid_list_recovery_barrier_lines {F : Type*} [Field F]
     rw [show y - (fun k => if hk : k = i then 0 else
         (e' (e'.symm fun k => ⟨y k.val, (Fintype.mem_piFinset.1 hy) k.val⟩) ⟨k, hk⟩ : F)) =
       y i • Pi.single i (1 : F) from funext fun k => by by_cases hk : k = i <;> simp [hk]]
-    exact Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton _))
+    exact Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton_self _))
   · rw [hP_card, posSub_eq_sub_of_ge (Nat.pow_le_pow_right (by omega) (by omega))]
     simp only [c, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_pow]
     ring

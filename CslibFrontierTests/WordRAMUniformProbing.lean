@@ -17,15 +17,15 @@ This test file verifies:
 1. Concrete open-addressed probing behavior (`tableQuery`, `tableInsert`, `runTable`, `probeCount`)
    under primary-slot collisions and in-place updates, together with the textbook expected-probe
    bounds (`≤ m / (m - n) ≤ 2` for unsuccessful lookups by [CLRS2009], third edition, Theorem 11.6
-   and Corollary 11.7, pp. 274–276, and for fixed-key successful lookups via the insertion-cost
+   and Corollary 11.7, pp. 274-276, and for fixed-key successful lookups via the insertion-cost
    identity and intermediate bound from the proof of Theorem 11.8, p. 276) and lazy random-oracle
    equivalence in `Cslib.DataStructure.Dictionary.UniformProbing`.
 2. Concrete parameter values, full-cycle stride permutations, pathwise Word-RAM execution
    (`opCode_execWithin`), composable `StateTransitionImpl` certificates over `Basis.exact` and
    `Basis.standard`, end-to-end multi-operation expected complexity (`seq_expected_amortized`)
    charging $O_{c_{\exp}}(1)$ per operation (`expectedOpCharge c_exp`), linear space bound
-   (`space_le`), and expected-step transfer (`expect_idealProbeSteps_le`) in
-   `Cslib.DataStructure.Dictionary.WordRAM.UniformProbing`.
+   (`space_le`), and standard-basis space, charge, and initialization-time checks (`implStandard`)
+   in `Cslib.DataStructure.Dictionary.WordRAM.UniformProbing`.
 -/
 
 public section
@@ -79,7 +79,7 @@ theorem test_pure_collision_and_overwrite :
   decide
 
 /-- Concrete instantiation of the textbook expected-probe bounds (`≤ 2`) for both unsuccessful
-lookups (`[CLRS2009]`, third edition, Theorem 11.6 / Corollary 11.7, pp. 274–276) and fixed-key
+lookups (`[CLRS2009]`, third edition, Theorem 11.6 / Corollary 11.7, pp. 274-276) and fixed-key
 successful lookups (via the insertion-cost identity and intermediate bound from the proof of
 Theorem 11.8, p. 276) on a table of `m = 8` slots with `U = 16` keys and capacity `n_max = 4`. -/
 theorem test_expected_probes_le_two
@@ -203,25 +203,23 @@ theorem test_wordram_charge_bounds :
   rw [charge_of_le le_rfl]
   decide
 
-/-- Concrete instantiation of the standard-basis (`Basis.standard`) certificate and ideal
-uniform-probing expected-step bound (`≤ 3845` steps) at `c_exp = 2`, `U = 16`, `n_max = 2`. -/
-theorem test_wordram_standard_and_collision_bounds :
+/-- Concrete instantiation of the standard-basis (`Basis.standard`) certificate at `c_exp = 2`,
+`U = 16`, `V = 100`, `n_max = 2`, checking its space footprint (`1024`), per-operation charge
+function (`charge 2 2`), and initialization step budget (`3 + setupSteps 2 2 = 3233`). -/
+theorem test_wordram_standard_bounds :
     have hS : Fits 64 (16 + space 2 2) := by decide
     have hU_fit : ∀ u : Fin 16, Fits 64 u.val := fun u => by fin_cases u <;> decide
     have hV : Fits 64 100 := by decide
     have hU : 16 ≤ max 2 4 ^ 2 := by decide
-    (implStandard (V := 100) hS hU_fit hV hU).space = 1024 ∧
-    ∀ (T : Fin (numBuckets 2) → Option (Fin 16 × ℕ)) (u : Fin 16),
-      (otherOccupiedSlots T u).card ≤ 2 →
-      (∑' π : Equiv.Perm (Fin (numBuckets 2)),
-        (PMF.uniformOfFintype (Equiv.Perm (Fin (numBuckets 2)))) π *
-          ((13 * probeCount T u π + hashEvalSteps 2 + 8 : ℕ) : ℝ≥0∞)) ≤ 3845 := by
-  refine ⟨by decide, fun T u hcard => ?_⟩
-  have h := expect_idealProbeSteps_le (c_exp := 2) T u hcard
-  have heq : (hashEvalSteps 2 + 34 : ℝ≥0∞) = 3845 := by
-    have hc : hashEvalSteps 2 = 3811 := by decide
-    rw [hc]
-    norm_num
-  rwa [heq] at h
+    let inst := implStandard (V := 100) hS hU_fit hV hU
+    inst.space = 1024 ∧
+    inst.charge = (fun _ _ => charge 2 2) ∧
+    inst.initTime = 3 + setupSteps 2 2 ∧
+    inst.initTime = 3233 := by
+  have hsetup : setupSteps 2 2 = 3230 := by decide
+  refine ⟨by decide, rfl, rfl, ?_⟩
+  change (3 + (setupSteps 2 2 : ℝ≥0∞)) = 3233
+  rw [hsetup]
+  norm_num
 
 end CslibFrontierTests.WordRAMUniformProbing

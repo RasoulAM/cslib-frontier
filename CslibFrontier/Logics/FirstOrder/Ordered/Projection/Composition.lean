@@ -26,8 +26,11 @@ which is not syntactically `ProjectionFormula.toOrdered` of a decision tree. Ins
 * for quantifier-free projections, each quantifier-free `qfNumericLanguage` guard over
   `Fin (n ^ k)` is translated to `k`-tuples without `BIT` or quantifiers by
   `QFNumeric.onFullTuple` and flattened along `finProdFinEquiv`;
-* in both cases, each input literal of `J` is replaced by the relabeled inner projection formula,
-  negated when the outer literal is negative (`ProjectionFormula.substLiteral`).
+* in both cases, each input literal of `J` is replaced by the inner projection formula with outer
+  variables flattened along `finProdFinEquiv` and outer numeric constants mapped to their canonical
+  `k`-tuple constant tuples (`0 ↦ (0, ..., 0)`, `max ↦ (max, ..., max)`, and `1 ↦ (0, ..., 0, 1)`
+  in `numericLanguage`), negated when the outer literal is negative
+  (`ProjectionFormula.substLiteral`).
 
 The resulting projection interpretations agree with `J.comp I` on every canonical ordered structure,
 so `FullTupleInterpretation.map_congr` and `FullTupleInterpretation.map_comp` identify their image
@@ -106,28 +109,32 @@ theorem realize_pullGuard {β : Type*} {k n : ℕ} [Fact (2 ≤ n)] (hk : 0 < k)
   rw [pullGuard, LHom.realize_onFormula, (emptyFullTuple k).realize_onFormula hk _ v]
   exact LHom.realize_onFormula _ g
 
-/-- Substitute each input literal of an outer `l`-tuple projection by the relabeled inner
-`k`-tuple projection formula, negating when the outer literal is negative. -/
+/-- Substitute each input literal of an outer `l`-tuple projection by the inner `k`-tuple
+projection formula, mapping outer variable coordinates along `finProdFinEquiv` and outer numeric
+constants via `constTuple`, and negating when the outer literal is negative. -/
 def substLiteral {N L L' : Language} {r k l : ℕ}
+    (constTuple : N.Constants → Fin k → N.Constants)
     (pI : ∀ {s : ℕ}, L'.Relations s → ProjectionFormula N L (Fin s × Fin k)) :
-    InputLiteral L' (Fin r × Fin l) → ProjectionFormula N L (Fin r × Fin (l * k))
+    InputLiteral N L' (Fin r × Fin l) → ProjectionFormula N L (Fin r × Fin (l * k))
   | .const b => .leaf (.const b)
   | .rel S args neg =>
-    let q := (pI S).relabel fun ⟨b, i⟩ =>
-      let (a, j) := args b
-      (a, finProdFinEquiv (j, i))
+    let q := (pI S).substVar fun ⟨b, i⟩ =>
+      match args b with
+      | .var (a, j) => .var (a, finProdFinEquiv (j, i))
+      | .const c => .const (constTuple c i)
     if neg then q.not else q
 
 /-- Substituting quantifier-free inner projections for outer input literals produces a
 quantifier-free projection formula. -/
 theorem isQF_substLiteral {N L L' : Language} {r k l : ℕ}
+    (constTuple : N.Constants → Fin k → N.Constants)
     {pI : ∀ {s : ℕ}, L'.Relations s → ProjectionFormula N L (Fin s × Fin k)}
     (hpI : ∀ {s : ℕ} (S : L'.Relations s), (pI S).IsQF)
-    (lit : InputLiteral L' (Fin r × Fin l)) :
-    (substLiteral pI lit).IsQF := by
+    (lit : InputLiteral N L' (Fin r × Fin l)) :
+    (substLiteral constTuple pI lit).IsQF := by
   cases lit with
   | const => trivial
-  | rel S _ _ => exact ProjectionFormula.IsQF.ite ((hpI S).relabel _).not ((hpI S).relabel _)
+  | rel S _ _ => exact ProjectionFormula.IsQF.ite ((hpI S).substVar _).not ((hpI S).substVar _)
 
 end ProjectionFormula
 
@@ -135,10 +142,78 @@ namespace Ordered
 
 namespace FullTupleInterpretation
 
+/-- Canonical `k`-tuple of `numericLanguage` constants encoding each outer numeric constant
+(`0 ↦ (0, ..., 0)`, `1 ↦ (0, ..., 0, 1)`, `max ↦ (max, ..., max)`). -/
+private def numericConstTuple (k : ℕ) :
+    numericLanguage.Constants → Fin k → numericLanguage.Constants
+  | .zero, _ => .zero
+  | .one, i => if i.val + 1 = k then .one else .zero
+  | .max, _ => .max
+
+/-- Canonical `k`-tuple of `qfNumericLanguage` constants encoding each outer endpoint constant
+(`0 ↦ (0, ..., 0)`, `max ↦ (max, ..., max)`). -/
+private def qfNumericConstTuple (k : ℕ) :
+    qfNumericLanguage.Constants → Fin k → qfNumericLanguage.Constants
+  | .inl .zero, _ => .inl .zero
+  | .inl .max, _ => .inl .max
+  | .inr c, _ => Empty.elim c
+
+private theorem lexEquiv_numericConstTuple {k n : ℕ} [Fact (2 ≤ n)] (hk : 0 < k)
+    (c : numericLanguage.Constants) :
+    letI : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
+    lexEquiv (fun i : Fin k => constantMap (M := Fin n) (numericConstTuple k c i)) =
+      constantMap (M := Fin (n ^ k)) c := by
+  let : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
+  cases c with
+  | zero =>
+    exact Fin.ext (by
+      change lexRank (tupleZero (n := n) (k := k)) = 0
+      exact lexRank_tupleZero)
+  | max =>
+    exact Fin.ext (by
+      change lexRank (tupleMax (n := n) (k := k)) = n ^ k - 1
+      exact lexRank_tupleMax)
+  | one =>
+    obtain ⟨k', rfl⟩ := Nat.exists_eq_succ_of_ne_zero hk.ne'
+    have htuple : (fun i : Fin (k' + 1) =>
+        constantMap (M := Fin n) (numericConstTuple (k' + 1) .one i)) =
+        tupleOne (n := n) (k := k') := by
+      funext i
+      by_cases hi : i = Fin.last k'
+      · subst hi
+        simp only [numericConstTuple, Fin.val_last, ↓reduceIte, tupleOne, constantMap]
+        exact Fin.ext rfl
+      · have hne : i.val + 1 ≠ k' + 1 := fun h => hi (Fin.ext (Nat.succ.inj h))
+        simp only [numericConstTuple, hne, ↓reduceIte, tupleOne, hi, constantMap, tupleZero]
+        exact Fin.ext rfl
+    exact Fin.ext (by
+      change lexRank (fun i : Fin (k' + 1) =>
+        constantMap (M := Fin n) (numericConstTuple (k' + 1) .one i)) = 1
+      rw [htuple]
+      exact lexRank_tupleOne)
+
+private theorem lexEquiv_qfNumericConstTuple {k n : ℕ} [Fact (2 ≤ n)] (hk : 0 < k)
+    (c : qfNumericLanguage.Constants) :
+    letI : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
+    lexEquiv (fun i : Fin k => constantMap (M := Fin n) (qfNumericConstTuple k c i)) =
+      constantMap (M := Fin (n ^ k)) c := by
+  let : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
+  rw [← constantMap_qfNumericConstToNumeric c]
+  have h : (fun i : Fin k => constantMap (M := Fin n) (qfNumericConstTuple k c i)) =
+      fun i : Fin k => constantMap (M := Fin n)
+        (numericConstTuple k (qfNumericConstToNumeric c) i) := by
+    funext i
+    rw [← constantMap_qfNumericConstToNumeric]
+    rcases c with (c | c)
+    · cases c <;> rfl
+    · exact Empty.elim c
+  rw [h]
+  exact lexEquiv_numericConstTuple hk (qfNumericConstToNumeric c)
+
 /-- Syntactic projection witness for the composite of an `l`-dimensional projection formula `pJ`
 with `k`-dimensional projection formulas `pI`: guards are pulled back through
 `ProjectionFormula.pullGuard k` and flattened along `finProdFinEquiv`, while leaves substitute `pI`
-negated according to polarity. -/
+with canonical constant tuples and polarity preserved. -/
 noncomputable def compProjection {L L' : Language} {r k l : ℕ}
     (pJ : ProjectionFormula numericLanguage L' (Fin r × Fin l))
     (pI : ∀ {s : ℕ}, L'.Relations s → ProjectionFormula numericLanguage L (Fin s × Fin k)) :
@@ -146,12 +221,13 @@ noncomputable def compProjection {L L' : Language} {r k l : ℕ}
   pJ.subst
     (fun g => (ProjectionFormula.pullGuard k g).relabel
       fun ⟨⟨a, j⟩, i⟩ => (a, finProdFinEquiv (j, i)))
-    (ProjectionFormula.substLiteral pI)
+    (ProjectionFormula.substLiteral (numericConstTuple k) pI)
 
 /-- Syntactic quantifier-free projection witness for the composite of an `l`-dimensional
 `qfNumericLanguage` projection formula `qJ` with `k`-dimensional `qfNumericLanguage` projection
 formulas `qI`: guards are translated to `k`-tuples by `QFNumeric.onFullTuple k` and flattened along
-`finProdFinEquiv`, while leaves substitute `qI` negated according to polarity. -/
+`finProdFinEquiv`, while leaves substitute `qI` with canonical endpoint constant tuples and
+polarity preserved. -/
 noncomputable def compQFProjection {L L' : Language} {r k l : ℕ}
     (qJ : ProjectionFormula qfNumericLanguage L' (Fin r × Fin l))
     (qI : ∀ {s : ℕ}, L'.Relations s → ProjectionFormula qfNumericLanguage L (Fin s × Fin k)) :
@@ -159,7 +235,7 @@ noncomputable def compQFProjection {L L' : Language} {r k l : ℕ}
   qJ.subst
     (fun g => (QFNumeric.onFullTuple k g).relabel
       fun ⟨⟨a, j⟩, i⟩ => (a, finProdFinEquiv (j, i)))
-    (ProjectionFormula.substLiteral qI)
+    (ProjectionFormula.substLiteral (qfNumericConstTuple k) qI)
 
 /-- `compQFProjection` preserves quantifier-freeness when both projection formulas are
 quantifier-free. -/
@@ -169,7 +245,7 @@ theorem isQF_compQFProjection {L L' : Language} {r k l : ℕ}
     (hqJ : qJ.IsQF) (hqI : ∀ {s : ℕ} (S : L'.Relations s), (qI S).IsQF) :
     (compQFProjection qJ qI).IsQF :=
   hqJ.subst _ _ (fun _ hg => (QFNumeric.isQF_onFullTuple hg).relabel _)
-    (ProjectionFormula.isQF_substLiteral hqI)
+    (ProjectionFormula.isQF_substLiteral (qfNumericConstTuple k) hqI)
 
 private theorem flattenTuple_comp_relabel {r k l n : ℕ} (v : Fin r → Fin l → Fin k → Fin n) :
     ((fun p : Fin r × Fin (l * k) => flattenTuple (v p.1) p.2) ∘
@@ -181,41 +257,60 @@ private theorem flattenTuple_comp_relabel {r k l n : ℕ} (v : Fin r → Fin l �
 private theorem realize_toOrdered_subst_toNumeric {L : Language} {α : Type*} {n : ℕ}
     [Fact (2 ≤ n)] [L.Structure (Fin n)] (q : ProjectionFormula qfNumericLanguage L α)
     (y : α → Fin n) :
-    ((q.subst toNumeric .leaf).toOrdered).Realize y ↔ q.toFormula.Realize y := by
+    ((q.subst toNumeric fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered).Realize y ↔
+      q.toFormula.Realize y := by
   rw [ProjectionFormula.realize_toOrdered, ← ProjectionFormula.realize_toFormula,
-    ProjectionFormula.realize_subst toNumeric .leaf y y (fun g => realize_toNumeric_formula g y)
-      (fun l => ProjectionFormula.realize_toFormula_leaf l y)]
+    ProjectionFormula.realize_subst toNumeric (fun l => .leaf (l.mapConst qfNumericConstToNumeric))
+      y y (fun g => realize_toNumeric_formula g y)
+      (fun l => (ProjectionFormula.realize_toFormula_leaf _ y).trans
+        (InputLiteral.realize_mapConst _ constantMap_qfNumericConstToNumeric l y))]
 
 private theorem realize_substLiteral {N L L' : Language} [L'.IsRelational] {r k l n : ℕ}
     [Fact (2 ≤ n)] [N.Structure (Fin n)] [L.Structure (Fin n)]
-    {I : FullTupleInterpretation L L' k} (hk : 0 < k)
+    {I : FullTupleInterpretation L L' k}
+    [N.Structure (Fin (n ^ k))]
+    (constTuple : N.Constants → Fin k → N.Constants)
+    (hconst : ∀ c : N.Constants,
+      lexEquiv (fun i : Fin k => constantMap (M := Fin n) (constTuple c i)) =
+        constantMap (M := Fin (n ^ k)) c)
     (pI : ∀ {s : ℕ}, L'.Relations s → ProjectionFormula N L (Fin s × Fin k))
     (hI : ∀ {s : ℕ} (S : L'.Relations s) (y : Fin s × Fin k → Fin n),
       (pI S).toFormula.Realize y ↔ (I.rel S).Realize y)
-    (v : Fin r → Fin l → Fin k → Fin n) (lit : InputLiteral L' (Fin r × Fin l)) :
-    ((ProjectionFormula.substLiteral pI lit).toFormula).Realize
+    (v : Fin r → Fin l → Fin k → Fin n) (lit : InputLiteral N L' (Fin r × Fin l)) :
+    ((ProjectionFormula.substLiteral constTuple pI lit).toFormula).Realize
         (fun p => flattenTuple (v p.1) p.2) ↔
       letI := I.inputStructure (n := n)
-      letI : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
       lit.Realize (fun q => lexEquiv (v q.1 q.2)) := by
   let := I.inputStructure (n := n)
-  let : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
   cases lit with
   | const b =>
     simp [ProjectionFormula.substLiteral, ProjectionFormula.realize_toFormula_leaf,
       InputLiteral.realize_const]
   | rel S args neg =>
     have hpos :
-        (((pI S).relabel fun ⟨b, i⟩ =>
-            let (a, j) := args b
-            (a, finProdFinEquiv (j, i))).toFormula).Realize
+        (((pI S).substVar fun ⟨b, i⟩ =>
+            match args b with
+            | .var (a, j) => .var (a, finProdFinEquiv (j, i))
+            | .const c => .const (constTuple c i)).toFormula).Realize
             (fun p => flattenTuple (v p.1) p.2) ↔
-          RelMap S (fun b => lexEquiv (v (args b).1 (args b).2)) := by
-      rw [ProjectionFormula.realize_relabel, hI S]
-      change (I.rel S).Realize _ ↔
-        (I.rel S).Realize (fun p => lexEquiv.symm (lexEquiv (v (args p.1).1 (args p.1).2)) p.2)
-      exact iff_of_eq (congrArg (I.rel S).Realize (funext fun ⟨b, i⟩ => by
-        simp [flattenTuple_apply]))
+          RelMap S (fun b => (args b).eval (fun q => lexEquiv (v q.1 q.2))) := by
+      rw [ProjectionFormula.realize_substVar, hI S]
+      have harg :
+          (fun p : Fin _ × Fin k =>
+            (match args p.1 with
+              | .var (a, j) => LiteralArg.var (a, finProdFinEquiv (j, p.2))
+              | .const c => LiteralArg.const (constTuple c p.2)).eval
+              (fun q : Fin r × Fin (l * k) => flattenTuple (v q.1) q.2)) =
+            fun p : Fin _ × Fin k =>
+              lexEquiv.symm ((args p.1).eval (fun q : Fin r × Fin l => lexEquiv (v q.1 q.2)))
+                p.2 := by
+        funext ⟨b, i⟩
+        cases args b with
+        | var p =>
+          simp only [LiteralArg.eval_var, flattenTuple_apply, Equiv.symm_apply_apply]
+        | const c =>
+          simp only [LiteralArg.eval_const, ← hconst c, Equiv.symm_apply_apply]
+      exact iff_of_eq (congrArg (I.rel S).Realize harg)
     cases neg with
     | false => simp [ProjectionFormula.substLiteral, hpos, InputLiteral.realize_rel_false]
     | true => simp [ProjectionFormula.substLiteral, hpos, InputLiteral.realize_rel_true]
@@ -240,7 +335,7 @@ theorem realize_compProjection {L L' : Language} [L'.IsRelational] {r k l n : �
   refine ProjectionFormula.realize_subst _ _
     (fun p : Fin r × Fin l => lexEquiv (v p.1 p.2))
     (fun p : Fin r × Fin (l * k) => flattenTuple (v p.1) p.2) ?_
-    (realize_substLiteral hk pI
+    (realize_substLiteral (numericConstTuple k) (lexEquiv_numericConstTuple hk) pI
       (fun S y => ((pI S).realize_toFormula y).trans
         (((pI S).realize_toOrdered y).symm.trans (iff_of_eq (congrArg (·.Realize y) (hI S).symm))))
       v) pJ
@@ -254,13 +349,18 @@ theorem realize_compQFProjection {L L' : Language} [L'.IsRelational] {r k l n : 
     [Fact (2 ≤ n)] [L.Structure (Fin n)] {I : FullTupleInterpretation L L' k} (hk : 0 < k)
     {qJ : ProjectionFormula qfNumericLanguage L' (Fin r × Fin l)} (hqJ : qJ.IsQF)
     (qI : ∀ {s : ℕ}, L'.Relations s → ProjectionFormula qfNumericLanguage L (Fin s × Fin k))
-    (hI : ∀ {s : ℕ} (S : L'.Relations s), I.rel S = ((qI S).subst toNumeric .leaf).toOrdered)
+    (hI : ∀ {s : ℕ} (S : L'.Relations s),
+      I.rel S = ((qI S).subst toNumeric
+        fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered)
     (v : Fin r → Fin l → Fin k → Fin n) :
-    (((compQFProjection qJ qI).subst toNumeric .leaf).toOrdered).Realize
+    (((compQFProjection qJ qI).subst toNumeric
+        fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered).Realize
         (fun p => flattenTuple (v p.1) p.2) ↔
       letI := I.inputStructure (n := n)
       letI : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
-      ((qJ.subst toNumeric .leaf).toOrdered).Realize (fun p => lexEquiv (v p.1 p.2)) := by
+      ((qJ.subst toNumeric
+          fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered).Realize
+        (fun p => lexEquiv (v p.1 p.2)) := by
   let := I.inputStructure (n := n)
   let : Fact (2 ≤ n ^ k) := ⟨two_le_pow (n := n) hk⟩
   rw [realize_toOrdered_subst_toNumeric, realize_toOrdered_subst_toNumeric]
@@ -268,7 +368,7 @@ theorem realize_compQFProjection {L L' : Language} [L'.IsRelational] {r k l n : 
   refine ProjectionFormula.realize_subst_of_isQF hqJ _ _
     (fun p : Fin r × Fin l => lexEquiv (v p.1 p.2))
     (fun p : Fin r × Fin (l * k) => flattenTuple (v p.1) p.2) ?_
-    (realize_substLiteral hk qI
+    (realize_substLiteral (qfNumericConstTuple k) (lexEquiv_qfNumericConstTuple hk) qI
       (fun S y => (realize_toOrdered_subst_toNumeric (qI S) y).symm.trans
         (iff_of_eq (congrArg (·.Realize y) (hI S).symm))) v)
   intro g hg
@@ -336,7 +436,7 @@ theorem IsQFProjection.comp {L L' L'' : Language} [L'.IsRelational] {k l : ℕ}
 /-- The one-dimensional identity full-tuple interpretation: each relation is its own positive input
 literal on the single coordinate. -/
 noncomputable def id (L : Language) : FullTupleInterpretation L L 1 :=
-  ofQFProjection fun R => .leaf (.rel R (fun i => (i, 0)) false)
+  ofQFProjection fun R => .leaf (.rel R (fun i => .var (i, 0)) false)
 
 /-- `FullTupleInterpretation.id L` is a quantifier-free projection. -/
 theorem isQFProjection_id (L : Language) : (FullTupleInterpretation.id L).IsQFProjection :=

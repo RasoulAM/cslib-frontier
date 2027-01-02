@@ -89,14 +89,14 @@ example :
 
 /-- Concrete and general check of `shoupStepInput_shoupPackMasks` at `(b = 2, s = 1, t = 5,
 iStar = 4)` on non-trivial `x` and `T`: packing restores the template mask row
-`BitString.listRow 2 (padicValNat 2 4) T ++ shoupChunk 2 1 4 x` directly at step `4`. -/
+`BitString.listRow 2 (trailingZeros 4) T ++ shoupChunk 2 1 4 x` directly at step `4`. -/
 example :
     let step : List Bool → List Bool := fun w => w.take 2
     let x := [true, false, true, true, false, false, true]
     let T := [true, false, false, true, true, true]
     let masks := shoupPackMasks 2 1 5 4 step x T
     shoupStepInput 2 1 masks x 4 (shoupState 2 1 step masks x 3) =
-      BitString.listRow 2 (padicValNat 2 4) T ++ shoupChunk 2 1 4 x := by
+      BitString.listRow 2 (trailingZeros 4) T ++ shoupChunk 2 1 4 x := by
   refine shoupStepInput_shoupPackMasks (fun w => w.take 2) (fun w hw => by simp [hw])
     (by decide) (by decide) _ _
 

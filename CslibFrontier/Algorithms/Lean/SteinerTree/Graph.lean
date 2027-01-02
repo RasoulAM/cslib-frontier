@@ -264,7 +264,9 @@ theorem expandEdges_subset (P : ∀ u v : V, G.Walk u v) (T : List (V × V)) :
 theorem reachable_expandEdges (P : ∀ u v : V, G.Walk u v) {T : List (V × V)} {a b : V}
     (h : Relation.EqvGen (fun x y => (x, y) ∈ T) a b) :
     (fromEdgeSet (↑(expandEdges P T) : Set (Sym2 V))).Reachable a b := by
-  refine (reachable_is_equivalence _).eqvGen_iff.mp (h.mono fun x y hxy => ?_)
+  refine (Equivalence.of_isEquiv
+    (fromEdgeSet (↑(expandEdges P T) : Set (Sym2 V))).Reachable).eqvGen_iff.mp
+    (h.mono fun x y hxy => ?_)
   refine ⟨(P x y).transfer _ fun e he => ?_⟩
   rw [edgeSet_fromEdgeSet]
   refine ⟨List.mem_toFinset.2 (List.mem_flatMap.2 ⟨(x, y), hxy, he⟩), ?_⟩

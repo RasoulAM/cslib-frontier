@@ -16,10 +16,11 @@ public import CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.Subfield
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.SubfieldObstruction
 
 /-!
-# Capacity-Approaching Proximity Gaps, Field-Size Thresholds, and IOPP Round-by-Round Soundness
+# Capacity-Approaching Proximity Gaps, Field-Size Thresholds, and IOPP Soundness Building Blocks
 
 Umbrella module re-exporting the unconditional proximity-gap dichotomy and capacity-regime IOPP
-round-by-round soundness theory complementing `FoldedRSProximityGaps` and `ProximityGap`:
+algebraic building blocks and bad-challenge bounds complementing `FoldedRSProximityGaps` and
+`ProximityGap`:
 
 * `CritesStewart`: Crites–Stewart (CRYPTO 2026 / ePrint 2025/2046) out-of-domain `(X - β)`
   quotient reduction showing line CA and WHIR MCA with small error imply classical Reed–Solomon
@@ -38,10 +39,11 @@ round-by-round soundness theory complementing `FoldedRSProximityGaps` and `Proxi
   `d_u * C(n, a) / Q`, exact MDS overlap-variance Paley–Zygmund lower bound, exact capacity
   field-size threshold `Q = Θ(C(n, k + 1))`, fixed-far-basepoint lower bound, and polynomial-field
   (`Q ≥ n^3`) breakdown near capacity.
-* `BundleIOPPSoundness`: capacity-regime round-by-round soundness building blocks for `m`-ary
-  bundle-preserving FRI (exact weight-averaging pullback, zero-loss RBR step, exact consistency-tree
-  query identity, and telescoping zero-drift / quasilinear-drift error sums), 4-stage STIR
-  iterations (capacity OOD collapse, multipoint quotient pullback, shift query bound, degree
-  correction), and WHIR constrained multilinear sumcheck (exact MLE fold decomposition and
-  `p`-independent multi-constraint RBR lifting).
+* `BundleIOPPSoundness`: capacity-regime algebraic building blocks and bad-challenge bounds for
+  `m`-ary bundle-preserving FRI (exact weight-averaging pullback, single- and multi-round
+  adversarial-oracle commit bad-challenge bounds via `frs_mutual_list_bijection`, and
+  consistency-tree query soundness with final-codeword check), 4-stage STIR iteration building
+  blocks (capacity OOD collapse, multipoint quotient pullback, shift query cardinality bound,
+  degree correction), and WHIR monomial multilinear evaluation (`whirEval`) with `p`-independent
+  multi-constraint bad-challenge bounds.
 -/

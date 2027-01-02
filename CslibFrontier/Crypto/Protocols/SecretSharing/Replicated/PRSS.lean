@@ -129,7 +129,7 @@ private theorem listXor_filter_ofFn {α : Type*} {m : ℕ} (n : ℕ)
     BitString.listXor n (((List.ofFn f).filter p).map g) =
       List.ofFn (∑ i : Fin m, if p (f i) then BitString.ofList n (g (f i)) else 0) := by
   rw [listXor_eq_ofFn_sum_list, List.map_map, ← List.sum_ofFn,
-    List.ofFn_comp' (g := fun a => if p a then BitString.ofList n (g a) else 0)]
+    List.ofFn_comp (g := fun a => if p a then BitString.ofList n (g a) else 0)]
   congr 1
   induction List.ofFn f with
   | nil => rfl
@@ -655,7 +655,7 @@ theorem przsWord_xor_sum_eq_zero {family : List Bool → List Bool → List Bool
     BitString.listXor n ((List.ofFn (Fintype.equivFin Party).symm).map fun i =>
         przsWordShare family A c n keys i query) =
       List.replicate n false := by
-  rw [← List.ofFn_comp', BitString.listXor_eq_ofFn_sum,
+  rw [← List.ofFn_comp, BitString.listXor_eq_ofFn_sum,
     Equiv.sum_comp (Fintype.equivFin Party).symm
       (fun i => BitString.ofList n (przsWordShare family A c n keys i query))]
   simpa only [przsWordShare, hq, ↓reduceIte, listXor_filter_ofFn, BitString.ofList_ofFn] using
@@ -691,7 +691,7 @@ theorem przsThresholdIdeal_xor_sum_eq_zero
     BitString.listXor n ((List.ofFn (Fintype.equivFin (Fin (t + 2))).symm).map fun i =>
         przsThresholdIdealOracle family B n keysVis table i query) =
       List.replicate n false := by
-  rw [← List.ofFn_comp', BitString.listXor_eq_ofFn_sum,
+  rw [← List.ofFn_comp, BitString.listXor_eq_ofFn_sum,
     Equiv.sum_comp (Fintype.equivFin (Fin (t + 2))).symm
       (fun i => BitString.ofList n (przsThresholdIdealOracle family B n keysVis table i query))]
   simpa only [przsThresholdIdealOracle, hq, ↓reduceIte, BitString.listXor_pair, ← List.ofFn_id,

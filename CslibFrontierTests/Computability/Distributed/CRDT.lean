@@ -551,22 +551,111 @@ theorem positive_monotone_queries_instantiated :
    semilatticeCoordinationFreeConsistent_gsetMem (Fin 3) 5,
    semilatticeCoordinationFreeConsistent_gsetFilterImage (Fin 3) _ _⟩
 
-/-- Concrete `Fin 2` full-gossip execution verifying `emitted_eq_global_of_monotone` for
+/-- Concrete `Fin 2` distinct-pairs gossip execution verifying `emitted_eq_global_of_monotone` for
 `gcounterThresholdEmit 2`: neither partitioned replica initially reaches threshold `2` (`1 < 2`),
-and after full gossip `[(0, 1), (1, 0), (0, 0), (1, 1)]` both replicas emit `{()}`. -/
+after distinct-pair merges `[(0, 1), (1, 0)]` (no self-loops) both replicas emit `{()}`, a `Fin 1`
+network converges on `hops = []`, and a one-way `Fin 2` schedule `[(0, 1)]` fails to converge
+replica `0` (negative witness for `hcovers`). -/
 example :
     let cfg : Fin 2 → GCounter (Fin 2) := fun i =>
       if i = 0 then (GCounter.zero (Fin 2)).inc 0 else (GCounter.zero (Fin 2)).inc 1
-    let hops : List (Fin 2 × Fin 2) := [(0, 1), (1, 0), (0, 0), (1, 1)]
+    let hops : List (Fin 2 × Fin 2) := [(0, 1), (1, 0)]
+    let cfg1 : Fin 1 → GCounter (Fin 1) := fun _ => (GCounter.zero (Fin 1)).inc 0
     (initIrrevocableState (gcounterThresholdEmit 2) cfg).emitted 0 = ∅ ∧
     (initIrrevocableState (gcounterThresholdEmit 2) cfg).emitted 1 = ∅ ∧
     (runGossipEmit (gcounterThresholdEmit 2) cfg hops).emitted 0 = {()} ∧
-    (runGossipEmit (gcounterThresholdEmit 2) cfg hops).emitted 1 = {()} := by
-  intro cfg hops
-  have hcovers : ∀ src dst : Fin 2, (src, dst) ∈ hops := by decide
+    (runGossipEmit (gcounterThresholdEmit 2) cfg hops).emitted 1 = {()} ∧
+    (runGossipEmit (gcounterThresholdEmit 1) cfg1 []).emitted 0 =
+      gcounterThresholdEmit 1 (globalMergedState cfg1) ∧
+    (runGossipEmit (gcounterThresholdEmit 2) cfg [(0, 1)]).emitted 0 ≠
+      gcounterThresholdEmit 2 (globalMergedState cfg) := by
+  intro cfg hops cfg1
+  have hcovers : ∀ src dst : Fin 2, src ≠ dst → (src, dst) ∈ hops := by decide
   have h0 := emitted_eq_global_of_monotone (monotone_gcounterThresholdEmit 2) cfg hcovers 0
   have h1 := emitted_eq_global_of_monotone (monotone_gcounterThresholdEmit 2) cfg hcovers 1
-  refine ⟨by decide, by decide, h0.2.trans (by decide), h1.2.trans (by decide)⟩
+  have hfin1 := emitted_eq_global_of_monotone (monotone_gcounterThresholdEmit 1) cfg1
+    (hops := []) (fun src dst hne => absurd (Subsingleton.elim src dst) hne) 0
+  refine ⟨by decide, by decide, h0.2.trans (by decide), h1.2.trans (by decide), hfin1.2, by decide⟩
+
+/-- Asynchronous `CvRDT.gossipLTS` bridge witness on the `Fin 3` ring `0 → 1 → 2 → 0` over
+`GSet (Fin 3)` starting from `cfg i = {i}`:
+* Positive: sending all three packets concurrently before merging all three reaches
+  `![{0, 2}, {0, 1}, {1, 2}]` in `CvRDT.gossipLTS`, where
+  `monotone_le_globalMergedState_of_gossipLTS` bounds every monotone query `gsetMemEmit 0` by
+  `globalMergedState cfg`, and `gossipReplicaStates_reachable_gossipLTS` embeds `[(0, 1), (1, 2)]`
+  into `CvRDT.gossipLTS`.
+* Negative: no instantaneous pairwise-merge schedule `hops` in `gossipReplicaStates` can reach
+  `![{0, 2}, {0, 1}, {1, 2}]` from `fun i => {i}`. -/
+theorem gossipLTS_concurrent_ring_witness :
+    let gsetC := gsetCvRDT (Fin 3)
+    let s0 : GossipState (Fin 3) Unit (Finset (Fin 3)) :=
+      ⟨fun i => {i}, fun _ => ∅, 0, ∅, fun _ => ∅⟩
+    let p01 : GossipPacket (Fin 3) Unit (Finset (Fin 3)) := ⟨1, {0}, ∅⟩
+    let p12 : GossipPacket (Fin 3) Unit (Finset (Fin 3)) := ⟨2, {1}, ∅⟩
+    let p20 : GossipPacket (Fin 3) Unit (Finset (Fin 3)) := ⟨0, {2}, ∅⟩
+    let xl : List (GossipAction (Fin 3) Unit (Fin 3) (Finset (Fin 3))) :=
+      [.send 0 1, .send 1 2, .send 2 0,
+       .mergeConsume p01, .mergeConsume p12, .mergeConsume p20]
+    let target : Fin 3 → Finset (Fin 3) := fun i =>
+      match i with | 0 => {0, 2} | 1 => {0, 1} | 2 => {1, 2}
+    ((gsetC.gossipRun s0 xl).replica = target ∧
+      ∀ p, gsetMemEmit (0 : Fin 3) ((gsetC.gossipRun s0 xl).replica p) ⊆
+        gsetMemEmit (0 : Fin 3) (globalMergedState s0.replica)) ∧
+    (∃ xl' s', (gsetC.gossipLTS ringGraph3).MTr s0 xl' s' ∧
+      s'.replica = gossipReplicaStates s0.replica [(0, 1), (1, 2)]) ∧
+    (∀ hops : List (Fin 3 × Fin 3),
+      gossipReplicaStates (fun i : Fin 3 => ({i} : Finset (Fin 3))) hops ≠ target) := by
+  intro gsetC s0 p01 p12 p20 xl target
+  have hvalid : gsetC.gossipValidTrace ringGraph3 s0 xl := by
+    simp only [s0, p01, p12, p20, xl, ringGraph3, CvRDT.gossipValidTrace,
+      CvRDT.GossipEnabled, CvRDT.gossipStep, Multiset.mem_cons]
+    decide
+  have hmtr : (gsetC.gossipLTS ringGraph3).MTr s0 xl (gsetC.gossipRun s0 xl) :=
+    (gsetC.gossipLTS_mTr_iff ringGraph3 s0 xl _).mpr ⟨hvalid, rfl⟩
+  have hnoupd : ∀ act ∈ xl, ∀ p uid op, act ≠ .update p uid op := by
+    intro act hact p uid op h
+    simp only [xl, List.mem_cons, List.not_mem_nil, or_false] at hact
+    rcases hact with rfl | rfl | rfl | rfl | rfl | rfl <;> nomatch h
+  have hrep : (gsetC.gossipRun s0 xl).replica = target := by
+    funext i
+    fin_cases i <;> decide
+  obtain ⟨xl', s', hmtr', _, hrep'⟩ :=
+    gossipReplicaStates_reachable_gossipLTS gsetC (G := ringGraph3) s0 [(0, 1), (1, 2)]
+      (by decide)
+  refine ⟨⟨hrep, fun p => monotone_le_globalMergedState_of_gossipLTS gsetC hmtr hnoupd
+    (by simp [s0]) (monotone_gsetMemEmit (0 : Fin 3)) p⟩, ⟨xl', s', hmtr', hrep'⟩, ?_⟩
+  intro hops heq
+  have hinv : ∀ (l : List (Fin 3 × Fin 3)) (f : Fin 3 → Finset (Fin 3)),
+      ¬ (∀ p : Fin 3, (f p).card = 2 ∧ ∀ q, q ≠ p → f p ≠ f q) →
+      ¬ (∀ p : Fin 3,
+        (gossipReplicaStates f l p).card = 2 ∧
+          ∀ q, q ≠ p → gossipReplicaStates f l p ≠ gossipReplicaStates f l q) := by
+    intro l
+    induction l with
+    | nil => exact fun _ hf => hf
+    | cons hop tl ih =>
+      intro f hf
+      refine ih _ fun h' => ?_
+      obtain ⟨src, dst⟩ := hop
+      by_cases hsd : src = dst
+      · subst hsd
+        have hEq : Function.update f src (f src ⊔ f src) = f := by
+          funext p
+          rcases eq_or_ne p src with rfl | hne
+          · simp
+          · simp [Function.update_of_ne hne]
+        exact hf (hEq ▸ h')
+      · have hsub : Function.update f dst (f dst ⊔ f src) src ⊆
+            Function.update f dst (f dst ⊔ f src) dst := by
+          simp only [Function.update_of_ne hsd, Function.update_self]
+          exact Finset.subset_union_right
+        have hcard : (Function.update f dst (f dst ⊔ f src) dst).card ≤
+            (Function.update f dst (f dst ⊔ f src) src).card := by
+          rw [(h' dst).1, (h' src).1]
+        exact (h' src).2 dst (Ne.symm hsd) (Finset.eq_of_subset_of_card_le hsub hcard)
+  have hne := hinv hops (fun i : Fin 3 => ({i} : Finset (Fin 3))) (by decide)
+  rw [heq] at hne
+  exact hne (by decide)
 
 /-- On a 1-node network (`Fin 1`), even non-monotone `gsetIsEmptyEmit` is coordination-free
 consistent (`semilatticeCoordinationFreeConsistent_of_subsingleton`), confirming that

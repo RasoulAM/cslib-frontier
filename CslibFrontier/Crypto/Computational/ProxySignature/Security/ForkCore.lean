@@ -262,8 +262,8 @@ private theorem proxyVerifyWord_pair_eq (F : DecodablePrimeOrderGroupFamily) (d 
       (ofBits s₂ : ZMod (F.order d)) • F.generator d =
         R + (ofBits eM₂ : ZMod (F.order d)) •
           (K + (ofBits cW₂ : ZMod (F.order d)) • uO + uP) := by
-  rcases (F.proxyVerifyWord_encode d uO uP _ _ _).1 h₁ with ⟨K₁, R₁, hK₁, hR₁, hs₁⟩
-  rcases (F.proxyVerifyWord_encode d uO uP _ _ _).1 h₂ with ⟨K₂, R₂, hK₂, hR₂, hs₂⟩
+  rcases (F.proxyVerifyWord_encode d uO uP _ _ _).1 h₁ with ⟨_, _, K₁, R₁, hK₁, hR₁, hs₁⟩
+  rcases (F.proxyVerifyWord_encode d uO uP _ _ _).1 h₂ with ⟨_, _, K₂, R₂, hK₂, hR₂, hs₂⟩
   obtain rfl : K₁ = K₂ := F.encode_injective d (hK₁.symm.trans hK₂)
   obtain rfl : R₁ = R₂ := F.encode_injective d (hR₁.symm.trans hR₂)
   exact ⟨K₁, R₁, hK₁.symm, hs₁, hs₂⟩

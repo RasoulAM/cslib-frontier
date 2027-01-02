@@ -300,7 +300,7 @@ private theorem reflects_ziminWord_rainbowPad (r k : ℕ) :
         omega
       have hdel_range : deleteLetters ({0} : Set ℕ) (List.range (r + 1)) =
           (List.range r).map (· + 1) := by
-        rw [List.range_succ_eq_map, deleteLetters_cons_of_mem (Set.mem_singleton 0),
+        rw [List.range_succ_eq_map, deleteLetters_cons_of_mem (Set.mem_singleton_self 0),
           deleteLetters_eq_self (by simp)]
       have hdel_eq : deleteLetters ({0} : Set ℕ) W = (rainbowPad r (ziminWord k)).map (· + 1) := by
         simp [W, rainbowPad, deleteLetters_flatMap, hdel_range, List.map_flatMap,

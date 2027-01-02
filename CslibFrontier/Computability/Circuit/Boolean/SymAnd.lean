@@ -97,7 +97,7 @@ theorem natCast_countP_eq_sum {R : Type*} [CommRing R] (G : Multiset (Finset ι)
     (x : ι → Bool) :
     ((G.countP fun S => ∀ i ∈ S, x i = true : ℕ) : R) = (G.map fun S => monomial R S x).sum := by
   induction G using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons S G ih =>
     rw [Multiset.countP_cons, Multiset.map_cons, Multiset.sum_cons, Nat.cast_add, ih,
       monomial_apply]

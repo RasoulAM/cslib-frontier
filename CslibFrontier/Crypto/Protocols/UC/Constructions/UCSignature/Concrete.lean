@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.ConverseEnv
-import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Query-Preservation and Corrupt-Signer Bounds for UC Signatures (`sigProtocol` ↔ `EUFCMA`)
@@ -20,19 +21,26 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 Original library infrastructure (no cited theorem) establishing query-preservation bounds for the
 bidirectional `sigProtocol S` / `fsig` reductions and the unconditional corrupt-signer UC security
 bound in this library's static-corruption, single-session, pull-based word-port UC model
-(`#11047`, `#6043`, `#4088`), built additively on `UCSignature` and `UCSignature.ConverseEnv`:
+(`#11047`, `#4088`), built additively on `UCSignature` and `UCSignature.ConverseEnv`:
 
 * `isQueryBounded_ucForger`: `1:1` signing-query upper bound (`q ↦ q`) from any UC
   environment to `ucForger`.
+* `isQueryBounded_ucForger_absorbAdversary`: `max tA 1 * bZ` signing-query upper bound for
+  `ucForger` run on the absorbed environment `absorbAdversary C A Z`.
 * `sigForgerEnv_isQueryBounded`: `3 * q + 6` UC-query upper bound for `sigForgerEnv forger` from a
   `q`-signing-query `Forger` (`3` queries for key generation, `3` per signing query through
   `sigForgerSignHandler`, and `3` for verification).
+* `exists_uniformQueryBounded_forger`: replaces an oracle-PPT forger by one with a
+  `pk`-independent signing-query bound that agrees with it on all generated keys.
+* `sigProtocol_isBounded`: sampling-call bound `max qK qS` for `sigProtocol S`.
 * `sig_corrupt_indistinguishableWithin`: unconditional `0`-advantage `Game.IndistinguishableWithin`
   bound whenever signer `0 ∈ C` over an arbitrary resource predicate `Within`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.isQueryBounded_ucForger`: `1:1` query upper bound for `ucForger`.
+* `Cslib.Crypto.Protocols.UC.isQueryBounded_ucForger_absorbAdversary`: `max tA 1 * bZ` query upper
+  bound for `ucForger` on an absorbed adversary.
 * `Cslib.Crypto.Protocols.UC.sigForgerEnv_isQueryBounded`: `3 * q + 6` UC-query upper bound for
   `sigForgerEnv`.
 * `Cslib.Crypto.Protocols.UC.sig_corrupt_indistinguishableWithin`: unconditional `0`-error
@@ -105,6 +113,20 @@ theorem isQueryBounded_ucForger (S : WordSignatureScheme) (C : Finset (Fin 2))
     (sigForgeMachine_isExtQueryBounded_one S pk) hlink {}
   simpa only [Nat.one_mul] using hrun.bind_pure
 
+/-- Absorbed-adversary form of `isQueryBounded_ucForger`: if `Z κ z` makes at most `bZ` UC queries
+for every `z ∈ (draw κ).eval.support` and each activation of `A κ C` makes at most `tA` external
+queries, then `ucForger S C (absorbAdversary C A Z) draw κ pk` makes at most `max tA 1 * bZ`
+signing queries. -/
+theorem isQueryBounded_ucForger_absorbAdversary (S : WordSignatureScheme) {Q R : Type}
+    (A : ExecAdversary 2 SigInput SigOutput SigNetQ Unit Q R) (C : Finset (Fin 2))
+    (Z : Environment 2 SigInput SigOutput Q R) (draw : Computational.Sampler) (κ bZ tA : ℕ)
+    (pk : List Bool) (hZ : ∀ z ∈ (draw κ).eval.support, (Z κ z).IsQueryBounded bZ)
+    (hA : (A κ C).IsExtQueryBounded tA) :
+    (ucForger S C (absorbAdversary C A Z) draw κ pk).IsQueryBounded (max tA 1 * bZ) :=
+  isQueryBounded_ucForger S C (absorbAdversary C A Z) draw κ _ pk fun z hz =>
+    Machine.isExtQueryBounded_link
+      (Machine.isExtQueryBounded_liftRight (partySpec 2 SigInput SigOutput) hA) (hZ z hz)
+
 private theorem isQueryBounded_three_bind {ι α : Type} {spec : ι → Type}
     {q₁ q₂ q₃ : ι} {k : spec q₃ → ProbOracleComp spec α} {n : ℕ}
     (hk : ∀ r, (k r).IsQueryBounded n) :
@@ -144,6 +166,89 @@ theorem sigForgerEnv_isQueryBounded (forger : Forger) (κ q : ℕ)
   split_ifs
   · exact OracleComp.IsCostBounded.pure _ 3
   · exact isQueryBounded_three_bind fun _ => OracleComp.IsCostBounded.pure _ 0
+
+open Turing.MultiTapeTM
+
+private def truncForger (K : ℕ → ℕ) (forger : Forger) : Forger :=
+  fun κ pk => if pk.length ≤ K κ then forger κ pk else pure ([], [])
+
+private theorem isOraclePPT_truncForger {K : ℕ → ℕ}
+    (hK : ComputableInPolyTime K encUnary encUnary) {forger : Forger}
+    (hforger : IsOraclePPT (encProd encBits encBits) forger) :
+    IsOraclePPT (encProd encBits encBits) (truncForger K forger) := by
+  have hcond : ComputableInPolyTime (fun p : ℕ × List Bool => decide (p.2.length ≤ K p.1))
+      (encProd encUnary encBits) encBool := by realize_ppt
+  have hite := IsOraclePPTOn.ite hcond hforger
+    (ComputableInPolyTime.const ([], [])).isPPTOn.isOraclePPTOn
+  rwa [show (fun p : ℕ × List Bool => if p.2.length ≤ K p.1 then forger p.1 p.2
+      else ProbOracleComp.sample (pure ([], []))) = fun p => truncForger K forger p.1 p.2 from
+    funext fun _ => by simp only [truncForger, ProbOracleComp.sample_pure]] at hite
+
+/-- Every oracle-PPT `forger` agrees on all keys in the support of `S.keyGen κ` with an oracle-PPT
+forger whose signing-query count is bounded by a function of `κ` alone (it outputs `([], [])` on
+keys above `S.keyGen`'s length bound). -/
+theorem exists_uniformQueryBounded_forger (S : WordSignatureScheme) {forger : Forger}
+    (hforger : IsOraclePPT (encProd encBits encBits) forger) :
+    ∃ (forger' : Forger) (qF : ℕ → ℕ), IsOraclePPT (encProd encBits encBits) forger' ∧
+      (∀ κ pk, ProbOracleComp.IsQueryBounded (forger' κ pk) (qF κ)) ∧
+      ∀ κ, ∀ keys ∈ (S.keyGen κ).eval.support, forger' κ keys.1 = forger κ keys.1 := by
+  obtain ⟨ck, dk, hkeyLen⟩ := S.keyGen_ppt.length_le
+  let K : ℕ → ℕ := fun κ => ck * (κ + 1) ^ dk
+  have hK : ComputableInPolyTime K encUnary encUnary := by
+    dsimp only [K]
+    fun_prop
+  obtain ⟨cq, dq, hqBound⟩ := hforger.query_bounds
+  refine ⟨truncForger K forger, fun κ => cq * (κ + K κ + 2) ^ dq,
+    isOraclePPT_truncForger hK hforger, fun κ pk => ?_, fun κ keys hkeys => ?_⟩
+  · dsimp only [truncForger]
+    split_ifs with hlen
+    · have hb : (forger κ pk).IsQueryBounded (cq * (κ + pk.length + 2) ^ dq) := by
+        simpa only [length_encProd, encUnary_apply, List.length_replicate, encBits_apply] using
+          (hqBound κ pk).1
+      exact (hb.of_le fun q => by cases q <;> simp).mono
+        (Nat.mul_le_mul_left cq (Nat.pow_le_pow_left (by omega) dq))
+    · exact OracleComp.IsCostBounded.pure _ _
+  · have hk := hkeyLen κ keys hkeys
+    simp only [length_encProd, encUnary_apply, List.length_replicate, encBits_apply] at hk
+    have hpk : keys.1.length ≤ K κ := by
+      dsimp only [K]
+      omega
+    simp only [truncForger, hpk, ↓reduceIte]
+
+/-! ### Sampling budget of the real protocol -/
+
+/-- `sigProtocol S` makes at most `max qK qS` sampling calls at init and per activation, given
+per-call bounds `qK` on `S.keyGen κ` and `qS` on `S.sign`. -/
+theorem sigProtocol_isBounded (S : WordSignatureScheme) (κ qK qS : ℕ) (C : Finset (Fin 2))
+    (hK : (S.keyGen κ).IsQueryBounded qK) (hS : ∀ sk msg, (S.sign sk msg).IsQueryBounded qS) :
+    (sigProtocol S κ C).IsBounded (max qK qS) := by
+  refine ⟨?_, fun q ⟨slots, ⟨pk, sk⟩, reg⟩ => ?_⟩
+  · have hinit : OracleComp.IsQueryBounded
+        ((fun keys => (({} : SigSlots), keys, false)) <$> S.keyGen κ) qK :=
+      (OracleComp.isCostBounded_map_iff _ _ _).mpr hK
+    exact ((show (sigProtocol S κ C).init =
+        (fun keys => (({} : SigSlots), keys, false)) <$> S.keyGen κ by
+      simp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
+        sigHybrid, sigResource, Machine.comp, map_eq_bind_pure_comp, bind_assoc, pure_bind]
+      rfl) ▸ hinit).mono (le_max_left qK qS)
+  · rcases q with ⟨i, x⟩ | (_ | _ | _)
+    · exact OracleComp.IsCostBounded.pure _ _
+    · dsimp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
+        sigHybrid, sigResource, Machine.comp, StateT.run]
+      split_ifs <;> exact OracleComp.IsCostBounded.pure _ _
+    · cases hps : slots.pendingSign <;> cases reg <;>
+        simp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
+          sigHybrid, sigResource, Machine.comp, StateT.run, hps, ↓reduceIte,
+          Machine.runFrom_bind, Machine.runFrom_query, Machine.runFrom_pure,
+          map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Bool.false_eq_true]
+      · exact OracleComp.IsCostBounded.pure _ _
+      · exact OracleComp.IsCostBounded.pure _ _
+      · exact OracleComp.IsCostBounded.pure _ _
+      · exact ((Machine.isQueryBounded_sample (hS sk _)).bind
+          fun _ => OracleComp.IsCostBounded.pure _ 0).mono (le_max_right qK qS)
+    · dsimp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
+        sigHybrid, sigResource, Machine.comp, StateT.run]
+      cases slots.pendingVerify <;> exact OracleComp.IsCostBounded.pure _ _
 
 /-! ### Unconditional corrupt-signer UC security -/
 

@@ -22,7 +22,7 @@ namespace CslibFrontierTests.HozaWeights
 
 open Cslib Cslib.Reachability.Hoza
 
-private theorem valuation_four : padicValNat 2 4 = 2 := by
+private theorem valuation_four : trailingZeros 4 = 2 := by
   change (Nat.maxPowDvdDiv 2 4).1 = 2
   rw [Nat.maxPowDvdDiv_of_pow_mul_eq (by decide) (show 2 ^ 2 * 1 = 4 by decide) (by decide)]
 
@@ -39,7 +39,7 @@ example : vertexWeight (ℓ := 2) (fun (_ : Unit) _ => true) (fun _ => true) 0 (
 example : scaleAccumulatedWeight 12 5 = 180 := by
   have h : multiplicity (2 : ℕ) 12 = 2 :=
     multiplicity_eq_of_dvd_of_not_dvd (by decide) (by decide)
-  simpa only [scaleAccumulatedWeight, Nat.padicValNat_def, h] using
+  simpa only [scaleAccumulatedWeight, trailingZeros_eq_multiplicity, h] using
     (show (6 : ℕ) ^ 2 * 5 = 180 by decide)
 
 example : BinaryField.fieldMulMod [true, true, true] [false, true] [false, true] =

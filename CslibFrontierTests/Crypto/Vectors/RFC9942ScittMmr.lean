@@ -26,11 +26,12 @@ local redefinitions).
 ## Clean-core model scope (not RFC 9942 CBOR/COSE wire vectors)
 
 As stated in `CslibFrontier/Crypto/Protocols/Transparency/SCITT.lean`, `SCITT.lean` formalizes an
-**original clean-core append-only MMR data structure and receipt model inspired by IETF SCITT /
-COSE Receipts (RFC 9942, Sections 4-5; RFC 9942 Section 4 specifies CBOR/COSE Verifiable Data
-Structure receipt envelopes and Section 5 specifies only the `RFC9162_SHA256` binary Merkle tree
-profile rather than an MMR wire encoding), rather than a wire-format transcription of RFC 9942
-CBOR/COSE envelopes**. Accordingly, all `0x01`/`0x02`/`0x03 || encNatBytes height` preimages and
+**original clean-core append-only MMR data structure and receipt model inspired by the IETF SCITT
+architecture (RFC 9943, Sections 5.1.3 and 7), COSE Receipts (RFC 9942, Sections 4-5, which
+specifies the CBOR/COSE receipt framework and only the `RFC9162_SHA256` binary Merkle tree profile
+rather than an MMR profile), and COSE Receipts for MMRs
+(`draft-bryce-cose-receipts-mmr-profile-05`, Sections 3-7), rather than a wire-format transcription
+of CBOR/COSE envelopes**. Accordingly, all `0x01`/`0x02`/`0x03 || encNatBytes height` preimages and
 SHA-256 digests below are **synthetic clean-core model vectors** (independently cross-checked in
 Python `hashlib.sha256`), not interoperable RFC 9942 CBOR/COSE wire-conformance vectors.
 
@@ -45,10 +46,13 @@ Complements `CslibFrontierTests.Crypto.InternetTransparency` with zero overlap
   across 1-peak (`[0]`, `[1]`), 2-peak (`[1, 0]`, `[2, 0]`), and 3-peak (`[2, 1, 0]`) trees.
 * **Inclusion receipts & tampers:** `mmrInclusionReceipt`/`verifyMMRInclusion` across 5-leaf and
   7-leaf peaks, plus flipped leaf, wrong index, wrong sibling, mutated peak heights, wrong root,
-  wrong size, and truncated path rejections.
+  wrong size, truncated path, and wrong-width (`0, 1, 16, 31, 33, 64` bytes) sibling/non-target
+  peak rejections.
 * **Consistency receipts & equivocations:** `mmrConsistencyReceipt`/`verifyMMRConsistency` across
   `1 → 3`, `3 → 5`, `3 → 7`, `5 → 7`, plus altered historical leaves, truncated/permuted peaks,
-  tampered ascent siblings, wrong target peak, and reversed sizes.
+  tampered ascent siblings, wrong target peak, reversed sizes, and split-view prefix-equivocation
+  forgery rejections (`1 → 2` for `k ∈ {0, 1, 8, 16, 31, 33, 48, 63, 64}` and `1 → 3` for
+  `k ∈ {0, 16, 31, 48, 64}`).
 * **Peak-bagging forgery contrast & collision extraction:** full SHA-256 forgery accepted by
   `unsafeVerifyMMRInclusion` and rejected by `verifyMMRInclusion`, plus non-constant `sha256Trunc1`
   witnesses for all five collision extractors (direct positive and negative checks on
@@ -333,6 +337,8 @@ private theorem verifyMMRInclusion_of {D : Type} [DecidableEq D] {H : List UInt8
       (leafHash H leaf) rcpt.mountainPath = asc)
     (hbag : mmrBagPeaks H toBytes rcpt.peaks = bag)
     (hres : (strictlyDecreasingHeights rcpt.peaks && (mmrPeakSize rcpt.peaks == size) &&
+      rcpt.peaks.all (fun p => (toBytes p.digest).length == (toBytes root).length) &&
+      rcpt.mountainPath.all (fun s => (toBytes s).length == (toBytes root).length) &&
       (decide (mmrPeakOffset rcpt.peaks rcpt.peakIndex ≤ index ∧
         index < mmrPeakOffset rcpt.peaks rcpt.peakIndex +
           2 ^ rcpt.peaks[rcpt.peakIndex].height) &&
@@ -356,7 +362,10 @@ private theorem verifyMMRPeakAscent_of {D : Type} [DecidableEq D] {H : List UInt
       oldOff + 2 ^ oldPk.height ≤
         mmrPeakOffset newPeaks asc.targetPeakIndex + 2 ^ newPeaks[asc.targetPeakIndex].height ∧
       (oldOff - mmrPeakOffset newPeaks asc.targetPeakIndex) % 2 ^ oldPk.height = 0) &&
+      ((toBytes oldPk.digest).length == (toBytes newPeaks[asc.targetPeakIndex].digest).length) &&
       (asc.path.length == newPeaks[asc.targetPeakIndex].height - oldPk.height) &&
+      asc.path.all (fun s =>
+        (toBytes s).length == (toBytes newPeaks[asc.targetPeakIndex].digest).length) &&
       (folded == newPeaks[asc.targetPeakIndex].digest)) = res) :
     verifyMMRPeakAscent H toBytes newPeaks oldOff oldPk asc = res := by
   unfold verifyMMRPeakAscent
@@ -371,16 +380,20 @@ private theorem verifyMMRConsistency_one_of {D : Type} [DecidableEq D] {H : List
     (ha0 : verifyMMRPeakAscent H toBytes newPeaks 0 p0 a0 = ok0)
     (hres : (decide (oldSize ≤ newSize) && strictlyDecreasingHeights [p0] &&
       strictlyDecreasingHeights newPeaks && (mmrPeakSize [p0] == oldSize) &&
-      (mmrPeakSize newPeaks == newSize) && (bOld == oldRoot) && (bNew == newRoot) &&
-      true && (ok0 && true)) = res) :
+      (mmrPeakSize newPeaks == newSize) &&
+      ((toBytes oldRoot).length == (toBytes newRoot).length) &&
+      [p0].all (fun p => (toBytes p.digest).length == (toBytes newRoot).length) &&
+      newPeaks.all (fun p => (toBytes p.digest).length == (toBytes newRoot).length) &&
+      (bOld == oldRoot) && (bNew == newRoot) && true && (ok0 && true)) = res) :
     verifyMMRConsistency H toBytes oldSize newSize oldRoot newRoot
       ⟨[p0], newPeaks, [a0]⟩ = res := by
   unfold verifyMMRConsistency
+  dsimp only
   rw [hbagOld, hbagNew]
   simp only [List.length_cons, List.length_nil, Nat.zero_add, beq_self_eq_true, List.range_one,
     List.all_cons, List.all_nil, Nat.zero_lt_one, ↓reduceDIte, List.getElem_cons_zero,
     mmrPeakOffset, List.take_zero, mmrPeakSize_nil, ha0]
-  exact hres
+  simpa only [List.all_cons, List.all_nil] using hres
 
 private theorem verifyMMRConsistency_two_of {D : Type} [DecidableEq D] {H : List UInt8 → D}
     {toBytes : D → List UInt8} {oldSize newSize : ℕ} {oldRoot newRoot bOld bNew : D}
@@ -392,18 +405,22 @@ private theorem verifyMMRConsistency_two_of {D : Type} [DecidableEq D] {H : List
     (ha1 : verifyMMRPeakAscent H toBytes newPeaks (2 ^ p0.height) p1 a1 = ok1)
     (hres : (decide (oldSize ≤ newSize) && strictlyDecreasingHeights [p0, p1] &&
       strictlyDecreasingHeights newPeaks && (2 ^ p0.height + 2 ^ p1.height == oldSize) &&
-      (mmrPeakSize newPeaks == newSize) && (bOld == oldRoot) && (bNew == newRoot) &&
-      true && (ok0 && (ok1 && true))) = res) :
+      (mmrPeakSize newPeaks == newSize) &&
+      ((toBytes oldRoot).length == (toBytes newRoot).length) &&
+      [p0, p1].all (fun p => (toBytes p.digest).length == (toBytes newRoot).length) &&
+      newPeaks.all (fun p => (toBytes p.digest).length == (toBytes newRoot).length) &&
+      (bOld == oldRoot) && (bNew == newRoot) && true && (ok0 && (ok1 && true))) = res) :
     verifyMMRConsistency H toBytes oldSize newSize oldRoot newRoot
       ⟨[p0, p1], newPeaks, [a0, a1]⟩ = res := by
   unfold verifyMMRConsistency
+  dsimp only
   rw [hbagOld, hbagNew]
   have hr2 : List.range 2 = [0, 1] := rfl
   simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, beq_self_eq_true,
     hr2, List.all_cons, List.all_nil, show (0 : ℕ) < 2 by decide, show (1 : ℕ) < 2 by decide,
     ↓reduceDIte, List.getElem_cons_zero, List.getElem_cons_succ, mmrPeakOffset, List.take_zero,
     List.take_succ_cons, mmrPeakSize_nil, mmrPeakSize_cons, Nat.add_zero, ha0, ha1]
-  exact hres
+  simpa only [List.all_cons, List.all_nil] using hres
 
 private theorem verifyMMRConsistency_two_false_of_first_ascent {D : Type} [DecidableEq D]
     {H : List UInt8 → D} {toBytes : D → List UInt8} {oldSize newSize : ℕ}
@@ -908,5 +925,184 @@ theorem scitt_cleanCore_extract_inclusion_and_consistency_collisions_trunc1 :
       ↓reduceIte, List.range_one, List.findSome?_cons, List.findSome?_nil,
       mmrConsistencyPeakCheck, List.getD, List.getElem?_cons_zero, Option.getD_some]
     decide +kernel
+
+/-! ### 7. Fixed digest-width regression suite: split-view consistency and wrong-width inclusion -/
+
+/-- Synthetic clean-core SHA-256 split-view consistency forgery regression: splitting the 64-byte
+pair `P = hLeaf0 ++ hLeaf1` into `k`-byte `fakeOldPeak = P.take k` and `(64 - k)`-byte
+`fakeSib = P.drop k` yields an identical `mmrNodeInput` (`0x01 || 0x01 || P`), yet
+`verifyMMRConsistency` and `verifyMMRPeakAscent` accept only the honest 32-byte split (`k = 32`)
+and reject every split-view forgery for `1 → 2` (`k ∈ {0, 1, 8, 16, 31, 33, 48, 63, 64}`) and
+`1 → 3` (`k ∈ {0, 16, 31, 48, 64}`). -/
+theorem scitt_cleanCore_split_view_consistency_forgery_rejection_sha256 :
+    let P := hLeaf0 ++ hLeaf1
+    -- Positive controls at exact 32-byte SHA-256 digest width (k = 32)
+    P.take 32 = hLeaf0 ∧
+    P.drop 32 = hLeaf1 ∧
+    verifyMMRConsistency sha256UInt8 id 1 2 mmrRoot1 mmrRoot2
+      ⟨[⟨0, P.take 32⟩], peaks2, [⟨0, [P.drop 32]⟩]⟩ = true ∧
+    verifyMMRConsistency sha256UInt8 id 1 3 mmrRoot1 mmrRoot3
+      ⟨[⟨0, P.take 32⟩], peaks3, [⟨0, [P.drop 32]⟩]⟩ = true ∧
+    -- Every non-32 split produces the identical unframed mmrNodeInput yet is rejected on 1 → 2
+    ([0, 1, 8, 16, 31, 33, 48, 63, 64].all fun k =>
+      decide (mmrNodeInput id 1 (P.take k) (P.drop k) = mmrNodeInput id 1 hLeaf0 hLeaf1) &&
+      !(verifyMMRPeakAscent sha256UInt8 id peaks2 0 ⟨0, P.take k⟩ ⟨0, [P.drop k]⟩) &&
+      !(verifyMMRConsistency sha256UInt8 id 1 2
+        (mmrBagPeaks sha256UInt8 id [⟨0, P.take k⟩]) mmrRoot2
+        ⟨[⟨0, P.take k⟩], peaks2, [⟨0, [P.drop k]⟩]⟩)) = true ∧
+    -- Every non-32 split is rejected on 1 → 3
+    ([0, 16, 31, 48, 64].all fun k =>
+      !(verifyMMRConsistency sha256UInt8 id 1 3
+        (mmrBagPeaks sha256UInt8 id [⟨0, P.take k⟩]) mmrRoot3
+        ⟨[⟨0, P.take k⟩], peaks3, [⟨0, [P.drop k]⟩]⟩)) = true := by
+  have ha12 : verifyMMRPeakAscent sha256UInt8 id peaks2 0 ⟨0, hLeaf0⟩ ⟨0, [hLeaf1]⟩ = true :=
+    verifyMMRPeakAscent_of (by decide) mmrNodeHash_01 (by decide)
+  have ha13 : verifyMMRPeakAscent sha256UInt8 id peaks3 0 ⟨0, hLeaf0⟩ ⟨0, [hLeaf1]⟩ = true :=
+    verifyMMRPeakAscent_of (by decide) mmrNodeHash_01 (by decide)
+  have h12 : verifyMMRConsistency sha256UInt8 id 1 2 mmrRoot1 mmrRoot2
+      ⟨peaks1, peaks2, [⟨0, [hLeaf1]⟩]⟩ = true :=
+    verifyMMRConsistency_one_of bag_1_eq bag_2_eq ha12 (by decide)
+  have h13 : verifyMMRConsistency sha256UInt8 id 1 3 mmrRoot1 mmrRoot3
+      ⟨peaks1, peaks3, [⟨0, [hLeaf1]⟩]⟩ = true :=
+    verifyMMRConsistency_one_of bag_1_eq bag_3_eq ha13 (by decide)
+  have hTake32 : (hLeaf0 ++ hLeaf1).take 32 = hLeaf0 := by decide
+  have hDrop32 : (hLeaf0 ++ hLeaf1).drop 32 = hLeaf1 := by decide
+  have hBadCons : ∀ (newSize : ℕ) (newRoot : List UInt8) (newPeaks : List (MMRPeak (List UInt8)))
+      (k : ℕ), newRoot.length = 32 → k ≤ 64 → k ≠ 32 →
+      verifyMMRConsistency sha256UInt8 id 1 newSize
+        (mmrBagPeaks sha256UInt8 id [⟨0, (hLeaf0 ++ hLeaf1).take k⟩]) newRoot
+        ⟨[⟨0, (hLeaf0 ++ hLeaf1).take k⟩], newPeaks,
+          [⟨0, [(hLeaf0 ++ hLeaf1).drop k]⟩]⟩ = false := by
+    intro newSize newRoot newPeaks k hNR hk hne
+    have hlen : ((hLeaf0 ++ hLeaf1).take k).length ≠ newRoot.length := by
+      rw [List.length_take, List.length_append, show hLeaf0.length = 32 by decide,
+        show hLeaf1.length = 32 by decide, Nat.min_eq_left hk, hNR]
+      exact hne
+    unfold verifyMMRConsistency
+    simp only [id_eq, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hlen, Bool.and_false, Bool.false_and]
+  have hBadAsc : ∀ k : ℕ, k ≤ 64 → k ≠ 32 →
+      verifyMMRPeakAscent sha256UInt8 id peaks2 0 ⟨0, (hLeaf0 ++ hLeaf1).take k⟩
+        ⟨0, [(hLeaf0 ++ hLeaf1).drop k]⟩ = false := by
+    intro k hk hne
+    have hlen : ((hLeaf0 ++ hLeaf1).take k).length ≠ hNode01.length := by
+      rw [List.length_take, List.length_append, show hLeaf0.length = 32 by decide,
+        show hLeaf1.length = 32 by decide, Nat.min_eq_left hk, show hNode01.length = 32 by decide]
+      exact hne
+    unfold verifyMMRPeakAscent
+    simp only [peaks2, List.length_singleton, Nat.zero_lt_one, ↓reduceDIte,
+      List.getElem_cons_zero, id_eq, beq_eq_false_iff_ne.mpr hlen, Bool.and_false, Bool.false_and]
+  refine ⟨hTake32, hDrop32, by simpa only [hTake32, hDrop32, peaks1] using h12,
+    by simpa only [hTake32, hDrop32, peaks1] using h13, ?_, ?_⟩
+  · simp only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+    intro k hk
+    have hkn : k ≤ 64 ∧ k ≠ 32 := by
+      simp at hk
+      omega
+    refine ⟨⟨?_, hBadAsc k hkn.1 hkn.2⟩, hBadCons 2 mmrRoot2 peaks2 k (by decide) hkn.1 hkn.2⟩
+    simp only [mmrNodeInput, id_eq, List.append_assoc, List.take_append_drop]
+  · simp only [List.all_eq_true, Bool.not_eq_true']
+    intro k hk
+    have hkn : k ≤ 64 ∧ k ≠ 32 := by
+      simp at hk
+      omega
+    exact hBadCons 3 mmrRoot3 peaks3 k (by decide) hkn.1 hkn.2
+
+/-- Synthetic clean-core SHA-256 wrong-width inclusion and non-target peak rejection:
+`verifyMMRInclusion` rejects `0`-, `1`-, `16`-, `31`-, `33`-, and `64`-byte `mountainPath` siblings
+and non-target peak digests even when paired with matching 32-byte SHA-256 peak/root commitments,
+and `verifyMMRConsistency` likewise rejects wrong-width non-target new peaks and equal-size
+wrong-width peaks. -/
+theorem scitt_cleanCore_wrong_width_inclusion_rejection_sha256 :
+    -- Concrete SHA-256 end-to-end kernel checks (root computed via real sha256UInt8)
+    let bad0 : List UInt8 := []
+    let bad31 : List UInt8 := List.replicate 31 0xab
+    let bad33 : List UInt8 := List.replicate 33 0xab
+    let bad64 : List UInt8 := List.replicate 64 0xab
+    let pkSib0 : MMRPeak (List UInt8) := ⟨1, mmrNodeHash sha256UInt8 id 1 hLeaf0 bad0⟩
+    let peaksNonTgt31 : List (MMRPeak (List UInt8)) := [⟨1, hNode01⟩, ⟨0, bad31⟩]
+    let peaksNonTgt33 : List (MMRPeak (List UInt8)) := [⟨1, hNode01⟩, ⟨0, bad33⟩]
+    verifyMMRInclusion sha256UInt8 id 0 2 scittLeaf0 ⟨0, [bad0], [pkSib0]⟩
+      (mmrBagPeaks sha256UInt8 id [pkSib0]) = false ∧
+    verifyMMRInclusion sha256UInt8 id 0 3 scittLeaf0 ⟨0, [hLeaf1], peaksNonTgt31⟩
+      (mmrBagPeaks sha256UInt8 id peaksNonTgt31) = false ∧
+    verifyMMRInclusion sha256UInt8 id 0 3 scittLeaf0 ⟨0, [hLeaf1], peaksNonTgt33⟩
+      (mmrBagPeaks sha256UInt8 id peaksNonTgt33) = false ∧
+    verifyMMRInclusion sha256UInt8 id 0 2 scittLeaf0 ⟨0, [hLeaf1], peaks2⟩ bad64 = false ∧
+    -- Full width sweep across {0, 1, 16, 31, 33, 64} for siblings, peaks, and consistency
+    ([0, 1, 16, 31, 33, 64].all fun w =>
+      let bad := List.replicate w (0xab : UInt8)
+      let pkBadSib : MMRPeak (List UInt8) := ⟨1, mmrNodeHash sha256UInt8 id 1 hLeaf0 bad⟩
+      let peaksBadNonTgt : List (MMRPeak (List UInt8)) := [⟨1, hNode01⟩, ⟨0, bad⟩]
+      let rootBadSib := mmrBagPeaks sha256UInt8 id [pkBadSib]
+      let rootBadNonTgt := mmrBagPeaks sha256UInt8 id peaksBadNonTgt
+      let rootBadEq := mmrBagPeaks sha256UInt8 id [⟨0, bad⟩]
+      !(verifyMMRInclusion sha256UInt8 id 0 2 scittLeaf0 ⟨0, [bad], [pkBadSib]⟩ rootBadSib) &&
+      !(verifyMMRInclusion sha256UInt8 id 0 3 scittLeaf0 ⟨0, [hLeaf1], peaksBadNonTgt⟩
+        rootBadNonTgt) &&
+      !(verifyMMRConsistency sha256UInt8 id 1 3 mmrRoot1 rootBadNonTgt
+        ⟨peaks1, peaksBadNonTgt, [⟨0, [hLeaf1]⟩]⟩) &&
+      !(verifyMMRConsistency sha256UInt8 id 1 1 rootBadEq rootBadEq
+        ⟨[⟨0, bad⟩], [⟨0, bad⟩], [⟨0, []⟩]⟩)) = true := by
+  have hShaLen : ∀ xs : List UInt8, (sha256UInt8 xs).length = 32 := fun xs => by
+    simp only [sha256UInt8, List.length_map]
+    exact SHA2.length_sha256Bytes _
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+  intro w hw
+  have hne : w ≠ 32 := by
+    simp at hw
+    omega
+  have hBadLen : (List.replicate w (0xab : UInt8)).length ≠ 32 := by
+    simpa only [List.length_replicate] using hne
+  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
+  · unfold verifyMMRInclusion
+    have hR : (mmrBagPeaks sha256UInt8 id
+        [⟨1, mmrNodeHash sha256UInt8 id 1 hLeaf0 (List.replicate w 0xab)⟩]).length = 32 :=
+      hShaLen _
+    simp only [id_eq, hR, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+  · unfold verifyMMRInclusion
+    have hR : (mmrBagPeaks sha256UInt8 id [⟨1, hNode01⟩, ⟨0, List.replicate w 0xab⟩]).length = 32 :=
+      hShaLen _
+    simp only [id_eq, hR, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+  · unfold verifyMMRConsistency
+    have hR : (mmrBagPeaks sha256UInt8 id [⟨1, hNode01⟩, ⟨0, List.replicate w 0xab⟩]).length = 32 :=
+      hShaLen _
+    simp only [id_eq, hR, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+  · unfold verifyMMRConsistency
+    have hR : (mmrBagPeaks sha256UInt8 id [⟨0, List.replicate w 0xab⟩]).length = 32 :=
+      hShaLen _
+    simp only [id_eq, hR, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+
+/-- Kernel-verified 32-bit and 64-bit unsigned LEB128 byte vectors for `encNatBytes` and its
+`@[csimp]` logarithmic-time implementation `encNatBytesImpl` (`2 ^ 32 - 1`, `2 ^ 32`,
+`2 ^ 64 - 1`). -/
+theorem scitt_cleanCore_leb128_32_64_vectors :
+    encNatBytes (2 ^ 32 - 1) = [0xff, 0xff, 0xff, 0xff, 0x0f] ∧
+    encNatBytes (2 ^ 32) = [0x80, 0x80, 0x80, 0x80, 0x10] ∧
+    encNatBytes (2 ^ 64 - 1) =
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] ∧
+    encNatBytesImpl (2 ^ 32 - 1) = [0xff, 0xff, 0xff, 0xff, 0x0f] ∧
+    encNatBytesImpl (2 ^ 32) = [0x80, 0x80, 0x80, 0x80, 0x10] ∧
+    encNatBytesImpl (2 ^ 64 - 1) =
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] := by
+  have h1 : encNatBytes (2 ^ 32 - 1) = [0xff, 0xff, 0xff, 0xff, 0x0f] := by
+    repeat rw [encNatBytes_of_ge (by decide)]
+    rw [encNatBytes_of_lt (by decide)]
+    decide
+  have h2 : encNatBytes (2 ^ 32) = [0x80, 0x80, 0x80, 0x80, 0x10] := by
+    repeat rw [encNatBytes_of_ge (by decide)]
+    rw [encNatBytes_of_lt (by decide)]
+    decide
+  have h3 : encNatBytes (2 ^ 64 - 1) =
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] := by
+    repeat rw [encNatBytes_of_ge (by decide)]
+    rw [encNatBytes_of_lt (by decide)]
+    decide
+  exact ⟨h1, h2, h3, encNatBytes_eq_impl ▸ h1, encNatBytes_eq_impl ▸ h2, encNatBytes_eq_impl ▸ h3⟩
 
 end CslibFrontierTests.Crypto.Vectors.RFC9942ScittMmr

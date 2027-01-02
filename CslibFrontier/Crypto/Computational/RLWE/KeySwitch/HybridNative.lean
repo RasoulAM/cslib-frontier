@@ -472,8 +472,6 @@ theorem keySwitchApproxSignedResidues_eq {d q ℓ : ℕ} [NeZero q] (b shift : �
 
 private theorem modDownPolyResidues_zero {d t P Q : ℕ} :
     modDownPolyResidues d t P Q (List.replicate d 0) = List.replicate d 0 := by
-  have hv0 (m : ℕ) : valMinAbsResidue m 0 = 0 := by
-    by_cases hm : m = 0 <;> simp [valMinAbsResidue, hm]
   apply List.ext_getElem (by by_cases hP : P = 0 <;> simp [modDownPolyResidues, hP])
   intro i hi _
   by_cases hP : P = 0
@@ -481,7 +479,7 @@ private theorem modDownPolyResidues_zero {d t P Q : ℕ} :
   · have hr0 : (List.replicate d 0)[i]?.getD 0 = 0 := by
       simp only [List.getElem?_replicate]
       split_ifs <;> rfl
-    simp [modDownPolyResidues, hP, hr0, hv0]
+    simp [modDownPolyResidues, hP, hr0, valMinAbsResidue_zero]
 
 /-- `modDownPolyResidues` agrees with `modDownPoly` on canonical residue lists for every nonzero
 `Q`, guarding `Nat.Coprime t P` on `d ≠ 0 → Q ≠ 1 → P ≠ 0 → ¬ Q * P ∣ t →`. -/

@@ -87,7 +87,7 @@ example : ComputableInPolyTime
     (fun p : List Bool × Rand Bool × Query => Encoded.HadamardTester.query
       (fun a b => p.1.getD (a.toNat + 2 * b.toNat) false) p.2.1 p.2.2)
     (encProd encBits (encProd (encFinEnum (Rand Bool)) (encFinEnum Query)))
-    (encFinEnum (Pos Bool)) := by polytime
+    (encFinEnum (HadamardTester.Pos Bool)) := by polytime
 
 example : ComputableInPolyTime
     (fun p : (Bool → Bool → Bool) × Rand Bool × (Query → Bool) =>

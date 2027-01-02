@@ -44,46 +44,51 @@ register_result "aumann-agreement-finite-partitions" where
     Classical literature credit: Aumann (1976, Ann. Statist. 4(6):1236-1239, not yet in \
     references.bib) and bibliographic reference in Pennock and Sami (2007, Section 26.7, p. 671)."
 
+open Cslib.GameTheory.PredictionMarket in
 register_result "prediction-market-abstract-ree-and-risk-neutral-no-trade" where
-  title := "Abstract-operator fully revealing REE and risk-neutral zero-sum no-trade"
+  title := "Abstract internal-operator fully revealing REE and risk-neutral zero-sum no-trade"
   topic := "game theory"
   original := true
   sources := []
   theorems := [
-    Cslib.GameTheory.PredictionMarket.IsREE.price_eq_of_condExp_eq,
-    Cslib.GameTheory.PredictionMarket.condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing,
-    Cslib.GameTheory.PredictionMarket.isREE_commonValue_iff_omniscient_of_isFullyRevealing,
-    Cslib.GameTheory.PredictionMarket.milgrom_stokey_no_trade
+    IsAbstractClearingREE.unanimous,
+    IsAbstractClearingREE.price_eq_of_condExp_eq,
+    condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing,
+    isAbstractClearingREE_iff_omniscient_of_isFullyRevealing,
+    milgrom_stokey_no_trade
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified all four \
-    abstract-operator REE and risk-neutral zero-sum no-trade theorems in \
-    CslibFrontier/GameTheory/PredictionMarket/NoTrade.lean (lines 429, 441, 453, and 491) are \
-    mathematically sound and confirmed Pennock and Sami (NRTV 2007, Ch. 26, Sections \
-    26.2.1-26.2.2.3 Defs. 26.1-26.2 pp. 653-657 and Section 26.7 p. 671; \
+  review := .recorded
+  reviewNote := "Downgraded to .recorded after renaming IsREE to IsAbstractClearingREE and \
+    strengthening the structure with internality and pooled-information measurability \
+    (combinedPartition π ≤ pricePartition Pstar). Prior check: separate-context non-author AI \
+    primary-source check (Gemini, 2026-12-27, commit f8f729208858, #23185 / \
+    results/source-check-audit.md; not human review) confirmed Pennock and Sami (NRTV 2007, Ch. \
+    26, Sections 26.2.1-26.2.2.3 Defs. 26.1-26.2 pp. 652-657 and Section 26.7 pp. 671-672; \
     https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, SHA-256 \
     83084d9996024ca9) defines REE via quantity-dependent demand/supply rather than an abstract \
-    unanimous clearPrice operator and discusses no-trade only informally without a formal \
+    pointwise clearPrice operator and discusses no-trade only informally without a formal \
     Milgrom-Stokey statement. Split from nrtv-prediction-market-no-trade-agreement and \
     reclassified as an independent formulation (original := true, sources := [])."
   scope := "Finite state space Ω with information partitions modeled as Setoid Ω. The fully \
-    revealing conditioning lemma leaves P unconstrained. IsREE and \
-    isREE_commonValue_iff_omniscient_of_isFullyRevealing require [Nonempty ι] (excluding empty \
-    trader sets where unanimity is inconsistent), IsMixedStrategy P, full state-space support \
-    ∀ ω, 0 < P ω, and a state-blind pointwise clearing operator clearPrice : (ι → ℝ) → ℝ \
-    depending only on the state-ω posterior valuation vector (yielding statewise measurability \
-    IsREE.price_eq_of_condExp_eq and ruling out state-peeking sunspot prices on disagreement) \
-    that clears every unanimous valuation profile at its agreed price. Literature background: \
-    Pennock and Sami (2007, Definition 26.2, p. 656, and Section 26.2.2.3, p. 657) describe \
-    quantity-dependent supply and demand, whereas the Lean iff starts with an already fully \
-    revealing price in a common-value model and an abstract state-blind clearing operator \
-    satisfying unanimity. The finite-agent no-trade theorem milgrom_stokey_no_trade formalizes \
-    the risk-neutral zero-sum special case under a nonnegative common prior (linear expected \
-    monetary payoff E[t_i | π_i] with ∑ i, t i ω = 0 on a common-knowledge event), not general \
-    strictly-concave risk-averse utility over ex-ante Pareto-optimal endowments (Milgrom and \
-    Stokey 1982, cited informally in Pennock and Sami Section 26.2.2.3 p. 657 and Section 26.7 \
-    p. 671)."
+    revealing conditioning lemma leaves P unconstrained. IsAbstractClearingREE and \
+    isAbstractClearingREE_iff_omniscient_of_isFullyRevealing require [Nonempty ι] \
+    (excluding empty trader sets where internality is inconsistent), IsMixedStrategy P, full \
+    state-space support ∀ ω, 0 < P ω, Radner (1979) pooled-information measurability \
+    combinedPartition π ≤ pricePartition Pstar (ruling out clairvoyant self-fulfilling prices \
+    that reveal unobserved states), and a state-blind pointwise clearing operator \
+    clearPrice : (ι → ℝ) → ℝ depending only on the state-ω posterior valuation vector (yielding \
+    post-price statewise determination IsAbstractClearingREE.price_eq_of_condExp_eq and ruling \
+    out state-peeking sunspot prices) that satisfies internality (staying inside every closed \
+    interval bounding all agents' posteriors, which rules out out-of-range prices, implies \
+    unanimity IsAbstractClearingREE.unanimous, and restricts to zero-risk-premium clearing under \
+    unanimous valuations). Literature background: Pennock and Sami (2007, Definition 26.2, \
+    p. 656, and Section 26.2.2.3, pp. 656-657) describe quantity-dependent supply and demand, \
+    whereas the Lean model fixes an abstract state-blind internal clearing operator. The \
+    finite-agent no-trade theorem milgrom_stokey_no_trade formalizes the risk-neutral zero-sum \
+    special case under a nonnegative common prior (linear expected monetary payoff E[t_i | π_i] \
+    with ∑ i, t i ω = 0 on a common-knowledge event), not general strictly-concave risk-averse \
+    utility over ex-ante Pareto-optimal endowments (Milgrom and Stokey 1982, cited informally in \
+    Pennock and Sami Section 26.2.2.3 p. 657 and Section 26.7 pp. 671-672)."
 
 register_result "nrtv-divisible-order-matching-conp-complete" where
   title := "Divisible compound order matching with unlimited base events is coNP-complete"

@@ -201,7 +201,8 @@ variable (adv : UnlinkAdversary CommitKey PK Context C Nullifier Proof Sig State
           let resp ← adv.finalizeChallenge j choice.st noteAct.nf choice.debit cPrime pi
           if !(resp.refund < env.bound &&
               env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then
-            return ⟨dummyMsg, dummyMsg, .done false⟩
+            let g ← adv.guess resp.st
+            return ⟨dummyMsg, dummyMsg, .done g⟩
           else
             let noteNext : SimNote Nullifier := ⟨nfPrime, tPrime, resp.refund⟩
             challengeLoopPause pk ctx pauseSlot rem' (by omega)
@@ -329,7 +330,7 @@ variable (adv : UnlinkAdversary CommitKey PK Context C Nullifier Proof Sig State
     let pi ← env.sys.simulate env.ck (.spend ⟨pk, ctx, noteAct.nf, d, cStar⟩)
     let resp ← adv.finalizeChallenge ⟨j, hj⟩ st noteAct.nf d cStar pi
     if !(resp.refund < env.bound && env.S.verify pk (env.tag cStar resp.refund) resp.sig) then
-      return false
+      adv.guess resp.st
     else
       let noteNext : SimNote Nullifier := ⟨nfPrime, tPrime, resp.refund⟩
       challengeLoopSim env adv pk ctx (pauseSlot + 1) (challengeSpends - (j + 1)) (by omega)
@@ -341,6 +342,7 @@ private lemma eval_spendPause_resume_step
     (pk : PK) (ctx : Context) (isDummy : Bool) (idx pauseSlot : ℕ) (hslot : idx ≤ pauseSlot)
     (realMsg : CommitMsg Nullifier Context) (nf : Nullifier) (debit : ℕ)
     (finalize : C → Proof → ProbComp (SpendResp Sig State))
+    (abortComp : SpendResp Sig State → ProbComp Bool)
     (cont : SimContinuation PK Context C Nullifier Proof State preRounds challengeSpends)
     (kPause : SpendResp Sig State →
       ProbComp (PauseResult PK Context C Nullifier Proof State preRounds challengeSpends))
@@ -349,7 +351,7 @@ private lemma eval_spendPause_resume_step
       let pi ← env.sys.simulate env.ck (.spend ⟨pk, ctx, nf, debit, cStar⟩)
       let resp ← finalize cStar pi
       if !(resp.refund < env.bound && env.S.verify pk (env.tag cStar resp.refund) resp.sig) then
-        return false
+        abortComp resp
       else kSim (pauseSlot + 1) resp)
     (hCongr : idx = pauseSlot → ∀ resp, kSim (pauseSlot + 1) resp = kSim pauseSlot resp)
     (hLt : idx < pauseSlot → ∀ resp,
@@ -366,7 +368,8 @@ private lemma eval_spendPause_resume_step
       let pi ← env.sys.simulate env.ck (.spend ⟨pk, ctx, nf, debit, cPrime⟩)
       let resp ← finalize cPrime pi
       if !(resp.refund < env.bound && env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then
-        return ⟨⟨env.dummyNf, ctx, 0⟩, ⟨env.dummyNf, ctx, 0⟩, .done false⟩
+        let g ← abortComp resp
+        return ⟨⟨env.dummyNf, ctx, 0⟩, ⟨env.dummyNf, ctx, 0⟩, .done g⟩
       else kPause resp)).bind (fun res => (ProbComp.eval env.Com.openSample).bind fun r =>
         ProbComp.eval (resumeAfterCom env adv pauseSlot res.cont
           (env.Com.eval env.ck (if isDummy then res.msgDummy else res.msgReal) r))) =
@@ -377,7 +380,7 @@ private lemma eval_spendPause_resume_step
       (ProbComp.eval (env.sys.simulate env.ck (.spend ⟨pk, ctx, nf, debit, cPrime⟩))).bind fun pi =>
         (ProbComp.eval (finalize cPrime pi)).bind fun resp =>
           ProbComp.eval (if !(resp.refund < env.bound &&
-              env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then pure false
+              env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then abortComp resp
             else kSim (if isDummy then pauseSlot + 1 else pauseSlot) resp) := by
   by_cases heq : idx = pauseSlot
   · -- At the pause slot, `isDummy` chooses between `realMsg` (cutoff `pauseSlot`) and `dummyMsg`.
@@ -431,6 +434,7 @@ private lemma challengeLoopPause_resume_eq
         ⟨nfPrime, ctx, noteAct.bal + noteAct.ref - choice.debit⟩ noteAct.nf choice.debit
         (adv.finalizeChallenge ⟨challengeSpends - (rem' + 1), by omega⟩ choice.st noteAct.nf
           choice.debit)
+        (fun resp => adv.guess resp.st)
         (.chal pk ctx noteAct balOther refOther choice.st choice.debit nfPrime
           (noteAct.bal + noteAct.ref - choice.debit) (challengeSpends - (rem' + 1)) (by omega))
         (fun resp => challengeLoopPause env adv pk ctx pauseSlot rem' (by omega)
@@ -471,10 +475,11 @@ private lemma preLoopPause_resume_eq
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pmf_norm]
       peel_binds nfPrime
       have hrem_eq : preRounds - (preRounds - (rem' + 1) + 1) = rem' := by omega
-      exact eval_spendPause_resume_step env adv pk ctx isDummy
+      simpa only [pure_bind] using eval_spendPause_resume_step env adv pk ctx isDummy
         (2 + (preRounds - (rem' + 1))) pauseSlot (by omega)
         ⟨nfPrime, ctx, noteSel.bal + noteSel.ref - choice.debit⟩ noteSel.nf choice.debit
         (adv.finalizePre ⟨preRounds - (rem' + 1), by omega⟩ choice.st noteSel.nf choice.debit)
+        (fun _ => pure false)
         (.pre b pk ctx note0 note1 choice.client choice.debit choice.st nfPrime
           (noteSel.bal + noteSel.ref - choice.debit) (preRounds - (rem' + 1)) (by omega))
         (fun resp =>

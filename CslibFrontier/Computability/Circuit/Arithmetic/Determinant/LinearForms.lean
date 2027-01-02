@@ -51,7 +51,7 @@ private theorem synthesis_linearForms {σ : Type*} {N m : ℕ} (c : Fin m → Fi
         Synthesis.combine
           (Synthesis.arith_const (c k j))
           (Synthesis.of_mem (I := interp) (Or.inl ⟨j, rfl⟩))
-          (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+          (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
     refine hsum.mono Set.Subset.rfl Set.Subset.rfl ?_
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
     lia

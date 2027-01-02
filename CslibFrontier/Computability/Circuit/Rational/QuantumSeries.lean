@@ -91,7 +91,7 @@ def coefficientRing (B : Γ → Rˣ) (h0 : B 0 = 1)
     by_cases hg : g = 0
     · subst g
       simp only [HahnSeries.coeff_one, line, h0, Units.val_one]
-      exact Submodule.subset_span (Set.mem_singleton _)
+      exact Submodule.subset_span (Set.mem_singleton_self _)
     · simp [HahnSeries.coeff_one, hg]
   add_mem' := by
     intro x y hx hy g
@@ -152,7 +152,7 @@ theorem power_finite_co_support {x : R⟦Γ⟧} (hx : 0 < x.orderTop) (g : Γ) :
     exact lt_add_of_pos_left ij.2 <| lt_of_lt_of_le ((zero_lt_orderTop_iff h0).mp hx) <|
       order_le_of_coeff_ne_zero <| Function.mem_support.mp hi
   · rintro (_ | n) hn
-    · exact Set.mem_union_right _ (Set.mem_singleton 0)
+    · exact Set.mem_union_right _ (Set.mem_singleton_self 0)
     · obtain ⟨i, hi, j, hj, rfl⟩ := support_mul_subset hn
       exact Set.mem_union_left _ ⟨n, Set.mem_biUnion (x := (j, i))
         (mem_coe.2 (Finset.mem_antidiagonal.2 ⟨hj, Set.mem_iUnion.2 ⟨n, hi⟩, add_comm j i⟩))
@@ -299,7 +299,7 @@ private lemma line_inv_unit {g : Γ} (u : Rˣ) (hu : ↑u ∈ line (K := K) B g)
       _ = (↑u⁻¹ : R) * 1 := (mul_one _).symm
       _ = (↑u⁻¹ : R) * ((u : R) * ((a * c)⁻¹ • (B (-g) : R))) := by rw [hy]
       _ = _ := by rw [← mul_assoc]; simp
-  exact heq ▸ Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton _))
+  exact heq ▸ Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton_self _))
 
 omit [Nontrivial R] in
 /-- A single-term Hahn series with coefficient in `line B g` belongs to

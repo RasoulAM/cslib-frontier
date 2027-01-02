@@ -573,7 +573,7 @@ example (n : ℕ) :
     have hmem : ([] : List Bool) ∈ (ProbComp.eval
         ((bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).encrypt
           (bb1MPKWord P11.toPairingGroupFamily () 2 5 9) (3 : ℕ).bits (encNat 7))).support :=
-      h ▸ ProbComp.eval_pure ([] : List Bool) ▸ PMF.support_pure _ ▸ Set.mem_singleton _
+      h ▸ ProbComp.eval_pure ([] : List Bool) ▸ PMF.support_pure _ ▸ Set.mem_singleton_self _
     rw [eval_bb1WordIBE_encrypt P11 PartialDecoder.unit (isElemQ 11) genUnit n () 2 5 9
       (by decide) (by decide) (by decide), PMF.mem_support_map_iff] at hmem
     rcases hmem with ⟨_, -, hsEq⟩
@@ -739,7 +739,7 @@ example (n : ℕ) :
     have hmem : ([] : List Bool) ∈ (ProbComp.eval
         ((bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).keyGen
           (encBB1MSK P11.toPairingGroupFamily ((), 10, 10, 10)) (encNat 3))).support :=
-      h.symm ▸ ProbComp.eval_pure ([] : List Bool) ▸ PMF.support_pure _ ▸ Set.mem_singleton _
+      h.symm ▸ ProbComp.eval_pure ([] : List Bool) ▸ PMF.support_pure _ ▸ Set.mem_singleton_self _
     simp only [bb1WordIBE, PartialDecoder.decode_enc] at hmem
     rw [ite_eq_left (by decide), ProbComp.eval_map, PMF.mem_support_map_iff] at hmem
     rcases hmem with ⟨_, -, hrEq⟩

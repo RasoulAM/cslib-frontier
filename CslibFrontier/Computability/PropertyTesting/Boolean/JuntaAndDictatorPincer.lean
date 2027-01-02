@@ -7,10 +7,10 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.PCP.LocalTest.Repetition
 public import CslibFrontier.Computability.QueryComplexity.Randomized
 public import CslibFrontier.Foundations.BooleanAnalysis.Fourier
 public import CslibFrontier.Foundations.BooleanAnalysis.Influence
+public import CslibFrontier.Foundations.Data.LocalTest
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Algebra.Order.Floor.Semiring
@@ -94,6 +94,8 @@ import Mathlib.Tactic.Positivity
 * [M. Parnas, D. Ron, A. Samorodnitsky, *Testing Basic Boolean
   Formulae*][ParnasRonSamorodnitsky2002]
 * [A. C.-C. Yao, *Probabilistic computations: toward a unified measure of complexity*][Yao1977]
+* Directly imports `CslibFrontier/Foundations/Data/LocalTest.lean` (Bolton Bailey, Samuel
+  Schlesinger) and `CslibFrontier/Foundations/BooleanAnalysis/Variance.lean` (Vincent Liew).
 -/
 
 public section

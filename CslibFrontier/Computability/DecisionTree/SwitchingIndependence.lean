@@ -322,7 +322,7 @@ private theorem exists_le_pathLength_iff {F : DNF ι} {k s : ℕ} (hk : ∀ t �
   · rintro ⟨x, hx⟩
     obtain ⟨L, rfl, h2, h3, h4⟩ := exists_follows hk hnd x s s ρ le_rfl hx
     refine ⟨L.get, fun i => h2 _ (List.get_mem L i), ?_, by rwa [List.ofFn_get]⟩
-    rwa [← List.sum_ofFn, List.ofFn_comp' L.get (fun σ => #σ.support), List.ofFn_get]
+    rwa [← List.sum_ofFn, List.ofFn_comp L.get (fun σ => #σ.support), List.ofFn_get]
   · rintro ⟨C, -, h2, h3⟩
     obtain ⟨x, hx⟩ := exists_sum_le_pathLength _ _ h3
     rw [List.map_ofFn, List.sum_ofFn] at hx

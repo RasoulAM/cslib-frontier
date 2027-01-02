@@ -1,22 +1,22 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Dave Golland
 -/
 
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Classes.Oracle
 public import CslibFrontier.Computability.Complexity.Classes.SharpP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.Oracle
-import CslibFrontier.Computability.Complexity.Classes.SharpP.Aggregation
+import CslibFrontier.Computability.Complexity.Classes.Oracle.CanonicalReplay
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Products
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Data.List.OfFn
 
 /-!
-# Unsigned certificate counts for oracle replay
+# Certificate counts and signed reply tests for oracle replay
 
 Each instruction-indexed transcript receives the product of its oracle certificate counts.
 A query contributes the count supporting its guessed answer; a local or halted instruction
@@ -25,6 +25,10 @@ therefore characterize the canonical oracle transcript, and counts bounded by on
 unambiguity. These are the common certificates used by the decision and counting lowness proofs.
 Weighting each transcript's path count by a `#P` function of its replayed output and summing over
 all transcripts of the clock length gives the `#P` function used by those proofs.
+
+When the oracle replies instead have signed GapP tests, squaring their values gives natural
+weights with the same support. Their casts back to the integers are GapP, so the same
+transcript sum gives a nonnegative GapP test without a common denominator.
 
 ## Main definitions
 
@@ -41,6 +45,8 @@ all transcripts of the clock length gives the `#P` function used by those proofs
 * `replayWeightedSum_pos_iff`, `replayWeightedSum_eq_of_le_one`: the weighted sum is positive
   exactly when the weight of the canonical replay is, and equals that weight for unambiguous
   answer counts.
+* `ComputableInPolyTimeWithOracle.exists_nonneg_GapP_of_answer_gaps`: signed GapP tests for
+  the two oracle replies give a nonnegative GapP test for the Boolean computation's output.
 -/
 
 public section
@@ -53,37 +59,40 @@ open _root_.Turing _root_.Turing.MultiTapeTM _root_.Turing.MultiTapeMachine
 variable {α : Type} {enc : α ↪ List Bool}
 variable {k : ℕ} {Control Operation : Type} [DecidableEq Operation]
 
-/-- The instruction's certificate count: the appropriate oracle count at a query, and `1` for
-canonical `false` padding or `0` for `true` padding at a local or halted instruction. -/
-private def replayStepFactor (machine : MultiTapePTM k Bool Control Operation)
-    (input : α → List Bool) (fYes fNo : List Bool → ℕ)
-    (x : (α × List Bool) × ℕ) : ℕ :=
+/-- Select the query's reply weight, using `pad` for canonical `false` padding and zero for
+`true` padding at a local or halted instruction. -/
+private def replayStepFactor {R : Type} [Zero R]
+    (machine : MultiTapePTM k Bool Control Operation)
+    (input : α → List Bool) (fYes fNo : List Bool → R) (pad : R)
+    (x : (α × List Bool) × ℕ) : R :=
   let ((a, answers), index) := x
   let cfg := machine.replayPrefix (input a) answers index
   if (machine.pendingQuery cfg).isSome then
     let q := machine.pendingRequest cfg
     if answers.getD index false then fYes q else fNo q
   else
-    if answers.getD index false then 0 else 1
+    if answers.getD index false then 0 else pad
 
 /-- The `#P` product certifying all instructions of transcript `x.2` on instance `x.1`. -/
 def replayPathCount (machine : MultiTapePTM k Bool Control Operation)
     (input : α → List Bool) (fYes fNo : List Bool → ℕ)
     (x : α × List Bool) : ℕ :=
-  ∏ i ∈ range x.2.length, replayStepFactor machine input fYes fNo (x, i)
+  ∏ i ∈ range x.2.length, replayStepFactor machine input fYes fNo 1 (x, i)
 
 /-- Polynomial-time replay and `#P` oracle certificate counts give a `#P` step factor. -/
 private theorem replayStepFactor_mem_SharpP [Finite Control] [Finite Operation]
     (machine : MultiTapePTM k Bool Control Operation) {input : α → List Bool}
-    {fYes fNo : List Bool → ℕ}
+    {fYes fNo : List Bool → ℕ} {pad : ℕ}
     (hinput : ComputableInPolyTime input enc encBits)
-    (hYes : fYes ∈ SharpP encBits) (hNo : fNo ∈ SharpP encBits) :
-    replayStepFactor machine input fYes fNo ∈ SharpP (encProd (encProd enc encBits) encUnary) := by
+    (hYes : fYes ∈ SharpP encBits) (hNo : fNo ∈ SharpP encBits)
+    (hpad : (fun _ => pad) ∈ SharpP (encProd (encProd enc encBits) encUnary)) :
+    replayStepFactor machine input fYes fNo pad ∈
+      SharpP (encProd (encProd enc encBits) encUnary) := by
   -- reindex to the argument shape of the replay-prefix polynomial-time lemmas; the
   -- compositions are elaborated without an expected type, which keeps unification first-order
   have hreplay : ComputableInPolyTime
       (fun x : (α × List Bool) × ℕ => ((input x.1.1, x.1.2), x.2))
-      (encProd (encProd enc encBits) encUnary) (encProd (encProd encBits encBits) encUnary) := by
+      (encProd (encProd enc encBits) encUnary) encReplayArgs := by
     fun_prop
   have hquery := machine.replayPrefix_isQuery_pt.comp hreplay
   have hreq := machine.replayPrefix_pendingRequest_pt.comp hreplay
@@ -94,7 +103,25 @@ private theorem replayStepFactor_mem_SharpP [Finite Control] [Finite Operation]
   exact SharpP.ite_mem hquery
     (SharpP.ite_mem hbit (SharpP.comp_mem hYes hreq)
       (SharpP.comp_mem hNo hreq))
-    (SharpP.ite_mem hbit SharpP.zero_mem SharpP.one_mem)
+    (SharpP.ite_mem hbit SharpP.zero_mem hpad)
+
+private theorem replayStepFactor_mem_GapP [Finite Control] [Finite Operation]
+    (machine : MultiTapePTM k Bool Control Operation) {input : α → List Bool}
+    {yes no : List Bool → ℤ}
+    (hinput : ComputableInPolyTime input enc encBits)
+    (hYes : yes ∈ GapP encBits) (hNo : no ∈ GapP encBits) :
+    replayStepFactor machine input yes no 1 ∈ GapP (encProd (encProd enc encBits) encUnary) := by
+  obtain ⟨y₁, hy₁, y₂, hy₂, hY⟩ := hYes
+  obtain ⟨n₁, hn₁, n₂, hn₂, hN⟩ := hNo
+  -- The two counts differ by one on canonical padding and by zero on wrong padding.
+  convert GapP.natCast_sub_natCast_mem
+    (replayStepFactor_mem_SharpP machine hinput hy₁ hn₁ SharpP.one_mem)
+    (replayStepFactor_mem_SharpP machine hinput hy₂ hn₂ SharpP.zero_mem) using 1
+  funext x
+  obtain ⟨⟨a, answers⟩, i⟩ := x
+  unfold replayStepFactor
+  dsimp only
+  split_ifs <;> first | exact hY _ | exact hN _ | decide
 
 /-- The product of the instruction certificate counts is in `#P`. -/
 theorem replayPathCount_mem_SharpP [Finite Control] [Finite Operation]
@@ -103,7 +130,7 @@ theorem replayPathCount_mem_SharpP [Finite Control] [Finite Operation]
     (hinput : ComputableInPolyTime input enc encBits)
     (hYes : fYes ∈ SharpP encBits) (hNo : fNo ∈ SharpP encBits) :
     replayPathCount machine input fYes fNo ∈ SharpP (encProd enc encBits) :=
-  SharpP.prod_range_mem (replayStepFactor_mem_SharpP machine hinput hYes hNo)
+  SharpP.prod_range_mem (replayStepFactor_mem_SharpP machine hinput hYes hNo SharpP.one_mem)
     (r := fun x : α × List Bool => x.2.length) (by fun_prop)
 
 /-- A step factor is positive exactly when the transcript supplies the canonical reply or
@@ -112,7 +139,7 @@ private theorem replayStepFactor_pos_iff (machine : MultiTapePTM k Bool Control 
     (input : α → List Bool) {fYes fNo : List Bool → ℕ} {g : List Bool → Bool}
     (hYes : ∀ q, g q = true ↔ 0 < fYes q) (hNo : ∀ q, g q = false ↔ 0 < fNo q)
     (a : α) (answers : List Bool) (i : ℕ) :
-    0 < replayStepFactor machine input fYes fNo ((a, answers), i) ↔
+    0 < replayStepFactor machine input fYes fNo 1 ((a, answers), i) ↔
       answers.getD i false =
         let cfg := machine.replayPrefix (input a) answers i
         if (machine.pendingQuery cfg).isSome then g (machine.pendingRequest cfg) else false := by
@@ -141,7 +168,7 @@ private theorem replayStepFactor_le_one (machine : MultiTapePTM k Bool Control O
     (input : α → List Bool) {fYes fNo : List Bool → ℕ}
     (hYes_le : ∀ q, fYes q ≤ 1) (hNo_le : ∀ q, fNo q ≤ 1)
     (x : (α × List Bool) × ℕ) :
-    replayStepFactor machine input fYes fNo x ≤ 1 := by
+    replayStepFactor machine input fYes fNo 1 x ≤ 1 := by
   unfold replayStepFactor
   dsimp only
   split_ifs <;> first | exact hYes_le _ | exact hNo_le _ | omega
@@ -166,6 +193,15 @@ def replayWeightedSum (machine : MultiTapePTM k Bool Control Operation)
     replayPathCount machine input fYes fNo (a, List.ofFn w) *
       F (a, machine.replayOutput (input a) (List.ofFn w))
 
+private theorem replayOutputWeight_mem_SharpP [Finite Control] [Finite Operation]
+    (machine : MultiTapePTM k Bool Control Operation) {input : α → List Bool}
+    {F : α × List Bool → ℕ} (hinput : ComputableInPolyTime input enc encBits)
+    (hF : F ∈ SharpP (encProd enc encBits)) :
+    (fun x : α × List Bool => F (x.1, machine.replayOutput (input x.1) x.2)) ∈
+      SharpP (encProd enc encBits) :=
+  SharpP.comp_mem hF
+    (g := fun x : α × List Bool => (x.1, machine.replayOutput (input x.1) x.2)) (by polytime)
+
 /-- Polynomial-time replay, `#P` oracle certificate counts and a `#P` weight give a `#P`
 weighted sum. -/
 theorem replayWeightedSum_mem_SharpP [Finite Control] [Finite Operation]
@@ -175,13 +211,34 @@ theorem replayWeightedSum_mem_SharpP [Finite Control] [Finite Operation]
     (hT : ComputableInPolyTime T enc encUnary)
     (hYes : fYes ∈ SharpP encBits) (hNo : fNo ∈ SharpP encBits)
     (hF : F ∈ SharpP (encProd enc encBits)) :
-    replayWeightedSum machine input T fYes fNo F ∈ SharpP enc := by
-  have hpath := replayPathCount_mem_SharpP machine hinput hYes hNo
-  have hout : (fun x : α × List Bool => F (x.1, machine.replayOutput (input x.1) x.2)) ∈
-      SharpP (encProd enc encBits) :=
-    SharpP.comp_mem hF
-      (g := fun x : α × List Bool => (x.1, machine.replayOutput (input x.1) x.2)) (by polytime)
-  exact SharpP.sum_bits_mem (SharpP.mul_mem hpath hout) hT
+    replayWeightedSum machine input T fYes fNo F ∈ SharpP enc :=
+  SharpP.sum_bits_mem
+    (SharpP.mul_mem (replayPathCount_mem_SharpP machine hinput hYes hNo)
+      (replayOutputWeight_mem_SharpP machine hinput hF)) hT
+
+private theorem replayWeightedSum_natCast_mem_GapP [Finite Control] [Finite Operation]
+    (machine : MultiTapePTM k Bool Control Operation) {input : α → List Bool}
+    {T : α → ℕ} {fYes fNo : List Bool → ℕ} {F : α × List Bool → ℕ}
+    (hinput : ComputableInPolyTime input enc encBits) (hT : ComputableInPolyTime T enc encUnary)
+    (hYes : (fun q => (fYes q : ℤ)) ∈ GapP encBits)
+    (hNo : (fun q => (fNo q : ℤ)) ∈ GapP encBits)
+    (hF : F ∈ SharpP (encProd enc encBits)) :
+    (fun a => (replayWeightedSum machine input T fYes fNo F a : ℤ)) ∈ GapP enc := by
+  have hstep := replayStepFactor_mem_GapP machine hinput hYes hNo
+  have hpath : (fun x => (replayPathCount machine input fYes fNo x : ℤ)) ∈
+      GapP (encProd enc encBits) := by
+    convert GapP.prod_range_mem hstep (r := fun x : α × List Bool => x.2.length)
+      (by fun_prop) using 1
+    funext x
+    rw [replayPathCount, Nat.cast_prod]
+    refine Finset.prod_congr rfl fun i _ => ?_
+    obtain ⟨a, answers⟩ := x
+    unfold replayStepFactor
+    dsimp only
+    split_ifs <;> rfl
+  have hweight := SharpP.natCast_mem_GapP (replayOutputWeight_mem_SharpP machine hinput hF)
+  simpa only [replayWeightedSum, Nat.cast_sum, Nat.cast_mul, Pi.mul_apply] using
+    GapP.sum_bits_mem (GapP.mul_mem hpath hweight) hT
 
 /-- The canonical transcript of the clock length is the transcript of some `w : Fin n → Bool`. -/
 private theorem exists_ofFn_eq_oracleReplies (machine : MultiTapePTM k Bool Control Operation)
@@ -230,5 +287,40 @@ theorem replayWeightedSum_eq_of_le_one (machine : MultiTapePTM k Bool Control Op
       exact fun h => hw (List.ofFn_injective h)
     rw [show replayPathCount machine input fYes fNo (a, List.ofFn w) = 0 by omega, zero_mul]
   · exact fun hmem => (hmem (mem_univ w₀)).elim
+
+open Classical in
+/-- Replay a polynomial-time Boolean oracle computation using two ordinary GapP reply tests.
+The correct reply has nonzero gap of either sign and the wrong reply has gap zero. Squared
+reply weights make the sum nonnegative and positive exactly when the canonical run accepts.
+Requests depend on the preceding guessed replies, and the instruction clock is computed in unary.
+-/
+theorem ComputableInPolyTimeWithOracle.exists_nonneg_GapP_of_answer_gaps
+    {A : Set (List Bool)} {V : α → Bool} (hV : ComputableInPolyTimeWithOracle A V enc encBool)
+    {yes no : List Bool → ℤ} (hy : yes ∈ GapP encBits) (hn : no ∈ GapP encBits)
+    (hYes : ∀ w, w ∈ A ↔ yes w ≠ 0) (hNo : ∀ w, w ∉ A ↔ no w ≠ 0) :
+    ∃ G ∈ GapP enc, (∀ a, 0 ≤ G a) ∧ ∀ a, 0 < G a ↔ V a = true := by
+  obtain ⟨k, m, machine, p, hout⟩ := hV.exists_replayOutput
+  let T (a : α) := p.eval (enc a).length
+  let sq (f : List Bool → ℤ) (w : List Bool) := (f w * f w).toNat
+  have hcast (f : List Bool → ℤ) (w : List Bool) :
+      (sq f w : ℤ) = f w * f w := Int.toNat_of_nonneg (mul_self_nonneg _)
+  have hsq {f : List Bool → ℤ} (hf : f ∈ GapP encBits) :
+      (fun w => (sq f w : ℤ)) ∈ GapP encBits := by
+    simp only [hcast]
+    exact GapP.mul_mem hf hf
+  have hpos (f : List Bool → ℤ) (w : List Bool) : 0 < sq f w ↔ f w ≠ 0 := by
+    rw [← Int.natCast_pos, hcast, mul_self_pos]
+  have hYes' (w : List Bool) : decide (w ∈ A) = true ↔ 0 < sq yes w := by
+    rw [decide_eq_true_eq, hpos, hYes]
+  have hNo' (w : List Bool) : decide (w ∈ A) = false ↔ 0 < sq no w := by
+    rw [decide_eq_false_iff_not, hpos, hNo]
+  let F : α × List Bool → ℕ := fun x => if x.2.headD false then 1 else 0
+  have hF : F ∈ SharpP (encProd enc encBits) :=
+    SharpP.ite_mem (by polytime) SharpP.one_mem SharpP.zero_mem
+  refine ⟨fun a => (replayWeightedSum machine enc T (sq yes) (sq no) F a : ℤ),
+    replayWeightedSum_natCast_mem_GapP machine (.of_eq fun _ => rfl) (by polytime [T])
+      (hsq hy) (hsq hn) hF, fun a => Int.natCast_nonneg _, fun a => ?_⟩
+  rw [Int.natCast_pos, replayWeightedSum_pos_iff machine enc T hYes' hNo', hout a]
+  cases V a <;> simp [F, encBool_apply]
 
 end Cslib.Complexity

@@ -1850,7 +1850,7 @@ private theorem not_steady_mSaveReplyAdv :
           (.inl ((0 : Fin 2), .query)) (rawOf k) cap
           (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>
@@ -2882,7 +2882,7 @@ private example :
     dsimp only [IdealFunctionality.toProtocol, HelperOT.fot, fotInput, StateT.run, s,
       OTState.receiverOutput, OTMessages.select]
     rw [ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change (true :: true :: w).length ≤ bound p at h
   simp only [List.length_cons, w, List.length_replicate] at h
   omega

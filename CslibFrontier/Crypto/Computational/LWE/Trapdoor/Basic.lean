@@ -313,7 +313,9 @@ theorem extendedGadgetBasis_col_inKernelLattice (w : ℕ)
     InKernelLattice (taggedMatrix w Abar R H) (fun k => extendedGadgetBasis w R k q) :=
   funext fun i => congrFun (congrFun (taggedMatrix_mul_extendedGadgetBasis w Abar R H) i) q
 
-private theorem natAbs_dotProduct_le {α : Type*} [Fintype α] (u v : α → ℤ) {B₁ B₂ : ℕ}
+/-- Entrywise bound on an integer dot product: if `|u a| ≤ B₁` and `|v a| ≤ B₂` for every `a`,
+then `|u ⬝ᵥ v| ≤ Fintype.card α * (B₁ * B₂)`. -/
+theorem natAbs_dotProduct_le {α : Type*} [Fintype α] (u v : α → ℤ) {B₁ B₂ : ℕ}
     (hu : ∀ a, (u a).natAbs ≤ B₁) (hv : ∀ a, (v a).natAbs ≤ B₂) :
     (u ⬝ᵥ v).natAbs ≤ Fintype.card α * (B₁ * B₂) :=
   (Int.natAbs_sum_le Finset.univ _).trans <|

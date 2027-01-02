@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.AlonTarsiGalvinAndThomassenChoosability.AlonTarsi
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.IndexedEdgeColoring
+public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Orientation
 
 /-!
 # Kernel-Perfect Orientations and Bipartite Pair-Set Edge Coloring
@@ -22,8 +23,9 @@ This module re-exports the indexed coloring criterion, which allows parallel edg
 
 ## Main definitions
 
-* `Cslib.Combinatorics.Choosability.GraphOrientation.IsKernel`, `IsKernelPerfect`: digraph kernels
-  and kernel-perfect orientations.
+* `Cslib.ForMathlib.SimpleGraph.GraphOrientation.IsKernel`,
+  `Cslib.ForMathlib.SimpleGraph.GraphOrientation.IsKernelPerfect`: digraph kernels and
+  kernel-perfect orientations.
 * `Cslib.Combinatorics.Choosability.bipMaxDegree`: maximum degree of a finite bipartite edge set.
 
 ## Main results
@@ -47,20 +49,28 @@ assert_not_exists Real
 
 public section
 
-namespace Cslib.Combinatorics.Choosability
+namespace Cslib.ForMathlib.SimpleGraph.GraphOrientation
 
 universe u
 
 /-- A kernel `K ⊆ S` of the induced subdigraph `D[S]`: independent and out-absorbing. -/
-@[expose] def GraphOrientation.IsKernel {V : Type u} {G : SimpleGraph V}
+@[expose] def IsKernel {V : Type u} {G : SimpleGraph V}
     (D : GraphOrientation G) (S K : Finset V) : Prop :=
   K ⊆ S ∧ (∀ u ∈ K, ∀ v ∈ K, D.arc u v = false) ∧
     ∀ u ∈ S, u ∉ K → ∃ v ∈ K, D.arc u v = true
 
 /-- Every induced subdigraph `D[S]` admits a kernel. -/
-@[expose] def GraphOrientation.IsKernelPerfect {V : Type u} {G : SimpleGraph V}
+@[expose] def IsKernelPerfect {V : Type u} {G : SimpleGraph V}
     (D : GraphOrientation G) : Prop :=
   ∀ S : Finset V, ∃ K : Finset V, D.IsKernel S K
+
+end Cslib.ForMathlib.SimpleGraph.GraphOrientation
+
+namespace Cslib.Combinatorics.Choosability
+
+open Cslib.ForMathlib.SimpleGraph
+
+universe u
 
 open scoped Classical in
 /-- The one-color kernel argument of Bondy–Boppana–Siegel as used in Section 2 of [Galvin1995].
@@ -126,7 +136,8 @@ theorem isSizeChoosable_of_isKernelPerfect {V : Type u} [Fintype V]
         obtain ⟨K, hKT, hKind, hKabs⟩ := hkp T
         exact ⟨K, hKT, fun u hu v hv => by simp [hKind u hu v hv], hKabs⟩) L
       (fun v _ => by
-        rw [Finset.filter_congr_decidable _ _ (fun _ => Classical.propDecidable _)]
+        rw [Finset.filter_congr_decidable _ _ (fun _ => Classical.propDecidable _),
+          ← GraphOrientation.arcOutdeg_eq_card_filter]
         exact hL v)
   refine ⟨c, fun v => hc_mem v (Finset.mem_univ _), fun u v huv => ?_⟩
   rcases (D.adj_iff_arc u v).1 huv with h | h

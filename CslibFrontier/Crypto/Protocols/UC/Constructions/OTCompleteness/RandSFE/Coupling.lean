@@ -138,7 +138,8 @@ theorem RandSFEGhost.eval_step_ideal (κ : ℕ) (op : RandSFEOp n) (g : RandSFEG
     PMF.pure (BitString.listXor b [g.ideal.tape, otherTapes b i₀ g.ghost])
   else BitString.uniformList b
 
-private theorem listXor_update (b : ℕ) (i₀ : Fin n) (gh : Fin n → List Bool) (r : List Bool) :
+/-- Replacing `i₀`'s share with `r` reduces the XOR of all shares to `r ⊕ otherTapes b i₀ gh`. -/
+theorem listXor_update (b : ℕ) (i₀ : Fin n) (gh : Fin n → List Bool) (r : List Bool) :
     BitString.listXor b (List.ofFn (Function.update gh i₀ r)) =
       BitString.listXor b [r, otherTapes b i₀ gh] := by
   have hsum (v : List Bool) : ∑ i, BitString.ofList b (Function.update gh i₀ v i) =
@@ -156,7 +157,7 @@ private theorem eval_randSFEDrawTape (b : ℕ) (tape : Option (List Bool)) :
 
 /-- If the share of `i₀` is the XOR of the tape `t` with the other shares, then all shares XOR to
 `t`. -/
-private theorem listXor_posterior (b : ℕ) (i₀ : Fin n) (gh : Fin n → List Bool) {t : List Bool}
+theorem listXor_posterior (b : ℕ) (i₀ : Fin n) (gh : Fin n → List Bool) {t : List Bool}
     (ht : t.length = b) :
     BitString.listXor b (List.ofFn (Function.update gh i₀
       (BitString.listXor b [t, otherTapes b i₀ gh]))) = t := by

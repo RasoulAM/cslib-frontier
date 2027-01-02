@@ -194,6 +194,63 @@ theorem IsSimple.cutEnds {p : Route} (hp : p.IsSimple) {s t : ℝ}
         (And.imp (atEnd_cutEnds_of_atEnd hs ht hst i hu true)
           (atEnd_cutEnds_of_atEnd hs ht hst j hv false)))
 
+/-- A positive initial cut removes the possible closing contact of a simple route. Each
+point of the retained chain determines its unique chain position. -/
+theorem IsSimple.position_cutEnds_eq {p : Route} (hp : p.IsSimple) {s t u v : ℝ}
+    (hs : 0 < s) (ht : 0 ≤ t) (hst : s + t < 1) (i j : Fin p.segments)
+    (hu : u ∈ Set.Icc 0 1) (hv : v ∈ Set.Icc 0 1)
+    (he : (p.cutEnds s t).eval i u = (p.cutEnds s t).eval j v) :
+    (p.cutEnds s t).position i u = (p.cutEnds s t).position j v := by
+  have avoids_start (k : Fin p.segments) {w : ℝ} (hw : w ∈ Set.Icc 0 1) :
+      ¬p.AtEnd k (p.cutTime s t k w) false := by
+    intro hend
+    obtain ⟨rfl, hzero⟩ := (p.atEnd_false_iff k (p.cutTime_mem hs.le ht hst k hw)).mp hend
+    have h := (p.cutTime_bounds hs.le ht hst 0 hw).1
+    rw [hzero] at h
+    exact hs.not_ge (by simpa [cutLower] using h)
+  rw [eval_cutEnds, eval_cutEnds] at he
+  have hmem := p.cutTime_mem hs.le ht hst
+  rcases hp i j _ _ (hmem i hu) (hmem j hv) he with heq | ⟨hi, _⟩ | ⟨_, hj⟩
+  · exact position_cutEnds_eq_of_source_position_eq (p.cut_bounds hs.le ht hst) i j hu hv heq
+  · exact (avoids_start i hu hi).elim
+  · exact (avoids_start j hv hj).elim
+
+/-- Positive cuts at both ends remove both original endpoints from the support, even if
+they were the same point of a closed route. -/
+theorem IsSimple.endpoint_notMem_cutEnds {p : Route} (hp : p.IsSimple) {s t : ℝ}
+    (hs : 0 < s) (ht : 0 < t) (hst : s + t < 1) (b : Bool) :
+    p.endpoint b ∉ (p.cutEnds s t).support := by
+  intro hmem
+  obtain ⟨i, u, hu, he⟩ := ((p.cutEnds s t).mem_support_iff _).mp hmem
+  have he : p.eval i (p.cutTime s t i u) = p.endpoint b :=
+    (p.eval_cutEnds s t i u).symm.trans he
+  have htime := p.cutTime_mem hs.le ht.le hst i hu
+  have hbounds := p.cutTime_bounds hs.le ht.le hst i hu
+  have hstart : ¬p.AtEnd i (p.cutTime s t i u) false := by
+    rintro h
+    obtain ⟨rfl, hw⟩ := (p.atEnd_false_iff i htime).mp h
+    rw [hw] at hbounds
+    exact hs.not_ge (by simpa [cutLower] using hbounds.1)
+  have hfinish : ¬p.AtEnd i (p.cutTime s t i u) true := by
+    rintro h
+    obtain ⟨rfl, hw⟩ := (p.atEnd_true_iff i htime).mp h
+    rw [hw] at hbounds
+    have h : 1 ≤ 1 - t := by simpa [cutUpper, segments] using hbounds.2
+    linarith
+  cases b
+  · have heq : p.eval i (p.cutTime s t i u) = p.eval 0 0 :=
+      he.trans (p.eval_zero 0).symm
+    rcases hp i 0 _ 0 htime ⟨le_rfl, zero_le_one⟩ heq with h | ⟨h, _⟩ | ⟨h, _⟩
+    · exact hstart (h.trans (by simp [position]))
+    · exact hstart h
+    · exact hfinish h
+  · have heq : p.eval i (p.cutTime s t i u) = p.eval (Fin.last p.bends) 1 :=
+      he.trans (p.eval_one (Fin.last p.bends)).symm
+    rcases hp i _ _ 1 htime ⟨zero_le_one, le_rfl⟩ heq with h | ⟨h, _⟩ | ⟨h, _⟩
+    · exact hfinish (h.trans (by simp [position, segments]))
+    · exact hstart h
+    · exact hfinish h
+
 end Cslib.Polygonal.Route
 
 /-! ### Outgoing germs after independent cuts -/

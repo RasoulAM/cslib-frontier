@@ -115,7 +115,7 @@ theorem Computes.verifies (h : Computes k S n f) (g : ℕ) : Verifies k S g n f 
     obtain ⟨V, hv, hw⟩ := ih
     refine ⟨_, hv.snoc (hstep.comp p hw), fun w h => ?_⟩
     rcases Set.mem_insert_iff.mp h with rfl | h
-    · exact Set.mem_insert _ _
+    · exact Set.mem_insert_self _ _
     exact Set.mem_insert_of_mem _ (hw _ h)
 
 /-- The uncurried arguments of table lookup, a binary table and its address. -/

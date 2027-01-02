@@ -118,9 +118,9 @@ example (G : SimpleGraph (Fin 3)) :
       (P.Accepts 1 false ∧ P.Accepts 1 true) ∧
       (¬P.Accepts 2 false ∧ P.Accepts 2 true) := by
   intro Γ P
-  have h0 : (Γ 0).Nonempty := ⟨false, Set.mem_singleton false⟩
+  have h0 : (Γ 0).Nonempty := ⟨false, Set.mem_singleton_self false⟩
   have h1 : (Γ 1).Nonempty := Set.univ_nonempty
-  have h2 : (Γ 2).Nonempty := ⟨true, Set.mem_singleton true⟩
+  have h2 : (Γ 2).Nonempty := ⟨true, Set.mem_singleton_self true⟩
   simp only [P, Problem.ofAcceptableSets_accepts_iff G Γ 0 h0,
     Problem.ofAcceptableSets_accepts_iff G Γ 1 h1,
     Problem.ofAcceptableSets_accepts_iff G Γ 2 h2]

@@ -1083,7 +1083,7 @@ example (E : SymmetricCipher) (C : Finset (Fin 2)) (B : ℕ) :
     have hmem : (w ++ w, PUnit.unit) ∈ OracleComp.support
         (ProbOracleComp.lowerWith (WordInterface.net aeRealNetPort) 0
           (((aeDoublingAdv 0 ∅).handle w).run PUnit.unit)) :=
-      Set.mem_singleton _
+      Set.mem_singleton_self _
     have hle := hbound p w PUnit.unit (w ++ w, PUnit.unit) hmem
     change (w ++ w).length ≤ bound p at hle
     simp only [w, List.length_append, List.length_replicate] at hle
@@ -1666,7 +1666,7 @@ private theorem not_steady_saveReplyAdv :
             (rawOf k) cap (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k)),
           by
             rw [ProbOracleComp.lowerWith_pure]
-            exact Set.mem_singleton _⟩, rfl⟩
+            exact Set.mem_singleton_self _⟩, rfl⟩
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>

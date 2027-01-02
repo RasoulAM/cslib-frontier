@@ -32,7 +32,7 @@ and minimum-degree inequalities, and genus monotonicity under spanning subgraph 
 * `Cslib.Combinatorics.PlanarAndRotationSystems.restrictClosedRot`: restriction of a rotation
   system to an edge-closed subset of vertices.
 * `Cslib.Combinatorics.PlanarAndRotationSystems.ClosedSubsetSplit`: additive decomposition of
-  `V`, `E`, `c`, `F`, and `eulerGenus` across an edge-closed subset and its complement.
+  `V`, `E`, `c`, `F`, and `orientableGenus` across an edge-closed subset and its complement.
 
 ## Main results
 
@@ -51,7 +51,7 @@ and minimum-degree inequalities, and genus monotonicity under spanning subgraph 
 ## Implementation notes
 
 Component additivity is packaged in the `Prop`-valued structure `ClosedSubsetSplit` so callers
-access `card_verts`, `card_edges`, `comp_count`, `face_count`, and `euler_genus` by name rather
+access `card_verts`, `card_edges`, `comp_count`, `face_count`, and `orientable_genus` by name rather
 than nested conjunction projections.
 -/
 
@@ -71,11 +71,11 @@ section PlanarAndGenusBounds
 
 variable {V : Type u}
 
-/-- A finite simple graph `G` is combinatorially planar if it admits a rotation system of Euler
-genus `0`. -/
+/-- A finite simple graph `G` is combinatorially planar if it admits a rotation system of orientable
+genus `0` (equivalently Euler genus `0`). -/
 @[expose] def IsCombPlanar [Fintype V] [DecidableEq V]
     (G : SimpleGraph V) [DecidableRel G.Adj] : Prop :=
-  ∃ R : GraphRotationSystem G, eulerGenus R = 0
+  ∃ R : GraphRotationSystem G, orientableGenus R = 0
 
 private lemma permOrbitCount_sumCongr {α β : Type u} [Fintype α] [DecidableEq α]
     [Fintype β] [DecidableEq β] (σ : Equiv.Perm α) (τ : Equiv.Perm β) :
@@ -197,8 +197,8 @@ lemma connected_induce_compFinset (G : SimpleGraph V) [DecidableRel G.Adj] (v₀
     (((mem_compFinset_iff_reachable G v₀ a.val).mp a.property).symm.trans
       ((mem_compFinset_iff_reachable G v₀ b.val).mp b.property))⟩
 
-/-- Additive decomposition of vertex, edge, component, face, and Euler genus invariants across an
-edge-closed subset `S` and its complement `Sᶜ`. -/
+/-- Additive decomposition of vertex, edge, component, face, and orientable genus invariants across
+an edge-closed subset `S` and its complement `Sᶜ`. -/
 structure ClosedSubsetSplit {G : SimpleGraph V} [DecidableRel G.Adj]
     (R : GraphRotationSystem G) (S : Finset V)
     (hclosed : ∀ u v : V, G.Adj u v → (u ∈ S ↔ v ∈ S)) : Prop where
@@ -220,11 +220,11 @@ structure ClosedSubsetSplit {G : SimpleGraph V} [DecidableRel G.Adj]
     faceCount R =
       faceCount (restrictClosedRot R S hclosed) +
         faceCount (restrictClosedRot R Sᶜ (compl_closed_of_closed hclosed))
-  /-- Euler genus splits additively across the restricted rotation systems. -/
-  euler_genus :
-    eulerGenus R =
-      eulerGenus (restrictClosedRot R S hclosed) +
-        eulerGenus (restrictClosedRot R Sᶜ (compl_closed_of_closed hclosed))
+  /-- Orientable genus splits additively across the restricted rotation systems. -/
+  orientable_genus :
+    orientableGenus R =
+      orientableGenus (restrictClosedRot R S hclosed) +
+        orientableGenus (restrictClosedRot R Sᶜ (compl_closed_of_closed hclosed))
 
 /-- Splitting a graph and rotation system along an edge-closed finset `S` adds `V, E, c, F, g`
 additively. -/
@@ -363,7 +363,7 @@ private lemma connected_face_lower_bound {G : SimpleGraph V} [DecidableRel G.Adj
     (k : ℕ) (hge : ∀ O ∈ dartFaceSet R, k ≤ O.card) :
     faceCount R = (dartFaceSet R).card ∧
     k * faceCount R ≤ 2 * G.edgeFinset.card ∧
-    Fintype.card V + faceCount R + 2 * eulerGenus R = G.edgeFinset.card + 2 := by
+    Fintype.card V + faceCount R + 2 * orientableGenus R = G.edgeFinset.card + 2 := by
   have : Nontrivial V := Fintype.one_lt_card_iff_nontrivial.mp (by omega)
   have hiso0 : isoCount G = 0 := isoCount_eq_zero_of_forall_adj G fun v => by
     obtain ⟨w, hwv⟩ := exists_ne v
@@ -382,8 +382,8 @@ private lemma connected_face_lower_bound {G : SimpleGraph V} [DecidableRel G.Adj
 
 private lemma connected_genus_edge_bound {G : SimpleGraph V} [DecidableRel G.Adj]
     (R : GraphRotationSystem G) (hconn : G.Connected) (hcard : 3 ≤ Fintype.card V) :
-    G.edgeFinset.card + 6 ≤ 3 * Fintype.card V + 6 * eulerGenus R ∧
-    (G.edgeFinset.card + 6 = 3 * Fintype.card V + 6 * eulerGenus R ↔
+    G.edgeFinset.card + 6 ≤ 3 * Fintype.card V + 6 * orientableGenus R ∧
+    (G.edgeFinset.card + 6 = 3 * Fintype.card V + 6 * orientableGenus R ↔
       ∀ O ∈ dartFaceSet R, O.card = 3) := by
   have hge3 := three_le_face_card_of_connected R hconn hcard
   have ⟨hF_eq, h3F, heuler⟩ := connected_face_lower_bound R hconn (by omega) 3 hge3
@@ -394,7 +394,7 @@ private lemma connected_genus_edge_bound {G : SimpleGraph V} [DecidableRel G.Adj
   simpa only [eq_comm (a := 3)] using Iff.trans (by omega) hiff
 
 private lemma connected_planar_cliqueFree_edge_bound {G : SimpleGraph V} [DecidableRel G.Adj]
-    (R : GraphRotationSystem G) (hconn : G.Connected) (hplan : eulerGenus R = 0)
+    (R : GraphRotationSystem G) (hconn : G.Connected) (hplan : orientableGenus R = 0)
     (hcard : 3 ≤ Fintype.card V) (htri : G.CliqueFree 3) :
     G.edgeFinset.card + 4 ≤ 2 * Fintype.card V := by
   have ⟨_, h4F, heuler⟩ := connected_face_lower_bound R hconn (by omega) 4
@@ -404,7 +404,7 @@ private lemma connected_planar_cliqueFree_edge_bound {G : SimpleGraph V} [Decida
 private lemma planar_all_card_bounds :
     ∀ c : ℕ, ∀ {W : Type u} [Fintype W] [DecidableEq W]
       (G : SimpleGraph W) [DecidableRel G.Adj] (R : GraphRotationSystem G),
-      graphCompCount G = c → eulerGenus R = 0 → 3 ≤ Fintype.card W →
+      graphCompCount G = c → orientableGenus R = 0 → 3 ≤ Fintype.card W →
       (G.edgeFinset.card ≤ 3 * Fintype.card W - 6 ∧
         (G.edgeFinset.card = 3 * Fintype.card W - 6 ↔
           G.Connected ∧ ∀ O ∈ dartFaceSet R, O.card = 3)) ∧
@@ -439,11 +439,11 @@ private lemma planar_all_card_bounds :
       have hV_eq := hsp.card_verts
       have hE_eq : G.edgeFinset.card = G₁.edgeFinset.card + G₂.edgeFinset.card := hsp.card_edges
       have hC_eq : graphCompCount G = graphCompCount G₁ + graphCompCount G₂ := hsp.comp_count
-      have hg_eq : eulerGenus R = eulerGenus R₁ + eulerGenus R₂ := hsp.euler_genus
+      have hg_eq : _ = orientableGenus R₁ + orientableGenus R₂ := hsp.orientable_genus
       have hG₁_conn : G₁.Connected := connected_induce_compFinset G v₀
       have hC₁ : graphCompCount G₁ = 1 :=
         (rotationSystem_basic_and_bridge_laws G₁).2.1.mpr hG₁_conn
-      have hplan₁ : eulerGenus R₁ = 0 := by omega
+      have hplan₁ : orientableGenus R₁ = 0 := by omega
       have hV₁_pos : 1 ≤ Fintype.card ↥(S : Set W) := Fintype.card_pos_iff.mpr hG₁_conn.nonempty
       have hV₂_pos : 1 ≤ Fintype.card ↥((Sᶜ : Finset W) : Set W) :=
         Fintype.card_pos_iff.mpr <| not_isEmpty_iff.mp fun _ => by
@@ -491,14 +491,14 @@ private lemma planar_all_card_bounds :
 for `V ≥ 3` with equality iff `G` is a connected planar triangulation), triangle-free / bipartite
 planar bound (`E ≤ 2 V - 4` for `V ≥ 3`), and planar minimum-degree `≤ 5` theorem. -/
 theorem planar_and_genus_edge_and_degree_bounds (G : SimpleGraph V) [DecidableRel G.Adj] :
-    (∀ R : GraphRotationSystem G, eulerGenus R = 0 → 3 ≤ Fintype.card V →
+    (∀ R : GraphRotationSystem G, orientableGenus R = 0 → 3 ≤ Fintype.card V →
       G.edgeFinset.card ≤ 3 * Fintype.card V - 6 ∧
       (G.edgeFinset.card = 3 * Fintype.card V - 6 ↔
         G.Connected ∧ ∀ O ∈ dartFaceSet R, O.card = 3)) ∧
     (IsCombPlanar G → 3 ≤ Fintype.card V → G.CliqueFree 3 →
       G.edgeFinset.card ≤ 2 * Fintype.card V - 4) ∧
     (IsCombPlanar G → 1 ≤ Fintype.card V → ∃ v : V, G.degree v ≤ 5) ∧
-    (∀ (R : GraphRotationSystem G) (g : ℕ), 1 ≤ g → eulerGenus R ≤ g →
+    (∀ (R : GraphRotationSystem G) (g : ℕ), 1 ≤ g → orientableGenus R ≤ g →
       G.Connected → 3 ≤ Fintype.card V →
       G.edgeFinset.card ≤ 3 * Fintype.card V + 6 * (g - 1)) := by
   refine ⟨fun R hplan hV3 => (planar_all_card_bounds (graphCompCount G) G R rfl hplan hV3).1,
@@ -582,12 +582,13 @@ private lemma deleteEdgeRot_rot_step {G H : SimpleGraph V} [DecidableRel G.Adj]
         hsr_zg] at hR'_val
       exact ⟨1, Nat.zero_lt_one, by rw [Function.iterate_one, hR'_val], fun j h1 h2 => by omega⟩
 
-/-- Every spanning subgraph `H ≤ G` inherits a rotation system of Euler genus at most `eulerGenus R`
-whose vertex rotations follow the first-hit cyclic order of `R.rot` on darts of `H`. -/
+/-- Every spanning subgraph `H ≤ G` inherits a rotation system of orientable genus at most
+`orientableGenus R` whose vertex rotations follow the first-hit cyclic order of `R.rot` on darts of
+`H`. -/
 lemma exists_rot_of_le {G H : SimpleGraph V} [instG : DecidableRel G.Adj]
     [instH : DecidableRel H.Adj] (R : GraphRotationSystem G) (hle : H ≤ G) :
     ∃ R_H : GraphRotationSystem H,
-      eulerGenus R_H ≤ eulerGenus R ∧
+      orientableGenus R_H ≤ orientableGenus R ∧
       ∀ d : H.Dart,
         ∃ m : ℕ, 0 < m ∧
           (R.rot^[m] ⟨d.toProd, hle d.adj⟩).toProd = (R_H.rot d).toProd ∧
@@ -656,11 +657,11 @@ lemma exists_rot_of_le {G H : SimpleGraph V} [instG : DecidableRel G.Adj]
     exact ⟨t, ht_pos, ht_eq.trans hm'_eq, ht_min⟩
 
 /-- Deleting a vertex `v` from `(G, R)` yields a rotation system on `G.induce {x : V | x ≠ v}`
-of Euler genus at most `eulerGenus R`. -/
+of orientable genus at most `orientableGenus R`. -/
 lemma exists_rot_delete_vertex {G : SimpleGraph V} [DecidableRel G.Adj]
     (R : GraphRotationSystem G) (v : V) :
     ∃ R_v : GraphRotationSystem (G.induce ((Finset.univ.erase v : Finset V) : Set V)),
-      eulerGenus R_v ≤ eulerGenus R := by
+      orientableGenus R_v ≤ orientableGenus R := by
   let G_iso : SimpleGraph V :=
     { Adj := fun x y => G.Adj x y ∧ x ≠ v ∧ y ≠ v
       symm := ⟨fun _ _ h => ⟨h.1.symm, h.2.2, h.2.1⟩⟩
@@ -670,13 +671,13 @@ lemma exists_rot_delete_vertex {G : SimpleGraph V} [DecidableRel G.Adj]
   let S : Finset V := Finset.univ.erase v
   have hclosed : ∀ x y : V, G_iso.Adj x y → (x ∈ S ↔ y ∈ S) := fun x y h => by
     simp [S, h.2.1, h.2.2]
-  have hsp := (split_closed_subset R_iso S hclosed).euler_genus
+  have hsp := (split_closed_subset R_iso S hclosed).orientable_genus
   have hG_eq : G_iso.induce (S : Set V) = G.induce (S : Set V) := by
     ext x y
     simp [G_iso, S, (Finset.mem_erase.mp x.property).1, (Finset.mem_erase.mp y.property).1]
   have hcast : ∀ (H₁ H₂ : SimpleGraph ↥(S : Set V)) [DecidableRel H₁.Adj] [DecidableRel H₂.Adj],
       H₁ = H₂ → ∀ R₁ : GraphRotationSystem H₁,
-      ∃ R₂ : GraphRotationSystem H₂, eulerGenus R₂ = eulerGenus R₁ := by
+      ∃ R₂ : GraphRotationSystem H₂, orientableGenus R₂ = orientableGenus R₁ := by
     intro H₁ H₂ i₁ i₂ heq R₁
     subst heq
     obtain rfl := Subsingleton.elim i₁ i₂

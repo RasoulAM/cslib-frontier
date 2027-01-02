@@ -19,6 +19,8 @@ change of column multipliers.
 
 * `Cslib.Code.parityCheckCode_grsProjectiveParityCheck_mobius` covers locators at
   zero and infinity, including changes that send a finite locator to infinity.
+* `Cslib.Code.exists_parityCheckCode_grsParityCheckAtInfinity_eq` moves any chosen locator to
+  infinity.
 
 ## References
 
@@ -196,6 +198,24 @@ theorem grsMobiusScale_ne_zero {a b c d : F} (h : a * d ≠ c * b) (z : Option F
     · exact one_ne_zero ((mul_eq_zero.mp hy0).resolve_left (sub_ne_zero.mpr h))
   · assumption
 
+/-- An invertible fractional linear change of projective locators is injective. -/
+private theorem grsMobiusLocator_injective {a b c d : F} (h : a * d ≠ c * b) :
+    Function.Injective (grsMobiusLocator a b c d) := by
+  intro z z' hz
+  let x (z : Option F) := z.getD 1
+  let y (z : Option F) := z.elim 0 fun _ => (1 : F)
+  have hcross : (a * x z + b * y z) * (c * x z' + d * y z') =
+      (a * x z' + b * y z') * (c * x z + d * y z) := by
+    change (if c * x z + d * y z = 0 then none else some ((a * x z + b * y z) /
+      (c * x z + d * y z))) = (if c * x z' + d * y z' = 0 then none else
+        some ((a * x z' + b * y z') / (c * x z' + d * y z'))) at hz
+    split_ifs at hz with h₁ h₂ h₂
+    · rw [h₁, h₂, mul_zero, mul_zero]
+    · exact (div_eq_div_iff h₁ h₂).mp (Option.some.inj hz)
+  have hxy : x z * y z' = x z' * y z :=
+    mul_left_cancel₀ (sub_ne_zero.mpr h) (by linear_combination hcross)
+  cases z <;> cases z' <;> simp_all [x, y]
+
 /-- Generalized Reed–Solomon parity checks are invariant under a fractional linear
 change of projective locators, with the induced change of column multipliers
 [Roth2006], Problem 5.4(3). The inversion in Part 2 is the matrix with
@@ -222,5 +242,38 @@ theorem parityCheckCode_grsProjectiveParityCheck_mobius [Fintype ι]
   rw [← homogeneousChecks_GL2 x y v r h]
   rw [homogeneousChecks_normalize]
   rfl
+
+omit [DecidableEq F] in
+/-- Any one locator of a projective GRS code can be moved to infinity: with distinct locators and
+nonzero multipliers the checks define a doubly extended GRS code whose last coordinate is the
+chosen one and whose other locators are finite and distinct. -/
+theorem exists_parityCheckCode_grsParityCheckAtInfinity_eq [Fintype ι]
+    {loc : Option ι → Option F} (hloc : Function.Injective loc) {v : Option ι → F}
+    (hv : ∀ i, v i ≠ 0) (r : ℕ) :
+    ∃ (α : ι → F) (w : Option ι → F), Function.Injective α ∧ (∀ i, w i ≠ 0) ∧
+      parityCheckCode (grsParityCheckAtInfinity α w r) =
+        parityCheckCode (grsProjectiveParityCheck loc v r) := by
+  classical
+  obtain ⟨loc', w, hloc', hw, hnone, hCode⟩ :
+      ∃ (loc' : Option ι → Option F) (w : Option ι → F),
+      Function.Injective loc' ∧ (∀ i, w i ≠ 0) ∧ loc' none = none ∧
+        parityCheckCode (grsProjectiveParityCheck loc' w r) =
+          parityCheckCode (grsProjectiveParityCheck loc v r) := by
+    cases hp : loc none with
+    | none => exact ⟨loc, v, hloc, hv, hp, rfl⟩
+    | some a =>
+      have hdet : (0 : F) * -a ≠ 1 * 1 := by simp
+      refine ⟨fun i => grsMobiusLocator 0 1 1 (-a) (loc i),
+        fun i => v i * grsMobiusScale 0 1 1 (-a) (loc i) ^ (r - 1),
+        (grsMobiusLocator_injective hdet).comp hloc,
+        fun i => mul_ne_zero (hv i) (pow_ne_zero _ (grsMobiusScale_ne_zero hdet _)), ?_,
+        parityCheckCode_grsProjectiveParityCheck_mobius loc v r hdet⟩
+      simp [grsMobiusLocator, hp]
+  have hsome (i : ι) : ∃ a, loc' (some i) = some a :=
+    Option.ne_none_iff_exists'.mp fun h => Option.some_ne_none i (hloc' (h.trans hnone.symm))
+  choose α hα using hsome
+  have hmap : loc' = Option.map α := funext fun i => by cases i <;> simp [hnone, hα]
+  refine ⟨α, w, fun i j h => Option.some_injective _ (hloc' (by rw [hα, hα, h])), hw, ?_⟩
+  rw [← hCode, hmap, grsProjectiveParityCheck_atInfinity]
 
 end Cslib.Code

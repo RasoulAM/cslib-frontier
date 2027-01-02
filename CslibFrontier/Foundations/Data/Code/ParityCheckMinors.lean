@@ -9,21 +9,27 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.ParityCheck
 public import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
+import CslibFrontier.Foundations.Data.Code.Singleton
 
 /-!
 # Minimum distance from maximal parity-check minors
 
-A nonzero vector in the kernel with at most `r` nonzero entries gives a null
-vector of a square minor whose `r` columns include its support. In the other
-direction a null vector of a minor extends by zero to a short codeword.
+A code has minimum distance at least `r + 1` when every `r` columns of its
+parity-check matrix are linearly independent. Over a commutative ring an `r × r`
+submatrix with invertible determinant shows this independence. Over a field with
+exactly `r` rows, independence is the same as a nonzero determinant.
 
 ## Main results
 
+* `Cslib.Code.le_minDist_parityCheckCode_of_isUnit_det`: the bound from invertible minors.
 * `Cslib.Code.le_minDist_parityCheckCode_iff_det`: the maximal-minor test.
+* `Cslib.Code.finrank_minDist_parityCheckCode_of_le`: once the distance exceeds the number of
+  rows, the dimension and distance are exact.
 
 ## References
 
-* [R. M. Roth, *Introduction to Coding Theory*, §2.3 and Problem 5.3][Roth2006]
+* [R. M. Roth, *Introduction to Coding Theory*, §2.3, Problem 2.20(3) and
+  Problem 5.3][Roth2006]
 -/
 
 public section
@@ -34,6 +40,20 @@ open Finset Matrix
 
 variable {F ι : Type*} [Field F] [Fintype ι] [DecidableEq F] {r : ℕ}
 
+/-- If every set of `r` columns of `H` contains an `r × r` submatrix with invertible determinant,
+the code has minimum distance at least `r + 1` over any commutative ring, [Roth2006],
+Problem 2.20(3), p. 43. There must be at least `r` columns. -/
+theorem le_minDist_parityCheckCode_of_isUnit_det {R κ : Type*} [CommRing R] [DecidableEq R]
+    [DecidableEq ι] (H : Matrix κ ι R) (hr : r ≤ Fintype.card ι)
+    (h : ∀ S : Finset ι, #S = r → ∃ e : S → κ, IsUnit (H.submatrix e ((↑) : S → ι)).det) :
+    ((r + 1 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (ι → R)) := by
+  rw [Nat.cast_add_one, ENat.natCast_add_one_le_iff, ← not_le,
+    minDist_parityCheckCode_le_iff_exists_dependent_columns H hr]
+  rintro ⟨S, hS, hdep⟩
+  obtain ⟨e, he⟩ := h S hS
+  have hi := Matrix.linearIndependent_cols_of_isUnit ((Matrix.isUnit_iff_isUnit_det _).mpr he)
+  exact hdep (hi.of_comp (LinearMap.funLeft R R e))
+
 /-- The minimum distance of an `r`-row check matrix is at least `r+1` iff
 every choice of `r` columns is nonsingular. There must be at least `r` columns. -/
 theorem le_minDist_parityCheckCode_iff_det (H : Matrix (Fin r) ι F)
@@ -41,58 +61,39 @@ theorem le_minDist_parityCheckCode_iff_det (H : Matrix (Fin r) ι F)
     ((r + 1 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (ι → F)) ↔
       ∀ e : Fin r ↪ ι, (H.submatrix id e).det ≠ 0 := by
   classical
-  rw [le_minDist_iff_hammingNorm]
   constructor
-  · intro h e hsing
-    obtain ⟨y, hy, hyH⟩ := Matrix.exists_mulVec_eq_zero_iff.mpr hsing
-    let x := Function.extend e y 0
-    have he (i : Fin r) : x (e i) = y i := e.injective.extend_apply y 0 i
-    have hzero (i : ι) (hi : i ∉ univ.image e) : x i = 0 := by
-      apply Function.extend_apply' (f := e) y (0 : ι → F) i
-      simpa only [mem_image, mem_univ, true_and] using hi
-    have hx : x ∈ parityCheckCode H := by
-      rw [mem_parityCheckCode]
-      funext i
-      have hi := congrFun hyH i
-      simp only [Matrix.mulVec, dotProduct, Matrix.submatrix_apply, id_eq, Pi.zero_apply] at hi ⊢
-      rw [← sum_subset (subset_univ (univ.image e)), sum_image e.injective.injOn]
-      · simpa only [he] using hi
-      · exact fun j _ hj => by rw [hzero j hj, mul_zero]
-    have hx0 : x ≠ 0 := fun h0 =>
-      hy (funext fun i => (he i).symm.trans (congrFun h0 (e i)))
-    have hw : hammingNorm x ≤ r := by
-      calc hammingNorm x ≤ #(univ.image e) :=
-            card_le_card fun i hi => by_contra fun h => (mem_filter.mp hi).2 (hzero i h)
-        _ = r := by rw [card_image_of_injective _ e.injective, card_univ, Fintype.card_fin]
-    have hl := ENat.natCast_le_natCast.mp (h x hx hx0)
+  · intro h e
+    have hS := (le_minDist_parityCheckCode_iff_linearIndepOn H).mp h (univ.map e) (by simp)
+    have hc : LinearIndependent F (H.submatrix id e).col :=
+      LinearIndependent.comp hS (fun i => ⟨e i, by simp⟩) fun i j hij =>
+        e.injective (congrArg Subtype.val hij)
+    exact ((Matrix.isUnit_iff_isUnit_det _).mp
+      (Matrix.linearIndependent_col_iff_isUnit.mp hc)).ne_zero
+  · intro h
+    refine le_minDist_parityCheckCode_of_isUnit_det H hr fun S hS => ?_
+    let e : S ≃ Fin r := S.equivFinOfCardEq hS
+    refine ⟨e, isUnit_iff_ne_zero.mpr ?_⟩
+    rw [← Matrix.det_submatrix_equiv_self e.symm, Matrix.submatrix_submatrix,
+      e.self_comp_symm]
+    exact h (e.symm.toEmbedding.trans (Function.Embedding.subtype _))
+
+/-- A check matrix with fewer rows than columns whose distance exceeds its number of rows
+has full rank and attains the Singleton bound. -/
+theorem finrank_minDist_parityCheckCode_of_le (H : Matrix (Fin r) ι F) (hr : r < Fintype.card ι)
+    (h : ((r + 1 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (ι → F))) :
+    Module.finrank F (parityCheckCode H) = Fintype.card ι - r ∧
+      minDist (parityCheckCode H : Set (ι → F)) = ((r + 1 : ℕ) : ℕ∞) := by
+  have hlen : Fintype.card ι ≤ Module.finrank F (parityCheckCode H) + r := by
+    simpa only [Fintype.card_fin] using card_le_finrank_parityCheckCode_add H
+  have hC : parityCheckCode H ≠ ⊥ := by
+    intro h0
+    rw [h0, finrank_bot] at hlen
     omega
-  · intro h x hx hx0
-    apply ENat.natCast_le_natCast.mpr
-    by_contra! hw
-    let s : Finset ι := univ.filter fun i => x i ≠ 0
-    obtain ⟨t, hst, ht⟩ := exists_superset_card_eq (s := s) (n := r)
-      (show #s ≤ r from Nat.le_of_lt_succ hw) hr
-    let e : Fin r ≃ t := (Fintype.equivFinOfCardEq
-      (show Fintype.card t = r by rw [Fintype.card_coe, ht])).symm
-    let f : Fin r ↪ ι := e.toEmbedding.trans ⟨Subtype.val, Subtype.val_injective⟩
-    have hzero (j : ι) (hj : j ∉ t) : x j = 0 := by
-      by_contra hne
-      exact hj (hst (mem_filter.mpr ⟨mem_univ _, hne⟩))
-    have hy : H.submatrix id f *ᵥ (fun i => x (f i)) = 0 := by
-      funext i
-      have hi := congrFun (mem_parityCheckCode.mp hx) i
-      simp only [Matrix.mulVec, dotProduct, Matrix.submatrix_apply, id_eq, Pi.zero_apply] at hi ⊢
-      rw [← sum_subset (subset_univ t)] at hi
-      · exact (e.sum_comp fun j : t => H i j * x j).trans
-          ((sum_coe_sort t (fun j => H i j * x j)).trans hi)
-      · exact fun j _ hj => by rw [hzero j hj, mul_zero]
-    have hxf := Matrix.eq_zero_of_mulVec_eq_zero (h f) hy
-    apply hx0
-    funext i
-    by_cases hi : i ∈ t
-    · have ha := congrFun hxf (e.symm ⟨i, hi⟩)
-      change x (e (e.symm ⟨i, hi⟩)) = 0 at ha
-      rwa [e.apply_symm_apply] at ha
-    · exact hzero i hi
+  have hdim := finrank_add_le_card_add_one hC h
+  refine ⟨by omega, le_antisymm ?_ h⟩
+  by_contra! ht
+  have hu := finrank_add_le_card_add_one hC
+    (show ((r + 2 : ℕ) : ℕ∞) ≤ _ from ENat.natCast_add_one_le_iff.mpr ht)
+  omega
 
 end Cslib.Code

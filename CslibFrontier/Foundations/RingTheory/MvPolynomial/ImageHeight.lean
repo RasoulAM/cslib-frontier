@@ -87,7 +87,7 @@ theorem height_ker_aeval_le_one_of_independent_compl {B : Type*} [CommRing B] [N
     rw [Polynomial.aeval_C] at hr
     exact Subtype.ext hr)
   rw [← e.toRingEquiv.height_comap p] at hp
-  have he : p.comap e.toRingEquiv = RingHom.ker (aeval (R := K) Y).toRingHom := by
+  have he : p.comap e.toRingEquiv.toRingHom = RingHom.ker (aeval (R := K) Y).toRingHom := by
     ext P
     change φ (e P) = 0 ↔ aeval Y P = 0
     have h := DFunLike.congr_fun (hi.aeval_comp_mvPolynomialOptionEquivPolynomialAdjoin (Y i))

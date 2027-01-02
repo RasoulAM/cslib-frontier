@@ -51,6 +51,8 @@ so are the stage table and action sequence.
 * `Cslib.Complexity.PriorityDiagonal.computableInPolyTime_table`,
   `Cslib.Complexity.PriorityDiagonal.computableInPolyTime_act`: polynomial-time computability in
   the unary stage index.
+* `Cslib.Complexity.PriorityDiagonal.computableInPolyTime_actWithInput`: the same scheduler
+  with readiness that may also depend on a captured input.
 * `Cslib.Complexity.PriorityDiagonal.exists_act_mem_of_P`: when slot `m * i + r` tracks acceptance
   of `word n` by indexed machine `i` within `n` steps, every infinite `P`-set is witnessed by some
   acting requirement `m * i + r`.
@@ -104,12 +106,35 @@ theorem act_le (ready : ℕ → ℕ → Bool) (n : ℕ) : act ready n ≤ n := b
   have := actStep_le ready (table ready n)
   rwa [length_table] at this
 
+/-- An action only depends on readiness of the requirements scanned up to that stage. -/
+theorem act_congr {ready ready' : ℕ → ℕ → Bool} {n : ℕ}
+    (h : ∀ k ≤ n, ∀ e < k, ready e k = ready' e k) :
+    act ready n = act ready' n := by
+  have hstep (T : List ℕ) (hT : T.length ≤ n) : actStep ready T = actStep ready' T := by
+    unfold actStep
+    apply congrArg (fun o : Option ℕ => o.elim 0 (· + 1))
+    refine List.find?_congr rfl fun e he => ?_
+    rw [h _ hT e (List.mem_range.mp he)]
+  have htable : table ready n = table ready' n := by
+    unfold table
+    refine Cslib.ForMathlib.List.courseOfValues_congr fun k hk => hstep _ ?_
+    rw [length_courseOfValues]
+    exact hk.le
+  unfold act
+  rw [← htable]
+  exact hstep _ (by simp only [length_table, le_refl])
+
 /-! ### Scheduling specification -/
 
 /-- Requirement `e` is eligible at stage `n`: `e < n`, it has not acted before, and it is ready at
 stage `n`. -/
 def Eligible (ready : ℕ → ℕ → Bool) (e n : ℕ) : Prop :=
   e < n ∧ (∀ m < n, act ready m ≠ e + 1) ∧ ready e n = true
+
+/-- A ready requirement within the scan that has not acted yet is eligible. -/
+theorem Eligible.intro {ready : ℕ → ℕ → Bool} {e n : ℕ} (he : e < n)
+    (hprevious : ∀ m < n, act ready m ≠ e + 1) (hready : ready e n = true) :
+    Eligible ready e n := ⟨he, hprevious, hready⟩
 
 private theorem eligible_iff {ready : ℕ → ℕ → Bool} {e n : ℕ} :
     Eligible ready e n ↔ e ∈ List.range n ∧
@@ -193,13 +218,59 @@ theorem exists_act_eq_succ {ready : ℕ → ℕ → Bool} {e : ℕ}
 
 /-! ### Polynomial-time computability in unary -/
 
-/-- The single-step scheduler is polynomial-time when `ready` is polynomial-time in unary. -/
+open ComputableInPolyTime in
+private theorem computableInPolyTime_actStepWithInput {α : Type} {enc : α ↪ List Bool}
+    {ready : α → ℕ → ℕ → Bool}
+    (hready : ComputableInPolyTime (fun p : α × (ℕ × ℕ) => ready p.1 p.2.1 p.2.2)
+      (encProd enc (encProd encUnary encUnary)) encBool) :
+    ComputableInPolyTime (fun p : α × List ℕ => actStep (ready p.1) p.2)
+      (encProd enc (encList encUnary)) encUnary := by
+  unfold actStep
+  let encInput := encProd enc (encList encUnary)
+  let encTest := encProd encInput encUnary
+  have hhistory := snd enc (encList encUnary)
+  have hstage := (length_list encUnary).comp hhistory
+  have hctx := fst encInput encUnary
+  have hindex := snd encInput encUnary
+  have hprevious := anyWithInput
+    (test := fun (q : (α × List ℕ) × ℕ) a => a == q.2 + 1) (hhistory.comp hctx)
+    (beq (snd encTest encUnary) ((unary_add' hindex (const 1)).comp (fst encTest encUnary)))
+  have hreadyTest := hready.comp (((fst enc (encList encUnary)).comp hctx).prod
+    (hindex.prod (hstage.comp hctx)))
+  have hfind := findWithInput
+    (test := fun (p : α × List ℕ) e => !(p.2.any fun a => a == e + 1) && ready p.1 e p.2.length)
+    (range.comp hstage)
+    (bool_and.comp ((bool_not.comp hprevious).prod hreadyTest))
+  exact optionElimWithInput (body := fun _ e => e + 1)
+    hfind (const 0) (unary_add' (snd encInput encUnary) (const 1))
+
+/-- The scheduler is polynomial-time with an input-dependent stopping stage and readiness test.
+The stage and requirement indices are in unary. Every entry at stage `i` is at most `i`, so a
+prefix of length `j ≤ count x` has encoded size at most `j * (2 * count x + 1)`. -/
+theorem computableInPolyTime_actWithInput {α : Type} {enc : α ↪ List Bool}
+    {ready : α → ℕ → ℕ → Bool} {count : α → ℕ}
+    (hcount : ComputableInPolyTime count enc encUnary)
+    (hready : ComputableInPolyTime (fun p : α × (ℕ × ℕ) => ready p.1 p.2.1 p.2.2)
+      (encProd enc (encProd encUnary encUnary)) encBool) :
+    ComputableInPolyTime (fun x => act (ready x) (count x)) enc encUnary := by
+  have hstep := computableInPolyTime_actStepWithInput hready
+  have htable : ComputableInPolyTime (fun x => table (ready x) (count x)) enc (encList encUnary) :=
+    .courseOfValuesWithInput (step := fun x => actStep (ready x))
+      hcount hstep (elemBound := count) hcount.polyBounded
+      fun x i hi => by
+        change (encUnary (act (ready x) i)).length ≤ count x
+        simpa only [encUnary_apply, List.length_replicate] using (act_le (ready x) i).trans hi.le
+  exact hstep.comp (ComputableInPolyTime.id'.prod htable)
+
 private theorem computableInPolyTime_actStep {ready : ℕ → ℕ → Bool}
     (hready : ComputableInPolyTime (fun p : ℕ × ℕ => ready p.1 p.2)
       (encProd encUnary encUnary) encBool) :
     ComputableInPolyTime (actStep ready) (encList encUnary) encUnary := by
-  unfold actStep
-  fun_prop
+  have hparam : ComputableInPolyTime (fun p : Bool × (ℕ × ℕ) => ready p.2.1 p.2.2)
+      (encProd encBool (encProd encUnary encUnary)) encBool :=
+    hready.comp (.snd _ _)
+  exact (computableInPolyTime_actStepWithInput (ready := fun _ => ready) hparam).comp
+    ((ComputableInPolyTime.const false).prod .id')
 
 /-- **The tables of actions are polynomial-time** in their length, in unary. -/
 theorem computableInPolyTime_table {ready : ℕ → ℕ → Bool}

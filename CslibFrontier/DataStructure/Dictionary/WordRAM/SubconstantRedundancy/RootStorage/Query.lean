@@ -216,11 +216,7 @@ theorem rootForestPot_le {U V n R p_min q_min p_max q_max : ℕ}
   have hpc : fe.poolCap = P.rootValPoolCap := congrArg RootForestEnv.poolCap hcore.fe_eq
   have hpool : rootPoolPot (rootPoolEnv fe) (rootCountsOf fe mem) mem ≤ n :=
     calc rootPoolPot (rootPoolEnv fe) (rootCountsOf fe mem) mem
-        ≤ ∑ u ∈ range (rootPoolEnv fe).numRoots, rootCountsOf fe mem u :=
-          Finset.sum_le_sum fun u hu => by
-            obtain ⟨_, hqK, _, _⟩ := hcore.pool.root_bounds u (mem_range.mp hu)
-            exact rootSlabPot_le_count hqK
-      _ ≤ fe.poolCap := hcore.pool.sum_le
+        ≤ fe.poolCap := rootPoolPot_le_poolCap hcore.pool
       _ ≤ P.cap := hpc.le.trans (Nat.sub_le P.cap _)
       _ = n := canonicalSchedule_cap h
   have htc_le : P.tableCap 1 ≤ 2 * P.nFloor 1 :=

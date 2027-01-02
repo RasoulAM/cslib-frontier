@@ -414,6 +414,37 @@ theorem hall_peel_matching {n m : ℕ} (G : FinLoopMultigraph n m)
       hcard_one G.head v₀ w ((hpick v₀).right.right.trans hv₀)
         (fun x hx => hfinj ((hpick x).right.right.symm.trans (hx.trans hv₀.symm)))⟩
 
+/-- A cubic multigraph admitting a nowhere-zero group flow is loopless (a self-loop at `v` leaves a
+single non-loop incident edge, forcing its flow value to be `0` by Kirchhoff conservation). -/
+theorem isLooplessMulti_of_cubic_groupFlow {n m : ℕ} {G : FinLoopMultigraph n m}
+    {A : Type u} [AddCommGroup A] {φ : Fin m → A}
+    (hreg : ∀ v : Fin n, multiVertDegree G v = 3) (hflow : IsNowhereZeroGroupFlow G φ) :
+    IsLooplessMulti G := by
+  rcases hflow with ⟨hK, hnz⟩
+  intro e₀ hloop
+  set v := G.tail e₀
+  set T := (Finset.univ.filter fun e => G.tail e = v).erase e₀
+  set H := (Finset.univ.filter fun e => G.head e = v).erase e₀
+  have heT : e₀ ∈ Finset.univ.filter fun e => G.tail e = v :=
+    Finset.mem_filter.2 ⟨Finset.mem_univ _, rfl⟩
+  have heH : e₀ ∈ Finset.univ.filter fun e => G.head e = v :=
+    Finset.mem_filter.2 ⟨Finset.mem_univ _, hloop.symm⟩
+  have hdeg : T.card + H.card = 1 := by
+    have h3 : T.card + 1 + (H.card + 1) = 3 := by
+      rw [Finset.card_erase_add_one heT, Finset.card_erase_add_one heH]
+      exact hreg v
+    rw [Nat.add_add_add_comm] at h3
+    exact Nat.add_right_cancel (m := 2) h3
+  have hsum : ∑ e ∈ T, φ e = ∑ e ∈ H, φ e := add_left_cancel (a := φ e₀) <| by
+    rw [Finset.add_sum_erase _ φ heT, Finset.add_sum_erase _ φ heH, hK v]
+  rcases Nat.add_eq_one_iff.mp hdeg with ⟨hT0, hH1⟩ | ⟨hT1, hH0⟩
+  · rcases Finset.card_eq_one.mp hH1 with ⟨e₁, he₁⟩
+    rw [Finset.card_eq_zero.mp hT0, he₁, Finset.sum_empty, Finset.sum_singleton] at hsum
+    exact hnz e₁ hsum.symm
+  · rcases Finset.card_eq_one.mp hT1 with ⟨e₁, he₁⟩
+    rw [he₁, Finset.card_eq_zero.mp hH0, Finset.sum_singleton, Finset.sum_empty] at hsum
+    exact hnz e₁ hsum
+
 /-- Bijection between `Fin 3` colors and the three nonzero elements of `ZMod 2 × ZMod 2`. -/
 @[expose] def colorToV4 : Fin 3 → ZMod 2 × ZMod 2
   | ⟨0, _⟩ => (1, 0)

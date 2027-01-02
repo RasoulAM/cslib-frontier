@@ -107,12 +107,16 @@ past the end of `F`'s output (matching `fsfePolyTime`).
   `Cslib.Crypto.Protocols.UC.reactiveSFEStateAt`, `Cslib.Crypto.Protocols.UC.reactiveSFEEvalAt`:
   single-step hidden-state update, iterated hidden state, and per-party round output.
 * `Cslib.Crypto.Protocols.UC.ReactiveSFEState.roundInputs`,
+  `Cslib.Crypto.Protocols.UC.ReactiveSFEState.roundSubmitted`,
   `Cslib.Crypto.Protocols.UC.ReactiveSFEState.prefixSubmitted`,
   `Cslib.Crypto.Protocols.UC.ReactiveSFEState.roundStatus`,
   `Cslib.Crypto.Protocols.UC.ReactiveSFEState.onInput`,
   `Cslib.Crypto.Protocols.UC.ReactiveSFEState.onBackdoor`,
   `Cslib.Crypto.Protocols.UC.ReactiveSFEState.Valid`: state helpers, transitions, and reachable
   validity invariant.
+* `Cslib.Crypto.Protocols.UC.encReactiveSFEState`,
+  `Cslib.Crypto.Protocols.UC.reactiveSFEStateDecoder`: framed binary codec for
+  `ReactiveSFEState (m + 1)`.
 * `Cslib.Crypto.Protocols.UC.fReactiveSFE`,
   `Cslib.Crypto.Protocols.UC.fReactiveSFECircuitFamily`: ideal reactive SFE functionality and its
   circuit-family specialization.
@@ -284,6 +288,15 @@ namespace ReactiveSFEState
 /-- Total view of recorded inputs in round `r`, defaulting missing slots to `[]`. -/
 @[expose] def roundInputs {n : ℕ} (s : ReactiveSFEState n) (r : ℕ) (i : Fin n) : List Bool :=
   (s.inputs.lookup (r, i)).getD []
+
+/-- Decidable check that every party `j : Fin n` has submitted an input for round `r`. -/
+@[expose] def roundSubmitted {n : ℕ} (s : ReactiveSFEState n) (r : ℕ) : Bool :=
+  (List.finRange n).all fun j => (s.inputs.lookup (r, j)).isSome
+
+/-- `s.roundSubmitted r = true` iff every party `j : Fin n` has a recorded input in round `r`. -/
+theorem roundSubmitted_eq_true {n : ℕ} (s : ReactiveSFEState n) (r : ℕ) :
+    s.roundSubmitted r = true ↔ ∀ j : Fin n, (s.inputs.lookup (r, j)).isSome = true := by
+  simp only [roundSubmitted, List.all_eq_true, List.mem_finRange, forall_true_left]
 
 /-- Whether every party has submitted an input in every round `t ≤ r`. -/
 @[expose] def prefixSubmitted {n : ℕ} (s : ReactiveSFEState n) (r : ℕ) : Bool :=
@@ -529,7 +542,8 @@ theorem computable_reactiveSFE_wOut_of_code (n : ℕ) [NeZero n] {cfg : Reactive
       (ComputableInPolyTime.length_list' hC.snd') hwState)).of_enc_eq fun κ => by
     simp [Circuit.code, Nat.mul_div_right _ (NeZero.pos n)]
 
-private dec_structure encReactiveSFEState reactiveSFEStateDecoder (m : ℕ) :
+/-- Framed binary encoding and total decoder for `ReactiveSFEState (m + 1)`. -/
+dec_structure encReactiveSFEState reactiveSFEStateDecoder (m : ℕ) :
     ReactiveSFEState (m + 1) where
   secParam : Decoder.unary,
   inputs : (Decoder.list ((Decoder.nat.pair (WordPort.finDecoder (m + 1))).pair Decoder.bits)),
@@ -541,13 +555,12 @@ section PolyTime
 
 open ComputableInPolyTime
 
-private abbrev encInKey (m : ℕ) : (ℕ × Fin (m + 1)) ↪ List Bool :=
-  encProd encNat (encFinEnum (Fin (m + 1)))
-
 private abbrev encStateRound (m : ℕ) : (ReactiveSFEState (m + 1) × ℕ) ↪ List Bool :=
   encProd (encReactiveSFEState m) encNat
 
-private theorem computable_padSlice {γ : Type} {e : γ ↪ List Bool}
+/-- Polynomial-time extraction of a `len`-bit slice of `l` starting at offset `off`, padded with
+`false` past the end of `l`. -/
+theorem computable_padSlice {γ : Type} {e : γ ↪ List Bool}
     {l : γ → List Bool} {off len : γ → ℕ}
     (hl : ComputableInPolyTime l e encBits)
     (hoff : ComputableInPolyTime off e encUnary)
@@ -627,7 +640,9 @@ private theorem ReactiveSFEState.computable_evalAt {m : ℕ} {wState wOut : ℕ 
     congrArg (fun l => encBits (List.ofFn l)) (funext fun _ => by
       simp only [Function.comp_apply, Nat.add_assoc])
 
-private theorem lt_length_inputs_of_prefixSubmitted {m : ℕ} {s : ReactiveSFEState (m + 1)} {r : ℕ}
+/-- If every party has submitted in rounds `0, …, r` (with `n = m + 1 ≥ 1`), then
+`r < s.inputs.length`. -/
+theorem lt_length_inputs_of_prefixSubmitted {m : ℕ} {s : ReactiveSFEState (m + 1)} {r : ℕ}
     (h : s.prefixSubmitted r = true) : r < s.inputs.length := by
   have hsub : Finset.range (r + 1) ⊆ (s.inputs.map fun p => p.1.1).toFinset := fun t ht => by
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp
@@ -640,36 +655,42 @@ private theorem lt_length_inputs_of_prefixSubmitted {m : ℕ} {s : ReactiveSFESt
       (congrArg Prod.fst hk).symm⟩)
   simpa [Finset.card_range] using (Finset.card_le_card hsub).trans (List.toFinset_card_le _)
 
-private theorem computable_prefixSubmitted (m : ℕ) :
+/-- `ReactiveSFEState.roundSubmitted` is polynomial-time computable on an encoded state and binary
+round index. -/
+theorem computable_roundSubmitted (m : ℕ) :
+    ComputableInPolyTime (fun p : ReactiveSFEState (m + 1) × ℕ => p.1.roundSubmitted p.2)
+      (encProd (encReactiveSFEState m) encNat) encBool :=
+  allWithInput (encA := encFinEnum (Fin (m + 1))) (const (List.finRange (m + 1))) <| by
+    let eQ := encProd (encStateRound m) (encFinEnum (Fin (m + 1)))
+    have hp := fst (encStateRound m) (encFinEnum (Fin (m + 1)))
+    have _ := snd (encStateRound m) (encFinEnum (Fin (m + 1)))
+    have _ := (fst (encReactiveSFEState m) encNat).comp hp
+    have _ := (snd (encReactiveSFEState m) encNat).comp hp
+    exact (by realize_ppt [eQ] : ComputableInPolyTime
+      (fun (p, j) => p.1.inputs.lookup (p.2, j)) eQ (encSilentOption encBits)).optionIsSome
+
+/-- `ReactiveSFEState.prefixSubmitted` is polynomial-time computable on an encoded state and binary
+round index. -/
+theorem computable_prefixSubmitted (m : ℕ) :
     ComputableInPolyTime (fun p : ReactiveSFEState (m + 1) × ℕ => p.1.prefixSubmitted p.2)
-      (encStateRound m) encBool := by
+      (encProd (encReactiveSFEState m) encNat) encBool := by
   have hs := fst (encReactiveSFEState m) encNat
   have hr := snd (encReactiveSFEState m) encNat
   have hLU := length_list' (encReactiveSFEState_inputs_polyTime m hs)
   have hlt := binary_lt' hr (unary_to_binary.comp hLU)
   have hall : ComputableInPolyTime
       (fun p : ReactiveSFEState (m + 1) × ℕ =>
-        (List.range p.1.inputs.length).all fun t =>
-          decide (p.2 < t) ||
-            (List.finRange (m + 1)).all fun j => (p.1.inputs.lookup (t, j)).isSome)
+        (List.range p.1.inputs.length).all fun t => decide (p.2 < t) || p.1.roundSubmitted t)
       (encStateRound m) encBool :=
     allWithInput (ComputableInPolyTime.range.comp hLU) <| by
       have hp := fst (encStateRound m) encUnary
       have htB := unary_to_binary.comp (snd (encStateRound m) encUnary)
-      refine bool_or' (binary_lt' (hr.comp hp) htB)
-        (allWithInput (encA := encFinEnum (Fin (m + 1))) (const (List.finRange (m + 1))) ?_)
-      let eQ := encProd (encProd (encStateRound m) encUnary) (encFinEnum (Fin (m + 1)))
-      have hq := fst (encProd (encStateRound m) encUnary) (encFinEnum (Fin (m + 1)))
-      have _ := snd (encProd (encStateRound m) encUnary) (encFinEnum (Fin (m + 1)))
-      have _ := hs.comp (hp.comp hq)
-      have _ := htB.comp hq
-      exact (by realize_ppt [eQ] : ComputableInPolyTime
-        (fun ((p, t), j) => p.1.inputs.lookup (t, j)) eQ (encSilentOption encBits)).optionIsSome
-  refine (bool_and' hlt hall).of_enc_eq fun ⟨s, r⟩ => congrArg encBool ?_
-  apply Bool.eq_iff_iff.mpr
+      exact bool_or' (binary_lt' (hr.comp hp) htB)
+        ((computable_roundSubmitted m).comp ((hs.comp hp).prod htB))
+  refine (bool_and' hlt hall).of_enc_eq fun ⟨s, r⟩ => congrArg encBool (Bool.eq_iff_iff.mpr ?_)
   dsimp only [Function.comp_apply]
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range,
-    Bool.or_eq_true, List.mem_finRange, forall_true_left]
+    Bool.or_eq_true, ReactiveSFEState.roundSubmitted_eq_true]
   exact ⟨fun hp => ⟨lt_length_inputs_of_prefixSubmitted hp, fun t _ =>
       if hrt : r < t then .inl hrt
       else .inr ((s.prefixSubmitted_eq_true r).mp hp t (by omega))⟩,
@@ -770,12 +791,14 @@ private theorem ReactiveSFEState.computable_onInput (m : ℕ) {cfg : ReactiveSFE
       (((snd _ _).prod hq.snd'.fst').prod hq.snd'.snd')).of_enc_eq
       fun ⟨⟨_, x⟩, _⟩ => by cases x <;> rfl
 
-private theorem computable_roundStatus (m : ℕ) {cfg : ReactiveSFEParams}
+/-- `ReactiveSFEState.roundStatus` reply encoding is polynomial-time computable whenever
+`cfg.maxRounds` is unary-to-binary polynomial-time computable. -/
+theorem computable_roundStatus (m : ℕ) {cfg : ReactiveSFEParams}
     (hR : ComputableInPolyTime cfg.maxRounds encUnary encNat) :
     ComputableInPolyTime
       (fun p : ReactiveSFEState (m + 1) × ℕ =>
         SFEBackdoorReply.status (p.1.roundStatus (cfg.maxRounds p.1.secParam) p.2))
-      (encStateRound m) (sfeBackPort (m + 1)).reply := by
+      (encProd (encReactiveSFEState m) encNat) (sfeBackPort (m + 1)).reply := by
   have hs := fst (encReactiveSFEState m) encNat
   have hr := snd (encReactiveSFEState m) encNat
   have hlt := binary_lt' hr (hR.comp (encReactiveSFEState_secParam_polyTime m hs))
@@ -802,7 +825,7 @@ private theorem computable_roundStatus (m : ℕ) {cfg : ReactiveSFEParams}
 /-- The pure backdoor step `ReactiveSFEState.onBackdoor` is polynomial-time computable over
 `reactiveSFEBackPort (m + 1)` and `encReactiveSFEState m` whenever `cfg.maxRounds` is
 unary-to-binary polynomial-time computable. -/
-private theorem ReactiveSFEState.computable_onBackdoor (m : ℕ) {cfg : ReactiveSFEParams}
+theorem ReactiveSFEState.computable_onBackdoor (m : ℕ) {cfg : ReactiveSFEParams}
     (hR : ComputableInPolyTime cfg.maxRounds encUnary encNat) :
     ComputableInPolyTime
       (fun p : ReactiveSFEBackdoor (m + 1) × ReactiveSFEState (m + 1) => p.2.onBackdoor cfg p.1)
@@ -853,14 +876,16 @@ private theorem ReactiveSFEState.computable_onBackdoor (m : ℕ) {cfg : Reactive
 
 end PolyTime
 
-private theorem length_encReactiveSFEState {m : ℕ} (s : ReactiveSFEState (m + 1)) :
+/-- Exact encoded length of `encReactiveSFEState m s`. -/
+theorem length_encReactiveSFEState {m : ℕ} (s : ReactiveSFEState (m + 1)) :
     (encReactiveSFEState m s).length = 2 * (encUnary s.secParam).length +
-      2 * (encList (encProd (encInKey m) encBits) s.inputs).length +
-      2 * (encList (encInKey m) s.delivered).length + 2 * (encBool s.aborted).length +
-      (encBool s.canAbort).length + 4 := by
-  enc_len [encReactiveSFEState_apply, encReactiveSFEStateFields, encInKey]
+      2 * (encList (encProd (encProd encNat (encFinEnum (Fin (m + 1)))) encBits) s.inputs).length +
+      2 * (encList (encProd encNat (encFinEnum (Fin (m + 1)))) s.delivered).length +
+      2 * (encBool s.aborted).length + (encBool s.canAbort).length + 4 := by
+  enc_len [encReactiveSFEState_apply, encReactiveSFEStateFields]
 
-private theorem length_reactiveSFE_onInput_le {m : ℕ} (cfg : ReactiveSFEParams)
+/-- Additive encoded state-growth bound for `ReactiveSFEState.onInput`. -/
+theorem length_reactiveSFE_onInput_le {m : ℕ} (cfg : ReactiveSFEParams)
     (F : ℕ × List Bool → List Bool) (q : Fin (m + 1) × ReactiveSFEInput)
     (s : ReactiveSFEState (m + 1)) :
     (encReactiveSFEState m (s.onInput cfg F q.1 q.2).2).length ≤
@@ -878,7 +903,8 @@ private theorem length_reactiveSFE_onInput_le {m : ℕ} (cfg : ReactiveSFEParams
   dsimp only
   enc_len [encList_cons]
 
-private theorem length_reactiveSFE_onBackdoor_le {m : ℕ} (cfg : ReactiveSFEParams)
+/-- Additive encoded state-growth bound for `ReactiveSFEState.onBackdoor`. -/
+theorem length_reactiveSFE_onBackdoor_le {m : ℕ} (cfg : ReactiveSFEParams)
     (q : ReactiveSFEBackdoor (m + 1)) (s : ReactiveSFEState (m + 1)) :
     (encReactiveSFEState m (s.onBackdoor cfg q).2).length ≤
       (encReactiveSFEState m s).length +

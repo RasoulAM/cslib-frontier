@@ -48,10 +48,10 @@ open Code.JustesenFamily
 
 private theorem vertexWeight_lt_pow {V : Type*} {ℓ : ℕ} (code : V → Fin ℓ → Bool)
     (seed : Fin ℓ → Bool) (i : ℕ) (v : V) :
-    vertexWeight code seed i v < 6 ^ (padicValNat 2 i + ℓ) := by
+    vertexWeight code seed i v < 6 ^ (trailingZeros i + ℓ) := by
   by_cases hi : i = 0 <;> simp only [vertexWeight, hi, ↓reduceIte]
   · positivity
-  · exact MinIsolation.BaseSix.levelWeight_lt_pow (padicValNat 2 i) (code v) seed
+  · exact MinIsolation.BaseSix.levelWeight_lt_pow (trailingZeros i) (code v) seed
 
 /-- Evaluate the weight of a vertex from its layer, column, and binary seed. -/
 @[expose] def generatedWeight {w n : ℕ} (seed : Fin (codeLength w n) → Bool)
@@ -91,8 +91,8 @@ theorem exists_generatedWeight_isMinIsolating {w n : ℕ}
   simpa only [hlayer] using hseed
 
 private theorem layerValuation_le_log {layer limit : ℕ} (h : layer ≤ limit) :
-    padicValNat 2 layer ≤ Nat.log 2 limit := by
-  rw [Nat.padicValNat_def]
+    trailingZeros layer ≤ Nat.log 2 limit := by
+  rw [trailingZeros_eq_multiplicity]
   exact (multiplicity_le_nat_log layer).trans (Nat.log_mono_right h)
 
 /-- The executable weights have polynomial magnitude in the number of potential vertices. -/
@@ -103,7 +103,7 @@ private theorem generatedWeight_lt_pow {w n C : ℕ} (seed : Fin (codeLength w n
   let m := w * (n + 1)
   let L := Nat.log 2 m + 1
   have hv := layerValuation_le_log (z.1.isLt.le.trans (Nat.le_mul_of_pos_left _ z.2.isLt.pos))
-  have hexp : padicValNat 2 z.1.val + codeLength w n ≤ (C + 1) * L := by
+  have hexp : trailingZeros z.1.val + codeLength w n ≤ (C + 1) * L := by
     dsimp only [m, L] at hlen ⊢
     rw [Nat.add_mul, Nat.one_mul]; omega
   have hpow : 2 ^ L ≤ 2 * (m + 1) := by
@@ -111,7 +111,7 @@ private theorem generatedWeight_lt_pow {w n C : ℕ} (seed : Fin (codeLength w n
     rw [pow_succ']
     exact Nat.mul_le_mul_left _ (Nat.pow_log_le_add_one _ _)
   calc
-    generatedWeight seed z < 6 ^ (padicValNat 2 z.1.val + codeLength w n) :=
+    generatedWeight seed z < 6 ^ (trailingZeros z.1.val + codeLength w n) :=
       vertexWeight_lt_pow indexedCodeword seed z.1.val z.2
     _ ≤ 6 ^ ((C + 1) * L) := Nat.pow_le_pow_right (by decide) hexp
     _ ≤ (2 ^ 3) ^ ((C + 1) * L) := Nat.pow_le_pow_left (by decide) _

@@ -1,0 +1,693 @@
+/-
+Copyright (c) 2026 Google LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Rasoul Akhavan Mahdavi
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ChebyshevNative.Core
+
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Tactic.RealizePPT
+
+/-!
+# Native Residue Arithmetic for Leveled CKKS Chebyshev BSGS Evaluation
+
+Re-exports the leveled CKKS Chebyshev BSGS native definitions, `q ≤ 1` collapse lemmas, exact
+semantic equivalences, and decoding/error-bound bridges from
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative/Core.lean` (plus the shared leveled
+primitives from `CslibFrontier/Crypto/Computational/RLWE/CKKS/LeveledNative.lean`), and proves
+uniform `@[fun_prop]` `Turing.MultiTapeTM.ComputableInPolyTime` certificates plus concrete active,
+boundary, and input-separation witnesses (background:
+[CheonHanKimKimSong2018, CheonKimKimSong2017]).
+
+## Scope
+
+The two registered headline PPT theorems (plus `ckksChebDouble` and `ckksChebCombineStep`) keep only
+the ring degree `d` in unary (`encUnary`). Moduli `q`, `q'`, parameters `b`, `s`, `k`, `ℓ`, `keys`,
+`leafCoeffs`, signed secret key `s_key` (reduced modulo both `q_{ℓ+b+s+1}` and `q_ℓ` in the decrypt
+pipeline), mask `a`, message `m`, error `e`, and ciphertexts use binary encodings (`encNat`,
+`encIntBin`, `encList`, `encCtResidues`, `encCKKSLeveledKeysResidues`). Scalar lists `cs` are also
+binary. The three stage helpers `ckksChebBabyStep`, `ckksChebBabyTableResidues`, and
+`ckksChebGiantChainResidues` take caller-supplied unary caps `maxBaby` and `maxSteps`, which are
+derived from `leafCoeffs` inside `ckksChebBSGSResidues` so `b`, `s`, and `ℓ` stay binary
+throughout. `leveledKeysResidues` and `chebBSGSLeafCoeffs` are noncomputable representation maps
+passed as precomputed binary inputs (`leafCoeffs` has `2 ^ s` blocks of length `2 ^ b`, exponential
+in binary `b` and `s`), so the PPT bounds are polynomial in their encoded sizes rather than in
+binary `b`, `s`, or real coefficients.
+
+The 6 Chebyshev headline theorems (2 `*_eq`, `decode_ckksChebBSGSDecryptResidues_eq_decrypt`,
+`decode_ckksChebBSGSDecryptResidues_error_le`, and 2 headline `@[fun_prop]` PPT witnesses) are
+registered in `CslibFrontierResults.Entries.CKKSChebyshevNative`; the 8 shared leveled primitive
+theorems are registered in `CslibFrontierResults.Entries.CKKSLeveledNative`. Eleven stage
+theorems (six `*_eq`
+and five PPT) for `ckksChebDouble`, `ckksChebBabyStep`, `ckksChebBabyTableResidues`,
+`ckksChebGiantChainResidues`, `ckksChebCombineStep`, and `ckksChebBSGSRec_fold_eq` remain public,
+along with `ckksChebBSGSResidues_ctBounded` (re-exporting `ctBounded`, `ctBounded_enc_le`,
+`ctBounded_input_le`, and `computableInPolyTime_ckksEncDec` from `CKKS.LeveledNative`).
+Noise bounds are chained from `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`.
+Coefficient synthesis (Remez / Chebyshev interpolation), `ModRaise`, and linear transforms are out
+of scope.
+
+## Main results
+
+* `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebDouble`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebBabyStep`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebBabyTableResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebGiantChainResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebCombineStep`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebBSGSResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebBSGSDecryptResidues`: uniform `@[fun_prop]`
+  polynomial-time Turing machine certificates (only `d` is unary on headline theorems, and
+  `maxBaby`/`maxSteps` are derived from `leafCoeffs` inside `ckksChebBSGSResidues`).
+* `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_ctBounded`: ciphertext length/bit-length bound for
+  `ckksChebBSGSResidues`.
+
+## References
+
+Background references only.
+
+* [J. H. Cheon, K. Han, A. Kim, M. Kim, and Y. Song, *Bootstrapping for Approximate Homomorphic
+  Encryption*][CheonHanKimKimSong2018], Advances in Cryptology – EUROCRYPT 2018, LNCS, pp. 360–384,
+  Springer, 2018.
+* [J. H. Cheon, A. Kim, M. Kim, and Y. Song, *Homomorphic Encryption for Arithmetic of Approximate
+  Numbers*][CheonKimKimSong2017], Advances in Cryptology – ASIACRYPT 2017, LNCS 10624, pp. 409–437,
+  Springer, 2017.
+-/
+
+public section
+
+namespace Cslib.Crypto.RLWE.CKKS
+
+open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev Turing.MultiTapeTM
+
+/-! ### 3. Encoding-Length Bounds and `@[fun_prop]` Polynomial-Time Certificates -/
+
+private theorem ctAllZero_bounded {maxLen maxBits : ℕ} {ct : List ℕ × List ℕ}
+    (h1 : ct.1.length ≤ maxLen) (h2 : ct.2.length ≤ maxLen)
+    (hz1 : ∀ r ∈ ct.1, r = 0) (hz2 : ∀ r ∈ ct.2, r = 0)
+    (hzB : (encNat 0).length ≤ maxBits) : ctBounded maxLen maxBits ct :=
+  ⟨h1, h2, fun r hr => (hz1 r hr).symm ▸ hzB, fun r hr => (hz2 r hr).symm ▸ hzB⟩
+
+private theorem ctZip_zero_allZero {maxLen : ℕ} (f : ℕ → ℕ → ℕ) {a b : List ℕ × List ℕ}
+    (ha : a.1.length ≤ maxLen ∧ a.2.length ≤ maxLen ∧ (∀ r ∈ a.1, r = 0) ∧ (∀ r ∈ a.2, r = 0))
+    (h1 : ∀ x y, x = 0 → y ∈ b.1 → f x y = 0) (h2 : ∀ x y, x = 0 → y ∈ b.2 → f x y = 0) :
+    let o := ((a.1.zip b.1).map fun p => f p.1 p.2, (a.2.zip b.2).map fun p => f p.1 p.2)
+    o.1.length ≤ maxLen ∧ o.2.length ≤ maxLen ∧ (∀ r ∈ o.1, r = 0) ∧ (∀ r ∈ o.2, r = 0) :=
+  ⟨by simp only [List.length_map, List.length_zip]
+      omega,
+   by simp only [List.length_map, List.length_zip]
+      omega,
+   fun _ hr => let ⟨⟨x, y⟩, h, heq⟩ := List.mem_map.mp hr
+     heq ▸ h1 x y (ha.2.2.1 x (List.of_mem_zip h).1) (List.of_mem_zip h).2,
+   fun _ hr => let ⟨⟨x, y⟩, h, heq⟩ := List.mem_map.mp hr
+     heq ▸ h2 x y (ha.2.2.2 x (List.of_mem_zip h).1) (List.of_mem_zip h).2⟩
+
+private theorem ctAdd_bounded_of_mul (d q_hi q_lo b ℓ_ks maxLen maxBits : ℕ)
+    (rlk : List (List ℕ × List ℕ)) (c₁ c₂ rhs : List ℕ × List ℕ) (hd : d ≤ maxLen)
+    (hqloB : (encNat q_lo).length ≤ maxBits) (hzB : (encNat 0).length ≤ maxBits)
+    (hrhs : q_lo = 0 → (∀ r ∈ rhs.1, r = 0) ∧ ∀ r ∈ rhs.2, r = 0) :
+    ctBounded maxLen maxBits
+      (ctAddResidues q_lo (ckksMulRescaleResidues d q_hi q_lo b ℓ_ks rlk c₁ c₂) rhs) := by
+  by_cases hq0 : q_lo = 0
+  · subst hq0
+    obtain ⟨z1, z2⟩ := hrhs rfl
+    obtain ⟨a1, a2, az1, az2⟩ := ctZip_zero_allZero (fun x y => (x + y) % 0)
+      (ckksMulRescaleResidues_zero_target d q_hi b ℓ_ks maxLen rlk c₁ c₂ hd)
+      (fun _ _ hx hy => by simp [hx, z1 _ hy]) (fun _ _ hx hy => by simp [hx, z2 _ hy])
+    exact ctAllZero_bounded a1 a2 az1 az2 hzB
+  · have ht := ckksMulRescaleResidues_ctBounded d q_hi q_lo b ℓ_ks maxLen maxBits rlk c₁ c₂
+      hd hqloB hzB
+    exact (ctAddSub_ctBounded q_lo maxLen maxBits hq0 hqloB _ rhs ⟨ht.1, ht.2.1⟩).1
+
+private theorem ctBounded_mulSub (d q_hi q_lo b ℓ_ks maxLen maxBits : ℕ)
+    (rlk : List (List ℕ × List ℕ)) (c₁ c₂ rhs : List ℕ × List ℕ) (hd : d ≤ maxLen)
+    (hqloB : (encNat q_lo).length ≤ maxBits) (hzB : (encNat 0).length ≤ maxBits) :
+    let t := ckksMulRescaleResidues d q_hi q_lo b ℓ_ks rlk c₁ c₂
+    ctBounded maxLen maxBits (ctSubResidues q_lo (ctAddResidues q_lo t t) rhs) := by
+  by_cases hq0 : q_lo = 0
+  · subst hq0
+    have ht := ckksMulRescaleResidues_zero_target d q_hi b ℓ_ks maxLen rlk c₁ c₂ hd
+    have ha := ctZip_zero_allZero (b := ckksMulRescaleResidues d q_hi 0 b ℓ_ks rlk c₁ c₂)
+      (fun x y => (x + y) % 0) ht
+      (fun _ _ hx hy => by simp [hx, ht.2.2.1 _ hy]) (fun _ _ hx hy => by simp [hx, ht.2.2.2 _ hy])
+    obtain ⟨s1, s2, sz1, sz2⟩ := ctZip_zero_allZero (b := rhs)
+      (fun x y => (((x : ℤ) - y) % (0 : ℤ)).toNat) ha
+      (fun _ _ hx _ => by simp [hx]) (fun _ _ hx _ => by simp [hx])
+    exact ctAllZero_bounded s1 s2 sz1 sz2 hzB
+  · have h2 := ctAdd_bounded_of_mul d q_hi q_lo b ℓ_ks maxLen maxBits rlk c₁ c₂
+      (ckksMulRescaleResidues d q_hi q_lo b ℓ_ks rlk c₁ c₂) hd hqloB hzB (fun h => (hq0 h).elim)
+    exact (ctAddSub_ctBounded q_lo maxLen maxBits hq0 hqloB _ rhs ⟨h2.1, h2.2.1⟩).2
+
+private theorem ckksChebDouble_ctBounded (d q_hi q_lo b ℓ_ks maxLen maxBits : ℕ)
+    (d_lo : ℤ) (rlk : List (List ℕ × List ℕ)) (h : List ℕ × List ℕ)
+    (hd : d ≤ maxLen) (hqloB : (encNat q_lo).length ≤ maxBits) (hzB : (encNat 0).length ≤ maxBits) :
+    ctBounded maxLen maxBits (ckksChebDouble d q_hi q_lo b ℓ_ks d_lo rlk h) :=
+  ctBounded_mulSub d q_hi q_lo b ℓ_ks maxLen maxBits rlk h h _ hd hqloB hzB
+
+private theorem ckksChebBabyStep_ctBounded (d lvl maxBaby maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (prev : List (List ℕ × List ℕ)) (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encIntBin 0).length +
+      (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
+    (ckksChebBabyStep d lvl maxBaby keys prev).length ≤ maxBaby + 1 ∧
+      ∀ ct ∈ ckksChebBabyStep d lvl maxBaby keys prev, ctBounded maxLen maxBits ct := by
+  have hqlo := keys_qs_getD_le (maxBits := maxBits) keys lvl (by omega)
+  exact ⟨List.length_take_le _ _, fun _ hct => (List.mem_append.mp (List.mem_of_mem_take hct)).elim
+    (fun hd' => (List.mem_cons.mp hd').elim
+      (· ▸ ckksScalarResidues_ctBounded d lvl maxLen maxBits keys hd hk) fun h =>
+        let ⟨_, _, h⟩ := List.mem_map.mp h
+        h ▸ ckksLinCombRescaleResidues_ctBounded _ _ _ _ _ _ _ hd hqlo (by omega))
+    fun hup => by split_ifs at hup
+                  · exact List.mem_singleton.mp hup ▸ ckksChebDouble_ctBounded _ _ _ _ _ _ _ _ _ _
+                      hd hqlo (by omega)
+                  · obtain ⟨p, _, hp⟩ := List.mem_flatMap.mp hup
+                    exact (List.mem_cons.mp hp).elim
+                      (· ▸ ctBounded_mulSub _ _ _ _ _ _ _ _ p.2 p.1 _ hd hqlo (by omega)) (fun h =>
+                        List.mem_singleton.mp h ▸ ckksChebDouble_ctBounded _ _ _ _ _ _ _ _ _ _ hd
+                          hqlo (by omega))⟩
+
+/-- `ckksChebDouble` is computable in uniform polynomial time with unary `d` and binary `q_hi`,
+`q_lo`, `b`, `ℓ_ks`, `delta_lo`, `rlk`, and `h`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebDouble {α : Type} {enc : α ↪ List Bool}
+    {d q_hi q_lo b ℓ_ks : α → ℕ} {delta_lo : α → ℤ}
+    {rlk : α → List (List ℕ × List ℕ)} {h : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hqh : ComputableInPolyTime q_hi enc encNat)
+    (hql : ComputableInPolyTime q_lo enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ_ks enc encNat)
+    (hdlo : ComputableInPolyTime delta_lo enc encIntBin)
+    (hrlk : ComputableInPolyTime rlk enc encKeySwitchKeyResidues)
+    (hh : ComputableInPolyTime h enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksChebDouble (d x) (q_hi x) (q_lo x) (b x) (ℓ_ks x) (delta_lo x) (rlk x) (h x))
+      enc encCtResidues := by
+  have ht := computableInPolyTime_ckksMulRescaleResidues hd hqh hql hb hℓ hrlk hh hh
+  exact computableInPolyTime_ctSubResidues hql
+    (computableInPolyTime_ctAddResidues hql ht ht)
+    (computableInPolyTime_ckksScalarResidues hd hql hdlo)
+
+/-- `ckksChebBabyStep` is computable in uniform polynomial time with unary `d` and `maxBaby`, and
+binary `lvl`, `keys`, and `prev`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebBabyStep {α : Type} {enc : α ↪ List Bool}
+    {d lvl maxBaby : α → ℕ} {keys : α → CKKSLeveledKeysResidues}
+    {prev : α → List (List ℕ × List ℕ)}
+    (hd : ComputableInPolyTime d enc encUnary) (hlvl : ComputableInPolyTime lvl enc encNat)
+    (hmax : ComputableInPolyTime maxBaby enc encUnary)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hprev : ComputableInPolyTime prev enc (encList encCtResidues)) :
+    ComputableInPolyTime
+      (fun x => ckksChebBabyStep (d x) (lvl x) (maxBaby x) (keys x) (prev x))
+      enc (encList encCtResidues) := by
+  have ⟨hqh, hql, hdh, hdl, hb_k, hksl, hrlk⟩ := computableInPolyTime_keysLookup hkeys
+    (by realize_ppt : ComputableInPolyTime (fun x => lvl x + 1) enc encNat) hlvl
+  have hdrop := (computableInPolyTime_ckksScalarResidues hd hql hdl).cons'
+    (ComputableInPolyTime.mapWith
+      (computableInPolyTime_ckksDropLevelResidues (hd.comp (ComputableInPolyTime.fst _ _))
+        (hqh.comp (ComputableInPolyTime.fst _ _)) (hql.comp (ComputableInPolyTime.fst _ _))
+        (hdh.comp (ComputableInPolyTime.fst _ _)) (ComputableInPolyTime.snd _ _))
+      ComputableInPolyTime.id'
+      (ComputableInPolyTime.listDropWithInput hprev (ComputableInPolyTime.const 1)))
+  have hp1 := ComputableInPolyTime.listGetD_dyn hprev (ComputableInPolyTime.const 1)
+    (by realize_ppt : ComputableInPolyTime (fun x => ctZ (d x)) enc encCtResidues)
+  have hcond : ComputableInPolyTime (fun x => decide ((prev x).length ≤ 2)) enc encBool := by
+    realize_ppt
+  have hle_br := (computableInPolyTime_ckksChebDouble hd hqh hql hb_k hksl hdl hrlk hp1)
+    |>.cons' (ComputableInPolyTime.const (encOut := encList encCtResidues) [])
+  have hhi := ComputableInPolyTime.listDropWithInput hprev
+    ((ComputableInPolyTime.unary_div_const 2).comp (ComputableInPolyTime.unary_sub.comp
+      (((ComputableInPolyTime.length_list encCtResidues).comp hprev).prod
+        (ComputableInPolyTime.const 1))))
+  have hpairs := (ComputableInPolyTime.zip encCtResidues encCtResidues).comp
+    (hhi.prod (ComputableInPolyTime.listDropWithInput hhi (ComputableInPolyTime.const 1)))
+  have hx1 := computableInPolyTime_ckksDropLevelResidues hd hqh hql hdh hp1
+  have hf := ComputableInPolyTime.fst enc (encProd encCtResidues encCtResidues)
+  have hs := ComputableInPolyTime.snd enc (encProd encCtResidues encCtResidues)
+  have ht := computableInPolyTime_ckksMulRescaleResidues (hd.comp hf) (hqh.comp hf)
+    (hql.comp hf) (hb_k.comp hf) (hksl.comp hf) (hrlk.comp hf) hs.snd' hs.fst'
+  have hgt_br := ComputableInPolyTime.flatMapWithInput
+    (f := fun x (p : (List ℕ × List ℕ) × (List ℕ × List ℕ)) =>
+      let qh := (keys x).qs.getD (lvl x + 1) 0
+      let ql := (keys x).qs.getD (lvl x) 0
+      let t := ckksMulRescaleResidues (d x) qh ql (keys x).b
+        ((keys x).ksLens.getD (lvl x + 1) 0) ((keys x).rlks.getD (lvl x + 1) []) p.2 p.1
+      [ctSubResidues ql (ctAddResidues ql t t) (ckksDropLevelResidues (d x) qh ql
+          ((keys x).deltas.getD (lvl x + 1) 0)
+          ((prev x).getD 1 (List.replicate (d x) 0, List.replicate (d x) 0))),
+       ckksChebDouble (d x) qh ql (keys x).b ((keys x).ksLens.getD (lvl x + 1) 0)
+          ((keys x).deltas.getD (lvl x) 0) ((keys x).rlks.getD (lvl x + 1) []) p.2])
+    hpairs ((computableInPolyTime_ctSubResidues (hql.comp hf)
+      (computableInPolyTime_ctAddResidues (hql.comp hf) ht ht) (hx1.comp hf)).cons'
+      ((computableInPolyTime_ckksChebDouble (hd.comp hf) (hqh.comp hf) (hql.comp hf)
+        (hb_k.comp hf) (hksl.comp hf) (hdl.comp hf) (hrlk.comp hf) hs.snd').cons'
+        (ComputableInPolyTime.const (encOut := encList encCtResidues) [])))
+  have hres := ComputableInPolyTime.listTakeWithInput
+    ((ComputableInPolyTime.listAppend encCtResidues).comp
+      (hdrop.prod (ComputableInPolyTime.ite hcond hle_br hgt_br)))
+    (ComputableInPolyTime.unary_succ.comp hmax)
+  simpa only [Function.comp_apply, ckksChebBabyStep, decide_eq_true_eq] using hres
+
+/-- `ckksChebBabyTableResidues` is computable in uniform polynomial time with unary `d` and
+`maxBaby`, and binary `b`, `ℓ`, `keys`, and `ct_x`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebBabyTableResidues {α : Type} {enc : α ↪ List Bool}
+    {d b ℓ maxBaby : α → ℕ} {keys : α → CKKSLeveledKeysResidues} {ct_x : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat) (hmax : ComputableInPolyTime maxBaby enc encUnary)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hct : ComputableInPolyTime ct_x enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksChebBabyTableResidues (d x) (b x) (ℓ x) (maxBaby x) (keys x) (ct_x x))
+      enc (encList encCtResidues) := by
+  let maxLen (x : α) := d x + (encCtResidues (ct_x x)).length
+  let maxBits (x : α) := (encNat 0).length + (encIntBin 0).length +
+    (encCKKSLeveledKeysResidues (keys x)).length + (encCtResidues (ct_x x)).length
+  have hsteps : ComputableInPolyTime (fun x => min (b x) (maxBaby x)) enc encUnary :=
+    (show (fun x => min (b x) (maxBaby x)) = fun x => min (maxBaby x) (b x) from
+      funext fun _ => Nat.min_comm _ _) ▸ ComputableInPolyTime.binary_min_unary' hmax hb
+  have hl0 : ComputableInPolyTime (fun x => ℓ x + min (b x) (maxBaby x)) enc encNat := by
+    realize_ppt
+  have ⟨_, hq0, _, hd0, _⟩ := computableInPolyTime_keysLookup hkeys hl0 hl0
+  have hsize : PolyBounded (fun x => (enc x).length)
+      (fun x => (maxBaby x + 2) * (2 * (3 * (maxLen x * (2 * maxBits x + 1)) + 1) + 1)) := by
+    have ⟨_, _, _, _⟩ := (⟨hd.polyBounded_length, hmax.polyBounded_length,
+      hkeys.polyBounded_length, hct.polyBounded_length⟩ : _ ∧ _ ∧ _ ∧ _)
+    dsimp only [maxLen, maxBits]
+    growth_poly
+  exact ComputableInPolyTime.foldlWith_inv
+    (step := fun (par : ((ℕ × ℕ) × CKKSLeveledKeysResidues) × (ℕ × ℕ)) prev i =>
+      ckksChebBabyStep par.1.1.1 (par.2.1 + par.2.2 - 1 - i) par.1.1.2 par.1.2 prev)
+    (((hd.prod hmax).prod hkeys).prod (hℓ.prod (by realize_ppt))) (.range_binary' hsteps)
+    ((computableInPolyTime_ckksScalarResidues hd hq0 hd0).cons' (hct.cons' (.const [])))
+    (computableInPolyTime_ckksChebBabyStep
+      (by polytime) (by realize_ppt) (by polytime) (by polytime) (by polytime))
+    (fun x prev => prev.length ≤ maxBaby x + 2 ∧ ∀ ct ∈ prev, ctBounded (maxLen x) (maxBits x) ct)
+    (fun x => ⟨by simp, fun _ hct' => (List.mem_cons.mp hct').elim
+      (· ▸ ckksScalarResidues_ctBounded _ _ _ _ _ (Nat.le_add_right _ _) (Nat.le_add_right _ _))
+      (fun h => List.mem_singleton.mp h ▸ ctBounded_input_le (ct_x x)
+        (Nat.add_le_add_right ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)) _))⟩)
+    (fun x _ _ _ _ => And.imp_left Nat.le_succ_of_le (ckksChebBabyStep_ctBounded _ _ _ (maxLen x)
+      (maxBits x) _ _ (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+    hsize (fun _ _ h => length_encList_le_mul _ h.1 fun _ c => ctBounded_enc_le (h.2 _ c))
+
+/-- `ckksChebGiantChainResidues` is computable in uniform polynomial time with unary `d` and
+`maxSteps`, and binary `s`, `ℓ`, `keys`, and `g`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebGiantChainResidues {α : Type} {enc : α ↪ List Bool}
+    {d s ℓ maxSteps : α → ℕ} {keys : α → CKKSLeveledKeysResidues} {g : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hs : ComputableInPolyTime s enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat) (hmax : ComputableInPolyTime maxSteps enc encUnary)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hg : ComputableInPolyTime g enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksChebGiantChainResidues (d x) (s x) (ℓ x) (maxSteps x) (keys x) (g x))
+      enc (encList encCtResidues) := by
+  let maxLen (x : α) := d x + (encCtResidues (g x)).length
+  let maxBits (x : α) := (encNat 0).length + (encCKKSLeveledKeysResidues (keys x)).length +
+    (encCtResidues (g x)).length
+  have hsteps : ComputableInPolyTime (fun x => min (s x) (maxSteps x)) enc encUnary :=
+    (show (fun x => min (s x) (maxSteps x)) = fun x => min (maxSteps x) (s x) from
+      funext fun _ => Nat.min_comm _ _) ▸ ComputableInPolyTime.binary_min_unary' hmax hs
+  have hsteps_b : ComputableInPolyTime (fun x => min (s x) (maxSteps x)) enc encNat := by
+    realize_ppt
+  let encStep := encProd (encProd (encProd (encProd encUnary encCKKSLeveledKeysResidues)
+    (encProd encNat encNat)) (encList encCtResidues)) encNat
+  let hp1 := ComputableInPolyTime.fst (encProd (encProd (encProd encUnary
+    encCKKSLeveledKeysResidues) (encProd encNat encNat)) (encList encCtResidues)) encNat
+  have ⟨hqh, hql, _, hdl, hb_s, hksl, hrlk⟩ := computableInPolyTime_keysLookup
+    hp1.fst'.fst'.snd'
+    (by realize_ppt : ComputableInPolyTime
+      (fun p : (((ℕ × CKKSLeveledKeysResidues) × (ℕ × ℕ)) × List (List ℕ × List ℕ)) × ℕ =>
+        p.1.1.2.1 + p.1.1.2.2 - 1 - p.2 + 1) encStep encNat)
+    (by realize_ppt : ComputableInPolyTime
+      (fun p : (((ℕ × CKKSLeveledKeysResidues) × (ℕ × ℕ)) × List (List ℕ × List ℕ)) × ℕ =>
+        p.1.1.2.1 + p.1.1.2.2 - 1 - p.2) encStep encNat)
+  have hstep := (computableInPolyTime_ckksChebDouble hp1.fst'.fst'.fst' hqh hql hb_s hksl hdl hrlk
+    (ComputableInPolyTime.listGetD_dyn hp1.snd' (ComputableInPolyTime.const 0)
+      (by realize_ppt : ComputableInPolyTime
+        (fun p : (((ℕ × CKKSLeveledKeysResidues) × (ℕ × ℕ)) × List (List ℕ × List ℕ)) × ℕ =>
+          ctZ p.1.1.1.1) encStep encCtResidues))).cons' hp1.snd'
+  have hsize : PolyBounded (fun x => (enc x).length)
+      (fun x => (maxSteps x + 1) * (2 * (3 * (maxLen x * (2 * maxBits x + 1)) + 1) + 1)) := by
+    have ⟨_, _, _, _⟩ := (⟨hd.polyBounded_length, hmax.polyBounded_length,
+      hkeys.polyBounded_length, hg.polyBounded_length⟩ : _ ∧ _ ∧ _ ∧ _)
+    dsimp only [maxLen, maxBits]
+    growth_poly
+  have hfold := (ComputableInPolyTime.foldlWith_spec
+    (step := fun (par : (ℕ × CKKSLeveledKeysResidues) × (ℕ × ℕ)) acc i =>
+      let lvl := par.2.1 + par.2.2 - 1 - i
+      ckksChebDouble par.1.1 (par.1.2.qs.getD (lvl + 1) 0) (par.1.2.qs.getD lvl 0)
+        par.1.2.b (par.1.2.ksLens.getD (lvl + 1) 0) (par.1.2.deltas.getD lvl 0)
+        (par.1.2.rlks.getD (lvl + 1) [])
+        (acc.getD 0 (List.replicate par.1.1 0, List.replicate par.1.1 0)) :: acc)
+    ((hd.prod hkeys).prod (hℓ.prod hsteps_b))
+    (ComputableInPolyTime.range_binary' (ComputableInPolyTime.unary_sub.comp
+      (hsteps.prod (ComputableInPolyTime.const 1))))
+    (hg.cons' (ComputableInPolyTime.const [])) hstep
+    (fun x pre acc => acc.length ≤ pre.length + 1 ∧ ∀ ct ∈ acc, ctBounded (maxLen x) (maxBits x) ct)
+    (fun x => ⟨by simp, fun _ hct' => List.mem_singleton.mp hct' ▸
+      ctBounded_input_le (g x) (Nat.add_le_add_right (Nat.le_add_right _ _) _)⟩)
+    (fun x _ _ _ _ hinv => ⟨by
+      rw [List.length_cons, List.length_append]
+      exact Nat.succ_le_succ hinv.1, fun ct hct' => (List.mem_cons.mp hct').elim
+      (· ▸ ckksChebDouble_ctBounded _ _ _ _ _ (maxLen x) (maxBits x) _ _ _ (Nat.le_add_right _ _)
+        (keys_qs_getD_le (keys x) _ (Nat.le_add_right _ _))
+        ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _))) (hinv.2 ct)⟩)
+    hsize (fun x pre _ hpre hinv => by
+      have hp : pre.length ≤ min (s x) (maxSteps x) - 1 := by simpa using hpre.length_le
+      exact length_encList_le_mul encCtResidues (by omega) fun _ hct' =>
+        ctBounded_enc_le (hinv.2 _ hct'))).1
+  have hite := ComputableInPolyTime.ite
+    (ComputableInPolyTime.unary_le' hsteps (ComputableInPolyTime.const 0))
+    (ComputableInPolyTime.const []) hfold
+  simpa only [Function.comp_apply, ckksChebGiantChainResidues, Nat.le_zero, decide_eq_true_eq]
+    using hite
+
+/-- `ckksChebCombineStep` is computable in uniform polynomial time with unary `d` and binary
+`keys`, `st`, and `giant`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebCombineStep {α : Type} {enc : α ↪ List Bool}
+    {d : α → ℕ} {keys : α → CKKSLeveledKeysResidues}
+    {st : α → List (List ℕ × List ℕ) × ℕ} {giant : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hst : ComputableInPolyTime st enc (encProd (encList encCtResidues) encNat))
+    (hg : ComputableInPolyTime giant enc encCtResidues) :
+    ComputableInPolyTime (fun x => ckksChebCombineStep (d x) (keys x) (st x) (giant x))
+      enc (encProd (encList encCtResidues) encNat) := by
+  let encP := encProd (encProd encUnary encCKKSLeveledKeysResidues) (encProd encNat encCtResidues)
+  let hp := ComputableInPolyTime.fst (encProd encP encCtResidues) encCtResidues
+  let hp1 := hp.fst'
+  have ⟨hqh, hql, hdh, _, hb_q, hksl, hrlk⟩ := computableInPolyTime_keysLookup hp1.fst'.snd'
+    hp1.snd'.fst' (by realize_ppt : ComputableInPolyTime
+      (fun q : (((ℕ × CKKSLeveledKeysResidues) × (ℕ × (List ℕ × List ℕ))) ×
+        (List ℕ × List ℕ)) × (List ℕ × List ℕ) => q.1.1.2.1 - 1)
+      (encProd (encProd encP encCtResidues) encCtResidues) encNat)
+  have hpa := (ComputableInPolyTime.pairAdjacentWith (encP := encP)
+    (f := fun (par : (ℕ × CKKSLeveledKeysResidues) × (ℕ × (List ℕ × List ℕ))) qCt rCt =>
+      ctAddResidues (par.1.2.qs.getD (par.2.1 - 1) 0)
+        (ckksMulRescaleResidues par.1.1 (par.1.2.qs.getD par.2.1 0)
+          (par.1.2.qs.getD (par.2.1 - 1) 0) par.1.2.b (par.1.2.ksLens.getD par.2.1 0)
+          (par.1.2.rlks.getD par.2.1 []) par.2.2 qCt)
+        (ckksDropLevelResidues par.1.1 (par.1.2.qs.getD par.2.1 0)
+          (par.1.2.qs.getD (par.2.1 - 1) 0) (par.1.2.deltas.getD par.2.1 0) rCt))
+    (computableInPolyTime_ctAddResidues hql (computableInPolyTime_ckksMulRescaleResidues
+      hp1.fst'.fst' hqh hql hb_q hksl hrlk hp1.snd'.snd' hp.snd')
+      (computableInPolyTime_ckksDropLevelResidues hp1.fst'.fst' hqh hql hdh
+        (ComputableInPolyTime.snd _ _)))).comp
+    (((hd.prod hkeys).prod (hst.snd'.prod hg)).prod hst.fst')
+  exact hpa.prod (by realize_ppt)
+
+private theorem ckksChebCombineStep_ctBounded (d maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (st : List (List ℕ × List ℕ) × ℕ) (g : List ℕ × List ℕ)
+    (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
+    ∀ ct ∈ (ckksChebCombineStep d keys st g).1, ctBounded maxLen maxBits ct := fun _ hct' =>
+  let ⟨qCt, _, rCt, _, h⟩ := (ComputableInOWithOutput.pairAdjacent_mem_args st.1).2 _ hct'
+  h ▸ ctAdd_bounded_of_mul d (keys.qs.getD st.2 0) (keys.qs.getD (st.2 - 1) 0)
+    keys.b (keys.ksLens.getD st.2 0) maxLen maxBits (keys.rlks.getD st.2 []) g qCt _ hd
+    (keys_qs_getD_le keys _ hk) ((Nat.le_add_right _ _).trans hk) fun hq0 => by
+      rw [hq0]
+      exact (ckksLinCombRescaleResidues_zero_target d (keys.qs.getD st.2 0) maxLen
+        [keys.deltas.getD st.2 0] [rCt] hd).2.2
+
+/-- Every ciphertext produced by `ckksChebBSGSResidues` obeys `ctBounded maxLen maxBits` whenever
+`d ≤ maxLen` and `(encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits`. -/
+theorem ckksChebBSGSResidues_ctBounded (d b s ℓ maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (leafCoeffs : List (List ℤ)) (ct_x : List ℕ × List ℕ)
+    (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
+    ctBounded maxLen maxBits (ckksChebBSGSResidues d b s ℓ keys leafCoeffs ct_x) := by
+  have hzB : (encNat 0).length ≤ maxBits := (Nat.le_add_right _ _).trans hk
+  have hfold : ∀ (gs : List (List ℕ × List ℕ)) (st : List (List ℕ × List ℕ) × ℕ),
+      (∀ ct ∈ st.1, ctBounded maxLen maxBits ct) →
+      ∀ ct ∈ (gs.foldl (ckksChebCombineStep d keys) st).1, ctBounded maxLen maxBits ct :=
+    fun gs => List.rec (fun _ h => h)
+      (fun g _ ih st _ => ih _ (ckksChebCombineStep_ctBounded d maxLen maxBits keys st g hd hk)) gs
+  have hget (l : List (List ℕ × List ℕ)) (hl : ∀ ct ∈ l, ctBounded maxLen maxBits ct) :
+      ctBounded maxLen maxBits (l.getD 0 (List.replicate d 0, List.replicate d 0)) := by
+    cases l with
+    | nil => exact ctBounded_zero hd hzB
+    | cons c _ => exact hl c List.mem_cons_self
+  exact hget _ (hfold _ _ fun _ hct => let ⟨_, _, h⟩ := List.mem_map.mp hct
+    h ▸ ckksLinCombRescaleResidues_ctBounded _ _ _ maxLen maxBits _ _ hd
+      (keys_qs_getD_le keys _ hk) hzB)
+
+/-- `ckksChebBSGSResidues` is computable in uniform polynomial time with unary `d` and binary
+`b`, `s`, `ℓ`, `keys`, `leafCoeffs`, and `ct_x` (`maxBaby` and `maxSteps` are derived from
+`leafCoeffs`). -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebBSGSResidues {α : Type} {enc : α ↪ List Bool}
+    {d b s ℓ : α → ℕ} {keys : α → CKKSLeveledKeysResidues}
+    {leafCoeffs : α → List (List ℤ)} {ct_x : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hb : ComputableInPolyTime b enc encNat)
+    (hs : ComputableInPolyTime s enc encNat) (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hleaf : ComputableInPolyTime leafCoeffs enc (encList (encList encIntBin)))
+    (hct : ComputableInPolyTime ct_x enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksChebBSGSResidues (d x) (b x) (s x) (ℓ x) (keys x) (leafCoeffs x) (ct_x x))
+      enc encCtResidues := by
+  let maxLen (x : α) := d x + (encCtResidues (ct_x x)).length
+  let maxBits (x : α) := (encNat 0).length + (encCKKSLeveledKeysResidues (keys x)).length +
+    (encCtResidues (ct_x x)).length
+  have hzero : ComputableInPolyTime (fun x => ctZ (d x)) enc encCtResidues := by realize_ppt
+  have hmaxB := (ComputableInPolyTime.length_list encIntBin).comp
+    (ComputableInPolyTime.listGetDWithInput hleaf (.const 0) [])
+  have hl0 : ComputableInPolyTime (fun x => ℓ x + s x) enc encNat := by realize_ppt
+  have hl1 : ComputableInPolyTime (fun x => ℓ x + s x + 1) enc encNat := by realize_ppt
+  have htbl := computableInPolyTime_ckksChebBabyTableResidues hd hb hl1 hmaxB hkeys hct
+  have ⟨hq1, hq0, hd1, _⟩ := computableInPolyTime_keysLookup hkeys hl1 hl0
+  have hgiants := computableInPolyTime_ckksChebGiantChainResidues hd hs hℓ
+    ((ComputableInPolyTime.length_list (encList encIntBin)).comp hleaf) hkeys
+    (computableInPolyTime_ckksDropLevelResidues hd hq1 hq0 hd1 (.listGetD_dyn htbl hmaxB hzero))
+  have hcur0 := ComputableInPolyTime.mapWith (computableInPolyTime_ckksLinCombRescaleResidues
+    (hd.comp (.fst _ _)) (hq1.comp (.fst _ _)) (hq0.comp (.fst _ _)) (.snd enc _)
+    ((ComputableInPolyTime.listTakeWithInput htbl hmaxB).comp (.fst _ _))) .id' hleaf
+  have hsize : PolyBounded (fun x => (enc x).length)
+      (fun x => 2 * ((leafCoeffs x).length * (2 * (3 * (maxLen x * (2 * maxBits x + 1)) + 1) + 1))
+        + 1 + (encNat (ℓ x + s x)).length) := by
+    have ⟨_, _, _, _, _⟩ := (⟨hd.polyBounded_length, hkeys.polyBounded_length,
+      hleaf.polyBounded_length, hct.polyBounded_length, hl0.polyBounded_length⟩ :
+      _ ∧ _ ∧ _ ∧ _ ∧ _)
+    dsimp only [maxLen, maxBits]
+    growth_poly
+  have hres := ComputableInPolyTime.foldlWith_inv
+    (step := fun (par : ℕ × CKKSLeveledKeysResidues) st g => ckksChebCombineStep par.1 par.2 st g)
+    (hd.prod hkeys) ((ComputableInPolyTime.listReverse encCtResidues).comp hgiants) (hcur0.prod hl0)
+    (computableInPolyTime_ckksChebCombineStep (by polytime) (by polytime) (by polytime)
+      (by polytime))
+    (fun x st => st.1.length ≤ (leafCoeffs x).length ∧ st.2 ≤ ℓ x + s x ∧
+      ∀ ct ∈ st.1, ctBounded (maxLen x) (maxBits x) ct)
+    (fun x => ⟨by simp, le_rfl, fun _ hct' => let ⟨_, _, h⟩ := List.mem_map.mp hct'
+      h ▸ ckksLinCombRescaleResidues_ctBounded _ _ _ (maxLen x) (maxBits x) _ _ (Nat.le_add_right
+        _ _) (keys_qs_getD_le _ _ (Nat.le_add_right _ _)) ((Nat.le_add_right _ _).trans
+        (Nat.le_add_right _ _))⟩)
+    (fun x st g _ hinv =>
+      ⟨(ComputableInOWithOutput.pairAdjacent_mem_args st.1).1.trans hinv.1,
+       (Nat.sub_le _ _).trans hinv.2.1,
+       ckksChebCombineStep_ctBounded (d x) (maxLen x) (maxBits x) (keys x) st g
+         (Nat.le_add_right _ _) (Nat.le_add_right _ _)⟩)
+    hsize (fun _ _ hinv =>
+      have := length_encList_le_mul encCtResidues hinv.1 fun _ h => ctBounded_enc_le (hinv.2.2 _ h)
+      have := length_encNat_mono hinv.2.1
+      by simpa only [encProd_apply, List.length_append, length_delimit] using by omega)
+  exact ComputableInPolyTime.listGetD_dyn (.comp (.fst _ _) hres) (.const 0) hzero
+
+/-- `ckksChebBSGSDecryptResidues` is computable in uniform polynomial time with unary `d` and binary
+`b`, `s`, `ℓ`, `keys`, `leafCoeffs`, `s_key`, `a`, `m`, and `e`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksChebBSGSDecryptResidues {α : Type} {enc : α ↪ List Bool}
+    {d b s ℓ : α → ℕ} {keys : α → CKKSLeveledKeysResidues}
+    {leafCoeffs : α → List (List ℤ)} {s_key : α → List ℤ}
+    {a : α → List ℕ} {m e : α → List ℤ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hs : ComputableInPolyTime s enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hleaf : ComputableInPolyTime leafCoeffs enc (encList (encList encIntBin)))
+    (hskey : ComputableInPolyTime s_key enc (encList encIntBin))
+    (ha : ComputableInPolyTime a enc (encList encNat))
+    (hm : ComputableInPolyTime m enc (encList encIntBin))
+    (he : ComputableInPolyTime e enc (encList encIntBin)) :
+    ComputableInPolyTime
+      (fun x => ckksChebBSGSDecryptResidues (d x) (b x) (s x) (ℓ x) (keys x)
+        (leafCoeffs x) (s_key x) (a x) (m x) (e x))
+      enc (encList encIntBin) :=
+  computableInPolyTime_ckksEncDec hd hℓ (by realize_ppt) hkeys hskey ha hm he
+    fun _ hct => computableInPolyTime_ckksChebBSGSResidues hd hb hs hℓ hkeys hleaf hct
+
+/-! ### 4. Concrete Active, Boundary, and Input-Separation Witnesses -/
+
+private def witKeys : CKKSLeveledKeysResidues where
+  qs := [16, 32, 64, 128]
+  deltas := [2, 2, 2, 2]
+  b := 2
+  ksLens := [2, 3, 4, 5]
+  rlks := [
+    [([3, 5], [7, 9]), ([11, 13], [1, 3])],
+    [([5, 7], [11, 13]), ([17, 19], [23, 29]), ([3, 1], [9, 5])],
+    [([13, 17], [19, 23]), ([29, 31], [37, 41]), ([7, 11], [13, 17]), ([5, 9], [3, 1])],
+    [([19, 23], [29, 31]), ([37, 41], [43, 47]), ([11, 13], [17, 19]),
+     ([7, 5], [3, 1]), ([2, 3], [5, 7])]
+  ]
+
+private def witCt : List ℕ × List ℕ := ([12, 5], [27, 3])
+private def witCt2 : List ℕ × List ℕ := ([7, 9], [20, 14])
+private def witLeaves : List (List ℤ) := [[3, -2], [1, 4]]
+private def witLeavesB2 : List (List ℤ) := [[3, -2, 1, 5]]
+private def witSKey : List ℤ := [-1, 1]
+private def witA : List ℕ := [17, 29]
+private def chebWitM : List ℤ := [48, -12]
+private def witE : List ℤ := [1, -1]
+
+-- Active evaluations matching `q ℓ = 2 ^ (4 + ℓ), Δ ℓ = 2, b = 2, ksLen ℓ = ℓ + 2`,
+-- including `b = 2` baby-step doubling (the `prev.length > 2` branch) and `ckksChebCombineStep`.
+private example :
+    ckksScalarResidues 2 64 (-5) = ([0, 0], [59, 0]) ∧
+    ckksLinCombRescaleResidues 2 64 32 [3, -2] [witCt, witCt2] = ([11, 31], [21, 23]) ∧
+    ckksDropLevelResidues 2 64 32 2 witCt = ([12, 5], [27, 3]) ∧
+    ckksDropLevelsResidues 2 2 0 witKeys witCt = ([12, 5], [11, 3]) ∧
+    ckksChebBabyTableResidues 2 1 2 2 witKeys witCt =
+      [([0, 0], [2, 0]), ([12, 5], [27, 3]), ([50, 34], [46, 52])] ∧
+    ckksChebBabyTableResidues 2 2 0 4 witKeys witCt =
+      [([0, 0], [2, 0]), ([12, 5], [11, 3]), ([4, 8], [14, 4]),
+       ([14, 1], [9, 3]), ([4, 2], [12, 6])] ∧
+    ckksChebGiantChainResidues 2 1 0 2 witKeys witCt = [witCt] ∧
+    ckksChebGiantChainResidues 2 2 0 3 witKeys witCt = [([4, 24], [14, 20]), witCt] ∧
+    ckksChebCombineStep 2 witKeys ([witCt, witCt2], 2) ([3, 1], [5, 7]) =
+      ([([31, 19], [20, 5])], 1) ∧
+    ckksChebBSGSResidues 2 1 1 0 witKeys witLeaves witCt = ([4, 2], [4, 14]) ∧
+    ckksChebBSGSResidues 2 2 0 0 witKeys witLeavesB2 witCt = ([6, 12], [15, 10]) ∧
+    ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA chebWitM witE = [2, 5] := by
+  decide +kernel
+
+-- Isolated boundary witnesses (`d = 0`, `q = 0`, `q' = 0`, `q = 1`, `cs = []`, `cts = []`,
+-- `k = 0`, `k > qs.length`, `b = 0`, `maxBaby = 0`, `s = 0`, `maxSteps = 0`, empty `leafCoeffs`).
+private example :
+    ckksScalarResidues 0 64 5 = ([], []) ∧
+    ckksScalarResidues 2 0 5 = ([0, 0], [5, 0]) ∧
+    ckksDropLevelResidues 2 0 32 2 witCt = ([0, 0], [0, 0]) ∧
+    ckksDropLevelResidues 2 64 0 2 witCt = ([0, 0], [0, 0]) ∧
+    ckksDropLevelResidues 2 1 32 2 witCt = ([0, 0], [0, 0]) ∧
+    ckksLinCombRescaleResidues 2 0 32 [3] [witCt] = ([0, 0], [0, 0]) ∧
+    ckksLinCombRescaleResidues 2 64 32 [] [witCt] = ([0, 0], [0, 0]) ∧
+    ckksLinCombRescaleResidues 2 64 32 [3] [] = ([0, 0], [0, 0]) ∧
+    ckksDropLevelsResidues 2 0 0 witKeys witCt = witCt ∧
+    ckksDropLevelsResidues 2 10 0 witKeys witCt = ckksDropLevelsResidues 2 4 0 witKeys witCt ∧
+    ckksChebBabyTableResidues 2 0 2 1 witKeys witCt = [([0, 0], [2, 0]), witCt] ∧
+    ckksChebBabyTableResidues 2 1 2 0 witKeys witCt = [([0, 0], [2, 0]), witCt] ∧
+    ckksChebGiantChainResidues 2 0 0 2 witKeys witCt = [] ∧
+    ckksChebGiantChainResidues 2 2 0 0 witKeys witCt = [] ∧
+    ckksChebBSGSResidues 2 0 0 0 witKeys [[3]] witCt = ([0, 0], [3, 0]) ∧
+    ckksChebBSGSResidues 2 1 1 0 witKeys [] witCt = ([0, 0], [0, 0]) := by
+  decide +kernel
+
+-- Isolated separations: `leafCoeffs`, `rlks`, `s_key`, `a`, `m`, `e`, short `keys` (`top`),
+-- `maxBaby < 2 ^ b`, and `maxSteps < s`.
+private example :
+    ckksChebBSGSResidues 2 1 1 0 witKeys [[3, -2], [1, 5]] witCt ≠
+      ckksChebBSGSResidues 2 1 1 0 witKeys witLeaves witCt ∧
+    ckksChebBSGSResidues 2 1 1 0
+        { witKeys with rlks := witKeys.rlks.set 1 [([1, 2], [3, 4]), ([5, 6], [7, 8]),
+          ([9, 10], [11, 12])] } witLeaves witCt ≠
+      ckksChebBSGSResidues 2 1 1 0 witKeys witLeaves witCt ∧
+    ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves [1, 1] witA chebWitM witE ≠
+      ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA chebWitM witE ∧
+    ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey [18, 29] chebWitM witE ≠
+      ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA chebWitM witE ∧
+    ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA [49, -12] witE ≠
+      ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA chebWitM witE ∧
+    ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA chebWitM [2, -1] ≠
+      ckksChebBSGSDecryptResidues 2 1 1 0 witKeys witLeaves witSKey witA chebWitM witE ∧
+    ckksChebBSGSResidues 2 1 1 0 { witKeys with qs := witKeys.qs.take 2 } witLeaves witCt ≠
+      ckksChebBSGSResidues 2 1 1 0 witKeys witLeaves witCt ∧
+    ckksChebBabyTableResidues 2 2 0 2 witKeys witCt ≠
+      ckksChebBabyTableResidues 2 2 0 4 witKeys witCt ∧
+    ckksChebGiantChainResidues 2 2 0 1 witKeys witCt ≠
+      ckksChebGiantChainResidues 2 2 0 2 witKeys witCt := by
+  decide +kernel
+
+-- Zero-binder semantic chain instantiating `*_eq` and `decode_*_eq_decrypt` on a genuine
+-- `LeveledParams 1` (`q ℓ = 2 ^ (4 + ℓ), Δ ℓ = 2, b = 2, ksLen ℓ = ℓ + 2`) with pinned outputs.
+private example :
+    let P : LeveledParams 1 :=
+      ⟨fun ℓ => 2 ^ (4 + ℓ), fun _ => Nat.pow_pos (by decide),
+       fun _ => 2, fun _ => by norm_num,
+       fun ℓ => by
+         have : (2 : ℝ) ^ (4 + (ℓ + 1)) = (2 : ℝ) ^ (4 + ℓ) * 2 := by
+           rw [show 4 + (ℓ + 1) = (4 + ℓ) + 1 by omega, pow_succ]
+         have hpos : (2 : ℝ) ^ (4 + ℓ) ≠ 0 := pow_ne_zero _ (by norm_num)
+         rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, this]
+         field_simp,
+       2, fun ℓ => ℓ + 2, fun _ => Nat.pow_le_pow_right (by decide) (by omega), 1, 1, 1⟩
+    let rlk (k : ℕ) : KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) :=
+      ⟨fun j => ⟨Negacyclic.ofCoeffs fun i =>
+          (((witKeys.rlks.getD k []).getD j.val ([], [])).1.getD i.val 0 : ZMod (P.q k)),
+        Negacyclic.ofCoeffs fun i =>
+          (((witKeys.rlks.getD k []).getD j.val ([], [])).2.getD i.val 0 : ZMod (P.q k))⟩⟩
+    let c : Fin (2 ^ (1 + 1)) → ℝ := ![1 / 2, 3 / 2, 3 / 2, -1 / 2]
+    let s_key : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => witSKey.getD i.val 0
+    let a : Negacyclic (ZMod (P.q 3)) (2 ^ 1) := Negacyclic.ofCoeffs fun i => witA.getD i.val 0
+    let msg : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => chebWitM.getD i.val 0
+    let e : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => witE.getD i.val 0
+    let ct_x := encrypt (castPoly s_key) a msg e
+    leveledKeysResidues P rlk 3 = witKeys ∧
+    chebBSGSLeafCoeffs P 1 1 0 c = witLeaves ∧
+    ctResidues ct_x = ckksEncryptResidues 2 128
+      (witSKey.map fun z => (z % (128 : ℤ)).toNat) witA chebWitM witE ∧
+    ctResidues (ckksChebBSGS P rlk 1 1 0 c ct_x) = ([5, 1], [12, 9]) ∧
+    List.ofFn (centerLiftPoly ((ckksChebBSGS P rlk 1 1 0 c ct_x).phase
+      (castPoly (q := P.q 0) s_key))).coeffs = [2, 5] ∧
+    decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (Negacyclic.ofCoeffs fun i =>
+        (ckksChebBSGSDecryptResidues 2 1 1 0 (leveledKeysResidues P rlk 3)
+          (chebBSGSLeafCoeffs P 1 1 0 c) (List.ofFn s_key.coeffs)
+          (polyResidues a.coeffs) (List.ofFn msg.coeffs) (List.ofFn e.coeffs)).getD i.val 0) =
+      decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) s_key)
+        (ckksChebBSGS P rlk 1 1 0 c ct_x) := by
+  intro P rlk c s_key a msg e ct_x
+  have hkeys : leveledKeysResidues P rlk 3 = witKeys := by
+    simp only [leveledKeysResidues, witKeys, kskResidues, ctResidues, polyResidues, P, rlk,
+      List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ, List.getD_cons_zero,
+      List.getD_cons_succ, ZMod.val_natCast, show round (2 : ℝ) = 2 by norm_num,
+      CKKSLeveledKeysResidues.mk.injEq]
+    norm_num
+  have hleaves : chebBSGSLeafCoeffs P 1 1 0 c = witLeaves := by
+    simp only [chebBSGSLeafCoeffs, chebQuot, chebRem, witLeaves, List.ofFn_succ, List.ofFn_zero,
+      P, c, Fin.cast_mk]
+    norm_num
+  have hs' : List.ofFn s_key.coeffs = witSKey := by decide
+  have ha' : polyResidues a.coeffs = witA := by
+    simp only [polyResidues, a, witA, P, List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ,
+      List.getD_cons_zero, List.getD_cons_succ, ZMod.val_natCast]
+    decide
+  have hm' : List.ofFn msg.coeffs = chebWitM := by decide
+  have he' : List.ofFn e.coeffs = witE := by decide
+  have hsp : polyResidues (castPoly (q := P.q 3) s_key).coeffs =
+      witSKey.map fun z => (z % (128 : ℤ)).toNat := by
+    simp only [polyResidues, castPoly, s_key, witSKey, P, List.ofFn_succ, List.ofFn_zero,
+      List.map_cons, List.map_nil]
+    decide
+  have hct : ctResidues ct_x = ckksEncryptResidues 2 128
+      (witSKey.map fun z => (z % (128 : ℤ)).toNat) witA chebWitM witE := by
+    rw [← ckksEncryptResidues_eq (by decide), hsp, ha', hm', he']
+    rfl
+  have heval : ctResidues (ckksChebBSGS P rlk 1 1 0 c ct_x) = ([5, 1], [12, 9]) := by
+    rw [← ckksChebBSGSResidues_eq P rlk (fun _ => le_rfl) c ct_x, hkeys, hleaves, hct]
+    decide +kernel
+  have hdec : List.ofFn (centerLiftPoly ((ckksChebBSGS P rlk 1 1 0 c ct_x).phase
+      (castPoly (q := P.q 0) s_key))).coeffs = [2, 5] := by
+    rw [← ckksChebBSGSDecryptResidues_eq P rlk (fun _ => le_rfl) c s_key a msg e, hkeys, hleaves,
+      hs', ha', hm', he']
+    decide +kernel
+  exact ⟨hkeys, hleaves, hct, heval, hdec,
+    decode_ckksChebBSGSDecryptResidues_eq_decrypt P rlk (fun _ _ => le_rfl) c s_key a msg e⟩
+
+end Cslib.Crypto.RLWE.CKKS

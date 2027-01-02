@@ -184,6 +184,17 @@ theorem lookup_eq_some_iff_mem (h : (l.map Prod.fst).Nodup) :
   apply Cslib.ForMathlib.List.lookup_eq_some_of_mem_of_forall_eq hm
   exact fun _ hc => congrArg Prod.snd (List.inj_on_of_nodup_map h hc hm rfl)
 
+/-- Prepending an entry whose key is absent preserves pairwise distinct keys. -/
+theorem _root_.Cslib.ForMathlib.List.pairwise_cons_of_lookup_none (hl : List.lookup k l = none)
+    (hnd : l.Pairwise (fun a b => a.1 ≠ b.1)) :
+    ((k, b) :: l).Pairwise (fun a b => a.1 ≠ b.1) :=
+  List.pairwise_cons.mpr ⟨fun q hq => bne_iff_ne.mp (List.lookup_eq_none_iff.mp hl q hq), hnd⟩
+
+/-- On an association list with pairwise distinct keys, lookup recovers any member entry. -/
+theorem _root_.Cslib.ForMathlib.List.lookup_eq_some_of_mem (hnd : l.Pairwise (fun a b => a.1 ≠ b.1))
+    {p : α × β} (hp : p ∈ l) : List.lookup p.1 l = some p.2 :=
+  (lookup_eq_some_iff_mem (List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr hnd))).mpr hp
+
 end Lookup
 
 variable [LinearOrder α]

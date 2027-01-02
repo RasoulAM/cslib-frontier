@@ -35,6 +35,7 @@ They are generalized from the canonical incidence-path occupancy proofs.
   monotone with respect to `List.Forall₂ (· ≤ ·)`.
 * `Cslib.ForMathlib.List.filter_take_eq_take_countP`: filtering a prefix `xs.take i` equals
   taking the first `(xs.take i).countP q` entries of `xs.filter q`.
+* `Cslib.ForMathlib.List.filter_drop_eq_drop_countP`: filtering the suffix drops that same count.
 -/
 
 public section
@@ -179,5 +180,14 @@ theorem filter_take_eq_take_countP {α : Type*} (xs : List α) (q : α → Bool)
     | zero => simp
     | succ i =>
       cases hq : q x <;> simp [List.take_succ_cons, hq, ih]
+
+/-- Where does a cut at position `i` go under stable filtering? Drop exactly the retained
+entries before the cut. This works even if the entry at the cut is discarded or `i` is past
+the end. Taking the head locates a retained entry, while cutting a prefix routes a slice. -/
+theorem filter_drop_eq_drop_countP {α : Type*} (xs : List α) (p : α → Bool) (i : ℕ) :
+    (xs.drop i).filter p = (xs.filter p).drop ((xs.take i).countP p) := by
+  have hsplit : xs.filter p = (xs.take i).filter p ++ (xs.drop i).filter p := by
+    rw [← List.filter_append, List.take_append_drop]
+  rw [hsplit, List.countP_eq_length_filter, List.drop_left]
 
 end Cslib.ForMathlib.List

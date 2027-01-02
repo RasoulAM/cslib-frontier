@@ -146,19 +146,19 @@ private theorem weakRep_decide_of_sep {R : Type*} [CommSemiring R] {n : ℕ}
 over `ZMod (p ^ e)` (`1 ≤ e`) weakly representing `f` in the two-sided disjoint-image sense
 (`∀ x y, f x ≠ f y → evalOnBool P x ≠ evalOnBool P y`, strictly generalizing Green 2000's
 one-sided zero-set notion `evalOnBool P x = 0 ↔ f x = false`) obeys
-`n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * padicValNat p Δ.natAbs) * P.totalDegree`. -/
+`n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * multiplicity p Δ.natAbs) * P.totalDegree`. -/
 theorem le_mul_totalDegree_of_bool_zero_iff {p e n : ℕ} [hp : Fact p.Prime] (he : 1 ≤ e)
     (f : (Fin n → Bool) → Bool) (P : MvPolynomial (Fin n) (ZMod (p ^ e)))
     (hrep : ∀ x y : Fin n → Bool, f x ≠ f y → evalOnBool P x ≠ evalOnBool P y)
     (hΔ : (∑ x : Fin n → Bool,
       (if boolCubeWeight x % 2 = 0 then (1 : ℤ) else -1) * (if f x = false then 1 else 0)) ≠ 0) :
     n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) *
-      padicValNat p (∑ x : Fin n → Bool,
+      multiplicity p (∑ x : Fin n → Bool,
         (if boolCubeWeight x % 2 = 0 then (1 : ℤ) else -1) *
           (if f x = false then 1 else 0)).natAbs) * P.totalDegree := by
   let Δ := ∑ x : Fin n → Bool,
     (if boolCubeWeight x % 2 = 0 then (1 : ℤ) else -1) * (if f x = false then 1 else 0)
-  change n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * padicValNat p Δ.natAbs) * P.totalDegree
+  change n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * multiplicity p Δ.natAbs) * P.totalDegree
   by_cases hn0 : n = 0
   · subst hn0
     exact Nat.zero_le _
@@ -209,25 +209,24 @@ theorem le_mul_totalDegree_of_bool_zero_iff {p e n : ℕ} [hp : Fact p.Prime] (h
       have hmul_assoc : (p - 1) * (p ^ (e - 1) * d) = φ * d := by simp only [φ]; ring
       rw [hmul_assoc] at hmain
       simpa only [Int.natAbs_pow, Int.natAbs_natCast] using Int.natAbs_dvd_natAbs.mpr hmain
-    have hle_val : (n - (p ^ e - 1) * d + φ * d - 1) / (φ * d) ≤ padicValNat p Δ.natAbs := by
-      rw [Nat.padicValNat_def]
+    have hle_val : (n - (p ^ e - 1) * d + φ * d - 1) / (φ * d) ≤ multiplicity p Δ.natAbs := by
       exact (Nat.pow_dvd_iff_le_multiplicity hp.out.ne_one (Int.natAbs_ne_zero.mpr hΔ)).mp hdvd_nat
-    have hfinal : n ≤ (p ^ e - 1) * d + padicValNat p Δ.natAbs * (φ * d) :=
+    have hfinal : n ≤ (p ^ e - 1) * d + multiplicity p Δ.natAbs * (φ * d) :=
       Nat.sub_le_iff_le_add'.mp (le_mul_of_ceil_div_le (Nat.mul_pos hφ_pos hd1) hle_val)
-    calc n ≤ (p ^ e - 1) * d + padicValNat p Δ.natAbs * (φ * d) := hfinal
-      _ = (p ^ e - 1 + φ * padicValNat p Δ.natAbs) * d := by ring
+    calc n ≤ (p ^ e - 1) * d + multiplicity p Δ.natAbs * (φ * d) := hfinal
+      _ = (p ^ e - 1 + φ * multiplicity p Δ.natAbs) * d := by ring
 
 /-- **Unsigned `2`-adic valuation degree lower bound over `ZMod (2 ^ e)`:** for any nonconstant
 Boolean function `f`, every `P : MvPolynomial (Fin n) (ZMod (2 ^ e))` (`1 ≤ e`) weakly representing
 `f` in the two-sided disjoint-image sense (`∀ x y, f x ≠ f y → evalOnBool P x ≠ evalOnBool P y`,
 strictly generalizing the one-sided zero-set notion `evalOnBool P x = 0 ↔ f x = false`) obeys
-`n ≤ (2 ^ e - 1 + 2 ^ (e - 1) * padicValNat 2 #{x | f x = false}) * P.totalDegree`. -/
+`n ≤ (2 ^ e - 1 + 2 ^ (e - 1) * multiplicity 2 #{x | f x = false}) * P.totalDegree`. -/
 theorem le_mul_totalDegree_of_bool_zero_iff_two_pow {e n : ℕ} (he : 1 ≤ e)
     (f : (Fin n → Bool) → Bool) (P : MvPolynomial (Fin n) (ZMod (2 ^ e)))
     (hrep : ∀ x y : Fin n → Bool, f x ≠ f y → evalOnBool P x ≠ evalOnBool P y)
     (hfalse : ∃ x : Fin n → Bool, f x = false) (htrue : ∃ x : Fin n → Bool, f x = true) :
     n ≤ (2 ^ e - 1 + 2 ^ (e - 1) *
-      padicValNat 2 (univ.filter fun x : Fin n → Bool => f x = false).card) * P.totalDegree := by
+      multiplicity 2 (univ.filter fun x : Fin n → Bool => f x = false).card) * P.totalDegree := by
   obtain ⟨x0, hx0⟩ := hfalse
   obtain ⟨x1, hx1⟩ := htrue
   have hd1 : 1 ≤ P.totalDegree := by
@@ -259,18 +258,18 @@ theorem le_mul_totalDegree_of_bool_zero_iff_two_pow {e n : ℕ} (he : 1 ≤ e)
   have hcard_ne : (univ.filter fun x : Fin n → Bool => f x = false).card ≠ 0 :=
     card_ne_zero.mpr ⟨x0, mem_filter.mpr ⟨mem_univ x0, hx0⟩⟩
   have hle_val : (n - (2 ^ e - 1) * d + 2 ^ (e - 1) * d - 1) / (2 ^ (e - 1) * d) ≤
-      padicValNat 2 (univ.filter fun x : Fin n → Bool => f x = false).card := by
-    rw [Nat.padicValNat_def]
+      multiplicity 2 (univ.filter fun x : Fin n → Bool => f x = false).card := by
     exact (Nat.pow_dvd_iff_le_multiplicity (by norm_num) hcard_ne).mp hmain
   have hsub_le := le_mul_of_ceil_div_le hM_pos hle_val
   have hfinal : n ≤ (2 ^ e - 1) * d +
-      padicValNat 2 (univ.filter fun x : Fin n → Bool => f x = false).card * (2 ^ (e - 1) * d) := by
+      multiplicity 2 (univ.filter fun x : Fin n → Bool => f x = false).card *
+        (2 ^ (e - 1) * d) := by
     omega
   calc n ≤ (2 ^ e - 1) * d +
-        padicValNat 2 (univ.filter fun x : Fin n → Bool => f x = false).card * (2 ^ (e - 1) * d) :=
+        multiplicity 2 (univ.filter fun x : Fin n → Bool => f x = false).card * (2 ^ (e - 1) * d) :=
       hfinal
     _ = (2 ^ e - 1 + 2 ^ (e - 1) *
-        padicValNat 2 (univ.filter fun x : Fin n → Bool => f x = false).card) * d := by ring
+        multiplicity 2 (univ.filter fun x : Fin n → Bool => f x = false).card) * d := by ring
 
 /-! ### Weak `OR`, threshold, majority, parity, and `MOD_3` degree bounds -/
 
@@ -283,7 +282,7 @@ theorem exists_weak_bool_or_prime_pow_iff {p e n d : ℕ} [hp : Fact p.Prime] (h
       n ≤ (p ^ e - 1) * d := by
   have : Fact (1 < p ^ e) := ⟨one_lt_pow₀ hp.out.one_lt (by omega)⟩
   constructor
-  · -- Lower bound: `Δ = 1` has `padicValNat p 1 = 0`
+  · -- Lower bound: `Δ = 1` has `multiplicity p 1 = 0`
     rintro ⟨P, hPdeg, hrep⟩
     let f : (Fin n → Bool) → Bool := fun x => decide (∃ v : Fin n, x v = true)
     have hf_zero : ∀ x : Fin n → Bool, evalOnBool P x = 0 ↔ f x = false := by
@@ -312,7 +311,7 @@ theorem exists_weak_bool_or_prime_pow_iff {p e n d : ℕ} [hp : Fact p.Prime] (h
       rw [hΔ]
       norm_num
     have hlb := le_mul_totalDegree_of_bool_zero_iff he f P hf_rep hΔ_ne
-    simp only [hΔ, Int.natAbs_one, Nat.padicValNat_def, multiplicity_one_right, mul_zero,
+    simp only [hΔ, Int.natAbs_one, multiplicity_one_right, mul_zero,
       add_zero] at hlb
     exact hlb.trans (Nat.mul_le_mul_left _ hPdeg)
   · -- Upper bound: sum of `p ^ e - 1` disjoint block-`OR` polynomials of degree `≤ d`
@@ -381,13 +380,13 @@ theorem exists_weak_bool_or_prime_pow_iff {p e n d : ℕ} [hp : Fact p.Prime] (h
 /-- **Threshold `THR_k` weak degree bound over `ZMod (p ^ e)`** (`1 ≤ k ≤ n`): every `P` weakly
 representing `THR_k` in the two-sided disjoint-image sense (`boolCubeWeight x < k →
 k ≤ boolCubeWeight y → evalOnBool P x ≠ evalOnBool P y`) satisfies
-`n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * padicValNat p ((n - 1).choose (k - 1))) * P.totalDegree`.
+`n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * multiplicity p ((n - 1).choose (k - 1))) * P.totalDegree`.
 -/
 theorem le_mul_totalDegree_of_threshold {p e n k : ℕ} [Fact p.Prime] (he : 1 ≤ e)
     (hk1 : 1 ≤ k) (hkn : k ≤ n) (P : MvPolynomial (Fin n) (ZMod (p ^ e)))
     (hrep : ∀ x y : Fin n → Bool, boolCubeWeight x < k → k ≤ boolCubeWeight y →
       evalOnBool P x ≠ evalOnBool P y) :
-    n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * padicValNat p ((n - 1).choose (k - 1))) *
+    n ≤ (p ^ e - 1 + (p - 1) * p ^ (e - 1) * multiplicity p ((n - 1).choose (k - 1))) *
       P.totalDegree := by
   let f : (Fin n → Bool) → Bool := fun x => decide (k ≤ boolCubeWeight x)
   have hf_rep : ∀ x y : Fin n → Bool, f x ≠ f y → evalOnBool P x ≠ evalOnBool P y :=
@@ -464,9 +463,8 @@ theorem le_mul_totalDegree_of_majority {p e m : ℕ} [Fact p.Prime] (he : 1 ≤ 
   have hthr := le_mul_totalDegree_of_threshold (p := p) (e := e) (n := 2 * m + 1) (k := m + 1)
     he (by omega) (by omega) P fun x y hx hy => hrep x y (by omega) (by omega)
   simp only [Nat.add_sub_cancel] at hthr
-  have hval_le : padicValNat p ((2 * m).choose m) ≤ Nat.log p (2 * m) := by
-    rw [Nat.padicValNat_def,
-      multiplicity_choose (p := p) (b := Nat.log p (2 * m) + 1) (by omega) (Nat.lt_succ_self _)]
+  have hval_le : multiplicity p ((2 * m).choose m) ≤ Nat.log p (2 * m) := by
+    rw [multiplicity_choose (p := p) (b := Nat.log p (2 * m) + 1) (by omega) (Nat.lt_succ_self _)]
     calc #{i ∈ Ico 1 (Nat.log p (2 * m) + 1) | p ^ i ≤ m % p ^ i + (2 * m - m) % p ^ i}
         ≤ (Ico 1 (Nat.log p (2 * m) + 1)).card := card_filter_le _ _
       _ = Nat.log p (2 * m) := by rw [Nat.card_Ico, Nat.add_sub_cancel]
@@ -490,8 +488,7 @@ theorem prime_pow_le_mul_totalDegree_of_majority_odd_prime {p e a : ℕ} [hpP : 
   have hthr := le_mul_totalDegree_of_threshold (p := p) (e := e) (n := p ^ a) (k := m + 1)
     he (by omega) (by omega) P fun x y hx hy => hrep x y (by omega) (by omega)
   simp only [Nat.add_sub_cancel] at hthr
-  have hval0 : padicValNat p ((p ^ a - 1).choose m) = 0 := by
-    rw [Nat.padicValNat_def]
+  have hval0 : multiplicity p ((p ^ a - 1).choose m) = 0 := by
     by_cases ha0 : a = 0
     · simp [ha0, m]
     · have hlog' : Nat.log p (p ^ a - 1) < a + 1 := by
@@ -550,8 +547,7 @@ theorem two_pow_add_one_le_mul_totalDegree_of_majority {e a : ℕ} (he : 1 ≤ e
     (k := 2 ^ (a - 1) + 1) he (by omega) (by omega) P fun x y hx hy =>
       hrep x y (by omega) (by omega)
   simp only [Nat.add_sub_cancel] at hthr
-  have hval1 : padicValNat 2 ((2 ^ a).choose (2 ^ (a - 1))) = 1 := by
-    rw [Nat.padicValNat_def]
+  have hval1 : multiplicity 2 ((2 ^ a).choose (2 ^ (a - 1))) = 1 := by
     have hlog : Nat.log 2 (2 ^ a) < a + 1 := by
       rw [Nat.log_pow (by norm_num)]
       exact Nat.lt_succ_self a
@@ -642,9 +638,9 @@ theorem le_mul_totalDegree_of_parity_odd_prime {p e n : ℕ} [hpP : Fact p.Prime
     have hndvd : ¬ p ∣ 2 ^ (n - 1) := by
       intro hdvd
       exact hp ((Nat.prime_dvd_prime_iff_eq hpP.out Nat.prime_two).mp (hpP.out.dvd_of_dvd_pow hdvd))
-    have hval0 : padicValNat p ((2 ^ (n - 1) : ℤ)).natAbs = 0 := by
+    have hval0 : multiplicity p ((2 ^ (n - 1) : ℤ)).natAbs = 0 := by
       have habs2 : (2 : ℤ).natAbs = 2 := rfl
-      rw [Int.natAbs_pow, habs2, Nat.padicValNat_def, Nat.multiplicity_eq_zero_iff]
+      rw [Int.natAbs_pow, habs2, Nat.multiplicity_eq_zero_iff]
       exact Or.inr (Or.inr hndvd)
     simpa only [hΔ, hval0, mul_zero, add_zero] using hlb
 
@@ -774,11 +770,10 @@ theorem le_mul_totalDegree_of_mod_three_two_pow {e n : ℕ} (he : 1 ≤ e)
         have hinv := congr_arg Prod.fst (mod3Choose_mod_four n hn2)
         have hrem : n % 6 = 0 ∨ n % 6 = 3 := by omega
         rcases hrem with hr | hr <;> simpa only [hr, mod3ChooseMod4Table] using hinv
-      have hval1 : padicValNat 2 (mod3Choose n 0) = 1 := by
+      have hval1 : multiplicity 2 (mod3Choose n 0) = 1 := by
         have hndvd4 : ¬ 2 ^ (1 + 1) ∣ mod3Choose n 0 := by
           rw [Nat.dvd_iff_mod_eq_zero]
           omega
-        rw [Nat.padicValNat_def]
         exact multiplicity_eq_of_dvd_of_not_dvd (Nat.dvd_of_mod_eq_zero (by omega)) hndvd4
       have hcoef : 2 ^ e - 1 + 2 ^ (e - 1) * 1 = 3 * 2 ^ (e - 1) - 1 := by
         have h2e : 2 * 2 ^ (e - 1) = 2 ^ e := mul_pow_sub_one (by omega) 2
@@ -795,11 +790,11 @@ theorem le_mul_totalDegree_of_mod_three_two_pow {e n : ℕ} (he : 1 ≤ e)
           rcases hrem with hr | hr | hr | hr <;>
             simp only [hr, mod3ChooseMod4Table] at hinv <;>
             omega
-      have hval0 : padicValNat 2 (mod3Choose n 0) = 0 := by
+      have hval0 : multiplicity 2 (mod3Choose n 0) = 0 := by
         have hndvd2 : ¬ 2 ∣ mod3Choose n 0 := by
           rw [Nat.dvd_iff_mod_eq_zero]
           omega
-        rw [Nat.padicValNat_def, Nat.multiplicity_eq_zero_iff]
+        rw [Nat.multiplicity_eq_zero_iff]
         exact Or.inr (Or.inr hndvd2)
       simpa only [hval0, mul_zero, add_zero] using hlb
 

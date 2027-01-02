@@ -23,6 +23,8 @@ Two inequalities in the natural numbers for an induction in which a count `s` sa
   to make.
 * `Cslib.ForMathlib.Nat.mul_pow_lt_pow_of_mul_le`: one step of the induction.
 * `Cslib.ForMathlib.Nat.mul_sub_pow_lt_pow_of_mul_log_lt`: the choice of `k`.
+* `Cslib.ForMathlib.Nat.lt_pow_of_mul_pow_lt`: a count `s` with `s a ^ k < c ^ k` and `c ≤ m a`
+  is below `m ^ k`.
 -/
 
 public section
@@ -72,5 +74,13 @@ theorem mul_sub_pow_lt_pow_of_mul_log_lt {S N b k : ℕ} (hb : b ≤ N)
     rw [heq, mul_pow, mul_left_comm]
     exact mul_lt_of_lt_one_right (pow_pos hN' k) hlt
   exact_mod_cast this
+
+/-- If `s a ^ k < c ^ k` and `c ≤ m a`, then `s < m ^ k`. -/
+theorem lt_pow_of_mul_pow_lt {s a c m k : ℕ} (h : s * a ^ k < c ^ k) (hc : c ≤ m * a) :
+    s < m ^ k := by
+  by_contra! le
+  have ge := Nat.mul_le_mul_right (a ^ k) le
+  rw [← mul_pow] at ge
+  exact h.not_ge ((Nat.pow_le_pow_left hc k).trans ge)
 
 end Cslib.ForMathlib.Nat

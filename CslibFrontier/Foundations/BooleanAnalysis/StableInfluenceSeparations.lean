@@ -20,6 +20,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.SpectrumObstructions
 import CslibFrontier.Foundations.BooleanAnalysis.Variance
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.FinSucc
+import CslibFrontier.Foundations.Data.Nat.Choose.Real
 import Mathlib.Analysis.Convex.SpecificFunctions.Deriv
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Tactic.FieldSimp
@@ -473,26 +474,7 @@ theorem isFourierRegular_xor_majority (m : ℕ) :
         (2 * m).choose m / (4 : ℝ) ^ m := by
       have h1 := abs_fourierCoeff_signVal_majority_le_singleton m T 0
       rwa [fourierCoeff_signVal_majority_singleton] at h1
-    have hsq : ((2 * m).choose m / (4 : ℝ) ^ m) ^ 2 ≤ 1 / (2 * m + 1 : ℝ) := by
-      have hw1 : levelWeight 1 (fun y => signVal (majority (2 * m + 1) y)) =
-          (2 * m + 1 : ℝ) * ((2 * m).choose m / (4 : ℝ) ^ m) ^ 2 := by
-        have h := levelWeight_signVal_majority_of_odd m 0
-        simp only [mul_zero, zero_add, Nat.choose_zero_right, Nat.cast_one, Nat.choose_one_right,
-          div_one, one_mul] at h
-        rw [h]
-        push_cast
-        ring
-      have hle1 : levelWeight 1 (fun y => signVal (majority (2 * m + 1) y)) ≤ 1 := by
-        rw [levelWeight, ← sum_fourierCoeff_sq_signVal (majority (2 * m + 1))]
-        exact sum_le_univ_sum_of_nonneg fun _ => sq_nonneg _
-      rw [hw1] at hle1
-      rw [le_div_iff₀' (by positivity : (0 : ℝ) < 2 * m + 1)]
-      exact hle1
-    have hroot : (2 * m).choose m / (4 : ℝ) ^ m ≤ 1 / √(2 * m + 1 : ℝ) := by
-      have h1 := sqrt_le_sqrt hsq
-      rw [sqrt_sq (by positivity), sqrt_div zero_le_one, sqrt_one] at h1
-      exact h1
-    exact hle.trans hroot
+    exact hle.trans (Cslib.choose_two_mul_div_four_pow_le_inv_sqrt m)
   · rw [abs_zero]
     positivity
 

@@ -35,10 +35,19 @@ iterated-path-secret PCS healing step (`treeKEM_passivePCSHealing_step`) after [
 
 Scope: correctness, state synchronization, and invariant preservation are proved on typed complete
 height-`h` binary trees (`TreeKEMScheme`, `PublicRatchetTree`, `MemberPrivateState`, `MemberState`,
-`2 ^ h` leaves), where the public ratchet tree stores only node public keys (or blanks) and each
+`2 ^ h` leaves), with public keys, blanks and ordered unmerged leaves. Each
 member stores only derived node decryption keys (`NodeSecret`, erasing `path_secret` after
-derivation) along its own direct path. `applyAddPublic` guards against overwriting an occupied
-leaf, `treeKEMCreateCommit` requires the committing leaf to be active (`isBlank = false`) with a
+derivation) along its own direct path. An Add to a vacant leaf preserves populated ancestors
+and records the new leaf at each such node. Updates use the filtered direct path. Empty sibling
+resolutions consume no derivation step. The new leaf participates in subsequent commits.
+In this single-seed transition the caller selects a vacant slot and one seed
+`s0` determines both the leaf key and the chain starting at the first retained parent.
+For path-bearing Add batches see `TreeKEM.Add`, `TreeKEM.AddPath` and `MLS.Add`.
+They implement leftmost placement with growth, independent leaf and path inputs
+([RFC9420] §7.4), same-commit exclusion and decrypted Welcome processing.
+The stored-list invariants are in `TreeKEM.Unmerged` ([RFC9420] §§4.1, 7.1, 7.4–7.5, 12.1.1).
+
+`treeKEMCreateCommit` requires the committing leaf to be active (`isBlank = false`) with a
 populated level-`0` secret key (returning `pure none` on blank/removed or keyless states), and
 `treeKEMProcessCommit` rejects self-commits, blank/removed receiver leaves, and blank/removed
 sender leaves, validates copath resolution membership and shared-ancestor
@@ -52,7 +61,7 @@ generalized copath-agreeing base-tree bridges (`eval_singleEpoch_wordTreeKEM_eq`
 `eval_twoEpoch_wordTreeKEM_eq`), and `treeKEM_passivePCSHealing_step` to the same key-generation
 mechanism (`ProbComp.eval (keyGen n) = (BitString.uniformList n).map (deriveKP n)`) while exposing
 both `oldPathPublicKeys` and `newPathPublicKeys` in `TreeKEMPCSView`. Non-singleton copath
-resolutions in the computational game, dynamic left-balanced tree growth, adaptive malicious
+resolutions in the computational game, dynamic growth in that game, adaptive malicious
 proposals, an active delivery service, and HPKE authenticated metadata remain out of scope.
 
 ## Main definitions
@@ -81,8 +90,8 @@ proposals, an active delivery service, and HPKE authenticated metadata remain ou
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.applyUpdateReceiverPrivate`,
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.checkSharedPathPublicKeys`,
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.applyAddPublic`,
+  `Cslib.Crypto.Protocols.Messaging.TreeKEM.filteredDirectPath`,
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.applyAddNewPrivate`,
-  `Cslib.Crypto.Protocols.Messaging.TreeKEM.applyAddExistingPrivate`,
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.applyRemovePublic`,
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.applyRemovePrivate`,
   `Cslib.Crypto.Protocols.Messaging.TreeKEM.treeKEMCreateCommit`,
@@ -411,33 +420,35 @@ theorem directNode_eq_iff_lcaLevel_lt {h : ℕ} {ℓ₁ ℓ₂ : LeafIndex h} (h
 
 /-- A single node in a public TreeKEM ratchet tree: either populated with a public key (`some pk`)
 or blank (`none`). Private secrets are never stored in the public tree. -/
-structure PublicTreeNode (PK : Type) where
+structure PublicTreeNode (h : ℕ) (PK : Type) where
   /-- Populated node public key, or `none` if the node is blank. -/
   publicKey : Option PK
+  /-- Active descendants still missing this key, in increasing leaf index order (RFC 9420 §7.1). -/
+  unmergedLeaves : List (LeafIndex h)
   deriving DecidableEq
 
 /-- Blank public ratchet-tree node (`publicKey = none`). -/
-def PublicTreeNode.blank {PK : Type} : PublicTreeNode PK := ⟨none⟩
+def PublicTreeNode.blank {h : ℕ} {PK : Type} : PublicTreeNode h PK := ⟨none, []⟩
 
 /-- Whether a public ratchet-tree node is blank. -/
-def PublicTreeNode.isBlank {PK : Type} (n : PublicTreeNode PK) : Bool :=
+def PublicTreeNode.isBlank {h : ℕ} {PK : Type} (n : PublicTreeNode h PK) : Bool :=
   n.publicKey.isNone
 
 /-- `PublicTreeNode.blank` is blank. -/
 @[simp, scoped grind =]
-theorem PublicTreeNode.isBlank_blank {PK : Type} :
-    (PublicTreeNode.blank (PK := PK)).isBlank = true := by rfl
+theorem PublicTreeNode.isBlank_blank {h : ℕ} {PK : Type} :
+    (PublicTreeNode.blank (h := h) (PK := PK)).isBlank = true := by rfl
 
 /-- A populated public node is not blank. -/
 @[simp, scoped grind =]
-theorem PublicTreeNode.isBlank_some {PK : Type} (pk : PK) :
-    (PublicTreeNode.mk (some pk)).isBlank = false := by rfl
+theorem PublicTreeNode.isBlank_some {h : ℕ} {PK : Type} (pk : PK) (ls : List (LeafIndex h)) :
+    (PublicTreeNode.mk (some pk) ls).isBlank = false := by rfl
 
-/-- Complete binary public ratchet tree of height `h` assigning a `PublicTreeNode PK` (public key
-only, or blank) to each `NodePos h`. -/
+/-- Complete binary public ratchet tree of height `h` assigning a `PublicTreeNode h PK` (key and
+unmerged leaves, or blank) to each `NodePos h`. -/
 structure PublicRatchetTree (h : ℕ) (PK : Type) where
   /-- Lookup function returning the public node stored at position `p`. -/
-  node : NodePos h → PublicTreeNode PK
+  node : NodePos h → PublicTreeNode h PK
 
 /-- Persistent private key material held locally by a member for a populated node on its own
 direct path: retains only the derived decryption `secretKey`, erasing the ephemeral path secret
@@ -455,13 +466,13 @@ holding any other member's keys. -/
 structure MemberPrivateState (h : ℕ) (SK : Type) where
   /-- Leaf index owned by this member. -/
   leaf : LeafIndex h
-  /-- Local derived node secret key at level `k ≤ h` on `leaf`'s direct path (`none` if blank). -/
+  /-- Local key at level `k ≤ h`, absent at blank levels and unmerged parents. -/
   directSecret : (k : ℕ) → k ≤ h → Option (NodeSecret SK)
 
 /-- Full local TreeKEM state of a single group member: its copy of the public ratchet tree paired
 with its own direct-path private keys. -/
 structure MemberState (h : ℕ) (PK SK : Type) where
-  /-- Shared public ratchet tree (public keys and blanks only). -/
+  /-- Shared public ratchet tree (including unmerged leaves). -/
   tree : PublicRatchetTree h PK
   /-- Member's own leaf index and private direct-path secret keys. -/
   priv : MemberPrivateState h SK
@@ -470,16 +481,32 @@ section Resolution
 
 variable {h : ℕ} {PK : Type}
 
+/-- Which members of a populated subtree use the node key? Level zero always belongs
+to the leaf itself. An unmerged member instead uses its own leaf key. -/
+@[expose] def coversLeaf (tree : PublicRatchetTree h PK) (p : NodePos h) (ℓ : LeafIndex h) :
+    Prop := isAncestor p (leafPos ℓ) ∧ (p.level = 0 ∨ ℓ ∉ (tree.node p).unmergedLeaves)
+
+instance (tree : PublicRatchetTree h PK) (p : NodePos h) (ℓ : LeafIndex h) :
+    Decidable (coversLeaf tree p ℓ) := inferInstanceAs (Decidable (_ ∧ (_ ∨ _)))
+
+/-- Resolution of a populated node (RFC 9420 §4.1.1). Ignore out-of-subtree and blank
+entries even for a manually constructed tree. A leaf has no unmerged descendants. -/
+@[expose] def populatedResolution (tree : PublicRatchetTree h PK) (p : NodePos h) :
+    List (NodePos h) :=
+  p :: ((tree.node p).unmergedLeaves.filter fun ℓ =>
+    decide (0 < p.level ∧ isAncestor p (leafPos ℓ) ∧
+      (tree.node (leafPos ℓ)).isBlank = false)).map leafPos
+
 /-- Recursive helper computing the resolution of a node at level `lvl`. -/
 @[expose] def resolutionAux (tree : PublicRatchetTree h PK) :
     ∀ lvl, (p : NodePos h) → p.level = lvl → List (NodePos h)
-  | 0, p, _ => if (tree.node p).isBlank then [] else [p]
+  | 0, p, _ => if (tree.node p).isBlank then [] else populatedResolution tree p
   | k + 1, p, hp =>
     if (tree.node p).isBlank then
       let hpos : 0 < p.level := by omega
       resolutionAux tree k (leftChild p hpos) (by simp [leftChild, hp]) ++
       resolutionAux tree k (rightChild p hpos) (by simp [rightChild, hp])
-    else [p]
+    else populatedResolution tree p
 
 /-- Resolution of node `p` in `tree` (after [RFC9420]). -/
 @[expose] def resolution (tree : PublicRatchetTree h PK) (p : NodePos h) : List (NodePos h) :=
@@ -487,16 +514,31 @@ variable {h : ℕ} {PK : Type}
 
 private theorem resolutionAux_of_isBlank_false (tree : PublicRatchetTree h PK) :
     ∀ lvl (p : NodePos h) (hp : p.level = lvl), (tree.node p).isBlank = false →
-      resolutionAux tree lvl p hp = [p]
+      resolutionAux tree lvl p hp = populatedResolution tree p
   | 0, _, _, hnb => by simp [resolutionAux, hnb]
   | _ + 1, _, _, hnb => by simp [resolutionAux, hnb]
 
-/-- The resolution of any non-blank node `p` is the singleton `[p]`. -/
+/-- A non-blank node resolves to itself followed by its active unmerged leaves. -/
 @[simp, scoped grind =]
 theorem resolution_of_isBlank_false (tree : PublicRatchetTree h PK) {p : NodePos h}
     (hnb : (tree.node p).isBlank = false) :
-    resolution tree p = [p] :=
+    resolution tree p = populatedResolution tree p :=
   resolutionAux_of_isBlank_false tree p.level p rfl hnb
+
+/-- A populated node with no unmerged leaves resolves to itself. -/
+theorem resolution_singleton (tree : PublicRatchetTree h PK) {p : NodePos h}
+    (hnb : (tree.node p).isBlank = false) (hem : (tree.node p).unmergedLeaves = []) :
+    resolution tree p = [p] := by
+  simp [hnb, populatedResolution, hem]
+
+private theorem mem_populatedResolution (tree : PublicRatchetTree h PK) (p q : NodePos h)
+    (hb : ¬ (tree.node p).isBlank = true) (hq : q ∈ populatedResolution tree p) :
+    (tree.node q).isBlank = false ∧ isAncestor p q := by
+  rcases List.mem_cons.mp hq with rfl | hm
+  · exact ⟨Bool.eq_false_iff.mpr hb, isAncestor_refl _⟩
+  obtain ⟨ℓ, hl, rfl⟩ := List.mem_map.mp hm
+  obtain ⟨_, ha, hn⟩ := of_decide_eq_true (List.mem_filter.mp hl).2
+  exact ⟨hn, ha⟩
 
 private theorem mem_resolutionAux_spec (tree : PublicRatchetTree h PK) :
     ∀ lvl (p : NodePos h) (hp : p.level = lvl) (q : NodePos h),
@@ -505,8 +547,7 @@ private theorem mem_resolutionAux_spec (tree : PublicRatchetTree h PK) :
     simp only [resolutionAux] at hq
     split_ifs at hq with hb
     · cases hq
-    · obtain rfl := List.mem_singleton.mp hq
-      exact ⟨Bool.eq_false_iff.mpr hb, isAncestor_refl q⟩
+    · exact mem_populatedResolution tree p q hb hq
   | k + 1, p, hp, q, hq => by
     simp only [resolutionAux] at hq
     split_ifs at hq with hb
@@ -515,8 +556,7 @@ private theorem mem_resolutionAux_spec (tree : PublicRatchetTree h PK) :
         exact ⟨hnb, isAncestor_trans (isAncestor_children (p := p) (by omega)).1 ha⟩
       · obtain ⟨hnb, ha⟩ := mem_resolutionAux_spec tree k _ _ q hR
         exact ⟨hnb, isAncestor_trans (isAncestor_children (p := p) (by omega)).2 ha⟩
-    · obtain rfl := List.mem_singleton.mp hq
-      exact ⟨Bool.eq_false_iff.mpr hb, isAncestor_refl q⟩
+    · exact mem_populatedResolution tree p q hb hq
 
 /-- **Resolution soundness**: every `q ∈ resolution tree p` is non-blank and in `p`'s subtree. -/
 theorem mem_resolution_spec (tree : PublicRatchetTree h PK) {p q : NodePos h}
@@ -526,10 +566,12 @@ theorem mem_resolution_spec (tree : PublicRatchetTree h PK) {p q : NodePos h}
 private theorem exists_mem_resolutionAux_of_active (tree : PublicRatchetTree h PK)
     (ℓ : LeafIndex h) (hact : (tree.node (leafPos ℓ)).isBlank = false) :
     ∀ lvl (p : NodePos h) (hp : p.level = lvl),
-      isAncestor p (leafPos ℓ) → ∃ q ∈ resolutionAux tree lvl p hp, isAncestor q (leafPos ℓ)
+      isAncestor p (leafPos ℓ) →
+        ∃ q ∈ resolutionAux tree lvl p hp, coversLeaf tree q ℓ
   | 0, p, hp, hanc => by
     obtain rfl : p = leafPos ℓ := by simpa [hp] using eq_directNode_of_isAncestor_leafPos hanc
-    exact ⟨leafPos ℓ, by simp [resolutionAux, hact], isAncestor_refl _⟩
+    exact ⟨leafPos ℓ, by simp [resolutionAux, hact, populatedResolution],
+      isAncestor_refl _, Or.inl rfl⟩
   | k + 1, p, hp, hanc => by
     simp only [resolutionAux]
     split_ifs with hb
@@ -540,13 +582,17 @@ private theorem exists_mem_resolutionAux_of_active (tree : PublicRatchetTree h P
       · obtain ⟨q, hq, ha⟩ :=
           exists_mem_resolutionAux_of_active tree ℓ hact k _ (by simp [rightChild, hp]) hR
         exact ⟨q, List.mem_append_right _ hq, ha⟩
-    · exact ⟨p, List.mem_singleton_self _, hanc⟩
+    · by_cases hm : ℓ ∈ (tree.node p).unmergedLeaves
+      · refine ⟨leafPos ℓ, List.mem_cons.mpr (.inr ?_), isAncestor_refl _, Or.inl rfl⟩
+        exact List.mem_map.mpr ⟨ℓ, List.mem_filter.mpr
+          ⟨hm, decide_eq_true ⟨by omega, hanc, hact⟩⟩, rfl⟩
+      · exact ⟨p, List.mem_cons_self, hanc, Or.inr hm⟩
 
-/-- **Resolution coverage**: every active leaf `ℓ` under `p` has a populated ancestor in
+/-- **Resolution coverage**: every active leaf `ℓ` under `p` has a usable key in
 `resolution tree p`. -/
 theorem exists_mem_resolution_of_active_leaf (tree : PublicRatchetTree h PK) {ℓ : LeafIndex h}
     (hact : (tree.node (leafPos ℓ)).isBlank = false) {p : NodePos h}
-    (hanc : isAncestor p (leafPos ℓ)) : ∃ q ∈ resolution tree p, isAncestor q (leafPos ℓ) :=
+    (hanc : isAncestor p (leafPos ℓ)) : ∃ q ∈ resolution tree p, coversLeaf tree q ℓ :=
   exists_mem_resolutionAux_of_active tree ℓ hact p.level p rfl hanc
 
 /-- **Removed-leaf exclusion**: if `directPath ℓ` is all blank, no node in `resolution tree p` is
@@ -557,6 +603,53 @@ theorem not_isAncestor_mem_resolution_of_blank_directPath (tree : PublicRatchetT
   have hnb := (mem_resolution_spec tree hq).1
   rw [eq_directNode_of_isAncestor_leafPos hanc, hblank q.level q.level_le] at hnb
   cases hnb
+
+/-- Include the leaf, then exactly the parents with a nonempty copath resolution
+(RFC 9420 §4.1.2). Values beyond the root are unused. -/
+@[expose] def pathMask (tree : PublicRatchetTree h PK) (sender : LeafIndex h) : ℕ → Bool
+  | 0 => true
+  | k + 1 => if hk : k < h then !(resolution tree (copathNode sender k hk)).isEmpty else true
+
+/-- RFC filtered direct path in leaf-to-root order, excluding the sender leaf. -/
+@[expose] def filteredDirectPath (tree : PublicRatchetTree h PK) (sender : LeafIndex h) :
+    List (NodePos h) :=
+  (directPath sender).filter fun p => 0 < p.level && pathMask tree sender p.level
+
+/-- A direct-path parent is retained exactly when its sibling subtree has recipients. -/
+theorem mem_filteredDirectPath (tree : PublicRatchetTree h PK) (sender : LeafIndex h)
+    (k : ℕ) (hk : k < h) :
+    directNode sender (k + 1) hk ∈ filteredDirectPath tree sender ↔
+      resolution tree (copathNode sender k hk) ≠ [] := by
+  have hm : directNode sender (k + 1) hk ∈ directPath sender :=
+    List.mem_ofFn.mpr ⟨⟨k + 1, Nat.lt_succ_of_le hk⟩, rfl⟩
+  simp [filteredDirectPath, hm, pathMask, hk]
+
+/-- Number of path-secret derivations through a physical tree level. -/
+@[expose] def pathRank (keep : ℕ → Bool) : ℕ → ℕ
+  | 0 => 0
+  | k + 1 => pathRank keep k + if keep (k + 1) then 1 else 0
+
+/-- Advancing up the tree never decreases the filtered path index. -/
+theorem pathRank_mono (keep : ℕ → Bool) : Monotone (pathRank keep) :=
+  monotone_nat_of_le_succ fun i => by
+    rw [pathRank]
+    exact Nat.le_add_right _ _
+
+/-- The full path specializes to the physical level numbering. -/
+@[simp] theorem pathRank_all (k : ℕ) : pathRank (fun _ => true) k = k := by
+  induction k <;> simp_all [pathRank]
+
+/-- Every level survives filtering when all copath nodes are populated. -/
+theorem pathMask_of_populated (tree : PublicRatchetTree h PK) (sender : LeafIndex h)
+    (hc : ∀ k (hk : k < h), (tree.node (copathNode sender k hk)).isBlank = false) :
+    pathMask tree sender = fun _ => true := by
+  funext k
+  cases k with
+  | zero => rfl
+  | succ k =>
+    by_cases hk : k < h
+    · simp [pathMask, hk, hc k hk, populatedResolution]
+    · simp [pathMask, hk]
 
 end Resolution
 
@@ -583,16 +676,17 @@ secret key recovers the encrypted path secret. -/
     ct ∈ (ProbComp.eval (S.encryptPathSecret (S.deriveKeyPair nodeSecret).1 pathSecret)).support →
       S.decryptPathSecret (S.deriveKeyPair nodeSecret).2 ct = some pathSecret
 
-/-- Per-member ratchet-tree consistency invariant: every non-blank node on `priv.leaf`'s direct
+/-- Per-member ratchet-tree consistency invariant: every merged, populated node on the direct
 path in the public ratchet tree `tree` has a corresponding local `NodeSecret` in `priv` such that
 `(pk, ns.secretKey) = S.deriveKeyPair s` for some (since-erased) ephemeral secret `s`. -/
 structure MemberInvariant {h : ℕ} {PK SK CT Secret : Type}
     (S : TreeKEMScheme PK SK CT Secret) (tree : PublicRatchetTree h PK)
     (priv : MemberPrivateState h SK) : Prop where
-  /-- Every populated node on `priv.leaf`'s direct path matches a local secret key in `priv`
+  /-- Every merged populated node on the direct path matches a local secret key in `priv`
   derived from some ephemeral secret `s`. -/
   directKeyConsistent : ∀ k (hk : k ≤ h) pk,
     (tree.node (directNode priv.leaf k hk)).publicKey = some pk →
+    (k = 0 ∨ priv.leaf ∉ (tree.node (directNode priv.leaf k hk)).unmergedLeaves) →
       ∃ ns s, priv.directSecret k hk = some ns ∧ (pk, ns.secretKey) = S.deriveKeyPair s
 
 /-- Encrypted path secret targeted at a specific resolution node position. -/
@@ -606,8 +700,8 @@ structure EncryptedNodeSecret (h : ℕ) (CT : Type) where
 structure UpdatePath (h : ℕ) (PK CT : Type) where
   /-- Leaf index of the updating member. -/
   sender : LeafIndex h
-  /-- New public keys along `directPath sender` (level `0` through `h`). -/
-  pathPublicKeys : (k : ℕ) → k ≤ h → PK
+  /-- Leaf key and filtered path keys by physical level. Skipped levels are absent. -/
+  pathPublicKeys : (k : ℕ) → k ≤ h → Option PK
   /-- Encrypted path secrets for each copath level's resolution (`0 ≤ k < h`). -/
   copathCiphertexts : (k : ℕ) → k < h → List (EncryptedNodeSecret h CT)
 
@@ -627,14 +721,14 @@ direct path in the public ratchet tree, leaving all other nodes unchanged. -/
 @[expose] def applyUpdatePathPublic (tree : PublicRatchetTree h PK)
     (upd : UpdatePath h PK CT) : PublicRatchetTree h PK :=
   ⟨fun p => if p = directNode upd.sender p.level p.level_le then
-    ⟨some (upd.pathPublicKeys p.level p.level_le)⟩ else tree.node p⟩
+    ⟨upd.pathPublicKeys p.level p.level_le, []⟩ else tree.node p⟩
 
 /-- `applyUpdatePathPublic` installs `upd.pathPublicKeys k hk` at `directNode upd.sender k hk`. -/
 @[simp]
 theorem applyUpdatePathPublic_directNode (tree : PublicRatchetTree h PK)
     (upd : UpdatePath h PK CT) (k : ℕ) (hk : k ≤ h) :
     (applyUpdatePathPublic tree upd).node (directNode upd.sender k hk) =
-      ⟨some (upd.pathPublicKeys k hk)⟩ := by
+      ⟨upd.pathPublicKeys k hk, []⟩ := by
   simp [applyUpdatePathPublic]
 
 private theorem copathNode_ne_directNode (sender : LeafIndex h) (k : ℕ) (hk : k < h) :
@@ -665,12 +759,16 @@ theorem iterate_derivePathSecret_pathSecretAt (s0 : Secret) (k d : ℕ) :
     S.derivePathSecret^[d] (pathSecretAt S s0 k) = pathSecretAt S s0 (k + d) := by
   simp only [pathSecretAt, ← Function.iterate_add_apply, Nat.add_comm]
 
+/-- The parent key is absent at a skipped level, with no path-secret step consumed. -/
+@[expose] def pathPublicKey (keep : ℕ → Bool) (s0 : Secret) (k : ℕ) : Option PK :=
+  if keep k then some (S.deriveKeyPair (pathSecretAt S s0 (pathRank keep k))).1 else none
+
 /-- Update the public ratchet tree along `sender`'s direct path using derived public keys from
 leaf secret `s0`. -/
 @[expose] def applyUpdatePublic (tree : PublicRatchetTree h PK) (sender : LeafIndex h)
     (s0 : Secret) : PublicRatchetTree h PK :=
   ⟨fun p => if p = directNode sender p.level p.level_le then
-    ⟨some (S.deriveKeyPair (pathSecretAt S s0 p.level)).1⟩ else tree.node p⟩
+    ⟨pathPublicKey S (pathMask tree sender) s0 p.level, []⟩ else tree.node p⟩
 
 /-- `applyUpdatePublic` leaves every node on `sender`'s copath unchanged. -/
 @[simp, scoped grind =]
@@ -683,32 +781,45 @@ theorem applyUpdatePublic_copathNode (tree : PublicRatchetTree h PK) (sender : L
 
 /-- Fresh private direct-path state derived by `sender` from leaf secret `s0`, retaining only
 derived decryption secret keys and erasing all ephemeral path secrets. -/
-@[expose] def applyUpdateSenderPrivate (sender : LeafIndex h) (s0 : Secret) :
+@[expose] def applyUpdateSenderPrivate (sender : LeafIndex h) (keep : ℕ → Bool) (s0 : Secret) :
     MemberPrivateState h SK :=
-  ⟨sender, fun k _ => some ⟨(S.deriveKeyPair (pathSecretAt S s0 k)).2⟩⟩
+  ⟨sender, fun k _ => if keep k then
+    some ⟨(S.deriveKeyPair (pathSecretAt S s0 (pathRank keep k))).2⟩ else none⟩
 
-/-- Update a receiver's private direct-path state after decrypting the shared-ancestor path secret
-`sharedBaseSecret` at level `k + 1` (above `k = lcaLevel sender priv.leaf`), erasing the ephemeral
-path secrets after deriving node secret keys. -/
-@[expose] def applyUpdateReceiverPrivate (priv : MemberPrivateState h SK) (k : ℕ)
-    (sharedBaseSecret : Secret) : MemberPrivateState h SK :=
+/-- Reconstruct the secret at level `j` starting at shared parent `k + 1`. -/
+@[expose] def sharedSecretAt (keep : ℕ → Bool) (k j : ℕ) (sec : Secret) : Secret :=
+  S.derivePathSecret^[pathRank keep j - pathRank keep (k + 1)] sec
+
+/-- Only retained parents consume a derivation step above the shared ancestor. -/
+theorem sharedSecretAt_pathSecretAt (keep : ℕ → Bool) (s0 : Secret) {k j : ℕ} (hj : k < j) :
+    sharedSecretAt S keep k j (pathSecretAt S s0 (pathRank keep (k + 1))) =
+      pathSecretAt S s0 (pathRank keep j) := by
+  rw [sharedSecretAt, iterate_derivePathSecret_pathSecretAt,
+    Nat.add_sub_of_le (pathRank_mono keep hj)]
+
+/-- Receivers replace shared keys, erase skipped levels and preserve unshared state. -/
+@[expose] def applyUpdateReceiverPrivate (priv : MemberPrivateState h SK) (keep : ℕ → Bool)
+    (k : ℕ) (sharedBaseSecret : Secret) : MemberPrivateState h SK :=
   ⟨priv.leaf, fun j hj =>
     if k < j then
-      some ⟨(S.deriveKeyPair (S.derivePathSecret^[j - (k + 1)] sharedBaseSecret)).2⟩
+      if keep j then
+        some ⟨(S.deriveKeyPair (sharedSecretAt S keep k j sharedBaseSecret)).2⟩
+      else none
     else priv.directSecret j hj⟩
 
-/-- Verify that every shared-ancestor public key in `upd.pathPublicKeys` (levels `k < j ≤ h`)
-matches the key pair derived from the decrypted path secret `sharedBaseSecret` at level `k + 1`. -/
-@[expose] def checkSharedPathPublicKeys [DecidableEq PK] (upd : UpdatePath h PK CT) (k : ℕ)
-    (sharedBaseSecret : Secret) : Bool :=
+/-- Check the shape of the whole path and every derivable public key above the shared parent. -/
+@[expose] def checkSharedPathPublicKeys [DecidableEq PK]
+    (publicKeys : (j : ℕ) → j ≤ h → Option PK)
+    (keep : ℕ → Bool) (k : ℕ) (sec : Secret) : Bool :=
   (List.finRange (h + 1)).all fun j =>
+    let pk := publicKeys j.val (Nat.lt_succ_iff.mp j.isLt)
     if k < j.val then
-      decide ((S.deriveKeyPair (S.derivePathSecret^[j.val - (k + 1)] sharedBaseSecret)).1 =
-        upd.pathPublicKeys j.val (Nat.lt_succ_iff.mp j.isLt))
-    else true
+      decide ((if keep j.val then
+        some (S.deriveKeyPair (sharedSecretAt S keep k j.val sec)).1 else none) = pk)
+    else pk.isSome == keep j.val
 
 /-- Fresh private state for a newly added leaf `newLeaf` initialized with leaf secret `s0`
-(retaining only the derived leaf secret key, with `s0` erased and strict ancestors blank). -/
+(retaining only the derived leaf secret key, with `s0` erased and strict ancestors unavailable). -/
 @[expose] def applyAddNewPrivate (newLeaf : LeafIndex h) (s0 : Secret) :
     MemberPrivateState h SK :=
   ⟨newLeaf, fun k _ => if k = 0 then some ⟨(S.deriveKeyPair s0).2⟩ else none⟩
@@ -724,22 +835,39 @@ matches the key pair derived from the decrypted path secret `sharedBaseSecret` a
     | none => return rest
     | some pk => return ⟨p, ← S.encryptPathSecret pk secret⟩ :: rest
 
-/-- Recursively encrypt copath levels `0, ..., m - 1` for `sender` updating with `s0`, using only
-public keys in `tree`. -/
-@[expose] def encryptCopathLevels (tree : PublicRatchetTree h PK) (sender : LeafIndex h)
-    (s0 : Secret) :
+/-- Encrypt one secret per copath level to a list of positions in resolution order.
+An Add commit uses a different seed and omits new leaves from these lists. -/
+@[expose] def encryptLevels (tree : PublicRatchetTree h PK) (secretAt : ℕ → Secret)
+    (targets : (k : ℕ) → k < h → List (NodePos h)) :
     (m : ℕ) → m ≤ h → ProbComp ((k : ℕ) → k < m → List (EncryptedNodeSecret h CT))
   | 0, _ => pure fun _ hk => nomatch hk
   | m + 1, hm => do
-    let prev ← encryptCopathLevels tree sender s0 m (Nat.le_of_lt hm)
-    let lvlCts ← encryptToResolution S tree (pathSecretAt S s0 (m + 1))
-      (resolution tree (copathNode sender m hm))
+    let prev ← encryptLevels tree secretAt targets m (Nat.le_of_lt hm)
+    let lvlCts ← encryptToResolution S tree (secretAt (m + 1)) (targets m hm)
     return fun k _ => if hlt : k < m then prev k hlt else lvlCts
+
+/-- Single-seed update without Adds. Every resolution entry receives a ciphertext. -/
+@[expose] def encryptCopathLevels (tree : PublicRatchetTree h PK) (sender : LeafIndex h)
+    (s0 : Secret) :
+    (m : ℕ) → m ≤ h → ProbComp ((k : ℕ) → k < m → List (EncryptedNodeSecret h CT)) :=
+  encryptLevels S tree (fun j => pathSecretAt S s0 (pathRank (pathMask tree sender) j))
+    (fun k hk => resolution tree (copathNode sender k hk))
+
+/-- The extra copath level of a single-seed update. -/
+theorem encryptCopathLevels_succ (tree : PublicRatchetTree h PK) (sender : LeafIndex h)
+    (s0 : Secret) (m : ℕ) (hm : m + 1 ≤ h) :
+    encryptCopathLevels S tree sender s0 (m + 1) hm = do
+      let prev ← encryptCopathLevels S tree sender s0 m (Nat.le_of_lt hm)
+      let lvlCts ← encryptToResolution S tree
+        (pathSecretAt S s0 (pathRank (pathMask tree sender) (m + 1)))
+        (resolution tree (copathNode sender m hm))
+      return fun k _ => if hlt : k < m then prev k hlt else lvlCts := by
+  rw [encryptCopathLevels, encryptLevels]
 
 /-- Create a TreeKEM update commit for active member `st.priv.leaf` with fresh leaf secret `s0`:
 rejects (`pure none`) if `leafPos st.priv.leaf` is blank in `st.tree` or `st.priv` lacks a
 level-`0` decryption key (`directSecret 0`); otherwise encrypts the iterated path-secret chain to
-each copath resolution and returns `some (nextSt, commit)` with ephemeral path secrets erased
+each nonempty resolution and returns `some (nextSt, commit)` with ephemeral path secrets erased
 (after [RFC9420]). -/
 @[expose] def treeKEMCreateCommit (st : MemberState h PK SK) (s0 : Secret) :
     ProbComp (Option (MemberState h PK SK × TreeCommit h PK CT Secret)) :=
@@ -750,15 +878,17 @@ each copath resolution and returns `some (nextSt, commit)` with ephemeral path s
     let sender := st.priv.leaf
     let cts ← encryptCopathLevels S st.tree sender s0 h le_rfl
     let upd : UpdatePath h PK CT :=
-      ⟨sender, fun k _ => (S.deriveKeyPair (pathSecretAt S s0 k)).1, cts⟩
+      ⟨sender, fun k _ => pathPublicKey S (pathMask st.tree sender) s0 k, cts⟩
     let nextSt : MemberState h PK SK :=
-      ⟨applyUpdatePathPublic st.tree upd, applyUpdateSenderPrivate S sender s0⟩
-    return some (nextSt, ⟨upd, S.deriveCommitSecret (pathSecretAt S s0 h)⟩)
+      ⟨applyUpdatePathPublic st.tree upd,
+        applyUpdateSenderPrivate S sender (pathMask st.tree sender) s0⟩
+    return some (nextSt,
+      ⟨upd, S.deriveCommitSecret (pathSecretAt S s0 (pathRank (pathMask st.tree sender) h))⟩)
 
 /-- Process an incoming `UpdatePath` from `upd.sender` using active member `st`'s local private
 state: rejects self-commits, blank/removed receiver leaves, and blank/removed sender leaves
 (preventing removed-member resurrection after [RFC9420]), decrypts the copath ciphertext targeted
-at its populated ancestor in the copath resolution using `st.priv`, verifies `upd.pathPublicKeys`
+at a merged ancestor or its own leaf using `st.priv`, verifies `upd.pathPublicKeys`
 on all shared ancestors, installs `upd.pathPublicKeys` into the public tree, updates `st.priv` on
 shared ancestors (erasing ephemeral path secrets), and returns the updated `MemberState` paired
 with the derived root commit secret. -/
@@ -771,35 +901,40 @@ with the derived root commit secret. -/
     let k := lcaLevel upd.sender st.priv.leaf
     let res := resolution st.tree (copathNode upd.sender k (lcaLevel_lt hne))
     ((upd.copathCiphertexts k (lcaLevel_lt hne)).find?
-      (fun e => decide (isAncestor e.targetPos (leafPos st.priv.leaf) ∧ e.targetPos ∈ res))).bind
+      (fun e => decide (coversLeaf st.tree e.targetPos st.priv.leaf ∧ e.targetPos ∈ res))).bind
       fun entry =>
       (st.priv.directSecret entry.targetPos.level entry.targetPos.level_le).bind fun ns =>
         (S.decryptPathSecret ns.secretKey entry.ciphertext).bind fun sec =>
-          if checkSharedPathPublicKeys S upd k sec then
+          let keep := pathMask st.tree upd.sender
+          if checkSharedPathPublicKeys S upd.pathPublicKeys keep k sec then
             let nextTree := applyUpdatePathPublic st.tree upd
-            let nextPriv := applyUpdateReceiverPrivate S st.priv k sec
-            some (⟨nextTree, nextPriv⟩, S.deriveCommitSecret (S.derivePathSecret^[h - (k + 1)] sec))
+            let nextPriv := applyUpdateReceiverPrivate S st.priv keep k sec
+            some (⟨nextTree, nextPriv⟩, S.deriveCommitSecret (sharedSecretAt S keep k h sec))
           else none
 
 end OpsDefs
 
-/-- Apply a TreeKEM `Add` to the public ratchet tree when `leafPos newLeaf` is blank, populating
-`leafPos newLeaf` with `pk0` and blanking strict ancestors; returns `none` if `leafPos newLeaf` is
-already occupied. -/
+/-- Add an unmerged leaf to a populated ancestor in ascending index order. -/
+@[expose] def PublicTreeNode.recordAdd (node : PublicTreeNode h PK) (ℓ : LeafIndex h) :
+    PublicTreeNode h PK :=
+  { node with unmergedLeaves := if node.isBlank then [] else
+      node.unmergedLeaves.orderedInsert (fun a b => a.val ≤ b.val) ℓ }
+
+/-- RFC 9420 §12.1.1 Add into an available leaf. Existing members retain their keys.
+The new member initially knows only its leaf secret. -/
 @[expose] def applyAddPublic (tree : PublicRatchetTree h PK) (newLeaf : LeafIndex h) (pk0 : PK) :
     Option (PublicRatchetTree h PK) :=
   if (tree.node (leafPos newLeaf)).isBlank then
-    some ⟨fun p => if p = leafPos newLeaf then ⟨some pk0⟩
-      else if p = directNode newLeaf p.level p.level_le then PublicTreeNode.blank else tree.node p⟩
+    some ⟨fun p => if p = leafPos newLeaf then ⟨some pk0, []⟩
+      else if p = directNode newLeaf p.level p.level_le then (tree.node p).recordAdd newLeaf
+      else tree.node p⟩
   else none
 
-/-- Update an existing member's private direct-path state on `Add newLeaf`, blanking all shared
-strict ancestors that `applyAddPublic` blanks. -/
-@[expose] def applyAddExistingPrivate (priv : MemberPrivateState h SK)
-    (newLeaf : LeafIndex h) : MemberPrivateState h SK :=
-  ⟨priv.leaf, fun k hk =>
-    if 0 < k ∧ directNode priv.leaf k hk = directNode newLeaf k hk then none
-    else priv.directSecret k hk⟩
+/-- Recording a leaf retains the public key and adds exactly that index at a populated node. -/
+theorem PublicTreeNode.mem_recordAdd (node : PublicTreeNode h PK) (x y : LeafIndex h)
+    (hn : node.isBlank = false) :
+    y ∈ (node.recordAdd x).unmergedLeaves ↔ y = x ∨ y ∈ node.unmergedLeaves := by
+  simp [recordAdd, hn, List.mem_orderedInsert]
 
 /-- Apply a TreeKEM `Remove` to the public ratchet tree, blanking `removedLeaf` and its entire
 direct path (after [RFC9420]). -/
@@ -839,66 +974,106 @@ variable {S : TreeKEMScheme PK SK CT Secret} {tree : PublicRatchetTree h PK}
 `MemberInvariant`. -/
 theorem memberInvariant_applyUpdateSender (sender : LeafIndex h) (s0 : Secret) :
     MemberInvariant S (applyUpdatePublic S tree sender s0)
-      (applyUpdateSenderPrivate S sender s0) := ⟨fun k hk pk hpk => by
-  simp only [applyUpdatePublic, applyUpdateSenderPrivate, directNode_level, ↓reduceIte,
-    Option.some.injEq] at hpk
-  exact ⟨⟨(S.deriveKeyPair (pathSecretAt S s0 k)).2⟩, pathSecretAt S s0 k, rfl,
-    Prod.ext hpk.symm rfl⟩⟩
+      (applyUpdateSenderPrivate S sender (pathMask tree sender) s0) :=
+  ⟨fun k hk pk hpk _ => by
+    simp only [applyUpdatePublic, applyUpdateSenderPrivate, directNode_level, ↓reduceIte,
+      pathPublicKey] at hpk ⊢
+    split_ifs at hpk ⊢
+    let s := pathSecretAt S s0 (pathRank (pathMask tree sender) k)
+    exact ⟨⟨(S.deriveKeyPair s).2⟩, s, rfl, Prod.ext (Option.some.inj hpk).symm rfl⟩⟩
 
 /-- A newly added leaf's initial private state satisfies `MemberInvariant` against any accepted
 `applyAddPublic` result. -/
 theorem memberInvariant_applyAddNew (newLeaf : LeafIndex h) (s0 : Secret)
     {nextTree : PublicRatchetTree h PK}
     (hadd : applyAddPublic tree newLeaf (S.deriveKeyPair s0).1 = some nextTree) :
-    MemberInvariant S nextTree (applyAddNewPrivate S newLeaf s0) := ⟨fun k hk pk hpk => by
+    MemberInvariant S nextTree (applyAddNewPrivate S newLeaf s0) := ⟨fun k hk pk hpk hmerged => by
   unfold applyAddPublic at hadd
   split_ifs at hadd
   obtain rfl := Option.some.inj hadd.symm
-  simp only [applyAddNewPrivate] at hpk ⊢
+  simp only [applyAddNewPrivate] at hpk hmerged ⊢
   by_cases h0 : k = 0
   · subst h0
     simp only [directNode_zero, ↓reduceIte, Option.some.injEq] at hpk
     exact ⟨⟨(S.deriveKeyPair s0).2⟩, s0, rfl, Prod.ext hpk.symm rfl⟩
   · have hne : directNode newLeaf k hk ≠ leafPos newLeaf := fun heq =>
       h0 (by simpa using congrArg NodePos.level heq)
-    simp only [ite_eq_right hne, directNode_level, ↓reduceIte, PublicTreeNode.blank] at hpk
-    cases hpk⟩
+    simp only [ite_eq_right hne, directNode_level, ↓reduceIte] at hpk hmerged
+    have hn : (tree.node (directNode newLeaf k hk)).isBlank = false := by
+      simp [PublicTreeNode.isBlank, show (tree.node (directNode newLeaf k hk)).publicKey =
+        some pk from hpk]
+    exact False.elim ((hmerged.resolve_left h0) ((PublicTreeNode.mem_recordAdd _ _ _ hn).2
+      (Or.inl rfl)))⟩
 
-/-- An existing member (`priv.leaf ≠ newLeaf`) preserves `MemberInvariant` under any accepted
-`applyAddPublic` and `applyAddExistingPrivate`. -/
+/-- Existing members keep their private state when a different leaf joins. -/
 theorem memberInvariant_applyAddExisting {priv : MemberPrivateState h SK}
     (hinv : MemberInvariant S tree priv) {newLeaf : LeafIndex h} (hne : priv.leaf ≠ newLeaf)
     (pk0 : PK) {nextTree : PublicRatchetTree h PK}
     (hadd : applyAddPublic tree newLeaf pk0 = some nextTree) :
-    MemberInvariant S nextTree (applyAddExistingPrivate priv newLeaf) := ⟨fun k hk pk hpk => by
+    MemberInvariant S nextTree priv := ⟨fun k hk pk hpk hm => by
   unfold applyAddPublic at hadd
   split_ifs at hadd
   obtain rfl := Option.some.inj hadd.symm
-  simp only [applyAddExistingPrivate, directNode_level] at hpk ⊢
   have hneLeaf : directNode priv.leaf k hk ≠ leafPos newLeaf := fun heq => by
     have hk0 : k = 0 := by simpa using congrArg NodePos.level heq
     subst hk0
     exact hne (LeafIndex.ext (by simpa using congrArg NodePos.offset heq))
-  simp only [ite_eq_right hneLeaf] at hpk
-  by_cases hshared : directNode priv.leaf k hk = directNode newLeaf k hk
-  · simp only [ite_eq_left hshared, PublicTreeNode.blank] at hpk
-    cases hpk
-  · simp only [ite_eq_right hshared] at hpk
-    obtain ⟨ns, s, hns, hkpEq⟩ := hinv.directKeyConsistent k hk pk hpk
-    exact ⟨ns, s, by simp [hshared, hns], hkpEq⟩⟩
+  simp only [ite_eq_right hneLeaf, directNode_level] at hpk hm
+  split_ifs at hpk hm
+  · have hn : (tree.node (directNode priv.leaf k hk)).isBlank = false := by
+      simp [PublicTreeNode.isBlank, show (tree.node (directNode priv.leaf k hk)).publicKey =
+        some pk from hpk]
+    exact hinv.directKeyConsistent k hk pk hpk (hm.imp_right fun hmem hx =>
+      hmem ((PublicTreeNode.mem_recordAdd _ _ _ hn).2 (.inr hx)))
+  · exact hinv.directKeyConsistent k hk pk hpk hm⟩
 
 /-- `applyRemovePublic` and `applyRemovePrivate` preserve `MemberInvariant`. -/
 theorem memberInvariant_applyRemove {priv : MemberPrivateState h SK}
     (hinv : MemberInvariant S tree priv) (removedLeaf : LeafIndex h) :
     MemberInvariant S (applyRemovePublic tree removedLeaf)
-      (applyRemovePrivate priv removedLeaf) := ⟨fun k hk pk hpk => by
-  simp only [applyRemovePublic, applyRemovePrivate, directNode_level] at hpk
+      (applyRemovePrivate priv removedLeaf) := ⟨fun k hk pk hpk hmerged => by
+  simp only [applyRemovePublic, applyRemovePrivate, directNode_level] at hpk hmerged
   by_cases hshared : directNode priv.leaf k hk = directNode removedLeaf k hk
   · simp only [ite_eq_left hshared, PublicTreeNode.blank] at hpk
     cases hpk
-  · simp only [ite_eq_right hshared] at hpk
-    obtain ⟨ns, s, hns, hkpEq⟩ := hinv.directKeyConsistent k hk pk hpk
+  · simp only [ite_eq_right hshared] at hpk hmerged
+    obtain ⟨ns, s, hns, hkpEq⟩ := hinv.directKeyConsistent k hk pk hpk hmerged
     exact ⟨ns, s, by simp [applyRemovePrivate, hshared, hns], hkpEq⟩⟩
+
+/-- A checked common path preserves key consistency, regardless of how its secret arrived
+(copath decryption or a decrypted Welcome). -/
+theorem memberInvariant_checkedPath [DecidableEq PK] {st : MemberState h PK SK}
+    {upd : UpdatePath h PK CT} {sec : Secret} (hinv : MemberInvariant S st.tree st.priv)
+    (hne : upd.sender ≠ st.priv.leaf)
+    (hok : checkSharedPathPublicKeys S upd.pathPublicKeys (pathMask st.tree upd.sender)
+      (lcaLevel upd.sender st.priv.leaf) sec = true) :
+    MemberInvariant S (applyUpdatePathPublic st.tree upd)
+      (applyUpdateReceiverPrivate S st.priv (pathMask st.tree upd.sender)
+        (lcaLevel upd.sender st.priv.leaf) sec) := by
+  let keep := pathMask st.tree upd.sender
+  let k := lcaLevel upd.sender st.priv.leaf
+  refine ⟨fun j hj pk hpk hmerged => ?_⟩
+  simp only [applyUpdatePathPublic, applyUpdateReceiverPrivate, directNode_level] at hpk hmerged ⊢
+  by_cases hgt : lcaLevel upd.sender st.priv.leaf < j
+  · have heq : directNode st.priv.leaf j hj = directNode upd.sender j hj :=
+      ((directNode_eq_iff_lcaLevel_lt hne hj).mpr hgt).symm
+    simp only [ite_eq_left heq] at hpk
+    have hmem := (List.all_eq_true.mp hok) ⟨j, Nat.lt_succ_of_le hj⟩ (List.mem_finRange _)
+    have hkey : (if keep j then some (S.deriveKeyPair (sharedSecretAt S keep k j sec)).1
+        else none) = some pk := by
+      simpa only [ite_eq_left hgt, decide_eq_true_eq, hpk] using hmem
+    simp only [ite_eq_left hgt]
+    by_cases hjk : keep j = true
+    · rw [ite_eq_left hjk] at hkey
+      let sj := sharedSecretAt S keep k j sec
+      exact ⟨⟨(S.deriveKeyPair sj).2⟩, sj, ite_eq_left hjk,
+        Prod.ext (Option.some.inj hkey).symm rfl⟩
+    · simp [hjk] at hkey
+  · have hneq : directNode st.priv.leaf j hj ≠ directNode upd.sender j hj := fun h =>
+      hgt ((directNode_eq_iff_lcaLevel_lt hne hj).mp h.symm)
+    simp only [ite_eq_right hneq] at hpk hmerged
+    obtain ⟨ns', s', hns', hkpEq⟩ := hinv.directKeyConsistent j hj pk hpk hmerged
+    exact ⟨ns', s', by simp only [ite_eq_right hgt, hns'], hkpEq⟩
 
 /-- **Arbitrary-commit invariant preservation**: whenever `treeKEMProcessCommit` accepts an
 incoming `UpdatePath`, the updated receiver `MemberState` preserves `MemberInvariant`. -/
@@ -912,70 +1087,50 @@ theorem treeKEM_processCommit_preserves_invariant [DecidableEq PK]
   obtain ⟨entry, _, hbind1⟩ := Option.bind_eq_some_iff.mp hproc
   obtain ⟨ns, _, hbind2⟩ := Option.bind_eq_some_iff.mp hbind1
   obtain ⟨sec, _, hcheck⟩ := Option.bind_eq_some_iff.mp hbind2
+  dsimp only at hcheck
   split_ifs at hcheck with hok
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj hcheck)
-  have hall : ∀ j : Fin (h + 1), lcaLevel upd.sender st.priv.leaf < j.val →
-      (S.deriveKeyPair (S.derivePathSecret^[j.val - (lcaLevel upd.sender st.priv.leaf + 1)] sec)).1
-        = upd.pathPublicKeys j.val (Nat.lt_succ_iff.mp j.isLt) := fun j hj => by
-    have hmem := (List.all_eq_true.mp hok) j (List.mem_finRange j)
-    simpa only [ite_eq_left hj, decide_eq_true_eq] using hmem
-  refine ⟨fun j hj pk hpk => ?_⟩
-  simp only [applyUpdatePathPublic, applyUpdateReceiverPrivate, directNode_level] at hpk ⊢
-  by_cases hgt : lcaLevel upd.sender st.priv.leaf < j
-  · have heq : directNode st.priv.leaf j hj = directNode upd.sender j hj :=
-      ((directNode_eq_iff_lcaLevel_lt hne hj).mpr hgt).symm
-    simp only [ite_eq_left heq, Option.some.injEq] at hpk
-    let secJ := S.derivePathSecret^[j - (lcaLevel upd.sender st.priv.leaf + 1)] sec
-    refine ⟨⟨(S.deriveKeyPair secJ).2⟩, secJ, by simp only [ite_eq_left hgt]; rfl, ?_⟩
-    exact Prod.ext (hpk.symm.trans (hall ⟨j, Nat.lt_succ_of_le hj⟩ hgt).symm) rfl
-  · have hneq : directNode st.priv.leaf j hj ≠ directNode upd.sender j hj := fun h =>
-      hgt ((directNode_eq_iff_lcaLevel_lt hne hj).mp h.symm)
-    simp only [ite_eq_right hneq] at hpk
-    obtain ⟨ns', s', hns', hkpEq⟩ := hinv.directKeyConsistent j hj pk hpk
-    exact ⟨ns', s', by simp only [ite_eq_right hgt, hns'], hkpEq⟩
+  exact memberInvariant_checkedPath hinv hne hok
 
 private theorem encryptToResolution_spec (secret : Secret) : ∀ targets cts,
       cts ∈ (ProbComp.eval (encryptToResolution S tree secret targets)).support →
+      (∀ q ∈ targets, (tree.node q).isBlank = false) →
         (∀ e ∈ cts, ∃ pk, (tree.node e.targetPos).publicKey = some pk ∧
           e.ciphertext ∈ (ProbComp.eval (S.encryptPathSecret pk secret)).support) ∧
-        (∀ q ∈ targets, (tree.node q).isBlank = false → ∃ e ∈ cts, e.targetPos = q)
-  | [], _, hcts => by
+        cts.map EncryptedNodeSecret.targetPos = targets
+  | [], _, hcts, _ => by
     supp_cases hcts [encryptToResolution]
-    exact ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
-  | p :: ps, _, hcts => by
+    exact ⟨fun _ h => (List.not_mem_nil h).elim, rfl⟩
+  | p :: ps, _, hcts, hn => by
     supp_cases hcts [encryptToResolution] with ⟨rest, hrest, hstep⟩
-    obtain ⟨hall, hex⟩ := encryptToResolution_spec secret ps rest hrest
+    obtain ⟨hall, he⟩ := encryptToResolution_spec secret ps rest hrest
+      (fun q hq => hn q (List.mem_cons_of_mem _ hq))
     cases hnode : (tree.node p).publicKey with
-    | none =>
-      rw [hnode] at hstep
-      supp_cases hstep
-      exact ⟨hall, fun q hq hnb => (List.mem_cons.mp hq).elim
-        (fun h => by simp [h, PublicTreeNode.isBlank, hnode] at hnb) (fun h => hex q h hnb)⟩
+    | none => simpa [PublicTreeNode.isBlank, hnode] using hn p List.mem_cons_self
     | some pk =>
       rw [hnode] at hstep
       supp_cases hstep with ⟨ct, hct, rfl⟩
-      refine ⟨fun e he => (List.mem_cons.mp he).elim (fun h => h ▸ ⟨pk, hnode, hct⟩) (hall e),
-        fun q hq hnb => (List.mem_cons.mp hq).elim (fun h => ⟨⟨p, ct⟩, List.mem_cons_self, h.symm⟩)
-          (fun h => let ⟨e, he, hp⟩ := hex q h hnb; ⟨e, List.mem_cons_of_mem _ he, hp⟩)⟩
+      exact ⟨fun e h => (List.mem_cons.mp h).elim (fun h => h ▸ ⟨pk, hnode, hct⟩) (hall e),
+        by simp [he]⟩
 
-private theorem encryptCopathLevels_spec (sender : LeafIndex h) (s0 : Secret) :
+/-- There is exactly one supported encryption per nonblank target, in the requested order. -/
+theorem encryptLevels_spec (secretAt : ℕ → Secret) (targets : (k : ℕ) → k < h → List (NodePos h))
+    (hn : ∀ k hk, ∀ q ∈ targets k hk, (tree.node q).isBlank = false) :
     ∀ m (hm : m ≤ h) cts,
-      cts ∈ (ProbComp.eval (encryptCopathLevels S tree sender s0 m hm)).support →
+      cts ∈ (ProbComp.eval (encryptLevels S tree secretAt targets m hm)).support →
         ∀ k (hk : k < m),
           (∀ e ∈ cts k hk, ∃ pk, (tree.node e.targetPos).publicKey = some pk ∧
-            e.ciphertext ∈ (ProbComp.eval
-              (S.encryptPathSecret pk (pathSecretAt S s0 (k + 1)))).support) ∧
-          (∀ q ∈ resolution tree (copathNode sender k (lt_of_lt_of_le hk hm)),
-            (tree.node q).isBlank = false → ∃ e ∈ cts k hk, e.targetPos = q)
+            e.ciphertext ∈ (ProbComp.eval (S.encryptPathSecret pk (secretAt (k + 1)))).support) ∧
+          (cts k hk).map EncryptedNodeSecret.targetPos = targets k (lt_of_lt_of_le hk hm)
   | 0, _, _, _, _, hk => nomatch hk
   | m + 1, hm, _, hcts, k, hk => by
-    supp_cases hcts [encryptCopathLevels] with ⟨prev, hprev, lvlCts, hlvl, rfl⟩
+    supp_cases hcts [encryptLevels] with ⟨prev, hprev, lvlCts, hlvl, rfl⟩
     by_cases hlt : k < m
     · simp only [dite_eq_left hlt]
-      exact encryptCopathLevels_spec sender s0 m (Nat.le_of_lt hm) prev hprev k hlt
+      exact encryptLevels_spec secretAt targets hn m (Nat.le_of_lt hm) prev hprev k hlt
     · obtain rfl : k = m := by omega
       simp only [dite_eq_right hlt]
-      exact encryptToResolution_spec _ _ lvlCts hlvl
+      exact encryptToResolution_spec _ _ lvlCts hlvl (hn _ hm)
 
 /-- When `st.priv.leaf` is active in `st.tree` and holds a level-`0` secret key,
 `treeKEMCreateCommit` encrypts the copath levels and returns `some (nextSt, commit)`. -/
@@ -985,9 +1140,11 @@ theorem treeKEMCreateCommit_of_active {st : MemberState h PK SK} (s0 : Secret)
     treeKEMCreateCommit S st s0 = do
       let cts ← encryptCopathLevels S st.tree st.priv.leaf s0 h le_rfl
       let upd : UpdatePath h PK CT :=
-        ⟨st.priv.leaf, fun k _ => (S.deriveKeyPair (pathSecretAt S s0 k)).1, cts⟩
-      return some (⟨applyUpdatePathPublic st.tree upd, applyUpdateSenderPrivate S st.priv.leaf s0⟩,
-        ⟨upd, S.deriveCommitSecret (pathSecretAt S s0 h)⟩) := by
+        ⟨st.priv.leaf, fun k _ => pathPublicKey S (pathMask st.tree st.priv.leaf) s0 k, cts⟩
+      return some (⟨applyUpdatePathPublic st.tree upd,
+          applyUpdateSenderPrivate S st.priv.leaf (pathMask st.tree st.priv.leaf) s0⟩,
+        ⟨upd, S.deriveCommitSecret
+          (pathSecretAt S s0 (pathRank (pathMask st.tree st.priv.leaf) h))⟩) := by
   have hnot : ¬ (((st.tree.node (leafPos st.priv.leaf)).isBlank ||
       (st.priv.directSecret 0 (Nat.zero_le h)).isNone) = true) := by
     simp [hact, Option.isNone_iff_eq_none, Option.isSome_iff_ne_none.mp hkey]
@@ -1004,9 +1161,11 @@ theorem mem_support_treeKEMCreateCommit_some_iff
       (st.priv.directSecret 0 (Nat.zero_le h)).isSome = true ∧
       ∃ cts ∈ (ProbComp.eval (encryptCopathLevels S st.tree st.priv.leaf s0 h le_rfl)).support,
         let upd : UpdatePath h PK CT :=
-          ⟨st.priv.leaf, fun k _ => (S.deriveKeyPair (pathSecretAt S s0 k)).1, cts⟩
-        nextSt = ⟨applyUpdatePathPublic st.tree upd, applyUpdateSenderPrivate S st.priv.leaf s0⟩ ∧
-        commit = ⟨upd, S.deriveCommitSecret (pathSecretAt S s0 h)⟩ := by
+          ⟨st.priv.leaf, fun k _ => pathPublicKey S (pathMask st.tree st.priv.leaf) s0 k, cts⟩
+        nextSt = ⟨applyUpdatePathPublic st.tree upd,
+          applyUpdateSenderPrivate S st.priv.leaf (pathMask st.tree st.priv.leaf) s0⟩ ∧
+        commit = ⟨upd, S.deriveCommitSecret
+          (pathSecretAt S s0 (pathRank (pathMask st.tree st.priv.leaf) h))⟩ := by
   unfold treeKEMCreateCommit
   by_cases hbad : ((st.tree.node (leafPos st.priv.leaf)).isBlank ||
       (st.priv.directSecret 0 (Nat.zero_le h)).isNone) = true
@@ -1026,6 +1185,61 @@ theorem mem_support_treeKEMCreateCommit_some_iff
       · rfl
     simp only [hact, hkey, true_and, pmf_norm, PMF.mem_support_bind_iff, PMF.support_pure,
       Set.mem_singleton_iff, Option.some.injEq, Prod.mk.injEq]
+
+/-- An active member's first shared parent is retained, even if it is only sent
+through Welcome. -/
+theorem sharedParent_mem {sender member : LeafIndex h} (hne : sender ≠ member)
+    (hact : (tree.node (leafPos member)).isBlank = false) :
+    ∃ q ∈ resolution tree (copathNode sender (lcaLevel sender member) (lcaLevel_lt hne)),
+      coversLeaf tree q member :=
+  exists_mem_resolution_of_active_leaf tree hact
+    ((directNode_eq_copathNode_lcaLevel hne) ▸
+      isAncestor_directNode_leafPos member _ (Nat.le_of_lt (lcaLevel_lt hne)))
+
+/-- Correct decryption at an existing member. Only coverage at this member's shared
+parent is needed, allowing same-commit Add leaves to be omitted. -/
+theorem treeKEMProcessCommit_of_coverage [DecidableEq PK] (hS : S.Correct)
+    {st : MemberState h PK SK} {upd : UpdatePath h PK CT} {sec : Secret}
+    (hne : upd.sender ≠ st.priv.leaf)
+    (hs : (st.tree.node (leafPos upd.sender)).isBlank = false)
+    (ha : (st.tree.node (leafPos st.priv.leaf)).isBlank = false)
+    (hi : MemberInvariant S st.tree st.priv)
+    (hall : ∀ e ∈ upd.copathCiphertexts _ (lcaLevel_lt hne),
+      ∃ pk, (st.tree.node e.targetPos).publicKey = some pk ∧
+        e.ciphertext ∈ (ProbComp.eval (S.encryptPathSecret pk sec)).support)
+    (hcover : ∀ q ∈ resolution st.tree (copathNode upd.sender _ (lcaLevel_lt hne)),
+      coversLeaf st.tree q st.priv.leaf →
+        q ∈ (upd.copathCiphertexts _ (lcaLevel_lt hne)).map EncryptedNodeSecret.targetPos)
+    (hc : checkSharedPathPublicKeys S upd.pathPublicKeys (pathMask st.tree upd.sender)
+      (lcaLevel upd.sender st.priv.leaf) sec = true) :
+    treeKEMProcessCommit S st upd =
+      some (⟨applyUpdatePathPublic st.tree upd, applyUpdateReceiverPrivate S st.priv
+        (pathMask st.tree upd.sender) (lcaLevel upd.sender st.priv.leaf) sec⟩,
+        S.deriveCommitSecret (sharedSecretAt S (pathMask st.tree upd.sender)
+          (lcaLevel upd.sender st.priv.leaf) h sec)) := by
+  let k := lcaLevel upd.sender st.priv.leaf
+  have hk : k < h := lcaLevel_lt hne
+  obtain ⟨q, hq, hcov⟩ := sharedParent_mem hne ha
+  obtain ⟨e, he, heq⟩ := List.mem_map.mp (hcover q hq hcov)
+  have hf : (upd.copathCiphertexts k hk).find?
+      (fun e => decide (coversLeaf st.tree e.targetPos st.priv.leaf ∧
+        e.targetPos ∈ resolution st.tree (copathNode upd.sender k hk))) ≠ none := by
+    rw [ne_eq, List.find?_eq_none]
+    push Not
+    exact ⟨e, he, decide_eq_true (heq.symm ▸ And.intro hcov hq)⟩
+  obtain ⟨entry, hentry⟩ := Option.ne_none_iff_exists'.mp hf
+  obtain ⟨pk, hp, hct⟩ := hall entry (List.mem_of_find?_eq_some hentry)
+  have hsel := List.find?_some hentry
+  have hmember := (decide_eq_true_eq.mp hsel).1
+  have hpos := eq_directNode_of_isAncestor_leafPos hmember.1
+  obtain ⟨ns, s, hns, hkp⟩ := hi.directKeyConsistent entry.targetPos.level
+    entry.targetPos.level_le pk (by rw [← hpos]; exact hp) (by rw [← hpos]; exact hmember.2)
+  obtain ⟨rfl, hsk⟩ : pk = (S.deriveKeyPair s).1 ∧
+      ns.secretKey = (S.deriveKeyPair s).2 := Prod.mk.inj hkp
+  have hdec : S.decryptPathSecret ns.secretKey entry.ciphertext = some sec :=
+    hsk ▸ hS s sec entry.ciphertext hct
+  simp only [treeKEMProcessCommit, dite_eq_right hne, ha, hs, Bool.or_self, Bool.false_eq_true,
+    ↓reduceIte, hentry, hns, hdec, Option.bind_some, hc, k]
 
 /-- **Stateful TreeKEM Group-Key and Public-Tree Agreement**: on any shared public ratchet tree,
 if active member `senderSt` creates a commit with leaf secret `s0`, then every active non-sender
@@ -1048,60 +1262,35 @@ theorem treeKEM_group_key_agreement [DecidableEq PK] (hS : S.Correct)
     MemberInvariant S nextSenderSt.tree nextSenderSt.priv := by
   obtain ⟨hactSender, _, cts, hcts, rfl, rfl⟩ :=
     (mem_support_treeKEMCreateCommit_some_iff (S := S)).mp hcomm
-  set sender := senderSt.priv.leaf
-  set member := memberSt.priv.leaf
-  set k := lcaLevel sender member
+  let sender := senderSt.priv.leaf
+  let k := lcaLevel sender memberSt.priv.leaf
   have hk : k < h := lcaLevel_lt hne
-  have hancCop : isAncestor (copathNode sender k hk) (leafPos member) :=
-    (directNode_eq_copathNode_lcaLevel hne) ▸
-      isAncestor_directNode_leafPos member k (Nat.le_of_lt hk)
-  obtain ⟨q, hqRes, hqAnc⟩ := exists_mem_resolution_of_active_leaf senderSt.tree hact hancCop
-  obtain ⟨hall, hex⟩ := encryptCopathLevels_spec sender s0 h le_rfl cts hcts k hk
-  obtain ⟨e₀, he₀, hpos₀⟩ := hex q hqRes (mem_resolution_spec senderSt.tree hqRes).1
-  have hfindSome : (cts k hk).find?
-      (fun e => decide (isAncestor e.targetPos (leafPos member) ∧
-        e.targetPos ∈ resolution memberSt.tree (copathNode sender k hk))) ≠ none := by
-    rw [ne_eq, List.find?_eq_none]
-    push Not
-    exact ⟨e₀, he₀, by simpa only [hpos₀, hqAnc, htree, true_and, decide_eq_true_eq] using hqRes⟩
-  obtain ⟨entry, hentry⟩ := Option.ne_none_iff_exists'.mp hfindSome
-  obtain ⟨pk, hpkNode, hctSupp⟩ := hall entry (List.mem_of_find?_eq_some hentry)
-  have hsome := List.find?_some hentry
-  have hentryPos :
-      entry.targetPos = directNode member entry.targetPos.level entry.targetPos.level_le :=
-    eq_directNode_of_isAncestor_leafPos (decide_eq_true_eq.mp hsome).1
-  have hpkMem : (memberSt.tree.node (directNode member entry.targetPos.level
-      entry.targetPos.level_le)).publicKey = some pk := by
-    rw [htree, ← hentryPos, hpkNode]
-  obtain ⟨ns, nodeSec, hns, hkpEq⟩ := hinv.directKeyConsistent _ _ pk hpkMem
-  obtain ⟨rfl, hskEq⟩ : pk = (S.deriveKeyPair nodeSec).1 ∧
-      ns.secretKey = (S.deriveKeyPair nodeSec).2 := Prod.mk.inj hkpEq
-  have hdec :
-      S.decryptPathSecret ns.secretKey entry.ciphertext = some (pathSecretAt S s0 (k + 1)) :=
-    hskEq ▸ hS nodeSec (pathSecretAt S s0 (k + 1)) entry.ciphertext hctSupp
-  set upd : UpdatePath h PK CT :=
-    ⟨sender, fun j _ => (S.deriveKeyPair (pathSecretAt S s0 j)).1, cts⟩
-  have hcheck : checkSharedPathPublicKeys S upd k (pathSecretAt S s0 (k + 1)) = true := by
+  let keep := pathMask senderSt.tree sender
+  let baseSec := pathSecretAt S s0 (pathRank keep (k + 1))
+  let upd : UpdatePath h PK CT :=
+    ⟨sender, fun j _ => pathPublicKey S keep s0 j, cts⟩
+  obtain ⟨hall, he⟩ := encryptLevels_spec (S := S) (tree := senderSt.tree)
+    (fun j => pathSecretAt S s0 (pathRank keep j))
+    (fun i hi => resolution senderSt.tree (copathNode sender i hi))
+    (fun _ _ _ hq => (mem_resolution_spec _ hq).1) h le_rfl cts hcts k hk
+  have hcheck : checkSharedPathPublicKeys S upd.pathPublicKeys keep k baseSec = true := by
     rw [checkSharedPathPublicKeys, List.all_eq_true]
     intro j _
-    split_ifs with hlt
-    · simp only [upd, iterate_derivePathSecret_pathSecretAt,
-        show k + 1 + (j.val - (k + 1)) = j.val by omega, decide_true]
-    · rfl
-  have hnotBlank : ¬ (((memberSt.tree.node (leafPos member)).isBlank ||
-      (memberSt.tree.node (leafPos sender)).isBlank) = true) := by
-    simp [htree, hact, hactSender]
-  have hproc : treeKEMProcessCommit S memberSt upd =
-      some (⟨applyUpdatePathPublic memberSt.tree upd,
-        applyUpdateReceiverPrivate S memberSt.priv k (pathSecretAt S s0 (k + 1))⟩,
-        S.deriveCommitSecret (pathSecretAt S s0 h)) := by
-    unfold treeKEMProcessCommit
-    rw [dite_eq_right hne, ite_eq_right hnotBlank]
-    simp only [show upd.sender = sender from rfl, show memberSt.priv.leaf = member from rfl,
-      show lcaLevel sender member = k from rfl, show upd.copathCiphertexts = cts from rfl,
-      hentry, Option.bind_some, hns, hdec, ite_eq_left hcheck,
-      iterate_derivePathSecret_pathSecretAt, show k + 1 + (h - (k + 1)) = h by omega]
-  exact ⟨⟨_, hproc, by rw [htree], treeKEM_processCommit_preserves_invariant hinv hproc⟩,
+    dsimp only [upd, pathPublicKey]
+    by_cases hj : k < j.val
+    · simp only [ite_eq_left hj, baseSec, sharedSecretAt_pathSecretAt S keep s0 hj, decide_true]
+    · cases hv : keep j.val <;> simp [hj]
+  have hp := treeKEMProcessCommit_of_coverage hS (st := memberSt) (upd := upd)
+    (sec := baseSec) hne (htree.symm ▸ hactSender) (htree.symm ▸ hact) hinv
+    (by rw [htree]; exact hall) (by rw [htree]; exact fun q hq _ => he.symm ▸ hq)
+    (by rw [htree]; exact hcheck)
+  have hs : sharedSecretAt S (pathMask memberSt.tree upd.sender)
+      (lcaLevel upd.sender memberSt.priv.leaf) h baseSec =
+      pathSecretAt S s0 (pathRank keep h) := by
+    rw [htree]
+    exact sharedSecretAt_pathSecretAt S keep s0 hk
+  rw [hs] at hp
+  exact ⟨⟨_, hp, by rw [htree], treeKEM_processCommit_preserves_invariant hinv hp⟩,
     memberInvariant_applyUpdateSender (tree := senderSt.tree) sender s0⟩
 
 end OpsTheorems
@@ -1140,12 +1329,12 @@ is active. -/
   ⟨fun p =>
     if hlt : p.level < h then
       if p = copathNode sender p.level hlt then
-        ⟨some (S.deriveKeyPair (copathSecrets p.level hlt)).1⟩
+        ⟨some (S.deriveKeyPair (copathSecrets p.level hlt)).1, []⟩
       else if h0 : p.level = 0 then
-        ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1⟩
+        ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1, []⟩
       else PublicTreeNode.blank
     else if h0 : p.level = 0 then
-      ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1⟩
+      ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1, []⟩
     else PublicTreeNode.blank⟩
 
 /-- At level `k < h`, `populatedCopathTree` stores the derived public key of `copathSecrets k hk` at
@@ -1155,7 +1344,7 @@ theorem populatedCopathTree_copathNode (S : TreeKEMScheme PK SK CT Secret) (send
     (copathSecrets : (k : ℕ) → k < h → Secret) (leafSecrets : LeafIndex h → Secret)
     (k : ℕ) (hk : k < h) :
     (populatedCopathTree S sender copathSecrets leafSecrets).node (copathNode sender k hk) =
-      ⟨some (S.deriveKeyPair (copathSecrets k hk)).1⟩ := by
+      ⟨some (S.deriveKeyPair (copathSecrets k hk)).1, []⟩ := by
   simp [populatedCopathTree, hk]
 
 /-- Local direct-path private state of a non-sender member `member` (`hne : sender ≠ member`)
@@ -1193,7 +1382,7 @@ theorem memberInvariant_populatedCopathTree_sender (S : TreeKEMScheme PK SK CT S
     (sender : LeafIndex h)
     (copathSecrets : (k : ℕ) → k < h → Secret) (leafSecrets : LeafIndex h → Secret) :
     MemberInvariant S (populatedCopathTree S sender copathSecrets leafSecrets)
-      (applyAddNewPrivate S sender (leafSecrets sender)) := ⟨fun k hk pk hpk => by
+      (applyAddNewPrivate S sender (leafSecrets sender)) := ⟨fun k hk pk hpk hmerged => by
   dsimp only [populatedCopathTree, applyAddNewPrivate] at hpk ⊢
   simp only [directNode_level] at hpk
   by_cases hk0 : k = 0
@@ -1222,7 +1411,7 @@ theorem memberInvariant_populatedCopathTree (S : TreeKEMScheme PK SK CT Secret)
     {sender member : LeafIndex h} (hne : sender ≠ member)
     (copathSecrets : (k : ℕ) → k < h → Secret) (leafSecrets : LeafIndex h → Secret) :
     MemberInvariant S (populatedCopathTree S sender copathSecrets leafSecrets)
-      (populatedCopathMemberPriv S hne copathSecrets leafSecrets) := ⟨fun k hk pk hpk => by
+      (populatedCopathMemberPriv S hne copathSecrets leafSecrets) := ⟨fun k hk pk hpk hmerged => by
   have hpos : 0 < h := by
     by_contra h0
     obtain rfl : h = 0 := by omega
@@ -1324,10 +1513,17 @@ seeding `deriveKP n` with `treeKDF · [false, true]` and advancing via `treeKDF 
     (deriveKP n (treeKDF s [false, true])).2 ::
       wordDirectSecretKeys deriveKP treeKDF n d (treeKDF s [false, false])
 
-/-- Extract the `h + 1` broadcast direct-path public keys of an `UpdatePath` from level `0` up to
-`h`. -/
+/-- Broadcast keys in leaf-to-root order, omitting skipped levels. -/
 @[expose] def extractPathPublicKeys {h : ℕ} {PK CT : Type} (upd : UpdatePath h PK CT) : List PK :=
-  List.ofFn fun i : Fin (h + 1) => upd.pathPublicKeys i.val (Nat.lt_succ_iff.mp i.isLt)
+  (List.finRange (h + 1)).filterMap fun i => upd.pathPublicKeys i.val (Nat.lt_succ_iff.mp i.isLt)
+
+/-- A complete update retains the original indexing of all public keys. -/
+theorem extractPathPublicKeys_full {h : ℕ} {PK CT : Type} (sender : LeafIndex h)
+    (keys : (k : ℕ) → k ≤ h → PK) (cts : (k : ℕ) → k < h → List (EncryptedNodeSecret h CT)) :
+    extractPathPublicKeys (⟨sender, fun k hk => some (keys k hk), cts⟩ : UpdatePath h PK CT) =
+      List.ofFn fun i : Fin (h + 1) => keys i.val (Nat.lt_succ_iff.mp i.isLt) := by
+  rw [extractPathPublicKeys, List.ofFn_eq_map]
+  exact List.filterMap_eq_map_iff_forall_eq_some.mpr fun _ _ => rfl
 
 /-- Extract the `h + 1` local direct-path decryption secret keys stored in `priv` from level `0` up
 to `h` (using `[]` for blank levels). -/
@@ -1505,11 +1701,12 @@ private theorem extractPathPublicKeys_wordTreeKEMScheme
     {h : ℕ} (sender : LeafIndex h) (s0 : { s : List Bool // s.length = n })
     (cts : (k : ℕ) → k < h → List (EncryptedNodeSecret h (List Bool × List Bool))) :
     extractPathPublicKeys (⟨sender,
-      fun k _ => ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
+      fun k _ => some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
         (pathSecretAt (wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n) s0 k)).1,
       cts⟩ : UpdatePath h (List Bool) (List Bool × List Bool)) =
-      wordPathPublicKeys deriveKP treeKDF n h s0.val :=
-  ofFn_wordTreeKEMScheme_proj encaps decaps deriveKP treeKDF hlen n Prod.fst
+      wordPathPublicKeys deriveKP treeKDF n h s0.val := by
+  rw [extractPathPublicKeys_full]
+  exact ofFn_wordTreeKEMScheme_proj encaps decaps deriveKP treeKDF hlen n Prod.fst
     (wordPathPublicKeys deriveKP treeKDF n) (fun _ => rfl) (fun _ _ => rfl) s0
 
 private theorem extractDirectSecretKeys_wordTreeKEMScheme
@@ -1521,9 +1718,11 @@ private theorem extractDirectSecretKeys_wordTreeKEMScheme
     {h : ℕ} (sender : LeafIndex h) (s0 : { s : List Bool // s.length = n }) :
     extractDirectSecretKeys
       (applyUpdateSenderPrivate (wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n)
-        sender s0) =
-      wordDirectSecretKeys deriveKP treeKDF n h s0.val :=
-  ofFn_wordTreeKEMScheme_proj encaps decaps deriveKP treeKDF hlen n Prod.snd
+        sender (fun _ => true) s0) =
+      wordDirectSecretKeys deriveKP treeKDF n h s0.val := by
+  simp only [extractDirectSecretKeys, applyUpdateSenderPrivate, ↓reduceIte, pathRank_all,
+    Option.map_some, Option.getD_some]
+  exact ofFn_wordTreeKEMScheme_proj encaps decaps deriveKP treeKDF hlen n Prod.snd
     (wordDirectSecretKeys deriveKP treeKDF n) (fun _ => rfl) (fun _ _ => rfl) s0
 
 private structure CopathChallengeInput where
@@ -1728,20 +1927,21 @@ from level `h - 1` down to `0`, matching `sampleCopathHealingPair`. -/
 
 private theorem encryptCopathLevels_congr_copath {h : ℕ} {PK SK CT Secret : Type}
     (S : TreeKEMScheme PK SK CT Secret) {t₁ t₂ : PublicRatchetTree h PK}
-    (sender : LeafIndex h) (s0 : Secret) :
+    (sender : LeafIndex h) (s0 : Secret) (hr : pathMask t₁ sender = pathMask t₂ sender) :
     ∀ m (hm : m ≤ h),
       (∀ k (hk : k < m), t₁.node (copathNode sender k (lt_of_lt_of_le hk hm)) =
         t₂.node (copathNode sender k (lt_of_lt_of_le hk hm)) ∧
-        (t₁.node (copathNode sender k (lt_of_lt_of_le hk hm))).isBlank = false) →
+        (t₁.node (copathNode sender k (lt_of_lt_of_le hk hm))).isBlank = false ∧
+        (t₁.node (copathNode sender k (lt_of_lt_of_le hk hm))).unmergedLeaves = []) →
       encryptCopathLevels S t₁ sender s0 m hm = encryptCopathLevels S t₂ sender s0 m hm
   | 0, _, _ => rfl
   | m + 1, hm, hEq => by
-    obtain ⟨hnode, hnb1⟩ := hEq m (Nat.lt_succ_self m)
+    obtain ⟨hnode, hnb1, hem⟩ := hEq m (Nat.lt_succ_self m)
     have hnb2 : (t₂.node (copathNode sender m hm)).isBlank = false := hnode ▸ hnb1
-    have ih := encryptCopathLevels_congr_copath S sender s0 m (Nat.le_of_lt hm)
+    have ih := encryptCopathLevels_congr_copath S sender s0 hr m (Nat.le_of_lt hm)
       fun k hk => hEq k (Nat.lt_succ_of_lt hk)
-    simp only [encryptCopathLevels, ih, resolution_of_isBlank_false _ hnb1,
-      resolution_of_isBlank_false _ hnb2, encryptToResolution, hnode]
+    simp only [encryptCopathLevels_succ, ih, hr, resolution_singleton _ hnb1 hem,
+      resolution_singleton _ hnb2 (hnode ▸ hem), encryptToResolution, hnode]
 
 private theorem extractLevelEntries_congr {h : ℕ}
     {t₁ t₂ : PublicRatchetTree h (List Bool)} (sender : LeafIndex h) :
@@ -1785,7 +1985,7 @@ private theorem extendCopathPrefix_props
     (hcop : ∀ cs k (hk : k < h),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
-          (cs k hk)).1⟩)
+          (cs k hk)).1, []⟩)
     (tail : (k : ℕ) → k < h → { s : List Bool // s.length = n })
     (p : (k : ℕ) → k < m → { s : List Bool // s.length = n })
     (sec : { s : List Bool // s.length = n }) :
@@ -1797,14 +1997,17 @@ private theorem extendCopathPrefix_props
         (Nat.le_of_lt hm) cts =
       extractLevelEntries (baseTree (trimCopathPrefix tail p)) sender m
         (Nat.le_of_lt hm) cts) ∧
-    ((baseTree (extendCopathPrefix tail p sec)).node (copathNode sender m hm)).isBlank = false ∧
+    resolution (baseTree (extendCopathPrefix tail p sec)) (copathNode sender m hm) =
+      [copathNode sender m hm] ∧
     ((baseTree (extendCopathPrefix tail p sec)).node (copathNode sender m hm)).publicKey =
       some (deriveKP n (treeKDF sec.val [false, true])).1 := by
-  refine ⟨fun s => encryptCopathLevels_congr_copath _ sender s m (Nat.le_of_lt hm) fun k hk => by
+  have hfull (cs) := pathMask_of_populated (baseTree cs) sender fun k hk => by simp [hcop]
+  refine ⟨fun s => encryptCopathLevels_congr_copath _ sender s ((hfull _).trans (hfull _).symm)
+      m (Nat.le_of_lt hm) fun k hk => by
       simp [hcop, extendCopathPrefix, trimCopathPrefix, hk, hk.le],
     fun cts => extractLevelEntries_congr sender m (Nat.le_of_lt hm) cts fun k hk => by
       simp [hcop, extendCopathPrefix, trimCopathPrefix, hk, hk.le],
-    by have hn := hcop (extendCopathPrefix tail p sec) m hm; simp [hn], ?_⟩
+    resolution_singleton _ (by simp [hcop]) (by simp [hcop]), ?_⟩
   have hn := hcop (extendCopathPrefix tail p sec) m hm
   simpa [extendCopathPrefix, Nat.lt_irrefl, Nat.lt_succ_self, wordTreeKEMScheme] using
     congrArg PublicTreeNode.publicKey hn
@@ -1822,7 +2025,7 @@ private theorem eval_sampleCopathSeeds_singleLevels
     (hcop : ∀ cs k (hk : k < h),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
-          (cs k hk)).1⟩) :
+          (cs k hk)).1, []⟩) :
     ∀ (m : ℕ) (hm : m ≤ h) (tail : (k : ℕ) → k < h → { s : List Bool // s.length = n }),
       (ProbComp.eval (do
         let prefixSeeds ← sampleCopathSeeds n m
@@ -1836,14 +2039,14 @@ private theorem eval_sampleCopathSeeds_singleLevels
       ProbComp.eval (sampleSingleEpochCopath (wordNodeKeyGen deriveKP treeKDF) encaps treeKDF n
         leafSec.val m)
   | 0, _, _ => by
-    simp [sampleCopathSeeds, encryptCopathLevels, extractLevelEntries, extractCopathSecretKeys,
-      sampleSingleEpochCopath]
+    simp [sampleCopathSeeds, encryptCopathLevels, encryptLevels, extractLevelEntries,
+      extractCopathSecretKeys, sampleSingleEpochCopath]
   | m + 1, hm, tail => by
     simp only [sampleSingleEpochCopath, ProbComp.eval_bind]
     rw [← eval_sampleCopathSeeds_singleLevels encaps decaps deriveKP treeKDF hlen n leafSec
       sender baseTree hcop m (Nat.le_of_lt hm) tail]
     let S := wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n
-    simp only [sampleCopathSeeds, encryptCopathLevels, wordNodeKeyGen, pmf_norm,
+    simp only [sampleCopathSeeds, encryptCopathLevels_succ, wordNodeKeyGen, pmf_norm,
       BitString.eval_sampleList]
     refine congrArg _ (funext fun p => ?_)
     have hstep := extendCopathPrefix_props encaps decaps deriveKP treeKDF hlen n hm sender baseTree
@@ -1860,9 +2063,10 @@ private theorem eval_sampleCopathSeeds_singleLevels
         return (ct, BitString.listXor n [kemKey, s.val]) := rfl
     have hkp (s : { s : List Bool // s.length = n }) :
         (S.deriveKeyPair s).2 = (deriveKP n (treeKDF s.val [false, true])).2 := rfl
-    simp only [hupd]
+    have hfull (cs) := pathMask_of_populated (baseTree cs) sender fun k hk => by simp [hcop]
+    simp only [hupd, hfull, pathRank_all]
     simp_rw [fun sec => (hstep sec).1 leafSec,
-      fun sec => resolution_of_isBlank_false _ (hstep sec).2.2.1,
+      fun sec => (hstep sec).2.2.1,
       encryptToResolution, fun sec => (hstep sec).2.2.2]
     simp only [extractLevelEntries, extractCopathSecretKeys, fun sec => (hstep sec).2.2.2,
       fun sec cts => (hstep sec).2.1 cts, hSdef, hkp, Option.getD_some,
@@ -1893,7 +2097,7 @@ theorem eval_singleEpoch_wordTreeKEM_eq
     (hcop : ∀ cs k (hk : k < m),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
-          (cs k hk)).1⟩)
+          (cs k hk)).1, []⟩)
     {α : Type}
     (post : List (List Bool) → List CopathEntry → List (List Bool) → List (List Bool) →
       List Bool → ProbComp α) :
@@ -1950,6 +2154,8 @@ theorem eval_singleEpoch_wordTreeKEM_eq
     change treeKDF (pathSecretAt S lSub m).val [true, false] = _
     rw [val_pathSecretAt_wordTreeKEMScheme, hlVal]
   simp only [show wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n = S from rfl] at hpk hsk
+  have hfull := pathMask_of_populated (baseTree cs) sender fun k hk => by simp [hcop]
+  simp only [hfull, pathPublicKey, pathRank_all, ↓reduceIte]
   rw [hpk, hsk, hlVal, hcsVal]
 
 private theorem eval_sampleCopathSeeds_levels
@@ -1965,7 +2171,7 @@ private theorem eval_sampleCopathSeeds_levels
     (hcop : ∀ cs k (hk : k < h),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
-          (cs k hk)).1⟩) :
+          (cs k hk)).1, []⟩) :
     ∀ (m : ℕ) (hm : m ≤ h) (tail : (k : ℕ) → k < h → { s : List Bool // s.length = n }),
       (ProbComp.eval (do
         let prefixSeeds ← sampleCopathSeeds n m
@@ -1980,13 +2186,14 @@ private theorem eval_sampleCopathSeeds_levels
       ProbComp.eval (sampleCopathHealingPair (wordNodeKeyGen deriveKP treeKDF) encaps treeKDF n
         oldLeaf.val freshLeaf.val m 0)
   | 0, _, _ => by
-    simp [sampleCopathSeeds, encryptCopathLevels, extractLevelEntries, sampleCopathHealingPair]
+    simp [sampleCopathSeeds, encryptCopathLevels, encryptLevels, extractLevelEntries,
+      sampleCopathHealingPair]
   | m + 1, hm, tail => by
     simp only [sampleCopathHealingPair, Nat.not_lt_zero, ↓reduceIte, ProbComp.eval_bind]
     rw [← eval_sampleCopathSeeds_levels encaps decaps deriveKP treeKDF hlen n oldLeaf freshLeaf
       sender baseTree hcop m (Nat.le_of_lt hm) tail]
     let S := wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n
-    simp only [sampleCopathSeeds, encryptCopathLevels, wordNodeKeyGen, pmf_norm,
+    simp only [sampleCopathSeeds, encryptCopathLevels_succ, wordNodeKeyGen, pmf_norm,
       BitString.eval_sampleList]
     refine congrArg _ (funext fun p => ?_)
     have hstep := extendCopathPrefix_props encaps decaps deriveKP treeKDF hlen n hm sender baseTree
@@ -2001,9 +2208,10 @@ private theorem eval_sampleCopathSeeds_levels
     have hS : S.encryptPathSecret = fun pk s => do
         let (kemKey, ct) ← encaps n pk
         return (ct, BitString.listXor n [kemKey, s.val]) := rfl
-    simp only [hupd]
+    have hfull (cs) := pathMask_of_populated (baseTree cs) sender fun k hk => by simp [hcop]
+    simp only [hupd, hfull, pathRank_all]
     simp_rw [fun sec s => (hstep sec).1 s,
-      fun sec => resolution_of_isBlank_false _ (hstep sec).2.2.1,
+      fun sec => (hstep sec).2.2.1,
       encryptToResolution, fun sec => (hstep sec).2.2.2]
     simp only [extractLevelEntries, fun sec => (hstep sec).2.2.2,
       fun sec cts => (hstep sec).2.1 cts, hSdef, Option.getD_some, List.headD_cons,
@@ -2036,7 +2244,7 @@ theorem eval_twoEpoch_wordTreeKEM_eq
     (hcop : ∀ cs k (hk : k < m),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n).deriveKeyPair
-          (cs k hk)).1⟩)
+          (cs k hk)).1, []⟩)
     (A : TreeKEMPCSAdversary) :
     ProbComp.eval (treeKEMPCSRealGame deriveKP encaps m treeKDF A n) =
       ProbComp.eval (do
@@ -2080,11 +2288,12 @@ theorem eval_twoEpoch_wordTreeKEM_eq
   have hcomm0 (cs) := treeKEMCreateCommit_of_active (S := S) (st := ⟨baseTree cs, senderPriv⟩) oSub
     (by simpa [hleaf] using hact cs) hkey
   have hcomm1 (t) (upd0 : UpdatePath m (List Bool) (List Bool × List Bool))
-      (hs : upd0.sender = sender) :=
+      (hs : upd0.sender = sender) (ha : (upd0.pathPublicKeys 0 (Nat.zero_le m)).isSome) :=
     treeKEMCreateCommit_of_active (S := S)
-      (st := ⟨applyUpdatePathPublic t upd0, applyUpdateSenderPrivate S sender oSub⟩) fSub
+      (st := ⟨applyUpdatePathPublic t upd0,
+        applyUpdateSenderPrivate S sender (fun _ => true) oSub⟩) fSub
       (by simp [applyUpdateSenderPrivate, ← hs, ← directNode_zero,
-        applyUpdatePathPublic_directNode]) rfl
+        applyUpdatePathPublic_directNode, PublicTreeNode.isBlank, ← Option.not_isSome, ha]) rfl
   simp only [show wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n = S from rfl,
     show (⟨List.ofFn (BitString.ofList n oldLeaf), List.length_ofFn⟩ :
       { s : List Bool // s.length = n }) = oSub from rfl,
@@ -2092,16 +2301,21 @@ theorem eval_twoEpoch_wordTreeKEM_eq
       { s : List Bool // s.length = n }) = fSub from rfl,
     hcomm0, hleaf, extractUpdatePathEntries, pmf_norm]
   refine congrArg _ (funext fun cs => congrArg _ (funext fun ctsOld => ?_))
-  rw [hcomm1 (baseTree cs) _ rfl]
+  have hfull := pathMask_of_populated (baseTree cs) sender fun k hk => by simp [hcop]
+  simp only [hfull, pathPublicKey, pathRank_all, ↓reduceIte]
+  rw [hcomm1 (baseTree cs) _ rfl rfl]
   simp only [applyUpdateSenderPrivate, pmf_norm]
   have hcopEq (k : ℕ) (hk : k < m) := applyUpdatePathPublic_copathNode (baseTree cs)
     ⟨sender, fun j _ => (S.deriveKeyPair (pathSecretAt S oSub j)).1, ctsOld⟩ k hk
+  have hfull' := pathMask_of_populated (applyUpdatePathPublic (baseTree cs)
+      ⟨sender, fun j _ => (S.deriveKeyPair (pathSecretAt S oSub j)).1, ctsOld⟩)
+      sender fun k hk => by simp [hcopEq, hcop]
   have hupd : encryptCopathLevels S (applyUpdatePathPublic (baseTree cs)
         ⟨sender, fun j _ => (S.deriveKeyPair (pathSecretAt S oSub j)).1, ctsOld⟩)
         sender fSub m le_rfl =
       encryptCopathLevels S (baseTree cs) sender fSub m le_rfl :=
-    encryptCopathLevels_congr_copath S sender fSub m le_rfl fun k hk =>
-      ⟨hcopEq k hk, congrArg PublicTreeNode.isBlank (hcopEq k hk) ▸ by simp [hcop cs k hk]⟩
+    encryptCopathLevels_congr_copath S sender fSub (hfull'.trans hfull.symm) m le_rfl fun k hk =>
+      ⟨hcopEq k hk, by simp [hcopEq, hcop]⟩
   rw [hupd]
   refine congrArg _ (funext fun ctsNew => ?_)
   have hextrEq := extractLevelEntries_congr sender m le_rfl ctsNew hcopEq
@@ -2115,6 +2329,7 @@ theorem eval_twoEpoch_wordTreeKEM_eq
     rw [val_pathSecretAt_wordTreeKEMScheme, hfVal]
   simp only [show wordTreeKEMScheme encaps decaps deriveKP treeKDF hlen n = S from rfl]
     at hpkOld hpkNew
+  simp only [hfull', pathPublicKey, pathRank_all, ↓reduceIte]
   rw [hextrEq, hpkOld, hpkNew, hoVal, hfVal, hcsVal]
 
 section HybridLemmas
@@ -2719,6 +2934,7 @@ private example (n : ℕ)
     obtain ⟨_, _, hb1⟩ := Option.bind_eq_some_iff.mp hp1
     obtain ⟨_, _, hb2⟩ := Option.bind_eq_some_iff.mp hb1
     obtain ⟨_, _, hchk⟩ := Option.bind_eq_some_iff.mp hb2
+    dsimp only at hchk
     split_ifs at hchk
     exact congrArg (fun x => x.1.priv.leaf) (Option.some.inj hchk).symm
   obtain ⟨_, _, cts1, _, hst1, _⟩ := (mem_support_treeKEMCreateCommit_some_iff (S := S)).mp hc1
@@ -2787,7 +3003,7 @@ private example :
     let S := otpTreeKEMScheme 1
     let leaf0 : LeafIndex 1 := ⟨0, by decide⟩
     let blankTree : PublicRatchetTree 1 (BitString 1) := ⟨fun _ => PublicTreeNode.blank⟩
-    let occupiedTree : PublicRatchetTree 1 (BitString 1) := ⟨fun _ => ⟨some (fun _ => false)⟩⟩
+    let occupiedTree : PublicRatchetTree 1 (BitString 1) := ⟨fun _ => ⟨some (fun _ => false), []⟩⟩
     let badPriv : MemberPrivateState 1 (BitString 1) :=
       ⟨leaf0, fun k _ => if k = 0 then some ⟨fun _ => true⟩ else none⟩
     (applyAddPublic blankTree leaf0 (fun _ => false)).isSome = true ∧
@@ -2795,7 +3011,7 @@ private example :
     ¬ MemberInvariant S occupiedTree badPriv := by
   refine ⟨rfl, rfl, fun hinv => ?_⟩
   obtain ⟨ns, s, hns, hkp⟩ :=
-    hinv.directKeyConsistent 0 (by decide) (fun _ => false) rfl
+    hinv.directKeyConsistent 0 (by decide) (fun _ => false) rfl (.inl rfl)
   obtain rfl := Option.some.inj hns.symm
   have h1 := congrFun (congrArg Prod.fst hkp) ⟨0, by decide⟩
   have h2 := congrFun (congrArg Prod.snd hkp) ⟨0, by decide⟩
@@ -2839,6 +3055,8 @@ private example {PK SK CT Secret : Type} [DecidableEq Secret]
     (S : TreeKEMScheme PK SK CT Secret) (tree : PublicRatchetTree 2 PK)
     (sInit0 sInit2 s0 s1 : Secret)
     {st1 st2 : MemberState 2 PK SK} {c1 c2 : TreeCommit 2 PK CT Secret}
+    (hf0 : pathMask tree ⟨0, by decide⟩ = fun _ => true)
+    (hf2 : pathMask st1.tree ⟨2, by decide⟩ = fun _ => true)
     (hc1 : some (st1, c1) ∈ (ProbComp.eval
       (treeKEMCreateCommit S ⟨tree, applyAddNewPrivate S ⟨0, by decide⟩ sInit0⟩ s0)).support)
     (hc2 : some (st2, c2) ∈ (ProbComp.eval
@@ -2851,7 +3069,8 @@ private example {PK SK CT Secret : Type} [DecidableEq Secret]
     (retainedPathSecretsAfterC2 2 (by decide)).map S.deriveCommitSecret = some c2.commitSecret := by
   obtain ⟨_, _, _, _, _, rfl⟩ := (mem_support_treeKEMCreateCommit_some_iff (S := S)).mp hc1
   obtain ⟨_, _, _, _, _, rfl⟩ := (mem_support_treeKEMCreateCommit_some_iff (S := S)).mp hc2
-  simp [lcaLevel, lcaLevelAux, pathSecretAt, Function.iterate_succ_apply']
+  simp [lcaLevel, lcaLevelAux, applyAddNewPrivate, hf0, hf2, pathSecretAt,
+    Function.iterate_succ_apply']
 
 private def brokenTreeKEMPCSAttacker (treeKDF : List Bool → List Bool → List Bool) :
     TreeKEMPCSAdversary := fun n view =>
@@ -2912,6 +3131,7 @@ private example {PK SK CT Secret : Type} [DecidableEq PK] [DecidableEq Secret]
     {tree : PublicRatchetTree 2 PK} {removedPriv : MemberPrivateState 2 SK}
     (hleaf : removedPriv.leaf = ⟨0, by decide⟩)
     (hinv : MemberInvariant S tree removedPriv)
+    (hclean : (tree.node (directNode ⟨0, by decide⟩ 1 (by decide))).unmergedLeaves = [])
     (hparentPop : (tree.node (directNode ⟨0, by decide⟩ 1 (by decide))).isBlank = false)
     (hupdaterPop : (tree.node (leafPos ⟨2, by decide⟩)).isBlank = false)
     (sUpdater0 s0 : Secret) :
@@ -2942,6 +3162,7 @@ private example {PK SK CT Secret : Type} [DecidableEq PK] [DecidableEq Secret]
     exact Option.isSome_iff_exists.mp
       (by simpa [PublicTreeNode.isBlank, Bool.not_eq_true'] using hparentPop)
   obtain ⟨ns1, sec1, hns1, hkp1⟩ := hinv.directKeyConsistent 1 (by decide) pk1 hpk1
+    (by simp [hleaf, hclean])
   have hpkEq1 : pk1 = (S.deriveKeyPair sec1).1 := congrArg Prod.fst hkp1
   have hskEq1 : ns1.secretKey = (S.deriveKeyPair sec1).2 := congrArg Prod.snd hkp1
   have hpkBroken : (brokenTree.node (copathNode updater 1 (by decide))).publicKey = some pk1 := by
@@ -2956,16 +3177,20 @@ private example {PK SK CT Secret : Type} [DecidableEq PK] [DecidableEq Secret]
     simp only [exp, treeKEMCreateCommit_of_active (S := S) s0 hactSend rfl, pmf_norm]
     refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun cts hcts =>
       ?_).trans (PMF.bind_const _ _)
-    supp_cases hcts [encryptCopathLevels] with ⟨prev0, _, lvl1, hlvl1, rfl⟩
+    supp_cases hcts [encryptCopathLevels_succ] with ⟨prev0, _, lvl1, hlvl1, rfl⟩
     dsimp only [senderSt, applyAddNewPrivate] at hlvl1
-    rw [resolution_of_isBlank_false _ hnbBroken, encryptToResolution, encryptToResolution,
+    have hem : (brokenTree.node (copathNode updater 1 (by decide))).unmergedLeaves = [] := by
+      rw [hcopEq]
+      simpa [brokenTree, brokenNoBlankRemove, hnotLeaf, removedLeaf] using hclean
+    rw [resolution_singleton _ hnbBroken hem, encryptToResolution, encryptToResolution,
       pure_bind, hpkBroken] at hlvl1
     supp_cases hlvl1 with ⟨ct1, hct1, rfl⟩
     rw [hpkEq1] at hct1
-    have hdec1 : S.decryptPathSecret ns1.secretKey ct1 = some (pathSecretAt S s0 2) := by
+    let last := pathRank (pathMask brokenTree updater) 2
+    have hdec1 : S.decryptPathSecret ns1.secretKey ct1 = some (pathSecretAt S s0 last) := by
       rw [hskEq1]
-      exact hS sec1 (pathSecretAt S s0 2) ct1 hct1
-    have hrej (pks : (k : ℕ) → k ≤ 2 → PK)
+      exact hS sec1 (pathSecretAt S s0 last) ct1 hct1
+    have hrej (pks : (k : ℕ) → k ≤ 2 → Option PK)
         (c : (k : ℕ) → k < 2 → List (EncryptedNodeSecret 2 CT)) :
         treeKEMProcessCommit S removedSt ⟨senderSt.priv.leaf, pks, c⟩ = none := by
       unfold treeKEMProcessCommit
@@ -2978,7 +3203,8 @@ private example {PK SK CT Secret : Type} [DecidableEq PK] [DecidableEq Secret]
         rw [hleaf]
         simp [brokenTree, brokenNoBlankRemove, removedLeaf]
       exact ite_eq_left hbl
-    simp [hrej, recoverWithRetainedKey, hns1, hdec1]
+    simp [hrej, recoverWithRetainedKey, hns1, hdec1, show last =
+      pathRank (pathMask senderSt.tree senderSt.priv.leaf) 2 from rfl]
   rw [heq, Game.advantage_pure_false, Game.succProbability]
   simp
 
@@ -2994,7 +3220,7 @@ private example {PK SK CT Secret : Type} [DecidableEq PK]
     (hAliceLeaf : alicePriv0.leaf = ⟨0, by decide⟩)
     (hMalloryLeaf : malloryPriv0.leaf = ⟨1, by decide⟩)
     (hMalloryAct : (tree0.node (leafPos ⟨1, by decide⟩)).isBlank = false)
-    (forgedPks : (k : ℕ) → k ≤ 1 → PK)
+    (forgedPks : (k : ℕ) → k ≤ 1 → Option PK)
     (forgedCts : (k : ℕ) → k < 1 → List (EncryptedNodeSecret 1 CT)) :
     let malloryLeaf : LeafIndex 1 := ⟨1, by decide⟩
     let postTree := applyRemovePublic tree0 malloryLeaf

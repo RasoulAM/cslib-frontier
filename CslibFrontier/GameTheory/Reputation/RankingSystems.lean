@@ -40,8 +40,9 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007], building on
     `substochPageRank_unique`, p. 689).
   * `pageRankRep ε G := substochPageRank ε G.outNormalize` is symmetric (`isSymmetric_pageRankRep`)
     and nontrivial (`isNontrivial_pageRankRep`), hence neither rank-sybilproof nor
-    `K`-rank-sybilproof (`not_isRankSybilproof_pageRankRep`, `not_isKRankSybilproof_pageRankRep`,
-    p. 692), and not rank-strategyproof (`not_isRankStrategyproof_pageRankRep`, §27.5.1, p. 690,
+    `K`-rank-sybilproof (`not_isRankSybilproof_pageRankRep`, `not_isKRankSybilproof_pageRankRep`;
+    Theorems 27.5, p. 691, and 27.7, pp. 691-692, applied to PageRank on p. 692), and not
+    rank-strategyproof (`not_isRankStrategyproof_pageRankRep`, §27.5.1, p. 690,
     also witnessed explicitly by dropping an outgoing edge to a higher-ranked node in
     `pageRankRep_dropEdge_strict_flip`).
   * Raising a single entry between substochastic weight matrices never lowers the rank of its
@@ -352,14 +353,14 @@ theorem isNontrivial_pageRankRep {ε : ℝ} (hε₀ : 0 < ε) (hε₁ : ε < 1) 
   nlinarith
 
 /-- **PageRank is not `K`-rank-sybilproof** for any `1 ≤ K` and `0 < ε < 1`
-([FriedmanResnickSami2007, §27.5.2, Theorem 27.7, p. 692]). -/
+([FriedmanResnickSami2007, §27.5.2, Theorem 27.7, pp. 691-692; PageRank remark, p. 692]). -/
 theorem not_isKRankSybilproof_pageRankRep {K : ℕ} (hK : 1 ≤ K) {ε : ℝ}
     (hε₀ : 0 < ε) (hε₁ : ε < 1) : ¬ GlobalRepFn.IsKRankSybilproof K (pageRankRep ε) :=
   GlobalRepFn.not_isKRankSybilproof_of_isSymmetric hK (isSymmetric_pageRankRep ε)
     (isNontrivial_pageRankRep hε₀ hε₁)
 
 /-- **PageRank is not rank-sybilproof** for `0 < ε < 1` ([FriedmanResnickSami2007, §27.5.2,
-Theorem 27.5, p. 692]). -/
+Theorem 27.5, p. 691; PageRank remark, p. 692]). -/
 theorem not_isRankSybilproof_pageRankRep {ε : ℝ} (hε₀ : 0 < ε) (hε₁ : ε < 1) :
     ¬ GlobalRepFn.IsRankSybilproof (pageRankRep ε) :=
   GlobalRepFn.not_isRankSybilproof_of_isSymmetric (isSymmetric_pageRankRep ε)

@@ -92,6 +92,66 @@ private theorem first_zero {A : List ℤ} (h : ofCoeffList A = 0) :
   have he := congrArg (fun p : Polynomial ℤ => p.coeff i) h
   simpa [coeff_ofCoeffList, List.getD_eq_getElem?_getD, hi] using he
 
+open Cslib.ForMathlib.Polynomial.CoeffList in
+-- The determinant algorithm truncates the entries before evaluating the minor.
+-- Two equal first coordinates still give equal rows after this truncation.
+private theorem nodup_of_score {A : ι → ρ → List ℤ} {e : ι × ρ}
+    (h : score A d xs e ≠ OrderDual.toDual ((xs.length + 1) * d + 1)) :
+    ((xs ++ [e]).map Prod.fst).Nodup := by
+  let M := block A (xs ++ [e])
+  let T := M.map (truncJet (d + 1))
+  have rep := Determinant.rep_det (Equiv.refl _) (d := d) (A := T) (M := T.map ofCoeffList)
+    (fun _ _ => rfl) (fun i j => by
+      simpa only [T, Matrix.map_apply, length_truncJet, Nat.add_sub_cancel] using
+        natDegree_ofCoeffList_le (T i j))
+  simp only [T, Determinant.det_truncJet] at rep
+  apply List.pairwise_iff_getElem.mpr
+  simp only [List.length_map, List.getElem_map]
+  intro i j hi hj hij he
+  have hz : (T.map ofCoeffList).det = 0 := by
+    apply Matrix.det_zero_of_row_eq (i := ⟨i, hi⟩) (j := ⟨j, hj⟩) (Fin.ne_of_lt hij)
+    funext k
+    simp only [T, M, Matrix.map_apply, block, List.get_eq_getElem, he]
+  apply h
+  change OrderDual.toDual ((Determinant.det (Equiv.refl _) d M).findIdx (· != 0)) = _
+  simp only [first_zero (rep.trans hz), Determinant.length_det, List.length_append,
+    List.length_singleton]
+
+private theorem grow_spec (n d : ℕ) (l : List (ι × ρ)) (A : ι → ρ → List ℤ) :
+    let ys := (grow A d l)^[n] []
+    ys ⊆ l ∧ (ys.map Prod.fst).Nodup := by
+  induction n with
+  | zero => exact ⟨List.nil_subset _, List.nodup_nil⟩
+  | succ n ih =>
+    rw [Function.iterate_succ_apply']
+    generalize (grow A d l)^[n] [] = ys at ih ⊢
+    simp only [grow, extend]
+    cases h : (l.argmax (score A d ys)).filter
+        (fun e => decide (score A d ys e ≠ OrderDual.toDual ((ys.length + 1) * d + 1))) with
+    | none => simpa only [Option.toList_none, List.append_nil] using ih
+    | some e =>
+      obtain ⟨hm, hs⟩ := Option.filter_eq_some_iff.mp h
+      exact ⟨List.append_subset.mpr ⟨ih.1, by simpa using List.argmax_mem hm⟩,
+        nodup_of_score (of_decide_eq_true hs)⟩
+
+/-- Every selected label comes from the input list, even when the entries
+are truncated or the list omits some crossed pairs. -/
+theorem run_subset [DecidableEq ι] (n d : ℕ) (l : List (ι × ρ)) (A : ι → ρ → List ℤ) :
+    run n d l A ⊆ (l.map Prod.fst).toFinset :=
+  fun _ h => List.mem_toFinset.mpr
+    (List.map_subset Prod.fst (grow_spec n d l A).1 (List.mem_toFinset.mp h))
+
+/-- Each step can add at most one label, even with truncated entries or repeated pairs. -/
+theorem card_run_le [DecidableEq ι] (n d : ℕ) (l : List (ι × ρ)) (A : ι → ρ → List ℤ) :
+    (run n d l A).card ≤ n := by
+  refine (List.toFinset_card_le _).trans ?_
+  rw [List.length_map]
+  induction n with
+  | zero => exact le_rfl
+  | succ n ih =>
+    rw [Function.iterate_succ_apply', grow, extend, List.length_append]
+    exact Nat.add_le_add ih Option.length_toList_le
+
 private theorem first_nonzero {A : List ℤ} {p : Polynomial ℤ} (h : ofCoeffList A = p)
     (hp : p ≠ 0) :
     A.findIdx (· != 0) = p.natTrailingDegree ∧ p.natTrailingDegree < A.length := by
@@ -365,7 +425,7 @@ private lemma extend_poly {l xs : α → List β} {w : α → β → ℕ} {d : �
 /-- For a list of coded candidates, compute the sequence of pivot codes with ties
 resolved in input order. A code need only support crossed entry lookup for candidates
 in the list. Labels may depend on the instance, and need no computable equality test.
-The conclusion identifies the set of first coordinates with the result of the scan. -/
+The first coordinates enumerate the result of the scan without repetitions. -/
 theorem exists_computableInPolyTime_run {I P : α → Type} [∀ x, DecidableEq (I x)]
     (A : (x : α) → I x → P x → List ℤ) (l : (x : α) → List (I x × P x))
     (key : ∀ x, I x × P x → β) {d n : α → ℕ}
@@ -377,7 +437,8 @@ theorem exists_computableInPolyTime_run {I P : α → Type} [∀ x, DecidableEq 
     (ha : ∀ x, ∀ i ∈ l x, ∀ j ∈ l x, read x (key x i) (key x j) = A x i.1 j.2) :
     ∃ ys : (x : α) → List (I x × P x),
       ComputableInPolyTime (fun x => (ys x).map (key x)) enc (encList code) ∧
-      ∀ x, ys x ⊆ l x ∧ ((ys x).map Prod.fst).toFinset = run (n x) (d x) (l x) (A x) := by
+      ∀ x, ys x ⊆ l x ∧ ((ys x).map Prod.fst).Nodup ∧
+        ((ys x).map Prod.fst).toFinset = run (n x) (d x) (l x) (A x) := by
   let L (x : α) := (l x).map (key x)
   let step (x : α) (xs : List β) :=
     extend (d x) (L x) xs (fun e => OrderDual.toDual (grade (read x) (d x) xs e))
@@ -406,19 +467,17 @@ theorem exists_computableInPolyTime_run {I P : α → Type} [∀ x, DecidableEq 
   have hc := iterateWithInput_of_bounded_growth (step := step) hn (const []) hs
     (growth := fun x => 2 * (encList code (L x)).length + 1) ⟨by growth_poly, hlen⟩
   let Y (x : α) (i : ℕ) := (grow (A x) (d x) (l x))^[i] []
-  have inv (x : α) (i : ℕ) : Y x i ⊆ l x ∧ (step x)^[i] [] = (Y x i).map (key x) := by
+  have spec (x : α) (i : ℕ) := grow_spec i (d x) (l x) (A x)
+  have inv (x : α) (i : ℕ) : (step x)^[i] [] = (Y x i).map (key x) := by
     induction i with
-    | zero => exact ⟨List.nil_subset _, rfl⟩
+    | zero => rfl
     | succ i ih =>
       rw [show Y x (i + 1) = grow (A x) (d x) (l x) (Y x i) from
-        Function.iterate_succ_apply' _ _ _, Function.iterate_succ_apply', ih.2]
-      refine ⟨List.append_subset.mpr ⟨ih.1, ?_⟩,
-        extend_map _ _ _ _ _ (grade_eq _ _ (ha x) ih.1)⟩
-      intro a h
-      simp only [Option.mem_toList, Option.filter_eq_some_iff] at h
-      exact List.argmax_mem h.1
-  refine ⟨fun x => Y x (n x), hc.of_enc_eq (fun x => ?_), fun x => ⟨(inv x _).1, rfl⟩⟩
-  exact congrArg (encList code) (inv x _).2.symm
+        Function.iterate_succ_apply' _ _ _, Function.iterate_succ_apply', ih]
+      exact extend_map _ _ _ _ _ (grade_eq _ _ (ha x) (spec x i).1)
+  refine ⟨fun x => Y x (n x), hc.of_enc_eq (fun x => ?_),
+    fun x => ⟨(spec x _).1, (spec x _).2, rfl⟩⟩
+  exact congrArg (encList code) (inv x _).symm
 
 end Computation
 

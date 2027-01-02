@@ -540,7 +540,7 @@ theorem not_isQuasirandomGroup_two_of_commGroup (G : Type u)
   have hf_ne : f ≠ 0 := fun h0 => (one_ne_zero : (1 : ℂ) ≠ 0) <| by
     simpa only [f, ofMul_one, AddChar.map_zero_eq_one, Pi.zero_apply] using congrFun h0 1
   have hW_ne : W ≠ ⊥ := fun hbot =>
-    hf_ne ((Submodule.mem_bot ℂ).mp (hbot ▸ Submodule.subset_span (Set.mem_singleton f)))
+    hf_ne ((Submodule.mem_bot ℂ).mp (hbot ▸ Submodule.subset_span (Set.mem_singleton_self f)))
   have hW_aug : W ≤ groupAugSpace ℂ G := by
     rw [Submodule.span_le, Set.singleton_subset_iff]
     change ∑ g : G, ψ (Additive.ofMul g) = 0

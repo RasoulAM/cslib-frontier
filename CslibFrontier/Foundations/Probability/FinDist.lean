@@ -30,10 +30,11 @@ while `FinDist.toPMF`, `FinDist.ofPMF`, and `FinDist.toReal` provide a faithful 
 ## Main definitions
 
 * `Cslib.Probability.FinDist`: finite probability distribution on `α` with masses in `R`.
-* `Cslib.Probability.FinDist.expect`, `Cslib.Probability.FinDist.prob`,
+* `Cslib.Probability.FinDist.expect`, `Cslib.Probability.FinDist.variance`,
+  `Cslib.Probability.FinDist.prob`,
   `Cslib.Probability.FinDist.probBool`, `Cslib.Probability.FinDist.agreeProb`,
-  `Cslib.Probability.FinDist.cov`: expectation, event probability, Boolean acceptance/agreement
-  probabilities, and Boolean covariance.
+  `Cslib.Probability.FinDist.cov`: expectation, variance, event probability, Boolean
+  acceptance/agreement probabilities, and Boolean covariance.
 * `Cslib.Probability.FinDist.point`, `Cslib.Probability.FinDist.uniform`,
   `Cslib.Probability.FinDist.map`, `Cslib.Probability.FinDist.prod`,
   `Cslib.Probability.FinDist.pi`, `Cslib.Probability.FinDist.bind`,
@@ -44,6 +45,9 @@ while `FinDist.toPMF`, `FinDist.ofPMF`, and `FinDist.toReal` provide a faithful 
 
 ## Main results
 
+* `Cslib.Probability.FinDist.variance_eq_expect_sq_sub_sq`,
+  `Cslib.Probability.FinDist.sq_expect_le_expect_sq`: variance expansion and quadratic Jensen
+  inequality `E_D[g]² ≤ E_D[g²]`.
 * `Cslib.Probability.FinDist.prob_exists_finset_le`, `Cslib.Probability.FinDist.prob_exists_le`:
   finite union bounds.
 * `Cslib.Probability.FinDist.markov`, `Cslib.Probability.FinDist.markov_le`,
@@ -161,6 +165,44 @@ theorem expect_mono (D : FinDist R α) {g₁ g₂ : α → R} (h : ∀ x, g₁ x
   Finset.sum_le_sum fun x _ => mul_le_mul_of_nonneg_left (h x) (D.nonneg x)
 
 end ExpectOrdered
+
+/-! ### Variance -/
+
+/-- Variance `E_D[(g - E_D[g])²]` of an `R`-valued observable under `D`. -/
+@[expose] def variance {R α : Type*} [Ring R] [LE R] [Fintype α]
+    (D : FinDist R α) (g : α → R) : R :=
+  D.expect fun x => (g x - D.expect g) ^ 2
+
+/-- Variance is nonnegative. -/
+theorem variance_nonneg {R α : Type*} [Ring R] [LinearOrder R] [IsStrictOrderedRing R]
+    [Fintype α] (D : FinDist R α) (g : α → R) :
+    0 ≤ D.variance g :=
+  D.expect_nonneg fun _ => sq_nonneg _
+
+scoped grind_pattern variance_nonneg => D.variance g
+
+@[simp]
+theorem variance_const {R α : Type*} [Ring R] [LE R] [Fintype α]
+    (D : FinDist R α) (c : R) :
+    D.variance (fun _ => c) = 0 := by
+  simp [variance, D.expect_const]
+
+/-- Variance equals `E_D[g²] - E_D[g]²`. -/
+@[scoped grind =]
+theorem variance_eq_expect_sq_sub_sq {R α : Type*} [CommRing R] [LE R] [Fintype α]
+    (D : FinDist R α) (g : α → R) :
+    D.variance g = D.expect (fun x => g x ^ 2) - D.expect g ^ 2 := by
+  have h : (fun x => (g x - D.expect g) ^ 2) =
+      fun x => g x ^ 2 - 2 * D.expect g * g x + D.expect g ^ 2 :=
+    funext fun _ => by ring
+  rw [variance, h, D.expect_add, D.expect_sub, D.expect_const_mul, D.expect_const]
+  ring
+
+/-- Cauchy-Schwarz / Jensen inequality for a finite distribution: `E_D[g]² ≤ E_D[g²]`. -/
+theorem sq_expect_le_expect_sq {R α : Type*} [CommRing R] [LinearOrder R] [IsStrictOrderedRing R]
+    [Fintype α] (D : FinDist R α) (g : α → R) :
+    D.expect g ^ 2 ≤ D.expect (fun x => g x ^ 2) :=
+  sub_nonneg.mp (D.variance_eq_expect_sq_sub_sq g ▸ D.variance_nonneg g)
 
 /-! ### Event and Boolean probabilities -/
 

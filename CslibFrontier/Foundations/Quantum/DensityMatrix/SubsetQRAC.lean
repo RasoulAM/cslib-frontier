@@ -211,7 +211,7 @@ private theorem entropy_sub_sum_binEntropy_le_holevoInformation_fin
           holevoInformation μ ρ
   | 0, μ, ρ, hρ, _ => by
     have hent : PMF.entropy μ = 0 :=
-      PMF.entropy_eq_zero_of_subsingleton_support μ Set.subsingleton_of_subsingleton
+      (PMF.entropy_eq_zero_iff μ).2 Set.subsingleton_of_subsingleton
     simp only [hent, Finset.univ_eq_empty, Finset.sum_empty, sub_zero]
     exact holevoInformation_nonneg μ hρ
   | N + 1, μ, ρ, hρ, M => by

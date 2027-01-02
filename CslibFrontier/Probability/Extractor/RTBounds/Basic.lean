@@ -19,6 +19,7 @@ import CslibFrontier.Foundations.Data.Finset.PaleyZygmund
 import CslibFrontier.Foundations.Data.Nat.Choose
 import CslibFrontier.Probability.BitString.Rademacher
 import CslibFrontier.Probability.Divergence.Pi
+import CslibFrontier.Probability.PMF.Coin.Moments
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Variance
 import CslibFrontier.Probability.Product.Estimator
@@ -35,9 +36,6 @@ import Mathlib.Tactic.Ring
 Supporting discrete probability and binomial estimates for Radhakrishnan–Ta-Shma
 lower bounds [RadhakrishnanTaShma2000]:
 
-* Expectation and variance of weighted `bitVal` sums under independent biased coins
-  (`sum_pi_coin_bitVal_mean`, `sum_pi_coin_bitVal_var`), via
-  `Cslib.Probability.PMF.sum_pi_mul_sum` and `Cslib.Probability.PMF.sum_pi_mul_sum_sq_of_mean_zero`.
 * KL upper bound for coordinate-tilted fair coins (`kl_pi_coin_uniform`), via
   `Cslib.Probability.PMF.sum_mul_log_div_pi`.
 * Symmetrized Bernoulli Khintchine lower bound (`symmetrize_bernoulli_khintchine`), via
@@ -55,11 +53,9 @@ lower bounds [RadhakrishnanTaShma2000]:
 
 ## Main results
 
-* `Cslib.Probability.RTBounds.sum_pi_coin_bitVal_mean`,
-  `Cslib.Probability.RTBounds.sum_pi_coin_bitVal_var`,
-  `Cslib.Probability.RTBounds.halfMeanCoin_mul_card`,
-  `Cslib.Probability.RTBounds.bernoulli_card_lt_half_mean_prob`: biased-coin expectation,
-  variance, and under-half-mean subset tail.
+* `Cslib.Probability.RTBounds.halfMeanCoin_mul_card`,
+  `Cslib.Probability.RTBounds.bernoulli_card_lt_half_mean_prob`: biased-coin parameter identity
+  and under-half-mean subset tail.
 * `Cslib.Probability.RTBounds.kl_pi_coin_uniform`: tilted-coin KL divergence upper bound.
 * `Cslib.Probability.RTBounds.rademacher_one_sided_tail_ge`: Rademacher fourth-moment
   Paley–Zygmund one-sided tail bound.
@@ -86,32 +82,6 @@ open Cslib.BitString Cslib.Probability Cslib.Probability.PMF Finset
 open scoped BigOperators
 
 section ProductBernoulli
-
-/-- Mean of a weighted sum of `bitVal` indicators under `PMF.pi fun _ => PMF.coin q`. -/
-lemma sum_pi_coin_bitVal_mean {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (q : unitInterval) (w : ι → ℝ) :
-    ∑ x : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) x).toReal *
-        (∑ i, w i * bitVal ℝ (x i)) =
-      (q : ℝ) * ∑ i, w i := by
-  rw [sum_pi_mul_sum (fun _ => PMF.coin q) (fun i b => w i * bitVal ℝ b), Finset.mul_sum]
-  exact Finset.sum_congr rfl fun i _ => by simp [PMF.coin_apply_toReal]
-
-/-- Variance of a weighted sum of `bitVal` indicators under `PMF.pi fun _ => PMF.coin q`. -/
-lemma sum_pi_coin_bitVal_var {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (q : unitInterval) (w : ι → ℝ) :
-    ∑ x : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) x).toReal *
-        (∑ i, w i * (bitVal ℝ (x i) - (q : ℝ))) ^ 2 =
-      (q : ℝ) * (1 - (q : ℝ)) * ∑ i, (w i) ^ 2 := by
-  rw [sum_pi_mul_sum_sq_of_mean_zero (fun _ => PMF.coin q)
-      (fun i b => w i * (bitVal ℝ b - (q : ℝ))) fun i => by
-        simp only [Fintype.sum_bool, PMF.coin_apply_toReal, bitVal_true, bitVal_false,
-          Bool.false_eq_true, ↓reduceIte]
-        ring,
-    Finset.mul_sum]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  simp only [Fintype.sum_bool, PMF.coin_apply_toReal, bitVal_true, bitVal_false,
-    Bool.false_eq_true, ↓reduceIte]
-  ring
 
 private lemma sum_pi_coin_unique_hit {ι : Type*} [Fintype ι] [DecidableEq ι]
     (q : unitInterval) (H : Finset ι) {i : ι} (hiH : i ∈ H) :

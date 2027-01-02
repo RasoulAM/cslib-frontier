@@ -13,6 +13,7 @@ public import Mathlib.Algebra.Order.Floor.Div
 public import Mathlib.Data.Matrix.Mul
 import CslibFrontier.Foundations.Data.Code.GriesmerBound
 import CslibFrontier.Foundations.LinearAlgebra.FiniteCount
+import Mathlib.Combinatorics.Pigeonhole
 
 /-!
 # Residual codes, the Griesmer bound, and simplex codes
@@ -134,6 +135,58 @@ theorem le_minDist_residualLinear {ι F : Type*} [Fintype ι] [Field F] [Fintype
   refine Nat.cast_le.2 ((ceilDiv_le_iff_le_mul Fintype.card_pos).2 ?_)
   omega
 
+private theorem mem_span_singleton_of_residual_eq_zero {ι F : Type*} [Fintype ι] [Field F]
+    [Fintype F] [DecidableEq F] {C : Submodule F (ι → F)} {x c : ι → F}
+    (hx : x ∈ C) (hc : c ∈ C) {d : ℕ} (hd : (d : ℕ∞) ≤ minDist (C : Set (ι → F)))
+    (hw : (Fintype.card F - 1) * hammingNorm c < Fintype.card F * d)
+    (hzero : x ∘ (Subtype.val : {i : ι // c i = 0} → ι) = 0) :
+    x ∈ F ∙ c := by
+  by_contra hnot
+  have hsum := card_mul_le_of_forall_sub_smul_ne_zero hx hc hd fun a h0 =>
+    hnot (Submodule.mem_span_singleton.mpr ⟨a, (sub_eq_zero.mp h0).symm⟩)
+  rw [hzero, hammingNorm_zero, mul_zero, zero_add] at hsum
+  exact (not_le_of_gt hw) hsum
+
+/-- A residual word admits a lift whose weight on the deleted positions is at
+most `wt(c) - ceil(wt(c)/q)`, [Roth2006], Chapter 4, Problem 4.3(3), p. 119. -/
+theorem exists_residual_lift_hammingNorm_support_le {ι F : Type*} [Fintype ι]
+    [Field F] [Fintype F] [DecidableEq F] {C : Submodule F (ι → F)} {c : ι → F} (hc : c ∈ C)
+    {y : {i : ι // c i = 0} → F} (hy : y ∈ residualLinear C c) :
+    ∃ x ∈ C, x ∘ (Subtype.val : {i : ι // c i = 0} → ι) = y ∧
+      hammingNorm (x ∘ (Subtype.val : {i : ι // c i ≠ 0} → ι)) ≤
+        hammingNorm c - hammingNorm c ⌈/⌉ Fintype.card F := by
+  classical
+  obtain ⟨z, hz, hzy⟩ := mem_residualLinear.mp hy
+  let I := {i : ι // c i ≠ 0}
+  let f (i : I) := z i / c i
+  let m := hammingNorm c ⌈/⌉ Fintype.card F
+  have hcard : Fintype.card I = hammingNorm c := by
+    simp only [I, Fintype.card_subtype, hammingNorm]
+  have hchoose : ∃ a, m ≤ (univ.filter fun i : I => f i = a).card := by
+    by_cases hm : 0 < m
+    · have hlt : Fintype.card F * (m - 1) < Fintype.card I := by
+        rw [hcard]
+        exact lt_of_not_ge fun h =>
+          (by omega : ¬ m ≤ m - 1) ((ceilDiv_le_iff_le_mul Fintype.card_pos).mpr h)
+      obtain ⟨a, ha⟩ := Fintype.exists_lt_card_fiber_of_mul_lt_card (f := f) hlt
+      exact ⟨a, by omega⟩
+    · exact ⟨0, by omega⟩
+  obtain ⟨a, ha⟩ := hchoose
+  let x := z - a • c
+  refine ⟨x, C.sub_mem hz (C.smul_mem a hc), ?_, ?_⟩
+  · funext i
+    simpa only [x, Function.comp_apply, Pi.sub_apply, Pi.smul_apply, smul_eq_mul,
+      i.property, mul_zero, sub_zero] using congrFun hzy i
+  · have hzero (i : I) : (x ∘ Subtype.val) i = 0 ↔ f i = a := by
+      simp only [x, f, Function.comp_apply, Pi.sub_apply, Pi.smul_apply, smul_eq_mul,
+        sub_eq_zero, div_eq_iff i.property, mul_comm a]
+    have hpart := card_filter_add_card_filter_not (s := (univ : Finset I))
+      (fun i => (x ∘ Subtype.val) i = 0)
+    rw [card_univ, hcard, show (univ.filter fun i : I => (x ∘ Subtype.val) i = 0) =
+      univ.filter (fun i : I => f i = a) from filter_congr fun i _ => hzero i] at hpart
+    exact (Nat.eq_sub_of_add_eq ((Nat.add_comm _ _).trans hpart)).trans_le
+      (Nat.sub_le_sub_left ha _)
+
 /-- **Dimension of a residual code**: if `C` has minimum distance at least `d` over a finite field
 `F` of size `q = |F|` and `c ∈ C` is a nonzero codeword with `(q - 1) * wt(c) < q * d`, then
 `dim_F (residualLinear C c) + 1 = dim_F C`. -/
@@ -150,16 +203,40 @@ theorem finrank_residualLinear_add_one {ι F : Type*} [Fintype ι] [Field F] [Fi
         Subtype.exists, exists_prop, mem_residualLinear]
       rfl
   have hker : LinearMap.ker resMap = F ∙ (⟨c, hc⟩ : C) := le_antisymm
-    (fun xSub hxker => by_contra fun hx_not => by
-      have hsum_ge := card_mul_le_of_forall_sub_smul_ne_zero xSub.property hc hd fun a h0 =>
-        hx_not (Submodule.mem_span_singleton.2 ⟨a, Subtype.ext (sub_eq_zero.1 h0).symm⟩)
-      rw [show xSub.val ∘ (Subtype.val : {i : ι // c i = 0} → ι) = 0 from hxker,
-        hammingNorm_zero, mul_zero, zero_add] at hsum_ge
-      omega)
+    (fun xSub hxker => by
+      obtain ⟨a, ha⟩ := Submodule.mem_span_singleton.mp
+        (mem_span_singleton_of_residual_eq_zero xSub.property hc hd hw hxker)
+      exact Submodule.mem_span_singleton.mpr ⟨a, Subtype.ext ha⟩)
     ((Submodule.span_singleton_le_iff_mem _ _).2 (funext fun i => i.property))
   have hrn := LinearMap.finrank_range_add_finrank_ker resMap
   rwa [hrange, hker, finrank_span_singleton (show (⟨c, hc⟩ : C) ≠ 0 from
     fun h => hc0 (congrArg Subtype.val h))] at hrn
+
+/-- Every nonempty residual fiber consists of the translates of one lift by scalar
+multiples of the residual word, so it contains exactly `q` codewords.
+When the puncturing word has minimum nonzero weight this gives [Roth2006], Problem 4.3(2). -/
+theorem card_residual_fiber {ι F : Type*} [Fintype ι] [Field F] [Fintype F] [DecidableEq F]
+    {C : Submodule F (ι → F)} {c : ι → F} (hc : c ∈ C) (hc0 : c ≠ 0) {d : ℕ}
+    (hd : (d : ℕ∞) ≤ minDist (C : Set (ι → F)))
+    (hw : (Fintype.card F - 1) * hammingNorm c < Fintype.card F * d)
+    {y : {i : ι // c i = 0} → F} (hy : y ∈ residualLinear C c) :
+    Nat.card {x : C // x.val ∘ (Subtype.val : {i : ι // c i = 0} → ι) = y} = Fintype.card F := by
+  classical
+  let resMap : C →ₗ[F] ({i : ι // c i = 0} → F) :=
+    (LinearMap.funLeft F F (Subtype.val : {i : ι // c i = 0} → ι)).comp C.subtype
+  let _ := Fintype.ofFinite C
+  let _ := Fintype.ofFinite (LinearMap.ker resMap)
+  have hrange : LinearMap.range resMap = residualLinear C c := by
+    ext z
+    simp only [resMap, LinearMap.mem_range, LinearMap.comp_apply, Submodule.coe_subtype,
+      Subtype.exists, exists_prop, mem_residualLinear]
+    rfl
+  have hdim := finrank_residualLinear_add_one hc hc0 hd hw
+  rw [← hrange] at hdim hy
+  change Nat.card {x : C // resMap x = y} = Fintype.card F
+  rw [Nat.card_eq_fintype_card, Fintype.card_subtype,
+    LinearMap.card_filter_eq_card_ker resMap (LinearMap.mem_range.mp hy),
+    LinearMap.card_ker_eq_pow_sub_finrank, ← hdim, Nat.add_sub_cancel_left, pow_one]
 
 /-! ### The Griesmer bound -/
 
@@ -183,6 +260,34 @@ theorem add_sub_one_le_sum_ceilDiv_pow {d k q : ℕ} (hd : 1 ≤ d) (hk : 1 ≤ 
     Nat.pos_of_ne_zero fun h0 => by
       have := (ceilDiv_le_iff_le_mul (pow_pos (by omega) (i + 1))).1 h0.le
       omega)) d
+
+/-- The Griesmer sum implies the linear Plotkin bound [GuruswamiRudraSudan2025,
+Exercise 4.19]. With `q ^ k` codewords, substituting a block length `n` for the
+sum gives `q ^ k * (q * d - (q - 1) * n) ≤ q * d`. -/
+theorem plotkin_le_sum_ceilDiv_pow {q : ℕ} (k d : ℕ) :
+    q ^ k * (q * d) ≤ q ^ k * (q - 1) * (∑ i ∈ range k, d ⌈/⌉ q ^ i) + q * d := by
+  by_cases hq : 1 ≤ q
+  case neg => simp [show q = 0 by omega]
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    have hc : d ≤ q ^ k * (d ⌈/⌉ q ^ k) :=
+      (ceilDiv_le_iff_le_mul (pow_pos hq k)).mp le_rfl
+    have he := Nat.mul_le_mul_left (q * (q - 1)) hc
+    rw [sum_range_succ, pow_succ]
+    calc
+      _ = q * (q ^ k * (q * d)) := by ring
+      _ ≤ q * (q ^ k * (q - 1) * (∑ i ∈ range k, d ⌈/⌉ q ^ i) + q * d) :=
+        Nat.mul_le_mul_left q ih
+      _ = q ^ k * q * (q - 1) * (∑ i ∈ range k, d ⌈/⌉ q ^ i) +
+          q * (q - 1) * d + q * d := by
+        have h : q * (q - 1) * d + q * d = q * (q * d) := by
+          rw [← add_mul, ← mul_add_one, Nat.sub_add_cancel hq, mul_assoc]
+        rw [add_assoc, h]
+        ring
+      _ ≤ _ := by
+        rw [mul_add, add_assoc, add_assoc]
+        exact Nat.add_le_add_left (Nat.add_le_add_right (he.trans_eq (by ring)) _) _
 
 /-! ### `$q$-ary simplex codes and tightness of the Griesmer bound -/
 

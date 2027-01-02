@@ -59,7 +59,8 @@ the forward-affine gates and the restrictions described in `Garbling.Switch.Basi
 * `Cslib.Crypto.Garbling.Switch.garbleGates`, `Cslib.Crypto.Garbling.Switch.garbleWith`,
   `Cslib.Crypto.Garbling.Switch.garble`: garbling with given and with uniform randomness.
 * `Cslib.Crypto.Garbling.Switch.evalGates`, `Cslib.Crypto.Garbling.Switch.evaluate`: the
-  evaluator.
+  evaluator, backed in compiled code by `Vector`-materialized `@[csimp]` implementations
+  (`evalGatesImpl`, `evaluateVecImpl`, `Garbled.runImpl`).
 
 ## Main results
 
@@ -67,6 +68,10 @@ the forward-affine gates and the restrictions described in `Garbling.Switch.Basi
   the gate equations for the final zero labels.
 * `Cslib.Crypto.Garbling.Switch.evaluate_garbleWith`: garbled evaluation tracks propagation.
 * `Cslib.Crypto.Garbling.Switch.Garbled.run_garbleWith`: correctness of decoding.
+* `Cslib.Crypto.Garbling.Switch.evalGates_eq_evalGatesImpl`,
+  `Cslib.Crypto.Garbling.Switch.evaluate_eq_evaluateVecImpl`,
+  `Cslib.Crypto.Garbling.Switch.Garbled.run_eq_runImpl`: unconditional `@[csimp]`
+  compiler-replacement equalities eliminating thunk stacking during garbled evaluation.
 
 ## References
 
@@ -179,15 +184,170 @@ gate determines from known labels. -/
   | i, g :: gs, μ :: μs, st => evalGates H col (i + 1) gs μs (evalGate H col i st g μ)
   | _, _, _, st => st
 
+private def evalPairVec (v : Vector (Option L) (n + N)) (u w : Fin n ⊕ Fin N) (d : L) :
+    Vector (Option L) (n + N) × Bool :=
+  match SwitchSystem.wireVecGet v u, SwitchSystem.wireVecGet v w with
+  | some a, none => (SwitchSystem.wireVecSet v w (some (a + d)), true)
+  | none, some a => (SwitchSystem.wireVecSet v u (some (a - d)), true)
+  | _, _ => (v, false)
+
+private def evalGateVec (H : L → ℕ → L) (col : L →+ ZMod 2) (i : ℕ)
+    (v : Vector (Option L) (n + N)) :
+    SwitchGate n N R → Material L → Vector (Option L) (n + N) × Bool
+  | .affine terms _ y, _ =>
+    match SwitchSystem.wireVecGet v (.inr y) with
+    | some _ => (v, false)
+    | none =>
+      match knownSum (SwitchSystem.wireVecGet v) terms with
+      | some s => (SwitchSystem.wireVecSet v (.inr y) (some s), true)
+      | none => (v, false)
+  | .switch x y c, .colour p =>
+    match SwitchSystem.wireVecGet v c with
+    | some k => if col k + p = 0 then evalPairVec v x (.inr y) (H k i) else (v, false)
+    | none => (v, false)
+  | .join x y, .shift d => evalPairVec v x y d
+  | _, _ => (v, false)
+
+private def evalGatesVecAux (H : L → ℕ → L) (col : L →+ ZMod 2) :
+    ℕ → List (SwitchGate n N R) → List (Material L) →
+      Vector (Option L) (n + N) → Bool → Vector (Option L) (n + N) × Bool
+  | i, g :: gs, μ :: μs, v, ch =>
+    let res := evalGateVec H col i v g μ
+    evalGatesVecAux H col (i + 1) gs μs res.1 (ch || res.2)
+  | _, _, _, v, ch => (v, ch)
+
+private theorem evalPairVec_spec (v : Vector (Option L) (n + N)) (u w : Fin n ⊕ Fin N) (d : L) :
+    SwitchSystem.wireVecGet (evalPairVec v u w d).1 =
+      (match SwitchSystem.wireVecGet v u, SwitchSystem.wireVecGet v w with
+        | some a, none => Function.update (SwitchSystem.wireVecGet v) w (some (a + d))
+        | none, some a => Function.update (SwitchSystem.wireVecGet v) u (some (a - d))
+        | _, _ => SwitchSystem.wireVecGet v) ∧
+      ((evalPairVec v u w d).2 = false → (evalPairVec v u w d).1 = v) := by
+  unfold evalPairVec
+  cases SwitchSystem.wireVecGet v u <;> cases SwitchSystem.wireVecGet v w <;> simp
+
+private theorem evalGateVec_spec (H : L → ℕ → L) (col : L →+ ZMod 2) (i : ℕ)
+    (v : Vector (Option L) (n + N)) (g : SwitchGate n N R) (μ : Material L) :
+    SwitchSystem.wireVecGet (evalGateVec H col i v g μ).1 =
+      evalGate H col i (SwitchSystem.wireVecGet v) g μ ∧
+      ((evalGateVec H col i v g μ).2 = false → (evalGateVec H col i v g μ).1 = v) := by
+  cases g with
+  | affine terms b y =>
+    simp only [evalGateVec, evalGate]
+    cases SwitchSystem.wireVecGet v (.inr y) with
+    | some _ => simp
+    | none =>
+      cases knownSum (SwitchSystem.wireVecGet v) terms <;> simp
+  | switch x y c =>
+    cases μ with
+    | colour p =>
+      simp only [evalGateVec, evalGate]
+      cases SwitchSystem.wireVecGet v c with
+      | none => exact ⟨rfl, fun _ => rfl⟩
+      | some k =>
+        dsimp only
+        split_ifs
+        · exact evalPairVec_spec v x (.inr y) (H k i)
+        · exact ⟨rfl, fun _ => rfl⟩
+    | none | shift _ => exact ⟨rfl, fun _ => rfl⟩
+  | join x y =>
+    cases μ with
+    | shift d => exact evalPairVec_spec v x y d
+    | none | colour _ => exact ⟨rfl, fun _ => rfl⟩
+
+private theorem evalGatesVecAux_spec (H : L → ℕ → L) (col : L →+ ZMod 2) :
+    ∀ (i : ℕ) (gs : List (SwitchGate n N R)) (μs : List (Material L))
+      (v : Vector (Option L) (n + N)) (ch : Bool),
+      SwitchSystem.wireVecGet (evalGatesVecAux H col i gs μs v ch).1 =
+        evalGates H col i gs μs (SwitchSystem.wireVecGet v) ∧
+        ((evalGatesVecAux H col i gs μs v ch).2 = false →
+          (evalGatesVecAux H col i gs μs v ch).1 = v ∧ ch = false)
+  | _, [], _, _, _ => ⟨rfl, fun h => ⟨rfl, h⟩⟩
+  | _, _ :: _, [], _, _ => ⟨rfl, fun h => ⟨rfl, h⟩⟩
+  | i, g :: gs, μ :: μs, v, ch => by
+    obtain ⟨h1, h2⟩ := evalGateVec_spec H col i v g μ
+    obtain ⟨ih1, ih2⟩ := evalGatesVecAux_spec H col (i + 1) gs μs
+      (evalGateVec H col i v g μ).1 (ch || (evalGateVec H col i v g μ).2)
+    refine ⟨by simpa only [evalGatesVecAux, evalGates, h1] using ih1, fun h => ?_⟩
+    obtain ⟨hv, hch⟩ := ih2 h
+    simp only [Bool.or_eq_false_iff] at hch
+    exact ⟨hv.trans (h2 hch.2), hch.1⟩
+
+/-- Single-pass `Vector`-materialized label evaluation for `evalGates`, updating wire labels in
+place without stacking closures. Kept unexposed and `@[noinline]` so `@[macro_inline]` callers
+bind the materialized label table once. -/
+@[noinline] def evalGatesVec (H : L → ℕ → L) (col : L →+ ZMod 2) (i : ℕ)
+    (gs : List (SwitchGate n N R)) (μs : List (Material L)) (st : Fin n ⊕ Fin N → Option L) :
+    Vector (Option L) (n + N) :=
+  (evalGatesVecAux H col i gs μs (SwitchSystem.wireVecOfFn st) false).1
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `evalGates` (wired via
+`@[csimp]`). Binds `evalGatesVec H col i gs μs st` once before serving `O(1)` wire lookups. -/
+@[expose, macro_inline] def evalGatesImpl (H : L → ℕ → L) (col : L →+ ZMod 2) (i : ℕ)
+    (gs : List (SwitchGate n N R)) (μs : List (Material L)) (st : Fin n ⊕ Fin N → Option L) :
+    Fin n ⊕ Fin N → Option L :=
+  have vec := evalGatesVec H col i gs μs st
+  fun w => SwitchSystem.wireVecGet vec w
+
+/-- Unconditional `@[csimp]` replacement of `evalGates` by its closure-sharing `Vector`-backed
+implementation `evalGatesImpl`. -/
+@[csimp] theorem evalGates_eq_evalGatesImpl : @evalGates = @evalGatesImpl := by
+  funext n N R L _ _ _ H col i gs μs st
+  change evalGates H col i gs μs st = SwitchSystem.wireVecGet (evalGatesVec H col i gs μs st)
+  rw [evalGatesVec, (evalGatesVecAux_spec H col i gs μs (SwitchSystem.wireVecOfFn st) false).1,
+    SwitchSystem.wireVecGet_ofFn]
+
 /-- Evaluate a garbled system from input labels `X`: one sweep through the gates per wire. -/
 @[expose] def evaluate (S : SwitchSystem n m N R) (H : L → ℕ → L) (col : L →+ ZMod 2)
     (material : List (Material L)) (X : Fin n → L) : Fin n ⊕ Fin N → Option L :=
   (evalGates H col 0 S.gates material)^[n + N] (Sum.elim (fun i => some (X i)) fun _ => none)
 
+/-- `Vector`-materialized evaluator for `evaluate`: materializes the initial input labels once and
+iterates `evalGatesVecAux` in place for up to `n + N` sweeps with fixed-point early exit. Kept
+unexposed and `@[noinline]` so `@[macro_inline]` callers bind the evaluated wire table once. -/
+@[noinline] def evaluateVec (S : SwitchSystem n m N R) (H : L → ℕ → L) (col : L →+ ZMod 2)
+    (material : List (Material L)) (X : Fin n → L) : Vector (Option L) (n + N) :=
+  SwitchSystem.wireVecIterate (fun v => evalGatesVecAux H col 0 S.gates material v false) (n + N)
+    (SwitchSystem.wireVecOfFn (Sum.elim (fun i => some (X i)) fun _ => none))
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `evaluate` (wired via `@[csimp]`).
+Binds `evaluateVec S H col material X` once before serving `O(1)` wire lookups. -/
+@[expose, macro_inline] def evaluateVecImpl (S : SwitchSystem n m N R) (H : L → ℕ → L)
+    (col : L →+ ZMod 2) (material : List (Material L)) (X : Fin n → L) :
+    Fin n ⊕ Fin N → Option L :=
+  have vec := evaluateVec S H col material X
+  fun w => SwitchSystem.wireVecGet vec w
+
+/-- Unconditional `@[csimp]` replacement of `evaluate` by its closure-sharing `Vector`-backed
+implementation `evaluateVecImpl`. -/
+@[csimp] theorem evaluate_eq_evaluateVecImpl : @evaluate = @evaluateVecImpl := by
+  funext n m N R L _ _ _ S H col material X
+  change (evalGates H col 0 S.gates material)^[n + N]
+      (Sum.elim (fun i => some (X i)) fun _ => none) =
+    SwitchSystem.wireVecGet (evaluateVec S H col material X)
+  rw [evaluateVec,
+    SwitchSystem.wireVecIterate_eq (f := evalGates H col 0 S.gates material)
+      (fun v => (evalGatesVecAux_spec H col 0 S.gates material v false).1)
+      (fun v h => ((evalGatesVecAux_spec H col 0 S.gates material v false).2 h).1),
+    SwitchSystem.wireVecGet_ofFn]
+
 /-- Evaluate a garbled system on input `x` and decode each output wire whose label is found. -/
 @[expose] def Garbled.run (G : Garbled L n m) (S : SwitchSystem n m N R) (H : L → ℕ → L)
     (col : L →+ ZMod 2) (x : Fin n → R) : Fin m → Option (ZMod 2) :=
   fun o => (evaluate S H col G.material (G.encode x) (S.output o)).map fun Y => col Y + G.decoding o
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `Garbled.run` (wired via
+`@[csimp]`). Evaluates `evaluateVec` once and decodes each output wire in `O(1)` time. -/
+@[expose, macro_inline] def Garbled.runImpl (G : Garbled L n m) (S : SwitchSystem n m N R)
+    (H : L → ℕ → L) (col : L →+ ZMod 2) (x : Fin n → R) : Fin m → Option (ZMod 2) :=
+  have vec := evaluateVec S H col G.material (G.encode x)
+  fun o => (SwitchSystem.wireVecGet vec (S.output o)).map fun Y => col Y + G.decoding o
+
+/-- Unconditional `@[csimp]` replacement of `Garbled.run` by its closure-sharing `Vector`-backed
+implementation `Garbled.runImpl`. -/
+@[csimp] theorem Garbled.run_eq_runImpl : @Garbled.run = @Garbled.runImpl := by
+  funext n m N R L _ _ _ G S H col x o
+  simp only [Garbled.run, Garbled.runImpl, evaluate_eq_evaluateVecImpl, evaluateVecImpl]
 
 /-! ### The garbler's equations -/
 
@@ -242,11 +402,12 @@ theorem allConsistent_garbleGates (H : L → ℕ → L) (col : L →+ ZMod 2) (�
     cases g with
     | affine terms b y =>
       refine ⟨rfl, ?_⟩
-      rw [heq (.inr y) (Set.mem_insert _ _), termSum_congr terms fun p hp => hfin p.1 (hg.1 p hp)]
+      rw [heq (.inr y) (Set.mem_insert_self _ _),
+        termSum_congr terms fun p hp => hfin p.1 (hg.1 p hp)]
       exact Function.update_self _ _ _
     | switch x y c =>
       refine ⟨by rw [hfin c hg.2.1]; rfl, ?_⟩
-      rw [heq (.inr y) (Set.mem_insert _ _), hfin x hg.1, hfin c hg.2.1]
+      rw [heq (.inr y) (Set.mem_insert_self _ _), hfin x hg.1, hfin c hg.2.1]
       exact Function.update_self _ _ _
     | join x y =>
       change Material.shift (K y - K x) = Material.shift (_ - _)

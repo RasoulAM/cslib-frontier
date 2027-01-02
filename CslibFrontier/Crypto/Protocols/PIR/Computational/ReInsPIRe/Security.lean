@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Core
 
 import CslibFrontier.Computability.Interactive.Security.Repeat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
+import CslibFrontier.Crypto.Computational.MsgVector
 import CslibFrontier.Crypto.Computational.RLWE.Automorphism.Native
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
@@ -48,7 +49,12 @@ Security reduction and `PartitionedCPIR` instantiation layered over
 * **Security model & architecture**: Proofs treat `P` independent single-table `P = 1` instances
   (whereas `ReInsPIRe.Core` also shares a 2-KSK key bundle across all `P` tables) under static
   `PartitionedSecurity` / honest-but-curious server at fixed `(P, N, W)` (or fixed
-  `(P₁, P₂, N₁, N₂, W₁, W₂)`, `D₁`, `(i₁, i₁')`), with `qA = q` for `ηS = none` when `q ≥ 3`.
+  `(P₁, P₂, N₁, N₂, W₁, W₂)`, `D₁`, `(i₁, i₁')`), with lossless `q_req = q` and `qA = q` for
+  `ηS = none` when `q ≥ 3`. `ReInsPIReFamily.IsPolyTime` certifies polytime computability of all
+  family parameters including `qA` and `qB` (bounded by `1 < qA, qB ≤ q` via `ValidMargin`), and
+  `reinspire_isPartitionedCPIR_of_automorphCircularSecure` certifies strict-PPT client query
+  generation (`query`, emitting both client state and server query); uniform polynomial-time TM
+  certificates for server `answer` and client `reconstruct` are not formalized here.
 * **Novel assumption**: `InspiRING.AutomorphCircularSecure` is marked novel; no `References`
   paper-theorem citation, scan-time bound, or `HasCommBound` asymptotic claim is made.
 * **No primary-source internal locators**: Background references below were not inspected for
@@ -80,15 +86,15 @@ structure ReInsPIReFamily where
   m : ℕ → ℕ
   /-- Odd ciphertext modulus `q κ`. -/
   q : ℕ → ℕ
-  /-- Fixed plaintext modulus `p` (`0 < p`). -/
+  /-- Fixed plaintext modulus `p` (`1 < p`). -/
   p : ℕ
   /-- Gadget bit-width `b_dec κ`. -/
   bDec : ℕ → ℕ
   /-- Gadget length `ℓ κ`. -/
   ℓ : ℕ → ℕ
-  /-- Response modulus `q_a κ`. -/
+  /-- Response modulus `q_a κ` (`1 < q_a κ ≤ q κ`). -/
   qA : ℕ → ℕ
-  /-- Response modulus `q_b κ`. -/
+  /-- Response modulus `q_b κ` (`1 < q_b κ ≤ q κ`). -/
   qB : ℕ → ℕ
   /-- Secret-key distribution (`none` = uniform mod `q`, `some η` = `CBD_{η κ}`). -/
   ηS : Option (ℕ → ℕ)
@@ -146,6 +152,10 @@ structure IsPolyTime (F : ReInsPIReFamily) : Prop where
   bDec_poly : ComputableInPolyTime F.bDec encUnary encUnary
   /-- Gadget length `ℓ κ` in unary. -/
   ℓ_poly : ComputableInPolyTime F.ℓ encUnary encUnary
+  /-- Response mask modulus `qA κ` in binary. -/
+  qA_poly : ComputableInPolyTime F.qA encUnary encNat
+  /-- Response body modulus `qB κ` in binary. -/
+  qB_poly : ComputableInPolyTime F.qB encUnary encNat
   /-- KSK noise parameter `ηKsk κ` in unary. -/
   ηKsk_poly : ComputableInPolyTime F.ηKsk encUnary encUnary
   /-- Query noise parameter `ηE κ` in unary. -/
@@ -395,22 +405,14 @@ private theorem isPPTOn_sampleQueriesWord (F : ReInsPIReFamily) (Q : ℕ)
   exact (haL.preprocess (by realize_ppt)).bind_with
     ((heL.preprocess (by realize_ppt)).map_with hpost)
 
-private theorem isPPTOn_reinspireServerQuerySamp (F : ReInsPIReFamily) (Q : ℕ)
+private theorem isPPTOn_reinspireQuerySamp (F : ReInsPIReFamily) (Q : ℕ)
     (msg : (κ : ℕ) → Fin Q → ZMod (F.q κ)) (hF : F.IsPolyTime)
     (hmsg : ComputableInPolyTime (fun κ => InspiRING.msgCoeffs (msg κ)) encUnary (encList encNat)) :
-    IsPPTOn encUnary encBits (fun κ => Prod.snd <$> reinspireQuerySamp F Q msg κ) := by
-  let sampler : ℕ → ProbComp (List Bool) := fun κ => do
-    let sL ← sampleSecretResidues (F.d κ) (F.q κ) κ (F.ηS.map (· κ))
-    let kbW ← sampleKeyBundleWord F κ sL
-    let qW ← sampleQueriesWord F Q msg κ sL
-    return encProd encBits encBits (kbW, qW)
+    IsPPTOn encUnary (encProd encBits encBits) (fun κ => reinspireQuerySamp F Q msg κ) := by
   have := isPPTOn_sampleSecretResidues F hF
   have := isPPTOn_sampleKeyBundleWord F hF
   have := isPPTOn_sampleQueriesWord F Q msg hF hmsg
-  have hsam : IsPPTOn encUnary encBits sampler := by realize_ppt [sampler]
-  exact hsam.congr fun κ => by
-    simp only [sampler, reinspireQuerySamp, ProbComp.eval_map, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+  realize_ppt [reinspireQuerySamp]
 
 private theorem closeTo_uniform_polyMod (d q prec : ℕ) [NeZero q] :
     CloseTo (PMF.uniformOfFintype (Negacyclic (ZMod q) d))
@@ -644,32 +646,106 @@ private structure DecodedClientView (d Q q ℓ : ℕ) where
   kb : InspiRING.KeyBundle d q ℓ
   queries : InspiRING.LWEQueries Q d q
 
-private def decodeClientView (d Q q ℓ : ℕ) (w : List Bool) : DecodedClientView d Q q ℓ :=
-  let pair := (Decoder.pair Decoder.bits Decoder.bits).decode w
-  let kbL := (Decoder.list (Decoder.list (Decoder.list (Decoder.list Decoder.nat)))).decode pair.1
-  let qPair := (Decoder.pair (Decoder.list (Decoder.list Decoder.nat))
-    (Decoder.list Decoder.nat)).decode pair.2
-  let getCt (k : ℕ) (j : Fin ℓ) : Ciphertext d q :=
-    let ctL := (kbL.getD k []).getD j.val []
-    ⟨decodePolyResidues d q (ctL.getD 0 []), decodePolyResidues d q (ctL.getD 1 [])⟩
-  { kb := ⟨⟨getCt 0⟩, ⟨getCt 1⟩⟩
-    queries :=
-      { masks := fun r i => ((qPair.1.getD r.val []).getD i.val 0 : ZMod q)
-        bodies := fun r => (qPair.2.getD r.val 0 : ZMod q) } }
+private def decodeClientView (d Q q ℓ : ℕ) (w : List Bool) : Option (DecodedClientView d Q q ℓ) :=
+  ((PartialDecoder.pair (PartialDecoder.ofDecoder Decoder.bits)
+    (PartialDecoder.ofDecoder Decoder.bits)).decode w).bind fun ⟨kbW, qW⟩ =>
+  ((PartialDecoder.list (PartialDecoder.list
+    (PartialDecoder.list natListDecoder))).decode kbW).bind fun kbL =>
+  ((PartialDecoder.pair (PartialDecoder.list natListDecoder) natListDecoder).decode qW).bind
+    fun ⟨aL, bL⟩ =>
+  if kbL.length == 2 &&
+      kbL.all (fun ksk => ksk.length == ℓ &&
+        ksk.all (fun ct => ct.length == 2 &&
+          ct.all (fun poly => poly.length == d && poly.all (· < q)))) &&
+      aL.length == Q && aL.all (fun row => row.length == d && row.all (· < q)) &&
+      bL.length == Q && bL.all (· < q) then
+    let getCt (k : ℕ) (j : Fin ℓ) : Ciphertext d q :=
+      let ctL := (kbL.getD k []).getD j.val []
+      ⟨decodePolyResidues d q (ctL.getD 0 []), decodePolyResidues d q (ctL.getD 1 [])⟩
+    some
+      { kb := ⟨⟨getCt 0⟩, ⟨getCt 1⟩⟩
+        queries :=
+          { masks := fun r i => ((aL.getD r.val []).getD i.val 0 : ZMod q)
+            bodies := fun r => (bL.getD r.val 0 : ZMod q) } }
+  else none
 
 private theorem decodeClientView_encode {d Q q ℓ : ℕ} [NeZero q]
     (kb : InspiRING.KeyBundle d q ℓ) (qs : InspiRING.LWEQueries Q d q) :
-    decodeClientView d Q q ℓ (InspiRING.encodeClientView (kb, qs)) = ⟨kb, qs⟩ := by
+    decodeClientView d Q q ℓ (InspiRING.encodeClientView (kb, qs)) = some ⟨kb, qs⟩ := by
   unfold decodeClientView InspiRING.encodeClientView InspiRING.encodeKeyBundle
     InspiRING.encodeLWEQueries
-  simp only [Decoder.decode_enc]
+  simp only [PartialDecoder.decode_enc, Option.bind_some]
+  have hok :
+      ((List.ofFn fun k : Fin 2 => List.ofFn fun j : Fin ℓ => List.ofFn fun c : Fin 2 =>
+          List.ofFn fun i : Fin d => (InspiRING.keyBundleArray kb k j c i).val).length == 2 &&
+        (List.ofFn fun k : Fin 2 => List.ofFn fun j : Fin ℓ => List.ofFn fun c : Fin 2 =>
+          List.ofFn fun i : Fin d => (InspiRING.keyBundleArray kb k j c i).val).all
+            (fun ksk => ksk.length == ℓ && ksk.all (fun ct => ct.length == 2 &&
+              ct.all (fun poly => poly.length == d && poly.all (· < q)))) &&
+        (List.ofFn fun r : Fin Q => List.ofFn fun j : Fin d => (qs.masks r j).val).length == Q &&
+        (List.ofFn fun r : Fin Q => List.ofFn fun j : Fin d => (qs.masks r j).val).all
+          (fun row => row.length == d && row.all (· < q)) &&
+        (List.ofFn fun r : Fin Q => (qs.bodies r).val).length == Q &&
+        (List.ofFn fun r : Fin Q => (qs.bodies r).val).all (· < q)) = true := by
+    simp [ZMod.val_lt]
+  rw [ite_eq_left hok, Option.some.injEq]
   refine DecodedClientView.ext ?_ (InspiRING.LWEQueries.ext ?_ ?_)
   · refine InspiRING.KeyBundle.ext ?_ ?_ <;>
       · refine congrArg KeySwitchKey.mk (funext fun j => ?_)
         apply Ciphertext.ext <;> ext i <;>
           simp [decodePolyResidues, InspiRING.keyBundleArray, List.getD_eq_getElem?_getD, j.isLt]
-  · funext r i; simp [List.getD_eq_getElem?_getD, r.isLt, i.isLt]
-  · funext r; simp [List.getD_eq_getElem?_getD, r.isLt]
+  · funext r i
+    simp [List.getD_eq_getElem?_getD, r.isLt, i.isLt]
+  · funext r
+    simp [List.getD_eq_getElem?_getD, r.isLt]
+
+private theorem encodeClientView_eq_of_decodeClientView_eq_some {d Q q ℓ : ℕ}
+    {w : List Bool} {v : DecodedClientView d Q q ℓ}
+    (h : decodeClientView d Q q ℓ w = some v) :
+    InspiRING.encodeClientView (v.kb, v.queries) = w := by
+  simp only [decodeClientView, Option.bind_eq_some_iff] at h
+  rcases h with ⟨⟨kbW, qW⟩, hw, kbL, hkbL, ⟨aL, bL⟩, hqL, hres⟩
+  split_ifs at hres with hok
+  have hv := (Option.some.inj hres).symm
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at hok
+  rcases hok with ⟨⟨⟨⟨⟨hkbLen, hkbAll⟩, haLen⟩, haAll⟩, hbLen⟩, hbAll⟩
+  have hkbEq :
+      (List.ofFn fun k : Fin 2 => List.ofFn fun j : Fin ℓ => List.ofFn fun c : Fin 2 =>
+        List.ofFn fun i : Fin d => (InspiRING.keyBundleArray v.kb k j c i).val) = kbL := by
+    refine List.ext_getElem (by simp [hkbLen]) fun k _ hk => ?_
+    obtain ⟨hkLen, hkAll⟩ := hkbAll kbL[k] (List.getElem_mem hk)
+    rw [List.getElem_ofFn]
+    refine List.ext_getElem (by simp [hkLen]) fun j _ hj => ?_
+    obtain ⟨hjLen, hjAll⟩ := hkAll kbL[k][j] (List.getElem_mem hj)
+    rw [List.getElem_ofFn]
+    refine List.ext_getElem (by simp [hjLen]) fun c _ hc => ?_
+    obtain ⟨hcLen, hcAll⟩ := hjAll kbL[k][j][c] (List.getElem_mem hc)
+    rw [List.getElem_ofFn]
+    refine List.ext_getElem (by simp [hcLen]) fun i _ hi => ?_
+    have hiLt := hcAll kbL[k][j][c][i] (List.getElem_mem hi)
+    simp only [List.getElem_ofFn, hv, InspiRING.keyBundleArray, decodePolyResidues]
+    have hk2 : k < 2 := by omega
+    have hc2 : c < 2 := by omega
+    interval_cases k <;> interval_cases c <;>
+      simp [List.getD_eq_getElem?_getD, hk, hj, hc, hi, ZMod.val_natCast_of_lt hiLt]
+  have haEq : (List.ofFn fun r : Fin Q => List.ofFn fun i : Fin d =>
+      (v.queries.masks r i).val) = aL := by
+    refine List.ext_getElem (by simp [haLen]) fun r _ hr => ?_
+    obtain ⟨hrLen, hrAll⟩ := haAll aL[r] (List.getElem_mem hr)
+    rw [List.getElem_ofFn]
+    refine List.ext_getElem (by simp [hrLen]) fun i _ hi => ?_
+    have hiLt := hrAll aL[r][i] (List.getElem_mem hi)
+    simp [List.getElem_ofFn, hv, List.getD_eq_getElem?_getD, hr, hi, Nat.mod_eq_of_lt hiLt]
+  have hbEq : (List.ofFn fun r : Fin Q => (v.queries.bodies r).val) = bL := by
+    refine List.ext_getElem (by simp [hbLen]) fun r _ hr => ?_
+    simp [List.getElem_ofFn, hv, List.getD_eq_getElem?_getD, hr,
+      Nat.mod_eq_of_lt (hbAll bL[r] (List.getElem_mem hr))]
+  have hkbW := (PartialDecoder.decode_eq_some_iff _ kbW kbL).mp hkbL
+  have hqW := (PartialDecoder.decode_eq_some_iff _ qW (aL, bL)).mp hqL
+  have hwEq := (PartialDecoder.decode_eq_some_iff _ w (kbW, qW)).mp hw
+  unfold InspiRING.encodeClientView InspiRING.encodeKeyBundle InspiRING.encodeLWEQueries
+  rw [hkbEq, haEq, hbEq]
+  exact (congrArg (encProd encBits encBits) (Prod.ext hkbW hqW)).trans hwEq
 
 /-- Single-table ReInsPIRe (`t = 1`) as a stateless `SingleServerCPIR (Fin N) (Fin W → ZMod F.p)`.
 -/
@@ -679,13 +755,16 @@ noncomputable def reinspireSingleServerCPIR (F : ReInsPIReFamily) (N W : ℕ) :
     reinspireQuerySamp F N (fun k r => if r = idx then ((F.q k / F.p : ℕ) : ZMod (F.q k)) else 0) κ
   answer κ D qWord :=
     let prm := F.singleParams N W κ
-    let view := decodeClientView prm.d N prm.q prm.ℓ qWord
-    encodeReInsPIReDownload prm (reinspireAnswer prm (fun _ => D)
-      (fun _ => view.queries.masks) ⟨view.kb, fun _ => view.queries.bodies⟩)
+    match decodeClientView prm.d N prm.q prm.ℓ qWord with
+    | some view => encodeReInsPIReDownload prm (reinspireAnswer prm (fun _ => D)
+        (fun _ => view.queries.masks) ⟨view.kb, fun _ => view.queries.bodies⟩)
+    | none => []
   reconstruct κ _ sWord aWord :=
     let prm := F.singleParams N W κ
-    let s := decodePolyResidues prm.d prm.q ((Decoder.list Decoder.nat).decode sWord)
-    reinspireDecode prm s (decodeReInsPIReDownload prm aWord) ⟨0, Nat.zero_lt_one⟩
+    match decodeMsgVector prm.q prm.d sWord, decodeReInsPIReDownload prm aWord with
+    | some sCoeffs, some ans =>
+      reinspireDecode prm (Negacyclic.ofCoeffs sCoeffs) ans ⟨0, Nat.zero_lt_one⟩
+    | _, _ => 0
 
 private theorem reinspireSingleServerCPIR_query (F : ReInsPIReFamily) (N W κ : ℕ) (idx : Fin N) :
     (reinspireSingleServerCPIR F N W).query κ idx =
@@ -701,8 +780,20 @@ theorem reinspireSingleServerCPIR_answer_encode (F : ReInsPIReFamily) (N W κ : 
       encodeReInsPIReDownload (F.singleParams N W κ)
         (reinspireAnswer (F.singleParams N W κ) (fun _ => D) (fun _ => qs.masks)
           ⟨kb, fun _ => qs.bodies⟩) := by
-  change encodeReInsPIReDownload (F.singleParams N W κ) _ = _
+  dsimp only [reinspireSingleServerCPIR]
   rw [decodeClientView_encode]
+
+/-- Malformed or non-canonical query words fail closed to `[]`. -/
+theorem reinspireSingleServerCPIR_answer_eq_nil_of_forall_ne (F : ReInsPIReFamily)
+    (N W κ : ℕ) (D : Fin N → Fin W → ZMod F.p) (qWord : List Bool)
+    (hbad : ∀ kb qs, InspiRING.encodeClientView (d := F.d κ) (Q := N) (q := F.q κ)
+      (ℓ := F.ℓ κ) (kb, qs) ≠ qWord) :
+    (reinspireSingleServerCPIR F N W).answer κ D qWord = [] := by
+  dsimp only [reinspireSingleServerCPIR]
+  cases hdec : decodeClientView (F.d κ) N (F.q κ) (F.ℓ κ) qWord with
+  | none => rfl
+  | some v =>
+    exact absurd (encodeClientView_eq_of_decodeClientView_eq_some hdec) (hbad v.kb v.queries)
 
 /-- Exact client reconstruction on an encoded secret state `polyResidues s.coeffs`. -/
 theorem reinspireSingleServerCPIR_reconstruct_encode (F : ReInsPIReFamily) (N W κ : ℕ)
@@ -710,10 +801,26 @@ theorem reinspireSingleServerCPIR_reconstruct_encode (F : ReInsPIReFamily) (N W 
     (aWord : List Bool) :
     (reinspireSingleServerCPIR F N W).reconstruct κ idx
         (encList encNat (polyResidues s.coeffs)) aWord =
-      reinspireDecode (F.singleParams N W κ) s
-        (decodeReInsPIReDownload (F.singleParams N W κ) aWord) ⟨0, Nat.zero_lt_one⟩ := by
-  change reinspireDecode (F.singleParams N W κ) _ _ _ = _
-  rw [Decoder.decode_enc, decodePolyResidues_polyResidues, Negacyclic.ofCoeffs_coeffs]
+      (decodeReInsPIReDownload (F.singleParams N W κ) aWord).elim 0 fun ans =>
+        reinspireDecode (F.singleParams N W κ) s ans ⟨0, Nat.zero_lt_one⟩ := by
+  dsimp only [reinspireSingleServerCPIR]
+  have hdec : decodeMsgVector (F.q κ) (F.d κ) (encList encNat (polyResidues s.coeffs)) =
+      some s.coeffs := decodeMsgVector_encode s.coeffs
+  rw [hdec]
+  cases decodeReInsPIReDownload (F.singleParams N W κ) aWord <;> simp [Negacyclic.ofCoeffs_coeffs]
+
+/-- Malformed or non-canonical client state words fail closed to `0`. -/
+theorem reinspireSingleServerCPIR_reconstruct_eq_zero_of_forall_ne_state (F : ReInsPIReFamily)
+    (N W κ : ℕ) (idx : Fin N) (sWord aWord : List Bool)
+    (hbad : ∀ s : Negacyclic (ZMod (F.q κ)) (F.d κ),
+      encList encNat (polyResidues s.coeffs) ≠ sWord) :
+    (reinspireSingleServerCPIR F N W).reconstruct κ idx sWord aWord = 0 := by
+  dsimp only [reinspireSingleServerCPIR]
+  cases hdec : decodeMsgVector (F.q κ) (F.d κ) sWord with
+  | none => rfl
+  | some sCoeffs =>
+    exact absurd (encodeMsgVector_eq_of_decode_eq_some hdec).symm
+      (hbad (Negacyclic.ofCoeffs sCoeffs))
 
 /-- **`PartitionedCPIR` instantiation of ReInsPIRe** (`P` independent single-table `P = 1`
 instances: each partition `c` samples its own fresh 2-KSK InspiRING bundle and packs
@@ -858,7 +965,7 @@ private theorem isCorrect_reinspireSingleServerCPIR (F : ReInsPIReFamily) (N W :
   obtain ⟨s_int, kb, e5, eNeg, a, e, hs_bd, hkb, he5, heNeg, he_bd, rfl, rfl⟩ :=
     mem_support_reinspireQuerySamp F N κ _ sW qWord hsupp
   rw [hout_eq, reinspireSingleServerCPIR_answer_encode,
-    reinspireSingleServerCPIR_reconstruct_encode, decodeReInsPIReDownload_encode]
+    reinspireSingleServerCPIR_reconstruct_encode, decodeReInsPIReDownload_encode, Option.elim_some]
   have hmax : (F.singleParams N W κ).maxHeight = N :=
     Finset.sup_const (s := (Finset.univ : Finset (Fin 1))) Finset.univ_nonempty N
   have hqry : (⟨kb, fun _ => (InspiRING.encryptLWEQueries (castPoly (q := F.q κ) s_int) a
@@ -873,14 +980,23 @@ private theorem isCorrect_reinspireSingleServerCPIR (F : ReInsPIReFamily) (N W :
       (fun r => if r = idx then ((F.q κ / F.p : ℕ) : ZMod (F.q κ)) else 0)).masks) =
       fun _ => a := rfl
   rw [hqry, hmasks]
+  have hrt := reinspireRescaleUpload_switchUpload_of_eq (F.singleParams N W κ)
+    (NeZero.pos (F.q κ)) rfl
+    (reinspireQuery (F.singleParams N W κ) (castPoly (q := F.q κ) s_int) kb
+      (fun _ => a) (fun _ => e) (fun _ => idx))
+  rw [← hrt]
   exact congrFun (reinspire_correct (F.singleParams N W κ) hval (F.secretBound κ) (F.ηKsk κ)
     (F.ηE κ) s_int hs_bd kb e5 eNeg hkb he5 heNeg (fun _ => D) (fun _ => a) (fun _ => e)
-    (fun _ => he_bd) (fun _ => idx) (by rw [hmax]; exact hnoise)) ⟨0, Nat.zero_lt_one⟩
+    (fun _ => he_bd) (fun _ => idx)
+    (by simpa [hmax, asymModSwitchCoordErr] using hnoise))
+    ⟨0, Nat.zero_lt_one⟩
 
 /-- Original `PartitionedCPIR` instantiation of ReInsPIRe (`t = 1`), proved zero-error
-correct and uniform strict-PPT under our novel `InspiRING.AutomorphCircularSecure` assumption and
-rank-1 `DecisionModuleLWEWith` (`P` independent `P = 1` instances; pairwise static `IsCompPrivate`
-for an honest-but-curious server at fixed `(P, N, W)`, with `qA = q` for `ηS = none`, `q ≥ 3`). -/
+correct with strict-PPT query generation (`query`, emitting both client state and server query)
+under our novel `InspiRING.AutomorphCircularSecure` assumption and rank-1 `DecisionModuleLWEWith`
+(`P` independent `P = 1` instances; pairwise static `IsCompPrivate` for an honest-but-curious
+server at fixed `(P, N, W)`, with `qA = q` for `ηS = none`, `q ≥ 3`; server `answer` and client
+`reconstruct` TM runtime certificates are not formalized here). -/
 theorem reinspire_isPartitionedCPIR_of_automorphCircularSecure (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] {P : ℕ} (N : Fin P → ℕ) (W : ℕ) (hF : F.IsPolyTime)
     (hmargin : ∀ c : Fin P, F.ValidMargin (N c) W)
@@ -893,7 +1009,7 @@ theorem reinspire_isPartitionedCPIR_of_automorphCircularSecure (F : ReInsPIReFam
     (∀ κ (D : PartitionedDB P (fun c => Fin (N c)) (Fin W → ZMod F.p)) idx,
       ProbComp.eval (batchRun S κ D idx) = PMF.pure (fun c => D c (idx c))) ∧
     (∀ c : Fin P, (S.proto c).IsCompPrivate) ∧
-    (∀ c i, IsPPTOn encUnary encBits (fun κ => (S.proto c).serverQuery κ i)) :=
+    (∀ c i, IsPPTOn encUnary (encProd encBits encBits) (fun κ => (S.proto c).query κ i)) :=
   ⟨isCorrect_partitionedCPIR _ fun c => by
       rw [reinspirePartitionedCPIR_proto]
       exact isCorrect_reinspireSingleServerCPIR F (N c) W (hmargin c),
@@ -903,10 +1019,9 @@ theorem reinspire_isPartitionedCPIR_of_automorphCircularSecure (F : ReInsPIReFam
      exact reinspireServerQuerySamp_indistinguishable F (N c) _ _ hF
        (computableInPolyTime_oneHotMsg F (N c) hF.q_poly i₀)
        (computableInPolyTime_oneHotMsg F (N c) hF.q_poly i₁) (hcirc c) (hlwe c),
-   fun c i => (isPPTOn_reinspireServerQuerySamp F (N c) _ hF
+   fun c i => (isPPTOn_reinspireQuerySamp F (N c) _ hF
        (computableInPolyTime_oneHotMsg F (N c) hF.q_poly i)).congr fun κ => by
-     rw [reinspirePartitionedCPIR_proto, SingleServerCPIR.serverQuery_eq,
-       reinspireSingleServerCPIR_query]⟩
+     rw [reinspirePartitionedCPIR_proto, reinspireSingleServerCPIR_query]⟩
 
 /-- Original 1-round Palette and 2-round adaptive Palette² privacy under our novel
 `InspiRING.AutomorphCircularSecure` assumption and rank-1 `DecisionModuleLWEWith`, supporting
@@ -943,12 +1058,20 @@ theorem reinspire_palette_and_palette2_private_with_of_automorphCircularSecure
     reinspire_isPartitionedCPIR_of_automorphCircularSecure F N₁ W₁ hF hmargin₁ hcirc₁ hlwe₁
   obtain ⟨_, hpriv₂, hppt₂⟩ :=
     reinspire_isPartitionedCPIR_of_automorphCircularSecure F N₂ W₂ hF hmargin₂ hcirc₂ hlwe₂
+  have hsq₁ : ∀ c i, IsPPTOn encUnary encBits
+      (fun κ => ((reinspirePartitionedCPIR F N₁ W₁).proto c).serverQuery κ i) := fun c i =>
+    ((hppt₁ c i).map (ComputableInPolyTime.snd encBits encBits)).congr fun κ => by
+      rw [SingleServerCPIR.serverQuery_eq, ProbComp.eval_map]
+  have hsq₂ : ∀ c i, IsPPTOn encUnary encBits
+      (fun κ => ((reinspirePartitionedCPIR F N₂ W₂).proto c).serverQuery κ i) := fun c i =>
+    ((hppt₂ c i).map (ComputableInPolyTime.snd encBits encBits)).congr fun κ => by
+      rw [SingleServerCPIR.serverQuery_eq, ProbComp.eval_map]
   have hc₁ := fun c => isCorrect_reinspireSingleServerCPIR F (N₁ c) W₁ (hmargin₁ c)
-  exact ⟨isCompPrivate_toSingleServerCPIR _ hpriv₁ hppt₁,
+  exact ⟨isCompPrivate_toSingleServerCPIR _ hpriv₁ hsq₁,
     fun κ D₁ D₂ i₁ => twoHopRun_partitionedCPIR_correct _ _ nextIdx hc₁
       (fun c => isCorrect_reinspireSingleServerCPIR F (N₂ c) W₂ (hmargin₂ c)) κ D₁ D₂ i₁,
     fun D₁ i₁ i₁' => isCompPrivate_twoHop_partitionedCPIR _ _ nextIdx hc₁
-      hpriv₁ hpriv₂ hppt₁ hppt₂ D₁ i₁ i₁'⟩
+      hpriv₁ hpriv₂ hsq₁ hsq₂ D₁ i₁ i₁'⟩
 
 /-- Original 1-round Palette and 2-round adaptive Palette² privacy from standard rank-1
 `DecisionModuleLWE` and our novel `InspiRING.AutomorphCircularSecure` assumption

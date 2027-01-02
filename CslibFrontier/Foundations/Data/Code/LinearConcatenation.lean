@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Data.Code.Basic
 public import Mathlib.LinearAlgebra.Pi
 public import Mathlib.LinearAlgebra.Dimension.Finrank
 public import Mathlib.InformationTheory.Hamming
@@ -25,6 +26,12 @@ constant inner code in the Zyablov construction and the varying codes in Justese
 The dimension formula in [Roth2006], §12.1, pp. 366–367, uses one inner encoder.
 The construction in §12.4, p. 376, allows different encoders. Both are instances of
 `Cslib.Code.finrank_linearConcatCode`, which applies to arbitrary field extensions.
+`Cslib.Code.le_minDist_linearConcatCode` bounds the minimum distance for one inner encoder.
+
+## References
+
+* [G. D. Forney, *Concatenated Codes*][Forney1966]
+* [R. M. Roth, *Introduction to Coding Theory*][Roth2006]
 -/
 
 public section
@@ -55,6 +62,17 @@ theorem finrank_linearConcatCode {enc : ι → E →ₗ[F] (κ → F)}
     (LinearEquiv.curry F F ι κ).symm.injective.comp (Function.Injective.piMap henc)
   rw [finrank_mul_finrank F E C]
   exact (Submodule.equivMapOfInjective _ hinj (C.restrictScalars F)).finrank_eq.symm
+
+/-- The minimum distance of a linear concatenated code is at least the product of the outer distance
+and the distance of the inner code [Forney1966]. -/
+theorem le_minDist_linearConcatCode [Fintype ι] [Fintype κ] [DecidableEq F] [DecidableEq E]
+    {enc : E →ₗ[F] (κ → F)} (henc : Function.Injective enc) {C : Submodule E (ι → E)}
+    {dOut dIn : ℕ} (hC : (dOut : ℕ∞) ≤ minDist (C : Set (ι → E)))
+    (hInner : (dIn : ℕ∞) ≤ minDist (LinearMap.range enc : Set (κ → F))) :
+    ((dOut * dIn : ℕ) : ℕ∞) ≤
+      minDist (linearConcatCode (fun _ : ι => enc) C : Set (ι × κ → F)) :=
+  le_minDist_image_concat (inner := enc) hC fun a b hab =>
+    Nat.cast_le.mp (le_minDist_iff.mp hInner _ ⟨a, rfl⟩ _ ⟨b, rfl⟩ (henc.ne hab))
 
 /-- A concatenation with the full-space inner code realizes every block-uniform
 Hamming weight if the outer code contains the all-ones word [Roth2006], Problem 5.18.

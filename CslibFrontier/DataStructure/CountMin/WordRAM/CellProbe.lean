@@ -50,11 +50,13 @@ plus `rBase` spill on pre-zeroed cell memory (not seed sampling or dirty-memory 
   `subroutineCode.toStandard` has `1` persistent register (`rBase`).
 * `Cslib.DataStructure.CountMin.WordRAM.cellProbeImpl_initPotential`,
   `Cslib.DataStructure.CountMin.WordRAM.cellProbeImpl_charge`: zero initial potential and
-  worst-case per-operation probe charge `opCharge d o + 2` (`≤ 20 * d + 21`).
+  amortized charge `opCharge d o + 2`.
+* `Cslib.DataStructure.CountMin.WordRAM.cellProbe_worstCase_bound`: each admissible operation
+  on represented memory uses at most `opCharge d o + 2` probes, even after prior updates.
 * `Cslib.DataStructure.CountMin.WordRAM.cellProbe_seq_bound`: for any admissible operation
   sequence `ops`, `cellProbeScheme.runSeq ops` matches `spec` from `SketchState.empty d w₀ M`
   (fixed all-zero seeds) in at most `ops.length * (20 * d + 21)` total cell probes.
-* `Cslib.DataStructure.CountMin.WordRAM.cellProbe_client_bound`: adaptive-client worst-case `O(d)`
+* `Cslib.DataStructure.CountMin.WordRAM.cellProbe_client_bound`: adaptive-client total
   probe bound from `SketchState.empty d w₀ M` (fixed all-zero seeds).
 * `Cslib.DataStructure.CountMin.WordRAM.cellProbe_init_probes`: fresh header setup plus `rBase`
   spill from pre-zeroed cell memory (`initFresh`) takes at most `15` cell probes (no seed sampling
@@ -142,6 +144,20 @@ theorem cellProbeImpl_charge {w base d w₀ M : ℕ} [NeZero d]
   refine ((cellProbePair hw₀ hM hw hfit).2.property.2 s o).trans ?_
   rw [persistentRegCount_subroutineCode]
   rfl
+
+/-- Worst-case probes for a single admissible step on any represented memory, including the
+register spill and reload. Updates use at most `17 * d + 21` and queries `20 * d + 21`. -/
+theorem cellProbe_worstCase_bound {w base d w₀ M : ℕ} [NeZero d]
+    (hw₀ : 0 < w₀) (hM : M ≤ w₀) (hw : 2 * w₀ ≤ w) (hfit : Fits w (base + sketchSpace d M)) :
+    DataStructure.Bound (cellProbeImpl hw₀ hM hw hfit).toBaseImpl
+      DataStructure.CellProbe.OperationTrace.probes (fun _ o => opCharge d o + 2) := by
+  intro s m o a m' tr hr hv he
+  have hzero : ∀ mem, (cellProbeImpl hw₀ hM hw hfit).potential mem = 0 :=
+    DataStructure.WordRAM.StateTransitionImpl.toCellProbe_potential_eq_zero
+      (implStandard hw₀ hM hw hfit) (fun _ => rfl) (initData_bounded hw₀ hM hw hfit)
+      (initData_frontier base d w₀ M) (initData_params base d w₀ M)
+  exact ((cellProbeImpl hw₀ hM hw hfit).toBound hzero hr hv he).trans_eq
+    (cellProbeImpl_charge hw₀ hM hw hfit s o)
 
 /-- **Multi-operation deterministic cell-probe Count-Min theorem**: starting from the fixed all-zero
 seed bank `SketchState.empty d w₀ M` (deterministic, without seed sampling), `cellProbeScheme` on

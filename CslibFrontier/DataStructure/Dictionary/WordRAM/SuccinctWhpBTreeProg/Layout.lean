@@ -265,10 +265,9 @@ structure Valid (wM : ℕ) : Prop where
 end BTreeSliceRef
 
 /-- Extract the pure `BTreeSlice` stored at `r` (`u < nS` from memory, `⟨0, 0, 0⟩` above). -/
-@[expose] def extractBTreeSlice (r : BTreeSliceRef) (nS : ℕ) (m : ℕ → ℕ) : BTreeSlice where
-  alloc := r.rdHdr m r.hdrIdx
-  root := r.rdHdr m (r.hdrIdx + 1)
-  nodes u := if u < nS then r.rdNode m (r.nodeBase + u) else ⟨0, 0, 0⟩
+@[expose] def extractBTreeSlice (r : BTreeSliceRef) (nS : ℕ) (m : ℕ → ℕ) : BTreeSlice :=
+  BTreeSlice.ofNodes (r.rdHdr m r.hdrIdx) (r.rdHdr m (r.hdrIdx + 1))
+    fun u => if u < nS then r.rdNode m (r.nodeBase + u) else ⟨0, 0, 0⟩
 
 /-- Height-bounded validity of a pure `BTreeSlice` representing partial map `mf`. -/
 @[expose] def BTreeSliceValid (fp wV t : ℕ) (sl : BTreeSlice) (mf : ℕ → Option ℕ) : Prop :=
@@ -606,8 +605,8 @@ theorem BTreeSliceRef.MemRep.extract_eq {r : BTreeSliceRef} {B : BTreePoolBounds
   rcases sl' with ⟨al, rt, nds⟩
   dsimp only [BTreeSliceRef.MemRep, extractBTreeSlice] at hrep ⊢
   rw [hrep.2.1, hrep.2.2.1]
-  congr 1
-  funext u
+  refine BTreeSlice.ext rfl rfl fun u => ?_
+  dsimp only
   by_cases hu_lt : u < al
   · simp [hu_lt.trans_le hrep.1, hrep.2.2.2 u hu_lt]
   · dsimp only at hge hframe
@@ -907,7 +906,9 @@ theorem framedTriple_resetBTreeSliceLayout {r : BTreeSliceRef} {B : BTreePoolBou
         r.HdrEntryFrame B true s.mem t.mem ∧ Memory.WellFormed w t := by
   have hwh := framedTriple_writeSliceHeaderLayout hv hwf hfr (Nat.zero_le _) (Nat.zero_le _)
     (nodes := zeroBTreeSlice.nodes) (fun _ hu => absurd hu (Nat.not_lt_zero _))
-  simpa [resetBTreeSliceLayoutProg, writeSliceHeaderLayoutProg, zeroBTreeSlice] using hwh
+  have hzero : (⟨0, 0, zeroBTreeSlice.nodes⟩ : BTreeSlice) = zeroBTreeSlice :=
+    BTreeSlice.ext rfl rfl fun _ => rfl
+  simpa [resetBTreeSliceLayoutProg, writeSliceHeaderLayoutProg, hzero] using hwh
 
 theorem resetBTreeSliceLayoutProg_spec {r : BTreeSliceRef} {B : BTreePoolBounds} {w : ℕ}
     {s : Memory.State} (hv : r.Valid B w) (hwf : Memory.WellFormed w s)

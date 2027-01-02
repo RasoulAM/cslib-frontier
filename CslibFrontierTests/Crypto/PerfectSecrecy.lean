@@ -220,13 +220,13 @@ example :
   have h := s.keyEquivocation_eq_add (PMF.pure ())
   have hmsg : conditionalEntropy ((s.jointDist (PMF.pure ())).map Prod.swap) = 0 := by
     unfold conditionalEntropy
-    rw [entropy_eq_zero_of_subsingleton_support _ Set.subsingleton_of_subsingleton,
-      entropy_eq_zero_of_subsingleton_support _ Set.subsingleton_of_subsingleton, sub_zero]
+    rw [(entropy_eq_zero_iff _).2 Set.subsingleton_of_subsingleton,
+      (entropy_eq_zero_iff _).2 Set.subsingleton_of_subsingleton, sub_zero]
   have hj : conditionalEntropy j = 1 := by
     unfold j s
     rw [EncScheme.keyEquivocation_ofPure, entropy_uniform, Fintype.card_bool, Nat.cast_ofNat,
       Real.logb_self_eq_one (by norm_num), entropy_pure,
-      entropy_eq_zero_of_subsingleton_support _ Set.subsingleton_of_subsingleton]
+      (entropy_eq_zero_iff _).2 Set.subsingleton_of_subsingleton]
     ring
   rw [hmsg, zero_add] at h
   exact ⟨hj, h.symm.trans hj⟩

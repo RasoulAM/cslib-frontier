@@ -74,6 +74,16 @@ and Taylor/WNU foundations.
 * `Cslib.Logic.Polymorphism.IdemAlg.isPrimeLinearWNU_subalg_affine_and_prime_split`: prime
   divisibility `p i ∣ m - 1`, affine-Maltsev closure, and prime-block splitting for subalgebras of
   arbitrary products of prime linear WNU algebras.
+* `Cslib.Logic.Polymorphism.IdemAlg.isGoodPC_quotAlg_of_isPolynomiallyComplete`: any proper
+  polynomially complete congruence quotient of a finite binary-absorption-free, central-free Taylor
+  `wnuSig m` algebra satisfies `IsGoodPC`.
+* `Cslib.Logic.Polymorphism.IdemAlg.step_pc_pair`,
+  `Cslib.Logic.Polymorphism.IdemAlg.pc_restrict_range`,
+  `Cslib.Logic.Polymorphism.IdemAlg.central_meets_pc_pins`,
+  `Cslib.Logic.Polymorphism.IdemAlg.pc_pairwise_hom`,
+  `Cslib.Logic.Polymorphism.IdemAlg.pc_range_after_center`,
+  `Cslib.Logic.Polymorphism.IdemAlg.pc_range_after_binary`: PC-pin range preservation, pairwise
+  pin satisfaction, and central/binary stepping lemmas for `IsGoodPC` quotients.
 
 ## References
 
@@ -107,15 +117,8 @@ public theorem IsGoodPC.of_equiv {m : ℕ} [NeZero m] {α β : Type*}
     rintro _ ⟨rfl⟩ x
     exact he x
   obtain ⟨hfin, ⟨a₁, a₂, hne⟩, hPC, hbin, hcent, k, t, htay⟩ := hA
-  have hpre {P : Set α → Prop} {Q : Set β → Prop}
-      (hP : ∀ S, S.Nonempty → S ≠ Set.univ → ¬ P S) (hPQ : ∀ S, Q S → P (e ⁻¹' S)) :
-      ∀ S, S.Nonempty → S ≠ Set.univ → ¬ Q S := fun S ⟨b, hb⟩ hU hQ =>
-    hP (e ⁻¹' S) ⟨e.symm b, Set.mem_preimage.mpr ((e.apply_symm_apply b).symm ▸ hb)⟩
-      (fun hpreU => hU (Set.eq_univ_of_forall fun y =>
-        e.apply_symm_apply y ▸ Set.eq_univ_iff_forall.mp hpreU (e.symm y)))
-      (hPQ S hQ)
   refine ⟨Finite.of_equiv α e, ⟨e a₁, e a₂, e.injective.ne hne⟩, hPC.of_equiv e he_all,
-    hpre hbin fun _ h => h.preimage e he_all, hpre hcent fun _ h => h.preimage e he_all,
+    hbin.of_surjHom e he_all e.surjective, hcent.of_surjHom e he_all e.surjective,
     k, t, fun i => ?_⟩
   obtain ⟨u, v, huv, heq⟩ := htay i
   refine ⟨u, v, huv, fun x y => ?_⟩
@@ -123,6 +126,26 @@ public theorem IsGoodPC.of_equiv {m : ℕ} [NeZero m] {α β : Type*}
       (fun j => if w j then x else y) = e ∘ fun j => if w j then e.symm x else e.symm y :=
     funext fun j => by rw [Function.comp_apply, apply_ite e, e.apply_symm_apply, e.apply_symm_apply]
   rw [harg u, harg v, ← map_eval e he_all, ← map_eval e he_all, heq]
+
+/-- Any proper polynomially complete congruence quotient of a finite binary-absorption-free,
+central-free Taylor `wnuSig m` algebra satisfies `IsGoodPC`. -/
+public theorem isGoodPC_quotAlg_of_isPolynomiallyComplete {m : ℕ} [NeZero m] {α : Type*} [Finite α]
+    {A : IdemAlg (wnuSig m) α} (ht : A.HasTaylorTerm) (hBAF : A.IsBinAbsFree)
+    (hCF : A.IsCentralFree) {θ : SetRel α α} (hθ : A.IsCong θ) (hθne : θ ≠ Set.univ)
+    (hPC : hθ.quotAlg.IsPolynomiallyComplete) :
+    IsGoodPC hθ.quotAlg := by
+  have ⟨a, b, hab⟩ : ∃ a b : α, (a, b) ∉ θ := by
+    by_contra h
+    push Not at h
+    exact hθne (Set.eq_univ_of_forall fun p => h p.1 p.2)
+  refine ⟨inferInstance,
+    ⟨Quotient.mk hθ.setoid a, Quotient.mk hθ.setoid b, fun h => hab (Quotient.exact h)⟩,
+    hPC,
+    hBAF.of_surjHom (Quotient.mk hθ.setoid) (fun f y => (hθ.quotAlg_op_mk f y).symm)
+      Quotient.mk_surjective,
+    hCF.of_surjHom (Quotient.mk hθ.setoid) (fun f y => (hθ.quotAlg_op_mk f y).symm)
+      Quotient.mk_surjective,
+    hasTaylorTerm_quotient ht hθ⟩
 
 /-- Inductive structural decomposition of a subalgebra `R ⊆ (∀ j : Fin n, β j) × δ` that projects
 onto every admissible polynomially complete factor `β j` and onto the entire finite
@@ -193,8 +216,7 @@ theorem subdirect_pc_sum_decomp_fin
         obtain ⟨y, _, hyS⟩ := hdecomp hxR
         exact ⟨(y, u), hx0 ▸ hyS⟩⟩
     have hcong : (P 0).IsCong (linkedRel S.inv) :=
-      ⟨⟨linkedRel_refl S.inv, linkedRel_symm, linkedRel_trans⟩,
-        isSubalg_linkedRel (isSubalg_inv hS) hSsub.2⟩
+      isCong_linkedRel (isSubalg_inv hS) hSsub.2
     have (a : Fin r) : Finite (γ a) := (hQ a).1
     have : Finite (β 0) := (hP 0).1
     have : Nontrivial (β 0) := (hP 0).2.1
@@ -496,6 +518,358 @@ theorem subsingleton_isGoodPC_parts {sig : AlgSig} {α : Type*} [Subsingleton α
     fun _ ⟨b, hb⟩ hneU _ => hneU (Set.eq_univ_of_forall fun a => Subsingleton.elim a b ▸ hb),
     fun _ ⟨c, hc⟩ hneU _ => hneU (Set.eq_univ_of_forall fun a => Subsingleton.elim a c ▸ hc),
     HasTaylorTerm.of_subsingleton A⟩
+
+end
+
+/-! ### PC-pin range preservation, dependency extension, and pairwise satisfaction -/
+
+/-- Dichotomy for the joint image of a pair of surjective `wnuSig m` homomorphisms into `IsGoodPC`
+algebras: either every pair is hit or the second map factors through the first via an algebra
+isomorphism. -/
+private theorem pc_pair_image_dichotomy {m : ℕ} [NeZero m]
+    {γ : Type*} {α β : Type v}
+    {X : IdemAlg (wnuSig m) γ} {P : IdemAlg (wnuSig m) α} {Q : IdemAlg (wnuSig m) β}
+    (hP : IsGoodPC P) (hQ : IsGoodPC Q) (f₁ : γ → α) (f₂ : γ → β)
+    (hf₁ : ∀ u : Fin m → γ, f₁ (X.op (wnuOp m) u) = P.op (wnuOp m) (f₁ ∘ u))
+    (hf₂ : ∀ u : Fin m → γ, f₂ (X.op (wnuOp m) u) = Q.op (wnuOp m) (f₂ ∘ u))
+    (h₁ : Function.Surjective f₁) (h₂ : Function.Surjective f₂) :
+    (∀ a b, ∃ y : γ, f₁ y = a ∧ f₂ y = b) ∨ ∃ e : α ≃ β, ∀ y : γ, f₂ y = e (f₁ y) := by
+  let τ : Fin 2 → Type v := Fin.cases α (fun _ => β)
+  have : ∀ i, Finite (τ i) := Fin.cases hP.1 (fun _ => hQ.1)
+  let F : ∀ i, IdemAlg (wnuSig m) (τ i) := Fin.cases P (fun _ => Q)
+  let pair (y : γ) : ∀ i, τ i := Fin.cases (f₁ y) (fun _ => f₂ y)
+  have hR : (IdemAlg.pi F).IsSubalg (Set.range pair) := by
+    rintro n ⟨hn⟩ u hu
+    subst n
+    choose y hy using hu
+    refine ⟨X.op (wnuOp m) y, funext <| Fin.cases ?_ fun j => ?_⟩
+    · exact (hf₁ y).trans (congrArg (P.op (wnuOp m)) (funext fun k => congrFun (hy k) 0))
+    · exact (hf₂ y).trans (congrArg (Q.op (wnuOp m)) (funext fun k => congrFun (hy k) j.succ))
+  have hsub : ∀ (i : Fin 2) (a : τ i), ∃ t ∈ Set.range pair, t i = a :=
+    Fin.cases (fun a => let ⟨y, hy⟩ := h₁ a; ⟨pair y, ⟨y, rfl⟩, hy⟩)
+      (fun _ b => let ⟨y, hy⟩ := h₂ b; ⟨pair y, ⟨y, rfl⟩, hy⟩)
+  have hclass : ∀ i, ((F i).IsPolynomiallyComplete ∧ (F i).IsBinAbsFree ∧
+      (F i).IsCentralFree ∧ (F i).HasTaylorTerm) ∨ (F i).IsPrimeLinearWNU :=
+    Fin.cases (Or.inl ⟨hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2.1, hP.2.2.2.2.2⟩)
+      (fun _ => Or.inl ⟨hQ.2.2.1, hQ.2.2.2.1, hQ.2.2.2.2.1, hQ.2.2.2.2.2⟩)
+  rcases (subdirect_pc_primeLinear_decomp F hclass hR hsub).2 0 1 hP.2.2.1 hQ.2.2.1 with
+    hfull | ⟨e, _, he⟩
+  · exact Or.inl fun a b => let ⟨_, ⟨y, rfl⟩, h1, h2⟩ := hfull a b; ⟨y, h1, h2⟩
+  · exact Or.inr ⟨e, fun y => he (pair y) ⟨y, rfl⟩⟩
+
+/-- If `f₁ : X → P` and `f₂ : X → Q` are homomorphisms from a finite `wnuSig m` algebra into
+`IsGoodPC` algebras, `S ⊆ X` is binary-absorbing or central in `X` with `f₁ '' S = Set.univ`, and
+`f₂` factors through `f₁` via a bijection `e : α ≃ β` on `S`, then `f₂ x = e (f₁ x)` extends to
+every `x : γ`. -/
+theorem extend_dependency {m : ℕ} [NeZero m]
+    {γ : Type*} [Finite γ] {α β : Type v}
+    {X : IdemAlg (wnuSig m) γ}
+    {P : IdemAlg (wnuSig m) α} {Q : IdemAlg (wnuSig m) β}
+    (hP : IsGoodPC P) (hQ : IsGoodPC Q)
+    (f₁ : γ → α) (f₂ : γ → β)
+    (hf₁ : ∀ u : Fin m → γ, f₁ (X.op (wnuOp m) u) = P.op (wnuOp m) (f₁ ∘ u))
+    (hf₂ : ∀ u : Fin m → γ, f₂ (X.op (wnuOp m) u) = Q.op (wnuOp m) (f₂ ∘ u))
+    {S : Set γ} (hS : X.IsBinAbsorbing S ∨ X.IsCentralSubalg S)
+    (hf₁S : ∀ a : α, ∃ x ∈ S, f₁ x = a)
+    (e : α ≃ β) (hdep : ∀ x ∈ S, f₂ x = e (f₁ x)) (x : γ) :
+    f₂ x = e (f₁ x) := by
+  have : Nontrivial α := hP.2.1
+  have : Nontrivial β := hQ.2.1
+  have hf₂S : Function.Surjective f₂ := fun b =>
+    let ⟨y, hyS, hy⟩ := hf₁S (e.symm b)
+    ⟨y, (hdep y hyS).trans (by rw [hy, e.apply_symm_apply])⟩
+  rcases pc_pair_image_dichotomy hP hQ f₁ f₂ hf₁ hf₂
+      (fun a => let ⟨y, _, hy⟩ := hf₁S a; ⟨y, hy⟩) hf₂S with hfull | ⟨e', he'⟩
+  · exfalso
+    obtain ⟨a₀⟩ := hP.2.1.to_nonempty
+    let Rrel : SetRel γ (α × β) := {p | p.2 = (f₁ p.1, f₂ p.1)}
+    have hRrel : (X.prod (P.prod Q)).IsSubalg Rrel := by
+      rintro n ⟨hn⟩ u hu
+      subst n
+      exact Prod.ext
+        ((congrArg (P.op (wnuOp m)) (funext fun k => congrArg Prod.fst (hu k))).trans (hf₁ _).symm)
+        ((congrArg (Q.op (wnuOp m)) (funext fun k => congrArg Prod.snd (hu k))).trans (hf₂ _).symm)
+    have hRrel2 : ∀ p : α × β, ∃ y : γ, (y, p) ∈ Rrel := fun ⟨a, b⟩ =>
+      let ⟨y, h1, h2⟩ := hfull a b; ⟨y, Prod.ext h1.symm h2.symm⟩
+    have hpre : (fun b : β => (a₀, b)) ⁻¹' {p | ∃ y ∈ S, (y, p) ∈ Rrel} = {e a₀} := by
+      ext b
+      refine ⟨fun ⟨y, hyS, hy⟩ => ?_, fun hb => ?_⟩
+      · obtain ⟨h1, h2⟩ := Prod.mk.inj hy
+        exact h2.trans ((hdep y hyS).trans (congrArg e h1.symm))
+      · obtain ⟨y, hyS, hy1⟩ := hf₁S a₀
+        have hb' : b = e a₀ := hb
+        exact ⟨y, hyS,
+          Prod.ext hy1.symm (hb'.trans ((congrArg e hy1.symm).trans (hdep y hyS).symm))⟩
+    have hhom : ∀ {n : ℕ} (g : (wnuSig m).toLanguage.Functions n) (u : Fin n → β),
+        (a₀, Q.op g u) = (P.prod Q).op g (fun k => (a₀, u k)) := fun g _ =>
+      Prod.ext (P.op_idem g a₀).symm rfl
+    have hneU : ({e a₀} : Set β) ≠ Set.univ := fun hU =>
+      let ⟨b, hb⟩ := exists_ne (e a₀); hb (Set.eq_univ_iff_forall.mp hU b)
+    rcases hS with ⟨t, ht⟩ | hC
+    · exact hQ.2.2.2.1 {e a₀} ⟨e a₀, rfl⟩ hneU
+        ⟨t, hpre ▸ (ht.image_right hRrel hRrel2).preimage (fun b => (a₀, b)) hhom⟩
+    · exact hQ.2.2.2.2.1 {e a₀} ⟨e a₀, rfl⟩ hneU
+        (hpre ▸ (central_image hRrel hRrel2 hC).preimage (fun b => (a₀, b)) hhom)
+  · obtain ⟨y, hyS, hy1⟩ := hf₁S (f₁ x)
+    exact (he' x).trans ((hy1 ▸ he' y).symm.trans ((hdep y hyS).trans (congrArg e hy1)))
+
+/-- On any fiber `{x | f x = a₀}` of a surjective homomorphism `f : X → P` into an `IsGoodPC`
+algebra, any surjective homomorphism `g : X → Q` into an `IsGoodPC` algebra is either surjective
+or constant. -/
+theorem pc_fiber_range {m : ℕ} [NeZero m]
+    {γ : Type*} {α β : Type v}
+    {X : IdemAlg (wnuSig m) γ}
+    {P : IdemAlg (wnuSig m) α} {Q : IdemAlg (wnuSig m) β}
+    (hP : IsGoodPC P) (hQ : IsGoodPC Q)
+    (f : γ → α) (g : γ → β)
+    (hf : ∀ u : Fin m → γ, f (X.op (wnuOp m) u) = P.op (wnuOp m) (f ∘ u))
+    (hg : ∀ u : Fin m → γ, g (X.op (wnuOp m) u) = Q.op (wnuOp m) (g ∘ u))
+    (hfs : Function.Surjective f) (hgs : Function.Surjective g) (a₀ : α) :
+    g '' {x : γ | f x = a₀} = Set.univ ∨ (g '' {x : γ | f x = a₀}).Subsingleton := by
+  rcases pc_pair_image_dichotomy hP hQ f g hf hg hfs hgs with hfull | ⟨e, he⟩
+  · exact Or.inl <| Set.eq_univ_of_forall fun b => hfull a₀ b
+  · refine Or.inr ?_
+    rintro _ ⟨y₁, hy₁, rfl⟩ _ ⟨y₂, hy₂, rfl⟩
+    exact ((he y₁).trans (congrArg e (hy₁.trans hy₂.symm))).trans (he y₂).symm
+
+public section
+
+/-- Pair-step lemma for an `IsGoodPC` algebra `Q`: if `f₁, f₂ : X → Q` are homomorphisms from a
+finite `wnuSig m` algebra `X`, `S ⊆ X` is binary-absorbing or central in `X` and maps onto `Q`
+under both `f₁` and `f₂`, and some `x : γ` satisfies `f₁ x = q₀ ∧ f₂ x = q₀`, then some `x ∈ S`
+satisfies `f₁ x = q₀ ∧ f₂ x = q₀`. -/
+theorem step_pc_pair {m : ℕ} [NeZero m]
+    {γ : Type*} [Finite γ] {β : Type v}
+    {X : IdemAlg (wnuSig m) γ} {Q : IdemAlg (wnuSig m) β}
+    (hQ : IsGoodPC Q)
+    (f₁ f₂ : γ → β)
+    (hf₁ : ∀ u : Fin m → γ, f₁ (X.op (wnuOp m) u) = Q.op (wnuOp m) (f₁ ∘ u))
+    (hf₂ : ∀ u : Fin m → γ, f₂ (X.op (wnuOp m) u) = Q.op (wnuOp m) (f₂ ∘ u))
+    {S : Set γ} (hS : X.IsBinAbsorbing S ∨ X.IsCentralSubalg S)
+    (hf₁S : ∀ b : β, ∃ x ∈ S, f₁ x = b)
+    (hf₂S : ∀ b : β, ∃ x ∈ S, f₂ x = b)
+    {q₀ : β} (hpair : ∃ x : γ, f₁ x = q₀ ∧ f₂ x = q₀) :
+    ∃ x ∈ S, f₁ x = q₀ ∧ f₂ x = q₀ := by
+  have hSsub : X.IsSubalg S := hS.elim (fun h => h.choose_spec.1)
+    (fun h => h.1.choose_spec.choose_spec.1)
+  rcases pc_pair_image_dichotomy (X := hSsub.subtypeAlg) hQ hQ
+      (fun x : S => f₁ x.val) (fun x : S => f₂ x.val)
+      (fun u => hf₁ fun k => (u k).val) (fun u => hf₂ fun k => (u k).val)
+      (fun b => let ⟨x, hx, hxb⟩ := hf₁S b; ⟨⟨x, hx⟩, hxb⟩)
+      (fun b => let ⟨x, hx, hxb⟩ := hf₂S b; ⟨⟨x, hx⟩, hxb⟩) with hfull | ⟨e, he⟩
+  · obtain ⟨y, h1, h2⟩ := hfull q₀ q₀
+    exact ⟨y.val, y.property, h1, h2⟩
+  · have hdep : ∀ y ∈ S, f₂ y = e (f₁ y) := fun y hyS => he ⟨y, hyS⟩
+    obtain ⟨x₀, hx₀1, hx₀2⟩ := hpair
+    have heq₀ : e q₀ = q₀ :=
+      (hx₀1 ▸ extend_dependency hQ hQ f₁ f₂ hf₁ hf₂ hS hf₁S e hdep x₀).symm.trans hx₀2
+    obtain ⟨y, hyS, hy1⟩ := hf₁S q₀
+    exact ⟨y, hyS, hy1, (hdep y hyS).trans (hy1.symm ▸ heq₀)⟩
+
+/-- The image of a nonempty central subuniverse under a surjective homomorphism into a
+central-free algebra is the whole codomain. -/
+private theorem central_image_eq_univ_of_surj {sig : AlgSig} {γ α : Type*} [Finite γ]
+    {X : IdemAlg sig γ} {P : IdemAlg sig α} (hCF : P.IsCentralFree)
+    (f : γ → α)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (u : Fin n → γ),
+      f (X.op g u) = P.op g (f ∘ u))
+    (hsurj : Set.range f = Set.univ) {S : Set γ} (hSne : S.Nonempty) (hS : X.IsCentralSubalg S) :
+    f '' S = Set.univ :=
+  by_contra fun hneU => hCF (f '' S) (hSne.image f) hneU
+    (isCentralSubalg_image_of_surjHom f hf (Set.range_eq_univ.mp hsurj) hS)
+
+/-- Restricting an onto-or-constant `wnuSig m` homomorphism `g : X → D` to a nonempty fiber
+`{x | π₀ x = q₀}` of an onto-or-constant homomorphism `π₀ : X → B₀` preserves the onto-or-constant
+property. -/
+private theorem pc_range_restrict_fiber {m : ℕ} [NeZero m]
+    {γ : Type*} {β₀ δ : Type v} {X : IdemAlg (wnuSig m) γ}
+    {B₀ : IdemAlg (wnuSig m) β₀} {D : IdemAlg (wnuSig m) δ}
+    (hB₀ : IsGoodPC B₀) (hD : IsGoodPC D)
+    (π₀ : γ → β₀) (hπ₀ : ∀ u : Fin m → γ, π₀ (X.op (wnuOp m) u) = B₀.op (wnuOp m) (π₀ ∘ u))
+    (hπ₀rc : Set.range π₀ = Set.univ ∨ (Set.range π₀).Subsingleton)
+    {q₀ : β₀} {y₀ : γ} (hy₀ : π₀ y₀ = q₀)
+    (g : γ → δ) (hg : ∀ u : Fin m → γ, g (X.op (wnuOp m) u) = D.op (wnuOp m) (g ∘ u))
+    (hgrc : Set.range g = Set.univ ∨ (Set.range g).Subsingleton) :
+    Set.range (fun x : {x : γ | π₀ x = q₀} => g x.val) = Set.univ ∨
+    (Set.range (fun x : {x : γ | π₀ x = q₀} => g x.val)).Subsingleton := by
+  let S₀ : Set γ := {x | π₀ x = q₀}
+  have hr : Set.range (fun x : S₀ => g x.val) = g '' S₀ :=
+    Set.ext fun _ => ⟨fun ⟨x, hx⟩ => ⟨x.val, x.property, hx⟩, fun ⟨x, hx, h⟩ => ⟨⟨x, hx⟩, h⟩⟩
+  rw [hr]
+  rcases hgrc with hgs | hgsub
+  · rcases hπ₀rc with h0s | h0sub
+    · exact pc_fiber_range hB₀ hD π₀ g hπ₀ hg
+        (Set.range_eq_univ.mp h0s) (Set.range_eq_univ.mp hgs) q₀
+    · have hS₀U : S₀ = Set.univ := Set.eq_univ_of_forall fun x => h0sub ⟨x, rfl⟩ ⟨y₀, hy₀⟩
+      exact Or.inl (by rw [hS₀U, Set.image_univ]; exact hgs)
+  · exact Or.inr (hgsub.anti (Set.image_subset_range g S₀))
+
+/-- Restricting an onto-or-constant homomorphism `f : X → P` (from a finite idempotent algebra into
+a central-free algebra) to a central subuniverse `S` of `X` remains onto or constant. -/
+theorem pc_range_after_center {sig : AlgSig} {γ α : Type*} [Finite γ]
+    {X : IdemAlg sig γ} {P : IdemAlg sig α} (hCF : P.IsCentralFree)
+    (f : γ → α)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (u : Fin n → γ),
+      f (X.op g u) = P.op g (f ∘ u))
+    (hrc : Set.range f = Set.univ ∨ (Set.range f).Subsingleton)
+    {S : Set γ} (hS : X.IsCentralSubalg S) :
+    f '' S = Set.univ ∨ (f '' S).Subsingleton := by
+  rcases S.eq_empty_or_nonempty with rfl | hSne
+  · exact Or.inr (by simp only [Set.image_empty, Set.subsingleton_empty])
+  rcases hrc with hsurj | hsub
+  · exact Or.inl (central_image_eq_univ_of_surj hCF f hf hsurj hSne hS)
+  · exact Or.inr (hsub.anti (Set.image_subset_range f S))
+
+/-- Restricting an onto-or-constant homomorphism `f : X → P` (into a binary-absorption-free
+algebra) to a binary absorbing subalgebra `S` of `X` remains onto or constant. -/
+theorem pc_range_after_binary {sig : AlgSig} {γ α : Type*}
+    {X : IdemAlg sig γ} {P : IdemAlg sig α} (hBAF : P.IsBinAbsFree)
+    (f : γ → α)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (u : Fin n → γ),
+      f (X.op g u) = P.op g (f ∘ u))
+    (hrc : Set.range f = Set.univ ∨ (Set.range f).Subsingleton)
+    {S : Set γ} (hS : X.IsBinAbsorbing S) :
+    f '' S = Set.univ ∨ (f '' S).Subsingleton := by
+  rcases S.eq_empty_or_nonempty with rfl | hSne
+  · exact Or.inr (by simp only [Set.image_empty, Set.subsingleton_empty])
+  rcases hrc with hsurj | hsub
+  · exact Or.inl (by_contra fun hneU => hBAF (f '' S) (hSne.image f) hneU
+      (isBinAbsorbing_image_of_surjHom f hf (Set.range_eq_univ.mp hsurj) hS))
+  · exact Or.inr (hsub.anti (Set.image_subset_range f S))
+
+/-- Restricting a `wnuSig m` algebra `X` to the common fiber `{x | ∀ i, π i x = q i}` of finitely
+many onto-or-constant homomorphisms into `IsGoodPC` algebras preserves the onto-or-constant
+property of any homomorphism `f : X → P` into an `IsGoodPC` algebra `P`. -/
+theorem pc_restrict_range {m r : ℕ} [NeZero m]
+    {γ : Type*} {α : Type v} {β : Fin r → Type v}
+    {X : IdemAlg (wnuSig m) γ}
+    {P : IdemAlg (wnuSig m) α} (hP : IsGoodPC P)
+    {B : ∀ i, IdemAlg (wnuSig m) (β i)} (hB : ∀ i, IsGoodPC (B i))
+    (f : γ → α)
+    (hf : ∀ u : Fin m → γ, f (X.op (wnuOp m) u) = P.op (wnuOp m) (f ∘ u))
+    (hfrc : Set.range f = Set.univ ∨ (Set.range f).Subsingleton)
+    (π : ∀ i, γ → β i)
+    (hπ : ∀ i (u : Fin m → γ), π i (X.op (wnuOp m) u) = (B i).op (wnuOp m) (π i ∘ u))
+    (hπrc : ∀ i, Set.range (π i) = Set.univ ∨ (Set.range (π i)).Subsingleton)
+    (q : ∀ i, β i) :
+    f '' {x : γ | ∀ i, π i x = q i} = Set.univ ∨
+    (f '' {x : γ | ∀ i, π i x = q i}).Subsingleton := by
+  induction r generalizing γ with
+  | zero =>
+    have heq : {x : γ | ∀ i : Fin 0, π i x = q i} = Set.univ :=
+      Set.eq_univ_of_forall fun _ i => i.elim0
+    simpa only [heq, Set.image_univ] using hfrc
+  | succ r ih =>
+    let S : Set γ := {x | ∀ i, π i x = q i}
+    rcases S.eq_empty_or_nonempty with hSe | ⟨y₀, hy₀⟩
+    · exact Or.inr (by
+        simp only [S] at hSe
+        simp only [hSe, Set.image_empty, Set.subsingleton_empty])
+    let S₀ : Set γ := {x | π 0 x = q 0}
+    have hS₀ : X.IsSubalg S₀ := by
+      rintro n ⟨hn⟩ u hu
+      subst n
+      change π 0 (X.op (wnuOp m) u) = q 0
+      rw [hπ 0 u, show π 0 ∘ u = fun _ => q 0 from funext hu, (B 0).op_idem]
+    have himg : f '' S =
+        (fun x : S₀ => f x.val) '' {x : S₀ | ∀ i : Fin r, π i.succ x.val = q i.succ} :=
+      Set.ext fun _ => ⟨fun ⟨x, hx, h⟩ => ⟨⟨x, hx 0⟩, fun i => hx i.succ, h⟩,
+        fun ⟨x, hx, h⟩ => ⟨x.val, Fin.cases x.property hx, h⟩⟩
+    rw [himg]
+    exact ih (X := hS₀.subtypeAlg) (fun i => hB i.succ) (fun x : S₀ => f x.val)
+      (fun u => hf fun k => (u k).val)
+      (pc_range_restrict_fiber (hB 0) hP (π 0) (hπ 0) (hπrc 0) (hy₀ 0) f hf hfrc)
+      (fun i x => π i.succ x.val)
+      (fun i u => hπ i.succ fun k => (u k).val)
+      (fun i => pc_range_restrict_fiber (hB 0) (hB i.succ) (π 0) (hπ 0) (hπrc 0) (hy₀ 0)
+        (π i.succ) (hπ i.succ) (hπrc i.succ)) (fun i => q i.succ)
+
+/-- Any nonempty central subuniverse `C` of a finite `wnuSig m` algebra `X` meets the common fiber
+`{x | ∀ i, π i x = q i}` of any finite family of onto-or-constant homomorphisms into `IsGoodPC`
+algebras, provided that common fiber is nonempty. -/
+theorem central_meets_pc_pins {m r : ℕ} [NeZero m]
+    {γ : Type*} [Finite γ] {X : IdemAlg (wnuSig m) γ}
+    {β : Fin r → Type v} {B : ∀ i, IdemAlg (wnuSig m) (β i)}
+    (hB : ∀ i, IsGoodPC (B i))
+    (π : ∀ i, γ → β i)
+    (hπ : ∀ i (u : Fin m → γ), π i (X.op (wnuOp m) u) = (B i).op (wnuOp m) (π i ∘ u))
+    (hrc : ∀ i, Set.range (π i) = Set.univ ∨ (Set.range (π i)).Subsingleton)
+    (q : ∀ i, β i) (hne : ∃ y : γ, ∀ i, π i y = q i)
+    {C : Set γ} (hC : X.IsCentralSubalg C) (hCne : C.Nonempty) :
+    ∃ x ∈ C, ∀ i, π i x = q i := by
+  induction r generalizing γ with
+  | zero =>
+    obtain ⟨c, hc⟩ := hCne
+    exact ⟨c, hc, fun i => i.elim0⟩
+  | succ r ih =>
+    obtain ⟨y₀, hy₀⟩ := hne
+    let S₀ : Set γ := {x | π 0 x = q 0}
+    have hS₀ : X.IsSubalg S₀ := by
+      rintro n ⟨hn⟩ u hu
+      subst n
+      change π 0 (X.op (wnuOp m) u) = q 0
+      rw [hπ 0 u, show π 0 ∘ u = fun _ => q 0 from funext hu, (B 0).op_idem]
+    have hC₀ne : ({x : S₀ | x.val ∈ C}).Nonempty := by
+      rcases hrc 0 with h0s | h0sub
+      · have hπ0 : ∀ {n : ℕ} (g : (wnuSig m).toLanguage.Functions n) (u : Fin n → γ),
+            π 0 (X.op g u) = (B 0).op g (π 0 ∘ u)
+          | _, ⟨rfl⟩, u => hπ 0 u
+        have hU := central_image_eq_univ_of_surj (hB 0).2.2.2.2.1 (π 0) hπ0 h0s hCne hC
+        obtain ⟨x, hxC, hx0⟩ := Set.eq_univ_iff_forall.mp hU (q 0)
+        exact ⟨⟨x, hx0⟩, hxC⟩
+      · obtain ⟨c, hc⟩ := hCne
+        exact ⟨⟨c, h0sub ⟨c, rfl⟩ ⟨y₀, hy₀ 0⟩⟩, hc⟩
+    obtain ⟨x, hxC, hx⟩ := ih (X := hS₀.subtypeAlg) (fun i => hB i.succ)
+      (fun i x => π i.succ x.val) (fun i u => hπ i.succ fun k => (u k).val)
+      (fun i => pc_range_restrict_fiber (hB 0) (hB i.succ) (π 0) (hπ 0) (hrc 0) (hy₀ 0)
+        (π i.succ) (hπ i.succ) (hrc i.succ))
+      (fun i => q i.succ) ⟨⟨y₀, hy₀ 0⟩, fun i => hy₀ i.succ⟩
+      (hC.preimage Subtype.val fun _ _ => rfl) hC₀ne
+    exact ⟨x.val, hxC, Fin.cases x.property hx⟩
+
+/-- Pairwise-to-global pin satisfaction for onto-or-constant homomorphisms into `IsGoodPC`
+algebras: if `γ` is nonempty, every `π i : X → B i` is onto or constant, and every pair of pins
+`(i, j)` is jointly satisfiable, then all pins are simultaneously satisfiable. -/
+theorem pc_pairwise_hom {m r : ℕ} [NeZero m]
+    {γ : Type*} [Nonempty γ] {β : Fin r → Type v}
+    {X : IdemAlg (wnuSig m) γ}
+    {B : ∀ i, IdemAlg (wnuSig m) (β i)} (hB : ∀ i, IsGoodPC (B i))
+    (π : ∀ i, γ → β i)
+    (hπ : ∀ i (u : Fin m → γ), π i (X.op (wnuOp m) u) = (B i).op (wnuOp m) (π i ∘ u))
+    (hrc : ∀ i, Set.range (π i) = Set.univ ∨ (Set.range (π i)).Subsingleton)
+    (q : ∀ i, β i)
+    (hpair : ∀ i j : Fin r, ∃ x : γ, π i x = q i ∧ π j x = q j) :
+    ∃ x : γ, ∀ i, π i x = q i := by
+  let ι := {i : Fin r // Set.range (π i) = Set.univ}
+  have (i : ι) : Finite (β i.val) := (hB i.val).1
+  let R : Set (∀ i : ι, β i.val) := {t | ∃ x : γ, ∀ i : ι, π i.val x = t i}
+  have hR : (IdemAlg.pi fun i : ι => B i.val).IsSubalg R := by
+    rintro n ⟨hn⟩ u hu
+    subst n
+    choose x hx using hu
+    refine ⟨X.op (wnuOp m) x, fun i => ?_⟩
+    exact (hπ i.val x).trans (congrArg ((B i.val).op (wnuOp m)) (funext fun k => hx k i))
+  have hsubR : ∀ (i : ι) (b : β i.val), ∃ t ∈ R, t i = b := fun i b =>
+    let ⟨x, hx⟩ := Set.eq_univ_iff_forall.mp i.property b
+    ⟨fun j => π j.val x, ⟨x, fun _ => rfl⟩, hx⟩
+  have hclass (i : ι) :
+      (((B i.val).IsPolynomiallyComplete ∧ (B i.val).IsBinAbsFree ∧
+        (B i.val).IsCentralFree ∧ (B i.val).HasTaylorTerm) ∨
+      (B i.val).IsPrimeLinearWNU) :=
+    Or.inl ⟨(hB i.val).2.2.1, (hB i.val).2.2.2.1, (hB i.val).2.2.2.2.1, (hB i.val).2.2.2.2.2⟩
+  have hmem := (subdirect_pc_primeLinear_decomp (fun i : ι => B i.val) hclass hR hsubR).1
+    (fun i => q i.val)
+  obtain ⟨x, hx⟩ := hmem.mpr ⟨fun i j _ _ =>
+    let ⟨y, hy1, hy2⟩ := hpair i.val j.val
+    ⟨fun k => π k.val y, ⟨y, fun _ => rfl⟩, hy1, hy2⟩,
+    let ⟨x₀⟩ := ‹Nonempty γ›
+    ⟨fun k => π k.val x₀, ⟨x₀, fun _ => rfl⟩,
+      fun i hlin => (hlin.not_isPolynomiallyComplete (hB i.val).2.2.1).elim⟩⟩
+  refine ⟨x, fun i => ?_⟩
+  rcases hrc i with hs | hsub
+  · exact hx ⟨i, hs⟩
+  · obtain ⟨y, hy, _⟩ := hpair i i
+    exact hsub ⟨x, rfl⟩ ⟨y, hy⟩
 
 end
 

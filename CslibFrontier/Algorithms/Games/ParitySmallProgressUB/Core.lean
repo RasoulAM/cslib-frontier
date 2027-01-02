@@ -43,6 +43,8 @@ Even cycle-detection solver live in `CslibFrontier.Algorithms.Games.ParitySmallP
   progress-measure predicate.
 * `Cslib.Algorithms.Games.ParitySPM.evenStrategy`, `leastProgressMeasure`:
   computable positional strategy extraction and least fixed-point progress measure.
+* `Cslib.Algorithms.Games.ParitySPM.leastProgressMeasureVec`, `leastProgressMeasureImpl`:
+  flat-array, early-stopping compiled backend for `leastProgressMeasure`.
 
 ## Main results
 
@@ -55,6 +57,9 @@ Even cycle-detection solver live in `CslibFrontier.Algorithms.Games.ParitySmallP
   soundness of progress measures against all history-dependent Odd strategies.
 * `Cslib.Algorithms.Games.ParitySPM.leastProgressMeasure_isProgressMeasure`,
   `leastProgressMeasure_le`: exact least-fixed-point characterization.
+* `Cslib.Algorithms.Games.ParitySPM.leastProgressMeasure_eq_leastProgressMeasureImpl`:
+  unconditional `@[csimp]` equivalence between `leastProgressMeasure` and
+  `leastProgressMeasureImpl`.
 -/
 
 public section
@@ -1638,5 +1643,255 @@ theorem leastProgressMeasure_le {G : ParityGame (Fin n)} [DecidableRel G.adj]
       rw [Function.iterate_succ_apply' (liftAll G d) t]
       exact le_trans (liftAll_mono G d ih) hle
   exact hiter (maxTotalRank G d)
+
+/-! #### Flat-Array Early-Stopping `@[csimp]` Backend for `leastProgressMeasure` -/
+
+private def TupleRel (G : ParityGame (Fin n)) (d : ℕ) (a : Array ℕ) (t : OddTuple G d) : Prop :=
+  a.size = d / 2 ∧ ∀ j : Fin (d / 2), a.getD j.val 0 = (t.coord j).val
+
+private def ValRel (G : ParityGame (Fin n)) (d : ℕ) : Option (Array ℕ) → ProgVal G d → Prop
+  | none, none => True
+  | some a, some t => TupleRel G d a t
+  | _, _ => False
+
+private def countOddsFn (n d : ℕ) (prio : Fin n → ℕ) : Array ℕ :=
+  let k := d / 2
+  Fin.foldl n (fun acc v =>
+    let p := prio v
+    if p % 2 = 1 ∧ p / 2 < k then acc.modify (k - 1 - p / 2) (· + 1) else acc)
+    (Array.replicate k 0)
+
+private def minVal (x y : Option (Array ℕ)) : Option (Array ℕ) :=
+  match x, y with
+  | none, y => y
+  | x, none => x
+  | some a, some b => if a.lex b then some a else some b
+
+private def maxVal (x y : Option (Array ℕ)) : Option (Array ℕ) :=
+  match x, y with
+  | none, _ => none
+  | _, none => none
+  | some a, some b => if a.lex b then some b else some a
+
+private def findIncFlat (counts a : Array ℕ) : ℕ → Option ℕ
+  | 0 => none
+  | b + 1 =>
+    if a.getD b 0 < counts.getD b 0 then some b
+    else findIncFlat counts a b
+
+private def progFlat (counts : Array ℕ) (d p : ℕ) (x : Option (Array ℕ)) : Option (Array ℕ) :=
+  match x with
+  | none => none
+  | some a =>
+    let k := d / 2
+    let cut := truncLen d p
+    if p % 2 = 0 then
+      some (Fin.foldl k (fun acc j =>
+        acc.push (if j.val < cut then a.getD j.val 0 else 0)) (Array.emptyWithCapacity k))
+    else
+      match findIncFlat counts a cut with
+      | none => none
+      | some idx =>
+        some (Fin.foldl k (fun acc j =>
+          acc.push (if j.val < idx then a.getD j.val 0
+            else if j.val = idx then a.getD j.val 0 + 1
+            else 0)) (Array.emptyWithCapacity k))
+
+private def liftVertFlat (counts : Array ℕ) (d : ℕ) (cur : Array (Option (Array ℕ)))
+    (own : Bool) (p : ℕ) (nbrs : List (Fin n)) (botVal : Option (Array ℕ)) :
+    Option (Array ℕ) :=
+  if own then
+    nbrs.foldl (fun acc w => minVal acc (progFlat counts d p (cur.getD w.val none))) none
+  else
+    nbrs.foldl (fun acc w => maxVal acc (progFlat counts d p (cur.getD w.val none))) botVal
+
+private def liftRound (counts : Array ℕ) (d : ℕ) (adj : Array (List (Fin n)))
+    (owners : Array Bool) (prios : Array ℕ) (botVal : Option (Array ℕ))
+    (cur : Array (Option (Array ℕ))) : Array (Option (Array ℕ)) :=
+  Fin.foldl n (fun acc v =>
+    acc.push (liftVertFlat counts d cur (owners.getD v.val false) (prios.getD v.val 0)
+      (adj.getD v.val []) botVal)) (Array.emptyWithCapacity n)
+
+private def fixpointLoop (counts : Array ℕ) (d : ℕ) (adj : Array (List (Fin n)))
+    (owners : Array Bool) (prios : Array ℕ) (botVal : Option (Array ℕ)) :
+    ℕ → Array (Option (Array ℕ)) → Array (Option (Array ℕ))
+  | 0, cur => cur
+  | fuel + 1, cur =>
+    let next := liftRound counts d adj owners prios botVal cur
+    if next == cur then cur
+    else fixpointLoop counts d adj owners prios botVal fuel next
+
+private def solveFlat (G : ParityGame (Fin n)) (inst : DecidableRel G.adj) (d : ℕ) :
+    Array (Option (Array ℕ)) :=
+  let counts := countOddsFn n d G.prio
+  let fuel := n * counts.foldl (fun acc c => acc * (c + 1)) 1
+  let verts := List.finRange n
+  let adj := Array.ofFn fun v : Fin n => verts.filter fun w => @decide (G.adj v w) (inst v w)
+  let owners := Array.ofFn G.owner
+  let prios := Array.ofFn G.prio
+  let botVal : Option (Array ℕ) := some (Array.replicate (d / 2) 0)
+  fixpointLoop counts d adj owners prios botVal fuel (Array.replicate n botVal)
+
+private theorem countOddsFn_spec (m d : ℕ) (prio : Fin m → ℕ) :
+    (countOddsFn m d prio).size = d / 2 ∧
+    ∀ j : Fin (d / 2), (countOddsFn m d prio)[j.val]? =
+      some (Finset.univ.filter fun v : Fin m => prio v = oddPrio d j).card := by
+  induction m with
+  | zero => simp [countOddsFn]
+  | succ m ih =>
+    obtain ⟨hsz, hget⟩ := ih (fun v => prio v.castSucc)
+    rw [countOddsFn, Fin.foldl_succ_last]
+    refine ⟨by grind [countOddsFn], fun j => ?_⟩
+    rw [Finset.card_filter, Fin.sum_univ_castSucc, ← Finset.card_filter]
+    grind [countOddsFn, oddPrio, hget j]
+
+private theorem valRel_min_max {G : ParityGame (Fin n)} {x y : Option (Array ℕ)}
+    {u v : ProgVal G d} (hx : ValRel G d x u) (hy : ValRel G d y v) :
+    ValRel G d (minVal x y) (min u v) ∧ ValRel G d (maxVal x y) (max u v) := by
+  induction u using WithTop.recTopCoe <;> induction v using WithTop.recTopCoe <;>
+    rcases x with _ | a <;> rcases y with _ | b
+  all_goals try first
+    | exact hx.elim | exact hy.elim | exact ⟨trivial, trivial⟩
+    | simpa [minVal, maxVal, ValRel] using hy | simpa [minVal, maxVal, ValRel] using hx
+  rename_i t₁ t₂
+  have hget {c t} (hc : TupleRel G d c t) {i} (h : i < c.size) : c[i] = (t.coord ⟨i, hc.1 ▸ h⟩).val
+      := by simpa [h] using hc.2 ⟨i, hc.1 ▸ h⟩
+  have hlt : a.lex b = true ↔ t₁ < t₂ := by
+    simp only [Array.lex_eq_true_iff_exists, hget hx, hget hy, hx.1, hy.1, lt_self_iff_false,
+      and_false, false_or, beq_iff_eq, decide_eq_true_eq]
+    exact ⟨fun ⟨i, hi, _, e, h⟩ => ⟨⟨i, hi⟩, fun r hr => Fin.ext (e r.val hr), h⟩,
+      fun ⟨j, e, h⟩ => ⟨j.val, j.isLt, j.isLt, fun r hr => (e ⟨r, by omega⟩ hr) ▸ rfl, h⟩⟩
+  by_cases h : a.lex b = true
+  · have hle := WithTop.coe_le_coe.mpr (hlt.mp h).le
+    simp [minVal, maxVal, h, min_eq_left hle, max_eq_right hle, hx, hy]
+  · have hle := WithTop.coe_le_coe.mpr (le_of_not_gt (mt hlt.mpr h))
+    simp [minVal, maxVal, h, min_eq_right hle, max_eq_left hle, hx, hy]
+
+private theorem findIncFlat_eq {G : ParityGame (Fin n)} {counts a : Array ℕ} {t : OddTuple G d}
+    (hc : ∀ j : Fin (d / 2), counts.getD j.val 0 = oddCount G d j) (ha : TupleRel G d a t) :
+    ∀ (b : ℕ) (hb : b ≤ d / 2),
+      findIncFlat counts a b = (findIncIdx G d t b hb).map (·.val.val)
+  | 0, _ => rfl
+  | b + 1, hb => by
+    simp only [findIncFlat, findIncIdx, ha.2 ⟨b, hb⟩, hc ⟨b, hb⟩]
+    split_ifs <;> simp [findIncFlat_eq hc ha b (by omega)]
+
+private theorem progFlat_rel {G : ParityGame (Fin n)} {counts : Array ℕ}
+    (hc : ∀ j : Fin (d / 2), counts.getD j.val 0 = oddCount G d j)
+    {p : ℕ} {x : Option (Array ℕ)} {y : ProgVal G d} (hxy : ValRel G d x y) :
+    ValRel G d (progFlat counts d p x) (progStep G d p y) := by
+  rcases x with _ | a <;> rcases y with _ | t
+  all_goals first | exact False.elim hxy | exact trivial | simp only [progFlat, progStep]
+  split_ifs with hp
+  · refine ⟨by simp [Fin.foldl_eq_finRange_foldl], fun j => by
+      simpa [Fin.foldl_eq_finRange_foldl, OddTuple.trunc, apply_ite Fin.val] using
+        congrArg (if j.val < truncLen d p then · else 0) (hxy.2 j)⟩
+  · rw [findIncFlat_eq hc hxy (truncLen d p) (truncLen_le d p)]
+    cases findIncIdx G d t (truncLen d p) (truncLen_le d p) with
+    | none => exact trivial
+    | some res =>
+      refine ⟨by simp [Fin.foldl_eq_finRange_foldl], fun j => ?_⟩
+      simp only [OddTuple.incAt]
+      split_ifs with hlt heq
+      · simpa [Fin.foldl_eq_finRange_foldl, hlt] using hxy.2 j
+      · cases heq
+        simpa [Fin.foldl_eq_finRange_foldl] using hxy.2 res.val
+      · simp [Fin.foldl_eq_finRange_foldl, hlt, Fin.ext_iff.not.mp heq]
+
+private def toProgVal (G : ParityGame (Fin n)) (d : ℕ) (x : Option (Array ℕ))
+    (h : ∃ y, ValRel G d x y) : ProgVal G d :=
+  match x, h with
+  | none, _ => ⊤
+  | some a, h =>
+    have hsz : a.size = d / 2 :=
+      h.elim fun | none, hy => False.elim hy | some _, hy => hy.1
+    some ⟨fun j => ⟨a[j.val]'(lt_of_lt_of_eq j.isLt hsz.symm),
+      h.elim fun
+      | none, hy => False.elim hy
+      | some t, hy => lt_of_eq_of_lt
+          (by simpa [Array.getD_eq_getD_getElem?, hsz, j.isLt] using hy.2 j) (t.coord j).isLt⟩⟩
+
+private theorem toProgVal_eq {G : ParityGame (Fin n)} :
+    ∀ {x : Option (Array ℕ)} {y : ProgVal G d} (h : ValRel G d x y),
+      toProgVal G d x ⟨y, h⟩ = y
+  | none, none, _ => rfl
+  | some _, some _, h => congrArg some (OddTuple.ext fun j => Fin.ext
+      (by simpa [Array.getD_eq_getD_getElem?, h.1, j.isLt] using h.2 j))
+
+private theorem fixpointLoop_spec (G : ParityGame (Fin n)) [DecidableRel G.adj] (d : ℕ)
+    {counts : Array ℕ} {adj : Array (List (Fin n))} {owners : Array Bool} {prios : Array ℕ}
+    {botVal : Option (Array ℕ)}
+    (hc : ∀ j : Fin (d / 2), counts.getD j.val 0 = oddCount G d j)
+    (hadj : ∀ v : Fin n, adj.getD v.val [] = (List.finRange n).filter fun w => decide (G.adj v w))
+    (hown : ∀ v : Fin n, owners.getD v.val false = G.owner v)
+    (hprio : ∀ v : Fin n, prios.getD v.val 0 = G.prio v)
+    (hbot : ValRel G d botVal (⊥ : ProgVal G d)) :
+    ∀ (fuel t : ℕ) (cur : Array (Option (Array ℕ))),
+      (∀ v : Fin n, ValRel G d (cur.getD v.val none) ((liftAll G d)^[t] (fun _ => ⊥) v)) →
+      ∀ v : Fin n,
+        ValRel G d ((fixpointLoop counts d adj owners prios botVal fuel cur).getD v.val none)
+          ((liftAll G d)^[t + fuel] (fun _ => ⊥) v)
+  | 0, _, _, hcur => hcur
+  | fuel + 1, t, cur, hcur => fun v => by
+    have hnext (u : Fin n) :
+        ValRel G d ((liftRound counts d adj owners prios botVal cur).getD u.val none)
+          ((liftAll G d)^[t + 1] (fun _ => ⊥) u) := by
+      have hget : (liftRound counts d adj owners prios botVal cur).getD u.val none =
+          liftVertFlat counts d cur (owners.getD u.val false) (prios.getD u.val 0)
+            (adj.getD u.val []) botVal := by simp [liftRound, Fin.foldl_eq_finRange_foldl]
+      rw [hget, Function.iterate_succ_apply' (liftAll G d) t, liftAll, lift, liftVertFlat,
+        hown u, hprio u, hadj u]
+      have hst w := progFlat_rel hc (p := G.prio u) (hcur w)
+      have hfl {l : List (Fin n)} : List.Forall₂ Eq l l := List.forall₂_same.mpr fun _ _ => rfl
+      split_ifs
+      · exact List.rel_foldl (fun _ _ h _ _ he => he ▸ (valRel_min_max h (hst _)).1) trivial hfl
+      · exact List.rel_foldl (fun _ _ h _ _ he => he ▸ (valRel_min_max h (hst _)).2) hbot hfl
+    dsimp only [fixpointLoop]
+    split_ifs with heq
+    · exact (liftAll_iter_fixed_of_eq (funext fun u => (toProgVal_eq (hcur u)).symm.trans
+        (toProgVal_eq (beq_iff_eq.mp heq ▸ hnext u))) (fuel + 1)).symm ▸ hcur v
+    · simpa only [show t + 1 + fuel = t + (fuel + 1) by omega] using
+        fixpointLoop_spec G d hc hadj hown hprio hbot fuel (t + 1) _ hnext v
+
+private theorem solveFlat_spec (G : ParityGame (Fin n)) [DecidableRel G.adj] (d : ℕ) (v : Fin n) :
+    ValRel G d ((solveFlat G ‹_› d).getD v.val none) (leastProgressMeasure G d v) := by
+  obtain ⟨hsz, hget⟩ := countOddsFn_spec n d G.prio
+  have hc j : (countOddsFn n d G.prio).getD j.val 0 = oddCount G d j := by simp [hget j, oddCount]
+  have hlist : (countOddsFn n d G.prio).toList = (List.finRange (d / 2)).map (oddCount G d) :=
+    List.ext_getElem (by simpa using hsz) fun i hi _ => by
+      simpa [Array.length_toList ▸ hi] using hc ⟨i, hsz ▸ Array.length_toList ▸ hi⟩
+  have hprod : (countOddsFn n d G.prio).foldl (fun acc c => acc * (c + 1)) 1 = maxRank G d := by
+    simp only [← Array.foldl_toList, hlist, ← List.foldl_map (g := (· * ·)) (f := (· + 1)),
+      ← List.prod_eq_foldl, List.map_map, maxRank, Fin.prod_univ_def, Function.comp_def]
+  have hof {α} (f : Fin n → α) a₀ (u : Fin n) : (Array.ofFn f).getD u.val a₀ = f u := by simp
+  have hbot : ValRel G d (some (Array.replicate (d / 2) 0)) (⊥ : ProgVal G d) :=
+    ⟨Array.size_replicate, fun j => (by simp [j.isLt] : _ = 0)⟩
+  simpa only [solveFlat, leastProgressMeasure, maxTotalRank, hprod, Nat.zero_add] using
+    fixpointLoop_spec G d hc (hof _ []) (hof _ false) (hof _ 0) hbot _ 0 _
+      (fun u => by simpa [u.isLt] using hbot) v
+
+/-- Materialized `Vector`-backed table computing `leastProgressMeasure G d` once via flat arrays,
+precomputed odd-priority counts and adjacency lists, and early fixed-point stopping. -/
+@[noinline] def leastProgressMeasureVec (G : ParityGame (Fin n)) [DecidableRel G.adj] (d : ℕ) :
+    Vector (ProgVal G d) n :=
+  let raw := solveFlat G ‹_› d
+  Vector.ofFn fun v =>
+    toProgVal G d (raw.getD v.val none) ⟨leastProgressMeasure G d v, solveFlat_spec G d v⟩
+
+/-- Materialized `Vector`-backed compiler implementation of `leastProgressMeasure`, computing
+`leastProgressMeasureVec G d` once and serving vertex lookups in `O(1)` time. -/
+@[expose, macro_inline] def leastProgressMeasureImpl (G : ParityGame (Fin n)) [DecidableRel G.adj]
+    (d : ℕ) : Fin n → ProgVal G d :=
+  have tbl := leastProgressMeasureVec G d
+  fun v => tbl[v.val]
+
+/-- Unconditional `@[csimp]` equivalence between `leastProgressMeasure` and the flat-array
+early-stopping implementation `leastProgressMeasureImpl`. -/
+@[csimp] theorem leastProgressMeasure_eq_leastProgressMeasureImpl :
+    (@leastProgressMeasure : ∀ {n : ℕ} (G : ParityGame (Fin n)) [DecidableRel G.adj] (d : ℕ),
+      Fin n → ProgVal G d) = @leastProgressMeasureImpl := by
+  funext n G inst d v
+  simp only [leastProgressMeasureImpl, leastProgressMeasureVec, Vector.getElem_ofFn]
+  exact (toProgVal_eq (solveFlat_spec G d v)).symm
 
 end Cslib.Algorithms.Games.ParitySPM

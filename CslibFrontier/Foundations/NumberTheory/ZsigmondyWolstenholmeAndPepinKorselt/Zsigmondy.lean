@@ -88,10 +88,6 @@ private theorem emultiplicity_two_eq_padicValInt {z : ℤ} (hz : z ≠ 0) :
     emultiplicity (2 : ℤ) z = (padicValInt 2 z : ℕ∞) :=
   emultiplicity_eq_padicValInt Nat.prime_two hz
 
-private theorem emultiplicity_eq_padicValNat {p n : ℕ} (hp : p.Prime) (hn : n ≠ 0) :
-    emultiplicity p n = (padicValNat p n : ℕ∞) := by
-  rw [Nat.padicValNat_def, multiplicity_eq_emultiplicity_of_ne_one hp.ne_one hn]
-
 private theorem padicValInt_eq_of_emultiplicity {p k : ℕ} {z : ℤ} (hp : p.Prime)
     (h : emultiplicity (p : ℤ) z = (k : ℕ∞)) : padicValInt p z = k := by
   have hne : z ≠ 0 := fun h0 => by
@@ -104,20 +100,20 @@ private theorem padicValInt_eq_of_emultiplicity {p k : ℕ} {z : ℤ} (hp : p.Pr
 derived from `Int.emultiplicity_pow_sub_pow` (`Mathlib.NumberTheory.Multiplicity`). -/
 theorem lte_odd_prime_sub {p n : ℕ} {a b : ℤ} (hp : p.Prime) (hp2 : p ≠ 2)
     (hn : 1 ≤ n) (hab : a ≠ b) (hdvd : (p : ℤ) ∣ a - b) (ha : ¬ (p : ℤ) ∣ a) :
-    padicValInt p (a ^ n - b ^ n) = padicValInt p (a - b) + padicValNat p n := by
+    padicValInt p (a ^ n - b ^ n) = padicValInt p (a - b) + multiplicity p n := by
   have h := Int.emultiplicity_pow_sub_pow hp (hp.odd_of_ne_two hp2) hdvd ha n
   rw [emultiplicity_eq_padicValInt hp (sub_ne_zero.mpr hab),
-    emultiplicity_eq_padicValNat hp (by omega), ← Nat.cast_add] at h
+    ← multiplicity_eq_emultiplicity_of_ne_one hp.ne_one (by omega), ← Nat.cast_add] at h
   exact padicValInt_eq_of_emultiplicity hp h
 
 /-- **Lifting the Exponent (LTE) for odd primes and odd-exponent `a^n + b^n`**, derived from
 `Int.emultiplicity_pow_add_pow` (`Mathlib.NumberTheory.Multiplicity`). -/
 theorem lte_odd_prime_add {p n : ℕ} {a b : ℤ} (hp : p.Prime) (hp2 : p ≠ 2)
     (hn : Odd n) (hab : a ≠ -b) (hdvd : (p : ℤ) ∣ a + b) (ha : ¬ (p : ℤ) ∣ a) :
-    padicValInt p (a ^ n + b ^ n) = padicValInt p (a + b) + padicValNat p n := by
+    padicValInt p (a ^ n + b ^ n) = padicValInt p (a + b) + multiplicity p n := by
   have h := Int.emultiplicity_pow_add_pow hp (hp.odd_of_ne_two hp2) hdvd ha hn
   rw [emultiplicity_eq_padicValInt hp (show a + b ≠ 0 by omega),
-    emultiplicity_eq_padicValNat hp (Odd.pos hn).ne', ← Nat.cast_add] at h
+    ← multiplicity_eq_emultiplicity_of_ne_one hp.ne_one (Odd.pos hn).ne', ← Nat.cast_add] at h
   exact padicValInt_eq_of_emultiplicity hp h
 
 /-- **Lifting the Exponent (LTE) for `p = 2` and odd exponent `n`**, derived from
@@ -138,11 +134,12 @@ theorem lte_two_odd {n : ℕ} {a b : ℤ} (hn : Odd n) (hab : a ≠ b)
 theorem lte_two_even {n : ℕ} {a b : ℤ} (hn1 : 1 ≤ n) (hne : Even n)
     (hab : a ≠ b) (hanb : a ≠ -b) (ha : ¬ (2 : ℤ) ∣ a) (hb : ¬ (2 : ℤ) ∣ b) :
     padicValInt 2 (a ^ n - b ^ n) =
-      padicValInt 2 (a - b) + padicValInt 2 (a + b) + padicValNat 2 n - 1 := by
+      padicValInt 2 (a - b) + padicValInt 2 (a + b) + multiplicity 2 n - 1 := by
   have h := Int.two_pow_sub_pow (by omega : (2 : ℤ) ∣ a - b) ha hne
-  have hn_em : emultiplicity (2 : ℤ) (n : ℤ) = (padicValNat 2 n : ℕ∞) := by
+  have hn_em : emultiplicity (2 : ℤ) (n : ℤ) = (multiplicity 2 n : ℕ∞) := by
     change emultiplicity ((2 : ℕ) : ℤ) (n : ℤ) = _
-    rw [Int.natCast_emultiplicity, emultiplicity_eq_padicValNat Nat.prime_two (by omega)]
+    rw [Int.natCast_emultiplicity,
+      ← multiplicity_eq_emultiplicity_of_ne_one Nat.prime_two.ne_one (by omega)]
   rw [emultiplicity_two_eq_padicValInt (show a + b ≠ 0 by omega),
     emultiplicity_two_eq_padicValInt (sub_ne_zero.mpr hab),
     hn_em, ← Nat.cast_add, ← Nat.cast_add] at h

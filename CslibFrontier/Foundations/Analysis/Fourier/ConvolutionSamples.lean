@@ -168,7 +168,7 @@ private theorem fourierInv_add_sample (hT : T ≠ 0) (X : ℝ → ℂ) (n : ℤ)
     push_cast
     field_simp
   rw [← DiscreteTime.shiftDown_fourierInv, DiscreteTime.shiftDown, phase,
-    Real.fourierChar_apply' (Int.cast _), Circle.exp_two_pi_mul_int, Circle.coe_one, one_mul]
+    DiscreteTime.coe_fourierChar_intCast, one_mul]
 
 /-- If a spectrum does not meet its copy lower by `1 / T`, the two signals are orthogonal, but the
 inner product of their samples is the energy of the samples of one of them. -/

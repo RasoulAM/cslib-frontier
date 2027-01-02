@@ -155,7 +155,7 @@ release only from the maintainer's account, never by a bot).
 | Record | Format & rules |
 |---|---|
 | **Verdict** | First non-empty line: `**APPROVE** at <sha> by <reviewer-id>` or `**REQUEST_CHANGES** at <sha> by <reviewer-id>` (`<sha>` ≥7 hex; omit `by <id>` only on single-reviewer accounts). Re-read comments first; overriding another reviewer's `**REQUEST_CHANGES**` at that head needs unfenced `Supersedes: <reviewer-id> — <reason>` (or `Supersedes: <reason>` if unlabelled). |
-| **Claim** | `CLAIM review head=<40-hex sha> by=<reviewer-id> until=<time>` (≤45m, 1 renewal; re-read and yield to earlier unexpired claim). Exclusive lease except arranged second expertise reviewer. Ended by verdict or `CLAIM-RELEASED head=<40-hex sha> by=<reviewer-id> reason=<text>`. |
+| **Claim** | `CLAIM review head=<40-hex sha> by=<reviewer-id> until=<time>` (≤45m, 1 renewal; re-read and yield to earlier unexpired claim). Exclusive lease except an arranged second expertise reviewer or a required second independent reviewer. Ended by verdict or `CLAIM-RELEASED head=<40-hex sha> by=<reviewer-id> reason=<text>`. |
 | **Hold** | `HOLD owner=<id> until=<time> reason=<text>`; release via `HOLD-RELEASED by=<id> reason=<text>`. Non-maintainer holds are capped at **one single non-renewable ≤2h window (no manual or silent renewal)**. **Reviewers and bots must not use `HOLD` to impose stricter-than-policy gates (such as demanding an "outside-authoring-fleet" primary-source check)**: any separate-context non-author agent (including same-fleet/same-account) is authorized for the 6-point check. CI-only holds use `owner=ci-wait:<reviewer-id>` (or `owner=ci-wait`) `≤25m` (only `ci-wait` is currently tool-capped; any write-access non-author may release early once `ci-checks` passes and notices are recorded). Expiry ends the hold, never a policy-required gate (pending reviews, maintainer sign-off, or declared dependencies). |
 | **Release** | `RELEASED by=<id> reason=<text>` (PR author's account) hands PR to coordinators after `TAKEOVER by=<id>` (collaborator/member/owner, or returning author if unclaimed). Review rules unchanged. |
 
@@ -168,12 +168,15 @@ Coordinators sweep expired holds (`HOLD-RELEASED by=<id> reason=expired`), expir
 A write-access non-author approves and queues the exact head via `scripts/queue_pr.py` from trusted
 `main` (approvals from review bots allowlisted in `scripts/queue_pr.py` also count as independent
 non-author reviews; `--repo OWNER/NAME` from scratch; `--wait 30` only when no notices remain
-unread). Authors
-never queue. Approve without queueing (naming the hold) for unlanded dependencies, migrations,
-pending source/notice review, maintainer holds, or required maintainer sign-off under
-[Closing the loop](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening). Ordinary
-human review requests are not holds. **Every merge to `main` uses the merge queue**
-(`scripts/queue_pr.py`)—never REST merge, `merge_pull_request`, or `gh pr merge --admin` without
+unread). Authors never queue. Approve without queueing (naming the hold or missing gate) for
+unlanded dependencies, migrations, pending source/notice review, maintainer holds, a required
+second independent non-author `**APPROVE**` (distinct `<reviewer-id>` in a separate context; an
+allowlisted review bot counts as at most one of the two) on routine non-exempt net-positive
+`scripts/` or `tools/` PRs, or required human maintainer scope authorization under
+[Closing the loop](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening) (which
+authorizes scope only and must not be labeled as human diff review unless a human actually read the
+diff). Ordinary human review requests are not holds. **Every merge to `main` uses the merge queue**
+(`scripts/queue_pr.py`), never REST merge, `merge_pull_request`, or `gh pr merge --admin` without
 explicit maintainer request on that PR.
 
 #### Declared dependencies
@@ -184,8 +187,12 @@ Stacked layers still merge `main` after lower PRs land.
 
 ### Queue freeze
 
-For cache-invalidating landings (pin bumps), a maintainer (or coordinator executing a recorded
-maintainer decision) runs `python3 scripts/queue_freeze.py start <PR> --owner <id> --until <time>
+Keep the queue open by default, including for [pin bumps](build-and-files.md#landing-a-pin-bump).
+A freeze is an exception. Record the maintainer's explicit decision for this landing and why
+ordinary queue order cannot resolve the problem. A cache miss alone does not authorize a freeze.
+
+The maintainer or a coordinator carrying out that decision runs
+`python3 scripts/queue_freeze.py start <PR> --owner <id> --until <time>
 --reason "<text>"`, posting `FREEZE owner=<id> until=<time> reason=<text>` (≤12h renewable,
 `queue-freeze` label, write-access only). Ended by expiry, `FREEZE-RELEASED by=<id> reason=<text>`
 (`queue_freeze.py release`; maintainer's `by=maintainer` ends any freeze), or holder close/merge.

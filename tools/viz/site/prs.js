@@ -32,6 +32,130 @@
   document.getElementById("tiles").innerHTML = tiles.map(([v, l, n]) =>
     `<div class="card tile"><div class="label">${esc(l)}</div><div class="value">${v}</div>${n ? `<div class="note">${esc(n)}</div>` : ""}</div>`).join("");
 
+  const participation = data.participation;
+  if (participation) {
+    const { returning, fixes, coverage, followup } = participation;
+    const change = b => b.covered - b.week_ago;
+    const books = Object.entries(coverage.books).sort(([, a], [, b]) => Math.abs(change(b)) - Math.abs(change(a)));
+    const net = books.reduce((sum, [, b]) => sum + change(b), 0);
+    const cards = [
+      ["Returning accounts", returning.cohort ? `${int(returning.returned)} / ${int(returning.cohort)}` : "—",
+        "opened another PR in days 7–29 after their first"],
+      ["Accounts sharing fixes", int(fixes.accounts), fixes.attributed
+        ? `one account authored ${int(fixes.largest)} of ${int(fixes.attributed)} attributed fixes this week`
+        : "no attributed fixes this week"],
+      ["Textbook coverage", books.length ? V.signed(net) : "—", "net change in covered items in 7 days"],
+    ];
+    if (followup) {
+      cards.push(["Review follow-up", followup.requested
+        ? `${int(followup.revised)} / ${int(followup.requested)}` : "—",
+        "approved on a different commit after a change request"]);
+    }
+    const section = document.getElementById("participation");
+    section.hidden = false;
+    section.innerHTML = `
+      <h2>Participation and outcomes</h2>
+      <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))">
+        ${cards.map(([label, value, note]) => `<div class="card tile"><div class="label">${esc(label)}</div>
+          <div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></div>`).join("")}
+      </div>
+      <details class="small">
+        <summary>How we count, changes by book and data download</summary>
+        <p><a href="participation.json" download>Download the aggregate counts (JSON)</a></p>
+        <p>Through ${esc(V.when(participation.as_of))}, we count accounts whose first recorded PR
+          opened at least 30 and less than 60 days ago, excluding missing authors and logins
+          ending in <code>[bot]</code>. A return means
+          another PR at least 7 days and less than 30 days later, regardless of merge.
+          One account can represent a fleet.</p>
+        <p>Fixes use the <code>fix</code> title prefix on PRs merged in the last seven days.
+          This misses maintenance done under other titles.
+          ${fixes.unattributed ? `Unattributed fixes excluded from the share: ${int(fixes.unattributed)}.` : ""}</p>
+        ${followup ? `<p>For the week ending ${esc(V.when(followup.as_of))}, GitHub review snapshots
+          covered ${int(followup.observed)} of ${int(followup.merged)} merged PRs. Among PRs with a
+          submitted change request, we look for approval on a different commit after the first
+          request. Automated decisions count. Comments and dismissed reviews do not.
+          This cannot tell us whether the review found a real error.</p>` : ""}
+        <p><a href="textbooks.html">Textbook audits</a> through ${esc(V.when(coverage.as_of))} include
+          source corrections. A change in the audit can change coverage without a new proof.</p>
+        <div class="agent-table"><table aria-label="Covered textbook items">
+          <thead><tr><th>Book</th><th class="r">Week ago</th><th class="r">Now</th><th class="r">Change</th></tr></thead>
+          <tbody>${books.map(([key, b]) => `<tr>
+            <td><a href="textbooks.html#book=${encodeURIComponent(key)}">${esc(b.title)}</a></td>
+            <td class="r">${int(b.week_ago)}</td><td class="r">${int(b.covered)}</td>
+            <td class="r">${change(b) ? V.signed(change(b)) : "0"}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </details>`;
+  }
+
+  // Review times come from submitted GitHub decisions, including automated ones.
+  if (data.reviews) {
+    const report = data.reviews;
+    const root = document.getElementById("reviews");
+    const byNumber = new Map(open.map(r => [r.n, r]));
+    const rows = report.open.filter(([n]) => byNumber.has(n))
+      .sort(([a], [b]) => byNumber.get(a).created - byNumber.get(b).created);
+    const stages = new Map([
+      ["mixed", "Current approval and older change request"],
+      ["first", "No recorded decision"],
+      ["updated", "Only earlier commits reviewed"],
+      ["changes", "Changes requested on current commit"],
+      ["approved", "Current approval"],
+      ["unknown", "Review commit unavailable"],
+    ]);
+    const timing = sample => sample.n ? dur(sample.median) : "—";
+    const metrics = [
+      ["Opening to first decision", timing(report.first), "median · " + int(report.first.n) + " PRs"],
+      ["Last approval to merge", timing(report.approval), "median · " + int(report.approval.n) + " PRs"],
+      ["Changes after approval", int(report.repeats), "of " + int(report.approval.n) + " approved PRs"],
+    ];
+    root.hidden = false;
+    root.innerHTML = `
+      <h2>Contributor experience</h2>
+      <p class="sub">${int(report.merged)} PRs merged in the seven days ending ${esc(V.when(report.as_of))}.</p>
+      <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+        ${metrics.map(([label, value, note]) => `<div class="card tile"><div class="label">${label}</div>
+          <div class="value">${value}</div><div class="note">${note}</div></div>`).join("")}
+      </div>
+      <p class="small">Counts GitHub approvals and change requests, including automated reviews.
+        Excludes comments and dismissed reviews. Opening time includes time in draft.
+        Each median uses only PRs with the relevant decision.</p>
+      <div class="controls">
+        <strong>Open reviews</strong>
+        <select id="stage" style="max-width:100%" aria-label="Filter open reviews by decision"></select>
+        <label><input id="aged" type="checkbox"> Open at least 24 hours</label>
+        <span class="small" role="status" id="matches"></span>
+      </div>
+      <div class="card agent-table" style="max-height:300px">
+        <table aria-label="Open non-draft pull requests by age">
+          <thead><tr><th>Pull request</th><th>Review status</th><th class="r">Open for</th>
+            <th class="r">Last decision</th></tr></thead><tbody></tbody>
+        </table>
+      </div>
+      <p class="small">Oldest first, excluding drafts. An older request alongside a current approval
+        merits a check. Neither the age nor the review status identifies who needs to act.
+        ${report.missing ? int(report.missing) + " open PRs lack a matching snapshot." : ""}</p>`;
+    const filter = root.querySelector("#stage");
+    const aged = root.querySelector("#aged");
+    filter.add(new Option("All decisions (" + int(rows.length) + ")", ""));
+    for (const [key, label] of stages) {
+      const count = rows.filter(([, stage]) => stage === key).length;
+      if (count) filter.add(new Option(label + " (" + int(count) + ")", key));
+    }
+    const age = n => report.as_of - byNumber.get(n).created;
+    function showReviews() {
+      const visible = rows.filter(([n, stage]) => (!filter.value || filter.value === stage)
+        && (!aged.checked || age(n) >= 86400));
+      root.querySelector("#matches").textContent = int(visible.length) + " PRs";
+      root.querySelector("tbody").innerHTML = visible.map(([n, stage, last]) => `
+        <tr><td style="overflow-wrap:anywhere"><a href="${esc(V.pr(n))}">#${esc(String(n))} ${esc(byNumber.get(n).title)}</a></td>
+          <td>${esc(stages.get(stage))}</td><td class="r">${dur(age(n))}</td>
+          <td class="r">${last == null ? "—" : dur(report.as_of - last) + " ago"}</td></tr>`).join("")
+        || '<tr><td colspan="4">No open PRs match these filters.</td></tr>';
+    }
+    filter.onchange = aged.onchange = showReviews;
+    showReviews();
+  }
+
   // ---- galaxy ---------------------------------------------------------------------------------
   const lanes = [...meta.areas, "Tooling and docs", "Still open", "Closed unmerged"];
   const laneOf = (r) => (r.state === "OPEN" ? lanes.length - 2 : !r.merged ? lanes.length - 1 :

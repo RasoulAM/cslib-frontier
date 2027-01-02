@@ -16,11 +16,12 @@ import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
 /-!
-# Core Polynomial-Time Certificates for RFC 9942 SCITT MMR Operations
+# Core Polynomial-Time Certificates for SCITT-Inspired MMR Operations
 
 This module defines canonical encodings (`encMMRPeak`, `encMMRInclusionReceipt`, `encMMRPeakAscent`,
 `encMMRConsistencyReceipt`, `encMMRLevelIn`) and certifies uniform polynomial-time computability
-(`Turing.MultiTapeTM.ComputableInPolyTime`) for core SCITT MMR primitives and bottom-up evaluators:
+(`Turing.MultiTapeTM.ComputableInPolyTime`) for core SCITT-inspired MMR primitives and bottom-up
+evaluators:
 
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_mmrPeaks`
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractMMRBagCollision`
@@ -29,8 +30,10 @@ This module defines canonical encodings (`encMMRPeak`, `encMMRInclusionReceipt`,
 
 Mountain sizes and offsets are evaluated via a capped doubling iterator (`cappedTwoPow`,
 `cappedPeakOffset`) bounded by the leaf count, and perfect binary mountain roots and sibling paths
-are computed bottom-up level by level (`mmrPerfectRootFast`, `mmrSubtreePathFast`), avoiding any
-exponential unary blowup on untrusted heights.
+are computed bottom-up level by level (`mmrPerfectRootFast`, `mmrSubtreePathFast`), with
+unconditional `@[csimp]` linear-time `Array`-backed runtime implementations
+(`mmrPerfectRootFastImpl`, `mmrSubtreePathFastImpl`) avoiding both exponential recursion and
+quadratic list indexing.
 
 ## Main definitions
 
@@ -43,16 +46,27 @@ exponential unary blowup on untrusted heights.
 * `Cslib.Crypto.Protocols.Transparency.cappedTwoPow`
 * `Cslib.Crypto.Protocols.Transparency.cappedPeakOffset`
 * `Cslib.Crypto.Protocols.Transparency.mmrPerfectRootFast`
+* `Cslib.Crypto.Protocols.Transparency.mmrPerfectRootFastImpl`
 * `Cslib.Crypto.Protocols.Transparency.mmrSubtreePathFast`
+* `Cslib.Crypto.Protocols.Transparency.mmrSubtreePathFastImpl`
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_mmrPeaks`
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractMMRBagCollision`
 * `Cslib.Crypto.Protocols.Transparency.mmrPerfectRootFast_eq`
+* `Cslib.Crypto.Protocols.Transparency.mmrPerfectRootFast_eq_impl`
 * `Cslib.Crypto.Protocols.Transparency.mmrSubtreePathFast_eq`
+* `Cslib.Crypto.Protocols.Transparency.mmrSubtreePathFast_eq_impl`
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_mmrPerfectRootFast`
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_mmrSubtreePathFast`
+
+## References
+
+* H. Birkholz, A. Delignat-Lavaud, C. Fournet, Y. Deshpande, S. Lasker, *An Architecture for
+  Trustworthy and Transparent Digital Supply Chains*, RFC 9943 (June 2026), Sections 5.1.3 and 7.
+* R. Bryce, J. Geater, *COSE Receipts for MMRs*, Internet-Draft
+  `draft-bryce-cose-receipts-mmr-profile-05` (November 2026), Sections 3-7.
 -/
 
 public section
@@ -1363,5 +1377,104 @@ theorem mmrSubtreePathFast_eq {D : Type} (H : List UInt8 → D) (toBytes : D →
     mmrSubtreePathFast H toBytes peakH targetH subIdx xs =
       mmrPerfectSubtreePath H toBytes peakH targetH subIdx xs :=
   mmrLevelStep_path_eq H toBytes hle hsub hx
+
+/-! ### Linear-time `Array`-backed `@[csimp]` backends for `mmrPerfectRootFast` and
+`mmrSubtreePathFast` -/
+
+private def mmrPairLevelArray {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (level : ℕ) (hs : Array D) : Array D :=
+  Array.ofFn fun (i : Fin (hs.size / 2)) =>
+    mmrNodeHash H toBytes level (hs[2 * i.val]'(by omega)) (hs[2 * i.val + 1]'(by omega))
+
+private theorem mmrPairLevelArray_toList {D : Type} (H : List UInt8 → D)
+    (toBytes : D → List UInt8) (level : ℕ) (hs : Array D) :
+    (mmrPairLevelArray H toBytes level hs).toList =
+      mmrPairLevel H toBytes level hs.toList := by
+  apply List.ext_getElem
+  · simp [mmrPairLevelArray, mmrPairLevel]
+  · intro i h1 _
+    have hi : i < hs.size / 2 := by simpa [mmrPairLevelArray] using h1
+    simp only [mmrPairLevelArray, mmrPairLevel, Array.toList_ofFn, List.getElem_ofFn,
+      List.getElem_map, List.getElem_range]
+    have h2i : 2 * i < hs.toList.length := by
+      simp only [Array.length_toList]
+      omega
+    have h2i1 : 2 * i + 1 < hs.toList.length := by
+      simp only [Array.length_toList]
+      omega
+    rw [List.getD_eq_getElem _ _ h2i, List.getD_eq_getElem _ _ h2i1]
+    rfl
+
+private def mmrLevelLoopArray {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (targetH : ℕ) : ℕ → ℕ → ℕ → Array D → List D → Array D × List D
+  | 0, _, _, hs, pathRev => (hs, pathRev.reverse)
+  | rem + 1, curH, curIdx, hs, pathRev =>
+    let nextHs := mmrPairLevelArray H toBytes (curH + 1) hs
+    if curH < targetH then
+      mmrLevelLoopArray H toBytes targetH rem (curH + 1) curIdx nextHs pathRev
+    else
+      let sibIdx := if curIdx % 2 = 0 then curIdx + 1 else curIdx - 1
+      let sib := hs.getD sibIdx (H [])
+      mmrLevelLoopArray H toBytes targetH rem (curH + 1) (curIdx / 2) nextHs (sib :: pathRev)
+
+private theorem mmrLevelLoopArray_eq {D : Type} (H : List UInt8 → D)
+    (toBytes : D → List UInt8) (targetH : ℕ) :
+    ∀ (rem curH curIdx : ℕ) (hs : Array D) (pathRev : List D),
+      let res := mmrLevelLoopArray H toBytes targetH rem curH curIdx hs pathRev
+      let st := (mmrLevelStep H toBytes targetH)^[rem] ⟨curH, curIdx, hs.toList, pathRev.reverse⟩
+      res.1.toList = st.hs ∧ res.2 = st.path
+  | 0, _, _, _, _ => ⟨rfl, rfl⟩
+  | rem + 1, curH, curIdx, hs, pathRev => by
+    dsimp only
+    rw [Function.iterate_succ_apply]
+    unfold mmrLevelLoopArray mmrLevelStep
+    dsimp only
+    by_cases hlt : curH < targetH
+    · rw [ite_eq_left hlt, ite_eq_left hlt, ← mmrPairLevelArray_toList]
+      exact mmrLevelLoopArray_eq H toBytes targetH rem (curH + 1) curIdx _ pathRev
+    · have hget (i : ℕ) : hs.getD i (H []) = hs.toList.getD i (H []) := by
+        by_cases hi : i < hs.size
+        · rw [Array.getD, dite_eq_left hi, List.getD_eq_getElem _ _ (by simpa using hi)]
+          rfl
+        · rw [Array.getD, dite_eq_right hi,
+            List.getD_eq_default _ _ (by simpa using Nat.le_of_not_lt hi)]
+      rw [ite_eq_right hlt, ite_eq_right hlt, ← mmrPairLevelArray_toList, hget, ← List.reverse_cons]
+      exact mmrLevelLoopArray_eq H toBytes targetH rem (curH + 1) (curIdx / 2) _ _
+
+/-- Linear-time `Array`-backed evaluator used by the compiler via `@[csimp]`
+(`mmrPerfectRootFast_eq_impl`) for `mmrPerfectRootFast`. -/
+def mmrPerfectRootFastImpl {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (peakH : ℕ) (xs : List (List UInt8)) : D :=
+  (mmrLevelLoopArray H toBytes peakH peakH 0 0 (xs.toArray.map (leafHash H)) []).1.getD 0 (H [])
+
+/-- Unconditional `@[csimp]` equivalence between `mmrPerfectRootFast` and the linear-time
+`Array`-backed evaluator `mmrPerfectRootFastImpl`. -/
+@[csimp] theorem mmrPerfectRootFast_eq_impl :
+    @mmrPerfectRootFast = @mmrPerfectRootFastImpl := by
+  funext D H toBytes peakH xs
+  unfold mmrPerfectRootFast mmrPerfectRootFastImpl
+  have heq := (mmrLevelLoopArray_eq H toBytes peakH peakH 0 0
+    (xs.toArray.map (leafHash H)) []).1
+  have h0 (a : Array D) : a.getD 0 (H []) = a.toList.headD (H []) := by
+    cases a with
+    | mk l => cases l <;> simp [Array.getD, List.headD]
+  simp only [Array.toList_map, List.reverse_nil] at heq
+  rw [h0, heq]
+
+/-- Linear-time `Array`-backed evaluator used by the compiler via `@[csimp]`
+(`mmrSubtreePathFast_eq_impl`) for `mmrSubtreePathFast`. -/
+def mmrSubtreePathFastImpl {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (peakH targetH subIdx : ℕ) (xs : List (List UInt8)) : List D :=
+  (mmrLevelLoopArray H toBytes targetH peakH 0 subIdx (xs.toArray.map (leafHash H)) []).2
+
+/-- Unconditional `@[csimp]` equivalence between `mmrSubtreePathFast` and the linear-time
+`Array`-backed evaluator `mmrSubtreePathFastImpl`. -/
+@[csimp] theorem mmrSubtreePathFast_eq_impl :
+    @mmrSubtreePathFast = @mmrSubtreePathFastImpl := by
+  funext D H toBytes peakH targetH subIdx xs
+  unfold mmrSubtreePathFast mmrSubtreePathFastImpl
+  have heq := (mmrLevelLoopArray_eq H toBytes targetH peakH 0 subIdx
+    (xs.toArray.map (leafHash H)) []).2
+  simpa only [Array.toList_map, List.reverse_nil] using heq.symm
 
 end Cslib.Crypto.Protocols.Transparency

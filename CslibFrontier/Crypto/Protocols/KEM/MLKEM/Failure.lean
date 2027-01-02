@@ -23,9 +23,7 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
 # ML-KEM K-PKE `δ`-Correctness and Failure Bounds
@@ -316,7 +314,7 @@ private theorem decrypt_encrypt_cbd_eq_of_bound (P : Params) [NeZero P.q] {B : �
 private theorem perfect_cbd_decrypt_eq (P : Params) [NeZero P.q]
     (hB : 4 * mlkemDetNoiseBound P + 2 < P.q) (A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q))
     {s_int e_int r_int e₁_int : Fin P.k → Fin P.n → ℤ} {e₂_int : Fin P.n → ℤ}
-    (hs : (cbdIntLaw P.k P.n P.η₁) s_int ≠ 0) (he : (cbdIntLaw P.k P.n P.η₁) e_int ≠ 0)
+    (hs : ∀ j l, |s_int j l| ≤ P.η₁) (he : (cbdIntLaw P.k P.n P.η₁) e_int ≠ 0)
     (hr : (cbdIntLaw P.k P.n P.η₁) r_int ≠ 0) (he₁ : (cbdIntLaw P.k P.n P.η₂) e₁_int ≠ 0)
     (he₂ : (cbdPolyIntLaw P.n P.η₂) e₂_int ≠ 0) (m : Fin P.n → Bool) :
     decrypt P (vecIntCast s_int) (encrypt P (moduleLWEKeyGen A (vecIntCast s_int)
@@ -331,7 +329,7 @@ private theorem perfect_cbd_decrypt_eq (P : Params) [NeZero P.q]
       change |e₁_int j l + cuIntOf P A r_int e₁_int j l| ≤ _
       exact_mod_cast (abs_add_le (e₁_int j l) _).trans
         (add_le_add (mem_support_cbdIntLaw_le he₁ j l) (abs_cuIntOf_le P A r_int e₁_int j l)))
-    (fun j l => mem_support_cbdIntLaw_le hs j l) i
+    hs i
   dsimp only [mlkemDetNoiseBound]
   push_cast at h1 h2 ⊢
   linarith
@@ -365,6 +363,10 @@ private theorem eval_sampleCoins_eq_map_sampleCoinsInt (P : Params) :
   simp [sampleCoins, sampleCoinsInt, eval_sampleVecCBD_eq_map_cbdIntLaw,
     eval_samplePolyCBD_eq_map_cbdPolyIntLaw, pmf_norm]
 
+private theorem sampleCoinsInt_map_r (P : Params) :
+    (sampleCoinsInt P).map IntCoins.r = cbdIntLaw P.k P.n P.η₁ := by
+  simp [sampleCoinsInt, _root_.PMF.map, _root_.PMF.bind_const]
+
 private theorem toOuterMeasure_bad_coins_le (P : Params)
     (A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q))
     (B₁ B₂ : ℝ) (s_int e_int : Fin P.k → Fin P.n → ℤ) :
@@ -382,12 +384,10 @@ private theorem toOuterMeasure_bad_coins_le (P : Params)
       ⋃ i ∈ Finset.univ, ({c | B₁ ≤ |((innerPoly e_int c.r i : ℤ) : ℝ)|} ∪
         {c | B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) s_int i : ℤ) : ℝ)|}) :=
     fun _ ⟨i, hi⟩ => Set.mem_biUnion (Finset.mem_univ i) hi
-  have hmarg : (sampleCoinsInt P).map IntCoins.r = cbdIntLaw P.k P.n P.η₁ := by
-    simp [sampleCoinsInt, _root_.PMF.map, _root_.PMF.bind_const]
   refine (MeasureTheory.measure_mono hunion).trans
     ((MeasureTheory.measure_biUnion_finset_le Finset.univ _).trans (Finset.sum_le_sum fun i _ =>
       (MeasureTheory.measure_union_le _ _).trans (add_le_add ?_ le_rfl)))
-  rw [← hmarg, _root_.PMF.toOuterMeasure_map_apply]
+  rw [← sampleCoinsInt_map_r P, _root_.PMF.toOuterMeasure_map_apply]
   exact le_rfl
 
 private theorem tsum_p2_le (P : Params) [NeZero P.q]
@@ -415,14 +415,19 @@ private theorem tsum_p2_le (P : Params) [NeZero P.q]
   exact_mod_cast (abs_add_le (c.e₁ j l) _).trans
     (add_le_add (mem_support_cbdIntLaw_le hc'.e₁_mem j l) (abs_cuIntOf_le P A c.r c.e₁ j l))
 
-private theorem expect_bad_coins_le (P : Params) [NeZero P.q]
+private theorem expect_bad_coins_le (P : Params)
     (A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q))
-    {B₁ B₂ : ℝ} (hB₁ : 0 ≤ B₁) (hB₂ : 0 ≤ B₂) :
+    (f : (Fin P.k → Fin P.n → ℤ) → (Fin P.k → Fin P.n → ℤ))
+    {B₁ B₂ : ℝ} (hB₁ : 0 ≤ B₁)
+    (hp2 : ∀ i : Fin P.n, ∑' s_int, (cbdIntLaw P.k P.n P.η₁) s_int *
+        (sampleCoinsInt P).toOuterMeasure
+          {c | B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) (f s_int) i : ℤ) : ℝ)|} ≤
+      ENNReal.ofReal (cbdInnerTail P.k P.n P.η₁ (P.η₂ + roundDiv P.q (2 ^ (P.du + 1))) B₂)) :
     (∑' s_int, (cbdIntLaw P.k P.n P.η₁) s_int *
       ∑' e_int, (cbdIntLaw P.k P.n P.η₁) e_int *
         (sampleCoinsInt P).toOuterMeasure
           {c | ∃ i : Fin P.n, B₁ ≤ |((innerPoly e_int c.r i : ℤ) : ℝ)| ∨
-            B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) s_int i : ℤ) : ℝ)|}) ≤
+            B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) (f s_int) i : ℤ) : ℝ)|}) ≤
       ENNReal.ofReal (mlkemDeltaBound P B₁ B₂) := by
   let law := cbdIntLaw P.k P.n P.η₁
   let t₁ := cbdInnerTail P.k P.n P.η₁ P.η₁ B₁
@@ -431,15 +436,15 @@ private theorem expect_bad_coins_le (P : Params) [NeZero P.q]
     law.toOuterMeasure {r | B₁ ≤ |((innerPoly e_int r i : ℤ) : ℝ)|}
   let p₂ (s_int : Fin P.k → Fin P.n → ℤ) (i : Fin P.n) : ℝ≥0∞ :=
     (sampleCoinsInt P).toOuterMeasure
-      {c | B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) s_int i : ℤ) : ℝ)|}
+      {c | B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) (f s_int) i : ℤ) : ℝ)|}
   -- Union-bound across coordinates `i : Fin P.n` and split the two noise terms.
   have hstep1 : ∑' s_int, law s_int * ∑' e_int, law e_int * (sampleCoinsInt P).toOuterMeasure
         {c | ∃ i, B₁ ≤ |((innerPoly e_int c.r i : ℤ) : ℝ)| ∨
-          B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) s_int i : ℤ) : ℝ)|} ≤
+          B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) (f s_int) i : ℤ) : ℝ)|} ≤
       ∑' s_int, law s_int * ∑' e_int, law e_int * ∑ i : Fin P.n, (p₁ e_int i + p₂ s_int i) :=
     tsum_le_tsum fun s_int => mul_le_mul_right
       (tsum_le_tsum fun e_int => mul_le_mul_right
-        (toOuterMeasure_bad_coins_le P A B₁ B₂ s_int e_int) _) _
+        (toOuterMeasure_bad_coins_le P A B₁ B₂ (f s_int) e_int) _) _
   -- Commute the finite sum over coordinates past the expectations over `s_int` and `e_int`.
   have hstep2 : ∑' s_int, law s_int * ∑' e_int, law e_int *
         ∑ i : Fin P.n, (p₁ e_int i + p₂ s_int i) =
@@ -466,21 +471,23 @@ private theorem expect_bad_coins_le (P : Params) [NeZero P.q]
       (tsum_mul_le_of_support law fun e_int he =>
         toOuterMeasure_cbdIntLaw_innerPoly_ge_le e_int
           (fun j l => by exact_mod_cast mem_support_cbdIntLaw_le he j l) i hB₁)
-      (tsum_p2_le P A hB₂ i)
+      (hp2 i)
   refine (hstep1.trans (hstep2.trans_le hsum_le)).trans_eq ?_
   simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mlkemDeltaBound]
   rw [ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast,
     ENNReal.ofReal_add (cbdInnerTail_nonneg ..) (cbdInnerTail_nonneg ..)]
 
 /-- Characterizes an `ExplicitCoinPKE` whose key generation draws `A ← matrixLaw` and CBD integer
-secrets, and whose coins, encryption, and decryption match K-PKE. -/
+secrets transformed by `secretMap`, and whose coins, encryption, and decryption match K-PKE. -/
 private structure IsMatrixLawPKE (P : Params)
     (matrixLaw : PMF (Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)))
+    (secretMap : (Fin P.k → Fin P.n → ℤ) → (Fin P.k → Fin P.n → ℤ))
     (pke : ExplicitCoinPKE (PublicKey P) (SecretKey P) (Fin P.n → Bool) (Coins P) (Ciphertext P)) :
     Prop where
   eval_keyGen : ProbComp.eval pke.keyGen = matrixLaw.bind fun A => (cbdIntLaw P.k P.n P.η₁).bind
     fun s_int => (cbdIntLaw P.k P.n P.η₁).map fun e_int =>
-      (moduleLWEKeyGen A (vecIntCast s_int) (vecIntCast e_int), vecIntCast s_int)
+      (moduleLWEKeyGen A (vecIntCast (secretMap s_int)) (vecIntCast e_int),
+        vecIntCast (secretMap s_int))
   eval_sampleCoins : ProbComp.eval pke.sampleCoins =
     (sampleCoinsInt P).map fun c => (vecIntCast c.r, vecIntCast c.e₁, polyIntCast c.e₂)
   encDet_eq : ∀ pk m c, pke.encDet pk m c = encrypt P pk m c
@@ -488,22 +495,28 @@ private structure IsMatrixLawPKE (P : Params)
 
 private theorem deltaCorrect_of_matrixLaw (P : Params) [NeZero P.q]
     (matrixLaw : PMF (Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)))
+    (secretMap : (Fin P.k → Fin P.n → ℤ) → (Fin P.k → Fin P.n → ℤ))
     {B : ℕ} {B₁ B₂ : ℝ} (hB : 4 * B + 2 < P.q)
-    (hsum : B₁ + B₂ + P.η₂ + roundDiv P.q (2 ^ (P.dv + 1)) ≤ B) (hB₁ : 0 ≤ B₁) (hB₂ : 0 ≤ B₂)
+    (hsum : B₁ + B₂ + P.η₂ + roundDiv P.q (2 ^ (P.dv + 1)) ≤ B) (hB₁ : 0 ≤ B₁)
+    (hp2 : ∀ A (i : Fin P.n), ∑' s_int, (cbdIntLaw P.k P.n P.η₁) s_int *
+        (sampleCoinsInt P).toOuterMeasure
+          {c | B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) (secretMap s_int) i : ℤ) : ℝ)|} ≤
+      ENNReal.ofReal (cbdInnerTail P.k P.n P.η₁ (P.η₂ + roundDiv P.q (2 ^ (P.du + 1))) B₂))
     (pke : ExplicitCoinPKE (PublicKey P) (SecretKey P) (Fin P.n → Bool) (Coins P) (Ciphertext P))
-    (hpke : IsMatrixLawPKE P matrixLaw pke) :
+    (hpke : IsMatrixLawPKE P matrixLaw secretMap pke) :
     pke.DeltaCorrect (mlkemDeltaBound P B₁ B₂) := by
   rw [ExplicitCoinPKE.DeltaCorrect, ProbComp.expect, hpke.eval_keyGen, tsum_bind_mul]
   -- Bound the expected key-pair failure probability uniformly for every matrix `A`.
   have hbound : (∑' A, matrixLaw A * ∑' p,
       ((cbdIntLaw P.k P.n P.η₁).bind fun s_int => (cbdIntLaw P.k P.n P.η₁).map fun e_int =>
-        (moduleLWEKeyGen A (vecIntCast s_int) (vecIntCast e_int), vecIntCast s_int)) p *
+        (moduleLWEKeyGen A (vecIntCast (secretMap s_int)) (vecIntCast e_int),
+          vecIntCast (secretMap s_int))) p *
         ENNReal.ofReal (pke.keyPairMaxFailProb p.1 p.2)) ≤
       ENNReal.ofReal (mlkemDeltaBound P B₁ B₂) := by
     refine tsum_mul_le_of_forall_le matrixLaw fun A => ?_
     rw [tsum_bind_mul]
     refine (tsum_le_tsum fun s_int => mul_le_mul_right ?_ _).trans
-      (expect_bad_coins_le P A hB₁ hB₂)
+      (expect_bad_coins_le P A secretMap hB₁ (hp2 A))
     rw [tsum_map_mul]
     refine tsum_le_tsum fun e_int => mul_le_mul_right ?_ _
     rw [ENNReal.ofReal_le_iff_le_toReal (toOuterMeasure_ne_top _ _)]
@@ -513,10 +526,11 @@ private theorem deltaCorrect_of_matrixLaw (P : Params) [NeZero P.q]
     intro c hsupp hm
     simp only [Set.mem_preimage, Set.mem_ofPred_eq, hpke.encDet_eq, hpke.dec_eq] at hm
     by_cases hgood : ∀ i, |((innerPoly e_int c.r i : ℤ) : ℝ)| < B₁ ∧
-        |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) s_int i : ℤ) : ℝ)| < B₂
+        |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁) (secretMap s_int) i : ℤ) : ℝ)| < B₂
     · have hc := mem_support_sampleCoinsInt hsupp
-      refine False.elim (hm (congrArg some (decrypt_encrypt_cbd_eq_of_bound P hB A s_int e_int
-        c.r c.e₁ c.e₂ (fun i => mem_support_cbdPolyIntLaw_le hc.e₂_mem i) m fun i => ?_)))
+      refine False.elim (hm (congrArg some (decrypt_encrypt_cbd_eq_of_bound P hB A
+        (secretMap s_int) e_int c.r c.e₁ c.e₂
+        (fun i => mem_support_cbdPolyIntLaw_le hc.e₂_mem i) m fun i => ?_)))
       cast_linarith [(hgood i).1, (hgood i).2, hsum]
     · simp only [not_forall, not_and_or, not_lt] at hgood
       exact hgood
@@ -526,9 +540,12 @@ private theorem deltaCorrect_of_matrixLaw (P : Params) [NeZero P.q]
 
 private theorem perfect_of_matrixLaw (P : Params) [NeZero P.q]
     (matrixLaw : PMF (Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)))
+    (secretMap : (Fin P.k → Fin P.n → ℤ) → (Fin P.k → Fin P.n → ℤ))
     (hB : 4 * mlkemDetNoiseBound P + 2 < P.q)
+    (hs_bound : ∀ s_int, (cbdIntLaw P.k P.n P.η₁) s_int ≠ 0 →
+      ∀ j l, |secretMap s_int j l| ≤ P.η₁)
     (pke : ExplicitCoinPKE (PublicKey P) (SecretKey P) (Fin P.n → Bool) (Coins P) (Ciphertext P))
-    (hpke : IsMatrixLawPKE P matrixLaw pke) :
+    (hpke : IsMatrixLawPKE P matrixLaw secretMap pke) :
     pke.DeltaCorrect 0 := by
   refine ExplicitCoinPKE.deltaCorrect_zero_of_perfect pke fun pk sk hkey m c hc => ?_
   rw [hpke.eval_keyGen] at hkey
@@ -537,14 +554,16 @@ private theorem perfect_of_matrixLaw (P : Params) [NeZero P.q]
   obtain ⟨c_int, hc_int, rfl⟩ := hc
   have hcs := mem_support_sampleCoinsInt hc_int
   rw [hpke.encDet_eq, hpke.dec_eq]
-  exact congrArg some (perfect_cbd_decrypt_eq P hB A hs he hcs.r_mem hcs.e₁_mem hcs.e₂_mem m)
+  exact congrArg some (perfect_cbd_decrypt_eq P hB A (hs_bound s_int hs) he hcs.r_mem
+    hcs.e₁_mem hcs.e₂_mem m)
 
 private theorem isMatrixLawPKE_toExplicitCoinPKE (P : Params) [NeZero P.q] :
     IsMatrixLawPKE P
       (ProbComp.eval (ProbComp.uniform (Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q))))
-      (toExplicitCoinPKE P) :=
+      id (toExplicitCoinPKE P) :=
   ⟨by simp only [toExplicitCoinPKE, keyGen, eval_sampleVecCBD_eq_map_cbdIntLaw, pmf_norm,
-    _root_.PMF.map], eval_sampleCoins_eq_map_sampleCoinsInt P, fun _ _ _ => rfl, fun _ _ => rfl⟩
+    _root_.PMF.map, id_eq], eval_sampleCoins_eq_map_sampleCoinsInt P, fun _ _ _ => rfl,
+    fun _ _ => rfl⟩
 
 /-- **Original analytic Hoeffding `δ`-correctness bound for `toExplicitCoinPKE`**: combines
 deterministic rounding errors `roundDiv q (2 ^ (du + 1))` and `roundDiv q (2 ^ (dv + 1))` with
@@ -554,16 +573,297 @@ theorem mlkem_kpke_deltaCorrect_le (P : Params) [NeZero P.q]
     (hsum : B₁ + B₂ + P.η₂ + roundDiv P.q (2 ^ (P.dv + 1)) ≤ B)
     (hB₁ : 0 ≤ B₁) (hB₂ : 0 ≤ B₂) :
     (toExplicitCoinPKE P).DeltaCorrect (mlkemDeltaBound P B₁ B₂) :=
-  deltaCorrect_of_matrixLaw P _ hB hsum hB₁ hB₂ _ (isMatrixLawPKE_toExplicitCoinPKE P)
+  deltaCorrect_of_matrixLaw P _ id hB hsum hB₁ (fun A i => tsum_p2_le P A hB₂ i) _
+    (isMatrixLawPKE_toExplicitCoinPKE P)
 
 /-- Zero-failure regime: when `4 * mlkemDetNoiseBound P + 2 < P.q`, K-PKE achieves exact
 decryption (`δ = 0`). -/
 theorem mlkem_perfect_deltaCorrect_zero (P : Params) [NeZero P.q]
     (hB : 4 * mlkemDetNoiseBound P + 2 < P.q) :
     (toExplicitCoinPKE P).DeltaCorrect 0 :=
-  perfect_of_matrixLaw P _ hB _ (isMatrixLawPKE_toExplicitCoinPKE P)
+  perfect_of_matrixLaw P _ id hB (fun _ hs => mem_support_cbdIntLaw_le hs) _
+    (isMatrixLawPKE_toExplicitCoinPKE P)
 
 /-! ### Word-level K-PKE failure bounds and asymptotic negligibility -/
+
+private def unitSecretInt (k n : ℕ) : Fin k → Fin n → ℤ :=
+  fun j l => if j.val = 0 ∧ l.val = 0 then 1 else 0
+
+private def nonZeroSecretInt (P : Params) (s_int : Fin P.k → Fin P.n → ℤ) :
+    Fin P.k → Fin P.n → ℤ :=
+  if 0 < P.k ∧ 0 < P.n ∧ 1 < P.q ∧ 0 < P.η₁ ∧ vecIntCast (q := P.q) s_int = 0 then
+    unitSecretInt P.k P.n
+  else
+    s_int
+
+private theorem vecIntCast_nonZeroSecretInt (P : Params) (s_int : Fin P.k → Fin P.n → ℤ) :
+    vecIntCast (q := P.q) (nonZeroSecretInt P s_int) = nonZeroSecret P (vecIntCast s_int) := by
+  unfold nonZeroSecretInt nonZeroSecret
+  split_ifs
+  · funext j l
+    simp only [vecIntCast, unitSecretInt, unitSecret]
+    split_ifs <;> simp
+  · rfl
+
+private theorem abs_nonZeroSecretInt_le (P : Params) {s_int : Fin P.k → Fin P.n → ℤ}
+    (hs : ∀ j l, |s_int j l| ≤ P.η₁) (j : Fin P.k) (l : Fin P.n) :
+    |nonZeroSecretInt P s_int j l| ≤ P.η₁ := by
+  unfold nonZeroSecretInt
+  split_ifs with h
+  · dsimp only [unitSecretInt]
+    split_ifs
+    · simp
+      omega
+    · simp
+  · exact hs j l
+
+private theorem innerPoly_unitSecretInt {k n : ℕ} (hk : 0 < k) (a : Fin k → Fin n → ℤ)
+    (i : Fin n) : innerPoly a (unitSecretInt k n) i = a ⟨0, hk⟩ i := by
+  rw [innerPoly, Finset.sum_apply, Finset.sum_eq_single ⟨0, hk⟩]
+  · rw [negacyclicMul, Matrix.mulVec, dotProduct, Finset.sum_eq_single ⟨0, i.pos⟩]
+    · simp [unitSecretInt, rotMatrix, Fin.lt_def]
+    · intro l _ hl
+      have hne : l.val ≠ 0 := fun h => hl (Fin.ext h)
+      simp [unitSecretInt, hne]
+    · intro h
+      exact absurd (Finset.mem_univ _) h
+  · intro j _ hj
+    have hne : j.val ≠ 0 := fun h => hj (Fin.ext h)
+    simp [unitSecretInt, hne, negacyclicMul, Matrix.mulVec, dotProduct]
+  · intro h
+    exact absurd (Finset.mem_univ _) h
+
+private theorem innerPoly_one_eq {k n : ℕ} (hk : k = 1) (hn : n = 1)
+    (a b : Fin k → Fin n → ℤ) (i : Fin n) :
+    innerPoly a b i = a ⟨0, by omega⟩ ⟨0, by omega⟩ * b ⟨0, by omega⟩ ⟨0, by omega⟩ := by
+  rw [innerPoly_eq_sum_rotMatrix, Finset.sum_eq_single (⟨0, by omega⟩, ⟨0, by omega⟩)]
+  · simp [rotMatrix, show i = ⟨0, by omega⟩ from Fin.ext (by omega)]
+  · rintro ⟨j, l⟩ _ hne
+    exact absurd (Prod.ext (Fin.ext (by omega)) (Fin.ext (by omega))) hne
+  · exact fun h => absurd (Finset.mem_univ _) h
+
+private theorem cbdIntLaw_map_coord {k n η : ℕ} (hk : 0 < k) (hn : 0 < n) :
+    (cbdIntLaw k n η).map (fun v => v ⟨0, hk⟩ ⟨0, hn⟩) =
+      ProbComp.eval (ProbComp.sampleCenteredBinomial η) := by
+  rw [cbdIntLaw, _root_.PMF.map_comp, eval_sampleCenteredBinomial_eq_map_bitsToCBD, bitTableLaw]
+  have hcur := pi_map_curry (fun _ : (Fin k × Fin n) × (Bool × Fin η) =>
+    ProbComp.eval (ProbComp.uniform Bool))
+  have heval := pi_map_eval (fun _ : Fin k × Fin n =>
+    pi fun _ : Bool × Fin η => ProbComp.eval (ProbComp.uniform Bool)) (⟨0, hk⟩, ⟨0, hn⟩)
+  rw [← heval, ← hcur, _root_.PMF.map_comp, _root_.PMF.map_comp]
+  rfl
+
+private theorem half_le_two_mul_exp_neg_one : (1 / 2 : ℝ) ≤ 2 * Real.exp (-1) := by
+  rw [Real.exp_neg, ← div_eq_mul_inv, div_le_div_iff₀ (by norm_num) (Real.exp_pos _)]
+  linarith [Real.exp_one_lt_d9]
+
+private theorem toOuterMeasure_sampleCenteredBinomial_ge_eta_le_half {η : ℕ} (hη : 0 < η) :
+    (ProbComp.eval (ProbComp.sampleCenteredBinomial η)).toOuterMeasure {z | (η : ℤ) ≤ |z|} ≤
+      ENNReal.ofReal (1 / 2) := by
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hη.ne'
+  rw [ProbComp.eval_sampleCenteredBinomial, BitString.uniformList_succ]
+  simp only [pmf_norm]
+  rw [_root_.PMF.toOuterMeasure_bind_apply, tsum_bool]
+  have hsame (b : Bool) : ((BitString.uniformList m).bind fun p =>
+      (BitString.uniformList m).bind fun q => _root_.PMF.pure
+        (((b :: p).count true : ℤ) - ((b :: q).count true : ℤ))).toOuterMeasure
+        {z | ((m + 1 : ℕ) : ℤ) ≤ |z|} = 0 := by
+    refine toOuterMeasure_eq_zero_of_forall_notMem_support _ fun z hz hge => ?_
+    supp_cases hz with ⟨p, hp, q, hq, rfl⟩
+    have := BitString.length_of_mem_support_uniformList hp
+    have := BitString.length_of_mem_support_uniformList hq
+    have := List.count_le_length (l := p) (a := true)
+    have := List.count_le_length (l := q) (a := true)
+    simp only [Set.mem_ofPred_eq, List.count_cons, Nat.cast_add, add_sub_add_right_eq_sub,
+      le_abs] at hge
+    omega
+  have hbranch (b₁ : Bool) : ((BitString.uniformList m).bind fun p =>
+      (uniformOfFintype Bool).bind fun b₂ => (BitString.uniformList m).bind fun q =>
+        _root_.PMF.pure (((b₁ :: p).count true : ℤ) - ((b₂ :: q).count true : ℤ))).toOuterMeasure
+        {z | ((m + 1 : ℕ) : ℤ) ≤ |z|} ≤ 2⁻¹ := by
+    rw [_root_.PMF.bind_comm, _root_.PMF.toOuterMeasure_bind_apply, tsum_bool]
+    cases b₁ <;>
+      simp only [uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat, hsame, mul_zero,
+        add_zero, zero_add] <;>
+      exact mul_le_of_le_one_right zero_le (toOuterMeasure_le_one _ _)
+  refine (add_le_add (mul_le_mul_right (hbranch false) _)
+    (mul_le_mul_right (hbranch true) _)).trans_eq ?_
+  simp only [uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat]
+  rw [← two_mul, ← mul_assoc, ENNReal.mul_inv_cancel two_ne_zero ENNReal.ofNat_ne_top, one_mul,
+    one_div, ENNReal.ofReal_inv_of_pos two_pos, ENNReal.ofReal_ofNat]
+
+private theorem toOuterMeasure_sampleCenteredBinomial_ge_le {η : ℕ} (hη : 0 < η) :
+    (ProbComp.eval (ProbComp.sampleCenteredBinomial η)).toOuterMeasure
+        {z | (3 / 5 : ℝ) * η ≤ |(z : ℝ)|} ≤
+      ENNReal.ofReal (2 * Real.exp (-1)) := by
+  by_cases hsmall : η ≤ 2
+  · refine ((ProbComp.eval _).toOuterMeasure.mono fun z hz => show (η : ℤ) ≤ |z| by
+        have h1 : (η : ℝ) - 1 < |(z : ℝ)| := by
+          cast_linarith [hsmall, hη, show (3 / 5 : ℝ) * η ≤ |(z : ℝ)| from hz]
+        have h2 : (η : ℤ) - 1 < |z| := by exact_mod_cast h1
+        omega).trans ((toOuterMeasure_sampleCenteredBinomial_ge_eta_le_half hη).trans
+        (ENNReal.ofReal_le_ofReal half_le_two_mul_exp_neg_one))
+  · rw [← cbdIntLaw_map_coord (k := 1) (n := 1) (η := η) zero_lt_one zero_lt_one,
+      _root_.PMF.toOuterMeasure_map_apply]
+    refine (((cbdIntLaw 1 1 η).toOuterMeasure.mono fun v hv => by
+        simpa [innerPoly_one_eq rfl rfl, unitSecretInt] using hv).trans
+      (toOuterMeasure_cbdIntLaw_innerPoly_ge_le (C := 1) (unitSecretInt 1 1)
+        (fun _ _ => by simp [unitSecretInt]) 0 (by positivity))).trans (ENNReal.ofReal_le_ofReal ?_)
+    have h3 : (3 : ℝ) ≤ η := by exact_mod_cast show 3 ≤ η by omega
+    simp only [cbdInnerTail, one_mul, mul_one, hη.ne', ↓reduceIte, Nat.cast_one, one_pow]
+    exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr
+      ((div_le_iff₀ (by positivity)).mpr (by nlinarith))) (by norm_num)
+
+private theorem cbdInnerTail_lt_one_of_le {k n η C : ℕ} {B₂ : ℝ} (hk : 0 < k) (hn : 0 < n)
+    (hη : 0 < η) (hB₂ : 0 ≤ B₂) (hB₂le : B₂ ≤ C) (ht : cbdInnerTail k n η C B₂ < 1) :
+    k = 1 ∧ n = 1 ∧ η = 1 ∧ 0 < C ∧
+      2 * Real.exp (-1) ≤ cbdInnerTail k n η C B₂ ∧ (4 / 5 : ℝ) * C < B₂ := by
+  have hCpos : 0 < C := Nat.pos_of_ne_zero fun h => by
+    norm_num [cbdInnerTail, h, show B₂ = 0 by linarith [show (C : ℝ) = 0 by exact_mod_cast h]] at ht
+  rw [cbdInnerTail, ite_eq_right (by positivity)] at ht ⊢
+  have hlog : -B₂ ^ 2 < -Real.log 2 * ((k : ℝ) * n * η * (C : ℝ) ^ 2) :=
+    (div_lt_iff₀ (by positivity)).mp (by
+      simpa [Real.log_inv] using Real.log_lt_log (Real.exp_pos _) (by linarith : Real.exp _ < 2⁻¹))
+  have hC2 : (0 : ℝ) < Real.log 2 * (C : ℝ) ^ 2 := by
+    nlinarith [Real.log_two_gt_d9, sq_pos_of_pos (Nat.cast_pos.mpr hCpos : (0 : ℝ) < C)]
+  have hprod : k * n * η = 1 := le_antisymm (Nat.lt_succ_iff.mp (by
+      exact_mod_cast (by nlinarith [Real.log_two_gt_d9] : (k : ℝ) * n * η < 2)))
+    (Nat.succ_le_of_lt (by positivity))
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := (mul_eq_one.mp hprod).imp_left mul_eq_one.mp
+  simp only [Nat.cast_one, one_mul] at hlog
+  refine ⟨rfl, rfl, rfl, hCpos, ?_, by nlinarith [Real.log_two_gt_d9]⟩
+  rw [Nat.cast_one, one_mul, one_mul, one_mul, neg_div]
+  exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (neg_le_neg
+    ((div_le_one (by positivity)).mpr (by nlinarith)))) (by norm_num)
+
+private theorem abs_innerPoly_nonZeroSecretInt_one (P : Params) (hk : P.k = 1) (hn : P.n = 1)
+    (hη : P.η₁ = 1) (hq : 1 < P.q) (a : Fin P.k → Fin P.n → ℤ) {s_int : Fin P.k → Fin P.n → ℤ}
+    (hs : s_int ∈ (cbdIntLaw P.k P.n P.η₁).support) (i : Fin P.n) :
+    |innerPoly a (nonZeroSecretInt P s_int) i| = |innerPoly a (unitSecretInt P.k P.n) i| := by
+  rw [innerPoly_one_eq hk hn, innerPoly_unitSecretInt (by omega),
+    show i = ⟨0, by omega⟩ from Fin.ext (by omega), abs_mul]
+  suffices |nonZeroSecretInt P s_int ⟨0, by omega⟩ ⟨0, by omega⟩| = 1 by rw [this, mul_one]
+  unfold nonZeroSecretInt
+  split_ifs with hif
+  · simp [unitSecretInt]
+  · have hs0 : s_int ⟨0, by omega⟩ ⟨0, by omega⟩ ≠ 0 := fun h0 => hif ⟨by omega, by omega, hq,
+      by omega, funext fun j => funext fun l => by
+        simp [vecIntCast, show j = ⟨0, by omega⟩ from Fin.ext (by omega),
+          show l = ⟨0, by omega⟩ from Fin.ext (by omega), h0]⟩
+    exact le_antisymm (by simpa [hη] using mem_support_cbdIntLaw_le hs ⟨0, by omega⟩ ⟨0, by omega⟩)
+      (Int.one_le_abs hs0)
+
+private theorem cuIntOf_zero_r_eq_neg (P : Params)
+    (A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)) (hk : P.k = 1) (hn : P.n = 1)
+    {r e₁ : Fin P.k → Fin P.n → ℤ} (hr : r ⟨0, by omega⟩ ⟨0, by omega⟩ = 0)
+    (he : (e₁ ⟨0, by omega⟩ ⟨0, by omega⟩).natAbs < roundDiv P.q (2 ^ (P.du + 1)))
+    (hq : 2 * (e₁ ⟨0, by omega⟩ ⟨0, by omega⟩).natAbs < P.q) :
+    cuIntOf P A r e₁ ⟨0, by omega⟩ ⟨0, by omega⟩ = -e₁ ⟨0, by omega⟩ ⟨0, by omega⟩ := by
+  have hr0 : vecIntCast (q := P.q) r = 0 := funext fun j => funext fun l => by
+    simp [vecIntCast, show j = ⟨0, by omega⟩ from Fin.ext (by omega),
+      show l = ⟨0, by omega⟩ from Fin.ext (by omega), hr]
+  set e := e₁ ⟨0, by omega⟩ ⟨0, by omega⟩
+  set m := e.natAbs
+  have hmul : 2 * 2 ^ P.du * m < P.q := by
+    nlinarith [(roundDiv_spec (a := P.q) (Nat.two_pow_pos (P.du + 1))).1, pow_succ (2 : ℕ) P.du,
+      Nat.two_pow_pos P.du]
+  have hcomp : compress P.q P.du (e : ZMod P.q) = 0 := by
+    rcases le_or_gt 0 e with h0 | h0
+    · rw [show e = m by omega, Int.cast_natCast, compress, ZMod.val_natCast_of_lt (by omega),
+        roundDiv_eq_of_le_of_lt (c := 0) (by omega) (by nlinarith), Nat.cast_zero]
+    · have hcast : (e : ZMod P.q) = ((P.q - m : ℕ) : ZMod P.q) := by
+        rw [show e = -(m : ℤ) by omega, Int.cast_neg, Int.cast_natCast, Nat.cast_sub (by omega),
+          ZMod.natCast_self, zero_sub]
+      have hsub : 2 ^ P.du * (P.q - m) + 2 ^ P.du * m = 2 ^ P.du * P.q := by
+        rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
+      have hcomm : 2 * P.q * 2 ^ P.du = 2 * (2 ^ P.du * P.q) := by ring
+      rw [hcast, compress, ZMod.val_natCast_of_lt (by omega),
+        roundDiv_eq_of_le_of_lt (c := 2 ^ P.du) (by nlinarith)
+          (by nlinarith [Nat.mul_le_mul_left (2 ^ P.du) (Nat.sub_le P.q m)]), ZMod.natCast_self]
+  have hdec0 : decompress P.q P.du 0 = 0 := by
+    simp [decompress, roundDiv,
+      Nat.div_eq_of_lt (show 2 ^ P.du < 2 * 2 ^ P.du by linarith [Nat.two_pow_pos P.du])]
+  simp only [cuIntOf, hr0, moduleSISMap_zero, zero_add, vecIntCast]
+  rw [hcomp, hdec0, zero_sub, ← Int.cast_neg]
+  exact Cslib.ForMathlib.ZMod.valMinAbs_intCast_of_two_mul_abs_lt (by
+    rw [abs_neg, Int.abs_eq_natAbs]
+    exact_mod_cast hq)
+
+private theorem tsum_p2_nonZero_le (P : Params)
+    (A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q))
+    {B : ℕ} {B₁ B₂ : ℝ} (hB : 4 * B + 2 < P.q)
+    (hsum : B₁ + B₂ + P.η₂ + roundDiv P.q (2 ^ (P.dv + 1)) ≤ B)
+    (hB₁ : 0 ≤ B₁) (hB₂ : 0 ≤ B₂)
+    (hδ1 : mlkemDeltaBound P B₁ B₂ < 1) (i : Fin P.n) :
+    ∑' s_int, (cbdIntLaw P.k P.n P.η₁) s_int * (sampleCoinsInt P).toOuterMeasure
+        {c | B₂ ≤ |((innerPoly (c.e₁ + cuIntOf P A c.r c.e₁)
+          (nonZeroSecretInt P s_int) i : ℤ) : ℝ)|} ≤
+      ENNReal.ofReal (cbdInnerTail P.k P.n P.η₁ (P.η₂ + roundDiv P.q (2 ^ (P.du + 1))) B₂) := by
+  have : NeZero P.q := ⟨by omega⟩
+  let C := P.η₂ + roundDiv P.q (2 ^ (P.du + 1))
+  by_cases hcase : 0 < P.k ∧ 0 < P.n ∧ 1 < P.q ∧ 0 < P.η₁ ∧ B₂ ≤ C
+  · obtain ⟨hk, hn, hq, hη, hB₂le⟩ := hcase
+    obtain ⟨hk1, hn1, hη1, hCpos, ht2_ge, hB₂_gt⟩ := cbdInnerTail_lt_one_of_le hk hn hη hB₂ hB₂le
+      (by dsimp only [mlkemDeltaBound] at hδ1
+          nlinarith [cbdInnerTail_nonneg P.k P.n P.η₁ P.η₁ B₁,
+            cbdInnerTail_nonneg P.k P.n P.η₁ C B₂, show (1 : ℝ) ≤ P.n by exact_mod_cast hn])
+    refine (tsum_mul_le_of_support (cbdIntLaw P.k P.n P.η₁) fun s_int hs => ?_).trans
+      (ENNReal.ofReal_le_ofReal ht2_ge)
+    simp_rw [← Int.cast_abs, fun c : IntCoins P =>
+      abs_innerPoly_nonZeroSecretInt_one P hk1 hn1 hη1 hq (c.e₁ + cuIntOf P A c.r c.e₁) hs i]
+    let coord (v : Fin P.k → Fin P.n → ℤ) : ℤ := v ⟨0, hk⟩ ⟨0, hn⟩
+    by_cases hlt : P.η₂ < roundDiv P.q (2 ^ (P.du + 1))
+    · have hη₂B : P.η₂ ≤ B := by exact_mod_cast (show (P.η₂ : ℝ) ≤ B by cast_linarith)
+      refine ((sampleCoinsInt P).toOuterMeasure_mono
+          (t := (coord ∘ IntCoins.r) ⁻¹' {z | (P.η₁ : ℤ) ≤ |z|}) ?_).trans (by
+        rw [← _root_.PMF.toOuterMeasure_map_apply, ← _root_.PMF.map_comp,
+          sampleCoinsInt_map_r, cbdIntLaw_map_coord]
+        exact (toOuterMeasure_sampleCenteredBinomial_ge_eta_le_half hη).trans
+          (ENNReal.ofReal_le_ofReal half_le_two_mul_exp_neg_one))
+      rintro c ⟨hge, hc⟩
+      by_contra hlt1
+      simp only [Set.mem_preimage, Function.comp_apply, Set.mem_ofPred_eq, coord, not_le, hη1,
+        Nat.cast_one, abs_lt] at hlt1
+      have he1 := abs_le.mp (mem_support_cbdIntLaw_le (mem_support_sampleCoinsInt hc).e₁_mem
+        ⟨0, hk⟩ ⟨0, hn⟩)
+      rw [Set.mem_ofPred_eq, innerPoly_unitSecretInt hk, show i = ⟨0, hn⟩ from Fin.ext (by omega),
+        Pi.add_apply, Pi.add_apply,
+        cuIntOf_zero_r_eq_neg P A hk1 hn1 (by omega) (by omega) (by omega),
+        add_neg_cancel, abs_zero, Int.cast_zero] at hge
+      nlinarith [Nat.cast_pos (α := ℝ).mpr hCpos]
+    · refine ((sampleCoinsInt P).toOuterMeasure_mono
+          (t := (coord ∘ IntCoins.e₁) ⁻¹' {z | (3 / 5 : ℝ) * P.η₂ ≤ |(z : ℝ)|}) ?_).trans (by
+        rw [← _root_.PMF.toOuterMeasure_map_apply, ← _root_.PMF.map_comp,
+          show (sampleCoinsInt P).map IntCoins.e₁ = cbdIntLaw P.k P.n P.η₂ by
+            simp [sampleCoinsInt, _root_.PMF.map, _root_.PMF.bind_const], cbdIntLaw_map_coord]
+        exact toOuterMeasure_sampleCenteredBinomial_ge_le (by omega))
+      rintro c ⟨hge, -⟩
+      simp only [Set.mem_ofPred_eq, innerPoly_unitSecretInt hk,
+        show i = ⟨0, hn⟩ from Fin.ext (by omega), Pi.add_apply] at hge
+      have hcu := abs_cuIntOf_le P A c.r c.e₁ ⟨0, hk⟩ ⟨0, hn⟩
+      have hR := not_lt.mp hlt
+      change (3 / 5 : ℝ) * P.η₂ ≤ |((c.e₁ ⟨0, hk⟩ ⟨0, hn⟩ : ℤ) : ℝ)|
+      push_cast [C] at hge hB₂_gt
+      cast_linarith [abs_add_le ((c.e₁ ⟨0, hk⟩ ⟨0, hn⟩ : ℤ) : ℝ)
+        ((cuIntOf P A c.r c.e₁ ⟨0, hk⟩ ⟨0, hn⟩ : ℤ) : ℝ)]
+  · refine (tsum_le_tsum fun s_int => mul_le_mul_right ?_ _).trans (tsum_p2_le P A hB₂ i)
+    unfold nonZeroSecretInt
+    split_ifs with hif
+    · refine (toOuterMeasure_eq_zero_of_forall_notMem_support _ fun c hc hge => ?_).trans_le zero_le
+      rw [Set.mem_ofPred_eq, innerPoly_unitSecretInt hif.1, Pi.add_apply, Pi.add_apply] at hge
+      have hle : |((c.e₁ ⟨0, hif.1⟩ i + cuIntOf P A c.r c.e₁ ⟨0, hif.1⟩ i : ℤ) : ℝ)| ≤ C := by
+        exact_mod_cast (abs_add_le (c.e₁ ⟨0, hif.1⟩ i) _).trans (add_le_add
+          (mem_support_cbdIntLaw_le (mem_support_sampleCoinsInt hc).e₁_mem ⟨0, hif.1⟩ i)
+          (abs_cuIntOf_le P A c.r c.e₁ ⟨0, hif.1⟩ i))
+      linarith [not_le.mp fun h => hcase ⟨hif.1, hif.2.1, hif.2.2.1, hif.2.2.2.1, h⟩]
+    · exact le_rfl
+
+private theorem deltaCorrect_of_one_le {PK SK M R CT : Type} [Fintype M] [Nonempty M]
+    (pke : ExplicitCoinPKE PK SK M R CT) {δ : ℝ} (hδ : 1 ≤ δ) : pke.DeltaCorrect δ :=
+  (ENNReal.toReal_le_of_le_ofReal zero_le_one <| by
+    rw [ENNReal.ofReal_one]
+    exact tsum_mul_le_of_forall_le (ProbComp.eval pke.keyGen) fun p =>
+      ENNReal.ofReal_le_one.mpr (pke.keyPairMaxFailProb_le_one p.1 p.2)).trans hδ
 
 private noncomputable def sampleModMatrix (P : Params) (precision : ℕ) :
     ProbComp (Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)) :=
@@ -576,15 +876,18 @@ private noncomputable def modExplicitCoinPKE (P : Params) (precision : ℕ) :
     let A ← sampleModMatrix P precision
     let s ← sampleVecCBD P.k P.n P.q P.η₁
     let e ← sampleVecCBD P.k P.n P.q P.η₁
-    return (moduleLWEKeyGen A s e, s)
+    let s' := nonZeroSecret P s
+    return (moduleLWEKeyGen A s' e, s')
   sampleCoins := sampleCoins P
   encDet := encrypt P
   dec s ct := some (decrypt P s ct)
 
 private theorem isMatrixLawPKE_modExplicitCoinPKE (P : Params) (precision : ℕ) :
-    IsMatrixLawPKE P (ProbComp.eval (sampleModMatrix P precision))
+    IsMatrixLawPKE P (ProbComp.eval (sampleModMatrix P precision)) (nonZeroSecretInt P)
       (modExplicitCoinPKE P precision) :=
-  ⟨by simp [modExplicitCoinPKE, eval_sampleVecCBD_eq_map_cbdIntLaw, pmf_norm, _root_.PMF.map],
+  ⟨by
+    simp only [modExplicitCoinPKE, eval_sampleVecCBD_eq_map_cbdIntLaw, pmf_norm, _root_.PMF.map,
+      vecIntCast_nonZeroSecretInt],
     eval_sampleCoins_eq_map_sampleCoinsInt P, fun _ _ _ => rfl, fun _ _ => rfl⟩
 
 private theorem eval_keyGenWord_eq_map_mod (P : Params) [NeZero P.q] (precision : ℕ) :
@@ -612,7 +915,7 @@ private theorem eval_encDetWord_eq_map (P : Params) [NeZero P.q]
       (ProbComp.eval (BitString.sampleList (coinLength P))).map
         (encDetWord P (encodePublicKey pk) (List.ofFn m)) := by
     simp [_root_.PMF.map, Function.comp_def]
-  rw [← hmap, eval_encDetWord_sampleList P pk (List.ofFn m)]
+  rw [← hmap, eval_encDetWord_sampleList P pk (List.ofFn m) List.length_ofFn]
   simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, Fin.is_lt, dite_true,
     Option.getD_some]
 
@@ -692,8 +995,11 @@ theorem mlkem_word_kpke_deltaCorrect_le (P : ℕ → Params) (κ : ℕ)
     ((kpke P).finitePKE κ).DeltaCorrect (mlkemDeltaBound (P κ) B₁ B₂) := by
   have : NeZero (P κ).q := ⟨by omega⟩
   rw [finitePKE_deltaCorrect_iff P κ]
-  exact deltaCorrect_of_matrixLaw (P κ) _ hB hsum hB₁ hB₂ _
-    (isMatrixLawPKE_modExplicitCoinPKE (P κ) κ)
+  by_cases hδ : 1 ≤ mlkemDeltaBound (P κ) B₁ B₂
+  · exact deltaCorrect_of_one_le _ hδ
+  · refine deltaCorrect_of_matrixLaw (P κ) _ (nonZeroSecretInt (P κ)) hB hsum hB₁
+      (fun A i => tsum_p2_nonZero_le (P κ) A hB hsum hB₁ hB₂ (not_le.mp hδ) i) _
+      (isMatrixLawPKE_modExplicitCoinPKE (P κ) κ)
 
 /-- Zero-failure regime for the word-level family `(kpke P).finitePKE κ`. -/
 theorem mlkem_word_perfect_deltaCorrect_zero (P : ℕ → Params) (κ : ℕ)
@@ -701,7 +1007,9 @@ theorem mlkem_word_perfect_deltaCorrect_zero (P : ℕ → Params) (κ : ℕ)
     ((kpke P).finitePKE κ).DeltaCorrect 0 := by
   have : NeZero (P κ).q := ⟨by omega⟩
   rw [finitePKE_deltaCorrect_iff P κ]
-  exact perfect_of_matrixLaw (P κ) _ hB _ (isMatrixLawPKE_modExplicitCoinPKE (P κ) κ)
+  exact perfect_of_matrixLaw (P κ) _ (nonZeroSecretInt (P κ)) hB
+    (fun _ hs => abs_nonZeroSecretInt_le (P κ) (mem_support_cbdIntLaw_le hs)) _
+    (isMatrixLawPKE_modExplicitCoinPKE (P κ) κ)
 
 private theorem cbdInnerTail_le_exp_neg {k n η C : ℕ} {ε x : ℝ}
     (hpos : 0 < ε)

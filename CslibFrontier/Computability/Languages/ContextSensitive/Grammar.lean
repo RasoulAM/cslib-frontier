@@ -339,7 +339,7 @@ private example : IsContextSensitive ({[], [false, true]} : _root_.Language Bool
           simp only [List.append_nil] at hrest
           have hnil := PhraseStructureGrammar.derives_nil_iff.mp hrest
           rw [show w = [] by simpa using hnil.symm]
-          exact Set.mem_insert _ _
+          exact Set.mem_insert_self _ _
         · simp only [List.length_singleton, List.length_append] at hlen
           have hp : p = [] := List.length_eq_zero_iff.mp (by omega)
           have hs : s = [] := List.length_eq_zero_iff.mp (by omega)
@@ -350,7 +350,7 @@ private example : IsContextSensitive ({[], [false, true]} : _root_.Language Bool
           have heqw := G.derives_map_terminal_iff.mp hrest'
           rw [show w = [false, true] from
             List.map_injective_iff.mpr (fun (_ _ : Bool) h => Symbol.terminal.inj h) heqw]
-          exact Set.mem_insert_of_mem _ (Set.mem_singleton _)
+          exact Set.mem_insert_of_mem _ (Set.mem_singleton_self _)
     · intro hw
       change w = [] ∨ w = [false, true] at hw
       rcases hw with rfl | rfl

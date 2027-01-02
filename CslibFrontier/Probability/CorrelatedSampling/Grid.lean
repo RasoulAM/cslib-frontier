@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Matthew Doty. All rights reserved.
+Copyright (c) 2026 Matthew Doty, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Matthew Doty
+Authors: Matthew Doty, Samuel Schlesinger
 -/
 
 module
@@ -12,7 +12,8 @@ import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Symmetry
 import CslibFrontier.Probability.PMF.Uniform
-import Mathlib.Data.Fintype.Perm
+import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Tactic.Positivity
 
 /-!
 # Correlated sampling of grid distributions from a finite seed
@@ -35,6 +36,13 @@ The finite seed is what makes the protocol usable where randomness must be a `PM
 `Cslib.MachineLearning.Replicable.Algorithm`. Holenstein's protocol for arbitrary distributions
 (`Cslib.Probability.CorrelatedSampling.seedSample`) needs a continuous seed.
 
+Reuses `CslibFrontier.Probability.PMF.Event` (authors: Josha Dekker, Devon Tuma, Kexing Ying,
+Samuel Schlesinger, Renfei Zhou), `CslibFrontier.Probability.PMF.Uniform` (authors: Josha Dekker,
+Devon Tuma, Kexing Ying, Karn Seth, Samuel Schlesinger, Renfei Zhou),
+`CslibFrontier.Probability.PMF.EventCalculus` and `CslibFrontier.Probability.PMF.Symmetry`
+(authors: Samuel Schlesinger, Renfei Zhou), and `CslibFrontier.Probability.StatisticalDistance`
+and `CslibFrontier.Tactic.LinarithCast` (author: Samuel Schlesinger).
+
 ## Main definitions
 
 * `Cslib.Probability.CorrelatedSampling.first`: the first element of a nonempty set in an
@@ -49,6 +57,10 @@ The finite seed is what makes the protocol usable where randomness must be a `PM
 * `Cslib.Probability.CorrelatedSampling.map_gridSample`: each party samples its own distribution.
 * `Cslib.Probability.CorrelatedSampling.gridSample_disagree_le`: the parties disagree with
   probability at most `2 d_TV(P, Q)`.
+* `Cslib.Probability.CorrelatedSampling.card_gridDist_le`: there are at most `(L + 1) ^ |α|`
+  grid distributions on `α` with denominator `L`.
+* `Cslib.Probability.CorrelatedSampling.exists_gridDist_dist_le`: every distribution on `α` lies
+  within total variation distance `|α| / (2 * L)` of some grid distribution with denominator `L`.
 
 ## References
 
@@ -137,9 +149,11 @@ variable {α : Type*} [Fintype α] [DecidableEq α] {L : ℕ}
 
 /-- A **grid distribution** on `α` with denominator `L`: the point `x` has probability
 `count x / L`. -/
+@[ext]
 structure GridDist (α : Type*) [Fintype α] (L : ℕ) where
   /-- The number of cells of each point. -/
   count : α → ℕ
+  /-- The cell counts sum to the denominator `L`. -/
   sum_count : ∑ x, count x = L
 
 namespace GridDist
@@ -154,19 +168,120 @@ noncomputable def toPMF (P : GridDist α L) : PMF α :=
     exact ENNReal.mul_inv_cancel (Nat.cast_ne_zero.2 (NeZero.ne L)) (ENNReal.natCast_ne_top L)
 
 omit [DecidableEq α] in
-theorem toPMF_apply (P : GridDist α L) (x : α) : P.toPMF x = P.count x / L := by
+/-- Pointwise mass of `GridDist.toPMF`. -/
+@[simp, scoped grind =] theorem toPMF_apply (P : GridDist α L) (x : α) :
+    P.toPMF x = P.count x / L := by
   rw [toPMF, PMF.ofFintype_apply]
 
 omit [DecidableEq α] in
-theorem toPMF_apply_toReal (P : GridDist α L) (x : α) :
+/-- Real-valued pointwise mass of `GridDist.toPMF`. -/
+@[scoped grind =] theorem toPMF_apply_toReal (P : GridDist α L) (x : α) :
     (P.toPMF x).toReal = P.count x / L := by
   simp [toPMF_apply, ENNReal.toReal_div]
 
 omit [DecidableEq α] [NeZero L] in
+/-- Each cell count of a grid distribution with denominator `L` is at most `L`. -/
 theorem count_le (P : GridDist α L) (x : α) : P.count x ≤ L :=
   (single_le_sum (fun _ _ => Nat.zero_le _) (mem_univ x)).trans_eq P.sum_count
 
+scoped grind_pattern count_le => P.count x
+
 end GridDist
+
+omit [DecidableEq α] in
+/-- Injection of `GridDist α L` into `α → Fin (L + 1)`. -/
+private def gridToFinFun (P : GridDist α L) : α → Fin (L + 1) :=
+  fun x => ⟨P.count x, Nat.lt_succ_of_le (P.count_le x)⟩
+
+omit [DecidableEq α] in
+private theorem gridToFinFun_injective :
+    Function.Injective (gridToFinFun (α := α) (L := L)) := by
+  intro P Q h
+  ext x
+  exact congrArg Fin.val (congrFun h x)
+
+omit [DecidableEq α] in
+instance : Finite (GridDist α L) :=
+  Finite.of_injective gridToFinFun gridToFinFun_injective
+
+omit [DecidableEq α] in
+instance : DecidableEq (GridDist α L) :=
+  fun P Q => decidable_of_iff (P.count = Q.count) GridDist.ext_iff.symm
+
+instance : Fintype (GridDist α L) :=
+  Fintype.ofEquiv {f : α → Fin (L + 1) // ∑ x : α, (f x).val = L}
+    { toFun := fun f => ⟨fun x => (f.val x).val, f.property⟩
+      invFun := fun P =>
+        ⟨fun x => ⟨P.count x, Nat.lt_succ_of_le (P.count_le x)⟩, P.sum_count⟩
+      left_inv := fun _ => by
+        ext
+        rfl
+      right_inv := fun _ => by
+        ext
+        rfl }
+
+/-- There are at most `(L + 1) ^ |α|` distinct grid distributions on `α` with denominator `L`. -/
+theorem card_gridDist_le (L : ℕ) :
+    Fintype.card (GridDist α L) ≤ (L + 1) ^ Fintype.card α := by
+  calc Fintype.card (GridDist α L)
+      ≤ Fintype.card (α → Fin (L + 1)) :=
+        Fintype.card_le_of_injective gridToFinFun gridToFinFun_injective
+    _ = (L + 1) ^ Fintype.card α := by
+        rw [Fintype.card_fun, Fintype.card_fin]
+
+omit [DecidableEq α] in
+/-- **Grid rounding bound**: every distribution `p` on a finite domain `α` of size `n` lies
+within total variation distance `n / (2 * L)` of some grid distribution with denominator `L`. -/
+theorem exists_gridDist_dist_le (p : PMF α) (L : ℕ) [NeZero L] :
+    ∃ P : GridDist α L, dist p P.toPMF ≤ (Fintype.card α : ℝ) / (2 * L) := by
+  classical
+  have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (Nat.pos_of_ne_zero (NeZero.ne L))
+  let base : α → ℕ := fun x => ⌊(L : ℝ) * (p x).toReal⌋₊
+  have hsum_le : ∑ x : α, base x ≤ L := by
+    have hR : (∑ x : α, (base x : ℝ)) ≤ L :=
+      calc ∑ x : α, (base x : ℝ)
+          ≤ ∑ x : α, (L : ℝ) * (p x).toReal :=
+            sum_le_sum fun x _ => Nat.floor_le (by positivity)
+        _ = L := by rw [← mul_sum, PMF.sum_toReal, mul_one]
+    exact_mod_cast hR
+  have hrem_le : L - ∑ x : α, base x ≤ Fintype.card α := by
+    obtain ⟨x₀, -⟩ := p.support_nonempty
+    have hlt : (L : ℝ) < ∑ x : α, ((base x : ℝ) + 1) := by
+      calc (L : ℝ) = ∑ x : α, (L : ℝ) * (p x).toReal := by
+            rw [← mul_sum, PMF.sum_toReal, mul_one]
+        _ < ∑ x : α, ((base x : ℝ) + 1) :=
+            sum_lt_sum_of_nonempty ⟨x₀, mem_univ x₀⟩
+              fun x _ => Nat.lt_floor_add_one ((L : ℝ) * (p x).toReal)
+    rw [sum_add_distrib, sum_const, card_univ, nsmul_eq_mul, mul_one] at hlt
+    have hltN : L < (∑ x : α, base x) + Fintype.card α := by exact_mod_cast hlt
+    omega
+  obtain ⟨S, -, hScard⟩ := exists_subset_card_eq
+    (s := (univ : Finset α)) (by simpa only [card_univ] using hrem_le)
+  let P : GridDist α L :=
+    { count := fun x => base x + if x ∈ S then 1 else 0
+      sum_count := by
+        rw [sum_add_distrib, sum_boole, filter_mem_eq_inter, univ_inter, Nat.cast_id, hScard]
+        exact Nat.add_sub_of_le hsum_le }
+  refine ⟨P, ?_⟩
+  have hpt (x : α) : |(p x).toReal - (P.toPMF x).toReal| ≤ 1 / (L : ℝ) := by
+    rw [P.toPMF_apply_toReal x]
+    have hlo : (base x : ℝ) ≤ (L : ℝ) * (p x).toReal := Nat.floor_le (by positivity)
+    have hhi : (L : ℝ) * (p x).toReal < (base x : ℝ) + 1 := Nat.lt_floor_add_one _
+    have hnum : |(L : ℝ) * (p x).toReal - (P.count x : ℝ)| ≤ 1 := by
+      dsimp only [P]
+      split_ifs <;> exact abs_le.mpr ⟨by cast_linarith, by cast_linarith⟩
+    have heq : (p x).toReal - (P.count x : ℝ) / (L : ℝ) =
+        ((L : ℝ) * (p x).toReal - (P.count x : ℝ)) / (L : ℝ) := by
+      field_simp [hLpos.ne']
+    rw [heq, abs_div, abs_of_pos hLpos]
+    exact div_le_div_of_nonneg_right hnum hLpos.le
+  rw [PMF.dist_eq]
+  calc (∑ x : α, |(p x).toReal - (P.toPMF x).toReal|) / 2
+      ≤ (∑ _x : α, (1 : ℝ) / L) / 2 :=
+        div_le_div_of_nonneg_right (sum_le_sum fun x _ => hpt x) (by norm_num)
+    _ = (Fintype.card α : ℝ) / (2 * L) := by
+        rw [sum_const, card_univ, nsmul_eq_mul]
+        ring
 
 /-- The cells `{(x, u) : u < k x}` of the counts `k`. -/
 private def cells (k : α → ℕ) : Finset (α × Fin L) := univ.filter fun p => p.2.val < k p.1

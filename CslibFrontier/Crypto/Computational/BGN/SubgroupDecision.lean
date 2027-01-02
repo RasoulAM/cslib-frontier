@@ -19,9 +19,11 @@ import CslibFrontier.Tactic.PolyTime
 # Composite-order pairing groups and the Subgroup Decision assumption
 
 This module defines composite-order pairing group families (`Cslib.Crypto.BGN.GroupFamily`) with
-a total polynomial-time parameter decoder and polynomial-time group/pairing operations, factor
-descriptors (`Cslib.Crypto.BGN.KeyDesc`) connecting to `Cslib.Crypto.BGN.Params`, and the
-Subgroup Decision hardness assumption (`Cslib.Crypto.BGN.SubgroupDecisionHard`).
+a total polynomial-time parameter decoder, a canonical polynomial-time source group decoder
+(`decodeG`, `isElemG`), a canonical target group decoder (`decodeT`, `isElemGT`), and
+polynomial-time group/pairing operations, factor descriptors (`Cslib.Crypto.BGN.KeyDesc`)
+connecting to `Cslib.Crypto.BGN.Params`, and the Subgroup Decision hardness assumption
+(`Cslib.Crypto.BGN.SubgroupDecisionHard`).
 
 In Boneh–Goh–Nissim (TCC 2005), a composite-order bilinear group has public order `n = q₁ * q₂`
 for two distinct secret prime factors `q₁` and `q₂`, a source group `G` of order `n`, a target
@@ -33,7 +35,10 @@ element of the `q₁`-order subgroup `⟨q₂ • g⟩` from a uniform element o
 ## Main definitions
 
 * `Cslib.Crypto.BGN.GroupFamily`: composite-order cyclic pairing group family with polynomial-time
-  operations and a total polynomial-time decoder for the public group parameters.
+  operations, a total polynomial-time decoder for the public group parameters, a canonical
+  polynomial-time recognizable source group decoder, and a canonical target group decoder.
+* `Cslib.Crypto.BGN.GroupFamily.isElemG`, `Cslib.Crypto.BGN.GroupFamily.isElemGT`: Boolean
+  membership predicates characterizing canonical `G` and `GT` encodings.
 * `Cslib.Crypto.BGN.KeyDesc`: secret-factor descriptor `(pub, q₁, q₂)` with distinct primes
   `q₁, q₂` satisfying `q₁ * q₂ = F.G.order pub`.
 * `Cslib.Crypto.BGN.KeyDesc.toParams`: converts a factor descriptor and exponent `a` into
@@ -45,6 +50,11 @@ element of the `q₁`-order subgroup `⟨q₂ • g⟩` from a uniform element o
 
 ## Main results
 
+* `Cslib.Crypto.BGN.GroupFamily.isElemG_encode`, `Cslib.Crypto.BGN.GroupFamily.isElemGT_encode`,
+  `Cslib.Crypto.BGN.GroupFamily.isElemG_eq_true_iff`,
+  `Cslib.Crypto.BGN.GroupFamily.isElemGT_eq_true_iff`,
+  `Cslib.Crypto.BGN.GroupFamily.computableInPolyTime_isElemG_app`: range characterizations and
+  polynomial-time membership certificate for canonical `G` and `GT` encodings.
 * `Cslib.Crypto.BGN.eval_sdSubgroupExperiment_eq_zmod_order`: sampling `a ← ZMod q₁` and scaling
   `q₂ • g` agrees in distribution with sampling `a ← ZMod (q₁ * q₂)` and taking `(a * q₂) • g`.
 -/
@@ -60,8 +70,9 @@ open Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 /-- A composite-order pairing group family for Boneh–Goh–Nissim encryption: a `CyclicGroupFamily`
 `G` of nonzero order `n`, a target group `CarrierT` that is a `ZMod n`-module whose target
 generator `generatorT d` has order `n` with polynomial-time operations, a non-degenerate
-`ZMod n`-bilinear pairing `pair` computable in polynomial time on words, and a total polynomial-time
-decoder for the public group parameters `G.Desc`. -/
+`ZMod n`-bilinear pairing `pair` computable in polynomial time on words, a total polynomial-time
+decoder for the public group parameters `G.Desc`, a canonical polynomial-time recognizable source
+group decoder `decodeG`, and a canonical target group decoder `decodeT`. -/
 structure GroupFamily where
   /-- The source cyclic group family of nonzero composite order. -/
   G : CyclicGroupFamily
@@ -110,12 +121,81 @@ structure GroupFamily where
   /-- Word-level pairing is computable in polynomial time. -/
   computableInPolyTime_pairEncoded :
     ComputableInPolyTime pairEncoded (encDescBitsPair G.encDesc) encBits
+  /-- Decode a bit string as an element of `G.Carrier d`, returning `none` if the word is not the
+  canonical encoding of any source element. -/
+  decodeG : ∀ d : G.Desc, List Bool → Option (G.Carrier d)
+  /-- Decoding the encoding of any source element recovers it. -/
+  decodeG_encode : ∀ (d : G.Desc) (x : G.Carrier d), decodeG d (G.encode d x) = some x
+  /-- `decodeG` rejects non-canonical source encodings. -/
+  encode_eq_of_decodeG_eq_some :
+    ∀ {d : G.Desc} {w : List Bool} {x : G.Carrier d}, decodeG d w = some x → w = G.encode d x
+  /-- Testing membership in `Set.range (G.encode d)` is computable in polynomial time. -/
+  computableInPolyTime_isElemG :
+    ComputableInPolyTime (fun p : G.Desc × List Bool => (decodeG p.1 p.2).isSome)
+      (encProd G.encDesc encBits) encBool
+  /-- Decode a bit string as an element of `CarrierT d`, returning `none` if the word is not the
+  canonical encoding of any target element. -/
+  decodeT : ∀ d : G.Desc, List Bool → Option (CarrierT d)
+  /-- Decoding the encoding of any target element recovers it. -/
+  decodeT_encode : ∀ (d : G.Desc) (x : CarrierT d), decodeT d (encodeT d x) = some x
+  /-- `decodeT` rejects non-canonical target encodings. -/
+  encodeT_eq_of_decodeT_eq_some :
+    ∀ {d : G.Desc} {w : List Bool} {x : CarrierT d}, decodeT d w = some x → w = encodeT d x
 
 attribute [instance] GroupFamily.addCommGroupT GroupFamily.moduleT
 
 namespace GroupFamily
 
 variable (F : GroupFamily)
+
+/-- Boolean source-group membership test on `(d, w)`: `true` iff `F.decodeG d w` succeeds. -/
+@[expose] def isElemG (p : F.G.Desc × List Bool) : Bool :=
+  (F.decodeG p.1 p.2).isSome
+
+/-- Boolean target-group membership test on `(d, w)`: `true` iff `F.decodeT d w` succeeds. -/
+@[expose] def isElemGT (p : F.G.Desc × List Bool) : Bool :=
+  (F.decodeT p.1 p.2).isSome
+
+/-- Every canonically encoded source element satisfies `F.isElemG`. -/
+@[simp] theorem isElemG_encode (d : F.G.Desc) (x : F.G.Carrier d) :
+    F.isElemG (d, F.G.encode d x) = true := by
+  simp [isElemG, F.decodeG_encode]
+
+/-- Every canonically encoded target element satisfies `F.isElemGT`. -/
+@[simp] theorem isElemGT_encode (d : F.G.Desc) (x : F.CarrierT d) :
+    F.isElemGT (d, F.encodeT d x) = true := by
+  simp [isElemGT, F.decodeT_encode]
+
+/-- `F.isElemG (d, w) = true` iff `w` lies in `Set.range (F.G.encode d)`. -/
+theorem isElemG_eq_true_iff (d : F.G.Desc) (w : List Bool) :
+    F.isElemG (d, w) = true ↔ w ∈ Set.range (F.G.encode d) := by
+  constructor
+  · intro h
+    cases hdec : F.decodeG d w with
+    | none => simp [isElemG, hdec] at h
+    | some x => exact ⟨x, (F.encode_eq_of_decodeG_eq_some hdec).symm⟩
+  · rintro ⟨x, rfl⟩
+    exact F.isElemG_encode d x
+
+/-- `F.isElemGT (d, w) = true` iff `w` lies in `Set.range (F.encodeT d)`. -/
+theorem isElemGT_eq_true_iff (d : F.G.Desc) (w : List Bool) :
+    F.isElemGT (d, w) = true ↔ w ∈ Set.range (F.encodeT d) := by
+  constructor
+  · intro h
+    cases hdec : F.decodeT d w with
+    | none => simp [isElemGT, hdec] at h
+    | some x => exact ⟨x, (F.encodeT_eq_of_decodeT_eq_some hdec).symm⟩
+  · rintro ⟨x, rfl⟩
+    exact F.isElemGT_encode d x
+
+variable {F} in
+/-- Source-group membership testing on computed parameters and candidate words is computable in
+polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_isElemG_app {α : Type} {enc : α ↪ List Bool}
+    {d : α → F.G.Desc} {w : α → List Bool} (hd : ComputableInPolyTime d enc F.G.encDesc)
+    (hw : ComputableInPolyTime w enc encBits) :
+    ComputableInPolyTime (fun a => F.isElemG (d a, w a)) enc encBool :=
+  (F.computableInPolyTime_isElemG.comp (hd.prod hw)).of_enc_eq fun _ => rfl
 
 /-- The encoded target generator is computable in polynomial time. -/
 theorem computableInPolyTime_generatorT :

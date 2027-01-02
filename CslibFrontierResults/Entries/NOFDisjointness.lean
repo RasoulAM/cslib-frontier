@@ -22,11 +22,9 @@ register_result "nof-disjointness-polynomial-lower-bound" where
         Ω_k(N^{1/(k+1)}) for all N, explicit k-dependent parameters on the n * m^r grid)",
       locator := "arXiv:0801.3624v3 (20 Feb 2008, SHA-256 892c1154), §1.1 Corollary p. 3" },
     { paper := LeeShraibman2009,
-      theorem := "Section 5.2 Theorem 23 (finite-error pattern-tensor communication bound) and \
-        Section 6.1 Corollary 24 (R_{1/4}(DISJ_{k,n}) = Ω(n^{1/(k+1)} / 2^{2^k}); fixed-k \
-        Ω_k(N^{1/(k+1)}) for all N, explicit k-dependent parameters on the n * m^r grid)",
-      locator := "arXiv:0712.4279v2 (9 Jun 2009, SHA-256 7421a5e1), §5.2 Theorem 23 pp. 18–19 & \
-        §6.1 Corollary 24 pp. 19–20" }
+      theorem := "Section 6.1 Corollary 24 (R_{1/4}(DISJ_{k,n}) = Ω(n^{1/(k+1)} / 2^{2^k}), \
+        fixed-k Ω_k(N^{1/(k+1)}) for all N, explicit k-dependent parameters on the n * m^r grid)",
+      locator := "arXiv:0712.4279v2 (9 Jun 2009, SHA-256 7421a5e1), §6.1 Corollary 24 pp. 19–20" }
   ]
   theorems := [
     Cslib.Communication.NOF.PublicCoin.disjPattern_lower_bound,
@@ -50,8 +48,9 @@ register_result "nof-disjointness-polynomial-lower-bound" where
     that every protocol of depth c computing disjointness k N satisfies N ≤ B * (c + 1) ^ (k + 1) \
     (fixed-k Ω_k(N^{1/(k+1)}) for all N, without exposing an explicit 1 / 2^{2^k} denominator for \
     all N), and hence (Nat.log 2 N) ^ p < ecomplexityFun (1 / 3) (disjointness k N) for all \
-    sufficiently large N. disjPattern_lower_bound formalizes the finite-error pattern-tensor \
-    lower bound of LeeShraibman2009 Theorem 23 from an orthogonal dual polynomial ψ (with 2^{2^k} \
-    threshold vs. Lee–Shraibman's 2^{2^{k-1}}); ChattopadhyayAda2008 Theorem 1.1 for the \
-    all-one-column extraction function G_k^{f'} and the unbounded-error μ^∞ half of \
-    LeeShraibman2009 Theorem 23 are outside scope."
+    sufficiently large N. The pattern-tensor argument follows LeeShraibman2009 §5.2, pp. 18–19. \
+    Given an orthogonal dual polynomial ψ, disjPattern_lower_bound bounds public-coin protocol \
+    depth directly, with a 2^{2^k} threshold factor in place of 2^{2^{k-1}}. Both bounds in \
+    LeeShraibman2009 Theorem 23 concern approximate cylinder intersection norms (μ^α and μ^∞) \
+    and are outside scope, as is ChattopadhyayAda2008 Theorem 1.1 for the all-one-column \
+    extraction function G_k^{f'}."

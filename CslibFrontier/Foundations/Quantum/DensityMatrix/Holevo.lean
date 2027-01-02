@@ -709,9 +709,10 @@ theorem holevoInformation_le_entropy [Fintype X] (p : PMF X) {ρ : X → Matrix 
     simpa only [Real.negMulLog, neg_mul, mul_neg] using mul_le_mul_of_nonneg_left hw hp_pos.le
   · simp [(p.apply_eq_zero_iff x).mpr hx, Real.negMulLog]
 
-/-- **Data processing for Holevo information** ([Watrous][Watrous2018], Section 5.3, eq. (5.272)
-and Theorem 5.35): applying a trace-preserving Kraus channel to every state of an ensemble cannot
-increase its Holevo information. -/
+/-- **Data processing for Holevo information** ([Watrous][Watrous2018], Section 5.3.3, eq. (5.272)
+(cf. eq. (5.276), pp. 299-300) and Section 5.2.3, Theorem 5.35 (p. 280)): applying a
+trace-preserving Kraus channel to every state of an ensemble cannot increase its Holevo
+information. -/
 theorem holevoInformation_kraus_le [Fintype X] [Fintype ι'] [DecidableEq ι']
     {α : Type*} (s : Finset α) (K : α → Matrix ι' ι ℂ) (hK : ∑ a ∈ s, (K a)ᴴ * K a = 1)
     (p : PMF X) {ρ : X → Matrix ι ι ℂ} (hρ : ∀ x, IsDensityMatrix (ρ x)) :

@@ -46,8 +46,8 @@ open Filter Ideal NumberField Topology
 private theorem tendsto_sum_idealNormCount_div (K : Type*) [Field K] [NumberField K] :
     Tendsto
       (fun n : ℕ ↦ (∑ k ∈ Finset.Icc 1 n, (Nat.card {I : Ideal (𝓞 K) // absNorm I = k} : ℝ)) / n)
-      atTop (𝓝 (dedekindZeta_residue K)) := by
-  rw [dedekindZeta_residue_def]
+      atTop (𝓝 (dedekindZetaResidue K)) := by
+  rw [dedekindZetaResidue_def]
   refine ((NumberField.Ideal.tendsto_norm_le_div_atTop₀ K).comp
     tendsto_natCast_atTop_atTop).congr fun n ↦ ?_
   simp only [Function.comp_apply, Nat.cast_le, ← Nat.cast_sum]

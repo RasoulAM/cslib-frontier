@@ -324,7 +324,7 @@ private theorem hasPortMatrix_of_valid {n : ℕ} {ports : Fin n → Port}
       g = M.map toComplex *ᵥ f := by
   have := Cslib.LinearAlgebra.PencilCert.exists_iff
     (Cslib.LinearAlgebra.PencilCert.Valid.map h toComplex.toRingHom) f g
-  rwa [AlgHom.toRingHom_eq_coe, RingHom.coe_coe, pencilEval_map] at this
+  rwa [AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, pencilEval_map] at this
 
 /-- **A certified impedance matrix.** A valid pencil certificate over `ℚ(i)` at `σ`, with the
 port currents free and the port voltages dependent, proves that the netlist has the impedance

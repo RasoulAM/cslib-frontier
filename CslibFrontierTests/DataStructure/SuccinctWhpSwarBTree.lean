@@ -15,6 +15,7 @@ public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpSwarBTree
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpSwarBTreeInsert
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpSwarBTreeSpec
 public import CslibFrontier.Foundations.Data.Nat.ChooseLog
+meta import CslibFrontier.DataStructure.Dictionary.SuccinctWhpSwarBTree
 
 /-!
 # Tests for `SuccinctWhp` Parameters, SWAR B+-Tree, and Buffer Trie
@@ -39,6 +40,12 @@ Ordinary-import `module` client exercising the Milestone 3a pure components of `
      promoted separator key `8`.
    - Multi-operation fold client over `ValidWhpSlice` preserving invariants across
      `insert → insert → update → delete` and verifying `btreeLookup = mapFn`.
+   - A kernel-checked parity example for all 9 `@[csimp]` array-backed operations (`*Impl`) and
+     compiled `#eval` differential parity and scaling regression tests against an independent
+     closure-based reference model across multi-split, overwrite, update, delete, `alloc = 0`,
+     cache-dropping `BTreeSlice.ofNodes` lookup and re-hydration (contrasted with `{ sl with
+     root := ... }` preserving the cache), out-of-bounds (`root >= alloc`) fallback paths, and
+     `2000`-key sequential workloads.
 4. **`SuccinctWhpBufferTrie` (`BufTrie`)**:
    - Concrete execution at `(cTab = 3, bChar = 2)` covering shared-prefix node sharing, deletion,
      zero-allocation same-epoch slot reactivation, `bufCheckSlot` scanning, and incremental
@@ -671,6 +678,294 @@ theorem bufTrie_lifecycle_spec :
   obtain ⟨hc1, hnac1⟩ := hv3.toClearable.clearOne_step
   obtain ⟨hvc, hnac, hiac⟩ := hc1.clearSteps_spec 3 2 _ le_rfl
   exact ⟨hia1_eq, hna3.trans hna2, hia3.trans hia2, hlin3, hscan, hc1, hnac1, hvc, hnac, hiac⟩
+
+/-! ## 6. Compiled Array-Backed Parity and Scaling Regression Tests -/
+
+/-- Kernel-checked parity verifying that the `@[csimp]` array-backed operations
+(`emptyBTreeSliceImpl`, `ensureRootSliceImpl`, `splitRootIfFullImpl`, `descendSplitToLeafImpl`,
+`finishLeafInsertImpl`, `btreeInsertImpl`, `btreeUpdateImpl`, `btreeDeleteImpl`, and
+`btreeLookupImpl`) agree with the specification definitions across uninitialized slices, proactive
+splits, overwrites, updates, and deletions. -/
+example :
+    let s0 := emptyBTreeSliceImpl
+    let s1 := btreeInsertImpl 4 8 3 s0 8 80
+    let s2 := btreeUpdateImpl 4 8 3 s1 8 88
+    let s3 := btreeDeleteImpl 4 8 3 s2 8
+    let sr := splitRootIfFullImpl 4 8 3 ⟨1, 0, fun _ => fullLeafNode⟩
+    let ds := descendSplitToLeafImpl 4 8 3 2 slWithFullRight slWithFullRight.root 13
+    let fi := finishLeafInsertImpl 4 8 3 ds.1 ds.2 13 130
+    (ensureRootSliceImpl uninitSlice).alloc = 1 ∧
+    btreeLookupImpl 4 8 3 uninitSlice 0 = none ∧
+    (btreeDeleteImpl 4 8 3 uninitSlice 3).alloc = 0 ∧
+    (btreeUpdateImpl 4 8 3 uninitSlice 3 9).alloc = 0 ∧
+    (btreeLookupImpl 4 8 3 s1 8 = some 80 ∧
+     btreeLookupImpl 4 8 3 s2 8 = some 88 ∧
+     btreeLookupImpl 4 8 3 s3 8 = none) ∧
+    sr.alloc = 3 ∧
+    ds.1.alloc = 4 ∧
+    ds.2 = 3 ∧
+    metaCount (fi.nodes 3).metaWord = 3 ∧
+    laneGet 6 (fi.nodes 3).keysWord 1 = 13 ∧
+    laneGet 8 (fi.nodes 3).valsWord 1 = 130 := by
+  simp only [← emptyBTreeSlice_eq_emptyBTreeSliceImpl,
+    ← ensureRootSlice_eq_ensureRootSliceImpl,
+    ← btreeLookup_eq_btreeLookupImpl,
+    ← btreeDelete_eq_btreeDeleteImpl,
+    ← btreeUpdate_eq_btreeUpdateImpl,
+    ← splitRootIfFull_eq_splitRootIfFullImpl,
+    ← descendSplitToLeaf_eq_descendSplitToLeafImpl,
+    ← finishLeafInsert_eq_finishLeafInsertImpl,
+    ← btreeInsert_eq_btreeInsertImpl]
+  exact ⟨by decide, by decide, by decide, by decide, btree_fixed_params_roundtrip,
+    by decide, by decide, by decide, by decide, by decide, by decide⟩
+
+private meta structure RefBTreeSlice where
+  alloc : ℕ
+  root : ℕ
+  nodes : ℕ → BTreeNode
+
+private meta def refUpd (f : ℕ → BTreeNode) (idx : ℕ) (nd : BTreeNode) : ℕ → BTreeNode :=
+  fun k => if k == idx then nd else f k
+
+private meta def refEnsureRoot (sl : RefBTreeSlice) : RefBTreeSlice :=
+  if sl.alloc = 0 then
+    ⟨1, 0, refUpd sl.nodes 0 ⟨mkNodeMeta true 0, 0, 0⟩⟩
+  else sl
+
+private meta def refLookup (fpBits W_val tMin : ℕ) (sl : RefBTreeSlice) (q : ℕ) : Option ℕ :=
+  if sl.alloc = 0 then none
+  else
+    let leafIdx := descendToLeaf fpBits W_val tMin sl.nodes hMaxBTree sl.root q
+    let nd := sl.nodes leafIdx
+    let cnt := metaCount nd.metaWord
+    let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+    if r < cnt && laneGet (fpBits + 2) nd.keysWord r == q then
+      some (laneGet W_val nd.valsWord r)
+    else none
+
+private meta def refDelete (fpBits W_val tMin : ℕ) (sl : RefBTreeSlice) (q : ℕ) :
+    RefBTreeSlice :=
+  if sl.alloc = 0 then sl
+  else
+    let leafIdx := descendToLeaf fpBits W_val tMin sl.nodes hMaxBTree sl.root q
+    let nd := sl.nodes leafIdx
+    let cnt := metaCount nd.metaWord
+    let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+    if r < cnt && laneGet (fpBits + 2) nd.keysWord r == q then
+      let nd' : BTreeNode :=
+        ⟨mkNodeMeta true (cnt - 1),
+          wordDeleteAt (fpBits + 2) r nd.keysWord,
+          wordDeleteAt W_val r nd.valsWord⟩
+      { sl with nodes := refUpd sl.nodes leafIdx nd' }
+    else sl
+
+private meta def refUpdate (fpBits W_val tMin : ℕ) (sl : RefBTreeSlice) (q newVal : ℕ) :
+    RefBTreeSlice :=
+  if sl.alloc = 0 then sl
+  else
+    let leafIdx := descendToLeaf fpBits W_val tMin sl.nodes hMaxBTree sl.root q
+    let nd := sl.nodes leafIdx
+    let cnt := metaCount nd.metaWord
+    let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+    if r < cnt && laneGet (fpBits + 2) nd.keysWord r == q then
+      let nd' : BTreeNode :=
+        ⟨nd.metaWord, nd.keysWord, wordUpdateAt W_val r newVal nd.valsWord⟩
+      { sl with nodes := refUpd sl.nodes leafIdx nd' }
+    else sl
+
+private meta def refSplitRoot (fpBits W_val tMin : ℕ) (sl : RefBTreeSlice) : RefBTreeSlice :=
+  let rootNd := sl.nodes sl.root
+  if metaCount rootNd.metaWord == 2 * tMin - 1 then
+    let ⟨leftNd, sep, rightNd⟩ := splitFullNode fpBits W_val tMin rootNd
+    let leftIdx := sl.alloc
+    let rightIdx := sl.alloc + 1
+    let newRootNd : BTreeNode := ⟨mkNodeMeta false 1, sep, leftIdx + (rightIdx <<< W_val)⟩
+    let n1 := refUpd sl.nodes leftIdx leftNd
+    let n2 := refUpd n1 rightIdx rightNd
+    let n3 := refUpd n2 sl.root newRootNd
+    ⟨sl.alloc + 2, sl.root, n3⟩
+  else sl
+
+private meta def refDescendSplit (fpBits W_val tMin : ℕ) :
+    ℕ → RefBTreeSlice → ℕ → ℕ → RefBTreeSlice × ℕ
+  | 0, sl, cur, _ => (sl, cur)
+  | fuel + 1, sl, cur, q =>
+    let nd := sl.nodes cur
+    if metaIsLeaf nd.metaWord then (sl, cur)
+    else
+      let cnt := metaCount nd.metaWord
+      let r := swarRank fpBits (2 * tMin) cnt q nd.keysWord
+      let childIdx := laneGet W_val nd.valsWord r
+      let childNd := sl.nodes childIdx
+      if metaCount childNd.metaWord == 2 * tMin - 1 then
+        let ⟨leftNd, sep, rightNd⟩ := splitFullNode fpBits W_val tMin childNd
+        let rightIdx := sl.alloc
+        let parentNd' : BTreeNode :=
+          ⟨mkNodeMeta false (cnt + 1),
+            wordInsertAt (fpBits + 2) r sep nd.keysWord,
+            wordInsertAt W_val (r + 1) rightIdx nd.valsWord⟩
+        let n1 := refUpd sl.nodes childIdx leftNd
+        let n2 := refUpd n1 rightIdx rightNd
+        let n3 := refUpd n2 cur parentNd'
+        let sl' : RefBTreeSlice := { sl with alloc := sl.alloc + 1, nodes := n3 }
+        refDescendSplit fpBits W_val tMin fuel sl' (if sep < q then rightIdx else childIdx) q
+      else
+        refDescendSplit fpBits W_val tMin fuel sl childIdx q
+
+private meta def refFinishLeaf (fpBits W_val tMin : ℕ) (sl : RefBTreeSlice) (leafIdx q val : ℕ) :
+    RefBTreeSlice :=
+  let leafNd := sl.nodes leafIdx
+  let cnt := metaCount leafNd.metaWord
+  let r := swarRank fpBits (2 * tMin) cnt q leafNd.keysWord
+  if r < cnt && laneGet (fpBits + 2) leafNd.keysWord r == q then
+    let leafNd' : BTreeNode :=
+      ⟨leafNd.metaWord, leafNd.keysWord, wordUpdateAt W_val r val leafNd.valsWord⟩
+    { sl with nodes := refUpd sl.nodes leafIdx leafNd' }
+  else
+    let leafNd' : BTreeNode :=
+      ⟨mkNodeMeta true (cnt + 1),
+        wordInsertAt (fpBits + 2) r q leafNd.keysWord,
+        wordInsertAt W_val r val leafNd.valsWord⟩
+    { sl with nodes := refUpd sl.nodes leafIdx leafNd' }
+
+private meta def refInsert (fpBits W_val tMin : ℕ) (sl : RefBTreeSlice) (q val : ℕ) :
+    RefBTreeSlice :=
+  let sl0 := refEnsureRoot sl
+  let sl1 := refSplitRoot fpBits W_val tMin sl0
+  let p := refDescendSplit fpBits W_val tMin hMaxBTree sl1 sl1.root q
+  refFinishLeaf fpBits W_val tMin p.1 p.2 q val
+
+private meta def slicesAgree (fpBits W_val tMin : ℕ) (sl : BTreeSlice) (rs : RefBTreeSlice)
+    (probeCount : ℕ) : Bool :=
+  sl.alloc == rs.alloc &&
+  sl.root == rs.root &&
+  (List.range (sl.alloc + 2)).all (fun i => sl.nodes i == rs.nodes i) &&
+  (List.range probeCount).all (fun k =>
+    btreeLookup fpBits W_val tMin sl k == refLookup fpBits W_val tMin rs k)
+
+private meta def checkCompiledParity (fpBits W_val tMin steps probeCount : ℕ) : Bool :=
+  let sl0 : BTreeSlice := ⟨0, 0, fun _ => ⟨0, 0, 0⟩⟩
+  let rs0 : RefBTreeSlice := ⟨0, 0, fun _ => ⟨0, 0, 0⟩⟩
+  let sl1 := btreeUpdate fpBits W_val tMin (btreeDelete fpBits W_val tMin sl0 5) 5 77
+  let rs1 := refUpdate fpBits W_val tMin (refDelete fpBits W_val tMin rs0 5) 5 77
+  let initOk := slicesAgree fpBits W_val tMin sl1 rs1 probeCount
+  let rec go : ℕ → ℕ → BTreeSlice → RefBTreeSlice → Bool → Bool
+    | 0, _, sl, rs, ok => ok && slicesAgree fpBits W_val tMin sl rs probeCount
+    | rem + 1, seed, sl, rs, ok =>
+      let seed' := (seed * 1103515245 + 12345) % 2147483648
+      let k := (seed' / 65536) % probeCount
+      let v := (seed' / 16) % 2000
+      let op := rem % 6
+      let (sl', uncachedOk) :=
+        if op < 3 then (btreeInsert fpBits W_val tMin sl k v, true)
+        else if op == 3 then (btreeUpdate fpBits W_val tMin sl k v, true)
+        else if op == 4 then (btreeDelete fpBits W_val tMin sl k, true)
+        else
+          let uncached := BTreeSlice.ofNodes sl.alloc sl.root sl.nodes
+          let lookupOk := (List.range probeCount).all fun p =>
+            btreeLookup fpBits W_val tMin uncached p == refLookup fpBits W_val tMin rs p
+          (btreeInsert fpBits W_val tMin uncached k v, lookupOk)
+      let rs' :=
+        if op < 3 then refInsert fpBits W_val tMin rs k v
+        else if op == 3 then refUpdate fpBits W_val tMin rs k v
+        else if op == 4 then refDelete fpBits W_val tMin rs k
+        else refInsert fpBits W_val tMin rs k v
+      let ok' :=
+        ok && uncachedOk &&
+          (if rem % 25 == 0 then slicesAgree fpBits W_val tMin sl' rs' probeCount else true)
+      go rem seed' sl' rs' ok'
+  go steps (1234567 + tMin * 997) sl1 rs1 initOk
+
+private meta def checkUncachedAndOobParity : Bool :=
+  let (sl, rs) := (List.range 30).foldl
+    (fun (s, r) k => (btreeInsert 8 12 3 s k (k + 1), refInsert 8 12 3 r k (k + 1)))
+    (emptyBTreeSlice, ⟨1, 0, fun _ => ⟨mkNodeMeta true 0, 0, 0⟩⟩)
+  let uncached := BTreeSlice.ofNodes sl.alloc sl.root sl.nodes
+  let uncachedLookupOk :=
+    uncached.alloc > 1 &&
+    btreeLookup 8 12 3 uncached 0 == some 1 &&
+    btreeLookup 8 12 3 uncached 15 == some 16 &&
+    btreeLookup 8 12 3 uncached 29 == some 30 &&
+    btreeLookup 8 12 3 uncached 40 == none &&
+    slicesAgree 8 12 3 uncached rs 40
+  let uIns := btreeInsert 8 12 3 uncached 35 350
+  let rIns := refInsert 8 12 3 rs 35 350
+  let uUpd := btreeUpdate 8 12 3 uncached 10 999
+  let rUpd := refUpdate 8 12 3 rs 10 999
+  let uDel := btreeDelete 8 12 3 uncached 10
+  let rDel := refDelete 8 12 3 rs 10
+  let (sFull, rFull) := (List.range 5).foldl
+    (fun (s, r) k => (btreeInsert 8 12 3 s k (k + 10), refInsert 8 12 3 r k (k + 10)))
+    (emptyBTreeSlice, ⟨1, 0, fun _ => ⟨mkNodeMeta true 0, 0, 0⟩⟩)
+  let uFullRoot := BTreeSlice.ofNodes sFull.alloc sFull.root sFull.nodes
+  let uSplit := splitRootIfFull 8 12 3 uFullRoot
+  let rSplit := refSplitRoot 8 12 3 rFull
+  let uDs := descendSplitToLeaf 8 12 3 hMaxBTree uncached uncached.root 36
+  let rDs := refDescendSplit 8 12 3 hMaxBTree rs rs.root 36
+  let uDsUncached := BTreeSlice.ofNodes uDs.1.alloc uDs.1.root uDs.1.nodes
+  let uFi := finishLeafInsert 8 12 3 uDsUncached uDs.2 36 360
+  let rFi := refFinishLeaf 8 12 3 rDs.1 rDs.2 36 360
+  let uncachedRehydrateOk :=
+    btreeLookup 8 12 3 uIns 35 == some 350 && slicesAgree 8 12 3 uIns rIns 40 &&
+    btreeLookup 8 12 3 uUpd 10 == some 999 && slicesAgree 8 12 3 uUpd rUpd 40 &&
+    btreeLookup 8 12 3 uDel 10 == none && btreeLookup 8 12 3 uDel 11 == some 12 &&
+    slicesAgree 8 12 3 uDel rDel 40 &&
+    uSplit.alloc == 3 && btreeLookup 8 12 3 uSplit 4 == some 14 &&
+    slicesAgree 8 12 3 uSplit rSplit 16 &&
+    uDs.2 == rDs.2 && slicesAgree 8 12 3 uDs.1 rDs.1 40 &&
+    btreeLookup 8 12 3 uFi 36 == some 360 && slicesAgree 8 12 3 uFi rFi 40
+  let sBase := btreeInsert 8 12 3 emptyBTreeSlice 5 50
+  let rBase := refInsert 8 12 3 ⟨1, 0, fun _ => ⟨mkNodeMeta true 0, 0, 0⟩⟩ 5 50
+  let oobCached := { sBase with root := 3 }
+  let rOob : RefBTreeSlice := { rBase with root := 3 }
+  let oobIns := btreeInsert 8 12 3 oobCached 7 70
+  let rOobIns := refInsert 8 12 3 rOob 7 70
+  let oobUpd := btreeUpdate 8 12 3 oobIns 7 77
+  let rOobUpd := refUpdate 8 12 3 rOobIns 7 77
+  let oobDel := btreeDelete 8 12 3 oobUpd 7
+  let rOobDel := refDelete 8 12 3 rOobUpd 7
+  let oobFi := finishLeafInsert 8 12 3 sBase 4 9 90
+  let rOobFi := refFinishLeaf 8 12 3 rBase 4 9 90
+  let oobUncached := BTreeSlice.ofNodes oobUpd.alloc oobUpd.root oobUpd.nodes
+  let oobOk :=
+    oobCached.alloc == 1 && oobCached.root == 3 &&
+    btreeLookup 8 12 3 oobCached 5 == none && slicesAgree 8 12 3 oobCached rOob 16 &&
+    btreeLookup 8 12 3 oobIns 7 == some 70 && oobIns.nodes 3 == rOobIns.nodes 3 &&
+    slicesAgree 8 12 3 oobIns rOobIns 16 &&
+    btreeLookup 8 12 3 oobUpd 7 == some 77 && oobUpd.nodes 3 == rOobUpd.nodes 3 &&
+    slicesAgree 8 12 3 oobUpd rOobUpd 16 &&
+    btreeLookup 8 12 3 oobDel 7 == none && oobDel.nodes 3 == rOobDel.nodes 3 &&
+    slicesAgree 8 12 3 oobDel rOobDel 16 &&
+    btreeLookup 8 12 3 { oobDel with root := 0 } 5 == some 50 &&
+    oobFi.nodes 4 == rOobFi.nodes 4 &&
+    btreeLookup 8 12 3 { oobFi with root := 4 } 9 == some 90 &&
+    btreeLookup 8 12 3 oobFi 5 == some 50 &&
+    btreeLookup 8 12 3 oobUncached 7 == some 77
+  uncachedLookupOk && uncachedRehydrateOk && oobOk
+
+private meta def checkCompiledScaling (n : ℕ) : Bool :=
+  let sl0 := (List.range n).foldl
+    (fun acc k => btreeInsert 16 16 4 acc k (k + 1)) emptyBTreeSlice
+  let sl1 := (List.range 200).foldl
+    (fun acc k => btreeUpdate 16 16 4 acc k (k + 1000)) sl0
+  let sl2 := (List.range 100).foldl
+    (fun acc k => btreeDelete 16 16 4 acc (2 * k)) sl1
+  btreeLookup 16 16 4 sl2 0 == none &&
+  btreeLookup 16 16 4 sl2 1 == some 1001 &&
+  btreeLookup 16 16 4 sl2 198 == none &&
+  btreeLookup 16 16 4 sl2 199 == some 1199 &&
+  btreeLookup 16 16 4 sl2 (n / 2) == some (n / 2 + 1) &&
+  btreeLookup 16 16 4 sl2 (n - 1) == some n &&
+  btreeLookup 16 16 4 sl2 n == none
+
+/-- info: (true, true, true, true, true) -/
+#guard_msgs in
+#eval
+  (checkCompiledParity 8 12 2 150 64,
+   checkCompiledParity 8 12 3 150 64,
+   checkCompiledParity 10 12 4 150 64,
+   checkUncachedAndOobParity,
+   checkCompiledScaling 2000)
 
 end CslibFrontierTests.DataStructure.SuccinctWhpSwarBTree
 

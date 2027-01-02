@@ -14,6 +14,7 @@ import Cslib.Computability.Automata.NA.Pair
 import Cslib.Computability.Languages.Language
 import Cslib.Foundations.Data.OmegaSequence.Temporal
 import CslibFrontier.Computability.Languages.RegularLanguage
+import CslibFrontier.Foundations.Data.OmegaSequence.Flatten
 
 /-!
 # Closure properties of ω-Kleene closures of language families
@@ -149,19 +150,6 @@ private theorem hom_length_mono (h : _root_.Language.Hom α β) (s : ωSequence 
 private theorem hom_flatten_list (h : _root_.Language.Hom α β) (ls : List (List α)) :
     h ls.flatten = (ls.map h).flatten := by
   induction ls <;> simp [*]
-
-private theorem extract_flatten_cumLen [Inhabited α] {xs : ωSequence (List α)}
-    (hxpos : ∀ k, 0 < (xs k).length) {a b : ℕ} (hab : a ≤ b) :
-    xs.flatten.extract (xs.cumLen a) (xs.cumLen b) = (xs.extract a b).flatten := by
-  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hab
-  clear hab
-  induction d with
-  | zero => simp
-  | succ d ih =>
-    rw [← Nat.add_assoc, ← append_extract_extract ((cumLen_strictMono hxpos).monotone
-        (Nat.le_add_right a d)) (by simp [cumLen_succ]),
-      ih, extract_flatten hxpos, extract_succ_right (Nat.le_add_right a d),
-      List.flatten_append, List.flatten_singleton]
 
 /-- The ω-image of `s` under `h`, when defined, is unique. -/
 theorem HomMapsTo.unique {h : _root_.Language.Hom α β} {s : ωSequence α} {t₁ t₂ : ωSequence β}
@@ -535,7 +523,7 @@ private theorem hmul_omegaPow_inf_buchi_le {State : Type} [Finite State] {α : T
     rw [extract_drop, Nat.add_sub_of_le (hle j), Nat.add_sub_of_le (hle (j + 1))]
     refine ⟨?_, ?_⟩
     · simp only [pos, extract_append_right_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
-      rw [ωLanguage.extract_flatten_cumLen hxpos (hf_mono (Nat.lt_succ_self j)).le]
+      rw [ωSequence.extract_flatten_cumLen hxpos (hf_mono (Nat.lt_succ_self j)).le]
       exact ωLanguage.flatten_extract_mem_kplus (fun k => (hxs k).1) (hf_mono (Nat.lt_succ_self j))
     · obtain ⟨t, ht1, ht2, htacc⟩ := hf_acc j
       exact LTS.mem_pairViaLang.mpr ⟨ρ t, htacc, _, _,
@@ -756,7 +744,7 @@ private theorem homPreimage_hmul_omegaPow_le {α β : Type u} [Finite α] [Inhab
             ← append_extract_extract (Nat.zero_le _) (hpos_mono (hf_mono (Nat.lt_succ_self j))).le]
     rw [hseg, extract_append_right_right (Nat.le_add_right _ _),
       Nat.add_sub_cancel_left, Nat.add_sub_cancel_left,
-      ωLanguage.extract_flatten_cumLen hxpos (hf_mono (Nat.lt_succ_self j)).le]
+      ωSequence.extract_flatten_cumLen hxpos (hf_mono (Nat.lt_succ_self j)).le]
     exact ωLanguage.flatten_extract_mem_kplus (fun k => (hxs k).1) (hf_mono (Nat.lt_succ_self j))
 
 private theorem homPreimage_hmul_omegaPow_ge {α β : Type u} [Inhabited α] [Inhabited β]

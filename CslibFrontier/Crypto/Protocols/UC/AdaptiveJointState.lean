@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveJointState.Defs
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 import CslibFrontier.Crypto.Protocols.UC.AdaptiveCompositionConcrete
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
@@ -64,6 +65,9 @@ non-erasing storage and coin-exposure model.
   `Cslib.Crypto.Protocols.UC.eval_adaptiveExec_composeMultiAdaptive_toJoint`: exact router and
   execution distribution equivalences between lazy `AdaptiveIdealFunctionality.multiSession` and
   eager `composeMultiAdaptive`.
+* `Cslib.Crypto.Protocols.UC.isExtQueryBounded_adaptiveJointDemux`,
+  `Cslib.Crypto.Protocols.UC.isExtQueryBounded_jointStateSim`: external-query budgets (private
+  samples not counted) for `adaptiveJointDemux` and the composed adaptive joint-state simulator.
 * `Cslib.Crypto.Protocols.UC.AdaptiveEmulatesWithin.toJoint_multiSession`,
   `Cslib.Crypto.Protocols.UC.AdaptiveEmulatesWithin.multiSession_toJoint`: zero-error adaptive
   `toJoint` emulation steps.
@@ -580,6 +584,34 @@ theorem eval_adaptiveExec_composeMultiAdaptive_toJoint (mode : CorruptionMode)
       (adaptiveExec mode (composeAdaptive ρ.toJoint (F.multiSession (Fin m)).toProtocol)
         (adaptiveJointMux A) Z κ z).eval := by
   rw [eval_adaptiveExec_compose_toJoint_multiSession, adaptiveJointDemux_adaptiveJointMux]
+
+/-- Demultiplexing sessions keeps the external-query budget of an adaptive adversary (private
+samples are not counted). -/
+theorem isExtQueryBounded_adaptiveJointDemux
+    {A : AdaptiveAdversary n In Out
+      (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ))
+      (NetR ⊕ RoutedNetR SubOut BackR) (AdaptiveHybridView Viewρ (Fin m → Option View))
+      AdvQ AdvR} {κ tA : ℕ} (hA : (A.machine κ).IsExtQueryBounded tA) :
+    ((adaptiveJointDemux A).machine κ).IsExtQueryBounded tA := fun q s =>
+  OracleComp.IsCostBounded.interpret (by rintro (_ | _) <;> exact .query _) (hA q s)
+
+/-- **External-query budget of the adaptive joint-state simulator.** If the dummy-adversary
+simulator `S_D` makes at most `tS` external network queries per activation and the outer adversary
+`A` at most `tA`, the composed joint-state simulator makes at most `tA * (tS + 1)`. The extra
+query corrupts a party in the outer hybrid. Private samples are not counted. -/
+theorem isExtQueryBounded_jointStateSim (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n))
+    {S_D : AdaptiveAdversary n (SubSessionInput (Fin m) SubIn) SubOut
+      (SubSessionBackdoor (Fin m) BackQ) BackR (Fin m → Option View)
+      (AdaptiveNetQ n (SubSessionInput (Fin m) SubIn) NQ) (AdaptiveNetR SubOut NR ViewHat)}
+    {A : AdaptiveAdversary n In Out
+      (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ)
+      (NetR ⊕ RoutedNetR SubOut NR) (AdaptiveHybridView Viewρ ViewHat) AdvQ AdvR}
+    {κ tS tA : ℕ} (hS : (S_D.machine κ).IsExtQueryBounded tS)
+    (hA : (A.machine κ).IsExtQueryBounded tA) :
+    ((compAdaptiveSim (adaptiveJointDemux (adaptiveHybridSim mode C₀ S_D)) A).machine
+      κ).IsExtQueryBounded (tA * (tS + 1)) :=
+  hA.comp (isExtQueryBounded_adaptiveJointDemux
+    (isExtQueryBounded_adaptiveHybridSim mode C₀ hS))
 
 private theorem adaptiveEmulatesWithin_of_eval_eq {NQ₁ NR₁ V₁ NQ₂ NR₂ V₂ : Type}
     {mode : CorruptionMode} {P : AdaptiveProtocol n In Out NQ₁ NR₁ V₁}

@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.OutputPrefix
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Closed
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 
 /-!
 # Writing a prefix before a probabilistic computation

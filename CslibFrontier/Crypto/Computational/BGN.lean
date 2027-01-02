@@ -254,7 +254,7 @@ private theorem natCast_smul_natCast_smul_eq_iff [NeZero n] {q₁ q₂ : ℕ} (h
   have hq₁ : q₁ ≠ 0 := fun h0 => NeZero.ne n (by rw [← hn, h0, Nat.zero_mul])
   rw [smul_smul, smul_smul, ← Nat.cast_mul, ← Nat.cast_mul, hbase.eq_iff,
     ZMod.natCast_eq_natCast_iff, ← hn, Nat.mul_comm q₁ q₂]
-  exact Nat.ModEq.mul_right_cancel_iff' hq₁
+  exact Nat.ModEq.mul_right_cancel_iff hq₁
 
 /-- Correctness of `dlog`: if `base` has order `n = q₁ * q₂` and `q₁ • c = m • (q₁ • base)`, the
 search returns `m` reduced modulo `q₂`. -/

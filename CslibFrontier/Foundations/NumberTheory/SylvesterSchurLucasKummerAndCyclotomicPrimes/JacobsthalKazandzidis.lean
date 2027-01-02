@@ -56,7 +56,7 @@ reusable modular-arithmetic steps:
    `-(p m) * ∑ r⁻²` modulo `p ^ K` for all `K ≤ 2 * (s + 1)`.
 
 Choosing whichever of `a`, `b`, `a - b` attains the maximum `p`-adic valuation
-(`padicValNat_add_min_eq`) aligns `choose_scaled_identity_one` or `choose_scaled_identity_two` with
+(`multiplicity_add_min_eq`) aligns `choose_scaled_identity_one` or `choose_scaled_identity_two` with
 `jk_eval_sub_dvd`. The binomial-to-interval product identity `choose_add_mul_factorial` is marked
 `protected` for reuse by `SylvesterSchur`.
 -/
@@ -103,10 +103,10 @@ protected theorem choose_add_mul_factorial (x y : ℕ) :
     Nat.ascFactorial_eq_prod_range]
   simp only [Nat.add_assoc]
 
-private theorem pow_succ_padicValNat_dvd (p m : ℕ) :
-    p ^ (padicValNat p m + 1) ∣ p * m := by
+private theorem pow_succ_multiplicity_dvd (p m : ℕ) :
+    p ^ (multiplicity p m + 1) ∣ p * m := by
   rw [pow_succ']
-  exact mul_dvd_mul_left p (Dvd.intro_left _ (Nat.divMaxPow_mul_pow_padicValNat p m))
+  exact mul_dvd_mul_left p (pow_multiplicity_dvd p m)
 
 private theorem sub_mem_nonMultiplesUpTo {p m r : ℕ} (hr : r ∈ nonMultiplesUpTo p m) :
     p * m - r ∈ nonMultiplesUpTo p m := by
@@ -214,14 +214,14 @@ private theorem nonMultiplesPoly_map_coeffs (m k : ℕ) :
   exact ⟨by rw [hcoeff 1, h1], by rw [hcoeff 2, mul_left_comm, h2]⟩
 
 private theorem sum_inv_sq_nonMultiples_three_mul (hp3 : 3 ≤ p) (m : ℕ) :
-    (3 : ZMod (p ^ (padicValNat p m + 1))) *
-      (∑ r ∈ nonMultiplesUpTo p m, ((r : ZMod (p ^ (padicValNat p m + 1)))⁻¹) ^ 2) = 0 := by
-  set s := padicValNat p m
+    (3 : ZMod (p ^ (multiplicity p m + 1))) *
+      (∑ r ∈ nonMultiplesUpTo p m, ((r : ZMod (p ^ (multiplicity p m + 1)))⁻¹) ^ 2) = 0 := by
+  set s := multiplicity p m
   set L := p ^ (s + 1)
   have hL_pos : 0 < L := pow_pos hp.pos _
   have : NeZero L := ⟨hL_pos.ne'⟩
   have hpL : p ∣ L := dvd_pow_self p (Nat.succ_ne_zero s)
-  obtain ⟨d, hd_eq⟩ := pow_succ_padicValNat_dvd p m
+  obtain ⟨d, hd_eq⟩ := pow_succ_multiplicity_dvd p m
   have hsum : ∑ r ∈ nonMultiplesUpTo p m, ((r : ZMod L)⁻¹) ^ 2 =
       (d : ZMod L) * ∑ u : (ZMod L)ˣ, ((u : ZMod L)⁻¹) ^ 2 := by
     rw [← nsmul_eq_mul, ← Finset.card_range d, ← Finset.sum_const, ← Finset.sum_product']
@@ -272,12 +272,12 @@ private theorem sum_inv_sq_nonMultiples_three_mul (hp3 : 3 ≤ p) (m : ℕ) :
   rw [hsum, ← mul_assoc, mul_comm (3 : ZMod L), mul_assoc,
     sum_inv_sq_units_zmod_pow hp hp3 (s + 1), mul_zero]
 
-private theorem two_mul_sum_inv_nonMultiples (m K : ℕ) (hK : K ≤ 2 * (padicValNat p m + 1)) :
+private theorem two_mul_sum_inv_nonMultiples (m K : ℕ) (hK : K ≤ 2 * (multiplicity p m + 1)) :
     (2 : ZMod (p ^ K)) * (∑ r ∈ nonMultiplesUpTo p m, (r : ZMod (p ^ K))⁻¹) =
       -((p * m : ℕ) : ZMod (p ^ K)) * (∑ r ∈ nonMultiplesUpTo p m, ((r : ZMod (p ^ K))⁻¹) ^ 2) := by
   set U := nonMultiplesUpTo p m
   set M := p ^ K
-  obtain ⟨d, hd_eq⟩ := pow_succ_padicValNat_dvd p m
+  obtain ⟨d, hd_eq⟩ := pow_succ_multiplicity_dvd p m
   have hq2_zero : ((p * m : ℕ) : ZMod M) ^ 2 = 0 := by
     rw [← Nat.cast_pow, ZMod.natCast_eq_zero_iff]
     refine (pow_dvd_pow p hK).trans ?_
@@ -314,13 +314,13 @@ private theorem two_mul_sum_inv_nonMultiples (m K : ℕ) (hK : K ≤ 2 * (padicV
     _ = -((p * m : ℕ) : ZMod M) * ∑ r ∈ U, ((r : ZMod M)⁻¹) ^ 2 := (Finset.mul_sum _ _ _).symm
 
 private theorem jk_coeff_dvd {δ : ℕ} (hδ : 5 ≤ p ∧ δ = 3 ∨ p = 3 ∧ δ = 2) (m : ℕ) :
-    (p : ℤ) ^ (δ - 1 + 2 * padicValNat p m) ∣ (nonMultiplesPoly p m).coeff 1 ∧
-      (p : ℤ) ^ (δ - 2 + padicValNat p m) ∣ (nonMultiplesPoly p m).coeff 2 := by
+    (p : ℤ) ^ (δ - 1 + 2 * multiplicity p m) ∣ (nonMultiplesPoly p m).coeff 1 ∧
+      (p : ℤ) ^ (δ - 2 + multiplicity p m) ∣ (nonMultiplesPoly p m).coeff 2 := by
   have hp3 : 3 ≤ p := by omega
   set U := nonMultiplesUpTo p m
-  set s := padicValNat p m
+  set s := multiplicity p m
   set k₂ := δ - 2 + s
-  obtain ⟨d, hd_eq⟩ := pow_succ_padicValNat_dvd p m
+  obtain ⟨d, hd_eq⟩ := pow_succ_multiplicity_dvd p m
   have hS_lift : ∀ {e k₁ k₂ : ℕ} (hle : k₁ ≤ k₂),
       ZMod.castHom (pow_dvd_pow p hle) (ZMod (p ^ k₁)) (∑ r ∈ U, ((r : ZMod (p ^ k₂))⁻¹) ^ e) =
         ∑ r ∈ U, ((r : ZMod (p ^ k₁))⁻¹) ^ e := fun {e _ _} hle => by
@@ -366,13 +366,13 @@ private theorem jk_coeff_dvd {δ : ℕ} (hδ : 5 ≤ p ∧ δ = 3 ∨ p = 3 ∧ 
     ring
 
 private theorem jk_eval_sub_dvd {m t δ : ℕ} {X : ℤ}
-    (hδ : 5 ≤ p ∧ δ = 3 ∨ p = 3 ∧ δ = 2) (ht : (p : ℤ) ^ t ∣ X) (hst : padicValNat p m ≤ t) :
-    (p : ℤ) ^ (δ + t + 2 * padicValNat p m) ∣
+    (hδ : 5 ≤ p ∧ δ = 3 ∨ p = 3 ∧ δ = 2) (ht : (p : ℤ) ^ t ∣ X) (hst : multiplicity p m ≤ t) :
+    (p : ℤ) ^ (δ + t + 2 * multiplicity p m) ∣
       (∏ r ∈ nonMultiplesUpTo p m, ((p : ℤ) * X + (r : ℤ))) -
         ∏ r ∈ nonMultiplesUpTo p m, (r : ℤ) := by
   set U := nonMultiplesUpTo p m
   set P := nonMultiplesPoly p m
-  set s := padicValNat p m
+  set s := multiplicity p m
   obtain ⟨hc1, hc2⟩ := jk_coeff_dvd hp hδ m
   have heval_G : ∀ T : ℤ, P.eval T = ∏ r ∈ U, (T + (r : ℤ)) := fun T => by
     simp only [P, U, nonMultiplesPoly, Polynomial.eval_prod, Polynomial.eval_add,
@@ -506,22 +506,21 @@ private theorem choose_scaled_identity_one (hp3 : 3 ≤ p) {a b : ℕ} (hba : b 
           rw [Finset.prod_mul_distrib, Finset.prod_const, hU_even.neg_one_pow, one_mul]
   rwa [hflip] at hid
 
-private theorem padicValNat_add_min_eq {b c : ℕ} (hb : 1 ≤ b) (hc : 1 ≤ c) :
-    (padicValNat p b ≤ padicValNat p (b + c) ∧ padicValNat p b = padicValNat p c) ∨
-      (padicValNat p c ≤ padicValNat p b ∧ padicValNat p c = padicValNat p (b + c)) ∨
-      (padicValNat p (b + c) ≤ padicValNat p c ∧ padicValNat p (b + c) = padicValNat p b) := by
-  have hdvd : ∀ {x k : ℕ}, 1 ≤ x → (p ^ k ∣ x ↔ k ≤ padicValNat p x) := fun {x k} hx => by
-    rw [Nat.padicValNat_def]
+private theorem multiplicity_add_min_eq {b c : ℕ} (hb : 1 ≤ b) (hc : 1 ≤ c) :
+    (multiplicity p b ≤ multiplicity p (b + c) ∧ multiplicity p b = multiplicity p c) ∨
+      (multiplicity p c ≤ multiplicity p b ∧ multiplicity p c = multiplicity p (b + c)) ∨
+      (multiplicity p (b + c) ≤ multiplicity p c ∧ multiplicity p (b + c) = multiplicity p b) := by
+  have hdvd : ∀ {x k : ℕ}, 1 ≤ x → (p ^ k ∣ x ↔ k ≤ multiplicity p x) := fun {x k} hx => by
     exact Nat.pow_dvd_iff_le_multiplicity hp.ne_one (by omega)
-  have h1 : min (padicValNat p b) (padicValNat p c) ≤ padicValNat p (b + c) :=
+  have h1 : min (multiplicity p b) (multiplicity p c) ≤ multiplicity p (b + c) :=
     (hdvd (by omega)).mp
       (Nat.dvd_add ((hdvd hb).mpr (min_le_left _ _)) ((hdvd hc).mpr (min_le_right _ _)))
-  have h2 : min (padicValNat p (b + c)) (padicValNat p c) ≤ padicValNat p b := by
+  have h2 : min (multiplicity p (b + c)) (multiplicity p c) ≤ multiplicity p b := by
     refine (hdvd hb).mp ?_
     have hsub := Nat.dvd_sub ((hdvd (x := b + c) (by omega)).mpr (min_le_left _ _))
       ((hdvd hc).mpr (min_le_right _ _))
     rwa [Nat.add_sub_cancel] at hsub
-  have h3 : min (padicValNat p (b + c)) (padicValNat p b) ≤ padicValNat p c := by
+  have h3 : min (multiplicity p (b + c)) (multiplicity p b) ≤ multiplicity p c := by
     refine (hdvd hc).mp ?_
     have hsub := Nat.dvd_sub ((hdvd (x := b + c) (by omega)).mpr (min_le_left _ _))
       ((hdvd hb).mpr (min_le_right _ _))
@@ -530,55 +529,55 @@ private theorem padicValNat_add_min_eq {b c : ℕ} (hb : 1 ≤ b) (hc : 1 ≤ c)
 
 private theorem jacobsthal_kazandzidis_core (hp3 : 3 ≤ p) {a b δ : ℕ}
     (hδ : 5 ≤ p ∧ δ = 3 ∨ p = 3 ∧ δ = 2) (hb : 1 ≤ b) (hba : b < a) :
-    p ^ (δ + padicValNat p a + padicValNat p b + padicValNat p (a - b) +
-        padicValNat p (a.choose b)) ∣
+    p ^ (δ + multiplicity p a + multiplicity p b + multiplicity p (a - b) +
+        multiplicity p (a.choose b)) ∣
       (p * a).choose (p * b) - a.choose b := by
   set c := a - b
   have hc : 1 ≤ c := by omega
   have ha : b + c = a := Nat.add_sub_of_le (Nat.le_of_lt hba)
-  have hpow_int : ∀ x : ℕ, (p : ℤ) ^ padicValNat p x ∣ (x : ℤ) := fun x => by
-    exact_mod_cast Nat.padicValNat_def.symm ▸ pow_multiplicity_dvd p x
+  have hpow_int : ∀ x : ℕ, (p : ℤ) ^ multiplicity p x ∣ (x : ℤ) := fun x => by
+    exact_mod_cast pow_multiplicity_dvd p x
   have hle_ch : a.choose b ≤ (p * a).choose (p * b) :=
     (choose_scaled_identity_two hp (Nat.le_of_lt hba)).1
   have hfinish : ∀ (m : ℕ) (X : ℤ) (t : ℕ),
-      (p : ℤ) ^ t ∣ X → padicValNat p m ≤ t →
-      t + 2 * padicValNat p m = padicValNat p a + padicValNat p b + padicValNat p c →
+      (p : ℤ) ^ t ∣ X → multiplicity p m ≤ t →
+      t + 2 * multiplicity p m = multiplicity p a + multiplicity p b + multiplicity p c →
       (∏ r ∈ nonMultiplesUpTo p m, (r : ℤ)) *
         (((p * a).choose (p * b) : ℤ) - (a.choose b : ℤ)) =
       (a.choose b : ℤ) *
         ((∏ r ∈ nonMultiplesUpTo p m, ((p : ℤ) * X + (r : ℤ))) -
           ∏ r ∈ nonMultiplesUpTo p m, (r : ℤ)) →
-      p ^ (δ + padicValNat p a + padicValNat p b + padicValNat p c +
-          padicValNat p (a.choose b)) ∣
+      p ^ (δ + multiplicity p a + multiplicity p b + multiplicity p c +
+          multiplicity p (a.choose b)) ∣
         (p * a).choose (p * b) - a.choose b := by
     intro m X t hX hst hsum hid
-    have hprod_dvd : (p : ℤ) ^ (δ + padicValNat p a + padicValNat p b + padicValNat p c +
-          padicValNat p (a.choose b)) ∣
+    have hprod_dvd : (p : ℤ) ^ (δ + multiplicity p a + multiplicity p b + multiplicity p c +
+          multiplicity p (a.choose b)) ∣
         (∏ r ∈ nonMultiplesUpTo p m, (r : ℤ)) *
           (((p * a).choose (p * b) : ℤ) - (a.choose b : ℤ)) := by
-      rw [hid, show δ + padicValNat p a + padicValNat p b + padicValNat p c +
-          padicValNat p (a.choose b) =
-          padicValNat p (a.choose b) + (δ + t + 2 * padicValNat p m) by omega, pow_add]
+      rw [hid, show δ + multiplicity p a + multiplicity p b + multiplicity p c +
+          multiplicity p (a.choose b) =
+          multiplicity p (a.choose b) + (δ + t + 2 * multiplicity p m) by omega, pow_add]
       exact mul_dvd_mul (hpow_int (a.choose b)) (jk_eval_sub_dvd hp hδ hX hst)
     rw [← Nat.cast_sub hle_ch, ← Nat.cast_prod, ← Nat.cast_mul, ← Int.natCast_pow,
       Int.natCast_dvd_natCast] at hprod_dvd
     have hE_cop : Nat.Coprime (∏ r ∈ nonMultiplesUpTo p m, r) p :=
       Nat.Coprime.prod_left fun r hr => mem_nonMultiplesUpTo_coprime hp hr
     exact (Nat.Coprime.pow_left _ hE_cop.symm).dvd_of_dvd_mul_left hprod_dvd
-  have htri := padicValNat_add_min_eq hp hb hc
+  have htri := multiplicity_add_min_eq hp hb hc
   rw [ha] at htri
   rcases htri with ⟨hle, heq⟩ | ⟨hle, heq⟩ | ⟨hle, heq⟩
-  · refine hfinish b (-(a : ℤ)) (padicValNat p a) (dvd_neg.mpr (hpow_int a)) hle (by omega) ?_
+  · refine hfinish b (-(a : ℤ)) (multiplicity p a) (dvd_neg.mpr (hpow_int a)) hle (by omega) ?_
     simpa only [mul_neg, ← Int.natCast_mul] using
       choose_scaled_identity_one hp hp3 (Nat.le_of_lt hba)
-  · refine hfinish c (b : ℤ) (padicValNat p b) (hpow_int b) hle (by omega) ?_
+  · refine hfinish c (b : ℤ) (multiplicity p b) (hpow_int b) hle (by omega) ?_
     simpa only [← Int.natCast_mul] using (choose_scaled_identity_two hp (Nat.le_of_lt hba)).2
   · have hid := (choose_scaled_identity_two hp (Nat.sub_le a b)).2
     rw [Nat.sub_sub_self (Nat.le_of_lt hba), Nat.choose_symm (Nat.le_of_lt hba),
       show (p * a).choose (p * c) = (p * a).choose (p * b) by
         rw [Nat.mul_sub_left_distrib,
           Nat.choose_symm (Nat.mul_le_mul_left p (Nat.le_of_lt hba))]] at hid
-    exact hfinish b (c : ℤ) (padicValNat p c) (hpow_int c) (by omega) (by omega)
+    exact hfinish b (c : ℤ) (multiplicity p c) (hpow_int c) (by omega) (by omega)
       (by simpa only [← Int.natCast_mul] using hid)
 
 end OddPrime
@@ -589,12 +588,12 @@ for every prime `p ≥ 5` and all `1 ≤ b < a`, `C(p a, p b) - C(a, b)` is divi
 `3 ^ (2 + v_3(a) + v_3(b) + v_3(a - b) + v_3(C(a, b)))`, and `3 ^ 3` fails at `(a, b) = (2, 1)`. -/
 theorem jacobsthal_kazandzidis_choose_dvd :
     (∀ p a b : ℕ, p.Prime → 5 ≤ p → 1 ≤ b → b < a →
-        p ^ (3 + padicValNat p a + padicValNat p b + padicValNat p (a - b) +
-            padicValNat p (a.choose b)) ∣
+        p ^ (3 + multiplicity p a + multiplicity p b + multiplicity p (a - b) +
+            multiplicity p (a.choose b)) ∣
           (p * a).choose (p * b) - a.choose b) ∧
       (∀ a b : ℕ, 1 ≤ b → b < a →
-        3 ^ (2 + padicValNat 3 a + padicValNat 3 b + padicValNat 3 (a - b) +
-            padicValNat 3 (a.choose b)) ∣
+        3 ^ (2 + multiplicity 3 a + multiplicity 3 b + multiplicity 3 (a - b) +
+            multiplicity 3 (a.choose b)) ∣
           (3 * a).choose (3 * b) - a.choose b) ∧
       ¬ 3 ^ 3 ∣ (3 * 2).choose (3 * 1) - (2 : ℕ).choose 1 :=
   ⟨fun _ _ _ hp hp5 hb hba =>

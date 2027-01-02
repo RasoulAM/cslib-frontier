@@ -222,7 +222,7 @@ noncomputable def O : Set (ℕ →. ℕ) := {haltingOraclePart}
 
 /-- `haltingOraclePart` is recursive in `O`. -/
 lemma haltingOraclePart_rec : Nat.RecursiveIn O haltingOraclePart :=
-  Nat.RecursiveIn.oracle haltingOraclePart (Set.mem_singleton _)
+  Nat.RecursiveIn.oracle haltingOraclePart (Set.mem_singleton_self _)
 
 /-- The encoded stage pair `stage s` of the Kleene–Post construction. -/
 noncomputable def stageNat (s : ℕ) : ℕ := encode (stage s)

@@ -125,7 +125,7 @@ private theorem sum_prod_mem_lowDegree {G : Multiset (Finset T)} {F E : ℕ}
     (hG : ∀ S ∈ G, #S ≤ F) {g : T → (T → Bool) → ℤ} (hg : ∀ t, g t ∈ lowDegree ℤ T E) :
     (fun v => (G.map fun S => ∏ t ∈ S, g t v).sum) ∈ lowDegree ℤ T (F * E) := by
   induction G using Multiset.induction_on with
-  | empty => exact Submodule.zero_mem _
+  | zero => exact Submodule.zero_mem _
   | cons S G ih =>
     simp only [Multiset.map_cons, Multiset.sum_cons]
     refine Submodule.add_mem _ (lowDegree_mono

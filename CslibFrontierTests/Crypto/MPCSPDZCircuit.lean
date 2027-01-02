@@ -246,6 +246,304 @@ example :
     exact not_le_of_gt (show (ε : ENNReal) < 1 from ENNReal.coe_lt_one_iff.mpr hε) hclose
   exact ⟨fun hid => hnotSel hid.toUnanimousAbort.toWithAbort, hnotSel⟩
 
+private theorem publicPerPartyMacBlame_fin2_eq_some_zero {q outCount : ℕ}
+    (tr : PerPartyMacOpeningTranscript q 2 outCount)
+    (h0 : publicPerPartyMacCheck tr 0 = false) (h1 : publicPerPartyMacCheck tr 1 = true) :
+    publicPerPartyMacBlame tr = some 0 := by
+  have hbad : (Finset.univ.filter fun j : Fin 2 => !publicPerPartyMacCheck tr j) = {0} := by
+    ext j
+    fin_cases j <;> simp [h0, h1]
+  unfold publicPerPartyMacBlame
+  rw [hbad]
+  simp
+
+private theorem publicPerPartyMacBlame_fin2_eq_none {q outCount : ℕ}
+    (tr : PerPartyMacOpeningTranscript q 2 outCount)
+    (hall : ∀ j : Fin 2, publicPerPartyMacCheck tr j = true) :
+    publicPerPartyMacBlame tr = none := by
+  unfold publicPerPartyMacBlame
+  have hne : ¬ (Finset.univ.filter fun j : Fin 2 => !publicPerPartyMacCheck tr j).Nonempty :=
+    fun ⟨j, hj⟩ => by simp [hall j] at hj
+  rw [dite_eq_right hne]
+
+private def sumOut7 : (∀ _ : Fin 2, Option (ZMod 7)) → Fin 1 → ZMod 7 :=
+  fun x _ => (x 0).getD 0 + (x 1).getD 0
+
+private noncomputable def zeroBroadAdv7 :
+    PerPartyMacOpeningAdversary (fun _ : Fin 2 => ZMod 7) 7 1 ({0} : Finset (Fin 2)) where
+  InputState := PUnit
+  State := Bool
+  chooseInput tI := PMF.pure (fun j => some (tI j), ())
+  broadcast _ _ _ :=
+    (PMF.uniformOfFintype Bool).map fun b => (b, fun _ => some fun _ => (0, 0))
+
+private noncomputable def refuseInputAdv7 :
+    PerPartyMacOpeningAdversary (fun _ : Fin 2 => ZMod 7) 7 1 ({0} : Finset (Fin 2)) where
+  InputState := PUnit
+  State := PUnit
+  chooseInput _ := PMF.pure (fun _ => none, ())
+  broadcast _ v tTag := PMF.pure ((), fun j => some fun w => (v j.val w, tTag j.val w))
+
+private noncomputable def explicitAbortAdv0 :
+    PerPartyMacOpeningAdversary (fun _ : Fin 2 => Unit) 7 0 ({0} : Finset (Fin 2)) where
+  InputState := PUnit
+  State := PUnit
+  chooseInput tI := PMF.pure (fun j => some (tI j), ())
+  broadcast _ _ _ := PMF.pure ((), fun _ => none)
+
+/-- Positive witness for `PerPartyMacOpeningAdvView` and randomized rushing adversaries:
+even when corrupt party `0` broadcasts `(0, 0)`, `AdvOut` retains party `0`'s original share
+`(v 0 0, tTag 0 0)` so `(corruptShares 0).1 + opened 1 = t 0 + t 1` on every supported outcome,
+and aborted outcomes (`blame = some 0`) exhibit both randomized states `b ∈ {false, true}` with a
+nonzero retained corrupt share. -/
+example :
+    (∀ (t : Fin 2 → ZMod 7),
+      ∀ o ∈ ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 t).support,
+        ∃ view, o.outcome.advOut = some view ∧
+          (view.corruptShares ⟨0, by decide⟩ 0).1 +
+            (match view.transcript.opened 1 with | some f => (f 0).1 | none => 0) =
+              t 0 + t 1) ∧
+    (∀ b : Bool,
+      ∃ o ∈ ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 1]).support,
+        o.outcome.Aborted ∧ o.blame = some 0 ∧
+          ∃ view, o.outcome.advOut = some view ∧ view.state = b ∧
+            (view.corruptShares ⟨0, by decide⟩ 0).1 ≠ 0) := by
+  have hne0 : ({0} : Finset (Fin 2)).Nonempty := by decide
+  refine ⟨fun t o ho => ?_, fun b => ?_⟩
+  · supp_cases ho [perPartyMacOpeningRealModel, zeroBroadAdv7, patchOptInput_some_self] with
+      ⟨v, hv, α, β, br, ⟨b, rfl⟩, rfl⟩
+    have hsum : v 0 0 + v 1 0 = t 0 + t 1 := by
+      have hs := congrFun (ProbComp.sum_sampleAdditiveShares (sumOut7 (fun i => some (t i))) hv) 0
+      simpa [sumOut7, Fin.sum_univ_two] using hs
+    refine ⟨⟨b, fun j w => (v j.val w, α * v j.val w + β j.val w),
+        mkPerPartyOpeningTranscript (I := ({0} : Finset (Fin 2))) v β α
+          (fun j w => α * v j w + β j w) (fun _ => some fun _ => (0, 0))⟩, ?_, ?_⟩
+    · simp only [hne0, ↓reduceIte]
+      rfl
+    · simpa [mkPerPartyOpeningTranscript] using hsum
+  · let v : Fin 2 → Fin 1 → ZMod 7 := fun j _ => if j = 0 then 1 else 0
+    have hv : v ∈ (ProbComp.eval (ProbComp.sampleAdditiveShares 2
+        (sumOut7 (fun i => some ((![0, 1] : Fin 2 → ZMod 7) i))))).support := by
+      rw [ProbComp.mem_support_sampleAdditiveShares_iff]
+      funext w
+      fin_cases w
+      simp [v, sumOut7]
+    let tr := mkPerPartyOpeningTranscript (I := ({0} : Finset (Fin 2))) v (fun _ _ => 1) 1
+      (fun j w => 1 * v j w + 1) (fun _ => some fun _ => (0, 0))
+    have hbl : publicPerPartyMacBlame tr = some 0 :=
+      publicPerPartyMacBlame_fin2_eq_some_zero tr
+        (by simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript])
+        (by simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript])
+    let view : PerPartyMacOpeningAdvView 7 2 1 ({0} : Finset (Fin 2)) Bool :=
+      ⟨b, fun j w => (v j.val w, 1 * v j.val w + 1), tr⟩
+    let o0 : DetectableOutcome (Fin 2) (fun _ => Fin 1 → ZMod 7) ({0} : Finset (Fin 2))
+        ((perPartyMacOpeningRealModel (q := 7) sumOut7).AdvOut zeroBroadAdv7) :=
+      ⟨⟨fun _ _ => (publicPerPartyMacReconstruct tr).1,
+        if ({0} : Finset (Fin 2)).Nonempty then some view else none⟩,
+        (publicPerPartyMacReconstruct tr).2⟩
+    refine ⟨o0, ?_, fun _ _ => by simp [o0, publicPerPartyMacReconstruct, hbl],
+      by simp [o0, publicPerPartyMacReconstruct, hbl], view,
+      ite_eq_left (e := none) hne0, rfl, show (1 : ZMod 7) ≠ 0 by decide⟩
+    have hmem : o0 ∈ ((ProbComp.eval (ProbComp.sampleAdditiveShares 2
+        (sumOut7 (fun i => some ((![0, 1] : Fin 2 → ZMod 7) i))))).bind fun v' =>
+        (PMF.uniformOfFintype (ZMod 7)).bind fun α =>
+          (PMF.uniformOfFintype (Fin 2 → Fin 1 → ZMod 7)).bind fun β =>
+            (zeroBroadAdv7.broadcast () v' (fun j w => α * v' j w + β j w)).map fun ⟨st, br⟩ =>
+              let tr' := mkPerPartyOpeningTranscript v' β α (fun j w => α * v' j w + β j w) br
+              let dec := publicPerPartyMacReconstruct tr'
+              ⟨⟨fun _ _ => dec.1,
+                if ({0} : Finset (Fin 2)).Nonempty then
+                  some ⟨st, fun j w => (v' j.val w, α * v' j.val w + β j.val w), tr'⟩
+                else none⟩, dec.2⟩).support := by
+      refine (PMF.mem_support_bind_iff ..).mpr ⟨v, hv, (PMF.mem_support_bind_iff ..).mpr
+        ⟨1, PMF.mem_support_uniformOfFintype _, (PMF.mem_support_bind_iff ..).mpr
+          ⟨fun _ _ => 1, PMF.mem_support_uniformOfFintype _, (PMF.mem_support_map_iff ..).mpr
+            ⟨(b, fun _ => some fun _ => (0, 0)),
+              (PMF.mem_support_map_iff ..).mpr ⟨b, PMF.mem_support_uniformOfFintype _, rfl⟩,
+              rfl⟩⟩⟩⟩
+    simpa [perPartyMacOpeningRealModel, zeroBroadAdv7, patchOptInput_some_self] using hmem
+
+/-- Positive witness for adversary input refusal (`chooseInput = none`) and explicit `none` abort
+at `outCount = 0`: refusing party `0`'s input shifts the evaluated sum from `3 + 2 = 5` to `2` with
+`blame = none`, and broadcasting `none` at `outCount = 0` aborts with `blame = some 0`. -/
+example :
+    (∀ o ∈ ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec refuseInputAdv7 ![3, 2]).support,
+      o.outcome.honestOut 1 (by decide) = some (fun _ => 2) ∧ o.blame = none) ∧
+    (∀ o ∈ ((perPartyMacOpeningRealModel (q := 7)
+        (fun (_ : Fin 2 → Option Unit) => Fin.elim0)).exec explicitAbortAdv0 (fun _ => ())).support,
+      o.outcome.Aborted ∧ o.blame = some 0) := by
+  refine ⟨fun o ho => ?_, fun o ho => ?_⟩
+  · supp_cases ho [perPartyMacOpeningRealModel, refuseInputAdv7] with ⟨v, hv, α, β, rfl⟩
+    let tr := mkPerPartyOpeningTranscript (I := ({0} : Finset (Fin 2))) v β α
+      (fun j w => α * v j w + β j w) (fun j => some fun w => (v j.val w, α * v j.val w + β j.val w))
+    have hbl : publicPerPartyMacBlame tr = none :=
+      publicPerPartyMacBlame_fin2_eq_none tr fun j => by
+        fin_cases j <;> simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript]
+    have hsum : (fun w => ∑ j : Fin 2,
+        match tr.opened j with | some f => (f w).1 | none => 0) = fun _ => (2 : ZMod 7) := by
+      funext w
+      fin_cases w
+      have hs := congrFun (ProbComp.sum_sampleAdditiveShares _ hv) 0
+      simpa [tr, mkPerPartyOpeningTranscript, sumOut7, patchOptInput, Fin.sum_univ_two] using hs
+    refine ⟨?_, ?_⟩
+    · change (publicPerPartyMacReconstruct tr).1 = some (fun _ => 2)
+      rw [publicPerPartyMacReconstruct, hbl]
+      exact congrArg some hsum
+    · change (publicPerPartyMacReconstruct tr).2 = none
+      rw [publicPerPartyMacReconstruct, hbl]
+  · supp_cases ho [perPartyMacOpeningRealModel, explicitAbortAdv0] with ⟨v, hv, α, β, rfl⟩
+    let tr := mkPerPartyOpeningTranscript (I := ({0} : Finset (Fin 2))) v β α
+      (fun j w => α * v j w + β j w) (fun _ => none)
+    have hbl : publicPerPartyMacBlame tr = some 0 :=
+      publicPerPartyMacBlame_fin2_eq_some_zero tr
+        (by simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript])
+        (by simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript])
+    refine ⟨fun _ _ => ?_, ?_⟩
+    · change (publicPerPartyMacReconstruct tr).1 = none
+      simp [publicPerPartyMacReconstruct, hbl]
+    · change (publicPerPartyMacReconstruct tr).2 = some 0
+      simp [publicPerPartyMacReconstruct, hbl]
+
+/-- Negative witness (`Game.advantage = 1`): because `PerPartyMacOpeningAdvView` preserves corrupt
+party `0`'s dealer-issued share `v 0 0` alongside honest party `1`'s broadcast `v 1 0`, a
+distinguisher reading only `AdvOut` recovers `y = v 0 0 + v 1 0` under `zeroBroadAdv7` and
+distinguishes `t = ![0, 1]` from `t = ![0, 0]` with exact advantage `1`. -/
+example :
+    let extractSum :
+        DetectableOutcome (Fin 2) (fun _ => Fin 1 → ZMod 7) ({0} : Finset (Fin 2))
+          ((perPartyMacOpeningRealModel (q := 7) sumOut7).AdvOut zeroBroadAdv7) → PMF Bool :=
+      fun o =>
+        match (o.outcome.advOut : Option (PerPartyMacOpeningAdvView 7 2 1 ({0} : Finset (Fin 2))
+          Bool)) with
+        | none => PMF.pure false
+        | some view =>
+          let v0 := (view.corruptShares ⟨0, by decide⟩ 0).1
+          let v1 := match view.transcript.opened 1 with | some f => (f 0).1 | none => 0
+          PMF.pure (decide (v0 + v1 = 1))
+    Game.advantage
+      (((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 1]).bind extractSum)
+      (((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 0]).bind
+        extractSum) = 1 := by
+  intro extractSum
+  have hne : ({0} : Finset (Fin 2)).Nonempty := by decide
+  have h1 : (((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 1]).bind
+      extractSum) = PMF.pure true := by
+    rw [← PMF.bind_const ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 1])
+      (PMF.pure true)]
+    refine PMF.ext fun x => ?_
+    rw [PMF.bind_apply, PMF.bind_apply]
+    refine tsum_congr fun o => ?_
+    by_cases ho :
+        ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 1]) o = 0
+    · simp [ho]
+    · have hsupp := (PMF.mem_support_iff _ o).mpr ho
+      supp_cases hsupp [perPartyMacOpeningRealModel, zeroBroadAdv7, patchOptInput_some_self] with
+        ⟨v, hv, α, β, br, ⟨b, rfl⟩, rfl⟩
+      have hsum : v 0 0 + v 1 0 = 1 := by
+        simpa [sumOut7, Fin.sum_univ_two] using congrFun (ProbComp.sum_sampleAdditiveShares _ hv) 0
+      simp [extractSum, hne, mkPerPartyOpeningTranscript, hsum]
+  have h0 : (((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 0]).bind
+      extractSum) = PMF.pure false := by
+    rw [← PMF.bind_const ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 0])
+      (PMF.pure false)]
+    refine PMF.ext fun x => ?_
+    rw [PMF.bind_apply, PMF.bind_apply]
+    refine tsum_congr fun o => ?_
+    by_cases ho :
+        ((perPartyMacOpeningRealModel (q := 7) sumOut7).exec zeroBroadAdv7 ![0, 0]) o = 0
+    · simp [ho]
+    · have hsupp := (PMF.mem_support_iff _ o).mpr ho
+      supp_cases hsupp [perPartyMacOpeningRealModel, zeroBroadAdv7, patchOptInput_some_self] with
+        ⟨v, hv, α, β, br, ⟨b, rfl⟩, rfl⟩
+      have hsum : v 0 0 + v 1 0 = 0 := by
+        simpa [sumOut7, Fin.sum_univ_two] using congrFun (ProbComp.sum_sampleAdditiveShares _ hv) 0
+      simp [extractSum, hne, mkPerPartyOpeningTranscript, hsum]
+  rw [h1, h0, Game.advantage, Game.succProbability, Game.succProbability]
+  simp
+
+private def honestInOut7 : (∀ _ : Fin 2, Option (ZMod 7)) → Fin 1 → ZMod 7 :=
+  fun x _ => (x 1).getD 0
+
+private noncomputable def leakedDealerModel7 :
+    DetectableFairModel.{0, 0} (Fin 2) (fun _ => ZMod 7) (fun _ => Fin 1 → ZMod 7) where
+  Adv I := (Fin 2 → Fin 1 → ZMod 7) → ZMod 7 → (Fin 2 → Fin 1 → ZMod 7) →
+    (j : I) → Option (Fin 1 → ZMod 7 × ZMod 7)
+  baseline _ := fun v α β j => some fun w => (v j.val w, α * v j.val w + β j.val w)
+  AdvOut _ := PUnit
+  exec {_} adv t :=
+    (ProbComp.eval (ProbComp.sampleAdditiveShares 2 (honestInOut7 (fun i => some (t i))))).bind
+      fun v =>
+        (PMF.uniformOfFintype (ZMod 7)).bind fun α =>
+          (PMF.uniformOfFintype (Fin 2 → Fin 1 → ZMod 7)).map fun β =>
+            let tr := mkPerPartyOpeningTranscript v β α (fun j w => α * v j w + β j w) (adv v α β)
+            let dec := publicPerPartyMacReconstruct tr
+            ⟨⟨fun _ _ => dec.1, ()⟩, dec.2⟩
+
+/-- Negative witness (`ε < 1` impossibility): if the online dealer reveals `(α, β)` to the
+adversary BEFORE broadcasts are fixed, corrupt party `0` forges `(v 0 0 + 1, α * (v 0 0 + 1) +
+β 0 0)` so `publicPerPartyMacReconstruct` accepts with `blame = none` and delivers forged output
+`1` on honest input `0` with probability `1`, breaking `IdentifiableAbort 1 ε` for every `ε < 1`. -/
+example :
+    ∀ ε : ℝ≥0, ε < 1 →
+      ¬ IdentifiableAbort 1 ε leakedDealerModel7
+          (OptFunctionality.ofDeterministic fun x _ => honestInOut7 x) := by
+  intro ε hε hid
+  let forger : leakedDealerModel7.toRealModel.Adv {0} :=
+    fun v α β j => some fun w => (v j.val w + 1, α * (v j.val w + 1) + β j.val w)
+  obtain ⟨S, hS⟩ := hid.toUnanimousAbort.toWithAbort {0} (by decide) forger
+  let t0 : Fin 2 → ZMod 7 := fun _ => 0
+  let E : Set (ExecutionOutcome (Fin 2) (fun _ => Fin 1 → ZMod 7) {0}
+      (leakedDealerModel7.toRealModel.AdvOut forger)) :=
+    {o | o.honestOut 1 (by decide) = some (fun _ => (1 : ZMod 7))}
+  have hall : ∀ o ∈ (leakedDealerModel7.toRealModel.exec forger t0).support, o ∈ E := by
+    intro o ho
+    supp_cases ho [DetectableFairModel.toRealModel_exec, leakedDealerModel7, forger] with
+      ⟨_, ⟨v, hv, α, β, rfl⟩, rfl⟩
+    let tr := mkPerPartyOpeningTranscript (I := ({0} : Finset (Fin 2))) v β α
+      (fun j w => α * v j w + β j w)
+      (fun j => some fun w => (v j.val w + 1, α * (v j.val w + 1) + β j.val w))
+    have hbl : publicPerPartyMacBlame tr = none :=
+      publicPerPartyMacBlame_fin2_eq_none tr fun j => by
+        fin_cases j <;> simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript]
+    have hsum : (fun w => ∑ j : Fin 2,
+        match tr.opened j with | some f => (f w).1 | none => 0) = fun _ => (1 : ZMod 7) := by
+      funext w
+      fin_cases w
+      have hs0 : v 0 0 + v 1 0 = 0 := by
+        simpa [honestInOut7, t0, Fin.sum_univ_two] using
+          congrFun (ProbComp.sum_sampleAdditiveShares _ hv) 0
+      have h0m : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) := by decide
+      have h1m : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
+      simp only [tr, mkPerPartyOpeningTranscript, Fin.sum_univ_two, h0m, h1m, ↓reduceDIte]
+      change v 0 0 + 1 + v 1 0 = 1
+      rw [add_right_comm, hs0, zero_add]
+    change (publicPerPartyMacReconstruct tr).1 = some (fun _ => (1 : ZMod 7))
+    rw [publicPerPartyMacReconstruct, hbl]
+    exact congrArg some hsum
+  have hreal : (leakedDealerModel7.toRealModel.exec forger t0).toOuterMeasure E = 1 := by
+    rw [PMF.toOuterMeasure_apply]
+    have hcongr : (∑' o, E.indicator (leakedDealerModel7.toRealModel.exec forger t0) o) =
+        ∑' o, leakedDealerModel7.toRealModel.exec forger t0 o := tsum_congr fun o => by
+      by_cases hm : leakedDealerModel7.toRealModel.exec forger t0 o = 0
+      · by_cases hmem : o ∈ E <;> simp [Set.indicator, hmem, hm]
+      · exact Set.indicator_of_mem (hall o ((PMF.mem_support_iff _ o).mpr hm)) _
+    rw [hcongr, PMF.tsum_coe]
+  have hideal : (idealExec .withAbort
+      (OptFunctionality.ofDeterministic fun x _ => honestInOut7 x) {0} S t0).toOuterMeasure E =
+      0 := by
+    refine PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun o ho hE => ?_
+    supp_cases ho [idealExec, idealWithAbort, OptFunctionality.ofDeterministic] with
+      ⟨⟨t'C, st⟩, -, ⟨deliv, a⟩, -, rfl⟩
+    change (if deliv 1 (by decide) = true then some _ else none) = some (fun _ => (1 : ZMod 7))
+      at hE
+    split_ifs at hE
+    have h01 := congrFun (Option.some.inj hE) 0
+    simp only [honestInOut7, patchOptInput, t0] at h01
+    exact (by decide : (0 : ZMod 7) ≠ 1) h01
+  have hclose := hS t0 E
+  rw [hreal, hideal, zero_add] at hclose
+  exact not_le_of_gt (show (ε : ENNReal) < 1 from ENNReal.coe_lt_one_iff.mpr hε) hclose
+
 end UnauthOpeningAndBridgeWitness
 
 /-! ### 5. High-depth executable `#guard` scaling, boundary, and `@[csimp]` witnesses -/

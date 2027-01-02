@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Data.List.Basic
 public import Mathlib.Order.Basic
+import CslibFrontier.Foundations.Data.List.Counting
+import CslibFrontier.Foundations.Data.List.Filter
 
 /-!
 # Ranks and blocks in sorted lists
@@ -20,6 +22,8 @@ such as the LF-mapping of the Burrows–Wheeler transform.
 
 ## Main results
 
+* `Cslib.ForMathlib.List.countP_lt_add_count_eq_countP_le`: the right endpoint of a key block
+  counts all entries at most that key, even before sorting.
 * `Cslib.ForMathlib.List.getElem?_filter_countP_take`: among the entries satisfying `p`, entry `r`
   sits at the number of earlier entries satisfying `p`.
 * `Cslib.ForMathlib.List.Pairwise.filter_eq_takeWhile`: filtering by a predicate whose true entries
@@ -35,6 +39,22 @@ public section
 namespace Cslib.ForMathlib.List
 
 open _root_.List
+
+/-- Counting entries strictly below a pivot and then all its ties counts exactly the
+entries at most the pivot. This locates the end of a symbol block in the FM-index and
+accounts for the entries excluded from both recursive calls of three-way quicksort.
+The list need not be sorted. Incomparable entries contribute to neither side. -/
+theorem countP_lt_add_count_eq_countP_le {α : Type*} [PartialOrder α] [DecidableLT α]
+    [DecidableLE α] [DecidableEq α] (xs : List α) (a : α) :
+    xs.countP (· < a) + xs.count a = xs.countP (· ≤ a) := by
+  rw [count_eq_countP]
+  refine Eq.trans ?_ (countP_and_not_add_countP_and (· ≤ a) (· = a) xs)
+  refine congrArg₂ Nat.add (countP_congr ?_) (countP_congr ?_)
+  · intro x _
+    simp only [decide_eq_true_eq, lt_iff_le_and_ne, and_comm]
+  · intro x _
+    simp only [beq_iff_eq, decide_eq_true_eq]
+    exact ⟨fun h => ⟨le_of_eq h, h⟩, And.right⟩
 
 /-- Filtering keeps a prefix if every entry satisfying `p` forces earlier entries to satisfy it. -/
 theorem Pairwise.filter_eq_takeWhile {α : Type*} {p : α → Bool} {l : List α}
@@ -53,10 +73,8 @@ theorem Pairwise.filter_eq_takeWhile {α : Type*} {p : α → Bool} {l : List α
 theorem getElem?_filter_countP_take {α : Type*} (p : α → Bool) {l : List α} {r : ℕ}
     (hr : r < l.length) (hp : p l[r]) :
     (l.filter p)[(l.take r).countP p]? = some l[r] := by
-  have hl : l.filter p = (l.take r).filter p ++ l[r] :: (l.drop (r + 1)).filter p := by
-    conv_lhs => rw [← take_append_drop r l, drop_eq_getElem_cons hr]
-    rw [filter_append, filter_cons_of_pos hp]
-  rw [hl, countP_eq_length_filter, getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
+  rw [← Nat.add_zero ((l.take r).countP p), ← getElem?_drop, ← filter_drop_eq_drop_countP,
+    drop_eq_getElem_cons hr, filter_cons_of_pos hp, getElem?_cons_zero]
 
 /-- In a list sorted by a key `f`, the entries with key `g` form one block, which starts after
 the entries with smaller key. -/

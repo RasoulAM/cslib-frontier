@@ -13,7 +13,6 @@ public import CslibFrontier.Foundations.Data.Code.Linear
 import CslibFrontier.Foundations.Data.Code.Duality
 import CslibFrontier.Probability.Entropy.LinearMap
 import CslibFrontier.Tactic.LinarithCast
-import Mathlib.LinearAlgebra.Quotient.Basic
 
 /-!
 # Nested Linear-Code Ramp Secret Sharing and Wiretap II Duality
@@ -44,8 +43,9 @@ this module establishes:
    `H(S | X_T) = (dim C₂⊥ - dim (C₂⊥|_T)) * log₂ |F| = dim (π_{Tᶜ}(C₂⊥)) * log₂ |F|` and
    `I(X_T; S) = dim (C₂⊥|_T) * log₂ |F|`.
 2. **Nested-Code Ramp Thresholds** (`nestedCode_isRampScheme`): whenever `d₁ ≤ minDist C₁`,
-   `d₂ ≤ minDist (C₂⊥)`, and `d₂ - 1 < |ι| - d₁ + 1`, coset coding over `C₂ ≤ C₁` is a
-   `(d₂ - 1, |ι| - d₁ + 1)`-ramp scheme.
+   `d₂ ≤ minDist (C₂⊥)`, `1 ≤ d₁ ≤ |ι|`, and `d₂ - 1 < |ι| - d₁ + 1`, coset coding over `C₂ ≤ C₁`
+   is a `(d₂ - 1, |ι| - d₁ + 1)`-ramp scheme (with non-vacuous reconstruction threshold
+   `|ι| - d₁ + 1 ≤ |ι|`).
 
 ## Scope
 
@@ -307,14 +307,17 @@ theorem nestedCode_wiretapII_top [Fintype F] [Fintype ι] [DecidableEq ι]
       finrank_bot, Nat.cast_zero, sub_zero]
 
 /-- Nested linear-code ramp thresholds (after [Yamamoto1986], [OzarowWyner1984], and [Wei1991]):
-for nested linear codes `C₂ ≤ C₁` with `(d₁ : ℕ∞) ≤ minDist C₁`, `(d₂ : ℕ∞) ≤ minDist (C₂⊥)`, and
-strict threshold gap `d₂ - 1 < |ι| - d₁ + 1`, coset coding over `C₁` is a
-`(d₂ - 1, |ι| - d₁ + 1)`-ramp scheme. -/
+for nested linear codes `C₂ ≤ C₁` with `(d₁ : ℕ∞) ≤ minDist C₁`, `(d₂ : ℕ∞) ≤ minDist (C₂⊥)`,
+`1 ≤ d₁`, `d₁ ≤ |ι|` (ensuring non-vacuous reconstruction threshold `|ι| - d₁ + 1 ≤ |ι|` without
+natural-number subtraction underflow), and strict threshold gap `d₂ - 1 < |ι| - d₁ + 1`, coset
+coding over `C₁` is a `(d₂ - 1, |ι| - d₁ + 1)`-ramp scheme. -/
 theorem nestedCode_isRampScheme [Finite F] [DecidableEq F] [Fintype ι]
     {C₂ C₁ : Submodule F (ι → F)} (hle : C₂ ≤ C₁) [Fintype C₁]
     {d₁ d₂ : ℕ}
     (hd₁ : (d₁ : ℕ∞) ≤ Cslib.Code.minDist (C₁ : Set (ι → F)))
     (hd₂ : (d₂ : ℕ∞) ≤ Cslib.Code.minDist (Cslib.BitString.orthogonal C₂ : Set (ι → F)))
+    (hd₁_pos : 1 ≤ d₁)
+    (hd₁_le : d₁ ≤ Fintype.card ι)
     (htr : d₂ - 1 < Fintype.card ι - d₁ + 1) :
     IsRampScheme (d₂ - 1) (Fintype.card ι - d₁ + 1)
       (nestedCodeSecret C₂ C₁)
@@ -322,7 +325,11 @@ theorem nestedCode_isRampScheme [Finite F] [DecidableEq F] [Fintype ι]
       (PMF.uniformOfFintype C₁) := by
   classical
   let := Fintype.ofFinite F
-  refine ⟨htr, fun T hT => ?_, fun T hT => ?_⟩
+  have hex : ∃ A : Finset ι, Fintype.card ι - d₁ + 1 ≤ A.card := by
+    refine ⟨Finset.univ, ?_⟩
+    rw [Finset.card_univ]
+    omega
+  refine ⟨htr, hex, fun T hT => ?_, fun T hT => ?_⟩
   · have hTc_lt : Tᶜ.card < d₁ := by
       have hcard : T.card ≤ Fintype.card ι := Finset.card_le_univ T
       rw [Finset.card_compl]

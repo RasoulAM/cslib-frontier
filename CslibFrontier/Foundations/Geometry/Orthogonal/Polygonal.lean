@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Foundations.Geometry.Orthogonal
 public import CslibFrontier.Foundations.Geometry.Polygonal.Route
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
-import Mathlib.Analysis.Complex.Basic
 
 /-!
 # Integer routes as polygonal routes
@@ -47,7 +46,8 @@ theorem complexPoint_injective : Function.Injective complexPoint :=
   bends := r.length - 2
   point i := complexPoint (r[i.val]'(by have := i.isLt; omega))
 
-private theorem segment_succ_lt (r : Route) (h : 2 ≤ r.length)
+/-- The end index of a converted segment is valid in the original route. -/
+theorem toPolygonalRoute_segment_succ_lt (r : Route) (h : 2 ≤ r.length)
     (i : Fin (toPolygonalRoute r h).segments) : i.val + 1 < r.length := by
   have hi : i.val < r.length - 2 + 1 := i.isLt
   omega
@@ -62,26 +62,173 @@ theorem finish_toPolygonalRoute (r : Route) (h : 2 ≤ r.length) :
   change complexPoint r[r.length - 2 + 1] = _
   congr 2; omega
 
-private theorem segment_mem_toPolygonalRoute (r : Route) (h : 2 ≤ r.length)
-    (i : Fin (toPolygonalRoute r h).segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
-    Complex.equivRealProdCLM ((toPolygonalRoute r h).eval i t) ∈
-      segment (r[i.val]'((Nat.lt_succ_self _).trans (segment_succ_lt r h i)))
-        (r[i.val + 1]'(segment_succ_lt r h i)) := by
-  have hic := segment_succ_lt r h i
+private theorem real_eval_toPolygonalRoute (r : Route) (h : 2 ≤ r.length)
+    (i : Fin (toPolygonalRoute r h).segments) (t : ℝ) :
+    Complex.equivRealProdCLM ((toPolygonalRoute r h).eval i t) = AffineMap.lineMap
+      (realPoint (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i))))
+      (realPoint (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i))) t := by
+  have hic := toPolygonalRoute_segment_succ_lt r h i
   have he : Complex.equivRealProdCLM ((toPolygonalRoute r h).eval i t) =
       AffineMap.lineMap (Complex.equivRealProdCLM (complexPoint (r[i.val]'(by omega))))
         (Complex.equivRealProdCLM (complexPoint r[i.val + 1])) t :=
     AffineMap.apply_lineMap Complex.equivRealProdCLM.toLinearMap.toAffineMap _ _ t
   rw [he, equivRealProd_complexPoint, equivRealProd_complexPoint]
+
+/-- Evaluating a converted segment stays on the corresponding original grid segment. -/
+theorem segment_mem_toPolygonalRoute (r : Route) (h : 2 ≤ r.length)
+    (i : Fin (toPolygonalRoute r h).segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
+    Complex.equivRealProdCLM ((toPolygonalRoute r h).eval i t) ∈
+      segment (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
+        (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i)) := by
+  rw [real_eval_toPolygonalRoute]
   exact lineMap_mem_segment ℝ _ _ ht
 
 /-- Every real point on a converted segment belongs to the original continuous support. -/
 theorem eval_toPolygonalRoute_mem_support (r : Route) (h : 2 ≤ r.length)
     (i : Fin (toPolygonalRoute r h).segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
     Complex.equivRealProdCLM ((toPolygonalRoute r h).eval i t) ∈ support r := by
-  have hic := segment_succ_lt r h i
+  have hic := toPolygonalRoute_segment_succ_lt r h i
   exact Or.inr ⟨(r[i.val]'(by omega), r[i.val + 1]),
     List.getElem_mem_consecutivePairs r i.val hic, segment_mem_toPolygonalRoute r h i ht⟩
+
+/-- The integer route and its converted polygonal route have the same continuous support under
+the real-coordinate identification. -/
+theorem mem_support_toPolygonalRoute (r : Route) (h : 2 ≤ r.length) (p : ℂ) :
+    p ∈ (toPolygonalRoute r h).support ↔ Complex.equivRealProdCLM p ∈ support r := by
+  constructor
+  · intro hp
+    obtain ⟨i, t, ht, rfl⟩ := (Polygonal.Route.mem_support_iff _ _).mp hp
+    exact eval_toPolygonalRoute_mem_support r h i ht
+  · intro hp
+    obtain ⟨⟨a, b⟩, hab, hm⟩ := mem_support_segment h hp
+    obtain ⟨i, hi, ha, hb⟩ := List.mem_consecutivePairs_iff_exists_getElem.mp hab
+    let j : Fin (toPolygonalRoute r h).segments := ⟨i, by
+      change i < r.length - 2 + 1
+      omega⟩
+    change Complex.equivRealProdCLM p ∈ segment a b at hm
+    rw [segment, segment_eq_image_lineMap] at hm
+    obtain ⟨t, ht, he⟩ := hm
+    refine (Polygonal.Route.mem_support_iff _ _).mpr ⟨j, t, ht, ?_⟩
+    apply Complex.equivRealProdCLM.injective
+    rwa [real_eval_toPolygonalRoute, ha, hb]
+
+/-- Distinct segments of a continuously simple grid route meet only at endpoints of
+both segments. This includes the closing joint of a simple loop. -/
+theorem endpointContacts_of_distinct_grid_segments {r : Route} {h : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r h).IsSimple) {i j : Fin (toPolygonalRoute r h).segments}
+    (hij : i ≠ j) :
+    EndpointContacts
+      (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
+      (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i))
+      (r[j.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h j)))
+      (r[j.val + 1]'(toPolygonalRoute_segment_succ_lt r h j)) := by
+  intro p hi hj
+  let q := toPolygonalRoute r h
+  have at_param (k : Fin q.segments)
+      (hk : p ∈ segment
+        (r[k.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h k)))
+        (r[k.val + 1]'(toPolygonalRoute_segment_succ_lt r h k))) :
+      ∃ t ∈ Set.Icc (0 : ℝ) 1, Complex.equivRealProdCLM (q.eval k t) = p := by
+    rw [segment, segment_eq_image_lineMap] at hk
+    obtain ⟨t, ht, he⟩ := hk
+    exact ⟨t, ht, (real_eval_toPolygonalRoute r h k t).trans he⟩
+  have endpoint (k : Fin q.segments) {t : ℝ} (ht : t = 0 ∨ t = 1)
+      (he : Complex.equivRealProdCLM (q.eval k t) = p) :
+      p = realPoint
+          (r[k.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h k))) ∨
+        p = realPoint (r[k.val + 1]'(toPolygonalRoute_segment_succ_lt r h k)) := by
+    rcases ht with rfl | rfl
+    · rw [q.eval_zero] at he
+      exact .inl (he.symm.trans (equivRealProd_complexPoint _))
+    · rw [q.eval_one] at he
+      exact .inr (he.symm.trans (equivRealProd_complexPoint _))
+  have times {u v : Fin q.segments} (huv : u < v) {s t : ℝ}
+      (hs' : s ∈ Set.Icc 0 1) (ht' : t ∈ Set.Icc 0 1) (he : q.eval u s = q.eval v t) :
+      (s = 0 ∨ s = 1) ∧ (t = 0 ∨ t = 1) := by
+    rcases hs.segment_contact_of_lt huv hs' ht' he with ⟨_, hs1, ht0⟩ | ⟨_, _, hs0, ht1⟩
+    · exact ⟨.inr hs1, .inl ht0⟩
+    · exact ⟨.inl hs0, .inr ht1⟩
+  obtain ⟨s, hs', hsi⟩ := at_param i hi
+  obtain ⟨t, ht', htj⟩ := at_param j hj
+  have he := Complex.equivRealProdCLM.injective (hsi.trans htj.symm)
+  obtain ⟨hsi', htj'⟩ := (lt_or_gt_of_ne hij).elim
+    (fun hij => times hij hs' ht' he) (fun hji => (times hji ht' hs' he.symm).symm)
+  exact ⟨endpoint i hsi' hsi, endpoint j htj' htj⟩
+
+/-- In a simple polygonal route made from grid points, distinct segments can intersect only at
+grid points. This includes the joint between the last and first segments of a closed route. -/
+theorem grid_contact_of_distinct_segments {r : Route} {h : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r h).IsSimple) {i j : Fin (toPolygonalRoute r h).segments}
+    (hij : i ≠ j) {p : ℝ × ℝ}
+    (hi : p ∈ segment
+      (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
+      (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i)))
+    (hj : p ∈ segment
+      (r[j.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h j)))
+      (r[j.val + 1]'(toPolygonalRoute_segment_succ_lt r h j))) : ∃ v : Point, p = realPoint v :=
+  ((endpointContacts_of_distinct_grid_segments hs hij p hi hj).1).elim
+    (fun h => ⟨_, h⟩) (fun h => ⟨_, h⟩)
+
+/-- An internal grid point of a continuously simple route identifies its listed position,
+even when the route starts and finishes at the same point. -/
+theorem index_eq_of_internal_gridPoint_eq {r : Route} {hlen : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r hlen).IsSimple) {i j : ℕ}
+    (hi₀ : 0 < i) (hi₁ : i + 1 < r.length) (hj : j < r.length)
+    (he : r[i]'(by omega) = r[j]) : i = j := by
+  let q := toPolygonalRoute r hlen
+  have hlength : q.segments + 1 = r.length := by
+    change r.length - 2 + 1 + 1 = r.length
+    omega
+  let a : Fin (q.segments + 1) := ⟨i, by omega⟩
+  let b : Fin (q.segments + 1) := ⟨j, by omega⟩
+  have ha : a.val < q.segments := by change i < q.segments; omega
+  exact congrArg Fin.val (hs.point_index_eq_of_interior (i := a) (j := b)
+    hi₀ ha (congrArg complexPoint he))
+
+/-- A segment of a simple grid route can contain one of its endpoints only if it is
+incident to that endpoint. On a closed route, either end segment can contain the point. -/
+theorem segment_index_of_endpoint_mem {r : Route} {h : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r h).IsSimple) (i : Fin (toPolygonalRoute r h).segments)
+    (b : Bool) (hm : (if b then realPoint r[r.length - 1] else realPoint r[0]) ∈ segment
+      (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
+      (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i))) :
+    (i = 0 ∧ (if b then r[r.length - 1] else r[0]) = r[0]) ∨
+      (i = Fin.last (toPolygonalRoute r h).bends ∧
+        (if b then r[r.length - 1] else r[0]) = r[r.length - 1]) := by
+  let q := toPolygonalRoute r h
+  rw [segment, segment_eq_image_lineMap] at hm
+  obtain ⟨t, ht, he⟩ := hm
+  have hpoint : q.eval i t = complexPoint (if b then r[r.length - 1] else r[0]) :=
+    Complex.equivRealProdCLM.injective (by
+      rw [real_eval_toPolygonalRoute, equivRealProd_complexPoint]
+      cases b <;> exact he)
+  have atStart (hp : q.AtEnd i t false) :
+      i = 0 ∧ (if b then r[r.length - 1] else r[0]) = r[0] :=
+    ⟨((q.atEnd_false_iff i ht).mp hp).1,
+      complexPoint_injective (hpoint.symm.trans ((q.at_eq_start i ht hp).trans
+        (start_toPolygonalRoute r h)))⟩
+  have atFinish (hp : q.AtEnd i t true) : i = Fin.last q.bends ∧
+      (if b then r[r.length - 1] else r[0]) = r[r.length - 1] :=
+    ⟨((q.atEnd_true_iff i ht).mp hp).1,
+      complexPoint_injective (hpoint.symm.trans ((q.at_eq_finish i ht hp).trans
+        (finish_toPolygonalRoute r h)))⟩
+  cases b
+  · have hzero : (0 : ℝ) ∈ Set.Icc 0 1 := ⟨le_rfl, zero_le_one⟩
+    have he' : q.eval i t = q.eval 0 0 := hpoint.trans (q.eval_zero 0).symm
+    rcases hs i 0 t 0 ht hzero he' with hp | ⟨hp, _⟩ | ⟨hp, _⟩
+    · exact .inl (atStart (hp.trans (by simp [Polygonal.Route.position])))
+    · exact .inl (atStart hp)
+    · exact .inr (atFinish hp)
+  · have hone : (1 : ℝ) ∈ Set.Icc 0 1 := ⟨zero_le_one, le_rfl⟩
+    have hfin : q.eval (Fin.last q.bends) 1 = q.finish := by
+      rw [q.eval_one, Fin.succ_last]
+      rfl
+    have he' : q.eval i t = q.eval (Fin.last q.bends) 1 :=
+      hpoint.trans ((finish_toPolygonalRoute r h).symm.trans hfin.symm)
+    rcases hs i _ t 1 ht hone he' with hp | ⟨hp, _⟩ | ⟨hp, _⟩
+    · exact .inr (atFinish (hp.trans (by simp [Polygonal.Route.position])))
+    · exact .inl (atStart hp)
+    · exact .inr (atFinish hp)
 
 private theorem point_injective_toPolygonalRoute {r : Route} (hr : r.Nodup)
     (h : 2 ≤ r.length) : Function.Injective (toPolygonalRoute r h).point :=
@@ -117,8 +264,8 @@ theorem position_eq_of_eval_toPolygonalRoute_eq {r : Route} (hr : IsSimple r)
   · subst j
     exact congrArg ((toPolygonalRoute r h).position i)
       (AffineMap.lineMap_injective ℝ (point_castSucc_ne_succ hr.1 h i) he)
-  · have hic := segment_succ_lt r h i
-    have hjc := segment_succ_lt r h j
+  · have hic := toPolygonalRoute_segment_succ_lt r h i
+    have hjc := toPolygonalRoute_segment_succ_lt r h j
     have hpair : (r[i.val], r[i.val + 1]) ≠ (r[j.val], r[j.val + 1]) := fun hp =>
       hij (Fin.ext (hr.1.getElem_inj_iff.mp (congrArg Prod.fst hp)))
     obtain ⟨hi, hj⟩ := hr.2 _ (List.getElem_mem_consecutivePairs r _ hic)
@@ -127,9 +274,10 @@ theorem position_eq_of_eval_toPolygonalRoute_eq {r : Route} (hr : IsSimple r)
       (he.symm ▸ segment_mem_toPolygonalRoute r h j ht)
     have hpoint (k : Fin (toPolygonalRoute r h).segments) (u : ℝ)
         (hk : Complex.equivRealProdCLM ((toPolygonalRoute r h).eval k u) =
-          realPoint (r[k.val]'((Nat.lt_succ_self _).trans (segment_succ_lt r h k))) ∨
+          realPoint
+            (r[k.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h k))) ∨
           Complex.equivRealProdCLM ((toPolygonalRoute r h).eval k u) =
-            realPoint (r[k.val + 1]'(segment_succ_lt r h k))) :
+            realPoint (r[k.val + 1]'(toPolygonalRoute_segment_succ_lt r h k))) :
         ∃ a : Fin ((toPolygonalRoute r h).bends + 2),
           (toPolygonalRoute r h).eval k u = (toPolygonalRoute r h).point a ∧
           (toPolygonalRoute r h).position k u = a.val := by

@@ -103,17 +103,17 @@ open scoped BigOperators
 
 /-! ## Section 1: Bridge-Seed Extraction and Canonical Trinomial Parameters -/
 
-/-- Extract a `BridgeSeed P` from `[off, off + bridgeSeedBitsOf P)` in `sb` using the
-`clmulChunkBits n_clmul`-derived effective limb decomposition. -/
+/-- Extract a `BridgeSeed P (bridgeStepBits P)` from `[off, off + bridgeSeedBitsOf P)` in `sb` using
+the `clmulChunkBits n_clmul`-derived effective limb decomposition. -/
 @[expose] def extractBridgeSeed (P : TreeSchedule) (sb off n_clmul w : ℕ)
-    (mem : ℕ → ℕ) : BridgeSeed P :=
+    (mem : ℕ → ℕ) : BridgeSeed P (bridgeStepBits P) :=
   let t := trinomialStep (P.routerRightUniv 0) (bridgeStepBits P)
   extractTrinomialSeed sb off (effChunkBits n_clmul t) (effHalfLimbs n_clmul t)
     (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0)) t w
     (two_mul_effHalfLimbs_mul_effChunkBits n_clmul t) mem
 
 /-- Sampling `bridgeSeedBitsOf P` bits via `sampleBitsLoop` induces the exact uniform distribution
-`PMF.uniformOfFintype (BridgeSeed P)` under `extractBridgeSeed`. -/
+`PMF.uniformOfFintype (BridgeSeed P (bridgeStepBits P))` under `extractBridgeSeed`. -/
 theorem sampleBridgeSeed_law (P : TreeSchedule) {n_clmul w off : ℕ}
     {env : SampleBitEnv} {s₀ : Memory.State}
     (hw_eq : env.w = w) (hoc_eq : env.oneConst = 1)
@@ -121,7 +121,7 @@ theorem sampleBridgeSeed_law (P : TreeSchedule) {n_clmul w off : ℕ}
     (((Memory.spec w).toRandomized.withCoins.run
         (sampleBitsLoop env (bridgeSeedBitsOf P) off) s₀).map
       fun p => extractBridgeSeed P env.streamBase off n_clmul w p.2.mem) =
-      PMF.uniformOfFintype (BridgeSeed P) := by
+      PMF.uniformOfFintype (BridgeSeed P (bridgeStepBits P)) := by
   let t := trinomialStep (P.routerRightUniv 0) (bridgeStepBits P)
   let k := 2 * FeistelPerm.childRouterHalfInd (P.nHigh 0)
   exact sampleBits_equiv_law (bits := k * (2 * 3 ^ t)) (off := off)
@@ -247,7 +247,7 @@ private theorem grBridgeDegLe :
     trinomialDeg (P.routerRightUniv 0) (bridgeStepBits P) ≤
         3 * Nat.clog 2 (max P.paddedUniv 2) ∧
       trinomialDeg (P.routerRightUniv 0) (bridgeStepBits P) ≤ 3 * (Nat.log 2 n) ^ 2 :=
-  grTriDegLe h (routerRightUniv_le_paddedUniv (canonicalSchedule h) (Nat.zero_le _))
+  grTriDegLe h ((canonicalSchedule h).routerRightUniv_le_paddedUniv (Nat.zero_le _))
     ((canonical_bridgeStepBits_lt_log h).le.trans (grLogLeClogPad h))
 
 private theorem grKDegZeroLe :
@@ -1116,9 +1116,10 @@ theorem paddedSplitZero_of_keyEnc {U V n R p_min q_min p_max q_max w tag idx : �
       by rw [paddedSplitZero_sentinel_eq, hx]⟩
 
 /-- Filter predicate of `scanFilteredProg`: keep all keys when `t1 = 0`, otherwise keep keys with
-`bridgeRound P θ (prim1OfPaddedKey P x) < t1`. -/
-abbrev keepKey (P : TreeSchedule) (θ : BridgeSeed P) (t1 : ℕ) (x : Fin P.paddedUniv) : Prop :=
-  t1 = 0 ∨ (bridgeRound P θ (prim1OfPaddedKey P x)).val < t1
+`bridgeRound P (bridgeStepBits P) θ (prim1OfPaddedKey P x) < t1`. -/
+abbrev keepKey (P : TreeSchedule) (θ : BridgeSeed P (bridgeStepBits P)) (t1 : ℕ)
+    (x : Fin P.paddedUniv) : Prop :=
+  t1 = 0 ∨ (bridgeRound P (bridgeStepBits P) θ (prim1OfPaddedKey P x)).val < t1
 
 /-- Two-sided prefix-balance inequality from `PrefixBalanced` at prefix length `t1`. -/
 abbrev prefBalIneq (tot pf q tBr t1 : ℕ) : Prop :=
@@ -1245,7 +1246,7 @@ abbrev altTopSeedOf (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
 
 /-- Bridge-router seed extracted from `CoreRegion.bridgeSeed` at `base = 0`. -/
 abbrev bridgeSeedOf (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
-    (mem : ℕ → ℕ) : BridgeSeed (canonicalSchedule h) :=
+    (mem : ℕ → ℕ) : BridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) :=
   let P := canonicalSchedule h
   extractBridgeSeed P (canonicalTreeLayout h w 0).mm.streamBase
     (workBridgeSeedOffOf P) P.cap w mem
@@ -1278,7 +1279,7 @@ theorem evalBridgeRound_spec {h : ValidRegime U V n R p_min q_min p_max q_max}
     EvalTrinomialPre w (tp, zf.val) s ∧
     Memory.FramedTriple w s (evalTrinomialGenProg (tp, zf.val)) (bridgeEvalCost P)
       (Set.Ico base (base + scratchWords P w)) fun rv t =>
-        rv = (bridgeRound P θ p).val ∧
+        rv = (bridgeRound P (bridgeStepBits P) θ p).val ∧
         t.frontier = s.frontier ∧ Memory.WellFormed w t := by
   intro P tp zf θ
   have hfr_fbo := canonical_forest_frontier hfr
@@ -1450,7 +1451,7 @@ private theorem grIdCostLe {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ (canonic
   have hup : U ≤ P.paddedUniv := grUnivLePad h
   have hidℓ : 2 * 2 ^ P.idBits ℓ < U := two_mul_two_pow_idBits_lt_univ h h1 hℓ
   have hL := log_n_ge_2560000 h
-  exact grTriCostLe hL (grTwoHalfLimbsLe h (idCompRightUniv_le_paddedUniv P h1 hℓ)
+  exact grTriCostLe hL (grTwoHalfLimbsLe h (P.idCompRightUniv_le_paddedUniv hℓ)
     (grExpLeClogPad P (show 2 ^ P.idBits ℓ ≤ P.paddedUniv by omega)))
     (show 2 ≤ 8 * Nat.log 2 n by omega)
 
@@ -1497,7 +1498,7 @@ private theorem grRouterCostLe {ℓ : ℕ} (hℓ : ℓ < (canonicalSchedule h).d
     have hk : 2 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ) ≤ 8 * Nat.log 2 n := by
       rw [FeistelPerm.childRouterHalfInd_eq]
       omega
-    exact grTriCostLe hL (grTwoHalfLimbsLe h (routerRightUniv_le_paddedUniv P hℓ.le)
+    exact grTriCostLe hL (grTwoHalfLimbsLe h (P.routerRightUniv_le_paddedUniv hℓ.le)
       (grExpLeClogPad P (show 2 ^ P.branchBits ℓ ≤ P.paddedUniv by omega))) hk
 
 private theorem grStepUpCostLe {j : ℕ} (h1 : 1 ≤ j) (hj : j ≤ (canonicalSchedule h).depth) :
@@ -1657,7 +1658,7 @@ theorem scanFilteredCost_le :
     (Nat.le_mul_of_pos_left (L ^ 7) (by omega : 0 < n))
   have hN1 : P.numNodes 1 ≤ n := canonical_numNodes_le_n h (Nat.one_le_of_lt P.two_le_depth)
   have hbr : bridgeEvalCost P ≤ L ^ 6 :=
-    grTriCostLe hL (grTwoHalfLimbsLe h (routerRightUniv_le_paddedUniv P (Nat.zero_le _))
+    grTriCostLe hL (grTwoHalfLimbsLe h (P.routerRightUniv_le_paddedUniv (Nat.zero_le _))
       ((canonical_bridgeStepBits_lt_log h).le.trans (grLogLeClogPad h))) (grKDegZeroLe h)
   have hr0 : routerRoundCostBound P 0 P.cap ≤ L ^ 6 :=
     grRouterCostLe h (Nat.zero_lt_two.trans_le P.two_le_depth)

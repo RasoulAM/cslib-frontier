@@ -89,6 +89,16 @@ example :
     by rw [oneModelCount_toPositiveOneInExactThreeSATThree _ (by decide)]; decide,
     by rw [sharpPositiveOneInExactThreeSATThree_toPositiveOneInExactThreeSATThree]; decide⟩
 
+open CNF.PositiveExactOneCompile (eval_source_of_rawFormula extendAssignment rawFormula) in
+/-- Truncating a width-four clause preserves soundness, but a true fourth literal alone
+does not make the canonical extension satisfy the replacement. -/
+example :
+    let φ : CNF ℕ := [[(0, true), (1, true), (2, true), (3, true)]]
+    let τ := extendAssignment φ (· == 0)
+    φ.eval (fun v => τ (.inl (.inl v))) = true ∧
+      φ.eval (· == 3) = true ∧ (rawFormula φ).evalOne (extendAssignment φ (· == 3)) = false := by
+  exact ⟨eval_source_of_rawFormula (by decide), by decide, by decide⟩
+
 /-- The formerly ambiguous input has the canonical auxiliary values. -/
 example (u v w t x : Bool) :
     CNF.ExactOneGadget.DisjunctionHolds false true true true false false true true ∧

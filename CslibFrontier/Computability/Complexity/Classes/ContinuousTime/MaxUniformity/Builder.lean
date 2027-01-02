@@ -15,10 +15,11 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Tactic.Space
 
 /-!
-# Shared 22-layer `TC⁰` builder for `MAX` and `BoundedMaxInstance`
+# Shared 19-layer `TC⁰` builder for `MAX` and `BoundedMaxInstance`
 
-Constructs the 22-layer `TC⁰` circuit family `maxTC` (`LayeredTCSpec 22`) for shape,
-unique-maximum indicator parameters, and bounded-entry parameter queries.
+Constructs the 19-layer `TC⁰` circuit family `maxTC` (`LayeredTCSpec 19`) for shape,
+unique-maximum indicator parameters, raw integer parameters, and simplex-barycenter
+initialization queries over variable-length `encIntList` inputs.
 -/
 
 public section
@@ -27,7 +28,7 @@ namespace Cslib.Complexity.ContinuousTime
 
 open Cslib Cslib.Circuits Cslib.Circuits.Boolean Turing.MultiTapeTM
 
-/-! ### Part 5: Shared 22-layer `TC⁰` builder for `MAX` and `BoundedMaxInstance` -/
+/-! ### Part 5: Shared 19-layer `TC⁰` builder for `MAX` and `BoundedMaxInstance` -/
 
 /-- Packed 5-tuple `(N, a, b, c, d)` passed to `GateLayer` space-bounded workers. -/
 abbrev U5 := (ℕ × ℕ) × ((ℕ × ℕ) × ℕ)
@@ -60,10 +61,6 @@ theorem stride4_pos (N : ℕ) : 0 < stride4 N := by
 
 /-- Wire index of the negated input bit `x_i` in layer `0`. -/
 @[expose] def negInputW (N i : ℕ) : ℕ := wire4 N 0 2 i 0 0
-
-/-- Bit index pattern used by delimited rational constants `2` and `3`. -/
-@[expose] def delimit2BitNat (r : ℕ) : ℕ :=
-  if r = 3 then 0 else if r = 7 then 0 else if r = 13 then 0 else if r = 16 then 0 else 1
 
 /-- `pack4 N a b c d < stride4 N` when all four coordinates are `< N + 4`. -/
 theorem pack4_lt_stride4 {N a b c d : ℕ} (ha : a < N + 4) (hb : b < N + 4)
@@ -190,33 +187,32 @@ structure GateLayer (selfL : ℕ) where
 @[expose] def GateLayer.op {selfL : ℕ} (L : GateLayer selfL) (N a b c d : ℕ) : Unbounded.ExtOp :=
   extOpOfCode (L.opCode N a b c d)
 
-/-- Query variant handled by the shared 22-layer `TC⁰` builder `maxTC`. -/
+/-- Query variant handled by the shared 19-layer `TC⁰` builder `maxTC`. -/
 inductive MaxTCQuery where
-  /-- Shape query for unbounded `MaxInstance`. -/
+  /-- Shape query (`i < a.entries.length`) over `encBitQuery`. -/
   | shape
-  /-- Shape query for `BoundedMaxInstance B`. -/
-  | shapeB (B : ℕ)
-  /-- Parameter length query for `maxIndicatorParams`. -/
+  /-- Coordinate-length query for `maxIndicatorParams` over `encVecBitQuery`. -/
   | indicatorLen
-  /-- Parameter bit query for `maxIndicatorParams`. -/
+  /-- Coordinate-bit query for `maxIndicatorParams` over `encVecBitQuery`. -/
   | indicatorBit
-  /-- Parameter length query for `BoundedMaxInstance B`. -/
-  | boundedLen (B : ℕ)
-  /-- Parameter bit query for `BoundedMaxInstance B`. -/
-  | boundedBit (B : ℕ)
-  /-- Initialization length query for unbounded `MaxInstance`. -/
+  /-- Coordinate-length query for raw `maxParams` over `encVecBitQuery`. -/
+  | paramLen
+  /-- Coordinate-bit query for raw `maxParams` over `encVecBitQuery`. -/
+  | paramBit
+  /-- Coordinate-length query for the simplex barycenter over `encVecBitQuery`. -/
   | initLen
-  /-- Initialization bit query for unbounded `MaxInstance`. -/
+  /-- Coordinate-bit query for the simplex barycenter over `encVecBitQuery`. -/
   | initBit
-  /-- Initialization length query for `BoundedMaxInstance B`. -/
-  | boundedInitLen (B : ℕ)
-  /-- Initialization bit query for `BoundedMaxInstance B`. -/
-  | boundedInitBit (B : ℕ)
 
-/-- Optional entry bound carried by bounded-entry `MaxTCQuery` variants. -/
-@[expose] def MaxTCQuery.bound? : MaxTCQuery → Option ℕ
-  | .shapeB B | .boundedLen B | .boundedBit B | .boundedInitLen B | .boundedInitBit B => some B
-  | _ => none
+/-- Whether a `MaxTCQuery` reads a double-prefix vector query `encVecBitQuery`. -/
+@[expose] def MaxTCQuery.isVec : MaxTCQuery → Bool
+  | .shape => false
+  | _ => true
+
+/-- Whether a `MaxTCQuery` evaluates an output-bit query rather than an output-length query. -/
+@[expose] def MaxTCQuery.isBit : MaxTCQuery → Bool
+  | .indicatorBit | .paramBit | .initBit => true
+  | _ => false
 
 @[local fun_prop]
 private theorem budget_wire4 {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
@@ -320,36 +316,35 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
     if decide (a = 0) then (if decide (b < N) then opOr b else opOr 0)
     else if decide (a = 1) then
       if decide (b < N) && decide (c < N) && decide (d < N) then opOr 2 else opOr 0
-    else if decide (a = 2) then opOr N else opOr 0
+    else opOr 0
   wire N a b c d j :=
     if decide (a = 0) then wire4 N 1 1 j b 0
-    else if decide (a = 1) then (if decide (j = 0) then wire4 N 1 2 b c d else wire4 N 1 3 b c d)
-    else if decide (2 * j + 1 < N) then wire4 N 1 0 (2 * j) 0 0 else constFalseW N
+    else if decide (j = 0) then wire4 N 1 2 b c d else wire4 N 1 3 b c d
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
   hwire := by space
 
 /-- Gate-layer specification for layer `3` of `maxTC`. -/
-@[expose] def layer3 : GateLayer 3 where
+@[expose] def layer3 (isVec : Bool) : GateLayer 3 where
   opCode N a b c _ :=
     if decide (a = 0) then (if decide (b < N) then opNot else opOr 0)
     else if decide (a = 1) then (if decide (0 < b) && decide (b < N) then opOr 2 else opOr 0)
-    else if decide (a = 2) then opOr (N - 1)
     else if decide (a = 3) then
       if decide (b < N + 1) && decide (c < N + 1) then opGate (2 * N) else opOr 0
     else opOr 0
   wire N a b c _ j :=
     if decide (a = 0) then wire4 N 2 0 b 0 0
     else if decide (a = 1) then
-      if decide (j = 0) then wire4 N 1 0 (b - 1) 0 0 else wire4 N 2 0 (b - 1) 0 0
-    else if decide (a = 2) then wire4 N 2 0 j 0 0
+      if decide (j = 0) then
+        if isVec then constFalseW N else wire4 N 1 0 (b - 1) 0 0
+      else wire4 N 2 0 (b - 1) 0 0
     else if decide (j < b) then wire4 N 2 0 j 0 0
     else if decide (j < b + (N - c)) then constTrueW N else constFalseW N
   hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases isVec <;> gate_hwires hj
   hop := by space
-  hwire := by space
+  hwire := by cases isVec <;> space
 
 /-- Gate-layer specification for layer `4` of `maxTC`. -/
 @[expose] def layer4 : GateLayer 4 where
@@ -358,18 +353,13 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
       if decide (0 < b) && decide (b < c) && decide (c < N) then opAnd (c - b + 2) else opOr 0
     else if decide (a = 1) then
       if decide (b < N + 1) && decide (c < N + 1) then opNot else opOr 0
-    else if decide (a = 2) then
-      if decide (0 < b) && decide (b + 3 < c) && decide (c < N) && decide ((c - b) % 2 = 0) then
-        opAnd 2
-      else opOr 0
     else opOr 0
   wire N a b c _ j :=
     if decide (a = 0) then
       if decide (j = 0) then wire4 N 3 1 b 0 0
       else if decide (j = 1) then wire4 N 2 0 c 0 0
       else wire4 N 3 0 (b + (j - 2)) 0 0
-    else if decide (a = 1) then wire4 N 3 3 b c 0
-    else if decide (j = 0) then negInputW N (b + 1) else c - 1
+    else wire4 N 3 3 b c 0
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
@@ -402,7 +392,7 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
           !decide (b = c) && decide (b + (d - c) < N) then
         opOr (d - c)
       else opOr 0
-    else if decide (a = 1) || decide (a = 2) then
+    else if decide (a = 1) then
       if decide (0 < b) && decide (b < c) && decide (c < N) then opNot else opOr 0
     else if decide (a = 3) then (if decide (b < N) then opOr N else opOr 0)
     else opOr 0
@@ -410,7 +400,6 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
     if decide (a = 0) then
       if decide (2 < j) && decide (j % 2 = 1) then wire4 N 5 b c d j else constFalseW N
     else if decide (a = 1) then wire4 N 4 0 b c 0
-    else if decide (a = 2) then wire4 N 4 2 b c 0
     else if decide (0 < j) && decide (j + b < N) then wire4 N 4 0 j (j + b) 0 else constFalseW N
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
@@ -420,9 +409,7 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
 /-- Gate-layer specification for layer `7` of `maxTC`. -/
 @[expose] def layer7 : GateLayer 7 where
   opCode N a b c d :=
-    if decide (a = 0) then
-      if decide (0 < b) && decide (b < c + 1) && decide (c < N) then opAnd 2 else opOr 0
-    else if decide (a = 1) then (if decide (b < N + 1) then opOr N else opOr 0)
+    if decide (a = 1) then (if decide (b < N + 1) then opOr N else opOr 0)
     else if decide (a = 2) then
       if decide (b < N) && decide (0 < c) && decide (c < d) && decide (d < N) then opOr 2
       else opOr 0
@@ -430,10 +417,7 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
       if decide (b < N + 1) && decide (c < N) then opAnd 2 else opOr 0
     else opOr 0
   wire N a b c d j :=
-    if decide (a = 0) then
-      if decide (b < c) then (if decide (j = 0) then wire4 N 4 0 b c 0 else wire4 N 6 2 b c 0)
-      else if decide (j = 0) then wire4 N 3 1 b 0 0 else wire4 N 2 0 b 0 0
-    else if decide (a = 1) then
+    if decide (a = 1) then
       if decide (b < j + 1) then wire4 N 6 3 j 0 0 else constFalseW N
     else if decide (a = 2) then
       if decide (b = c) || decide (b = 0) then constTrueW N
@@ -447,105 +431,50 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
   hwire := by space
 
 /-- Gate-layer specification for layer `8` of `maxTC`. -/
-@[expose] def layer8 (bound? : Option ℕ) : GateLayer 8 where
+@[expose] def layer8 : GateLayer 8 where
   opCode N a b c _ :=
-    if decide (a = 0) then (if decide (b < N) then opOr N else opOr 0)
-    else if decide (a = 1) then (if decide (b < N + 1) then opNot else opOr 0)
+    if decide (a = 1) then (if decide (b < N + 1) then opNot else opOr 0)
     else if decide (a = 2) then
       if decide (0 < b) && decide (b < c) && decide (c < N) then opAnd N else opOr 0
-    else if decide (a = 3) then
-      match bound? with
-      | some B =>
-        if decide (0 < b) && decide (b < c) && decide (c < N) &&
-            decide (c - b = 2 * (B.size + 1)) then
-          opAnd B.size
-        else opOr 0
-      | none => opOr 0
     else opOr 0
   wire N a b c _ j :=
-    if decide (a = 0) then wire4 N 7 0 b j 0
-    else if decide (a = 1) then wire4 N 7 1 b 0 0
-    else if decide (a = 2) then wire4 N 7 2 j b c
-    else match bound? with
-      | some B =>
-        if B.testBit j then b + 3 + 2 * j else negInputW N (b + 3 + 2 * j)
-      | none => 0
-  hop_bound _ _ _ _ _ := by cases bound? <;> dsimp only <;> gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases bound? <;> dsimp only at hj ⊢ <;> gate_hwires hj
-  hop := by cases bound? <;> dsimp only <;> space
-  hwire := by cases bound? <;> dsimp only <;> space
+    if decide (a = 1) then wire4 N 7 1 b 0 0
+    else wire4 N 7 2 j b c
+  hop_bound _ _ _ _ _ := by gate_hop_bound
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
+  hop := by space
+  hwire := by space
 
 /-- Gate-layer specification for layer `9` of `maxTC`. -/
-@[expose] def layer9 (bound? : Option ℕ) : GateLayer 9 where
-  opCode N a b c d :=
-    if decide (a = 0) then opOr N
-    else if decide (a = 1) then
-      if decide (0 < b) && decide (b < c) && decide (c < N) then opAnd 3 else opOr 0
-    else if decide (a = 2) then
-      match bound? with
-      | some B =>
-        if decide (0 < b) && decide (b < c) && decide (c < N) &&
-            decide (c - b = 2 * (B.size + 1)) && decide (d < B.size) && B.testBit d then
-          opAnd (B.size - d)
-        else opOr 0
-      | none => opOr 0
+@[expose] def layer9 : GateLayer 9 where
+  opCode N a b c _ :=
+    if decide (a = 1) && decide (0 < b) && decide (b < c) && decide (c < N) then opAnd 3
     else opOr 0
-  wire N a b c d j :=
-    if decide (a = 0) then wire4 N 8 0 j 0 0
-    else if decide (a = 1) then
-      if decide (j = 0) then wire4 N 4 0 b c 0
-      else if decide (j = 1) then wire4 N 8 1 (c - b + 1) 0 0 else wire4 N 8 2 b c 0
-    else match bound? with
-      | some B =>
-        if decide (j = 0) then negInputW N (b + 3 + 2 * d)
-        else if B.testBit (d + j) then b + 3 + 2 * (d + j)
-        else negInputW N (b + 3 + 2 * (d + j))
-      | none => 0
-  hop_bound _ _ _ _ _ := by cases bound? <;> dsimp only <;> gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases bound? <;> dsimp only at hj ⊢ <;> gate_hwires hj
-  hop := by cases bound? <;> dsimp only <;> space
-  hwire := by cases bound? <;> dsimp only <;> space
+  wire N _ b c _ j :=
+    if decide (j = 0) then wire4 N 4 0 b c 0
+    else if decide (j = 1) then wire4 N 8 1 (c - b + 1) 0 0
+    else wire4 N 8 2 b c 0
+  hop_bound _ _ _ _ _ := by gate_hop_bound
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
+  hop := by space
+  hwire := by space
 
 /-- Gate-layer specification for layer `10` of `maxTC`. -/
-@[expose] def layer10 (bound? : Option ℕ) : GateLayer 10 where
-  opCode N a b c _ :=
-    if decide (a = 0) then opNot
-    else if decide (a = 1) then (if decide (0 < b) && decide (b < N) then opOr N else opOr 0)
-    else if decide (a = 2) then (if decide (b < N) then opOr N else opOr 0)
-    else if decide (a = 3) then
-      match bound? with
-      | some B =>
-        if decide (0 < b) && decide (b < c) && decide (c < N) then
-          if decide (c - b < 2 * (B.size + 1)) then opAnd 0
-          else if decide (c - b = 2 * (B.size + 1)) then opOr (B.size + 1) else opOr 0
-        else opOr 0
-      | none => opOr 0
-    else opOr 0
-  wire N a b c _ j :=
-    if decide (a = 0) then wire4 N 9 0 0 0 0
-    else if decide (a = 1) then wire4 N 9 1 b j 0
-    else if decide (a = 2) then wire4 N 9 1 j b 0
-    else match bound? with
-      | some B => if decide (j = B.size) then wire4 N 8 3 b c 0 else wire4 N 9 2 b c j
-      | none => 0
-  hop_bound _ _ _ _ _ := by cases bound? <;> dsimp only <;> gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases bound? <;> dsimp only at hj ⊢ <;> gate_hwires hj
-  hop := by cases bound? <;> dsimp only <;> space
-  hwire := by cases bound? <;> dsimp only <;> space
+@[expose] def layer10 : GateLayer 10 where
+  opCode N a b _ _ :=
+    if decide (a = 2) && decide (b < N) then opOr N else opOr 0
+  wire N _ b _ _ j := wire4 N 9 1 j b 0
+  hop_bound _ _ _ _ _ := by gate_hop_bound
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
+  hop := by space
+  hwire := by space
 
 /-- Gate-layer specification for layer `11` of `maxTC`. -/
 @[expose] def layer11 : GateLayer 11 where
   opCode N a b c _ :=
-    if decide (a = 0) then opOr N
-    else if decide (a = 1) then
-      if decide (0 < b) && decide (b < c) && decide (c < N) then opNot else opOr 0
-    else if decide (a = 2) then
-      if decide (b < N) && decide (c < N) then opAnd 2 else opOr 0
-    else opOr 0
-  wire N a b c _ j :=
-    if decide (a = 0) then wire4 N 10 1 j 0 0
-    else if decide (a = 1) then wire4 N 10 3 b c 0
-    else if decide (j = 0) then wire4 N 10 2 b 0 0 else wire4 N 7 3 b c 0
+    if decide (a = 2) && decide (b < N) && decide (c < N) then opAnd 2 else opOr 0
+  wire N _ b c _ j :=
+    if decide (j = 0) then wire4 N 10 2 b 0 0 else wire4 N 7 3 b c 0
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
@@ -553,81 +482,83 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
 
 /-- Gate-layer specification for layer `12` of `maxTC`. -/
 @[expose] def layer12 : GateLayer 12 where
-  opCode N a b c _ :=
-    if decide (a = 0) then opAnd 5
-    else if decide (a = 1) then
-      if decide (0 < b) && decide (b < c) && decide (c < N) then opAnd 2 else opOr 0
-    else if decide (a = 2) then (if decide (b < N) then opOr N else opOr 0)
-    else opOr 0
-  wire N a b c _ j :=
-    if decide (a = 0) then
-      if decide (j = 0) then wire4 N 2 2 0 0 0
-      else if decide (j = 1) then
-        if decide (0 < N) then wire4 N 2 0 (N - 1) 0 0 else constFalseW N
-      else if decide (j = 2) then wire4 N 3 2 0 0 0
-      else if decide (j = 3) then wire4 N 10 0 0 0 0
-      else wire4 N 11 0 0 0 0
-    else if decide (a = 1) then
-      if decide (j = 0) then wire4 N 4 0 b c 0 else wire4 N 11 1 b c 0
-    else wire4 N 11 2 j b 0
+  opCode N a b _ _ :=
+    if decide (a = 2) && decide (b < N) then opOr N else opOr 0
+  wire N _ b _ _ j := wire4 N 11 2 j b 0
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
   hwire := by space
 
-/-- Gate-layer specification for layer `13` of `maxTC`. -/
-@[expose] def layer13 : GateLayer 13 where
-  opCode N a b _ _ :=
-    if decide (a = 0) then (if decide (b < N) then opOr N else opOr 0)
-    else if decide (a = 1) || decide (a = 2) then
-      if decide (2 * b + 1 < N) then opAnd 2 else opOr 0
-    else if decide (a = 3) then (if decide (2 * b + 1 < N) then opAnd 3 else opOr 0)
-    else opOr 0
-  wire N a b _ _ j :=
-    if decide (a = 0) then wire4 N 12 1 b j 0
-    else if decide (a = 1) then
-      if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0 else wire4 N 3 3 N (b + 1) 0
-    else if decide (a = 2) then
-      if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0 else wire4 N 3 3 N (b / 17 + 1) 0
-    else if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0
-    else if decide (j = 1) then wire4 N 3 3 N (b / 17 + 1) 0
-    else if decide (b % 17 = 7) then wire4 N 12 2 (b / 17) 0 0
-    else if decide (delimit2BitNat (b % 17) = 1) then constTrueW N else constFalseW N
-  hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
-  hop := by space
-  hwire := by space [delimit2BitNat]
-
-/-- Gate-layer specification for layer `14` of `maxTC`. -/
-@[expose] def layer14 : GateLayer 14 where
+/-- Gate-layer specification for layer `13` of `maxTC`: raw parameter coordinate cell
+`(i, j, s, p)` for `paramLen` (`isBit = false`) and `paramBit` (`isBit = true`). -/
+@[expose] def layer13 (isBit : Bool) : GateLayer 13 where
   opCode N a b c d :=
-    if decide (2 * a < b) && decide (b < c) && decide (c < N) && decide (d < N) &&
-        decide (2 * (b - (2 * a + 1)) + 3 * d < a + 1) &&
-        decide (a < 2 * (b - (2 * a + 1)) + 3 * d + 2 * (c - b + 1) + 3) then
-      opAnd 3
+    if decide (2 * a + 2 * b + 1 < N) && decide (2 * a + 2 * b + 1 < c) &&
+        decide (c < d) && decide (d < N) && decide (b < d - c + 2) then
+      opAnd 5
     else opOr 0
   wire N a b c d j :=
-    if decide (j = 0) then wire4 N 4 0 b c 0
-    else if decide (j = 1) then wire4 N 7 3 b d 0
-    else
-      let off := a - (2 * (b - (2 * a + 1)) + 3 * d)
-      if decide (off < 2 * (c - b + 1)) then
-        if decide (off % 2 = 1) then b + off / 2 else constTrueW N
-      else if decide (off < 2 * (c - b + 1) + 2) then constTrueW N
-      else constFalseW N
+    if decide (j = 0) then wire4 N 1 0 (2 * a) 0 0
+    else if decide (j = 1) then wire4 N 1 1 (2 * a) (2 * a + 2 * b + 1) 0
+    else if decide (j = 2) then wire4 N 4 0 c d 0
+    else if decide (j = 3) then wire4 N 7 3 c (a + 1) 0
+    else if isBit then (if decide (b < d - c + 1) then c + b else constTrueW N)
+    else constTrueW N
   hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases isBit <;> gate_hwires hj
   hop := by space
-  hwire := by space
+  hwire := by cases isBit <;> space
+
+/-- Gate-layer specification for layer `14` of `maxTC`: shape (`a = 0`), indicator (`a = 1`),
+simplex-barycenter init (`a = 2`), and first existential reduction of parameter cells (`a = 3`). -/
+@[expose] def layer14 (isBit : Bool) : GateLayer 14 where
+  opCode N a b c d :=
+    if decide (a = 0) then (if decide (2 * b + 1 < N) then opAnd 2 else opOr 0)
+    else if decide (a = 1) then
+      if decide (2 * b + 2 * c + 1 < N) && decide (c < 8) then opAnd 4 else opOr 0
+    else if decide (a = 2) then
+      if decide (2 * b + 2 * c + 1 < N) && decide (0 < d) && decide (d + 1 < N) &&
+          decide (b < d) && decide (c < 5 + d.size) && (!isBit || rawInvRatBit d c) then
+        opAnd 3
+      else opOr 0
+    else if decide (a = 3) && decide (b < N) && decide (c < N) && decide (d < N) then opOr N
+    else opOr 0
+  wire N a b c d j :=
+    if decide (a = 0) then
+      if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0 else wire4 N 3 3 N (b + 1) 0
+    else if decide (a = 1) then
+      if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0
+      else if decide (j = 1) then wire4 N 1 1 (2 * b) (2 * b + 2 * c + 1) 0
+      else if decide (j = 2) then wire4 N 3 3 N (b + 2) 0
+      else if !isBit then constTrueW N
+      else if decide (c = 3) then wire4 N 12 2 (b + 1) 0 0
+      else if decide (c = 0) || decide (c = 2) || decide (c = 4) ||
+          decide (c = 5) || decide (c = 7) then
+        constTrueW N
+      else constFalseW N
+    else if decide (a = 2) then
+      if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0
+      else if decide (j = 1) then wire4 N 1 1 (2 * b) (2 * b + 2 * c + 1) 0
+      else wire4 N 7 3 N (d + 1) 0
+    else wire4 N 13 b c d j
+  hop_bound _ _ _ _ _ := by cases isBit <;> gate_hop_bound
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases isBit <;> gate_hwires hj
+  hop := by cases isBit <;> space [rawInvRatBit]
+  hwire := by cases isBit <;> space
 
 /-- Gate-layer specification for layer `15` of `maxTC`. -/
 @[expose] def layer15 : GateLayer 15 where
-  opCode N a _ _ _ := if decide (a < 4) then opOr N else opOr 0
-  wire N a _ _ _ j :=
-    if decide (a = 0) then wire4 N 13 0 j 0 0
-    else if decide (a = 1) then wire4 N 13 1 j 0 0
-    else if decide (a = 2) then wire4 N 13 2 j 0 0
-    else wire4 N 13 3 j 0 0
+  opCode N a b c _ :=
+    if decide (a = 0) then opOr N
+    else if decide (a = 1) then (if decide (b < N) then opOr N else opOr 0)
+    else if (decide (a = 2) || decide (a = 3)) && decide (b < N) && decide (c < N) then opOr N
+    else opOr 0
+  wire N a b c _ j :=
+    if decide (a = 0) then wire4 N 14 0 j 0 0
+    else if decide (a = 1) then wire4 N 14 1 b j 0
+    else if decide (a = 2) then wire4 N 14 2 b c j
+    else wire4 N 14 3 b c j
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
@@ -635,21 +566,14 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
 
 /-- Gate-layer specification for layer `16` of `maxTC`. -/
 @[expose] def layer16 : GateLayer 16 where
-  opCode N a b c d :=
-    if decide (a = 0) then opNot
-    else if decide (a = 1) then
-      if decide (b < N) && decide (c < N) && decide (d < N) then opOr N else opOr 0
-    else if decide (a = 2) then (if decide (2 * b + 1 < N) then opAnd 2 else opOr 0)
+  opCode N a b _ _ :=
+    if decide (a = 1) then opOr N
+    else if (decide (a = 2) || decide (a = 3)) && decide (b < N) then opOr N
     else opOr 0
-  wire N a b c d j :=
-    if decide (a = 0) then wire4 N 15 0 0 0 0
-    else if decide (a = 1) then wire4 N 14 b c d j
-    else if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0
-    else
-      let pref := 2 * (N - (2 * b + 1))
-      if decide (b < pref) then constTrueW N
-      else if decide ((b - pref) / 3 + 1 < N + 1) then wire4 N 3 3 N ((b - pref) / 3 + 1) 0
-      else constFalseW N
+  wire N a b _ _ j :=
+    if decide (a = 1) then wire4 N 15 1 j 0 0
+    else if decide (a = 2) then wire4 N 15 2 b j 0
+    else wire4 N 15 3 b j 0
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
@@ -657,104 +581,37 @@ local macro "gate_hwires" h:ident : tactic => `(tactic| (
 
 /-- Gate-layer specification for layer `17` of `maxTC`. -/
 @[expose] def layer17 : GateLayer 17 where
-  opCode N a b c _ :=
-    if decide (a = 0) then opAnd 2
-    else if decide (a = 1) then (if decide (b < N) && decide (c < N) then opOr N else opOr 0)
-    else if decide (a = 2) then opOr N
-    else opOr 0
-  wire N a b c _ j :=
-    if decide (a = 0) then (if decide (j = 0) then wire4 N 12 0 0 0 0 else wire4 N 16 0 0 0 0)
-    else if decide (a = 1) then wire4 N 16 1 b c j
-    else if decide (2 * j + 1 < N) then wire4 N 16 2 j 0 0 else constFalseW N
+  opCode N a _ _ _ := if decide (a = 2) || decide (a = 3) then opOr N else opOr 0
+  wire N a _ _ _ j :=
+    if decide (a = 2) then wire4 N 16 2 j 0 0 else wire4 N 16 3 j 0 0
   hop_bound _ _ _ _ _ := by gate_hop_bound
   hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
   hop := by space
   hwire := by space
 
 /-- Gate-layer specification for layer `18` of `maxTC`. -/
-@[expose] def layer18 : GateLayer 18 where
-  opCode N a b c _ :=
-    if decide (a = 0) then (if decide (b < N) then opOr N else opOr 0)
-    else if decide (a = 1) then
-      if decide (2 * b + 1 < N) && decide (0 < c) && decide (c < N) &&
-          decide (b < c * (2 * c.size + 11)) && invRatBit c (b % (2 * c.size + 11)) then
-        opAnd 2
-      else opOr 0
-    else if decide (a = 2) then
-      if decide (2 * b + 1 < N) && decide (0 < c) && decide (c < N) &&
-          decide (b < c * (2 * c.size + 11)) then
-        opAnd 2
-      else opOr 0
-    else opOr 0
-  wire N a b c _ j :=
-    if decide (a = 0) then wire4 N 17 1 b j 0
-    else if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0
-    else wire4 N 7 3 N c 0
-  hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
-  hop := by space [invRatBit]
-  hwire := by space
-
-/-- Gate-layer specification for layer `19` of `maxTC`. -/
-@[expose] def layer19 : GateLayer 19 where
-  opCode N a b _ _ :=
-    if decide (a = 0) then (if decide (2 * b + 1 < N) then opAnd 2 else opOr 0)
-    else if decide (a = 1) || decide (a = 2) then (if decide (b < N) then opOr N else opOr 0)
-    else opOr 0
-  wire N a b _ _ j :=
-    if decide (a = 0) then
-      if decide (j = 0) then wire4 N 1 0 (2 * b) 0 0 else wire4 N 18 0 b 0 0
-    else if decide (a = 1) then wire4 N 18 1 b j 0
-    else wire4 N 18 2 b j 0
-  hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
-  hop := by space
-  hwire := by space
-
-/-- Gate-layer specification for layer `20` of `maxTC`. -/
-@[expose] def layer20 : GateLayer 20 where
-  opCode N a _ _ _ := if decide (a < 3) then opOr N else opOr 0
-  wire N a _ _ _ j :=
-    if decide (a = 0) then
-      if decide (2 * j + 1 < N) then wire4 N 19 0 j 0 0 else constFalseW N
-    else if decide (a = 1) then wire4 N 19 1 j 0 0
-    else wire4 N 19 2 j 0 0
-  hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by gate_hwires hj
-  hop := by space
-  hwire := by space
-
-/-- Gate-layer specification for layer `21` of `maxTC`. -/
-@[expose] def layer21 (q : MaxTCQuery) : GateLayer 21 where
+@[expose] def layer18 (q : MaxTCQuery) : GateLayer 18 where
   opCode _ a _ _ _ := if decide (a = 0) then opAnd 2 else opOr 0
   wire N _ _ _ _ j :=
-    if decide (j = 0) then
-      match q.bound? with
-      | some _ => wire4 N 17 0 0 0 0
-      | none => wire4 N 12 0 0 0 0
+    if decide (j = 0) then constTrueW N
     else match q with
-      | .shape | .shapeB _ => wire4 N 15 1 0 0 0
-      | .indicatorLen => wire4 N 15 2 0 0 0
-      | .indicatorBit => wire4 N 15 3 0 0 0
-      | .boundedLen _ => wire4 N 17 2 0 0 0
-      | .boundedBit _ => wire4 N 20 0 0 0 0
-      | .initBit | .boundedInitBit _ => wire4 N 20 1 0 0 0
-      | .initLen | .boundedInitLen _ => wire4 N 20 2 0 0 0
+      | .shape => wire4 N 15 0 0 0 0
+      | .indicatorLen | .indicatorBit => wire4 N 16 1 0 0 0
+      | .initLen | .initBit => wire4 N 17 2 0 0 0
+      | .paramLen | .paramBit => wire4 N 17 3 0 0 0
   hop_bound _ _ _ _ _ := by gate_hop_bound
-  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases q <;> dsimp only [MaxTCQuery.bound?] <;> gate_hwires hj
+  hwires _ _ _ _ _ _ _ _ _ _ hj := by cases q <;> gate_hwires hj
   hop := by space
-  hwire := by cases q <;> dsimp only [MaxTCQuery.bound?] <;> space
+  hwire := by cases q <;> space
 
 /-- Dispatch table mapping layer index `l` to its `GateLayer`. -/
 def getLayer (q : MaxTCQuery) (l : ℕ) : Σ k, GateLayer k :=
   match l with
-  | 0 => ⟨0, layer0⟩ | 1 => ⟨1, layer1⟩ | 2 => ⟨2, layer2⟩ | 3 => ⟨3, layer3⟩
+  | 0 => ⟨0, layer0⟩ | 1 => ⟨1, layer1⟩ | 2 => ⟨2, layer2⟩ | 3 => ⟨3, layer3 q.isVec⟩
   | 4 => ⟨4, layer4⟩ | 5 => ⟨5, layer5⟩ | 6 => ⟨6, layer6⟩ | 7 => ⟨7, layer7⟩
-  | 8 => ⟨8, layer8 q.bound?⟩ | 9 => ⟨9, layer9 q.bound?⟩ | 10 => ⟨10, layer10 q.bound?⟩
-  | 11 => ⟨11, layer11⟩ | 12 => ⟨12, layer12⟩ | 13 => ⟨13, layer13⟩
-  | 14 => ⟨14, layer14⟩ | 15 => ⟨15, layer15⟩ | 16 => ⟨16, layer16⟩
-  | 17 => ⟨17, layer17⟩ | 18 => ⟨18, layer18⟩ | 19 => ⟨19, layer19⟩
-  | 20 => ⟨20, layer20⟩ | _ => ⟨21, layer21 q⟩
+  | 8 => ⟨8, layer8⟩ | 9 => ⟨9, layer9⟩ | 10 => ⟨10, layer10⟩ | 11 => ⟨11, layer11⟩
+  | 12 => ⟨12, layer12⟩ | 13 => ⟨13, layer13 q.isBit⟩ | 14 => ⟨14, layer14 q.isBit⟩
+  | 15 => ⟨15, layer15⟩ | 16 => ⟨16, layer16⟩ | 17 => ⟨17, layer17⟩ | _ => ⟨18, layer18 q⟩
 
 /-- Equation lemma for `getLayer q 0`. -/
 theorem getLayer_0 (q : MaxTCQuery) : getLayer q 0 = ⟨0, layer0⟩ := by rfl
@@ -763,7 +620,7 @@ theorem getLayer_1 (q : MaxTCQuery) : getLayer q 1 = ⟨1, layer1⟩ := by rfl
 /-- Equation lemma for `getLayer q 2`. -/
 theorem getLayer_2 (q : MaxTCQuery) : getLayer q 2 = ⟨2, layer2⟩ := by rfl
 /-- Equation lemma for `getLayer q 3`. -/
-theorem getLayer_3 (q : MaxTCQuery) : getLayer q 3 = ⟨3, layer3⟩ := by rfl
+theorem getLayer_3 (q : MaxTCQuery) : getLayer q 3 = ⟨3, layer3 q.isVec⟩ := by rfl
 /-- Equation lemma for `getLayer q 4`. -/
 theorem getLayer_4 (q : MaxTCQuery) : getLayer q 4 = ⟨4, layer4⟩ := by rfl
 /-- Equation lemma for `getLayer q 5`. -/
@@ -773,19 +630,19 @@ theorem getLayer_6 (q : MaxTCQuery) : getLayer q 6 = ⟨6, layer6⟩ := by rfl
 /-- Equation lemma for `getLayer q 7`. -/
 theorem getLayer_7 (q : MaxTCQuery) : getLayer q 7 = ⟨7, layer7⟩ := by rfl
 /-- Equation lemma for `getLayer q 8`. -/
-theorem getLayer_8 (q : MaxTCQuery) : getLayer q 8 = ⟨8, layer8 q.bound?⟩ := by rfl
+theorem getLayer_8 (q : MaxTCQuery) : getLayer q 8 = ⟨8, layer8⟩ := by rfl
 /-- Equation lemma for `getLayer q 9`. -/
-theorem getLayer_9 (q : MaxTCQuery) : getLayer q 9 = ⟨9, layer9 q.bound?⟩ := by rfl
+theorem getLayer_9 (q : MaxTCQuery) : getLayer q 9 = ⟨9, layer9⟩ := by rfl
 /-- Equation lemma for `getLayer q 10`. -/
-theorem getLayer_10 (q : MaxTCQuery) : getLayer q 10 = ⟨10, layer10 q.bound?⟩ := by rfl
+theorem getLayer_10 (q : MaxTCQuery) : getLayer q 10 = ⟨10, layer10⟩ := by rfl
 /-- Equation lemma for `getLayer q 11`. -/
 theorem getLayer_11 (q : MaxTCQuery) : getLayer q 11 = ⟨11, layer11⟩ := by rfl
 /-- Equation lemma for `getLayer q 12`. -/
 theorem getLayer_12 (q : MaxTCQuery) : getLayer q 12 = ⟨12, layer12⟩ := by rfl
 /-- Equation lemma for `getLayer q 13`. -/
-theorem getLayer_13 (q : MaxTCQuery) : getLayer q 13 = ⟨13, layer13⟩ := by rfl
+theorem getLayer_13 (q : MaxTCQuery) : getLayer q 13 = ⟨13, layer13 q.isBit⟩ := by rfl
 /-- Equation lemma for `getLayer q 14`. -/
-theorem getLayer_14 (q : MaxTCQuery) : getLayer q 14 = ⟨14, layer14⟩ := by rfl
+theorem getLayer_14 (q : MaxTCQuery) : getLayer q 14 = ⟨14, layer14 q.isBit⟩ := by rfl
 /-- Equation lemma for `getLayer q 15`. -/
 theorem getLayer_15 (q : MaxTCQuery) : getLayer q 15 = ⟨15, layer15⟩ := by rfl
 /-- Equation lemma for `getLayer q 16`. -/
@@ -793,28 +650,22 @@ theorem getLayer_16 (q : MaxTCQuery) : getLayer q 16 = ⟨16, layer16⟩ := by r
 /-- Equation lemma for `getLayer q 17`. -/
 theorem getLayer_17 (q : MaxTCQuery) : getLayer q 17 = ⟨17, layer17⟩ := by rfl
 /-- Equation lemma for `getLayer q 18`. -/
-theorem getLayer_18 (q : MaxTCQuery) : getLayer q 18 = ⟨18, layer18⟩ := by rfl
-/-- Equation lemma for `getLayer q 19`. -/
-theorem getLayer_19 (q : MaxTCQuery) : getLayer q 19 = ⟨19, layer19⟩ := by rfl
-/-- Equation lemma for `getLayer q 20`. -/
-theorem getLayer_20 (q : MaxTCQuery) : getLayer q 20 = ⟨20, layer20⟩ := by rfl
-/-- Equation lemma for `getLayer q 21`. -/
-theorem getLayer_21 (q : MaxTCQuery) : getLayer q 21 = ⟨21, layer21 q⟩ := by rfl
+theorem getLayer_18 (q : MaxTCQuery) : getLayer q 18 = ⟨18, layer18 q⟩ := by rfl
 
-private theorem getLayer_fst_eq (q : MaxTCQuery) {l : ℕ} (hl : l < 22) :
+private theorem getLayer_fst_eq (q : MaxTCQuery) {l : ℕ} (hl : l < 19) :
     (getLayer q l).1 = l := by
   rcases l with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-    _ | _ | _ | _ | l <;> first | omega | rfl
-
-private theorem getLayer_ge_21 (q : MaxTCQuery) {l : ℕ} (hl : 21 ≤ l) :
-    getLayer q l = ⟨21, layer21 q⟩ := by
-  rcases l with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
     _ | l <;> first | omega | rfl
 
-private theorem getLayer_min (q : MaxTCQuery) (l : ℕ) : getLayer q (min l 21) = getLayer q l := by
-  by_cases hl : l ≤ 21
+private theorem getLayer_ge_18 (q : MaxTCQuery) {l : ℕ} (hl : 18 ≤ l) :
+    getLayer q l = ⟨18, layer18 q⟩ := by
+  rcases l with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+    l <;> first | omega | rfl
+
+private theorem getLayer_min (q : MaxTCQuery) (l : ℕ) : getLayer q (min l 18) = getLayer q l := by
+  by_cases hl : l ≤ 18
   · rw [Nat.min_eq_left hl]
-  · rw [Nat.min_eq_right (by omega), getLayer_21, getLayer_ge_21 q (by omega)]
+  · rw [Nat.min_eq_right (by omega), getLayer_18, getLayer_ge_18 q (by omega)]
 
 /-- Layer index decoded from gate index `g`. -/
 @[expose] def layerIdx (g N : ℕ) : ℕ := g / stride4 N
@@ -849,12 +700,12 @@ theorem coord_lt (g N : ℕ) :
   rw [Nat.div_lt_iff_lt_mul (by positivity)]
   simpa [Nat.mul_assoc] using hmod
 
-private theorem maxTC_wire_bounds (q : MaxTCQuery) (N g : ℕ) (hg : g < 22 * stride4 N)
+private theorem maxTC_wire_bounds (q : MaxTCQuery) (N g : ℕ) (hg : g < 19 * stride4 N)
     (j : ℕ) (hj : j < (maxTCOp q N g).arity) :
     maxTCWireAt q N g j < N + g ∧
       (N ≤ maxTCWireAt q N g j → layerIdx (maxTCWireAt q N g j - N) N < layerIdx g N) := by
   have hs_pos : 0 < stride4 N := stride4_pos N
-  have hl : layerIdx g N < 22 :=
+  have hl : layerIdx g N < 19 :=
     (Nat.div_lt_iff_lt_mul hs_pos).mpr (by simpa [Nat.mul_comm] using hg)
   obtain ⟨ha, hb, hc, hd⟩ := coord_lt g N
   dsimp [maxTCOp, GateLayer.op] at hj
@@ -897,25 +748,25 @@ private theorem dispatchLayer {α β : Type} {encA : α ↪ List Bool} {encB : �
     (hext : ComputableInSpaceWithOutput extract encB (encProd encA encNat)
       fun p => (encB p).length)
     (layer : ℕ → α → ℕ)
-    (hlayer : ∀ l ≤ 21, ComputableInSpaceWithOutput (layer l) encA encNat
+    (hlayer : ∀ l ≤ 18, ComputableInSpaceWithOutput (layer l) encA encNat
       fun v => (encA v).length)
-    (f : β → ℕ) (hf : ∀ p, f p = layer (min (extract p).2 21) (extract p).1) :
+    (f : β → ℕ) (hf : ∀ p, f p = layer (min (extract p).2 18) (extract p).1) :
     ComputableInSpaceWithOutput f encB encNat fun p => (encB p).length := by
-  have hdisp : ComputableInSpaceWithOutput (fun v : α × ℕ => layer (min v.2 21) v.1)
+  have hdisp : ComputableInSpaceWithOutput (fun v : α × ℕ => layer (min v.2 18) v.1)
       (encProd encA encNat) encNat fun v => (encProd encA encNat v).length := by
-    let fs : List (α → ℕ) := (List.range 21).map layer
+    let fs : List (α → ℕ) := (List.range 18).map layer
     refine (ComputableInSpaceWithOutput.dispatch (encIn := encProd encA encNat) (encB := encNat)
-      fs (layer 21) (fun (g : α → ℕ) (v : α × ℕ) => g v.1) (fun g hg => ?_)
+      fs (layer 18) (fun (g : α → ℕ) (v : α × ℕ) => g v.1) (fun g hg => ?_)
       (ComputableInSpaceWithOutput.snd encA encNat)).of_enc_eq fun v => ?_
     · rcases List.mem_cons.mp hg with rfl | hmem
-      · have h21 := hlayer 21 le_rfl
+      · have h18 := hlayer 18 le_rfl
         space
       · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hmem
         have hl' := hlayer l (List.mem_range.mp hl).le
         space
     · apply congrArg encNat
       dsimp only [fs]
-      by_cases hl : v.2 < 21
+      by_cases hl : v.2 < 18
       · rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hl,
           Option.map_some, Option.getD_some, Nat.min_eq_left hl.le]
       · rw [List.getD_eq_getElem?_getD, List.getElem?_map,
@@ -933,7 +784,9 @@ private theorem maxTC_hopCode (q : MaxTCQuery) :
       coordD p.2 p.1)), layerIdx p.2 p.1))
     (ComputableInSpaceWithOutput.budget_prod extractU5_inSpace (by space [layerIdx, stride4]))
     (fun l u => (getLayer q l).2.opCode u.1.1 u.1.2 u.2.1.1 u.2.1.2 u.2.2)
-    (fun l _ => (getLayer q l).2.hop) _ fun p => by dsimp only; rw [getLayer_min]
+    (fun l _ => (getLayer q l).2.hop) _ fun p => by
+      dsimp only
+      rw [getLayer_min]
 
 private theorem maxTC_hopNum (q : MaxTCQuery) :
     ComputableInSpaceWithOutput (fun p : ℕ × ℕ => (maxTCOp q p.1 p.2).toNat)
@@ -965,23 +818,27 @@ private theorem maxTC_hwireAt (q : MaxTCQuery) :
           fun p => (encProd (encProd encNat encNat) encNat p).length)
       space [layerIdx, stride4])
     (fun l v => (getLayer q l).2.wire v.1.1.1 v.1.1.2 v.1.2.1.1 v.1.2.1.2 v.1.2.2 v.2)
-    (fun l _ => (getLayer q l).2.hwire) _ fun p => by dsimp only [maxTCWireAt]; rw [getLayer_min]
+    (fun l _ => (getLayer q l).2.hwire) _ fun p => by
+      dsimp only [maxTCWireAt]
+      rw [getLayer_min]
 
-/-- Shared 22-layer `TC⁰` specification for `MaxTCQuery`, exposing layer `l` (default `21`). -/
-def maxTC (q : MaxTCQuery) (l : ℕ := 21) : LayeredTCSpec 22 where
-  numG N := 22 * stride4 N
+/-- Shared 19-layer `TC⁰` specification for `MaxTCQuery`, exposing layer `l` (default `18`). -/
+def maxTC (q : MaxTCQuery) (l : ℕ := 18) : LayeredTCSpec 19 where
+  numG N := 19 * stride4 N
   maxSlot N := 8 * N + 25
-  outW N := wire4 N (min l 21) 0 0 0 0
+  outW N := wire4 N (min l 18) 0 0 0 0
   op := maxTCOp q
   wireAt := maxTCWireAt q
   layer N g := layerIdx g N + 1
-  polyG := by dsimp [stride4]; fun_prop
+  polyG := by
+    dsimp [stride4]
+    fun_prop
   polyS := by fun_prop
   outW_lt N := by
     have hp : pack4 N 0 0 0 0 < stride4 N :=
       pack4_lt_stride4 (by omega) (by omega) (by omega) (by omega)
-    have hmul : min l 21 * stride4 N ≤ 21 * stride4 N :=
-      Nat.mul_le_mul_right _ (Nat.min_le_right l 21)
+    have hmul : min l 18 * stride4 N ≤ 18 * stride4 N :=
+      Nat.mul_le_mul_right _ (Nat.min_le_right l 18)
     dsimp [wire4]
     omega
   wireAt_lt N g j := (maxTC_wire_bounds q N g.val g.isLt j.val j.isLt).1
@@ -999,10 +856,10 @@ def maxTC (q : MaxTCQuery) (l : ℕ := 21) : LayeredTCSpec 22 where
   hwireAt := maxTC_hwireAt q
 
 /-- Gate-count accessor for `maxTC q l`. -/
-theorem maxTC_numG (q : MaxTCQuery) (l N : ℕ) : (maxTC q l).numG N = 22 * stride4 N := by rfl
+theorem maxTC_numG (q : MaxTCQuery) (l N : ℕ) : (maxTC q l).numG N = 19 * stride4 N := by rfl
 
-/-- Output-wire accessor for `maxTC q l` when `l ≤ 21`. -/
-theorem maxTC_outW (q : MaxTCQuery) {l : ℕ} (hl : l ≤ 21) (N : ℕ) :
+/-- Output-wire accessor for `maxTC q l` when `l ≤ 18`. -/
+theorem maxTC_outW (q : MaxTCQuery) {l : ℕ} (hl : l ≤ 18) (N : ℕ) :
     (maxTC q l).outW N = wire4 N l 0 0 0 0 := by
   dsimp [maxTC]
   rw [Nat.min_eq_left hl]

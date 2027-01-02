@@ -9,15 +9,17 @@ Springer, 1997 (`RozenbergSalomaa1997`). Page locators below use the printed num
 - [Volume II, Linear Modeling: Background and Application](https://link.springer.com/book/10.1007/978-3-662-07675-0) ([scan](https://faculty.sist.shanghaitech.edu.cn/faculty/songfu/course/spring2018/CS131/Handbook-Formal-languages/2.pdf), SHA-256 `cf68ad2a00723dffa55e8b7d2751b98070aadc240e6a49ae2f91bd49d40242bd`).
 - [Volume III, Beyond Words](https://link.springer.com/book/10.1007/978-3-642-59126-6) ([scan](https://faculty.sist.shanghaitech.edu.cn/faculty/songfu/course/spring2018/CS131/Handbook-Formal-languages/3.pdf), SHA-256 `fdcae6e1b4dca4350dd03f02290f678899c84de4428fa8851eb9248f8597f4fa`).
 
-**Scope.** This audit tracks 29 selected reusable statements across the three volumes (21 covered
-directly, 2 covered with documented source corrections, and 6 partial). Because it audits a selected
-sample rather than every numbered item, it is kept standalone (not pooled into the cross-book
-`Books` scorecard denominators). Chapters audited item by item are in
-[rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md), which
-the `Books` scorecard does count; Chapters I.2 and I.8 are there (Chapter I.8, *Codes*, in
-[its own section](rozenberg-salomaa-1997-audited-chapters.md#chapter-8-i8-codes)). Consecutive
-chapter numbers (I: 1–12, II: 13–23, III: 24–33) are listed alongside the original volume and
-chapter in each heading. See also the companion section map for Chapter II.9 in
+**Scope.** This audit tracks a selected sample of reusable statements across the three volumes. The
+item rows below are authoritative; no second disposition tally is maintained. Because this is a
+selected sample rather than a full numbered-item audit, it stays outside the cross-book `Books`
+scorecard denominators. Chapters audited item by item are in
+[rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md), which the
+`Books` scorecard does count; Chapters I.2, I.6 and I.8 are there (Chapter I.6, *Combinatorics of
+Words*, and Chapter I.8, *Codes*, in their own sections:
+[I.6](rozenberg-salomaa-1997-audited-chapters.md#chapter-6-i6-combinatorics-of-words),
+[I.8](rozenberg-salomaa-1997-audited-chapters.md#chapter-8-i8-codes)). Consecutive chapter numbers
+(I: 1–12, II: 13–23, III: 24–33) are listed alongside the original volume and chapter in each
+heading. See also the companion section map for Chapter II.9 in
 [handbook-2-9-automata-for-matching-patterns.md](handbook-2-9-automata-for-matching-patterns.md) and
 the [Handbook project issue](https://github.com/cslib-community/cslib-frontier/issues/9974), which
 tracks all 33 chapters and remaining targets.
@@ -44,7 +46,7 @@ identifies the covered portion together with any remaining hypothesis, model, or
 
 | Item | Kind | Page | Disposition & Lean mapping |
 | --- | --- | --- | --- |
-| I ch. 4 Theorem 2.8, Context-sensitive grammars and linear-bounded automata | Theorem | 193 | **Covered.** `Cslib.Language.isContextSensitive_iff_isLinearBounded`, `Cslib.Language.isNoncontracting_iff_isLinearBounded`, `Cslib.Language.isContextSensitive_iff_isExactLinearBounded`, and `Cslib.Language.isNoncontracting_iff_isExactLinearBounded` in [ContextSensitive.lean](../CslibFrontier/Computability/Languages/ContextSensitive.lean) prove the bidirectional equivalence over finite alphabets for endmarked nondeterministic LBAs in [LinearBoundedAutomaton.lean](../CslibFrontier/Computability/Languages/ContextSensitive/LinearBoundedAutomaton.lean) and exact-space LBAs via tape compression (`Cslib.LinearBoundedAutomaton.compress_runsInSpace`, `Cslib.LinearBoundedAutomaton.exists_exactSpace`, `Cslib.Language.isLinearBounded_iff_isExactLinearBounded`) in [TapeCompression.lean](../CslibFrontier/Computability/Languages/ContextSensitive/TapeCompression.lean) using exact `w.length` work-tape cells for every nonempty word `w ≠ []` and `1` cell on `w = []` (the minimum allowed by `Turing.MultiTapeNTM.RunsInSpace.numTapes_le`; [#14887](https://github.com/cslib-community/cslib-frontier/issues/14887), [#14851](https://github.com/cslib-community/cslib-frontier/issues/14851)). |
+| I ch. 4 Theorem 2.8, Context-sensitive grammars and linear-bounded automata | Theorem | 193 | **Covered.** `Cslib.Language.isContextSensitive_iff_isLinearBounded`, `Cslib.Language.isNoncontracting_iff_isLinearBounded`, `Cslib.Language.isContextSensitive_iff_isExactLinearBounded`, and `Cslib.Language.isNoncontracting_iff_isExactLinearBounded` in [ContextSensitive.lean](../CslibFrontier/Computability/Languages/ContextSensitive.lean) prove the bidirectional equivalence over finite alphabets for endmarked nondeterministic LBAs in [LinearBoundedAutomaton.lean](../CslibFrontier/Computability/Languages/ContextSensitive/LinearBoundedAutomaton.lean) and exact-space LBAs via tape compression (`Cslib.LinearBoundedAutomaton.compress_runsInSpace`, `Cslib.LinearBoundedAutomaton.exists_exactSpace`, `Cslib.Language.isLinearBounded_iff_isExactLinearBounded`) in [TapeCompression.lean](../CslibFrontier/Computability/Languages/ContextSensitive/TapeCompression.lean) using exact `w.length` work-tape cells for every nonempty word `w ≠ []` and `1` cell on `w = []` (the minimum allowed by `Turing.MultiTapeNTM.RunsInSpace.le`; [#14887](https://github.com/cslib-community/cslib-frontier/issues/14887), [#14851](https://github.com/cslib-community/cslib-frontier/issues/14851)). |
 
 ## Chapter 5: I.5 L Systems
 

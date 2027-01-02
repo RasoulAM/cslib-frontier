@@ -23,11 +23,15 @@ import Mathlib.Tactic.Linarith
 * `Cslib.ForMathlib.Real.le_pow_ceil_logb`, `Cslib.ForMathlib.Real.pow_ceil_logb_le_mul`,
   `Cslib.ForMathlib.Real.ceil_logb_lt`: for `b > 1` and `x ≥ 1`, `k = ⌈log_b x⌉` satisfies
   `x ≤ bᵏ ≤ b x` and `k < (x - 1) / ln b + 1`.
+* `Cslib.ForMathlib.Real.tendsto_log_natCast_atTop`,
+  `Cslib.ForMathlib.Real.tendsto_exp_neg_mul_log_natCast`: `log N → ∞` and
+  `exp (-γ * log N) → 0` for `γ > 0` along `ℕ`.
 -/
 
 public section
 
-open Real
+open Filter Real
+open scoped Topology
 
 namespace Cslib.ForMathlib.Real
 
@@ -85,5 +89,16 @@ theorem ceil_logb_lt {b x : ℝ} (hb : 1 < b) (hx : 1 ≤ x) :
   have h : logb b x ≤ (x - 1) / log b :=
     div_le_div_of_nonneg_right (log_le_sub_one_of_pos (by linarith)) (log_pos hb).le
   linarith
+
+/-- `log (N : ℝ) → ∞` as `N → ∞`. -/
+theorem tendsto_log_natCast_atTop :
+    Tendsto (fun N : ℕ => log (N : ℝ)) atTop atTop :=
+  tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+
+/-- `exp (-γ * log (N : ℝ)) → 0` as `N → ∞` for every `γ > 0`. -/
+theorem tendsto_exp_neg_mul_log_natCast {γ : ℝ} (hγ : 0 < γ) :
+    Tendsto (fun N : ℕ => exp (-γ * log (N : ℝ))) atTop (𝓝 0) :=
+  tendsto_exp_atBot.comp
+    (tendsto_log_natCast_atTop.const_mul_atTop_of_neg (neg_lt_zero.mpr hγ))
 
 end Cslib.ForMathlib.Real

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Combinatorics.WeightedCut.Contraction
 public import CslibFrontier.Foundations.Combinatorics.WeightedCut.MAOrdering
+import CslibFrontier.Foundations.Data.Fin.Decode
 
 /-!
 # The Stoer–Wagner minimum cut algorithm
@@ -41,6 +42,8 @@ A machine-checked `O(n³)` running-time certificate for the dense array implemen
 * `Cslib.Algorithms.Lean.StoerWagner.run`: the phases on the supervertices of a contraction.
 * `Cslib.Algorithms.Lean.StoerWagner.stoerWagner`: the algorithm, answering one side of a minimum
   cut and its weight.
+* `Cslib.Algorithms.Lean.StoerWagner.stoerWagnerImpl`: flat-array compiled implementation of
+  `stoerWagner`.
 
 ## Main results
 
@@ -53,6 +56,8 @@ A machine-checked `O(n³)` running-time certificate for the dense array implemen
 * `Cslib.Algorithms.Lean.StoerWagner.run_spec`,
   `Cslib.Algorithms.Lean.StoerWagner.stoerWagner_spec`: the algorithm answers a non-trivial cut of
   minimum weight, and its weight.
+* `Cslib.Algorithms.Lean.StoerWagner.stoerWagner_eq_stoerWagnerImpl`: unconditional `@[csimp]`
+  equality between `stoerWagner` and `stoerWagnerImpl`.
 
 ## Limitations
 
@@ -266,5 +271,261 @@ theorem stoerWagner_spec {n : ℕ} (hn : 2 ≤ n) {W : Fin n → Fin n → ℕ} 
   obtain _ | _ | n := n <;> try omega
   obtain ⟨h1, h2, h3⟩ := run_spec n (isContractionOf_id hW)
   exact ⟨h1, (congrArg Nat.cast h2).trans h3, h3⟩
+
+/-! ### Compiled implementation -/
+
+/-- The last two vertices `(s, t)` selected by a maximum adjacency search phase. -/
+private structure MAPair where
+  /-- Second-to-last selected vertex `s`. -/
+  s : ℕ
+  /-- Last selected vertex `t`. -/
+  t : ℕ
+
+/-- Snapshot of a candidate phase cut: the supervertex assignment array, the singleton supervertex
+index forming one side of the cut, and the cut weight. -/
+private structure BestCut (n : ℕ) where
+  /-- Supervertex assignment at the phase achieving `weight`. -/
+  part : Vector ℕ n
+  /-- Supervertex index forming one side of the cut. -/
+  target : ℕ
+  /-- Weight of the cut. -/
+  weight : ℕ
+
+private def BestCut.toCutResult {n : ℕ} (b : BestCut n) : CutResult n :=
+  ⟨Finset.univ.filter fun v : Fin n => b.part[v.val] = b.target, b.weight⟩
+
+private def updateBest {n : ℕ} (best : Option (BestCut n)) (cand : BestCut n) : BestCut n :=
+  match best with
+  | none => cand
+  | some b => if cand.weight ≤ b.weight then cand else b
+
+private def initMat {n : ℕ} (hn : 0 < n) (W : Fin n → Fin n → ℕ) : Vector ℕ (n * n) :=
+  (Vector.finRange (n * n)).map fun idx =>
+    W ⟨idx.val / n, Nat.div_lt_of_lt_mul idx.isLt⟩ ⟨idx.val % n, Nat.mod_lt _ hn⟩
+
+private def maPickGo {m : ℕ} (used : Vector Bool m) (key : Vector ℕ m)
+    (i bestIdx bestKey : ℕ) : ℕ :=
+  if hi : i < m then
+    if used[i] then
+      maPickGo used key (i + 1) bestIdx bestKey
+    else if bestIdx == m || bestKey < key[i] then
+      maPickGo used key (i + 1) i key[i]
+    else
+      maPickGo used key (i + 1) bestIdx bestKey
+  else
+    bestIdx
+termination_by m - i
+
+private def maUpdate {m : ℕ} (w : Vector ℕ (m * m)) (v : ℕ) (hv : v < m)
+    (key : Vector ℕ m) : Vector ℕ m :=
+  let rowOff := m * v
+  Nat.fold m (fun y hy k => k.set y (k[y] + w[rowOff + y]'(Nat.mul_add_lt_mul_of_lt_of_lt hv hy)))
+    key
+
+private def maPhaseGo {m : ℕ} (w : Vector ℕ (m * m))
+    (used : Vector Bool m) (key : Vector ℕ m) (prev curr : ℕ) : ℕ → MAPair
+  | 0 => ⟨prev, curr⟩
+  | fuel + 1 =>
+    let v := maPickGo used key 0 m 0
+    if hv : v < m then
+      maPhaseGo w (used.set v true) (maUpdate w v hv key) curr v fuel
+    else
+      ⟨prev, curr⟩
+
+private def rowSum {m : ℕ} (w : Vector ℕ (m * m)) (t : ℕ) (ht : t < m) : ℕ :=
+  let rowOff := m * t
+  Fin.foldl m (fun acc j => acc + w[rowOff + j.val]'(Nat.mul_add_lt_mul_of_lt_of_lt ht j.isLt)) 0
+
+private def contractMat {m : ℕ} (hm : 0 < m) (w : Vector ℕ ((m + 1) * (m + 1))) (s t : ℕ)
+    (hs : s < m + 1) (ht : t < m + 1) : Vector ℕ (m * m) :=
+  let m1 := m + 1
+  let sOff := m1 * s
+  let tOff := m1 * t
+  (Vector.finRange (m * m)).map fun idx =>
+    let i := idx.val / m
+    let j := idx.val % m
+    have hi : i < m := Nat.div_lt_of_lt_mul idx.isLt
+    have hj : j < m := Nat.mod_lt _ hm
+    let ei := if i = t then m else i
+    let ej := if j = t then m else j
+    have hei : ei < m1 := by grind
+    have hej : ej < m1 := by grind
+    if ei = ej then 0
+    else if ei = s then
+      w[sOff + ej]'(Nat.mul_add_lt_mul_of_lt_of_lt hs hej) +
+        w[tOff + ej]'(Nat.mul_add_lt_mul_of_lt_of_lt ht hej)
+    else if ej = s then
+      w[m1 * ei + s]'(Nat.mul_add_lt_mul_of_lt_of_lt hei hs) +
+        w[m1 * ei + t]'(Nat.mul_add_lt_mul_of_lt_of_lt hei ht)
+    else
+      w[m1 * ei + ej]'(Nat.mul_add_lt_mul_of_lt_of_lt hei hej)
+
+private def runLoop {n : ℕ} : (k : ℕ) → Vector ℕ ((k + 2) * (k + 2)) → Vector ℕ n →
+    Option (BestCut n) → BestCut n
+  | 0, w, part, best =>
+    updateBest best ⟨part, 1, rowSum w 1 (by omega)⟩
+  | k + 1, w, part, best =>
+    let st := maPhaseGo w (Vector.replicate (k + 3) false) (Vector.replicate (k + 3) 0) 0 0 (k + 3)
+    if hst : st.s < k + 3 ∧ st.t < k + 3 then
+      let best' := some (updateBest best ⟨part, st.t, rowSum w st.t hst.2⟩)
+      let w' := contractMat (by omega) w st.s st.t hst.1 hst.2
+      let part' := part.map fun px =>
+        let px' := if px == st.t then st.s else px
+        if px' == k + 2 then st.t else px'
+      runLoop k w' part' best'
+    else
+      updateBest best ⟨part, 0, 0⟩
+
+/-- Compiled flat-array implementation of `stoerWagner` performing `O(n³)` integer additions and
+array operations (separate from arbitrary-precision `Nat` bit-length growth). -/
+def stoerWagnerImpl : {n : ℕ} → (Fin n → Fin n → ℕ) → CutResult n
+  | 0, _ => ⟨∅, 0⟩
+  | 1, _ => ⟨∅, 0⟩
+  | n + 2, W =>
+    (runLoop n (initMat (by omega) W) (Vector.range (n + 2)) none).toCutResult
+
+private theorem maPickGo_eq {m : ℕ} (used : Vector Bool m) (key : Vector ℕ m) (keyFn : Fin m → ℕ)
+    (hkey : ∀ (y : ℕ) (hy : y < m), key[y] = keyFn ⟨y, hy⟩)
+    (i bestIdx bestKey : ℕ) (hb : bestIdx = m ∨ ∃ h : bestIdx < m, bestKey = key[bestIdx]) :
+    Fin.ofNat? m (maPickGo used key i bestIdx bestKey) =
+      (((List.finRange m).drop i).filter fun x => !used[x.val]).foldl
+        (List.argAux fun b c => keyFn c < keyFn b) (Fin.ofNat? m bestIdx) := by
+  unfold maPickGo
+  by_cases hi : i < m
+  · rw [dite_eq_left hi, List.drop_eq_getElem_cons (by simp [hi]), List.getElem_finRange,
+      Fin.cast_mk]
+    by_cases hu : used[i] = true
+    · simpa [hu] using maPickGo_eq used key keyFn hkey (i + 1) bestIdx bestKey hb
+    · rw [ite_eq_right hu, List.filter_cons_of_pos (by simp [hu]), List.foldl_cons]
+      rcases hb with rfl | ⟨hbm, rfl⟩
+      · simpa [List.argAux, hi] using
+          maPickGo_eq used key keyFn hkey (i + 1) i key[i] (Or.inr ⟨hi, rfl⟩)
+      · by_cases hlt : keyFn ⟨bestIdx, hbm⟩ < keyFn ⟨i, hi⟩
+        · simpa [List.argAux, hi, hbm, Nat.ne_of_lt hbm, hkey, hlt] using
+            maPickGo_eq used key keyFn hkey (i + 1) i key[i] (Or.inr ⟨hi, rfl⟩)
+        · simpa [List.argAux, hi, hbm, Nat.ne_of_lt hbm, hkey, hlt] using
+            maPickGo_eq used key keyFn hkey (i + 1) bestIdx key[bestIdx] (Or.inr ⟨hbm, rfl⟩)
+  · simp [hi, List.drop_eq_nil_of_le (List.length_finRange.le.trans (Nat.le_of_not_lt hi))]
+termination_by m - i
+
+private theorem getElem_maUpdate_aux {m : ℕ} (w : Vector ℕ (m * m)) (v : ℕ) (hv : v < m)
+    (key : Vector ℕ m) :
+    ∀ (d : ℕ) (hd : d ≤ m) (z : ℕ) (hz : z < m),
+      (Nat.fold d (fun y hy k =>
+        k.set y (k[y]'(by omega) +
+          w[m * v + y]'(Nat.mul_add_lt_mul_of_lt_of_lt hv (by omega)))) key)[z] =
+        if z < d then key[z] + w[m * v + z]'(Nat.mul_add_lt_mul_of_lt_of_lt hv hz) else key[z]
+  | 0, _, _, _ => by simp
+  | d + 1, hd, z, hz => by
+    rw [Nat.fold_succ, Vector.getElem_set]
+    have ih := getElem_maUpdate_aux w v hv key d (by omega)
+    split_ifs <;> simp_all <;> omega
+
+private theorem maPhaseGo_eq {m : ℕ} {w : Vector ℕ (m * m)} {W : Fin m → Fin m → ℕ}
+    (hw : ∀ (i j : ℕ) (hi : i < m) (hj : j < m),
+      w[m * i + j]'(Nat.mul_add_lt_mul_of_lt_of_lt hi hj) = W ⟨i, hi⟩ ⟨j, hj⟩) :
+    ∀ (fuel : ℕ) (used : Vector Bool m) (key : Vector ℕ m) (keyFn : Fin m → ℕ)
+      (prev curr : ℕ), (∀ (y : ℕ) (hy : y < m), key[y] = keyFn ⟨y, hy⟩) →
+      maPhaseGo w used key prev curr fuel =
+        let p := lastTwo 0 (prev :: curr ::
+          (maSearch W fuel keyFn ((List.finRange m).filter fun x => !used[x.val])).map Fin.val)
+        ⟨p.1, p.2⟩
+  | 0, _, _, _, _, _, _ => rfl
+  | fuel + 1, used, key, keyFn, prev, curr, hkey => by
+    dsimp only [maPhaseGo]
+    set v := maPickGo used key 0 m 0
+    have harg : Fin.ofNat? m v = ((List.finRange m).filter fun x => !used[x.val]).argmax keyFn := by
+      simpa [List.argmax] using maPickGo_eq used key keyFn hkey 0 m 0 (Or.inl rfl)
+    rw [maSearch, ← harg, Fin.ofNat?]
+    split_ifs with hv
+    · have herase : ((List.finRange m).filter fun x => !used[x.val]).erase ⟨v, hv⟩ =
+          (List.finRange m).filter fun x => !(used.set v true)[x.val] := by
+        rw [((List.nodup_finRange m).filter _).erase_eq_filter, List.filter_filter]
+        exact List.filter_congr fun x _ => by grind [Fin.ext_iff]
+      have hcons (l : List ℕ) : lastTwo 0 (prev :: curr :: v :: l) = lastTwo 0 (curr :: v :: l) :=
+        by rcases h : l.reverse with _ | ⟨x, _ | ⟨y, r⟩⟩ <;> simp [lastTwo, h]
+      simpa only [List.map_cons, herase, hcons] using
+        maPhaseGo_eq hw fuel (used.set v true) (maUpdate w v hv key)
+          (fun y => keyFn y + W ⟨v, hv⟩ y) curr v fun y hy => by
+            simpa [maUpdate, hy, hkey y hy, hw v y hv hy] using
+              getElem_maUpdate_aux w v hv key m le_rfl y hy
+    · rfl
+
+private theorem rowSum_eq {m : ℕ} {w : Vector ℕ (m * m)} {W : Fin m → Fin m → ℕ}
+    (hw : ∀ (i j : ℕ) (hi : i < m) (hj : j < m),
+      w[m * i + j]'(Nat.mul_add_lt_mul_of_lt_of_lt hi hj) = W ⟨i, hi⟩ ⟨j, hj⟩)
+    (t : ℕ) (ht : t < m) : rowSum w t ht = rowDeg W ⟨t, ht⟩ := by
+  rw [rowSum, Fin.foldl_eq_finRange_foldl]
+  simpa [rowDeg, Finset.sum_eq_multiset_sum, Fin.univ_def, List.foldl_map, List.sum_eq_foldl] using
+    congrArg (List.foldl (· + ·) 0) (List.map_congr_left fun j _ => hw t j.val ht j.isLt)
+
+private theorem toCutResult_updateBest {n : ℕ} :
+    ∀ (best : Option (BestCut n)) (cand : BestCut n),
+      (updateBest best cand).toCutResult =
+        match best with
+        | none => cand.toCutResult
+        | some b => if cand.weight ≤ b.weight then cand.toCutResult else b.toCutResult
+  | none, _ => rfl
+  | some _, _ => apply_ite BestCut.toCutResult _ _ _
+
+private theorem runLoop_eq {n : ℕ} :
+    ∀ (k : ℕ) (w : Vector ℕ ((k + 2) * (k + 2))) (arrPart : Vector ℕ n)
+      (best : Option (BestCut n))
+      (W : Fin (k + 2) → Fin (k + 2) → ℕ) (part : Fin n → Fin (k + 2)),
+      (∀ (i j : ℕ) (hi : i < k + 2) (hj : j < k + 2),
+        w[(k + 2) * i + j]'(Nat.mul_add_lt_mul_of_lt_of_lt hi hj) = W ⟨i, hi⟩ ⟨j, hj⟩) →
+      (∀ v : Fin n, arrPart[v.val] = (part v).val) →
+      (runLoop k w arrPart best).toCutResult =
+        match best with
+        | none => run k W part
+        | some b => if (run k W part).weight ≤ b.weight then run k W part else b.toCutResult
+  | 0, w, arrPart, best, W, part, hw, hpart => by
+    rw [runLoop, toCutResult_updateBest, rowSum_eq hw 1 (by omega)]
+    cases best <;> simp [run_zero, BestCut.toCutResult, pullbackCut, hpart, Fin.ext_iff]
+  | k + 1, w, arrPart, best, W, part, hw, hpart => by
+    obtain ⟨p, hp⟩ := exists_eq_append_lastTwo 0 (l := maOrder W)
+      (by simp [(perm_maOrder W).length_eq])
+    set s := (lastTwo 0 (maOrder W)).1
+    set t := (lastTwo 0 (maOrder W)).2
+    have hst_ne : s ≠ t := List.ne_of_not_mem_cons
+      (List.nodup_cons.mp (List.nodup_append.mp (hp ▸ (isMAOrdering_maOrder W).nodup)).2.1).1
+    have hp' : maSearch W (k + 3) (fun _ => 0) (List.finRange (k + 1 + 2)) = p ++ [s, t] := hp
+    have hst_eq : maPhaseGo w (Vector.replicate (k + 3) false) (Vector.replicate (k + 3) 0) 0 0
+        (k + 3) = ⟨s.val, t.val⟩ := by
+      simpa [hp', lastTwo] using maPhaseGo_eq hw (k + 3) (Vector.replicate (k + 3) false)
+        (Vector.replicate (k + 3) 0) (fun _ => 0) 0 0 (fun _ _ => by simp)
+    have hih := runLoop_eq k (contractMat (by omega) w s.val t.val s.isLt t.isLt)
+      (arrPart.map fun px => let px' := if px == t.val then s.val else px
+        if px' == k + 2 then t.val else px')
+      (some (updateBest best ⟨arrPart, t.val, rowDeg W t⟩))
+      (contractMatrix W s t) (contractPart part s t hst_ne)
+      (fun i j hi hj => by
+        simp only [contractMat, Vector.getElem_map, Vector.getElem_finRange,
+          Nat.mul_add_div (by omega : 0 < k + 2), Nat.mul_add_mod, Nat.div_eq_of_lt hj,
+          Nat.mod_eq_of_lt hj, Nat.add_zero, contractMatrix, mergePair, embedCompact]
+        split_ifs <;> grind [Fin.ext_iff, Fin.val_castSucc])
+      (fun v => by
+        simp only [Vector.getElem_map, hpart, contractPart, compactIdx]
+        split_ifs <;> grind [Fin.ext_iff])
+    have hphase : (BestCut.mk arrPart t.val (rowDeg W t)).toCutResult =
+        ⟨pullbackCut part {t}, rowDeg W t⟩ := by
+      simp [BestCut.toCutResult, pullbackCut, hpart, Fin.ext_iff]
+    simp only [runLoop, hst_eq, s.isLt, t.isLt, and_self, ↓reduceDIte, rowSum_eq hw t.val t.isLt,
+      hih, toCutResult_updateBest, hphase]
+    cases best with
+    | none => exact (run_succ W part hp hst_ne).symm
+    | some b =>
+      simp only [updateBest, run_succ W part hp hst_ne]
+      split_ifs <;> grind
+
+/-- Unconditional `@[csimp]` equality replacing `stoerWagner` with the flat-array implementation
+`stoerWagnerImpl` in compiled code. -/
+@[csimp]
+theorem stoerWagner_eq_stoerWagnerImpl : @stoerWagner = @stoerWagnerImpl := by
+  funext n W
+  rcases n with _ | _ | n <;> try rfl
+  exact (runLoop_eq n (initMat (by omega) W) (Vector.range (n + 2)) none W id
+    (fun i j hi hj => by simp [initMat, Nat.mul_add_div (by omega : 0 < n + 2),
+      Nat.div_eq_of_lt hj, Nat.mod_eq_of_lt hj]) fun _ => by simp).symm
 
 end Cslib.Algorithms.Lean.StoerWagner

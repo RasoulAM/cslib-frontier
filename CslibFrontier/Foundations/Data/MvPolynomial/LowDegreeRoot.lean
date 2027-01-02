@@ -300,8 +300,8 @@ theorem lastVariableEquiv_coeff_of_addLast {n : ℕ}
       · simp [hlast, lastVariableEquiv_X_last, lastVariableEquiv_X_castSucc, add_comm]
       · simp [hcast k, lastVariableEquiv_X_castSucc]
   have hj := congrArg (fun q => q.coeff j) (RingHom.congr_fun hhom p)
-  simpa only [AlgHom.toRingHom_eq_coe, RingEquiv.toRingHom_eq_coe, AlgEquiv.coe_toRingEquiv,
-    RingHom.coe_comp, Function.comp_apply, RingHom.coe_coe, Polynomial.coe_mapRingHom,
+  simpa only [AlgHom.toRingHom_eq_ofClass, RingEquiv.toRingHom_eq_ofClass, AlgEquiv.coe_toRingEquiv,
+    RingHom.coe_comp, Function.comp_apply, RingHom.coe_ofClass, Polynomial.coe_mapRingHom,
     Polynomial.coeff_map, Polynomial.taylorAlgHom_apply, Polynomial.taylor_coeff,
     Polynomial.hasseDeriv_map, Polynomial.eval_map, Polynomial.eval₂_C_X] using hj
 

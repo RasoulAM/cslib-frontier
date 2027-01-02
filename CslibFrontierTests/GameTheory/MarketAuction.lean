@@ -10,8 +10,7 @@ module
 public import CslibFrontier.GameTheory.Market.Auction
 public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Data.Fin.VecNotation
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
+import CslibFrontier.GameTheory.Market.Tatonnement
 
 /-!
 # Money-good reduction and Garg–Kapoor auction algorithm: checked client instances
@@ -31,11 +30,16 @@ instances and boundary cases for [Vazirani2007], Sections 5.11–5.12 (pp. 121�
      ![![1, 0], ![0, 1]]`, `utility = ![![1, 4], ![2, 1]]`), a clearing near-optimal allocation
      satisfies `IsApproxEquilibrium`, while giving each agent only their own endowment fails
      `IsApproxEquilibrium (1 / 4)` at uniform prices `![1, 1]`.
-3. **Lemmas 5.23–5.25 and Theorem 5.26 (`auctionAlgorithm_spec`,
-   `auctionAlgorithm_turns_le_real`):**
+3. **Lemmas 5.23-5.25 and combinatorial step towards Theorem 5.26 (`auctionAlgorithm_spec`,
+   `auctionAlgorithm_turns_le_real`, turn/round counters only, not its running-time claim;
+   open under #7789):**
    * Full execution of `auctionAlgorithm` on `asymmetricExchange` at `ε = 1 / 2`, certifying
-     `IsApproxEquilibrium`, budget-feasible `preAllocation`, price bounds `[1, 6]` with some good
-     at price `1`, and the explicit iteration, round, and agent-turn bounds.
+     `IsApproxEquilibrium`, budget-feasible and supply-feasible `preAllocation` achieving
+     `(1 - ε)^2`-optimal utility, the monotone link `preAllocation ≤ allocation` with equality on
+     `i ≠ i₀`, price bounds `[1, 6]` with some good at price `1`, and explicit turn bounds.
+   * Negative witness that replacing `preAllocation` with `0` fails the `(1 - ε)^2` utility clause,
+     plus a client derivation of `ExchangeMarket.IsWeakApproxEquilibrium 4 out.price` directly from
+     `auctionAlgorithm_spec`.
    * Single-good boundary witness `singleGoodExchange` (`Fin 2` agents, `Fin 1` good), where the
      price-at-`1` invariant pins `out.price 0 = 1` identically.
 -/
@@ -187,23 +191,32 @@ theorem asymmetricExchange_noTrade_not_isApproxEquilibrium :
   rw [hutil] at h0
   nlinarith
 
-/-! ### 3. Theorem 5.26 full Garg–Kapoor execution witnesses -/
+/-! ### 3. Combinatorial step towards Theorem 5.26: Garg-Kapoor execution witnesses -/
 
-/-- **Theorem 5.26 witness on `asymmetricExchange` (`ε = 1 / 2`):** `auctionAlgorithm` produces a
-`(1 - 1/2)^2`-approximate equilibrium with budget-feasible pre-redistribution holdings, prices in
-`[1, 6]` with at least one good priced at `1`, and explicit iteration/round/turn bounds. -/
+/-- **Combinatorial step towards Theorem 5.26 witness on `asymmetricExchange` (`ε = 1 / 2`),
+turn/round counters only (not its running-time claim; open under #7789):** `auctionAlgorithm`
+produces a `(1 - 1/2)^2`-approximate equilibrium with budget-feasible, supply-feasible,
+`(1 - 1/2)^2`-optimal pre-redistribution holdings satisfying `preAllocation ≤ allocation` (and
+agreement on `i ≠ 0`), prices in `[1, 6]` with at least one good priced at `1`, and explicit
+combinatorial turn bounds. -/
 theorem asymmetricExchange_auction_witness :
     let out := asymmetricExchange.auctionAlgorithm (1 / 2) [0, 1] 0
     asymmetricExchange.IsApproxEquilibrium (1 / 2) out.allocation out.price ∧
     (∀ i, IsBudgetFeasible out.price
       (asymmetricExchange.toExchangeMarket.income out.price i) (out.preAllocation i)) ∧
+    (∀ i, (1 - (1 / 2 : ℝ)) ^ 2 * asymmetricExchange.optUtility out.price i ≤
+      linearUtility (asymmetricExchange.utility i) (out.preAllocation i)) ∧
+    (∀ g, ∑ i : Fin 2, out.preAllocation i g ≤ 1) ∧
+    (∀ i g, out.preAllocation i g ≤ out.allocation i g) ∧
+    out.allocation 1 = out.preAllocation 1 ∧
     (∀ g, 1 ≤ out.price g ∧ out.price g ≤ 6) ∧
     (∃ g, out.price g = 1) ∧
     out.stats.agentTurns ≤ 2 * out.stats.rounds := by
   have hnodup : ([0, 1] : List (Fin 2)).Nodup := by decide
   have hmem : ∀ k : Fin 2, k ∈ ([0, 1] : List (Fin 2)) := by
-    intro k; rcases fin_two_cases k with rfl | rfl <;> simp
-  obtain ⟨happrox, hfeas, hpr, hone, -, -, hturns⟩ :=
+    intro k
+    rcases fin_two_cases k with rfl | rfl <;> simp
+  obtain ⟨happrox, hfeas, hpreUtil, hpreSup, hmono, heqNe, hpr, hone, -, -, hturns⟩ :=
     auctionAlgorithm_spec (E := asymmetricExchange) (ε := 1 / 2) (by norm_num) (by norm_num)
       hnodup hmem asymmetricExchange_unitSupply asymmetricExchange_endowment_pos
       asymmetricExchange_utility_pos 0
@@ -221,10 +234,69 @@ theorem asymmetricExchange_auction_witness :
       simpa [asymmetricExchange] using this
   have hpmax_eq :
       (1 + (1 / 2 : ℝ)) * (asymmetricExchange.maxUtility / asymmetricExchange.minUtility) = 6 := by
-    rw [hmax, hmin]; norm_num
-  refine ⟨happrox, hfeas, fun g => ?_, hone, by simpa using hturns⟩
+    rw [hmax, hmin]
+    norm_num
+  refine ⟨happrox, hfeas, hpreUtil, hpreSup, hmono, heqNe 1 (by decide), fun g => ?_, hone,
+    by simpa using hturns⟩
   obtain ⟨hlo, hhi⟩ := hpr g
   exact ⟨hlo, by linarith [hpmax_eq]⟩
+
+/-- Negative witness for the pre-allocation utility clause: at the terminating prices `out.price`,
+the zero pre-allocation `fun _ _ => 0` is trivially budget-feasible yet fails the `(1 - 1/2)^2`
+optimal-utility lower bound for trader `0`. -/
+theorem asymmetricExchange_zero_preAllocation_fails_optUtility :
+    let out := asymmetricExchange.auctionAlgorithm (1 / 2) [0, 1] 0
+    (∀ i, IsBudgetFeasible out.price
+      (asymmetricExchange.toExchangeMarket.income out.price i) 0) ∧
+    ¬ ((1 - (1 / 2 : ℝ)) ^ 2 * asymmetricExchange.optUtility out.price 0 ≤
+      linearUtility (asymmetricExchange.utility 0) 0) := by
+  intro out
+  obtain ⟨happrox, -, -, -, -, -, hpr, -, -⟩ := asymmetricExchange_auction_witness
+  have hp0 : 1 ≤ out.price 0 := (hpr 0).1
+  have hp_pos : ∀ g, 0 < out.price g := happrox.1
+  have hinc0 : asymmetricExchange.toExchangeMarket.income out.price 0 = out.price 0 := by
+    rw [ExchangeMarket.income_eq, expenditure_eq_sum, Fin.sum_univ_two]
+    simp [asymmetricExchange]
+  have hbpb : (1 : ℝ) / out.price 0 ≤ asymmetricExchange.maxBangPerBuck out.price 0 := by
+    have := asymmetricExchange.div_price_le_maxBangPerBuck out.price 0 0
+    simpa [asymmetricExchange] using this
+  have hopt : (1 : ℝ) ≤ asymmetricExchange.optUtility out.price 0 := by
+    rw [optUtility_eq, hinc0]
+    have hmul := mul_le_mul_of_nonneg_left hbpb (hp_pos 0).le
+    rw [mul_one_div_cancel (hp_pos 0).ne'] at hmul
+    exact hmul
+  refine ⟨fun i => ⟨fun _ => le_rfl, ?_⟩, ?_⟩
+  · simp only [expenditure_eq_sum, Pi.zero_apply, mul_zero, Finset.sum_const_zero]
+    exact asymmetricExchange.toExchangeMarket.income_nonneg (fun g => (hp_pos g).le) i
+  · simp only [linearUtility_eq_sum, Pi.zero_apply, mul_zero, Finset.sum_const_zero]
+    nlinarith
+
+/-- Client bridge from the strengthened `auctionAlgorithm_spec` to
+`ExchangeMarket.IsWeakApproxEquilibrium`: at `ε = 1 / 2`, `out.preAllocation` certifies
+`IsWeakApproxEquilibrium 4 out.price` (`4 = 1 / (1 - 1/2)^2`). -/
+example :
+    let out := asymmetricExchange.auctionAlgorithm (1 / 2) [0, 1] 0
+    asymmetricExchange.toExchangeMarket.IsWeakApproxEquilibrium 4 out.price := by
+  intro out
+  obtain ⟨happrox, hfeas, hpreUtil, hpreSup, -, -, -, -, -⟩ := asymmetricExchange_auction_witness
+  have hp_pos : ∀ g, 0 < out.price g := happrox.1
+  refine ⟨by norm_num, hp_pos, out.preAllocation, fun i => ?_, fun g => ?_⟩
+  · have hinc_nn : 0 ≤ expenditure out.price (asymmetricExchange.toExchangeMarket.endowment i) :=
+      expenditure_nonneg (fun g => (hp_pos g).le)
+        (asymmetricExchange.toExchangeMarket.endowment_nonneg i)
+    refine ⟨by norm_num, (hfeas i).1, ?_, fun y hy => ?_⟩
+    · have hexp := (hfeas i).2
+      rw [ExchangeMarket.income_eq] at hexp
+      linarith
+    · have hy_le : linearUtility (asymmetricExchange.utility i) y ≤
+          asymmetricExchange.optUtility out.price i :=
+        asymmetricExchange.linearUtility_le_optUtility hp_pos (by
+          rwa [ExchangeMarket.income_eq])
+      have hpre := hpreUtil i
+      simp only [LinearExchangeMarket.toExchangeMarket_utility]
+      linarith
+  · rw [asymmetricExchange_unitSupply g]
+    linarith [hpreSup g]
 
 /-- Single-good boundary exchange market (`2` agents, `1` good): the price-at-`1` invariant forces
 the terminating price to equal `1` identically. -/
@@ -251,7 +323,7 @@ theorem singleGoodExchange_auction_witness :
   have hu : ∀ i : Fin 2, ∀ g : Fin 1, 0 < singleGoodExchange.utility i g := by
     intro i g; rcases fin_two_cases i with rfl | rfl <;> rw [fin_one_eq g] <;>
       simp [singleGoodExchange]
-  obtain ⟨happrox, -, -, ⟨g, hg⟩, -, -, -⟩ :=
+  obtain ⟨happrox, -, -, -, -, -, -, ⟨g, hg⟩, -, -, -⟩ :=
     auctionAlgorithm_spec (E := singleGoodExchange) (ε := 1 / 2) (by norm_num) (by norm_num)
       hnodup hmem hunit hend hu 0
   rw [fin_one_eq g] at hg

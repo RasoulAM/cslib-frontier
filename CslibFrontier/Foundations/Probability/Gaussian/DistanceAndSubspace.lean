@@ -434,89 +434,70 @@ theorem discreteGaussian_mem_properSubspace_le
         (by linarith [gaussianMass_zero_sub_one_nonneg D (1 / r) (one_div_pos.mpr hr)]))
         (by positivity)
 
-private theorem iid_add_eq_bind_right {α : Type*} (μ : PMF α) (a b : ℕ) :
-    Cslib.Probability.PMF.iid μ (a + b) =
-      (Cslib.Probability.PMF.iid μ b).bind fun ys =>
-        (Cslib.Probability.PMF.iid μ a).map (fun zs => Fin.append zs ys) := by
-  classical
-  ext xs
-  let e := (Equiv.prodComm (Fin b → α) (Fin a → α)).trans (Fin.appendEquiv a b)
-  rw [PMF.bind_apply]
-  simp_rw [PMF.map_apply, ← ENNReal.tsum_mul_left, mul_ite, mul_zero]
-  rw [← tsum_prod' (f := fun p : (Fin b → α) × (Fin a → α) =>
-    if xs = Fin.append p.2 p.1 then
-      Cslib.Probability.PMF.iid μ b p.1 * Cslib.Probability.PMF.iid μ a p.2 else 0)]
-  have hiff (p : (Fin b → α) × (Fin a → α)) : (xs = Fin.append p.2 p.1) ↔ p = e.symm xs := by
-    rw [e.eq_symm_apply, eq_comm (a := e p)]
-    rfl
-  simp_rw [hiff, tsum_ite_eq]
-  conv_lhs => rw [← e.apply_symm_apply xs]
-  simp [e, Fin.appendEquiv_apply, Cslib.Probability.PMF.iid_apply, Fin.prod_univ_add, mul_comm]
-
 private theorem iid_sup_span_ne_top_le {α E : Type*} [AddCommGroup E] [Module ℝ E]
     [FiniteDimensional ℝ E] (μ : PMF α) (f : α → E) (c : ℝ≥0∞)
     (hsub : ∀ H : Submodule ℝ E, H ≠ ⊤ → μ.toOuterMeasure {a | f a ∈ H} ≤ c) (m : ℕ) :
     ∀ d : ℕ, ∀ V : Submodule ℝ E, finrank ℝ E - finrank ℝ V ≤ d →
       (Cslib.Probability.PMF.iid μ (m * d)).toOuterMeasure
         {xs : Fin (m * d) → α | V ⊔ Submodule.span ℝ (Set.range (f ∘ xs)) ≠ ⊤} ≤
-        (d : ℝ≥0∞) * c ^ m := by
-  intro d
-  induction d with
-  | zero =>
-    intro V hd
+        (d : ℝ≥0∞) * c ^ m
+  | 0, V, hd => by
     simp [Submodule.eq_top_of_finrank_eq (le_antisymm (Submodule.finrank_le V) (by omega))]
-  | succ d ih =>
-    intro V hd
+  | d + 1, V, hd => by
     by_cases hV : V = ⊤
     · simp [hV]
-    rw [Nat.mul_succ, iid_add_eq_bind_right, PMF.toOuterMeasure_bind_apply]
-    let B : Set (Fin m → α) := {ys | ∀ i, ys i ∈ {a | f a ∈ V}}
-    have hpoint (ys : Fin m → α) :
-        Cslib.Probability.PMF.iid μ m ys *
-          ((Cslib.Probability.PMF.iid μ (m * d)).map (fun zs => Fin.append zs ys)).toOuterMeasure
-            {xs | V ⊔ Submodule.span ℝ (Set.range (f ∘ xs)) ≠ ⊤} ≤
-        B.indicator (Cslib.Probability.PMF.iid μ m) ys +
-          Cslib.Probability.PMF.iid μ m ys * ((d : ℝ≥0∞) * c ^ m) := by
-      by_cases hys : ys ∈ B
-      · rw [Set.indicator_of_mem hys]
-        exact (mul_le_of_le_one_right zero_le
-          (Cslib.Probability.PMF.toOuterMeasure_le_one _ _)).trans le_self_add
-      · rw [Set.indicator_of_notMem hys, zero_add, PMF.toOuterMeasure_map_apply]
-        obtain ⟨i₀, hi₀⟩ : ∃ i, f (ys i) ∉ V := by
-          simpa only [B, Set.mem_ofPred_eq, not_forall] using hys
-        let V' : Submodule ℝ E := V ⊔ Submodule.span ℝ (Set.range (f ∘ ys))
-        have hfin : finrank ℝ V < finrank ℝ V' :=
-          Submodule.finrank_lt_finrank_of_lt <| lt_of_le_of_ne le_sup_left fun hEq =>
-            hi₀ (hEq ▸ Submodule.mem_sup_right (Submodule.subset_span ⟨i₀, rfl⟩))
-        have hpre : (fun zs : Fin (m * d) → α => Fin.append zs ys) ⁻¹'
-              {xs | V ⊔ Submodule.span ℝ (Set.range (f ∘ xs)) ≠ ⊤} =
-            {zs : Fin (m * d) → α | V' ⊔ Submodule.span ℝ (Set.range (f ∘ zs)) ≠ ⊤} := by
-          ext zs
-          simp only [Set.mem_preimage, Set.mem_ofPred_eq, ne_eq, not_iff_not]
-          have hrange : Set.range (f ∘ Fin.append zs ys) =
-              Set.range (f ∘ ys) ∪ Set.range (f ∘ zs) := by
-            ext x
-            simp only [Set.mem_range, Set.mem_union, Function.comp_apply]
-            refine ⟨fun ⟨k, hk⟩ => ?_, fun h => h.elim
-              (fun ⟨j, hj⟩ => ⟨Fin.natAdd _ j, by simpa using hj⟩)
-              (fun ⟨i, hi⟩ => ⟨Fin.castAdd _ i, by simpa using hi⟩)⟩
-            exact Fin.addCases (motive := fun k => f (Fin.append zs ys k) = x → _)
-              (fun i hi => .inr ⟨i, by simpa using hi⟩)
-              (fun j hj => .inl ⟨j, by simpa using hj⟩) k hk
-          rw [hrange, Submodule.span_union, ← sup_assoc]
-        rw [hpre]
-        exact mul_le_mul_of_nonneg_left (ih V' (by omega)) zero_le
-    calc
-      ∑' ys, Cslib.Probability.PMF.iid μ m ys *
-          ((Cslib.Probability.PMF.iid μ (m * d)).map (fun zs => Fin.append zs ys)).toOuterMeasure
-            {xs | V ⊔ Submodule.span ℝ (Set.range (f ∘ xs)) ≠ ⊤}
-        ≤ ∑' ys, (B.indicator (Cslib.Probability.PMF.iid μ m) ys +
-            Cslib.Probability.PMF.iid μ m ys * ((d : ℝ≥0∞) * c ^ m)) := tsum_le_tsum hpoint
-      _ = (μ.toOuterMeasure {a | f a ∈ V}) ^ m + (d : ℝ≥0∞) * c ^ m := by
-          rw [tsum_add, ← PMF.toOuterMeasure_apply, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul,
-            Cslib.Probability.PMF.toOuterMeasure_iid_forall]
-      _ ≤ c ^ m + (d : ℝ≥0∞) * c ^ m :=
-          add_le_add (pow_le_pow_left (hsub V hV) m) le_rfl
+    have ih := iid_sup_span_ne_top_le μ f c hsub m d
+    have hstep (k : ℕ) :
+        (Cslib.Probability.PMF.iid μ (m * d + k)).toOuterMeasure
+          {xs : Fin (m * d + k) → α | V ⊔ Submodule.span ℝ (Set.range (f ∘ xs)) ≠ ⊤} ≤
+          c ^ k + (d : ℝ≥0∞) * c ^ m := by
+      induction k with
+      | zero => simpa using (Cslib.Probability.PMF.toOuterMeasure_le_one _ _).trans le_self_add
+      | succ k ihk =>
+        rw [← Nat.add_assoc, Cslib.Probability.PMF.iid, Cslib.Probability.PMF.monad_bind_eq_bind,
+          PMF.toOuterMeasure_bind_apply]
+        let B : Set α := {a | f a ∈ V}
+        have hpoint (a : α) :
+            μ a * ((Cslib.Probability.PMF.iid μ (m * d + k)).map (Fin.cons a)).toOuterMeasure
+                {xs | V ⊔ Submodule.span ℝ (Set.range (f ∘ xs)) ≠ ⊤} ≤
+              B.indicator μ a * c ^ k + μ a * ((d : ℝ≥0∞) * c ^ m) := by
+          rw [PMF.toOuterMeasure_map_apply]
+          have hcons (zs : Fin (m * d + k) → α) :
+              V ⊔ Submodule.span ℝ (Set.range (f ∘ Fin.cons a zs)) =
+                (V ⊔ Submodule.span ℝ {f a}) ⊔ Submodule.span ℝ (Set.range (f ∘ zs)) := by
+            rw [Set.range_comp, Fin.range_cons, Set.image_insert_eq, ← Set.range_comp,
+              ← Set.singleton_union, Submodule.span_union, ← sup_assoc]
+          by_cases ha : a ∈ B
+          · rw [Set.indicator_of_mem ha, ← mul_add]
+            refine mul_le_mul_of_nonneg_left
+              ((MeasureTheory.measure_mono fun zs hzs => ?_).trans ihk) zero_le
+            simpa only [Set.mem_preimage, Set.mem_ofPred_eq, hcons,
+              sup_eq_left.mpr (Submodule.span_le.mpr (Set.singleton_subset_iff.mpr ha))] using hzs
+          · rw [Set.indicator_of_notMem ha, zero_mul, zero_add]
+            let V' : Submodule ℝ E := V ⊔ Submodule.span ℝ {f a}
+            have hfin : finrank ℝ V < finrank ℝ V' :=
+              Submodule.finrank_lt_finrank_of_lt <| lt_of_le_of_ne le_sup_left fun hEq =>
+                ha (show f a ∈ V from hEq ▸ Submodule.mem_sup_right (Submodule.subset_span rfl))
+            let cast (zs : Fin (m * d + k) → α) (i : Fin (m * d)) : α :=
+              zs (Fin.castLE (Nat.le_add_right _ k) i)
+            refine mul_le_mul_of_nonneg_left (le_trans (MeasureTheory.measure_mono
+              (t := cast ⁻¹' {ws | V' ⊔ Submodule.span ℝ (Set.range (f ∘ ws)) ≠ ⊤})
+              fun zs hzs htop => hzs ?_)
+              ((PMF.toOuterMeasure_map_apply _ _ _).symm.trans_le <|
+                (Cslib.Probability.PMF.iid_map_castLE μ _).symm ▸ ih V' (by omega))) zero_le
+            simp only [Set.mem_preimage, Set.mem_ofPred_eq, hcons] at hzs ⊢
+            refine top_unique (htop.symm.trans_le (sup_le le_sup_left (le_trans ?_ le_sup_right)))
+            exact Submodule.span_mono fun _ ⟨i, hi⟩ => ⟨Fin.castLE _ i, hi⟩
+        calc _ ≤ ∑' a, (B.indicator μ a * c ^ k + μ a * ((d : ℝ≥0∞) * c ^ m)) :=
+              tsum_le_tsum hpoint
+          _ = μ.toOuterMeasure B * c ^ k + (d : ℝ≥0∞) * c ^ m := by
+              rw [tsum_add, ENNReal.tsum_mul_right, ENNReal.tsum_mul_right,
+                ← PMF.toOuterMeasure_apply, PMF.tsum_coe, one_mul]
+          _ ≤ c ^ (k + 1) + (d : ℝ≥0∞) * c ^ m := by
+              rw [pow_succ']
+              exact add_le_add (mul_le_mul_of_nonneg_right (hsub V hV) zero_le) le_rfl
+    calc (Cslib.Probability.PMF.iid μ (m * (d + 1))).toOuterMeasure _
+        ≤ c ^ m + (d : ℝ≥0∞) * c ^ m := by simpa only [Nat.mul_succ] using hstep m
       _ = ((d + 1 : ℕ) : ℝ≥0∞) * c ^ m := by
           push_cast
           ring

@@ -826,7 +826,7 @@ private theorem Psatz.refutableInDegree_subsetSumPoly_one_sub [Fintype ι] [Line
       (fun {q g} hg hdg => by
         rcases Set.mem_insert_iff.mp hg with rfl | hg
         · rw [map_mul, flipAlgHom_subsetSumPoly_one, sub_sub_cancel, mul_neg, ← neg_mul]
-          exact Psatz.mul_mem_cone_of_mem_E (Set.mem_insert _ _) (by
+          exact Psatz.mul_mem_cone_of_mem_E (Set.mem_insert_self _ _) (by
             simpa [map_mul, flipAlgHom_subsetSumPoly_one, sub_sub_cancel] using
               (totalDegree_flipAlgHom_le (q * _)).trans hdg)
         · obtain ⟨i, rfl⟩ := Psatz.mem_booleanAxioms.mp hg
@@ -1020,7 +1020,7 @@ private theorem Psatz.refutableInDegree_descPochhammer_min [Fintype ι]
     refine (?_ : _ = (-1 : MvPolynomial ι F)) ▸
       (Psatz.smul_mem_cone (inv_pos.2 (neg_pos.2 hneg)).le <|
         Psatz.add_mem_cone (Psatz.add_mem_cone
-          (Psatz.mul_mem_cone_of_mem_E (Set.mem_insert _ _)
+          (Psatz.mul_mem_cone_of_mem_E (Set.mem_insert_self _ _)
             (hqdeg.trans (Nat.le_mul_of_pos_left _ hp)))
           (Psatz.sum_mem_cone univ fun i _ => Psatz.mul_mem_cone_of_mem_E (g := boolAxiom i)
             (Set.mem_insert_of_mem _ (Psatz.X_sq_sub_X_mem_booleanAxioms i)) (hbdeg i)))
@@ -1262,7 +1262,7 @@ private theorem Psatz.refutableInDegree_one_subsetSumPoly_one_of_lt_zero [Fintyp
   refine (?_ : _ = (-1 : MvPolynomial ι F)) ▸
     (Psatz.smul_mem_cone (inv_nonneg.2 (neg_nonneg.2 hr.le)) <|
       Psatz.add_mem_cone
-        (Psatz.mul_mem_cone_of_mem_E (h := 1) (Set.mem_insert _ _)
+        (Psatz.mul_mem_cone_of_mem_E (h := 1) (Set.mem_insert_self _ _)
           (by total_degree [totalDegree_subsetSumPoly_le]))
         (Psatz.sum_mem_cone univ fun i _ =>
           Psatz.mem_cone_of_mem_I (Psatz.X_mem_boxIneqs i) (totalDegree_X_le i)))

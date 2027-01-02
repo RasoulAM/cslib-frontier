@@ -22,11 +22,10 @@ import Mathlib.Tactic.Ring
 # Price of anarchy of weighted polynomial atomic congestion games
 
 Following [AwerbuchAzarEpstein2005], [GoemansMirrokniVetta2005], and
-[AlandDumraufGairingMonienSchoppmann2006] (surveyed in [Roughgarden2007Routing], §18.4.2 Remark
-18.26, p. 477, and §18.6.2, p. 482), this module extends the degree-`d` polynomial smoothness and
-price-of-anarchy theory of `CslibFrontier.GameTheory.Congestion.Polynomial` to **weighted** atomic
-congestion games (`Cslib.GameTheory.WeightedCongestionGame`) across all three equilibrium notions
-named in Remark 18.26:
+[AlandDumraufGairingMonienSchoppmann2006] (with source credit to [Roughgarden2007Routing], §18.4.2
+Remark 18.26, p. 477, and §18.6.2, p. 482), this module independently formulates degree-`d`
+polynomial smoothness and price-of-anarchy bounds for **weighted** atomic congestion games
+(`Cslib.GameTheory.WeightedCongestionGame`) across all three equilibrium notions discussed there:
 
 1. **Pure Nash equilibria (`socialCost_le_of_isPureNash_hasPolynomialLatencies`)**: whenever a
    weighted degree-`d` polynomial congestion game (`d ≥ 1`, nonnegative weights and coefficients)
@@ -42,13 +41,16 @@ named in Remark 18.26:
    bound holds across mixed Nash, correlated, and coarse correlated equilibria.
 3. **Sink equilibria (`hasBoundedUnilateralExternality_of_hasPolynomialLatencies`,
    `isSmooth_sink_of_hasPolynomialLatencies`,
+   `expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies`,
+   `forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies`,
    `expected_socialCost_le_of_isBestResponseStationary_hasPolynomialLatencies`,
    `exists_sinkEquilibrium_and_stationary_socialCost_le_hasPolynomialLatencies`)**: every weighted
    degree-`d` polynomial congestion game has unilateral externality constant `α = d + 1` and is
-   `((4 d + 5) ^ d, 1 / (2 (d + 1)))`-smooth, so every sink equilibrium (which always exists even
-   when pure Nash equilibria do not, as in `gmvGame`) supports a best-response stationary
-   distribution with expected social cost at most `2 * (d + 1) * (4 d + 5) ^ d = d^{O(d)}` times
-   any benchmark profile `s'`.
+   `((4 d + 5) ^ d, 1 / (2 (d + 1)))`-smooth, so every stationary distribution `π` of any
+   randomized best-response kernel `K` (and in particular, for **every** sink equilibrium `Q`, a
+   stationary distribution of the canonical `lazyUniformBestResponseKernel` supported on `Q`) has
+   expected social cost at most `2 * (d + 1) * (4 d + 5) ^ d = d^{O(d)}` times any benchmark
+   profile `s'`.
 
 ## Main definitions
 
@@ -65,14 +67,18 @@ named in Remark 18.26:
   `WeightedCongestionGame.expected_socialCost_le_of_isMixedNash_hasPolynomialLatencies`,
   `WeightedCongestionGame.expected_socialCost_le_of_hasPolynomialLatencies`,
   `WeightedCongestionGame.expected_socialCost_le_succ_pow_of_hasPolynomialLatencies`:
-  `φ_d ^ (d + 1) ≤ (d + 1) ^ (d + 1)` robust price-of-anarchy bounds (Remark 18.26 ways 1 & 2).
+  `φ_d ^ (d + 1) ≤ (d + 1) ^ (d + 1)` robust price-of-anarchy bounds for pure, mixed, and coarse
+  correlated equilibria.
 * `WeightedCongestionGame.hasBoundedUnilateralExternality_of_hasPolynomialLatencies`:
   weighted degree-`d` polynomial congestion games have bounded unilateral externality `d + 1`.
 * `WeightedCongestionGame.isSmooth_sink_of_hasPolynomialLatencies`,
+  `expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies`,
+  `forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies`,
   `expected_socialCost_le_of_isBestResponseStationary_hasPolynomialLatencies`,
   `exists_sinkEquilibrium_and_stationary_socialCost_le_hasPolynomialLatencies`:
-  unconditional sink-equilibrium existence and `2 * (d + 1) * (4 d + 5) ^ d = d^{O(d)}` expected
-  social-cost bound (Remark 18.26 way 3).
+  `2 * (d + 1) * (4 d + 5) ^ d = d^{O(d)}` expected social-cost bounds for arbitrary randomized
+  best-response kernels (universal over all sink equilibria `Q` under
+  `lazyUniformBestResponseKernel`) and their deterministic Dirac specializations.
 * `Cslib.GameTheory.WeightedCongestionGame.hasPolynomialLatencies_gmvGame`: `gmvGame` (Example
   18.7) has nonnegative degree-`2` polynomial latencies.
 
@@ -137,7 +143,7 @@ theorem HasPolynomialLatencies.socialCost_nonneg [Fintype ι] [DecidableEq E]
 
 end PolynomialLatencies
 
-/-! ### Real-load smoothness driver and `(λ_d, μ_d)`-smoothness (Remark 18.26 ways 1 & 2) -/
+/-! ### Real-load smoothness driver and `(λ_d, μ_d)`-smoothness -/
 
 section Smoothness
 
@@ -203,8 +209,9 @@ private theorem isSmooth_of_monomial_bound {d : ℕ} {lam μ : ℝ}
   nlinarith [mul_le_mul_of_nonneg_left hbase (hc e j)]
 
 /-- **Weighted degree-`d` polynomial congestion games are `(λ_d, μ_d)`-smooth**
-([AwerbuchAzarEpstein2005]; [AlandDumraufGairingMonienSchoppmann2006]; [Roughgarden2007Routing],
-Remark 18.26, p. 477): reuses the real polynomial smoothness parameters `polynomialSmoothLam d` and
+(independent smoothness formulation with source credit to [AwerbuchAzarEpstein2005],
+[AlandDumraufGairingMonienSchoppmann2006], and [Roughgarden2007Routing], §18.4.2 Remark 18.26,
+p. 477): reuses the real polynomial smoothness parameters `polynomialSmoothLam d` and
 `polynomialSmoothMu d` of `CslibFrontier.GameTheory.Congestion.Polynomial`. -/
 theorem isSmooth_of_hasPolynomialLatencies {d : ℕ} (hw : ∀ i, 0 ≤ W.weight i)
     (h : W.HasPolynomialLatencies d) :
@@ -217,7 +224,8 @@ theorem isSmooth_of_hasPolynomialLatencies {d : ℕ} (hw : ∀ i, 0 ≤ W.weight
       gcongr)
 
 /-- **Pure Nash price of anarchy `φ_d ^ (d + 1)` for weighted degree-`d` polynomial congestion
-games** ([Roughgarden2007Routing], Remark 18.26, way 1, p. 477). -/
+games** (independent smoothness formulation with source credit to [Roughgarden2007Routing],
+§18.4.2 Remark 18.26, p. 477). -/
 theorem socialCost_le_of_isPureNash_hasPolynomialLatencies {d : ℕ}
     (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d)
     {s : ∀ i, S i} (hs : W.toCostGame.IsPureNash s) (s' : ∀ i, S i) :
@@ -228,7 +236,8 @@ theorem socialCost_le_of_isPureNash_hasPolynomialLatencies {d : ℕ}
       (CongestionGame.polynomialSmoothMu_lt_one d) hs s'
 
 /-- **Mixed Nash price of anarchy `φ_d ^ (d + 1)` for weighted degree-`d` polynomial congestion
-games** ([AwerbuchAzarEpstein2005]; [Roughgarden2007Routing], Remark 18.26, way 2, p. 477). -/
+games** (independent smoothness formulation with source credit to [AwerbuchAzarEpstein2005] and
+[Roughgarden2007Routing], §18.4.2 Remark 18.26, p. 477). -/
 theorem expected_socialCost_le_of_isMixedNash_hasPolynomialLatencies [∀ i, Fintype (S i)]
     {d : ℕ} (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d)
     {p : ∀ i, S i → ℝ} (hp : W.toCostGame.IsMixedNash p) (s' : ∀ i, S i) :
@@ -251,8 +260,8 @@ theorem expected_socialCost_le_of_hasPolynomialLatencies {d : ℕ}
       (CongestionGame.polynomialSmoothMu_lt_one d) hσ s'
 
 /-- **Explicit closed-form `(d + 1) ^ (d + 1)` (`d^{O(d)}`) robust price of anarchy for weighted
-degree-`d` polynomial congestion games** ([AwerbuchAzarEpstein2005]; [Roughgarden2007Routing],
-Remark 18.26, p. 477). -/
+degree-`d` polynomial congestion games** (independent smoothness formulation with source credit to
+[AwerbuchAzarEpstein2005] and [Roughgarden2007Routing], §18.4.2 Remark 18.26, p. 477). -/
 theorem expected_socialCost_le_succ_pow_of_hasPolynomialLatencies {d : ℕ} (hd : 1 ≤ d)
     (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d)
     {σ : Convexity.StdSimplex ℝ (∀ i, S i)} (hσ : W.toCostGame.IsCoarseCorrelatedEquilibrium σ)
@@ -267,7 +276,7 @@ theorem expected_socialCost_le_succ_pow_of_hasPolynomialLatencies {d : ℕ} (hd 
 
 end Smoothness
 
-/-! ### Unilateral externality, small-`μ` smoothness, and sink PoA (Remark 18.26 way 3) -/
+/-! ### Unilateral externality, small-`μ` smoothness, and sink PoA -/
 
 section SinkPoA
 
@@ -374,35 +383,88 @@ theorem isSmooth_sink_of_hasPolynomialLatencies {d : ℕ} (hw : ∀ i, 0 ≤ W.w
     W.toCostGame.IsSmooth ((4 * (d : ℝ) + 5) ^ d) (1 / (2 * ((d : ℝ) + 1))) :=
   isSmooth_of_monomial_bound hw h fun _ hjd _ _ hx hz => mul_add_pow_le_sinkSmooth hjd hx hz
 
-/-- **Price of anarchy `2 * (d + 1) * (4 d + 5) ^ d = d^{O(d)}` for sink equilibria of weighted
-degree-`d` polynomial congestion games** ([GoemansMirrokniVetta2005]; [Roughgarden2007Routing],
-Remark 18.26, way 3, p. 477): every stationary distribution `π` of a best-response Markov chain has
-expected social cost at most `2 * (d + 1) * (4 d + 5) ^ d` times the social cost of every profile
-`s'`. -/
+private theorem sinkSmooth_ratio_and_bound (d : ℕ) :
+    (0 : ℝ) ≤ (d : ℝ) + 1 ∧
+    ((d : ℝ) + 1) * (1 / (2 * ((d : ℝ) + 1))) < 1 ∧
+    ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d /
+      (1 - ((d : ℝ) + 1) * (1 / (2 * ((d : ℝ) + 1)))) =
+    2 * ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d := by
+  have hd_pos : (0 : ℝ) < (d : ℝ) + 1 := by positivity
+  have hαμ : ((d : ℝ) + 1) * (1 / (2 * ((d : ℝ) + 1))) = 1 / 2 := by field_simp
+  refine ⟨hd_pos.le, by linarith, ?_⟩
+  rw [hαμ]
+  ring
+
+/-- **Price of anarchy `2 * (d + 1) * (4 d + 5) ^ d = d^{O(d)}` for randomized best-response
+dynamics of weighted degree-`d` polynomial congestion games** (independent smoothness formulation
+with source credit to [GoemansMirrokniVetta2005] and [Roughgarden2007Routing], §18.4.2 Remark
+18.26, p. 477, and §18.6.2, p. 482): for any best-response kernel `K`
+(`W.toCostGame.IsBestResponseKernel K`) and any stationary distribution `π` of
+`bestResponseKernelMatrix K`, expected social cost is at most `2 * (d + 1) * (4 d + 5) ^ d` times
+the social cost of every benchmark profile `s'`. -/
+theorem expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies
+    [∀ i, Fintype (S i)] {d : ℕ}
+    (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d)
+    {K : (∀ j, S j) → ∀ i, S i → ℝ} (hK : W.toCostGame.IsBestResponseKernel K)
+    {π : (∀ i, S i) → ℝ} (hπ : CostGame.IsBestResponseKernelStationary K π) (s' : ∀ i, S i) :
+    ∑ s, π s * W.toCostGame.socialCost s ≤
+      2 * ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d * W.toCostGame.socialCost s' := by
+  have ⟨hα, hαμ, hrat⟩ := sinkSmooth_ratio_and_bound d
+  simpa only [hrat] using (isSmooth_sink_of_hasPolynomialLatencies hw h)
+    |>.expected_socialCost_le_of_isBestResponseKernelStationary
+      (hasBoundedUnilateralExternality_of_hasPolynomialLatencies hw h) hα hαμ hK hπ s'
+
+/-- **Universal sink-equilibrium `d^{O(d)}` PoA guarantee under lazy uniform best-response
+tie-breaking** (independent smoothness formulation with source credit to [GoemansMirrokniVetta2005]
+and [Roughgarden2007Routing], §18.4.2 Remark 18.26, p. 477, and §18.6.2, p. 482): **every** sink
+equilibrium `Q` of a finite weighted degree-`d` polynomial congestion game supports a stationary
+distribution `π` of `lazyUniformBestResponseKernel W.toCostGame` whose expected social cost is at
+most `2 * (d + 1) * (4 d + 5) ^ d * socialCost s'` for every benchmark profile `s'`. -/
+theorem forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies
+    [∀ i, Fintype (S i)] {d : ℕ}
+    (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d)
+    {Q : Set (∀ i, S i)} (hQ : W.toCostGame.IsSinkEquilibrium Q) :
+    ∃ π : (∀ i, S i) → ℝ,
+      CostGame.IsBestResponseKernelStationary
+        (CostGame.lazyUniformBestResponseKernel W.toCostGame) π ∧
+      (∀ s, s ∉ Q → π s = 0) ∧
+      ∀ s', ∑ s, π s * W.toCostGame.socialCost s ≤
+        2 * ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d * W.toCostGame.socialCost s' := by
+  have hK := W.toCostGame.isLazyBestResponseKernel_lazyUniform
+  obtain ⟨π, hπ, hsupp⟩ := W.toCostGame.exists_isBestResponseKernelStationary_supported hK hQ
+  exact ⟨π, hπ, hsupp, fun s' =>
+    expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies
+      hw h hK.toIsBestResponseKernel hπ s'⟩
+
+/-- **Deterministic tie-breaking specialization of
+`expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies`**: every
+stationary distribution `π` of the deterministic best-response Markov chain `bestResponseMatrix br`
+has expected social cost at most `2 * (d + 1) * (4 d + 5) ^ d` times the social cost of every
+benchmark profile `s'`. For arbitrary randomized tie-breaking kernels (including
+`lazyUniformBestResponseKernel`), use
+`expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies`. -/
 theorem expected_socialCost_le_of_isBestResponseStationary_hasPolynomialLatencies
-    [Nonempty ι] [∀ i, Fintype (S i)] {d : ℕ}
+    [∀ i, Fintype (S i)] {d : ℕ}
     (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d)
     {br : (∀ j, S j) → ∀ i, S i} (hbr : ∀ s i, W.toCostGame.IsBestResponse i s (br s i))
     {π : (∀ i, S i) → ℝ} (hπ : CostGame.IsBestResponseStationary br π) (s' : ∀ i, S i) :
     ∑ s, π s * W.toCostGame.socialCost s ≤
       2 * ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d * W.toCostGame.socialCost s' := by
-  have hd_pos : (0 : ℝ) < (d : ℝ) + 1 := by positivity
-  have hαμ : ((d : ℝ) + 1) * (1 / (2 * ((d : ℝ) + 1))) = 1 / 2 := by field_simp
-  have hbound := (isSmooth_sink_of_hasPolynomialLatencies hw h)
+  have ⟨hα, hαμ, hrat⟩ := sinkSmooth_ratio_and_bound d
+  simpa only [hrat] using (isSmooth_sink_of_hasPolynomialLatencies hw h)
     |>.expected_socialCost_le_of_isBestResponseStationary
-      (hasBoundedUnilateralExternality_of_hasPolynomialLatencies hw h) hd_pos.le
-      (by linarith) hbr hπ s'
-  rwa [show ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d /
-      (1 - ((d : ℝ) + 1) * (1 / (2 * ((d : ℝ) + 1)))) =
-      2 * ((d : ℝ) + 1) * (4 * (d : ℝ) + 5) ^ d by rw [hαμ]; ring] at hbound
+      (hasBoundedUnilateralExternality_of_hasPolynomialLatencies hw h) hα hαμ hbr hπ s'
 
-/-- **End-to-end sink-equilibrium existence and `d^{O(d)}` PoA guarantee**
-([GoemansMirrokniVetta2005]; [Roughgarden2007Routing], Remark 18.26, way 3, p. 477): every finite
-nonempty weighted degree-`d` polynomial congestion game admits a sink equilibrium `Q` and a
-best-response stationary distribution `π` supported on `Q` whose expected social cost is at most
-`2 * (d + 1) * (4 d + 5) ^ d * socialCost s'` for every profile `s'`. -/
+/-- **Existential deterministic-policy sink-equilibrium corollary** (independent smoothness
+formulation with source credit to [GoemansMirrokniVetta2005] and [Roughgarden2007Routing], §18.4.2
+Remark 18.26, p. 477): every finite nonempty weighted degree-`d` polynomial congestion game admits
+a sink equilibrium `Q`, a deterministic lazy `BestResponsePolicy` `pol`, and a stationary
+distribution `π` supported on `Q` whose expected social cost is at most
+`2 * (d + 1) * (4 d + 5) ^ d * socialCost s'` for every profile `s'`. For the universal `∀ Q`
+guarantee under randomized tie-breaking, see
+`forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies`. -/
 theorem exists_sinkEquilibrium_and_stationary_socialCost_le_hasPolynomialLatencies
-    [Nonempty ι] [∀ i, Fintype (S i)] [∀ i, Nonempty (S i)] {d : ℕ}
+    [∀ i, Fintype (S i)] [∀ i, Nonempty (S i)] {d : ℕ}
     (hw : ∀ i, 0 ≤ W.weight i) (h : W.HasPolynomialLatencies d) :
     ∃ (Q : Set (∀ i, S i)) (pol : W.toCostGame.BestResponsePolicy) (π : (∀ i, S i) → ℝ),
       W.toCostGame.IsSinkEquilibrium Q ∧

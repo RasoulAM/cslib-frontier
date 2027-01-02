@@ -38,11 +38,14 @@ resulting `P`-uniform depth-hierarchy inclusions and white-box SAT / CAPP transf
    `PUniformExtMajDepth`, together with the exact `+1`-depth uniform inclusions
    `PUniformIntThrDepth_subset_PUniformMajDepth_succ` and
    `PUniformIntThrDepth_subset_PUniformExtMajDepth_succ`.
-2. **Exact `+1`-depth white-box SAT and CAPP transfers:** `lift_superpoly_savings_via_polytime`,
-   `exists_intThrDepthSAT_of_majDepthSuccSAT`, and `exists_intThrDepthCAPP_of_majDepthSuccCAPP`,
-   lifting superpolynomial-savings SAT and additive-`ε` CAPP algorithms from unweighted `MAJ^{d+1}`
-   (`Unbounded.encExtCircuit 1`) to arbitrary binary-encoded depth-`d` `IntThreshold` circuits
-   (`encIntThresholdCircuit 1`).
+2. **Exact `+1`-depth white-box SAT and CAPP transfers:** `lift_superpoly_savings_via_polytime`
+   (`k`-uniform `2 ^ n / n ^ ω(1)` machine per size exponent `a`) and
+   `lift_forall_poly_savings_via_polytime` (`(a, k)`-dependent `O(2 ^ n / (n + 1) ^ k)` family),
+   together with `exists_intThrDepthSAT_of_majDepthSuccSAT` and
+   `exists_intThrDepthCAPP_of_majDepthSuccCAPP`, lifting `k`-uniform superpolynomial-savings SAT
+   and additive-`ε` CAPP algorithms from unweighted `MAJ^{d+1}` (`Unbounded.encExtCircuit 1`,
+   `majorityCost`-depth `≤ d + 1`, raw depth `≤ 2 * (d + 2)`) to arbitrary binary-encoded
+   depth-`d` `IntThreshold` circuits (`encIntThresholdCircuit 1`).
 
 ## Main definitions
 
@@ -52,20 +55,26 @@ resulting `P`-uniform depth-hierarchy inclusions and white-box SAT / CAPP transf
   weighted and unweighted threshold circuit classes.
 * `Cslib.Circuits.Boolean.WeightedThreshold.circuitAcceptProb`: exact rational acceptance
   probability of a single-output Boolean circuit.
-* `Cslib.Circuits.Boolean.WeightedThreshold.HasSuperpolyMajDepthSATDecider`,
-  `Cslib.Circuits.Boolean.WeightedThreshold.HasSuperpolyIntThrDepthSATDecider`:
-  superpolynomial-savings white-box SAT hypotheses at fixed depth `d`.
-* `Cslib.Circuits.Boolean.WeightedThreshold.HasMajDepthCAPP`,
-  `Cslib.Circuits.Boolean.WeightedThreshold.HasIntThrDepthCAPP`:
-  superpolynomial-savings deterministic white-box CAPP hypotheses at fixed depth `d`.
+* `Cslib.Circuits.Boolean.WeightedThreshold.HasSuperpolySavingsMajDepthSATDecider`,
+  `Cslib.Circuits.Boolean.WeightedThreshold.HasSuperpolySavingsIntThrDepthSATDecider`:
+  `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) white-box SAT hypotheses at depth `d`.
+* `Cslib.Circuits.Boolean.WeightedThreshold.HasForallPolySavingsMajDepthSATDecider`,
+  `Cslib.Circuits.Boolean.WeightedThreshold.HasForallPolySavingsIntThrDepthSATDecider`:
+  `(a, k)`-dependent `O(2 ^ n / (n + 1) ^ k)` white-box SAT hypotheses at depth `d` (strictly
+  weaker than the `k`-uniform versions, strengthening conditional lower-bound hypotheses).
+* `Cslib.Circuits.Boolean.WeightedThreshold.HasSuperpolySavingsMajDepthCAPP`,
+  `Cslib.Circuits.Boolean.WeightedThreshold.HasSuperpolySavingsIntThrDepthCAPP`:
+  `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) deterministic white-box CAPP hypotheses
+  at depth `d`.
 
 ## Main results
 
 * `Cslib.Circuits.Boolean.WeightedThreshold.PUniformIntThrDepth_subset_PUniformMajDepth_succ`,
   `Cslib.Circuits.Boolean.WeightedThreshold.PUniformIntThrDepth_subset_PUniformExtMajDepth_succ`:
   `P`-uniform `THR^d ⊆ MAJ^{d+1}` inclusions.
-* `Cslib.Circuits.Boolean.WeightedThreshold.lift_superpoly_savings_via_polytime`: generic
-  polynomial-time reduction transfer for superpolynomial-savings algorithms.
+* `Cslib.Circuits.Boolean.WeightedThreshold.lift_superpoly_savings_via_polytime`,
+  `Cslib.Circuits.Boolean.WeightedThreshold.lift_forall_poly_savings_via_polytime`: generic
+  polynomial-time reduction transfers for `k`-uniform and `(a, k)`-dependent savings algorithms.
 * `Cslib.Circuits.Boolean.WeightedThreshold.exists_intThrDepthSAT_of_majDepthSuccSAT`,
   `Cslib.Circuits.Boolean.WeightedThreshold.exists_intThrDepthCAPP_of_majDepthSuccCAPP`:
   exact `+1`-depth white-box SAT and CAPP transfers from `MAJ^{d+1}` to `THR^d`.
@@ -138,9 +147,29 @@ theorem PUniformIntThrDepth_subset_PUniformExtMajDepth_succ (d : ℕ) :
     (c : Σ n, Circuit σ n 1) : ℚ :=
   (c.snd.satCount I : ℚ) / ((2 ^ c.fst : ℕ) : ℚ)
 
-/-- Superpolynomial-savings exact SAT hypothesis for unweighted `MAJ^d` circuits
-(`Unbounded.encExtCircuit 1` of `majorityCost`-depth `≤ d` and raw depth `≤ 2 * (d + 1)`). -/
-@[expose] def HasSuperpolyMajDepthSATDecider (d : ℕ) : Prop :=
+/-- `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) exact SAT hypothesis for unweighted
+`MAJ^d` circuits (`Unbounded.encExtCircuit 1` of `majorityCost`-depth `≤ d` and raw depth
+`≤ 2 * (d + 1)`): for each size exponent `a`, a single deterministic multi-tape Turing machine
+decides exact SAT for all `n ≥ n₀` and achieves runtime `O(2 ^ n / (n + 1) ^ k)` for every
+`k : ℕ` simultaneously. -/
+@[expose] def HasSuperpolySavingsMajDepthSATDecider (d : ℕ) : Prop :=
+  ∀ a : ℕ, ∃ (n₀ : ℕ)
+    (decideSAT : (Σ n, Circuit Unbounded.extSignature n 1) → Bool)
+    (T S : (Σ n, Circuit Unbounded.extSignature n 1) → ℕ),
+    ComputableInOWithOutput decideSAT (Unbounded.encExtCircuit 1) encBool T S ∧
+    (∀ c, n₀ ≤ c.fst → c.snd.depthWith majorityCost ≤ d → c.snd.depth ≤ 2 * (d + 1) →
+      (Unbounded.encExtCircuit 1 c).length ≤ (c.fst + 1) ^ a →
+      (decideSAT c = true ↔ c ∈ SignatureCircuitSAT (Unbounded.extInterpretation majority))) ∧
+    ∀ k : ℕ, ∃ n_k M : ℕ, ∀ c, n_k ≤ c.fst → c.snd.depthWith majorityCost ≤ d →
+      c.snd.depth ≤ 2 * (d + 1) →
+      (Unbounded.encExtCircuit 1 c).length ≤ (c.fst + 1) ^ a →
+      T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M
+
+/-- `(a, k)`-dependent polynomial-savings (`∀ a k, ∃` machine running in `O(2 ^ n / (n + 1) ^ k)`)
+exact SAT hypothesis for unweighted `MAJ^d` circuits (`Unbounded.encExtCircuit 1` of
+`majorityCost`-depth `≤ d` and raw depth `≤ 2 * (d + 1)`). Strictly weaker than the `k`-uniform
+`HasSuperpolySavingsMajDepthSATDecider d` since the machine may depend on both `a` and `k`. -/
+@[expose] def HasForallPolySavingsMajDepthSATDecider (d : ℕ) : Prop :=
   ∀ a k : ℕ, ∃ (n₀ : ℕ)
     (decideSAT : (Σ n, Circuit Unbounded.extSignature n 1) → Bool)
     (T S : (Σ n, Circuit Unbounded.extSignature n 1) → ℕ),
@@ -152,9 +181,38 @@ theorem PUniformIntThrDepth_subset_PUniformExtMajDepth_succ (d : ℕ) :
       (Unbounded.encExtCircuit 1 c).length ≤ (c.fst + 1) ^ a →
       T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M
 
-/-- Superpolynomial-savings exact SAT hypothesis for binary-encoded depth-`d` `IntThreshold`
-circuits (`encIntThresholdCircuit 1`). -/
-@[expose] def HasSuperpolyIntThrDepthSATDecider (d : ℕ) : Prop :=
+/-- Every `k`-uniform `MAJ^d`-SAT decider implies the `(a, k)`-dependent polynomial-savings
+predicate. -/
+theorem HasSuperpolySavingsMajDepthSATDecider.toForallPolySavings {d : ℕ}
+    (h : HasSuperpolySavingsMajDepthSATDecider d) : HasForallPolySavingsMajDepthSATDecider d := by
+  intro a k
+  obtain ⟨n₀, dec, T, S, hO, hSp, hT⟩ := h a
+  obtain ⟨n_k, M, hTk⟩ := hT k
+  exact ⟨max n₀ n_k, dec, T, S, hO,
+    fun c hn => hSp c (le_trans (le_max_left _ _) hn),
+    M, fun c hn => hTk c (le_trans (le_max_right _ _) hn)⟩
+
+/-- `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) exact SAT hypothesis for
+binary-encoded depth-`d` `IntThreshold` circuits (`encIntThresholdCircuit 1`): for each size
+exponent `a`, a single deterministic multi-tape Turing machine decides exact SAT for all `n ≥ n₀`
+and achieves runtime `O(2 ^ n / (n + 1) ^ k)` for every `k : ℕ` simultaneously. -/
+@[expose] def HasSuperpolySavingsIntThrDepthSATDecider (d : ℕ) : Prop :=
+  ∀ a : ℕ, ∃ (n₀ : ℕ)
+    (decideSAT : (Σ n, Circuit IntThreshold.signature n 1) → Bool)
+    (T S : (Σ n, Circuit IntThreshold.signature n 1) → ℕ),
+    ComputableInOWithOutput decideSAT (encIntThresholdCircuit 1) encBool T S ∧
+    (∀ c, n₀ ≤ c.fst → c.snd.depth ≤ d →
+      (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a →
+      (decideSAT c = true ↔ c ∈ SignatureCircuitSAT IntThreshold.interpretation)) ∧
+    ∀ k : ℕ, ∃ n_k M : ℕ, ∀ c, n_k ≤ c.fst → c.snd.depth ≤ d →
+      (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a →
+      T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M
+
+/-- `(a, k)`-dependent polynomial-savings (`∀ a k, ∃` machine running in `O(2 ^ n / (n + 1) ^ k)`)
+exact SAT hypothesis for binary-encoded depth-`d` `IntThreshold` circuits
+(`encIntThresholdCircuit 1`). Strictly weaker than the `k`-uniform
+`HasSuperpolySavingsIntThrDepthSATDecider d` since the machine may depend on both `a` and `k`. -/
+@[expose] def HasForallPolySavingsIntThrDepthSATDecider (d : ℕ) : Prop :=
   ∀ a k : ℕ, ∃ (n₀ : ℕ)
     (decideSAT : (Σ n, Circuit IntThreshold.signature n 1) → Bool)
     (T S : (Σ n, Circuit IntThreshold.signature n 1) → ℕ),
@@ -165,6 +223,18 @@ circuits (`encIntThresholdCircuit 1`). -/
     ∃ M : ℕ, ∀ c, n₀ ≤ c.fst → c.snd.depth ≤ d →
       (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a →
       T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M
+
+/-- Every `k`-uniform `IntThreshold^d`-SAT decider implies the `(a, k)`-dependent
+polynomial-savings predicate. -/
+theorem HasSuperpolySavingsIntThrDepthSATDecider.toForallPolySavings {d : ℕ}
+    (h : HasSuperpolySavingsIntThrDepthSATDecider d) :
+    HasForallPolySavingsIntThrDepthSATDecider d := by
+  intro a k
+  obtain ⟨n₀, dec, T, S, hO, hSp, hT⟩ := h a
+  obtain ⟨n_k, M, hTk⟩ := hT k
+  exact ⟨max n₀ n_k, dec, T, S, hO,
+    fun c hn => hSp c (le_trans (le_max_left _ _) hn),
+    M, fun c hn => hTk c (le_trans (le_max_right _ _) hn)⟩
 
 private theorem exists_poly_le_two_pow_div (C r k : ℕ) :
     ∃ N : ℕ, ∀ n ≥ N, C * (n + 1) ^ r ≤ 2 ^ n / (n + 1) ^ k := by
@@ -187,9 +257,95 @@ private theorem poly_bound_of_enc_pow {c e a : ℕ} :
         Nat.mul_le_mul (by omega) (Nat.pow_le_pow_left hL1 e)
     _ = (n + 1) ^ (e * (a + 1) + 1) := by rw [← pow_mul, mul_comm (a + 1) e, ← pow_succ']
 
-/-- Pull back a superpolynomial-savings algorithm across any size-preserving polynomial-time
-reduction `f`. -/
+private theorem lift_savings_core_of_polytime
+    {α β γ : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
+    {sizeA : α → ℕ} {sizeB : β → ℕ} {P : α → Prop} {Q : β → Prop}
+    {SpecA : α → γ → Prop} {SpecB : β → γ → Prop} {f : α → β}
+    (hf : ComputableInPolyTime f encA encB) (hsz : ∀ x, sizeB (f x) = sizeA x)
+    (hPQ : ∀ x, P x → Q (f x)) (hSpec : ∀ x y, P x → SpecB (f x) y → SpecA x y) (a : ℕ) :
+    ∃ (T_c S_c : α → ℕ) (n₁ a' : ℕ),
+      ComputableInOWithOutput f encA encB T_c S_c ∧
+      (∀ (n₀ : ℕ) (algB : β → γ),
+        (∀ b, n₀ ≤ sizeB b → Q b → (encB b).length ≤ (sizeB b + 1) ^ a' → SpecB b (algB b)) →
+        ∀ x, max n₀ n₁ ≤ sizeA x → P x → (encA x).length ≤ (sizeA x + 1) ^ a →
+          SpecA x (algB (f x))) ∧
+      ∀ (k n_k M_b : ℕ) (T_b : β → ℕ),
+        (∀ b, n_k ≤ sizeB b → Q b → (encB b).length ≤ (sizeB b + 1) ^ a' →
+          T_b b ≤ M_b * (2 ^ sizeB b / (sizeB b + 1) ^ k) + M_b) →
+        ∃ n' : ℕ, n_k ≤ n' ∧ n₁ ≤ n' ∧
+          ∀ x, n' ≤ sizeA x → P x → (encA x).length ≤ (sizeA x + 1) ^ a →
+            T_c x + T_b (f x) ≤ (M_b + 1) * (2 ^ sizeA x / (sizeA x + 1) ^ k) + (M_b + 1) := by
+  obtain ⟨T_c, S_c, hTc_poly, _, hcompO⟩ := hf.exists_computableInO
+  obtain ⟨cL, eL, hlen⟩ := hf.polyBounded_length.exists_le
+  obtain ⟨cT, eT, hTc⟩ := hTc_poly.exists_le
+  obtain ⟨n₁, a', ha'⟩ := poly_bound_of_enc_pow (c := cL) (e := eL) (a := a)
+  obtain ⟨n₂, rT, hrT⟩ := poly_bound_of_enc_pow (c := cT) (e := eT) (a := a)
+  have hlen_out : ∀ x, n₁ ≤ sizeA x → (encA x).length ≤ (sizeA x + 1) ^ a →
+      (encB (f x)).length ≤ (sizeB (f x) + 1) ^ a' := by
+    intro x hn hlen_x
+    rw [hsz x]
+    exact (hlen x).trans (ha' (sizeA x) hn _ hlen_x)
+  refine ⟨T_c, S_c, n₁, a', hcompO, ?_, ?_⟩
+  · intro n₀ algB hBSpec x hn hP hlen_x
+    have hge : n₀ ≤ sizeB (f x) := by
+      rw [hsz x]
+      exact le_trans (le_max_left _ _) hn
+    exact hSpec x (algB (f x)) hP
+      (hBSpec (f x) hge (hPQ x hP) (hlen_out x (le_trans (le_max_right _ _) hn) hlen_x))
+  · intro k n_k M_b T_b hTb
+    obtain ⟨n₃, hdom⟩ := exists_poly_le_two_pow_div 1 rT k
+    refine ⟨max n_k (max n₁ (max n₂ n₃)), le_max_left _ _,
+      le_trans (le_max_left _ _) (le_max_right _ _), fun x hn hP hlen_x => ?_⟩
+    have hn1 : n₁ ≤ sizeA x := by omega
+    have hn2 : n₂ ≤ sizeA x := by omega
+    have hn3 : n₃ ≤ sizeA x := by omega
+    have hT1 : T_c x ≤ 2 ^ sizeA x / (sizeA x + 1) ^ k :=
+      ((hTc x).trans (hrT (sizeA x) hn2 _ hlen_x)).trans
+        (by simpa using hdom (sizeA x) hn3)
+    have hge : n_k ≤ sizeB (f x) := by
+      rw [hsz x]
+      omega
+    have hT2 := hTb (f x) hge (hPQ x hP) (hlen_out x hn1 hlen_x)
+    rw [hsz x] at hT2
+    calc T_c x + T_b (f x)
+        ≤ 2 ^ sizeA x / (sizeA x + 1) ^ k + (M_b * (2 ^ sizeA x / (sizeA x + 1) ^ k) + M_b) :=
+          Nat.add_le_add hT1 hT2
+      _ ≤ (M_b + 1) * (2 ^ sizeA x / (sizeA x + 1) ^ k) + (M_b + 1) := by
+          rw [Nat.add_mul, one_mul]
+          omega
+
+/-- Pull back a `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) algorithm across any
+size-preserving polynomial-time reduction `f`, preserving `k`-uniformity of the machine. -/
 theorem lift_superpoly_savings_via_polytime
+    {α β γ : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool} {encG : γ ↪ List Bool}
+    {sizeA : α → ℕ} {sizeB : β → ℕ} {P : α → Prop} {Q : β → Prop}
+    {SpecA : α → γ → Prop} {SpecB : β → γ → Prop} {f : α → β}
+    (hf : ComputableInPolyTime f encA encB) (hsz : ∀ x, sizeB (f x) = sizeA x)
+    (hPQ : ∀ x, P x → Q (f x)) (hSpec : ∀ x y, P x → SpecB (f x) y → SpecA x y)
+    (hTarget : ∀ a' : ℕ, ∃ (n₀ : ℕ) (alg : β → γ) (T S : β → ℕ),
+      ComputableInOWithOutput alg encB encG T S ∧
+      (∀ b, n₀ ≤ sizeB b → Q b → (encB b).length ≤ (sizeB b + 1) ^ a' → SpecB b (alg b)) ∧
+      ∀ k : ℕ, ∃ n_k M : ℕ, ∀ b, n_k ≤ sizeB b → Q b → (encB b).length ≤ (sizeB b + 1) ^ a' →
+        T b ≤ M * (2 ^ sizeB b / (sizeB b + 1) ^ k) + M) :
+    ∀ a : ℕ, ∃ (n₀ : ℕ) (alg : α → γ) (T S : α → ℕ),
+      ComputableInOWithOutput alg encA encG T S ∧
+      (∀ x, n₀ ≤ sizeA x → P x → (encA x).length ≤ (sizeA x + 1) ^ a → SpecA x (alg x)) ∧
+      ∀ k : ℕ, ∃ n_k M : ℕ, ∀ x, n_k ≤ sizeA x → P x → (encA x).length ≤ (sizeA x + 1) ^ a →
+        T x ≤ M * (2 ^ sizeA x / (sizeA x + 1) ^ k) + M := by
+  intro a
+  obtain ⟨T_c, S_c, n₁, a', hcompO, hPullSpec, hPullTime⟩ :=
+    lift_savings_core_of_polytime hf hsz hPQ hSpec a
+  obtain ⟨n₀, algB, T_b, S_b, hBO, hBSpec, hTb_all⟩ := hTarget a'
+  refine ⟨max n₀ n₁, algB ∘ f, fun x => T_c x + T_b (f x), fun x => S_c x + S_b (f x),
+    hBO.comp hcompO, hPullSpec n₀ algB hBSpec, fun k => ?_⟩
+  obtain ⟨n_k, M_b, hTb⟩ := hTb_all k
+  obtain ⟨n', -, -, hT⟩ := hPullTime k n_k M_b T_b hTb
+  exact ⟨n', M_b + 1, hT⟩
+
+/-- Pull back an `(a, k)`-dependent polynomial-savings (`∀ a k, ∃` machine running in
+`O(2 ^ n / (n + 1) ^ k)`) algorithm family across any size-preserving polynomial-time reduction
+`f`. -/
+theorem lift_forall_poly_savings_via_polytime
     {α β γ : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool} {encG : γ ↪ List Bool}
     {sizeA : α → ℕ} {sizeB : β → ℕ} {P : α → Prop} {Q : β → Prop}
     {SpecA : α → γ → Prop} {SpecB : β → γ → Prop} {f : α → β}
@@ -206,127 +362,138 @@ theorem lift_superpoly_savings_via_polytime
       ∃ M : ℕ, ∀ x, n₀ ≤ sizeA x → P x → (encA x).length ≤ (sizeA x + 1) ^ a →
         T x ≤ M * (2 ^ sizeA x / (sizeA x + 1) ^ k) + M := by
   intro a k
-  obtain ⟨T_c, S_c, hTc_poly, _, hcompO⟩ := hf.exists_computableInO
-  obtain ⟨cL, eL, hlen⟩ := hf.polyBounded_length.exists_le
-  obtain ⟨cT, eT, hTc⟩ := hTc_poly.exists_le
-  obtain ⟨n₁, a', ha'⟩ := poly_bound_of_enc_pow (c := cL) (e := eL) (a := a)
-  obtain ⟨n₂, rT, hrT⟩ := poly_bound_of_enc_pow (c := cT) (e := eT) (a := a)
-  obtain ⟨n₃, hdom⟩ := exists_poly_le_two_pow_div 1 rT k
+  obtain ⟨T_c, S_c, n₁, a', hcompO, hPullSpec, hPullTime⟩ :=
+    lift_savings_core_of_polytime hf hsz hPQ hSpec a
   obtain ⟨n₀, algB, T_b, S_b, hBO, hBSpec, M_b, hTb⟩ := hTarget a' k
-  refine ⟨max n₀ (max n₁ (max n₂ n₃)), algB ∘ f,
-    fun x => T_c x + T_b (f x), fun x => S_c x + S_b (f x),
-    hBO.comp hcompO, ?_, M_b + 1, ?_⟩
-  · intro x hn hP hlen_x
-    have hlen_out : (encB (f x)).length ≤ (sizeB (f x) + 1) ^ a' := by
-      rw [hsz x]
-      exact (hlen x).trans (ha' (sizeA x) (by omega) _ hlen_x)
-    exact hSpec x (algB (f x)) hP
-      (hBSpec (f x) (by rw [hsz x]; omega) (hPQ x hP) hlen_out)
-  · intro x hn hP hlen_x
-    have hlen_out : (encB (f x)).length ≤ (sizeB (f x) + 1) ^ a' := by
-      rw [hsz x]
-      exact (hlen x).trans (ha' (sizeA x) (by omega) _ hlen_x)
-    have hT1 : T_c x ≤ 2 ^ sizeA x / (sizeA x + 1) ^ k :=
-      ((hTc x).trans (hrT (sizeA x) (by omega) _ hlen_x)).trans
-        (by simpa using hdom (sizeA x) (by omega))
-    have hT2 := hTb (f x) (by rw [hsz x]; omega) (hPQ x hP) hlen_out
-    rw [hsz x] at hT2
-    calc T_c x + T_b (f x)
-        ≤ 2 ^ sizeA x / (sizeA x + 1) ^ k + (M_b * (2 ^ sizeA x / (sizeA x + 1) ^ k) + M_b) :=
-          Nat.add_le_add hT1 hT2
-      _ ≤ (M_b + 1) * (2 ^ sizeA x / (sizeA x + 1) ^ k) + (M_b + 1) := by
-          rw [Nat.add_mul, one_mul]
-          omega
+  obtain ⟨n', hn₀, hn₁, hT⟩ := hPullTime k n₀ M_b T_b hTb
+  exact ⟨n', algB ∘ f, fun x => T_c x + T_b (f x), fun x => S_c x + S_b (f x),
+    hBO.comp hcompO,
+    fun x hn => hPullSpec n₀ algB hBSpec x (le_trans (max_le hn₀ hn₁) hn),
+    M_b + 1, hT⟩
 
-/-- **Exact `+1`-depth white-box SAT reduction (`IntThreshold^d ≤_poly MAJ^{d+1}`):**
-superpolynomial-savings SAT on unweighted `MAJ^{d+1}` circuits yields superpolynomial-savings SAT
-on arbitrary binary-encoded depth-`d` integer-weight threshold circuits. -/
-theorem exists_intThrDepthSAT_of_majDepthSuccSAT (d : ℕ)
-    (hMaj : HasSuperpolyMajDepthSATDecider (d + 1)) :
-    HasSuperpolyIntThrDepthSATDecider d :=
+private theorem compileIntThrDepthMajority_sat_iff {d : ℕ}
+    (c : Σ n, Circuit IntThreshold.signature n 1) (hd : c.snd.depth ≤ d) :
+    compileIntThrDepthMajority d c ∈ SignatureCircuitSAT (Unbounded.extInterpretation majority) ↔
+      c ∈ SignatureCircuitSAT IntThreshold.interpretation := by
+  rcases c with ⟨n, C⟩
+  simp only [mem_SignatureCircuitSAT]
+  have heval := eval_compileIntThrDepthMajority ⟨n, C⟩ hd
+  exact ⟨fun ⟨x, hx⟩ => ⟨x, (congrFun (congrFun heval x) 0).symm.trans hx⟩,
+    fun ⟨x, hx⟩ => ⟨x, (congrFun (congrFun heval x) 0).trans hx⟩⟩
+
+private theorem lift_superpoly_intThrDepth_of_majDepthSucc {γ : Type} {encG : γ ↪ List Bool}
+    (d : ℕ) {SpecA : (Σ n, Circuit IntThreshold.signature n 1) → γ → Prop}
+    {SpecB : (Σ n, Circuit Unbounded.extSignature n 1) → γ → Prop}
+    (hSpec : ∀ c res, c.snd.depth ≤ d → SpecB (compileIntThrDepthMajority d c) res → SpecA c res)
+    (hMaj : ∀ a' : ℕ, ∃ (n₀ : ℕ) (alg : (Σ n, Circuit Unbounded.extSignature n 1) → γ)
+      (T S : (Σ n, Circuit Unbounded.extSignature n 1) → ℕ),
+      ComputableInOWithOutput alg (Unbounded.encExtCircuit 1) encG T S ∧
+      (∀ b, n₀ ≤ b.fst → b.snd.depthWith majorityCost ≤ d + 1 →
+        b.snd.depth ≤ 2 * (d + 1 + 1) →
+        (Unbounded.encExtCircuit 1 b).length ≤ (b.fst + 1) ^ a' → SpecB b (alg b)) ∧
+      ∀ k : ℕ, ∃ n_k M : ℕ, ∀ b, n_k ≤ b.fst → b.snd.depthWith majorityCost ≤ d + 1 →
+        b.snd.depth ≤ 2 * (d + 1 + 1) →
+        (Unbounded.encExtCircuit 1 b).length ≤ (b.fst + 1) ^ a' →
+        T b ≤ M * (2 ^ b.fst / (b.fst + 1) ^ k) + M) :
+    ∀ a : ℕ, ∃ (n₀ : ℕ) (alg : (Σ n, Circuit IntThreshold.signature n 1) → γ)
+      (T S : (Σ n, Circuit IntThreshold.signature n 1) → ℕ),
+      ComputableInOWithOutput alg (encIntThresholdCircuit 1) encG T S ∧
+      (∀ c, n₀ ≤ c.fst → c.snd.depth ≤ d →
+        (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a → SpecA c (alg c)) ∧
+      ∀ k : ℕ, ∃ n_k M : ℕ, ∀ c, n_k ≤ c.fst → c.snd.depth ≤ d →
+        (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a →
+        T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M :=
   lift_superpoly_savings_via_polytime
-    (sizeA := Sigma.fst) (sizeB := Sigma.fst)
-    (P := fun c => c.snd.depth ≤ d)
-    (Q := fun b => b.snd.depthWith majorityCost ≤ d + 1 ∧ b.snd.depth ≤ 2 * (d + 1 + 1))
-    (SpecA := fun c res => res = true ↔ c ∈ SignatureCircuitSAT IntThreshold.interpretation)
-    (SpecB := fun b res =>
-      res = true ↔ b ∈ SignatureCircuitSAT (Unbounded.extInterpretation majority))
+    (encG := encG) (sizeA := Sigma.fst) (sizeB := Sigma.fst)
+    (P := fun c : Σ n, Circuit IntThreshold.signature n 1 => c.snd.depth ≤ d)
+    (Q := fun b : Σ n, Circuit Unbounded.extSignature n 1 =>
+      b.snd.depthWith majorityCost ≤ d + 1 ∧ b.snd.depth ≤ 2 * (d + 1 + 1))
+    (SpecA := SpecA) (SpecB := SpecB)
     (computableInPolyTime_compileIntThrDepthMajority d) (fun _ => rfl)
     (fun c _ => ⟨majorityDepth_compileIntThrDepthMajority_le d c,
       depth_compileIntThrDepthMajority_le d c⟩)
-    (fun ⟨n, C⟩ res hd hsat => by
-      simp only [hsat, mem_SignatureCircuitSAT]
-      have heval := eval_compileIntThrDepthMajority ⟨n, C⟩ hd
-      exact ⟨fun ⟨x, hx⟩ => ⟨x, (congrFun (congrFun heval x) 0).symm.trans hx⟩,
-        fun ⟨x, hx⟩ => ⟨x, (congrFun (congrFun heval x) 0).trans hx⟩⟩)
-    (fun a' k => by
-      obtain ⟨n₀, dec, T, S, hO, hSp, M, hT⟩ := hMaj a' k
-      exact ⟨n₀, dec, T, S, hO, fun b hn hQ hl => hSp b hn hQ.1 hQ.2 hl,
-        M, fun b hn hQ hl => hT b hn hQ.1 hQ.2 hl⟩)
+    (fun c res hd hB => hSpec c res hd hB)
+    (fun a' => by
+      obtain ⟨n₀, alg, T, S, hO, hSp, hT⟩ := hMaj a'
+      exact ⟨n₀, alg, T, S, hO, fun b hn hQ hl => hSp b hn hQ.1 hQ.2 hl,
+        fun k => match hT k with
+          | ⟨n_k, M, hTk⟩ => ⟨n_k, M, fun b hn hQ hl => hTk b hn hQ.1 hQ.2 hl⟩⟩)
 
-/-- Superpolynomial-savings deterministic white-box CAPP hypothesis for unweighted `MAJ^d`
-circuits with additive error `ε n`. -/
-@[expose] def HasMajDepthCAPP (d : ℕ) (ε : ℕ → ℚ) : Prop :=
-  ∀ a k : ℕ, ∃ (n₀ : ℕ)
+/-- **Exact `+1`-depth white-box SAT reduction (`IntThreshold^d ≤_poly MAJ^{d+1}`):**
+`k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) SAT on unweighted `MAJ^{d+1}` circuits
+yields `k`-uniform superpolynomial-savings SAT on arbitrary binary-encoded depth-`d`
+integer-weight threshold circuits. -/
+theorem exists_intThrDepthSAT_of_majDepthSuccSAT (d : ℕ)
+    (hMaj : HasSuperpolySavingsMajDepthSATDecider (d + 1)) :
+    HasSuperpolySavingsIntThrDepthSATDecider d :=
+  lift_superpoly_intThrDepth_of_majDepthSucc (encG := encBool) d
+    (SpecA := fun c res => res = true ↔ c ∈ SignatureCircuitSAT IntThreshold.interpretation)
+    (SpecB := fun b res =>
+      res = true ↔ b ∈ SignatureCircuitSAT (Unbounded.extInterpretation majority))
+    (fun c _ hd hsat => hsat.trans (compileIntThrDepthMajority_sat_iff c hd)) hMaj
+
+/-- `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) deterministic white-box CAPP
+hypothesis with additive error `ε n` for unweighted `MAJ^d` circuits (`Unbounded.encExtCircuit 1`
+of `majorityCost`-depth `≤ d` and raw depth `≤ 2 * (d + 1)`): for each size exponent `a`, a single
+deterministic multi-tape Turing machine achieves additive error `≤ ε n` for all `n ≥ n₀` and runs
+in time `O(2 ^ n / (n + 1) ^ k)` for every `k : ℕ` simultaneously. -/
+@[expose] def HasSuperpolySavingsMajDepthCAPP (d : ℕ) (ε : ℕ → ℚ) : Prop :=
+  ∀ a : ℕ, ∃ (n₀ : ℕ)
     (approxCAPP : (Σ n, Circuit Unbounded.extSignature n 1) → ℚ)
     (T S : (Σ n, Circuit Unbounded.extSignature n 1) → ℕ),
     ComputableInOWithOutput approxCAPP (Unbounded.encExtCircuit 1) encRat T S ∧
     (∀ c, n₀ ≤ c.fst → c.snd.depthWith majorityCost ≤ d → c.snd.depth ≤ 2 * (d + 1) →
       (Unbounded.encExtCircuit 1 c).length ≤ (c.fst + 1) ^ a →
       |approxCAPP c - circuitAcceptProb (Unbounded.extInterpretation majority) c| ≤ ε c.fst) ∧
-    ∃ M : ℕ, ∀ c, n₀ ≤ c.fst → c.snd.depthWith majorityCost ≤ d → c.snd.depth ≤ 2 * (d + 1) →
+    ∀ k : ℕ, ∃ n_k M : ℕ, ∀ c, n_k ≤ c.fst → c.snd.depthWith majorityCost ≤ d →
+      c.snd.depth ≤ 2 * (d + 1) →
       (Unbounded.encExtCircuit 1 c).length ≤ (c.fst + 1) ^ a →
       T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M
 
-/-- Superpolynomial-savings deterministic white-box CAPP hypothesis for binary-encoded depth-`d`
-`IntThreshold` circuits with additive error `ε n`. -/
-@[expose] def HasIntThrDepthCAPP (d : ℕ) (ε : ℕ → ℚ) : Prop :=
-  ∀ a k : ℕ, ∃ (n₀ : ℕ)
+/-- `k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) deterministic white-box CAPP
+hypothesis with additive error `ε n` for binary-encoded depth-`d` `IntThreshold` circuits
+(`encIntThresholdCircuit 1`): for each size exponent `a`, a single deterministic multi-tape Turing
+machine achieves additive error `≤ ε n` for all `n ≥ n₀` and runs in time
+`O(2 ^ n / (n + 1) ^ k)` for every `k : ℕ` simultaneously. -/
+@[expose] def HasSuperpolySavingsIntThrDepthCAPP (d : ℕ) (ε : ℕ → ℚ) : Prop :=
+  ∀ a : ℕ, ∃ (n₀ : ℕ)
     (approxCAPP : (Σ n, Circuit IntThreshold.signature n 1) → ℚ)
     (T S : (Σ n, Circuit IntThreshold.signature n 1) → ℕ),
     ComputableInOWithOutput approxCAPP (encIntThresholdCircuit 1) encRat T S ∧
     (∀ c, n₀ ≤ c.fst → c.snd.depth ≤ d →
       (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a →
       |approxCAPP c - circuitAcceptProb IntThreshold.interpretation c| ≤ ε c.fst) ∧
-    ∃ M : ℕ, ∀ c, n₀ ≤ c.fst → c.snd.depth ≤ d →
+    ∀ k : ℕ, ∃ n_k M : ℕ, ∀ c, n_k ≤ c.fst → c.snd.depth ≤ d →
       (encIntThresholdCircuit 1 c).length ≤ (c.fst + 1) ^ a →
       T c ≤ M * (2 ^ c.fst / (c.fst + 1) ^ k) + M
 
+private theorem circuitAcceptProb_compileIntThrDepthMajority {d : ℕ}
+    (c : Σ n, Circuit IntThreshold.signature n 1) (hd : c.snd.depth ≤ d) :
+    circuitAcceptProb (Unbounded.extInterpretation majority)
+        (compileIntThrDepthMajority d c) =
+      circuitAcceptProb IntThreshold.interpretation c := by
+  rcases c with ⟨n, C⟩
+  unfold circuitAcceptProb Circuit.satCount
+  have heval := eval_compileIntThrDepthMajority ⟨n, C⟩ hd
+  dsimp only [compileIntThrDepthMajority, thresholdToMajoritySigma,
+    compileIntThrDepth] at heval ⊢
+  congr 2
+  exact congrArg Finset.card (Finset.filter_congr fun x _ =>
+    Iff.of_eq (congrArg (· = true) (congrFun (congrFun heval x) 0)))
+
 /-- **Exact `+1`-depth white-box CAPP reduction (`IntThreshold^d ≤_poly MAJ^{d+1}`):**
-deterministic white-box CAPP on unweighted `MAJ^{d+1}` circuits yields deterministic white-box CAPP
-with identical additive error `ε` on arbitrary binary-encoded depth-`d` integer-weight threshold
-circuits. -/
+`k`-uniform superpolynomial-savings (`2 ^ n / n ^ ω(1)`) deterministic white-box CAPP on
+unweighted `MAJ^{d+1}` circuits (`Unbounded.encExtCircuit 1`, `majorityCost`-depth `≤ d + 1`,
+raw depth `≤ 2 * (d + 2)`) yields `k`-uniform superpolynomial-savings deterministic white-box CAPP
+with identical additive error `ε` on arbitrary binary-encoded depth-`d` `IntThreshold` circuits. -/
 theorem exists_intThrDepthCAPP_of_majDepthSuccCAPP (d : ℕ) (ε : ℕ → ℚ)
-    (hMaj : HasMajDepthCAPP (d + 1) ε) :
-    HasIntThrDepthCAPP d ε :=
-  lift_superpoly_savings_via_polytime
-    (sizeA := Sigma.fst) (sizeB := Sigma.fst)
-    (P := fun c => c.snd.depth ≤ d)
-    (Q := fun b => b.snd.depthWith majorityCost ≤ d + 1 ∧ b.snd.depth ≤ 2 * (d + 1 + 1))
+    (hMaj : HasSuperpolySavingsMajDepthCAPP (d + 1) ε) :
+    HasSuperpolySavingsIntThrDepthCAPP d ε :=
+  lift_superpoly_intThrDepth_of_majDepthSucc (encG := encRat) d
     (SpecA := fun c res => |res - circuitAcceptProb IntThreshold.interpretation c| ≤ ε c.fst)
     (SpecB := fun b res =>
       |res - circuitAcceptProb (Unbounded.extInterpretation majority) b| ≤ ε b.fst)
-    (computableInPolyTime_compileIntThrDepthMajority d) (fun _ => rfl)
-    (fun c _ => ⟨majorityDepth_compileIntThrDepthMajority_le d c,
-      depth_compileIntThrDepthMajority_le d c⟩)
-    (fun ⟨n, C⟩ res hd hacc => by
-      have hprob :
-          circuitAcceptProb (Unbounded.extInterpretation majority)
-              (compileIntThrDepthMajority d ⟨n, C⟩) =
-            circuitAcceptProb IntThreshold.interpretation ⟨n, C⟩ := by
-        unfold circuitAcceptProb Circuit.satCount
-        have heval := eval_compileIntThrDepthMajority ⟨n, C⟩ hd
-        dsimp only [compileIntThrDepthMajority, thresholdToMajoritySigma,
-          compileIntThrDepth] at heval ⊢
-        congr 2
-        exact congrArg Finset.card (Finset.filter_congr fun x _ =>
-          Iff.of_eq (congrArg (· = true) (congrFun (congrFun heval x) 0)))
-      rw [hprob] at hacc
-      exact hacc)
-    (fun a' k => by
-      obtain ⟨n₀, approx, T, S, hO, hSp, M, hT⟩ := hMaj a' k
-      exact ⟨n₀, approx, T, S, hO, fun b hn hQ hl => hSp b hn hQ.1 hQ.2 hl,
-        M, fun b hn hQ hl => hT b hn hQ.1 hQ.2 hl⟩)
+    (fun c _ hd hacc => by rwa [circuitAcceptProb_compileIntThrDepthMajority c hd] at hacc) hMaj
 
 /-! ### 3. Inline boundary and non-vacuity witnesses -/
 
@@ -595,13 +762,15 @@ private theorem circuitAcceptProb_eq_half_of_proj {σ : Signature} {I : Interpre
   linarith
 
 -- Non-vacuity witnesses for `circuitAcceptProb` (strictly interior value `1 / 4`),
--- `HasSuperpolyIntThrDepthSATDecider 0`, and exact (`ε = 0`) `HasIntThrDepthCAPP 0 (fun _ => 0)`.
+-- `k`-uniform `HasSuperpolySavingsIntThrDepthSATDecider 0`, the SAT `.toForallPolySavings`
+-- corollary, and exact (`ε = 0`) `HasSuperpolySavingsIntThrDepthCAPP 0 (fun _ => 0)`.
 private example :
     circuitAcceptProb IntThreshold.interpretation
       ⟨2, Circuit.oneGate (σ := IntThreshold.signature)
         ⟨2, fun i => if i.val = 0 then 3 else -2, 1⟩ id⟩ = 1 / 4 ∧
-    HasSuperpolyIntThrDepthSATDecider 0 ∧
-    HasIntThrDepthCAPP 0 (fun _ => 0) := by
+    HasSuperpolySavingsIntThrDepthSATDecider 0 ∧
+    HasForallPolySavingsIntThrDepthSATDecider 0 ∧
+    HasSuperpolySavingsIntThrDepthCAPP 0 (fun _ => 0) := by
   have hprob : circuitAcceptProb IntThreshold.interpretation
       ⟨2, Circuit.oneGate (σ := IntThreshold.signature)
         ⟨2, fun i => if i.val = 0 then 3 else -2, 1⟩ id⟩ = 1 / 4 := by
@@ -611,33 +780,34 @@ private example :
           ⟨2, fun i => if i.val = 0 then 3 else -2, 1⟩ id).eval
           IntThreshold.interpretation x 0 = true).card = 1 by decide]
     norm_num
-  have hsat0 : HasSuperpolyIntThrDepthSATDecider 0 := fun a k => by
+  have hsat0 : HasSuperpolySavingsIntThrDepthSATDecider 0 := fun a => by
     obtain ⟨T, S, hT_poly, -, hO⟩ := (ComputableInPolyTime.const
       (encIn := encIntThresholdCircuit 1) (encOut := encBool) true).exists_computableInO
-    obtain ⟨n₀, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
-    refine ⟨n₀, fun _ => true, T, S, hO, fun ⟨n, C⟩ _ hdep _ => ?_, 1,
-      fun c hn _ hlen => hdom c hn hlen⟩
-    obtain ⟨i, hi⟩ := outputs_eq_input_of_depth_zero C hdep
-    simp only [true_iff, mem_SignatureCircuitSAT]
-    refine ⟨fun _ => true, ?_⟩
-    change Wire.elim (fun _ => true) (C.program.eval IntThreshold.interpretation _) (C.outputs 0) =
-      true
-    rw [hi]
-    rfl
-  have hcapp0 : HasIntThrDepthCAPP 0 (fun _ => 0) := fun a k => by
+    refine ⟨0, fun _ => true, T, S, hO, fun ⟨n, C⟩ _ hdep _ => ?_, fun k => ?_⟩
+    · obtain ⟨i, hi⟩ := outputs_eq_input_of_depth_zero C hdep
+      simp only [true_iff, mem_SignatureCircuitSAT]
+      refine ⟨fun _ => true, ?_⟩
+      change Wire.elim (fun _ => true) (C.program.eval IntThreshold.interpretation _)
+        (C.outputs 0) = true
+      rw [hi]
+      rfl
+    · obtain ⟨n_k, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
+      exact ⟨n_k, 1, fun c hn _ hlen => hdom c hn hlen⟩
+  have hcapp0 : HasSuperpolySavingsIntThrDepthCAPP 0 (fun _ => 0) := fun a => by
     obtain ⟨T, S, hT_poly, -, hO⟩ := (ComputableInPolyTime.const
       (encIn := encIntThresholdCircuit 1) (encOut := encRat) (1 / 2 : ℚ)).exists_computableInO
-    obtain ⟨n₀, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
-    refine ⟨n₀, fun _ => (1 / 2 : ℚ), T, S, hO, fun ⟨n, C⟩ _ hdep _ => ?_, 1,
-      fun c hn _ hlen => hdom c hn hlen⟩
-    obtain ⟨i, hi⟩ := outputs_eq_input_of_depth_zero C hdep
-    have hp : circuitAcceptProb IntThreshold.interpretation ⟨n, C⟩ = 1 / 2 :=
-      circuitAcceptProb_eq_half_of_proj (i := i) (b := true) fun x => by
-        change Wire.elim x (C.program.eval IntThreshold.interpretation x) (C.outputs 0) = true ↔ _
-        rw [hi]
-        rfl
-    rw [hp, sub_self, abs_zero]
-  exact ⟨hprob, hsat0, hcapp0⟩
+    refine ⟨0, fun _ => (1 / 2 : ℚ), T, S, hO, fun ⟨n, C⟩ _ hdep _ => ?_, fun k => ?_⟩
+    · obtain ⟨i, hi⟩ := outputs_eq_input_of_depth_zero C hdep
+      have hp : circuitAcceptProb IntThreshold.interpretation ⟨n, C⟩ = 1 / 2 :=
+        circuitAcceptProb_eq_half_of_proj (i := i) (b := true) fun x => by
+          change Wire.elim x (C.program.eval IntThreshold.interpretation x)
+            (C.outputs 0) = true ↔ _
+          rw [hi]
+          rfl
+      rw [hp, sub_self, abs_zero]
+    · obtain ⟨n_k, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
+      exact ⟨n_k, 1, fun c hn _ hlen => hdom c hn hlen⟩
+  exact ⟨hprob, hsat0, hsat0.toForallPolySavings, hcapp0⟩
 
 /-- Single step of the zero-`majorityCost` evaluator (negates on `.not`, emits `1` on `and 0`
 and `0` on `or 0`). -/
@@ -783,34 +953,37 @@ private theorem zeroMajEvalConst_eq {n : ℕ} (C : Circuit Unbounded.extSignatur
     simp [Circuit.code, List.getD_eq_getElem?_getD]]
   exact htr
 
--- Non-vacuity witness for `HasSuperpolyMajDepthSATDecider 0` via the input-reading polynomial-time
--- zero-cost evaluator.
-private example : HasSuperpolyMajDepthSATDecider 0 := by
+-- Non-vacuity witness for `k`-uniform `HasSuperpolySavingsMajDepthSATDecider 0` (and hence
+-- `HasForallPolySavingsMajDepthSATDecider 0`) via the input-reading polynomial-time zero-cost
+-- evaluator.
+private example :
+    HasSuperpolySavingsMajDepthSATDecider 0 ∧ HasForallPolySavingsMajDepthSATDecider 0 := by
   let dec0 (c : Σ n, Circuit Unbounded.extSignature n 1) : Bool :=
     zeroMajEvalConst false c || zeroMajEvalConst true c
   have hdec0_pt : ComputableInPolyTime dec0 (Unbounded.encExtCircuit 1) encBool :=
     (cpt_zeroMajEvalConst false).bool_or' (cpt_zeroMajEvalConst true)
-  intro a k
-  obtain ⟨T, S, hT_poly, -, hO⟩ := hdec0_pt.exists_computableInO
-  obtain ⟨n₀, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
-  refine ⟨n₀, dec0, T, S, hO, fun ⟨n, C⟩ _ hdep _ _ => ?_, 1,
-    fun c hn _ _ hlen => hdom c hn hlen⟩
-  have hclass := (zeroMaj_prog_spec C.program (C.outputs 0)
-    (Nat.eq_zero_of_le_zero ((C.wireDepthsWith_outputs_le_depthWith majorityCost 0).trans
-      hdep))).1
-  simp only [dec0, zeroMajEvalConst_eq C hdep, Bool.or_eq_true, mem_SignatureCircuitSAT]
-  refine ⟨fun h => h.elim (fun hf => ⟨fun _ => false, hf⟩) (fun ht => ⟨fun _ => true, ht⟩), ?_⟩
-  rintro ⟨x, hx⟩
-  rcases hclass with hf | ht | ⟨i, hi⟩ | ⟨i, hi⟩
-  · simp only [Circuit.eval, Program.trace, Function.comp_apply, hf x] at hx
-    exact False.elim (Bool.false_ne_true hx)
-  · exact Or.inr (ht (fun _ => true))
-  · exact Or.inr (hi (fun _ => true))
-  · exact Or.inl (hi (fun _ => false))
+  have hsat : HasSuperpolySavingsMajDepthSATDecider 0 := fun a => by
+    obtain ⟨T, S, hT_poly, -, hO⟩ := hdec0_pt.exists_computableInO
+    refine ⟨0, dec0, T, S, hO, fun ⟨n, C⟩ _ hdep _ _ => ?_, fun k => ?_⟩
+    · have hclass := (zeroMaj_prog_spec C.program (C.outputs 0)
+        (Nat.eq_zero_of_le_zero ((C.wireDepthsWith_outputs_le_depthWith majorityCost 0).trans
+          hdep))).1
+      simp only [dec0, zeroMajEvalConst_eq C hdep, Bool.or_eq_true, mem_SignatureCircuitSAT]
+      refine ⟨fun h => h.elim (fun hf => ⟨fun _ => false, hf⟩) (fun ht => ⟨fun _ => true, ht⟩), ?_⟩
+      rintro ⟨x, hx⟩
+      rcases hclass with hf | ht | ⟨i, hi⟩ | ⟨i, hi⟩
+      · simp only [Circuit.eval, Program.trace, Function.comp_apply, hf x] at hx
+        exact False.elim (Bool.false_ne_true hx)
+      · exact Or.inr (ht (fun _ => true))
+      · exact Or.inr (hi (fun _ => true))
+      · exact Or.inl (hi (fun _ => false))
+    · obtain ⟨n_k, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
+      exact ⟨n_k, 1, fun c hn _ _ hlen => hdom c hn hlen⟩
+  exact ⟨hsat, hsat.toForallPolySavings⟩
 
--- Exact (`ε = 0`) non-vacuity witness for `HasMajDepthCAPP 0 (fun _ => 0)` via the input-reading
--- polynomial-time zero-cost evaluator (returning `0`, `1 / 2`, or `1` exactly).
-private example : HasMajDepthCAPP 0 (fun _ => 0) := by
+-- Exact (`ε = 0`) non-vacuity witness for `k`-uniform `HasSuperpolySavingsMajDepthCAPP 0` via the
+-- input-reading polynomial-time zero-cost evaluator (returning `0`, `1 / 2`, or `1` exactly).
+private example : HasSuperpolySavingsMajDepthCAPP 0 (fun _ => 0) := by
   open ComputableInPolyTime in
   let capp0 (c : Σ n, Circuit Unbounded.extSignature n 1) : ℚ :=
     if zeroMajEvalConst false c then
@@ -821,29 +994,84 @@ private example : HasMajDepthCAPP 0 (fun _ => 0) := by
     (cpt_zeroMajEvalConst false).ite'
       ((cpt_zeroMajEvalConst true).ite' (const 1) (const (1 / 2)))
       ((cpt_zeroMajEvalConst true).ite' (const (1 / 2)) (const 0))
-  intro a k
+  intro a
   obtain ⟨T, S, hT_poly, -, hO⟩ := hcapp0_pt.exists_computableInO
-  obtain ⟨n₀, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
-  refine ⟨n₀, capp0, T, S, hO, fun ⟨n, C⟩ _ hdep _ _ => ?_, 1,
-    fun c hn _ _ hlen => hdom c hn hlen⟩
-  have hclass := (zeroMaj_prog_spec C.program (C.outputs 0)
-    (Nat.eq_zero_of_le_zero ((C.wireDepthsWith_outputs_le_depthWith majorityCost 0).trans
-      hdep))).1
-  have heq : capp0 ⟨n, C⟩ = circuitAcceptProb (Unbounded.extInterpretation majority) ⟨n, C⟩ := by
-    dsimp only [capp0]
-    rw [zeroMajEvalConst_eq C hdep false, zeroMajEvalConst_eq C hdep true]
-    rcases hclass with hf | ht | ⟨i, hi⟩ | ⟨i, hi⟩
-    · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = false := hf
-      simp [hc, circuitAcceptProb, Circuit.satCount]
-    · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = true := ht
-      simp [hc, circuitAcceptProb, Circuit.satCount]
-    · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = x i := hi
-      rw [hc, hc, circuitAcceptProb_eq_half_of_proj (i := i) (b := true) (fun x => by simp [hc])]
-      simp
-    · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = !x i := hi
-      rw [hc, hc, circuitAcceptProb_eq_half_of_proj (i := i) (b := false) (fun x => by simp [hc])]
-      simp
-  rw [heq, sub_self, abs_zero]
+  refine ⟨0, capp0, T, S, hO, fun ⟨n, C⟩ _ hdep _ _ => ?_, fun k => ?_⟩
+  · have hclass := (zeroMaj_prog_spec C.program (C.outputs 0)
+      (Nat.eq_zero_of_le_zero ((C.wireDepthsWith_outputs_le_depthWith majorityCost 0).trans
+        hdep))).1
+    have heq : capp0 ⟨n, C⟩ =
+        circuitAcceptProb (Unbounded.extInterpretation majority) ⟨n, C⟩ := by
+      dsimp only [capp0]
+      rw [zeroMajEvalConst_eq C hdep false, zeroMajEvalConst_eq C hdep true]
+      rcases hclass with hf | ht | ⟨i, hi⟩ | ⟨i, hi⟩
+      · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = false := hf
+        simp [hc, circuitAcceptProb, Circuit.satCount]
+      · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = true := ht
+        simp [hc, circuitAcceptProb, Circuit.satCount]
+      · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = x i := hi
+        rw [hc, hc, circuitAcceptProb_eq_half_of_proj (i := i) (b := true)
+          (fun x => by simp [hc])]
+        simp
+      · have hc : ∀ x, C.eval (Unbounded.extInterpretation majority) x 0 = !x i := hi
+        rw [hc, hc, circuitAcceptProb_eq_half_of_proj (i := i) (b := false)
+          (fun x => by simp [hc])]
+        simp
+    rw [heq, sub_self, abs_zero]
+  · obtain ⟨n_k, hdom⟩ := polyTime_le_superpoly_div hT_poly a k
+    exact ⟨n_k, 1, fun c hn _ _ hlen => hdom c hn hlen⟩
+
+-- Negative boundary witness: `HasSuperpolySavingsIntThrDepthCAPP` and
+-- `HasSuperpolySavingsMajDepthCAPP` fail when `ε n < 0` (witnessed on `0`-gate input-wiring
+-- circuits of linear encoding length), and `exists_intThrDepthCAPP_of_majDepthSuccCAPP`
+-- propagates refutation to `MAJ¹`.
+private example :
+    ¬ HasSuperpolySavingsIntThrDepthCAPP 0 (fun _ => -1) ∧
+    ¬ HasSuperpolySavingsMajDepthCAPP 0 (fun _ => -1) ∧
+    ¬ HasSuperpolySavingsMajDepthCAPP 1 (fun _ => -1) := by
+  have hlen_wiring : ∀ (σ : Signature) (encOp : σ.Op ↪ List Bool) (n : ℕ),
+      (Circuit.encCircuit (σ := σ) encOp 1
+        ⟨n + 64, Circuit.wiring σ (fun _ : Fin 1 => (0 : Fin (n + 64)))⟩).length ≤
+        (n + 64 + 1) ^ 2 := by
+    intro σ encOp n
+    rw [Circuit.encCircuit_apply]
+    have hcode : (Circuit.wiring σ (fun _ : Fin 1 => (0 : Fin (n + 64)))).code = ([], [0]) := by
+      apply Prod.ext
+      · rfl
+      · simp [Circuit.code, Circuit.wiring, Wire.toNat_input]
+    rw [hcode]
+    have hnat0 : (encNat 0).length ≤ 10 := by decide
+    have hlen : (encProd encUnary (Circuit.encCode encOp) (n + 64, ([], [0]))).length ≤
+        2 * n + 200 := by
+      enc_len [hnat0]
+    have hsq : 2 * n + 200 ≤ (n + 64 + 1) ^ 2 := by
+      rw [sq]
+      have := Nat.mul_le_mul_right (n + 64 + 1) (show 65 ≤ n + 64 + 1 by omega)
+      omega
+    exact hlen.trans hsq
+  have hInt : ¬ HasSuperpolySavingsIntThrDepthCAPP 0 (fun _ => -1) := by
+    intro h
+    obtain ⟨n₀, approx, _, _, _, hSp, -⟩ := h 2
+    have hacc := hSp ⟨n₀ + 64, Circuit.wiring IntThreshold.signature (fun _ => 0)⟩
+      (Nat.le_add_right n₀ 64) (by simp [Circuit.depth_wiring])
+      (hlen_wiring IntThreshold.signature encIntThresholdOp n₀)
+    have hnn : (0 : ℚ) ≤
+        |approx ⟨n₀ + 64, Circuit.wiring IntThreshold.signature (fun _ => 0)⟩ -
+          circuitAcceptProb IntThreshold.interpretation
+            ⟨n₀ + 64, Circuit.wiring IntThreshold.signature (fun _ => 0)⟩| := abs_nonneg _
+    linarith
+  have hMaj0 : ¬ HasSuperpolySavingsMajDepthCAPP 0 (fun _ => -1) := by
+    intro h
+    obtain ⟨n₀, approx, _, _, _, hSp, -⟩ := h 2
+    have hacc := hSp ⟨n₀ + 64, Circuit.wiring Unbounded.extSignature (fun _ => 0)⟩
+      (Nat.le_add_right n₀ 64) (by simp [Circuit.depthWith_wiring]) (by simp [Circuit.depth_wiring])
+      (hlen_wiring Unbounded.extSignature Unbounded.encExtOp n₀)
+    have hnn : (0 : ℚ) ≤
+        |approx ⟨n₀ + 64, Circuit.wiring Unbounded.extSignature (fun _ => 0)⟩ -
+          circuitAcceptProb (Unbounded.extInterpretation majority)
+            ⟨n₀ + 64, Circuit.wiring Unbounded.extSignature (fun _ => 0)⟩| := abs_nonneg _
+    linarith
+  exact ⟨hInt, hMaj0, fun h => hInt (exists_intThrDepthCAPP_of_majDepthSuccCAPP 0 _ h)⟩
 
 end NonVacuityAndBoundaryWitnesses
 

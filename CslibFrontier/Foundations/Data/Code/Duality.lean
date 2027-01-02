@@ -94,6 +94,16 @@ theorem shortenLinear_mono {κ ι R M : Type*} [Semiring R] [AddCommMonoid M] [M
     shortenLinear C₂ emb ≤ shortenLinear C₁ emb :=
   fun z hz => (mem_shortenLinear C₁ emb z).mpr (h ((mem_shortenLinear C₂ emb z).mp hz))
 
+/-- Puncturing does not increase the dimension. -/
+theorem finrank_punctureLinear_le {R M ι κ : Type*} [Semiring R] [StrongRankCondition R]
+    [AddCommMonoid M] [Module R M] (C : Submodule R (ι → M)) [Module.Finite R C] (emb : κ → ι) :
+    Module.finrank R (punctureLinear C emb) ≤ Module.finrank R C := by
+  have h : punctureLinear C emb = C.map (LinearMap.funLeft R M emb) := by
+    ext y
+    rw [mem_punctureLinear]
+    rfl
+  exact h ▸ Submodule.finrank_map_le _ _
+
 /-- **Puncturing–shortening duality**: over any commutative ring `R`, the dual of puncturing `C`
 along an embedding `emb` is shortening `C⊥` along `emb`. -/
 theorem orthogonal_punctureLinear {R ι κ : Type*} [CommRing R] [Fintype ι] [Fintype κ]

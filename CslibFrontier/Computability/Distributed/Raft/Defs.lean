@@ -16,9 +16,9 @@ import CslibFrontier.Computability.Distributed.Paxos.Quorums
 /-!
 # Ongaro-Ousterhout Raft Operational State Machine
 
-Ghost-free operational state machine, RPC guards, and `Cslib.LTS` semantics for the fixed-cluster,
-non-recovery intermediate formalization of the Raft consensus algorithm ([OngaroOusterhout2014],
-Figure 2, p. 308; Figure 4, p. 309; §§5.2-5.4.2, pp. 309-313).
+Ghost-free operational state machine, RPC guards, and `Cslib.LTS` semantics for the fixed-cluster
+crash-recovery intermediate formalization of the Raft consensus algorithm ([OngaroOusterhout2014],
+Figure 2, p. 308; Figure 4, p. 309; §§5.2-5.5, pp. 309-313).
 
 Strict-majority quorum intersection is reused directly from
 `CslibFrontier.Computability.Distributed.Paxos.Quorums` (`Paxos.majorityQuorums`) with no
@@ -27,19 +27,21 @@ duplicate quorum-system definitions.
 **Model scope and conventions:** Logs are 1-indexed via `logEntry?` (`0` is the empty-prefix
 sentinel with `logTerm = 0`). Server states contain only the operational fields of Raft (zero
 ghost history) for a fixed finite server set `[Fintype P]`. Asynchronous network delivery permits
-arbitrary reordering, duplicate delivery, packet loss (`.drop`), and stuttering (`.stutter`).
-Consistent with Figure 2 (p. 308) and Figure 4 (p. 309), `.startElection p` is enabled strictly
-for followers and candidates (`(s.servers p).role ≠ .leader`), never for an active leader.
-One asynchronous RPC modeling convention relative to the paper text is noted explicitly:
-`RaftMsg.appendEntriesReply` carries an explicit `matchIdx` field (`prevLogIndex + entries.length`),
-representing the standard asynchronous reply-matching convention in place of blocking RPC
-request/reply correlation.
+arbitrary reordering, duplicate delivery, packet loss (`.drop`), and stuttering (`.stutter`), and
+any server may crash and recover from stable storage at any step via `.restart`, preserving
+persistent Figure-2 state (`currentTerm`, `votedFor`, `log`) while resetting volatile state
+(`role`, `votesGranted`, `commitIndex`, `matchIndex`, `nextIndex`; Figure 2, p. 308; §5.5,
+p. 313). Consistent with Figure 2 (p. 308) and Figure 4 (p. 309), `.startElection p` is enabled
+strictly for followers and candidates (`(s.servers p).role ≠ .leader`), never for an active
+leader. One asynchronous RPC modeling convention relative to the paper text is noted explicitly:
+`RaftMsg.appendEntriesReply` carries an explicit `matchIdx` field
+(`prevLogIndex + entries.length`), representing the standard asynchronous reply-matching convention
+in place of blocking RPC request/reply correlation.
 
-Volatile-memory crash-recovery restarts, explicit client state-machine execution (`lastApplied`),
-universal fair-execution / timed post-GST liveness (§5.6, pp. 313-314), dynamic cluster membership
-changes (§6, pp. 314-315), and log compaction/snapshots (extended technical report [29] §7;
-USENIX ATC 2014 §7 on p. 315 is a 6-line omission stub pointing to [29]) remain open under
-`#23389`.
+Explicit client state-machine execution (`lastApplied`), universal fair-execution / timed post-GST
+liveness (§5.6, pp. 313-314), dynamic cluster membership changes (§6, pp. 314-315), and log
+compaction/snapshots (extended technical report [29] §7; USENIX ATC 2014 §7 on p. 315 is a 6-line
+omission stub pointing to [29]) remain open under `#23389`.
 The commit advance predicate `CanAdvanceCommitCore` is parameterized by `requireCurrentTerm : Bool`
 so that `requireCurrentTerm = true` gives Raft (`CanAdvanceCommit` / `raftLts`) while
 `requireCurrentTerm = false` gives the paired unsafe variant omitting the current-term commit guard
@@ -59,14 +61,18 @@ in `CslibFrontier.Computability.Distributed.Raft.Figure8Counterexample`.
   and the current-term majority commit guard.
 * `Cslib.Distributed.Raft.RaftState`, `Cslib.Distributed.Raft.raftInitState`,
   `Cslib.Distributed.Raft.RaftAction`, `Cslib.Distributed.Raft.RaftAction.target?`,
-  `Cslib.Distributed.Raft.raftEnabledCore`, `Cslib.Distributed.Raft.raftStepCore`,
-  `Cslib.Distributed.Raft.raftStep`, `Cslib.Distributed.Raft.raftLts`,
-  `Cslib.Distributed.Raft.RaftReachable`, `Cslib.Distributed.Raft.raftTraceMsgs`: operational Raft
-  LTS and reachability.
+  `Cslib.Distributed.Raft.ServerState.restartStep`, `Cslib.Distributed.Raft.raftEnabledCore`,
+  `Cslib.Distributed.Raft.raftStepCore`, `Cslib.Distributed.Raft.raftStep`,
+  `Cslib.Distributed.Raft.raftLts`, `Cslib.Distributed.Raft.RaftReachable`,
+  `Cslib.Distributed.Raft.raftTraceMsgs`: operational Raft LTS (including crash-recovery restarts)
+  and reachability.
 * `Cslib.Distributed.Raft.CommittedAt`, `Cslib.Distributed.Raft.CommittedInTrace`,
   `Cslib.Distributed.Raft.AppliedAt`: current-term majority commitment (including indirect prefixes
   and post-step-down majority reply completion) and local server commit/application at
   `commitIndex`.
+* `Cslib.Distributed.Raft.normFin5Server`, `Cslib.Distributed.Raft.normFin5State`: polymorphic
+  flat 5-way closure normalizers on `Fin 5` server and global states for concrete `decide` trace
+  checks.
 
 ## Main results
 
@@ -78,12 +84,14 @@ in `CslibFrontier.Computability.Distributed.Raft.Figure8Counterexample`.
 * `Cslib.Distributed.Raft.RaftReachable.trans`: transitivity of Raft reachability.
 * `Cslib.Distributed.Raft.CommittedAt.toCommittedInTrace`: lifting a final-state `CommittedAt`
   witness to `CommittedInTrace`.
+* `Cslib.Distributed.Raft.normFin5Server_eq`, `Cslib.Distributed.Raft.normFin5State_eq`:
+  extensional identity lemmas for the `Fin 5` closure normalizers.
 
 ## References
 
 * [D. Ongaro and J. Ousterhout, *In Search of an Understandable Consensus Algorithm*,
   USENIX ATC 2014][OngaroOusterhout2014], pp. 305-319 (Figure 2, p. 308; Figure 4, p. 309;
-  §§5.2-5.4.2, pp. 309-313; §6, pp. 314-315; §7 omission stub, p. 315)
+  §§5.2-5.5, pp. 309-313; §6, pp. 314-315; §7 omission stub, p. 315)
 -/
 
 public section
@@ -116,21 +124,23 @@ inductive ServerRole where
 /-- Ghost-free operational local state of a Raft server ([OngaroOusterhout2014], Figure 2). -/
 @[ext]
 structure ServerState (P V : Type*) where
-  /-- Latest term this server has seen (initialized to `0`, increases monotonically). -/
+  /-- Latest term this server has seen (persistent; initialized to `0`, increases monotonically). -/
   currentTerm : ℕ
-  /-- Candidate identifier that received this server's vote in `currentTerm` (or `none`). -/
+  /-- Candidate identifier that received this server's vote in `currentTerm` (persistent). -/
   votedFor : Option P
-  /-- Replicated log entries (1-indexed via `logEntry?`, initially empty). -/
+  /-- Replicated log entries (persistent; 1-indexed via `logEntry?`, initially empty). -/
   log : List (LogEntry V)
-  /-- Current role of the server (`follower`, `candidate`, or `leader`). -/
+  /-- Current role of the server (volatile; `follower`, `candidate`, or `leader`). -/
   role : ServerRole
-  /-- Servers from which this server received `voteGranted = true` in `currentTerm`. -/
+  /-- Servers from which this server received `voteGranted = true` in `currentTerm` (volatile). -/
   votesGranted : Finset P
-  /-- Index of highest log entry known to be committed (initialized to `0`, monotonic). -/
+  /-- Index of highest log entry known to be committed (volatile; initialized to `0` and reset to
+  `0` on `.restart`). -/
   commitIndex : ℕ
-  /-- For each server, index of highest log entry known to be replicated on that server. -/
+  /-- For each server, index of highest log entry known to be replicated on that server
+  (volatile). -/
   matchIndex : P → ℕ
-  /-- For each server, index of the next log entry to send to that server. -/
+  /-- For each server, index of the next log entry to send to that server (volatile). -/
   nextIndex : P → ℕ
 
 /-- RPC messages of the Raft protocol ([OngaroOusterhout2014], Figure 2). -/
@@ -479,6 +489,10 @@ inductive RaftAction (P V : Type*) where
       (success : Bool) (matchIdx : ℕ)
   /-- Leader `p` advances its `commitIndex` to `k`. -/
   | advanceCommitIndex (p : P) (k : ℕ)
+  /-- Server `p` crashes and recovers from stable storage, preserving persistent
+  `(currentTerm, votedFor, log)` while resetting volatile state
+  ([OngaroOusterhout2014], Figure 2, p. 308; §5.5, p. 313). -/
+  | restart (p : P)
   /-- Network drops in-flight packet `m`. -/
   | drop (m : RaftMsg P V)
   /-- Stuttering step leaving global state unchanged. -/
@@ -584,6 +598,59 @@ inductive RaftAction (P V : Type*) where
           if q = follower then max 1 (st.nextIndex follower - 1) else st.nextIndex q }
   else st
 
+/-- Local transition for volatile crash-recovery `.restart` ([OngaroOusterhout2014], Figure 2,
+p. 308; §5.5, p. 313): preserves persistent state `(currentTerm, votedFor, log)` while resetting
+all volatile fields (`role`, `votesGranted`, `commitIndex`, `matchIndex`, `nextIndex`) to their
+initial Figure-2 values. -/
+@[expose] def ServerState.restartStep {P V : Type*}
+    (st : ServerState P V) : ServerState P V :=
+  { st with
+    role := .follower
+    votesGranted := ∅
+    commitIndex := 0
+    matchIndex := fun _ => 0
+    nextIndex := fun _ => 1 }
+
+/-- Volatile crash-recovery preserves persistent `currentTerm`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_currentTerm {P V : Type*} (st : ServerState P V) :
+    st.restartStep.currentTerm = st.currentTerm := rfl
+
+/-- Volatile crash-recovery preserves persistent `votedFor`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_votedFor {P V : Type*} (st : ServerState P V) :
+    st.restartStep.votedFor = st.votedFor := rfl
+
+/-- Volatile crash-recovery preserves persistent `log`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_log {P V : Type*} (st : ServerState P V) :
+    st.restartStep.log = st.log := rfl
+
+/-- Volatile crash-recovery resets `role` to `.follower`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_role {P V : Type*} (st : ServerState P V) :
+    st.restartStep.role = .follower := rfl
+
+/-- Volatile crash-recovery clears `votesGranted`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_votesGranted {P V : Type*} (st : ServerState P V) :
+    st.restartStep.votesGranted = ∅ := rfl
+
+/-- Volatile crash-recovery resets `commitIndex` to `0`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_commitIndex {P V : Type*} (st : ServerState P V) :
+    st.restartStep.commitIndex = 0 := rfl
+
+/-- Volatile crash-recovery resets every `matchIndex` entry to `0`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_matchIndex {P V : Type*} (st : ServerState P V) (q : P) :
+    st.restartStep.matchIndex q = 0 := rfl
+
+/-- Volatile crash-recovery resets every `nextIndex` entry to `1`. -/
+@[simp, scoped grind =]
+theorem ServerState.restartStep_nextIndex {P V : Type*} (st : ServerState P V) (q : P) :
+    st.restartStep.nextIndex q = 1 := rfl
+
 /-- Parameterized enabling predicate for Raft transitions (`requireCurrentTerm = true` enforces
 `CanAdvanceCommit`; `false` omits the current-term commit guard as in the Figure-8 counterexample).
 Following [OngaroOusterhout2014] Figure 2 (p. 308) and Figure 4 (p. 309), `.startElection p` is
@@ -606,6 +673,7 @@ enabled only when server `p` is a follower or candidate (`(s.servers p).role ≠
   | .recvAppendEntriesReply p term follower success matchIdx =>
     RaftMsg.appendEntriesReply term follower p success matchIdx ∈ s.msgs
   | .advanceCommitIndex p k => CanAdvanceCommitCore requireCurrentTerm (s.servers p) k
+  | .restart _ => True
   | .drop m => m ∈ s.msgs
   | .stutter => True
 
@@ -621,6 +689,7 @@ instance instDecidableRaftEnabledCore {P V : Type*} [Fintype P] [DecidableEq P] 
   | .recvAppendEntries _ _ _ _ _ _ _ => inferInstanceAs (Decidable (_ ∧ _))
   | .recvAppendEntriesReply _ _ _ _ _ => inferInstanceAs (Decidable (_ ∈ _))
   | .advanceCommitIndex p k => instDecidableCanAdvanceCommitCore req (s.servers p) k
+  | .restart _ => inferInstanceAs (Decidable True)
   | .drop _ => inferInstanceAs (Decidable (_ ∈ _))
   | .stutter => inferInstanceAs (Decidable True)
 
@@ -671,6 +740,9 @@ instance instDecidableRaftEnabled {P V : Type*} [Fintype P] [DecidableEq P] [Dec
     { s with
       servers := fun q =>
         if q = p then { s.servers p with commitIndex := k } else s.servers q }
+  | .restart p =>
+    { s with
+      servers := fun q => if q = p then (s.servers p).restartStep else s.servers q }
   | .drop m =>
     if dropErases then { s with msgs := s.msgs.erase m } else s
   | .stutter => s
@@ -680,7 +752,7 @@ server states unchanged. -/
 @[expose] def RaftAction.target? {P V : Type*} : RaftAction P V → Option P
   | .startElection p | .recvRequestVote p _ _ _ _ | .recvRequestVoteReply p _ _ _
   | .becomeLeader p | .clientRequest p _ | .recvAppendEntries p _ _ _ _ _ _
-  | .recvAppendEntriesReply p _ _ _ _ | .advanceCommitIndex p _ => some p
+  | .recvAppendEntriesReply p _ _ _ _ | .advanceCommitIndex p _ | .restart p => some p
   | .sendAppendEntries _ _ _ | .drop _ | .stutter => none
 
 /-- Any transition whose `target?` is not `some q` leaves server `q`'s local state unchanged. -/
@@ -785,5 +857,52 @@ index `i` in state `s` when `1 ≤ i ≤ commitIndex` and `logEntry? (s.servers 
 instance instDecidableAppliedAt {P V : Type*} [DecidableEq V]
     (s : RaftState P V) (p : P) (i : ℕ) (e : LogEntry V) : Decidable (AppliedAt s p i e) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+/-! ### Flat closure normalizer on `Fin 5` -/
+
+/-- Flattens the `matchIndex` and `nextIndex` closures of a `Fin 5` server state into 5-way
+pattern matches so concrete `decide` trace checks do not accumulate nested `Function.update`
+chains. -/
+@[expose] def normFin5Server {V : Type*} (st : ServerState (Fin 5) V) : ServerState (Fin 5) V :=
+  let m0 := st.matchIndex 0
+  let m1 := st.matchIndex 1
+  let m2 := st.matchIndex 2
+  let m3 := st.matchIndex 3
+  let m4 := st.matchIndex 4
+  let n0 := st.nextIndex 0
+  let n1 := st.nextIndex 1
+  let n2 := st.nextIndex 2
+  let n3 := st.nextIndex 3
+  let n4 := st.nextIndex 4
+  { st with
+    matchIndex := fun | 0 => m0 | 1 => m1 | 2 => m2 | 3 => m3 | 4 => m4
+    nextIndex := fun | 0 => n0 | 1 => n1 | 2 => n2 | 3 => n3 | 4 => n4 }
+
+/-- Flattens a `Fin 5` `RaftState` by normalizing the `servers` map and each server's `matchIndex`
+and `nextIndex` closures into 5-way pattern matches. -/
+@[expose] def normFin5State {V : Type*} (s : RaftState (Fin 5) V) : RaftState (Fin 5) V :=
+  let s0 := normFin5Server (s.servers 0)
+  let s1 := normFin5Server (s.servers 1)
+  let s2 := normFin5Server (s.servers 2)
+  let s3 := normFin5Server (s.servers 3)
+  let s4 := normFin5Server (s.servers 4)
+  { s with servers := fun | 0 => s0 | 1 => s1 | 2 => s2 | 3 => s3 | 4 => s4 }
+
+/-- `normFin5Server` is extensionally the identity on `ServerState (Fin 5) V`. -/
+@[simp, scoped grind =]
+theorem normFin5Server_eq {V : Type*} (st : ServerState (Fin 5) V) : normFin5Server st = st :=
+  ServerState.ext rfl rfl rfl rfl rfl rfl
+    (funext fun | 0 => rfl | 1 => rfl | 2 => rfl | 3 => rfl | 4 => rfl)
+    (funext fun | 0 => rfl | 1 => rfl | 2 => rfl | 3 => rfl | 4 => rfl)
+
+/-- `normFin5State` is extensionally the identity on `RaftState (Fin 5) V`. -/
+@[simp, scoped grind =]
+theorem normFin5State_eq {V : Type*} (s : RaftState (Fin 5) V) : normFin5State s = s :=
+  RaftState.ext rfl (funext fun
+    | 0 => normFin5Server_eq _
+    | 1 => normFin5Server_eq _
+    | 2 => normFin5Server_eq _
+    | 3 => normFin5Server_eq _
+    | 4 => normFin5Server_eq _)
 
 end Cslib.Distributed.Raft

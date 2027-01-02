@@ -9,11 +9,12 @@ module
 -- vendored: state relabeling and its resource-preserving specification are local additions
 -- vendored: `space_seq_le` is stated with the space of run paths since cslib #1122
 -- vendored: the runs of `seq` are stated with `Cfg.mapState` and `handOver` since cslib #1151
--- vendored: `exists_runPath_seq_space_le` (cslib PR #1111) is removed: since cslib #1209 upstream's
--- `exists_runPath_seq` states the space bound itself
+-- vendored: restore the cslib #1209 run-path composition bound from before the prescribed-cell
+-- formulation of tape transformations (cslib #1325)
 
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.TransformsTapes
+import CslibFrontier.Foundations.Order.RelSeries
 
 /-!
 # Space of a sequential run
@@ -27,10 +28,10 @@ by equations.
 
 * `Turing.MultiTapeTM.runFrom_seq`: runs compose.
 * `Turing.MultiTapeTM.relabel`: rename states without changing instructions.
-* `Turing.MultiTapeTM.TransformsTapes.relabel`: preserve independent resource bounds.
+* `Turing.MultiTapeTM.TransformsInSpace.relabel`: preserve independent resource bounds.
 * `Turing.MultiTapeTM.withState_runFrom_seq`: invariants of a sequential run.
 * `Turing.MultiTapeTM.space_seq_le`: the space of a sequential run is at most that of its phases.
-* `Turing.MultiTapeTM.TransformsTapes.seq_eq`: sequential composition of transformations given by
+* `Turing.MultiTapeTM.TransformsInSpace.seq_eq`: sequential composition of transformations given by
   equations.
 -/
 
@@ -41,6 +42,57 @@ namespace Turing.MultiTapeTM
 variable {k : ℕ} {Symbol State₀ State₁ : Type*} {input : List Symbol}
 
 variable {tm₀ : MultiTapeTM k Symbol State₀} {tm₁ : MultiTapeTM k Symbol State₁}
+
+/-- **Sequential composition of runs.** A run path of `tm₀` to a halted configuration and a run path
+of `tm₁` started where `tm₀` halted combine into a run path of `seq`: the first path up to its first
+halted configuration, followed by the second. Time and space are bounded by the sums of the
+component bounds, and the composed path visits only cells that they visit. -/
+theorem exists_runPath_seq {p₀ : tm₀.RunPath input} (h₀ : p₀.last.Halted)
+    {p₁ : tm₁.RunPath input} (h₁ : p₁.head = p₀.last.withState (some tm₁.q₀)) :
+    ∃ p : (tm₀.seq tm₁).RunPath input, p.head = p₀.head.mapState (handOver tm₁.q₀) ∧
+      p.last = p₁.last.mapState (Option.map .inr) ∧ p.length ≤ p₀.length + p₁.length ∧
+      p.space ≤ p₀.space + p₁.space ∧
+      ∀ i, p.visitedByTapeHead i ⊆ p₀.visitedByTapeHead i ∪ p₁.visitedByTapeHead i := by
+  -- `seq` takes the running steps of `tm₀`, then the steps of `tm₁`
+  obtain ⟨q₀, hh₀, hl₀, hlen₀, hmem₀⟩ := p₀.exists_running h₀
+  let p : (tm₀.seq tm₁).RunPath input :=
+    (q₀.map (combineRunningLeftHom (handOver_some _))).smash (p₁.map combineRightHom)
+    (by simp [hl₀, h₁, Cfg.mapState, Cfg.withState, show p₀.last.state = none from h₀])
+  have hv : ∀ i, p.visitedByTapeHead i ⊆ p₀.visitedByTapeHead i ∪ p₁.visitedByTapeHead i := by
+    intro i z hz
+    obtain ⟨c, hc, rfl⟩ := p.mem_visitedByTapeHead.mp hz
+    rcases Cslib.ForMathlib.RelSeries.mem_or_mem_of_mem_smash hc with hc | hc <;>
+      obtain ⟨c', hc', rfl⟩ := Cslib.ForMathlib.RelSeries.exists_of_mem_map hc
+    · exact Finset.mem_union_left _ (p₀.mem_visitedByTapeHead.mpr ⟨c', hmem₀ c' hc', rfl⟩)
+    · exact Finset.mem_union_right _ (p₁.mem_visitedByTapeHead.mpr ⟨c', hc', rfl⟩)
+  exact ⟨p, by simp [p, hh₀], by simp [p], by simp [p]; lia,
+    (Finset.sum_le_sum fun i _ => (Finset.card_le_card (hv i)).trans
+      (Finset.card_union_le _ _)).trans_eq Finset.sum_add_distrib, hv⟩
+
+/-- **Sequential composition of transformations.** If the postcondition of the first
+transformation implies the precondition of the second, the composed machine performs the two
+transformations one after the other, with the time and space bounds adding and the emitted words
+concatenating. -/
+theorem transformsInSpace_seq
+    {P₀ P₁ : (input : List Symbol) → (Fin k → List Symbol) → Prop}
+    {Q₀ Q₁ : (input : List Symbol) → (Fin k → List Symbol) → (Fin k → List Symbol) →
+      List Symbol → Prop}
+    {t₀ s₀ t₁ s₁ : ℕ}
+    (h₀ : TransformsInSpace tm₀ P₀ Q₀ t₀ s₀) (h₁ : TransformsInSpace tm₁ P₁ Q₁ t₁ s₁)
+    (hmid : ∀ input ws ws' e, P₀ input ws → Q₀ input ws ws' e → P₁ input ws') :
+    TransformsInSpace (tm₀.seq tm₁) P₀
+      (fun input ws ws'' e => ∃ ws' e₀ e₁, Q₀ input ws ws' e₀ ∧ Q₁ input ws' ws'' e₁ ∧
+        e = e₀ ++ e₁)
+      (t₀ + t₁) (s₀ + s₁) := by
+  intro input ws out hP₀
+  obtain ⟨ws', e₀, hQ₀, p₀, hh₀, hl₀, ht₀, hs₀⟩ := h₀ input ws out hP₀
+  obtain ⟨ws'', e₁, hQ₁, p₁, hh₁, hl₁, ht₁, hs₁⟩ :=
+    h₁ input ws' (out ++ e₀) (hmid input ws ws' e₀ hP₀ hQ₀)
+  obtain ⟨p, hh, hl, ht, hs, _⟩ := exists_runPath_seq (p₀ := p₀) (p₁ := p₁)
+    (by rw [hl₀]; rfl) (by simp [hh₁, hl₀])
+  exact ⟨ws'', e₀ ++ e₁, ⟨ws', e₀, e₁, hQ₀, hQ₁, rfl⟩, p, by simp [hh, hh₀]; rfl,
+    by simp [hl, hl₁], ht.trans (Nat.add_le_add ht₀ ht₁),
+    hs.trans (Nat.add_le_add hs₀ hs₁)⟩
 
 /-- Rename control states without changing any instruction or tape. -/
 @[expose] noncomputable def relabel {State' : Type*}
@@ -65,12 +117,12 @@ theorem runFrom_relabel {State' : Type*} (tm : MultiTapeTM k Symbol State₀)
       Action.apply, Cfg.inputSymbol, Cfg.mk.injEq]; repeat' constructor
 
 /-- Renaming states preserves the time and visited-cell bounds independently. -/
-theorem TransformsTapes.relabel {State' : Type*}
+theorem TransformsInSpace.relabel {State' : Type*}
     {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
     {Q : (input : List Symbol) → (Fin k → List Symbol) → (Fin k → List Symbol) →
       List Symbol → Prop} {t s : ℕ}
-    (h : TransformsTapes tm₀ P Q t s) (e : State₀ ≃ State') :
-    TransformsTapes (tm₀.relabel e) P Q t s := by
+    (h : TransformsInSpace tm₀ P Q t s) (e : State₀ ≃ State') :
+    TransformsInSpace (tm₀.relabel e) P Q t s := by
   refine transformsTapes_iff_runFrom.mpr fun input ws out hP => ?_
   obtain ⟨ws', emitted, hrun, hQ, hspace⟩ :=
     transformsTapes_iff_runFrom.mp h input ws out hP
@@ -176,13 +228,14 @@ theorem space_seq_le {cfg mid : Cfg k Symbol State₀ input} {t₀ t₁ : ℕ}
 /-- **Sequential composition of transformations given by equations.** If the first machine leaves
 the words `ws₁` and emits `e₀`, and the second takes `ws₁` to `ws₂` emitting `e₁`, the composed
 machine leaves `ws₂` and emits `e₀ ++ e₁`. -/
-theorem TransformsTapes.seq_eq {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
+theorem TransformsInSpace.seq_eq {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
     {ws₁ ws₂ : Fin k → List Symbol} {e₀ e₁ : List Symbol} {t₀ s₀ t₁ s₁ : ℕ}
-    (h₀ : TransformsTapes tm₀ P (fun _ _ ws' e => ws' = ws₁ ∧ e = e₀) t₀ s₀)
-    (h₁ : TransformsTapes tm₁ (fun _ ws => ws = ws₁) (fun _ _ ws' e => ws' = ws₂ ∧ e = e₁) t₁ s₁) :
-    TransformsTapes (tm₀.seq tm₁) P (fun _ _ ws' e => ws' = ws₂ ∧ e = e₀ ++ e₁)
+    (h₀ : TransformsInSpace tm₀ P (fun _ _ ws' e => ws' = ws₁ ∧ e = e₀) t₀ s₀)
+    (h₁ : TransformsInSpace tm₁ (fun _ ws => ws = ws₁)
+      (fun _ _ ws' e => ws' = ws₂ ∧ e = e₁) t₁ s₁) :
+    TransformsInSpace (tm₀.seq tm₁) P (fun _ _ ws' e => ws' = ws₂ ∧ e = e₀ ++ e₁)
       (t₀ + t₁) (s₀ + s₁) :=
-  (transformsTapes_seq h₀ h₁ fun _ _ _ _ _ h => h.1).imp (fun _ _ h => h)
+  (transformsInSpace_seq h₀ h₁ fun _ _ _ _ _ h => h.1).imp (fun _ _ h => h)
     (by rintro _ _ _ _ _ ⟨_, _, _, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl⟩; exact ⟨rfl, rfl⟩) le_rfl le_rfl
 
 end Turing.MultiTapeTM

@@ -26,12 +26,13 @@ import CslibFrontier.Tactic.UniformRelabel
 # Finite-control concrete security for InspiRING ring packing
 
 Lifts the asymptotic security reductions in
-`CslibFrontier.Crypto.Computational.RLWE.InspiRING` to explicit finite-control
+`CslibFrontier.Crypto.Computational.RLWE.InspiRING` to finite-control
 `(tapes, states, steps, ε)` concrete `Game.IndistinguishableWithin` bounds over
-`WithinDistinguisherControl`, proves concrete-to-asymptotic recovery of
-`ComputationallyIndistinguishable` for both `(kb, queries)` pseudorandomness and fixed-query
-indistinguishability, and certifies trivial-modulus (`q = 1`) exact zero-advantage as well as
-uniform finite-control zero-noise refutations.
+`WithinDistinguisherControl` with schedule-only existential reduction overheads (not explicit
+numerals) quantified ahead of the distribution laws and error bounds, proves concrete-to-asymptotic
+recovery of `ComputationallyIndistinguishable` for both `(kb, queries)` pseudorandomness and
+fixed-query indistinguishability, and certifies trivial-modulus (`q = 1`) exact zero-advantage as
+well as uniform finite-control zero-noise refutations.
 
 The finite-control reduction from rank-1 Module-LWE reuses
 `Cslib.Probability.ControlTime.exists_withinControlProfile_samplePrepare` with
@@ -104,75 +105,81 @@ exact uniform `KeyBundle` distribution in `hybridViewEnsemble` and `uniformViewE
 @[expose] noncomputable def inspiRINGKeyBundleSlack (m ℓ κ : ℕ) : ℝ≥0 :=
   ((8 * ℓ * 2 ^ m : ℕ) : ℝ≥0) / 2 ^ κ
 
-/-- **Finite-control key-decoupling concrete bound**: fixed reduction overheads
-`(kC, sC, cC, dC)` lift any `WithinDistinguisherControl` bound `εCirc` on
-`(circularRealEnsemble, circularHybridEnsemble)` to `(clientViewEnsemble, hybridViewEnsemble)` at
-profile `prepareControlProfile kC sC cC dC B`. -/
+/-- **Finite-control key-decoupling concrete bound**: schedule-only existential reduction overheads
+`(kC, sC, cC, dC)` (depending only on `(m, Q, q, msg)`, not explicit numerals) are quantified ahead
+of `(b, ℓ, secret, kskError, queryError, εCirc)` and lift any `WithinDistinguisherControl` bound
+`εCirc` on `(circularRealEnsemble, circularHybridEnsemble)` to
+`(clientViewEnsemble, hybridViewEnsemble)` at profile `prepareControlProfile kC sC cC dC B`. -/
 theorem clientView_controlWithin_hybrid
-    {m Q q b ℓ : ℕ → ℕ} [∀ κ, NeZero (q κ)]
-    {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
-    {kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ))}
-    {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+    {m Q q : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     {msg : (κ : ℕ) → Fin (Q κ) → ZMod (q κ)}
-    {εCirc : ℕ → ControlProfile → ℝ≥0}
-    (hCirc : Game.IndistinguishableWithin
-      (fun W κ => distinguishingGame (circularRealEnsemble m Q q b ℓ secret kskError queryError κ)
-        (W κ))
-      (fun W κ => distinguishingGame (circularHybridEnsemble m Q q ℓ secret queryError κ) (W κ))
-      WithinDistinguisherControl εCirc)
     (hd : ComputableInPolyTime (fun κ => 2 ^ m κ) encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hq : ComputableInPolyTime q encUnary encNat)
     (hmsg : ComputableInPolyTime (fun κ => msgCoeffs (msg κ)) encUnary (encList encNat)) :
     ∃ kC sC cC dC : ℕ, 1 ≤ cC ∧ 1 ≤ dC ∧
-      Game.IndistinguishableWithin
-        (fun W κ => distinguishingGame
-          (clientViewEnsemble m Q q b ℓ secret kskError queryError msg κ) (W κ))
-        (fun W κ => distinguishingGame
-          (hybridViewEnsemble m Q q ℓ secret queryError msg κ) (W κ))
-        WithinDistinguisherControl
-        fun κ B => εCirc κ (prepareControlProfile kC sC cC dC B) := by
+      ∀ {b ℓ : ℕ → ℕ}
+        {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
+        {kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ))}
+        {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+        {εCirc : ℕ → ControlProfile → ℝ≥0},
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (circularRealEnsemble m Q q b ℓ secret kskError queryError κ) (W κ))
+          (fun W κ => distinguishingGame
+            (circularHybridEnsemble m Q q ℓ secret queryError κ) (W κ))
+          WithinDistinguisherControl εCirc →
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (clientViewEnsemble m Q q b ℓ secret kskError queryError msg κ) (W κ))
+          (fun W κ => distinguishingGame
+            (hybridViewEnsemble m Q q ℓ secret queryError msg κ) (W κ))
+          WithinDistinguisherControl
+          fun κ B => εCirc κ (prepareControlProfile kC sC cC dC B) := by
   obtain ⟨kC, sC, cC, dC, hcC, hdC, hwrap, -⟩ := exists_withinDistinguisherControl_map
     (@computableInPolyTime_extractClientViewWord Q (fun κ => 2 ^ m κ) q
       (fun κ => msgCoeffs (msg κ)) hQ hd hq hmsg)
-  refine ⟨kC, sC, cC, dC, hcC, hdC, fun κ B W hW => ?_⟩
+  refine ⟨kC, sC, cC, dC, hcC, hdC,
+    fun {b ℓ secret kskError queryError εCirc} hCirc κ B W hW => ?_⟩
   dsimp only
   rw [← circularRealEnsemble_map_extractClientViewWord m Q q b ℓ secret kskError queryError msg κ,
     ← circularHybridEnsemble_map_extractClientViewWord m Q q ℓ secret queryError msg κ]
   simpa only [distinguishingGame_eq_bind, rhl_inline] using
     hCirc κ (prepareControlProfile kC sC cC dC B) _ (hwrap κ B W hW)
 
-/-- **Finite-control rank-1 Module-LWE concrete bound**: fixed reduction overheads
-`(kS, sS, cS, dS)` lift any `WithinDistinguisherControl` bound `εMLWE` on rank-1
-`(ModuleLWE.realEnsemble, ModuleLWE.uniformEnsemble)` to `(hybridViewEnsemble, uniformViewEnsemble)`
-at profile `samplePrepareControlProfile kS sS cS dS B` with statistical sampling slack
-`inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ`. -/
+/-- **Finite-control rank-1 Module-LWE concrete bound**: schedule-only existential reduction
+overheads `(kS, sS, cS, dS)` (depending only on `(m, Q, q, ℓ, msg)`, not explicit numerals) are
+quantified ahead of `(secret, queryError, εMLWE)` and lift any `WithinDistinguisherControl` bound
+`εMLWE` on rank-1 `(ModuleLWE.realEnsemble, ModuleLWE.uniformEnsemble)` to
+`(hybridViewEnsemble, uniformViewEnsemble)` at profile `samplePrepareControlProfile kS sS cS dS B`
+with statistical sampling slack `inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ`. -/
 theorem hybridView_controlWithin_uniform
     {m Q q ℓ : ℕ → ℕ} [∀ κ, NeZero (q κ)]
-    {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
-    {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
     {msg : (κ : ℕ) → Fin (Q κ) → ZMod (q κ)}
-    {εMLWE : ℕ → ControlProfile → ℝ≥0}
-    (hMLWE : Game.IndistinguishableWithin
-      (fun W κ => distinguishingGame
-        (ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ) (W κ))
-      (fun W κ => distinguishingGame
-        (ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ) (W κ))
-      WithinDistinguisherControl εMLWE)
     (hd : ComputableInPolyTime (fun κ => 2 ^ m κ) encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
     (hq : ComputableInPolyTime q encUnary encNat)
     (hmsg : ComputableInPolyTime (fun κ => msgCoeffs (msg κ)) encUnary (encList encNat)) :
     ∃ kS sS cS dS : ℕ, 1 ≤ cS ∧ 1 ≤ dS ∧
-      Game.IndistinguishableWithin
-        (fun W κ => distinguishingGame
-          (hybridViewEnsemble m Q q ℓ secret queryError msg κ) (W κ))
-        (fun W κ => distinguishingGame (uniformViewEnsemble m Q q ℓ κ) (W κ))
-        WithinDistinguisherControl
-        fun κ B =>
-          εMLWE κ (samplePrepareControlProfile kS sS cS dS B) +
-            inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ := by
+      ∀ {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
+        {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+        {εMLWE : ℕ → ControlProfile → ℝ≥0},
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ)
+            (W κ))
+          (fun W κ => distinguishingGame
+            (ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ) (W κ))
+          WithinDistinguisherControl εMLWE →
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (hybridViewEnsemble m Q q ℓ secret queryError msg κ) (W κ))
+          (fun W κ => distinguishingGame (uniformViewEnsemble m Q q ℓ κ) (W κ))
+          WithinDistinguisherControl
+          fun κ B =>
+            εMLWE κ (samplePrepareControlProfile kS sS cS dS B) +
+              inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ := by
   let extW κ word := extractLWEQueriesWord (Q κ) (2 ^ m κ) (q κ) (msgCoeffs (msg κ)) word
   have hextW := @computableInPolyTime_extractLWEQueriesWord Q (fun κ => 2 ^ m κ) q
     (fun κ => msgCoeffs (msg κ)) hQ hd hq hmsg
@@ -185,7 +192,7 @@ theorem hybridView_controlWithin_uniform
         (encProd (encProd encUnary encBits) encBits) (encProd encUnary encBits) from by
       refine ((ComputableInPolyTime.prod ?_ ((ComputableInPolyTime.prod ?_
         (hextW.comp ?_)).of_enc_eq fun _ => rfl))).of_enc_eq fun _ => rfl <;> polytime)
-  refine ⟨kS, sS, cS, dS, hcS, hdS, fun κ B W hW => ?_⟩
+  refine ⟨kS, sS, cS, dS, hcS, hdS, fun {secret queryError εMLWE} hMLWE κ B W hW => ?_⟩
   let realS := ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ
   let unifS := ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ
   let exactKB := (PMF.uniformOfFintype (KeyBundle (2 ^ m κ) (q κ) (ℓ κ))).map encodeKeyBundle
@@ -225,70 +232,63 @@ theorem hybridView_controlWithin_uniform
   push_cast
   ring
 
-/-- **Finite-control concrete `(kb, queries)` pseudorandomness bound**: combines
-`AutomorphCircularSecure` key-decoupling (`clientView_controlWithin_hybrid`) and rank-1 Module-LWE
+/-- **Finite-control concrete `(kb, queries)` pseudorandomness bound**: schedule-only existential
+overheads `(kC, sC, cC, dC, kS, sS, cS, dS)` (depending only on `(m, Q, q, ℓ, msg)`, not explicit
+numerals) are quantified ahead of `(b, secret, kskError, queryError, εCirc, εMLWE)` and combine
+`AutomorphCircularSecure` key-decoupling (`clientView_controlWithin_hybrid`) with rank-1 Module-LWE
 (`hybridView_controlWithin_uniform`) into a single `Game.IndistinguishableWithin` bound against
 `uniformViewEnsemble`. -/
 theorem keyBundle_and_queries_controlWithin
-    {m Q q b ℓ : ℕ → ℕ} [∀ κ, NeZero (q κ)]
-    {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
-    {kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ))}
-    {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+    {m Q q ℓ : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     {msg : (κ : ℕ) → Fin (Q κ) → ZMod (q κ)}
-    {εCirc εMLWE : ℕ → ControlProfile → ℝ≥0}
-    (hCirc : Game.IndistinguishableWithin
-      (fun W κ => distinguishingGame (circularRealEnsemble m Q q b ℓ secret kskError queryError κ)
-        (W κ))
-      (fun W κ => distinguishingGame (circularHybridEnsemble m Q q ℓ secret queryError κ) (W κ))
-      WithinDistinguisherControl εCirc)
-    (hMLWE : Game.IndistinguishableWithin
-      (fun W κ => distinguishingGame
-        (ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ) (W κ))
-      (fun W κ => distinguishingGame
-        (ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ) (W κ))
-      WithinDistinguisherControl εMLWE)
     (hd : ComputableInPolyTime (fun κ => 2 ^ m κ) encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
     (hq : ComputableInPolyTime q encUnary encNat)
     (hmsg : ComputableInPolyTime (fun κ => msgCoeffs (msg κ)) encUnary (encList encNat)) :
     ∃ kC sC cC dC kS sS cS dS : ℕ, 1 ≤ cC ∧ 1 ≤ dC ∧ 1 ≤ cS ∧ 1 ≤ dS ∧
-      Game.IndistinguishableWithin
-        (fun W κ => distinguishingGame
-          (clientViewEnsemble m Q q b ℓ secret kskError queryError msg κ) (W κ))
-        (fun W κ => distinguishingGame (uniformViewEnsemble m Q q ℓ κ) (W κ))
-        WithinDistinguisherControl
-        fun κ B =>
-          εCirc κ (prepareControlProfile kC sC cC dC B) +
-            (εMLWE κ (samplePrepareControlProfile kS sS cS dS B) +
-              inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ) := by
+      ∀ {b : ℕ → ℕ}
+        {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
+        {kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ))}
+        {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+        {εCirc εMLWE : ℕ → ControlProfile → ℝ≥0},
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (circularRealEnsemble m Q q b ℓ secret kskError queryError κ) (W κ))
+          (fun W κ => distinguishingGame
+            (circularHybridEnsemble m Q q ℓ secret queryError κ) (W κ))
+          WithinDistinguisherControl εCirc →
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ)
+            (W κ))
+          (fun W κ => distinguishingGame
+            (ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ) (W κ))
+          WithinDistinguisherControl εMLWE →
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (clientViewEnsemble m Q q b ℓ secret kskError queryError msg κ) (W κ))
+          (fun W κ => distinguishingGame (uniformViewEnsemble m Q q ℓ κ) (W κ))
+          WithinDistinguisherControl
+          fun κ B =>
+            εCirc κ (prepareControlProfile kC sC cC dC B) +
+              (εMLWE κ (samplePrepareControlProfile kS sS cS dS B) +
+                inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ) := by
   obtain ⟨kC, sC, cC, dC, hcC, hdC, h1⟩ :=
-    clientView_controlWithin_hybrid hCirc hd hQ hq hmsg
+    clientView_controlWithin_hybrid (m := m) hd hQ hq hmsg
   obtain ⟨kS, sS, cS, dS, hcS, hdS, h2⟩ :=
-    hybridView_controlWithin_uniform hMLWE hd hQ hℓ hq hmsg
-  exact ⟨kC, sC, cC, dC, kS, sS, cS, dS, hcC, hdC, hcS, hdS, h1.trans h2⟩
+    hybridView_controlWithin_uniform (m := m) hd hQ hℓ hq hmsg
+  exact ⟨kC, sC, cC, dC, kS, sS, cS, dS, hcC, hdC, hcS, hdS,
+    fun hCirc hMLWE => (h1 hCirc).trans (h2 hMLWE)⟩
 
-/-- **Finite-control concrete fixed-query indistinguishability bound**: any two preselected
-polynomial-time query plaintext vectors `msg₀, msg₁` induce concretely indistinguishable
-`(kb, queries)` views under finite-control `AutomorphCircularSecure` and rank-1 Module-LWE. -/
+/-- **Finite-control concrete fixed-query indistinguishability bound**: schedule-only existential
+overheads (depending only on `(m, Q, q, ℓ, msg₀, msg₁)`, not explicit numerals) are quantified
+ahead of `(b, secret, kskError, queryError, εCirc, εMLWE)` and lift finite-control
+`AutomorphCircularSecure` and rank-1 Module-LWE bounds to indistinguishable `(kb, queries)` views
+for any two preselected polynomial-time query plaintext vectors `msg₀, msg₁`. -/
 theorem fixedQueries_controlWithin
-    {m Q q b ℓ : ℕ → ℕ} [∀ κ, NeZero (q κ)]
-    {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
-    {kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ))}
-    {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+    {m Q q ℓ : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     {msg₀ msg₁ : (κ : ℕ) → Fin (Q κ) → ZMod (q κ)}
-    {εCirc εMLWE : ℕ → ControlProfile → ℝ≥0}
-    (hCirc : Game.IndistinguishableWithin
-      (fun W κ => distinguishingGame (circularRealEnsemble m Q q b ℓ secret kskError queryError κ)
-        (W κ))
-      (fun W κ => distinguishingGame (circularHybridEnsemble m Q q ℓ secret queryError κ) (W κ))
-      WithinDistinguisherControl εCirc)
-    (hMLWE : Game.IndistinguishableWithin
-      (fun W κ => distinguishingGame
-        (ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ) (W κ))
-      (fun W κ => distinguishingGame
-        (ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ) (W κ))
-      WithinDistinguisherControl εMLWE)
     (hd : ComputableInPolyTime (fun κ => 2 ^ m κ) encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
@@ -297,25 +297,44 @@ theorem fixedQueries_controlWithin
     (hmsg₁ : ComputableInPolyTime (fun κ => msgCoeffs (msg₁ κ)) encUnary (encList encNat)) :
     ∃ (kC₀ sC₀ cC₀ dC₀ kS₀ sS₀ cS₀ dS₀ kC₁ sC₁ cC₁ dC₁ kS₁ sS₁ cS₁ dS₁ : ℕ),
       1 ≤ cC₀ ∧ 1 ≤ dC₀ ∧ 1 ≤ cS₀ ∧ 1 ≤ dS₀ ∧ 1 ≤ cC₁ ∧ 1 ≤ dC₁ ∧ 1 ≤ cS₁ ∧ 1 ≤ dS₁ ∧
-      Game.IndistinguishableWithin
-        (fun W κ => distinguishingGame
-          (clientViewEnsemble m Q q b ℓ secret kskError queryError msg₀ κ) (W κ))
-        (fun W κ => distinguishingGame
-          (clientViewEnsemble m Q q b ℓ secret kskError queryError msg₁ κ) (W κ))
-        WithinDistinguisherControl
-        fun κ B =>
-          (εCirc κ (prepareControlProfile kC₀ sC₀ cC₀ dC₀ B) +
-            (εMLWE κ (samplePrepareControlProfile kS₀ sS₀ cS₀ dS₀ B) +
-              inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ)) +
-          (εCirc κ (prepareControlProfile kC₁ sC₁ cC₁ dC₁ B) +
-            (εMLWE κ (samplePrepareControlProfile kS₁ sS₁ cS₁ dS₁ B) +
-              inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ)) := by
+      ∀ {b : ℕ → ℕ}
+        {secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ))}
+        {kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ))}
+        {queryError : (κ : ℕ) → PMF (Fin (Q κ) → Fin (2 ^ m κ) → ZMod (q κ))}
+        {εCirc εMLWE : ℕ → ControlProfile → ℝ≥0},
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (circularRealEnsemble m Q q b ℓ secret kskError queryError κ) (W κ))
+          (fun W κ => distinguishingGame
+            (circularHybridEnsemble m Q q ℓ secret queryError κ) (W κ))
+          WithinDistinguisherControl εCirc →
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError κ)
+            (W κ))
+          (fun W κ => distinguishingGame
+            (ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q κ) (W κ))
+          WithinDistinguisherControl εMLWE →
+        Game.IndistinguishableWithin
+          (fun W κ => distinguishingGame
+            (clientViewEnsemble m Q q b ℓ secret kskError queryError msg₀ κ) (W κ))
+          (fun W κ => distinguishingGame
+            (clientViewEnsemble m Q q b ℓ secret kskError queryError msg₁ κ) (W κ))
+          WithinDistinguisherControl
+          fun κ B =>
+            (εCirc κ (prepareControlProfile kC₀ sC₀ cC₀ dC₀ B) +
+              (εMLWE κ (samplePrepareControlProfile kS₀ sS₀ cS₀ dS₀ B) +
+                inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ)) +
+            (εCirc κ (prepareControlProfile kC₁ sC₁ cC₁ dC₁ B) +
+              (εMLWE κ (samplePrepareControlProfile kS₁ sS₁ cS₁ dS₁ B) +
+                inspiRINGKeyBundleSlack (m κ) (ℓ κ) κ)) := by
   obtain ⟨kC₀, sC₀, cC₀, dC₀, kS₀, sS₀, cS₀, dS₀, hcC₀, hdC₀, hcS₀, hdS₀, h₀⟩ :=
-    keyBundle_and_queries_controlWithin hCirc hMLWE hd hQ hℓ hq hmsg₀
+    keyBundle_and_queries_controlWithin (m := m) hd hQ hℓ hq hmsg₀
   obtain ⟨kC₁, sC₁, cC₁, dC₁, kS₁, sS₁, cS₁, dS₁, hcC₁, hdC₁, hcS₁, hdS₁, h₁⟩ :=
-    keyBundle_and_queries_controlWithin hCirc hMLWE hd hQ hℓ hq hmsg₁
+    keyBundle_and_queries_controlWithin (m := m) hd hQ hℓ hq hmsg₁
   exact ⟨kC₀, sC₀, cC₀, dC₀, kS₀, sS₀, cS₀, dS₀, kC₁, sC₁, cC₁, dC₁, kS₁, sS₁, cS₁, dS₁,
-    hcC₀, hdC₀, hcS₀, hdS₀, hcC₁, hdC₁, hcS₁, hdS₁, h₀.trans h₁.symm⟩
+    hcC₀, hdC₀, hcS₀, hdS₀, hcC₁, hdC₁, hcS₁, hdS₁,
+    fun hCirc hMLWE => (h₀ hCirc hMLWE).trans (h₁ hCirc hMLWE).symm⟩
 
 /-! ### Asymptotic Recovery from Finite-Control Bounds -/
 
@@ -343,8 +362,8 @@ theorem clientView_indistinguishable_hybrid_of_controlWithin
       (clientViewEnsemble m Q q b ℓ secret kskError queryError msg)
       (hybridViewEnsemble m Q q ℓ secret queryError msg) := by
   obtain ⟨kC, sC, cC, dC, -, -, hconc⟩ :=
-    clientView_controlWithin_hybrid hCirc hd hQ hq hmsg
-  exact indistinguishable_of_controlWithin hconc fun B hB =>
+    clientView_controlWithin_hybrid (m := m) hd hQ hq hmsg
+  exact indistinguishable_of_controlWithin (hconc hCirc) fun B hB =>
     hnegCirc _ (polynomiallyBounded_prepareSteps hB)
 
 /-- Recover asymptotic `ComputationallyIndistinguishable` for the Module-LWE hybrid-to-uniform
@@ -371,8 +390,9 @@ theorem hybridView_indistinguishable_uniform_of_controlWithin
     ComputationallyIndistinguishable
       (hybridViewEnsemble m Q q ℓ secret queryError msg)
       (uniformViewEnsemble m Q q ℓ) := by
-  obtain ⟨_, _, _, _, -, -, hconc⟩ := hybridView_controlWithin_uniform hMLWE hd hQ hℓ hq hmsg
-  exact indistinguishable_of_controlWithin hconc fun B hB =>
+  obtain ⟨_, _, _, _, -, -, hconc⟩ :=
+    hybridView_controlWithin_uniform (m := m) hd hQ hℓ hq hmsg
+  exact indistinguishable_of_controlWithin (hconc hMLWE) fun B hB =>
     (hnegMLWE _ (polynomiallyBounded_samplePrepareSteps hB)).add (by
       dsimp only [inspiRINGKeyBundleSlack]
       negligible)

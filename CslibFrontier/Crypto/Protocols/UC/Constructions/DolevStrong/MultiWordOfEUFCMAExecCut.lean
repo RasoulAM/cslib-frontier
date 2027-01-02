@@ -183,50 +183,6 @@ theorem multiDSWordOfEUFCMAExecCutSource_eligible_dummy (n : ℕ) [NeZero n] :
 
 /-! ### Cap-hypothesis-free ideal `ProtocolCap`, `ExecCap`, and closed ideal `IsPPT` -/
 
-private def gateHybridMultiSim {n : ℕ} [NeZero n] (S : WordSignatureScheme) (t : ℕ)
-    (cap : ℕ → ℕ) (b : ℕ) :
-    Adversary n
-      (RoutedNetQ n (MultiBCInput n) (MultiDSSigFullNetQ n))
-      (RoutedNetR (BroadcastOutput (List Bool)) (DSSigFullNetR n))
-      (RoutedNetQ n (MultiBCInput n) (MultiDSFullNetQ n))
-      (RoutedNetR (BroadcastOutput (List Bool)) (DSFullNetR n (List Bool))) := fun κ C =>
-  { State := MultiSyncSigSimState S n κ
-    init := (multiSyncSigSim S n (t + 1) cap κ C).init
-    handle := fun q st =>
-      if ((multiDSSigRoutedNetPort n).query q).length ≤ b then
-        ((hybridSim (multiSyncSigSim S n (t + 1) cap) κ C).handle q).run st
-      else pure (.inl none, st) }
-
-private theorem gateHybridMultiSim_runFrom_eq {n t κ b : ℕ} [NeZero n] {α : Type}
-    (S : WordSignatureScheme) (cap : ℕ → ℕ) (C : Finset (Fin n))
-    (prog : ProbOracleComp (execSpec n (MultiBCInput n) (BroadcastOutput (List Bool))
-      (RoutedNetQ n (MultiBCInput n) (MultiDSSigFullNetQ n))
-      (RoutedNetR (BroadcastOutput (List Bool)) (DSSigFullNetR n))) α)
-    (hp : prog.QueriesSatisfy fun q =>
-      ((WordInterface.exec (multiBCPartyPort n) (multiDSSigRoutedNetPort n)).request q).length ≤ b)
-    (st : MultiSyncSigSimState S n κ) :
-    (liftAdversary (gateHybridMultiSim S t cap b κ C)).runFrom prog st =
-      (liftAdversary (hybridSim (multiSyncSigSim S n (t + 1) cap) κ C)).runFrom prog st := by
-  induction prog using ProbOracleComp.induction generalizing st with
-  | pure _ => rfl
-  | sample_bind _ _ ih =>
-    refine ((Machine.runFrom_bind _ _ _ _).trans ((congrArg (· >>= _)
-      (Machine.runFrom_sample _ _ _)).trans (bind_map_left _ _ _))).trans ?_
-    exact (bind_congr fun u => ih u ((OracleComp.QueriesSatisfy.liftBind_iff.mp hp).2 u) st).trans
-      ((Machine.runFrom_bind _ _ _ _).trans ((congrArg (· >>= _)
-        (Machine.runFrom_sample _ _ _)).trans (bind_map_left _ _ _))).symm
-  | query_bind q _ ih =>
-    obtain ⟨hq, hc⟩ := OracleComp.QueriesSatisfy.liftBind_iff.mp hp
-    refine Eq.trans (Machine.runFrom_bind _ _ _ _)
-      (Eq.trans (congrArg (· >>= _) (Machine.runFrom_query _ _ _)) ?_)
-    symm
-    refine Eq.trans (Machine.runFrom_bind _ _ _ _)
-      (Eq.trans (congrArg (· >>= _) (Machine.runFrom_query _ _ _)) ?_)
-    refine congrArg₂ Bind.bind ?_ (funext fun ⟨a, s⟩ => (ih a (hc a) s).symm)
-    rcases q with _ | _
-    · rfl
-    · exact (congrArg (Machine.liftRightProgram _) (ite_eq_left hq)).symm
-
 private theorem hasPolyRequestCost_absorb_hybridMultiSyncSigSim {n : ℕ} [NeZero n]
     (S : WordSignatureScheme) (t : ℕ) (cap : ℕ → ℕ) (C : Finset (Fin n))
     {Z : Environment n (MultiBCInput n) (BroadcastOutput (List Bool))
@@ -235,66 +191,56 @@ private theorem hasPolyRequestCost_absorb_hybridMultiSyncSigSim {n : ℕ} [NeZer
     (hZ : HasPolyRequestCost (multiBCPartyPort n) (multiDSSigRoutedNetPort n) Z) :
     HasPolyRequestCost (multiBCPartyPort n) (multiDSRoutedNetPort n)
       (absorbAdversary C (hybridSim (multiSyncSigSim S n (t + 1) cap)) Z) := by
-  obtain ⟨B, hB, hZB⟩ := hZ
   let OutR := RoutedNetR (BroadcastOutput (List Bool)) (DSSigFullNetR n)
-  let mStep (b : ℕ) := (n * (n + 4) + (b * 2) * (b * 2 + 2 * n + 5) + 2) * (b + 2) * 3
-  refine ⟨fun p => B p * max 1 (mStep (B p)), by realize_ppt [mStep], fun κ z => ?_⟩
-  let b := B (κ, z)
   let ctrl := multiDSSigRoutedNetPort n
-  let gate := gateHybridMultiSim (n := n) S t cap b
-  have heq : absorbAdversary C gate Z κ z =
-      absorbAdversary C (hybridSim (multiSyncSigSim S n (t + 1) cap)) Z κ z :=
-    congrArg (_ >>= ·) (funext fun st => congrArg (Prod.fst <$> ·)
-      (gateHybridMultiSim_runFrom_eq S cap C (Z κ z) (queriesSatisfy_of_cost _ (hZB κ z)) st))
-  rw [← heq]
-  refine isCostBounded_absorbAdversary_of_growth (multiBCPartyPort n) (multiDSRoutedNetPort n)
-    ctrl gate C Z κ z b 2 (b * 2) (mStep b) MultiSyncSigSimState.injectedSize
-    (fun st hst => ?_) (fun q (st : MultiSyncSigSimState S n κ) hst => ?_) (hZB κ z)
-  · supp_cases hst [gate, gateHybridMultiSim, multiSyncSigSim, ProbComp.eval_map] with ⟨_, -, rfl⟩
-    exact (Nat.zero_add _).le
-  · let P (c : ProbOracleComp (netSpec (RoutedNetQ n (MultiBCInput n) (MultiDSFullNetQ n))
-        (RoutedNetR (BroadcastOutput (List Bool)) (DSFullNetR n (List Bool))))
-        (OutR × MultiSyncSigSimState S n κ)) :=
-      OracleComp.IsCostBounded (WordInterface.net (multiDSRoutedNetPort n)).requestCost c
-        (mStep b) ∧ ∀ y ∈ OracleComp.support c,
-        y.2.injectedSize ≤ st.injectedSize + ((ctrl.query q).length + 1) * 2
-    by_cases hq : ((multiDSSigRoutedNetPort n).query q).length ≤ b
-    · refine Eq.mpr (congrArg P (ite_eq_left hq)) ?_
-      have hfwd (q') (hl : ((multiDSRoutedNetPort n).query q').length ≤ b) :
-          P ((fun r => (outerReply (OuterR₁ := SyncSigRealR n) r, st)) <$> queryNet q') :=
-        ⟨((OracleComp.isCostBounded_map_iff _ _ _).mpr (.query (Sum.inr q'))).mono
-            ((Nat.succ_le_succ hl).trans ((Nat.le_succ _).trans
-              ((Nat.le_mul_of_pos_left (b + 2) (Nat.succ_pos _)).trans
-                (Nat.le_mul_of_pos_right _ (Nat.succ_pos 2))))),
-          fun _ hy => by
-            obtain ⟨_, -, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
-            exact Nat.le_add_right _ _⟩
-      rcases q with pq | (dq | sq)
-      · exact hfwd (.inl pq) hq
-      · exact hfwd (.inr (.inl dq)) hq
-      · have hsm : (((fun r => (Sum.inr (Sum.inr r) : OutR)) <$>
-            (multiSyncSigSim S n (t + 1) cap κ C).handle sq).run st) =
-            (fun u => (.inr (.inr u.1), u.2)) <$>
-              ((multiSyncSigSim S n (t + 1) cap κ C).handle sq).run st := StateT.run_map _ _ _
-        have hsq : ((multiSyncSigRealNetPort n).query sq).length + 2 =
-            (ctrl.query (.inr (.inr sq))).length := rfl
-        refine ⟨?_, fun (y : OutR × MultiSyncSigSimState S n κ) hy => ?_⟩
-        · have hlift := isCostBounded_liftSubNet (multiBCPartyPort n) (multiDSNetPort n) _ <|
-            (OracleComp.isCostBounded_map_iff (fun u : _ × _ => ((.inr (.inr u.1) : OutR), u.2)) _
-              _).mpr (isCostBounded_multiSyncSigSim S (t + 1) cap κ C sq st)
-          refine (show OracleComp.IsCostBounded _ (liftSubNet _) _ from hsm.symm ▸ hlift).mono ?_
-          exact Nat.mul_le_mul_right 3 (Nat.mul_le_mul (Nat.add_le_add_right (Nat.add_le_add_left
-            (Nat.mul_le_mul hst (by omega)) _) 2) (hsq.le.trans (hq.trans (Nat.le_add_right b 2))))
-        · have hy' : y ∈ OracleComp.support (liftSubNet (In := MultiBCInput n)
-              (Out := BroadcastOutput (List Bool)) (NetQ := MultiDSNetQ n) (NetR := DSNetR)
-              ((fun u => (.inr (.inr u.1), u.2)) <$>
-                ((multiSyncSigSim S n (t + 1) cap κ C).handle sq).run st)) := hsm ▸ hy
-          rw [liftSubNet, OracleComp.support, OracleComp.supportWith_interpret] at hy'
-          obtain ⟨u, hu, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp
-            (OracleComp.supportWith_mono (fun _ _ _ => Set.mem_univ _) _ hy')
-          exact (injectedSize_multiSyncSigSim_step_le S (t + 1) cap κ C sq st u hu).trans (by omega)
-    · exact Eq.mpr (congrArg P (ite_eq_right hq)) ⟨.pure _ _, fun _ hy =>
-        OracleComp.eq_of_mem_supportWith_pure hy ▸ Nat.le_add_right _ _⟩
+  let mStep (b : ℕ) := (n * (n + 4) + (b * 2) * (b * 2 + 2 * n + 5) + 2) * (b + 2) * 3
+  refine hasPolyRequestCost_absorb_of_growth (multiBCPartyPort n) (multiDSRoutedNetPort n) ctrl
+    (hybridSim (multiSyncSigSim S n (t + 1) cap)) (fun _ _ s => s.injectedSize)
+    (fun _ _ _ hst => by
+      supp_cases hst [hybridSim, hybridSimMachine, multiSyncSigSim, ProbComp.eval_map]
+        with ⟨_, -, rfl⟩
+      rfl) 2 mStep (by realize_ppt [mStep]) (fun b κ C' q st hst hq => ?_) C hZ
+  have hfwd (q' : RoutedNetQ n (MultiBCInput n) (MultiDSFullNetQ n))
+      (hl : ((multiDSRoutedNetPort n).query q').length ≤ b) :
+      OracleComp.IsCostBounded (WordInterface.net (multiDSRoutedNetPort n)).requestCost
+        ((fun (r : RoutedNetR (BroadcastOutput (List Bool)) (DSFullNetR n (List Bool))) =>
+          (outerReply (OuterR₁ := SyncSigRealR n) r, st)) <$> queryNet q') (mStep b) ∧
+      ∀ y ∈ OracleComp.support
+        ((fun (r : RoutedNetR (BroadcastOutput (List Bool)) (DSFullNetR n (List Bool))) =>
+          (outerReply (OuterR₁ := SyncSigRealR n) r, st)) <$> queryNet q'),
+        y.2.injectedSize ≤ st.injectedSize + ((ctrl.query q).length + 1) * 2 :=
+    ⟨((OracleComp.isCostBounded_map_iff _ _ _).mpr (.query (Sum.inr q'))).mono
+        ((Nat.succ_le_succ hl).trans ((Nat.le_succ _).trans
+          ((Nat.le_mul_of_pos_left (b + 2) (Nat.succ_pos _)).trans
+            (Nat.le_mul_of_pos_right _ (Nat.succ_pos 2))))),
+      fun _ hy => by
+        obtain ⟨_, -, h⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+        exact (congrArg MultiSyncSigSimState.injectedSize (Prod.mk.inj h).2).symm.le.trans
+          (Nat.le_add_right _ _)⟩
+  rcases q with pq | (dq | sq)
+  · exact hfwd (.inl pq) hq
+  · exact hfwd (.inr (.inl dq)) hq
+  · have hsm : (((fun r => (Sum.inr (Sum.inr r) : OutR)) <$>
+        (multiSyncSigSim S n (t + 1) cap κ C').handle sq).run st) =
+        (fun u => (.inr (.inr u.1), u.2)) <$>
+          ((multiSyncSigSim S n (t + 1) cap κ C').handle sq).run st := StateT.run_map _ _ _
+    have hsq : ((multiSyncSigRealNetPort n).query sq).length + 2 =
+        (ctrl.query (.inr (.inr sq))).length := rfl
+    refine ⟨?_, fun (y : OutR × MultiSyncSigSimState S n κ) hy => ?_⟩
+    · have hlift := isCostBounded_liftSubNet (multiBCPartyPort n) (multiDSNetPort n) _ <|
+        (OracleComp.isCostBounded_map_iff (fun u : _ × _ => ((.inr (.inr u.1) : OutR), u.2)) _
+          _).mpr (isCostBounded_multiSyncSigSim S (t + 1) cap κ C' sq st)
+      refine (show OracleComp.IsCostBounded _ (liftSubNet _) _ from hsm.symm ▸ hlift).mono ?_
+      exact Nat.mul_le_mul_right 3 (Nat.mul_le_mul (Nat.add_le_add_right (Nat.add_le_add_left
+        (Nat.mul_le_mul hst (by omega)) _) 2) (hsq.le.trans (hq.trans (Nat.le_add_right b 2))))
+    · have hy' : y ∈ OracleComp.support (liftSubNet (In := MultiBCInput n)
+          (Out := BroadcastOutput (List Bool)) (NetQ := MultiDSNetQ n) (NetR := DSNetR)
+          ((fun u => (.inr (.inr u.1), u.2)) <$>
+            ((multiSyncSigSim S n (t + 1) cap κ C').handle sq).run st)) := hsm ▸ hy
+      rw [liftSubNet, OracleComp.support, OracleComp.supportWith_interpret] at hy'
+      obtain ⟨u, hu, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp
+        (OracleComp.supportWith_mono (fun _ _ _ => Set.mem_univ _) _ hy')
+      exact (injectedSize_multiSyncSigSim_step_le S (t + 1) cap κ C' sq st u hu).trans (by omega)
 
 /-- Cap-hypothesis-free ideal-side `Computational.ProtocolCap` for
 `(fMultiBCWord n cap msgCap).toProtocol` paired with `multiDSWordSimOfEUFCMA S n t cap msgCap`

@@ -763,7 +763,7 @@ private theorem exists_subset_three_fourths_pow_mul_prod_eval_le {k : ℕ} {R : 
         (m.map fun r : ℂ => ∏ i ∈ S, ‖(((R ^ 2) ^ (i : ℕ) : ℝ) : ℂ) + r‖).prod ≤
         (m.map fun r : ℂ => ∏ i ∈ S, ‖(((R ^ 2) ^ (i : ℕ) : ℝ) : ℂ) - r‖).prod := fun m hm => by
     induction m using Multiset.induction_on with
-    | empty => simp
+    | zero => simp
     | cons a m ih =>
       rw [Multiset.card_cons, pow_succ', Multiset.map_cons, Multiset.prod_cons,
         Multiset.map_cons, Multiset.prod_cons, mul_mul_mul_comm]

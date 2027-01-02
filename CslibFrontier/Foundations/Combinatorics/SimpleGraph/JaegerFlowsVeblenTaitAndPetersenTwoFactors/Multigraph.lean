@@ -373,13 +373,15 @@ instance instDecidableIsBridgelessMulti {n m : ℕ} (G : FinLoopMultigraph n m) 
   tail e := if e ∈ R then G.head e else G.tail e
   head e := if e ∈ R then G.tail e else G.head e
 
-/-- Predicate that a multigraph admits a proper `c`-edge-coloring (incident edges have distinct
-colors). -/
+/-- Predicate that a multigraph is loopless and admits a proper `c`-edge-coloring (distinct
+incident edges have distinct colors; each color class is a matching and self-loops are
+forbidden). -/
 @[expose] def IsProperMultiEdgeColorable {n m : ℕ} (G : FinLoopMultigraph n m) (c : ℕ) : Prop :=
-  ∃ col : Fin m → Fin c, ∀ e₁ e₂ : Fin m, e₁ ≠ e₂ →
-    (G.tail e₁ = G.tail e₂ ∨ G.tail e₁ = G.head e₂ ∨
-      G.head e₁ = G.tail e₂ ∨ G.head e₁ = G.head e₂) →
-    col e₁ ≠ col e₂
+  IsLooplessMulti G ∧
+    ∃ col : Fin m → Fin c, ∀ e₁ e₂ : Fin m, e₁ ≠ e₂ →
+      (G.tail e₁ = G.tail e₂ ∨ G.tail e₁ = G.head e₂ ∨
+        G.head e₁ = G.tail e₂ ∨ G.head e₁ = G.head e₂) →
+      col e₁ ≠ col e₂
 
 /-- Spanning `r`-regular edge subset (`r`-factor) of a multigraph. -/
 @[expose] def IsMultiKFactor {n m : ℕ} (G : FinLoopMultigraph n m) (r : ℕ)

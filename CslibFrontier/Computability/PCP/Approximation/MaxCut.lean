@@ -60,12 +60,16 @@ by the reduction and is not optimal.
   promised sides to the corresponding sides of the cut gap.
 * `Cslib.Complexity.polyTimeReducible_GapKSAT_GapSimpleMaxCut`: the gap-preserving reduction from
   MAX 2-SAT to unweighted MAX CUT.
+* `Cslib.Complexity.SimpleMaxCut.exists_twoSATGraph_source_gap`: choose a width-two gap with
+  completeness `7 / 10` and soundness above `11 / 16` for the sharper Max-Cut thresholds.
 * `Cslib.Complexity.GapSimpleMaxCut_npHard`: for `c ≤ 97 / 105` and `155 / 168 < s < c`, the gap
   problem is NP-hard.
 * `Cslib.Complexity.GapSimpleMaxCut_mem_PromiseP_of_approx`: an approximation algorithm decides the
   gap problem.
 * `Cslib.Complexity.GapSimpleMaxCut.exists_polyTime_scoreTest`: a certified rational threshold for
   a computed cut score.
+* `Cslib.Complexity.GapSimpleMaxCut.exists_soundness_of_retained_fraction`: select a separating
+  soundness threshold for a retained fraction above `775 / 776`.
 * `Cslib.Complexity.P_eq_NP_of_simpleMaxCut_approx`: a polynomial-time `ρ`-approximation algorithm
   for unweighted MAX CUT with `ρ > 775 / 776` gives `P = NP`.
 
@@ -122,6 +126,13 @@ theorem card_edgeFinset_twoSATGraph (φ : CNF ℕ) :
   rw [twoSATGraph, card_edgeFinset_eq_length _ (nodup_orientations_subdivide _)
     (endpoints_mem_subdivide _), length_edges_subdivide, length_twoSATEdges]
   ring
+
+/-- The graph compiler declares at most `42` distinct vertices per input clause. -/
+theorem card_vertices_twoSATGraph_le (φ : CNF ℕ) :
+    (twoSATGraph φ).vertices.toFinset.card ≤ 42 * φ.length := by
+  refine (List.toFinset_card_le _).trans ?_
+  rw [twoSATGraph, length_vertices_subdivide, length_edges_subdivide, length_twoSATEdges]
+  omega
 
 /-- Crossing counts on Boolean sides: `x, x'` and `y, y'` are the sides of the literal vertices of
 two variables, `z` is the side of the reference vertex, and `s`, `t` are the signs of the two
@@ -297,17 +308,32 @@ theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} 
     PromiseProblem.PolyTimeReducible encCNF encGraph (GapKSAT P) (GapSimpleMaxCut c s) := by
   exact ⟨twoSATGraph, computableInPolyTime_twoSATGraph, mapsTo_twoSATGraph_gap hw hc hs hsc⟩
 
+/-- Choose a width-two source gap that compiles to the given Max-Cut gap. The source has
+completeness `7 / 10` and soundness above `11 / 16`. -/
+theorem SimpleMaxCut.exists_twoSATGraph_source_gap {c s : ℝ}
+    (hc : c ≤ 97 / 105) (hs : 155 / 168 < s) (hsc : s < c) :
+    ∃ P : GapKSATSpec, P.width = 2 ∧ P.completeness = 7 / 10 ∧ 11 / 16 < P.soundness ∧
+      Set.MapsTo twoSATGraph (GapKSAT P).yes (GapSimpleMaxCut c s).yes ∧
+      Set.MapsTo twoSATGraph (GapKSAT P).no (GapSimpleMaxCut c s).no := by
+  let P : GapKSATSpec :=
+    ⟨2, 7 / 10, (21 * s - 18) / 2, by linarith, by linarith, by norm_num⟩
+  refine ⟨P, rfl, rfl, ?_, mapsTo_twoSATGraph_gap (P := P) le_rfl ?_ ?_ hsc⟩
+  · dsimp [P]
+    linarith
+  · dsimp [P]
+    linarith
+  · dsimp [P]
+    linarith
+
 /-- **Unweighted MAX CUT is NP-hard to approximate**: for `c ≤ 97 / 105` and `155 / 168 < s < c`, it
 is NP-hard to distinguish simple graphs with a cut of at least the proportion `c` of the edges from
 those all of whose cuts have at most the proportion `s`. The ratio of the two thresholds comes
 arbitrarily close to `775 / 776`. -/
 theorem GapSimpleMaxCut_npHard {c s : ℝ} (hc : c ≤ 97 / 105) (hs : 155 / 168 < s) (hsc : s < c) :
     PromiseProblem.NPHard encGraph (GapSimpleMaxCut c s) := by
-  let P : GapKSATSpec :=
-    ⟨2, 7 / 10, (21 * s - 18) / 2, by linarith, by linarith, by norm_num⟩
-  exact (GapKSAT_npHard (P := P) le_rfl le_rfl (by dsimp only [P]; linarith)).trans
-    (polyTimeReducible_GapKSAT_GapSimpleMaxCut (P := P) le_rfl (by dsimp only [P]; linarith)
-      (by dsimp only [P]; linarith) hsc)
+  obtain ⟨P, hw, hcomplete, hsound, hy, hn⟩ := exists_twoSATGraph_source_gap hc hs hsc
+  exact (GapKSAT_npHard (P := P) hw.ge hcomplete.le hsound).trans
+    ⟨twoSATGraph, computableInPolyTime_twoSATGraph, hy, hn⟩
 
 /-- When `s < ρ * c`, a polynomial-time test of a computed score accepts each sufficiently
 good score on a yes-instance and rejects any attainable score on a no-instance. The score may
@@ -363,6 +389,17 @@ theorem GapSimpleMaxCut_mem_PromiseP_of_approx {cut : Graph → ℕ} {ρ c s : �
     GapSimpleMaxCut.exists_polyTime_scoreTest hsρ ComputableInPolyTime.id' hcut hle
   exact mem_PromiseP_iff.2 ⟨test, ht, fun G hG => hy G hG (happrox G), hn⟩
 
+/-- For a retained fraction above `775 / 776`, choose a soundness threshold above `155 / 168`
+that is below both completeness `97 / 105` and the retained fraction times completeness. -/
+theorem GapSimpleMaxCut.exists_soundness_of_retained_fraction {ρ : ℝ} (hρ : 775 / 776 < ρ) :
+    ∃ s : ℝ, 155 / 168 < s ∧ s < 97 / 105 ∧ s < ρ * (97 / 105) := by
+  have hthreshold : (155 / 168 : ℝ) < ρ * (97 / 105) := calc
+    _ = (775 / 776 : ℝ) * (97 / 105) := by norm_num
+    _ < _ := mul_lt_mul_of_pos_right hρ (by norm_num)
+  obtain ⟨s, hs, hupper⟩ := exists_between
+    (lt_min (by norm_num : (155 / 168 : ℝ) < 97 / 105) hthreshold)
+  exact ⟨s, hs, lt_min_iff.mp hupper⟩
+
 /-- **Unweighted MAX CUT has no polynomial-time approximation algorithm of ratio above `775 / 776`
 unless `P = NP`.** If a polynomial-time algorithm `A` outputs, on every graph `G`, a list of
 vertices with at least `ρ * maxCut G` edges to the other declared vertices and `775 / 776 < ρ`, then
@@ -373,9 +410,7 @@ theorem P_eq_NP_of_simpleMaxCut_approx {A : Graph → List ℕ} {ρ : ℝ} (hρ 
       (G.induced.interedges ((A G).toFinset.subtype (· ∈ G.vertices))
         ((A G).toFinset.subtype (· ∈ G.vertices))ᶜ).card)
     {β : Type} (enc : β ↪ List Bool) : P enc = NP enc := by
-  obtain ⟨s, hs, hs'⟩ := exists_between
-    (lt_min (by linarith) (by norm_num) : (155 / 168 : ℝ) < min (ρ * (97 / 105)) (97 / 105))
-  obtain ⟨hsρ, hsc⟩ := lt_min_iff.1 hs'
+  obtain ⟨s, hs, hsc, hsρ⟩ := GapSimpleMaxCut.exists_soundness_of_retained_fraction hρ
   have hpair : ComputableInPolyTime (fun G => (G, A G)) encGraph
       (encProd encGraph (encList encNat)) := by
     polytime

@@ -9,9 +9,7 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctDispatch
 import CslibFrontier.DataStructure.WordRAM.Randomized.FixedSeed
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
-import CslibFrontier.Tactic.WramOmega
 
 /-!
 # Fixed-Capacity Succinct Dynamic Dictionary with Deletions on the Word-RAM
@@ -28,11 +26,11 @@ This implementation combines the bucket partition and fingerprint-indexed bucket
 [Bender, Farach-Colton, J. Kuszmaul, and W. Kuszmaul, SOSA 2024,
 Sections 3–4][BenderFarachColtonKuszmaulKuszmaul2024] with one-round Feistel quotienting
 ([Arbitman, Naor, and Segev, FOCS 2010, Claim 5.7][ArbitmanNaorSegev2010];
-[Bender, Conway, Farach-Colton, Kuszmaul, and Tagliavini, *J. ACM* 2023, Section 7, arXiv
-pp. 31–33][BenderConwayFarachColtonKuszmaulTagliavini2023]). It uses fixed-width full slabs with a
-shared tail pool ([Bender, Farach-Colton, J. Kuszmaul, W. Kuszmaul, and M. Liu, STOC 2022,
-Sections 5.2 and 6.1, Lemma 24][BenderFarachColtonKuszmaulKuszmaulLiu2022]) together with this
-formalization's own micro-bucket chains and slab-hysteresis potential.
+[Bender, Conway, Farach-Colton, Kuszmaul, and Tagliavini, *J. ACM* 2023, Section 7,
+arXiv:2109.04548v3 pp. 30-33][BenderConwayFarachColtonKuszmaulTagliavini2023]). It uses
+fixed-width full slabs with a shared tail pool ([Bender, Farach-Colton, J. Kuszmaul, W. Kuszmaul,
+and M. Liu, STOC 2022, Sections 5.2 and 6.1, Lemma 24][BenderFarachColtonKuszmaulKuszmaulLiu2022])
+together with this formalization's own micro-bucket chains and slab-hysteresis potential.
 Unlike [Bender, Farach-Colton, J. Kuszmaul, and W. Kuszmaul, SOSA
 2024][BenderFarachColtonKuszmaulKuszmaul2024], the capacity `n_max` is fixed without table resizing.
 Hashing uses explicit two-stage 3-wise independent quotient hashing rather than fully random hash
@@ -444,7 +442,7 @@ noncomputable def impl {U V w n_max base : ℕ}
         exact budget opFactor
       · intro p hp
         obtain ⟨y, t, he, hdec, hrep, hmod, hcost⟩ :=
-          exec_opCode hwf hV hfit p.1 s o hv (hsupp p hp).1 (hsupp p hp).2
+          exec_opCode hwf hV p.1 s o hv (hsupp p hp).1 (hsupp p hp).2
         have reorder (x b a : ℕ) : x + b + a = 1 * a + b + x := by omega
         exact ⟨y, t, he, ⟨hdec, hrep, hmod⟩, hcost.trans_eq (reorder _ _ _)⟩)
 

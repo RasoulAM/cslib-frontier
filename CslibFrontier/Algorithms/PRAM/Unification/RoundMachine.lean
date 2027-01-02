@@ -343,12 +343,27 @@ theorem Kernels.static_safe (kernels : layout.Kernels rule P w) :
     (layout.requests_safe.mono_right static)).union_left
     (kernels.publication_safe.mono Set.subset_union_left static)
 
-/-- The observable result of the three controller paths. -/
+/-- For each label, the anchor is the least vertex with that label and a nonzero tag,
+or the sentinel `n` if there is none. -/
+@[expose] def Published (layout : RoundLayout n s M) (label : Fin n → Fin n) (tag : Fin n → ℕ)
+    (mem : Memory M w) : Prop :=
+  ClashFlags.Inputs.Published ⟨label, tag, fun c => (mem (layout.graph.anchors.cell c)).val⟩
+
+private theorem Published.preserved {label : Fin n → Fin n} {mem mem' : Memory M w}
+    {writes : Set (Fin M)} (h : layout.Published label tag mem) (frame : Modifies writes mem mem')
+    (after : ∀ a ∈ writes, layout.graph.base + n ≤ a.val) :
+    layout.Published label tag mem' := by
+  have same (c : Fin n) : mem' (layout.graph.anchors.cell c) = mem (layout.graph.anchors.cell c) :=
+    frame fun hit => ((layout.graph.anchors.mem_range_cell _).mp ⟨c, rfl⟩).2.not_ge (after _ hit)
+  simpa only [Published, same] using h
+
+/-- On either stopping path the exact label function still has published anchors. -/
 @[expose] def Completed (layout : RoundLayout n s M) (G : RankedTermGraph L (Fin n))
-    (label : Fin n → Fin n) (mem : Memory M w) : Prop :=
+    (label : Fin n → Fin n) (tag : Fin n → ℕ) (mem : Memory M w) : Prop :=
   ∃ next, layout.graph.components.ReadsFlatLabels mem next ∧
     RoundOutcome G (Setoid.ker label) (Setoid.ker next)
-      (mem layout.running).val (mem layout.clash).val
+      (mem layout.running).val (mem layout.clash).val ∧
+    ((mem layout.running).val = 0 → layout.Published next tag mem)
 
 private def storeLimit (M : ℕ) : Usage := ⟨4, 4, M + 2⟩
 
@@ -375,29 +390,36 @@ private theorem status_spec {mem : Memory M w} {label : Fin n → Fin n}
 
 private theorem stop_spec (one : 1 ≤ P) {mem : Memory M w} (width : M ≤ 2 ^ w)
     {label : Fin n → Fin n} (labels : layout.graph.components.ReadsFlatLabels mem label)
+    (published : layout.Published label tag mem)
     (outcome : RoundOutcome G (Setoid.ker label) (Setoid.ker label) 0 (mem layout.clash).val)
     (rule : WriteRule) :
     (storeWord layout.running 0 : Program P).FramedSpec rule mem {layout.running, layout.clash}
       (storeLimit M)
-      (layout.Completed G label) := by
+      (layout.Completed G label tag) := by
   refine (status_spec labels one width layout.running (.inl rfl) 0
     (WordRAM.fits_zero w) rule).map ?_
   rintro m ⟨frame, kept, stopped⟩
-  refine ⟨label, kept, ?_⟩
-  have same : m layout.clash = mem layout.clash := frame (ne_of_gt layout.clashAfter)
-  rwa [stopped, same]
+  refine ⟨label, kept, ?_, fun _ => published.preserved frame ?_⟩
+  · have same : m layout.clash = mem layout.clash := frame (ne_of_gt layout.clashAfter)
+    rwa [stopped, same]
+  · rintro a (rfl : a = layout.running)
+    exact (live_bounds (layout := layout) (.inr (.inl rfl))).1
 
 private theorem reject_spec (one : 1 ≤ P) {mem : Memory M w} (width : M ≤ 2 ^ w)
     {label : Fin n → Fin n} (labels : layout.graph.components.ReadsFlatLabels mem label)
+    (published : layout.Published label tag mem)
     (bad : ¬ G.ClashFree (Setoid.ker label)) (rule : WriteRule) :
     ((storeWord layout.clash 1).seq (storeWord layout.running 0) : Program P).FramedSpec rule mem
       {layout.running, layout.clash} ((storeLimit M).thenDo (storeLimit M))
-      (layout.Completed G label) := by
+      (layout.Completed G label tag) := by
   have mark := status_spec labels one width layout.clash (.inr rfl) 1
     (lt_of_le_of_lt (Nat.zero_lt_of_lt layout.clashAfter) (Fin.val_lt_of_le _ width)) rule
   refine mark.seqWithin Set.Subset.rfl ?_
-  rintro m ⟨_, kept, marked⟩
-  exact stop_spec one width kept (by rw [marked]; exact .clash bad rfl) rule
+  rintro m ⟨frame, kept, marked⟩
+  refine stop_spec one width kept (published.preserved frame ?_)
+    (by rw [marked]; exact .clash bad rfl) rule
+  rintro a (rfl : a = layout.clash)
+  exact (live_bounds (layout := layout) (.inr (.inr rfl))).1
 
 private theorem test_spec {mem : Memory M w} (width : M ≤ 2 ^ w)
     {region : Set (Fin M)} {yes no : Program P} {cost : Usage} {post : Memory M w → Prop}
@@ -418,7 +440,7 @@ private theorem label_spec (kernels : layout.Kernels rule P w)
     (requests : layout.Requests G input.label mem) (free : G.ClashFree (Setoid.ker input.label))
     (progress : (mem layout.flagRoot).val ≠ 0) :
     kernels.labeling.code.FramedSpec rule mem kernels.writes kernels.labeling.limit
-      (layout.Completed G input.label) := by
+      (layout.Completed G input.label tag) := by
   have run := kernels.labeling.correct width ready.labels requests.edges
   refine run.withFrame.mono (fun _ h => .inl (.inl (.inr h))) le_rfl ?_
   rintro m ⟨frame, next, labels, components⟩
@@ -426,7 +448,8 @@ private theorem label_spec (kernels : layout.Kernels rule P w)
   have step := components.trans requests.update
   refine ⟨next, labels, ?_⟩
   rw [same (.inr (.inl rfl)), same (.inr (.inr rfl)), ready.running, ready.noClash]
-  exact .progress free step (fun e => progress (requests.fixed.mpr (step.symm.trans e.symm)))
+  exact ⟨.progress free step (fun e => progress (requests.fixed.mpr (step.symm.trans e.symm))),
+    fun h => (Nat.one_ne_zero h).elim⟩
 
 private def forward (layout : RoundLayout n s M) (label : Program P) : Program P :=
   layout.checkRequests.seq
@@ -439,24 +462,15 @@ private theorem forward_spec (kernels : layout.Kernels rule P w)
     (hP : 2 ^ layout.exponent ≤ P) {mem : Memory M w} (width : M ≤ 2 ^ w)
     (ready : layout.Ready input tag mem) (packed : Packed G input)
     (encoding : TagEncoding G tag) (free : G.ClashFree (Setoid.ker input.label))
-    {before : Memory M w}
-    (published : ClashFlags.Inputs.Published
-      ⟨input.label, tag, fun c => (before (layout.graph.anchors.cell c)).val⟩)
-    (checked : Modifies (Set.range layout.flags.cell) before mem) :
+    (published : layout.Published input.label tag mem) {cost : Usage}
+    (charge : G.round (Setoid.ker input.label) ≠ Setoid.ker input.label →
+      kernels.labeling.limit ≤ cost) :
     (layout.forward kernels.labeling.code).FramedSpec rule mem kernels.writes
-      (layout.forwardLimit kernels.labeling.limit) (layout.Completed G input.label) := by
+      (layout.forwardLimit cost) (layout.Completed G input.label tag) := by
   let anchored := { input with anchor := fun c => (mem (layout.graph.anchors.cell c)).val }
   let flags : ClashFlags.Inputs n := ⟨input.label, tag, anchored.anchor⟩
-  have kept : flags.Published := by
-    have same : flags.anchor = fun c => (before (layout.graph.anchors.cell c)).val := by
-      funext c
-      exact congrArg Subtype.val (before_flags checked (by
-        change layout.graph.base + c.val < layout.graph.base + 4 * n + 6 * s
-        omega))
-    change ClashFlags.Inputs.Published ⟨input.label, tag, flags.anchor⟩
-    rwa [same]
   obtain ⟨anchor, ids, _⟩ := exists_published_anchors (input := flags) encoding ready.labels.2
-    kept free
+    published free
   have anchors : Publishes anchored anchor := fun {_ _ _ _} hi =>
     ids _ (encoding.nonzero hi)
   have packed' : Packed G anchored := ⟨packed.slot, packed.argument⟩
@@ -465,17 +479,24 @@ private theorem forward_spec (kernels : layout.Kernels rule P w)
     ⟨ready.labels.1, fun _ => rfl, starts, owners, ordinals, children⟩
   have issued := checkRequests_spec hP width packed' anchors reads ready.labels.2 rule
   refine ready.seq layout.requests_safe issued (fun _ h => .inl (.inr h)) ?_
-  intro m state requests _
+  intro m state requests frame
   refine test_spec width ?_ ?_
   · intro done
-    refine (stop_spec ((Nat.two_pow_pos _).trans_le hP) width state.labels ?_ rule).mono
+    have kept := published.preserved frame (by
+      rintro a (hit | hit)
+      · have := ((layout.graph.mem_outputs _).mp hit).1
+        omega
+      · have := (flags_bounds hit).1
+        omega)
+    refine (stop_spec ((Nat.two_pow_pos _).trans_le hP) width state.labels kept ?_ rule).mono
       (fun _ h => .inl (.inl (.inl h)))
       ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, le_max_left _ _⟩ (fun {_} h => h)
     rw [state.noClash]
     exact .fixed free rfl (requests.fixed.mp done)
   · intro more
+    have le := charge (mt requests.fixed.mpr more)
     exact (label_spec kernels width state requests free more).mono Set.Subset.rfl
-      ⟨Nat.le_add_left _ _, Nat.le_add_left _ _, le_max_right _ _⟩ (fun {_} h => h)
+      (le.trans ⟨Nat.le_add_left _ _, Nat.le_add_left _ _, le_max_right _ _⟩) (fun {_} h => h)
 
 /-- Execute one iteration. A nonzero clash bit rejects immediately. Otherwise
 a nonzero request bit runs the labeler and a zero request bit stops the loop. -/
@@ -507,19 +528,22 @@ private theorem controls_le (layout : RoundLayout n s M) (publish label : Usage)
   omega
 
 /-- Each executed iteration either rejects a constructor clash, stops at a fixed
-point, or advances by exactly one Huet round. All three paths preserve the graph. -/
+point, or advances by exactly one Huet round. Only a strict round needs a labeling
+budget, and only in the absence of a clash. All paths preserve the graph. -/
 theorem program_spec (layout : RoundLayout n s M) (kernels : layout.Kernels rule P w)
     (hP : 2 ^ layout.exponent ≤ P) (mem : Memory M w) (width : M ≤ 2 ^ w)
     (packed : Packed G input) (labels : layout.graph.components.ReadsFlatLabels mem input.label)
     (encoding : TagEncoding G tag) (data : layout.StaticReads input tag mem)
-    (running : (mem layout.running).val = 1) (noClash : (mem layout.clash).val = 0) :
+    (running : (mem layout.running).val = 1) (noClash : (mem layout.clash).val = 0)
+    {cost : Usage} (charge : G.ClashFree (Setoid.ker input.label) →
+      G.round (Setoid.ker input.label) ≠ Setoid.ker input.label → kernels.labeling.limit ≤ cost) :
     (layout.program kernels).FramedSpec rule mem kernels.writes
-      (layout.limit kernels.publisher.limit kernels.labeling.limit)
-      (layout.Completed G input.label) := by
+      (layout.limit kernels.publisher.limit cost)
+      (layout.Completed G input.label tag) := by
   have ready : layout.Ready input tag mem := ⟨labels, data, running, noClash⟩
   have pub := kernels.publisher.correct width labels.1 data.1
   apply Program.FramedSpec.mono (frame := Set.Subset.rfl)
-    (cost := layout.controls_le kernels.publisher.limit kernels.labeling.limit)
+    (cost := layout.controls_le kernels.publisher.limit cost)
     (hp := fun {_} h => h)
   refine ready.seq kernels.publication_safe pub
     (Set.union_subset Set.subset_union_right (fun _ h => .inl (.inl (.inr (.inr h))))) ?_
@@ -527,11 +551,16 @@ theorem program_spec (layout : RoundLayout n s M) (kernels : layout.Kernels rule
   have check := checkClashes_spec hP width encoding state anchors rule
   refine state.seq layout.flags_safe check (fun _ h => .inl (.inr (.inr h))) ?_
   intro m tested free frame
+  have kept : layout.Published input.label tag m :=
+    Published.preserved (mem := mid) anchors frame (fun _ hit => by
+      have := (flags_bounds hit).1
+      omega)
   refine test_spec width ?_ ?_
   · intro noHit
-    exact forward_spec kernels hP width tested packed encoding (free.mp noHit) anchors frame
+    have ok := free.mp noHit
+    exact forward_spec kernels hP width tested packed encoding ok kept (charge ok)
   · intro hit
-    exact (reject_spec ((Nat.two_pow_pos _).trans_le hP) width tested.labels
+    exact (reject_spec ((Nat.two_pow_pos _).trans_le hP) width tested.labels kept
       (mt free.mpr hit) rule).mono (fun _ h => .inl (.inl (.inl h))) (layout.reject_le _)
         (fun {_} h => h)
 

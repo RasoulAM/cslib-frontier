@@ -125,7 +125,7 @@ private theorem synthesis_ryserPoly (n : ℕ) :
           Synthesis.arith_mul (hx (Fin.natAdd (n * n) j))
             (hx (Fin.castAdd n (finProdFinEquiv (i, j))))
   have hbody := hsigns.combine hrows
-    (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+    (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
   have hc0 : Synthesis (interp (R := R) (n * n + n)) (inputs (n * n + n)) {fun _ => 0} 1 := by
     simpa only [map_zero] using Synthesis.arith_const (constant := C) (0 : R)
   have hc1 : Synthesis (interp (R := R) (n * n + n)) (inputs (n * n + n)) {fun _ => 1} 1 := by

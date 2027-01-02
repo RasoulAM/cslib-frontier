@@ -96,7 +96,7 @@ No `CslibFrontierResults/` entry is claimed.
   computable `ℓ_∞` noise bounds for packed BGV bootstrapping.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapWith`, `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrap`,
   `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapChenHan`,
-  `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: generic (`bgvPackedBootstrapWith`, unexposed)
+  `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: generic (`bgvPackedBootstrapWith`)
   and `@[expose]` Beigel–Tarui (`bgvPackedBootstrap`) and Chen–Han (`bgvPackedBootstrapChenHan`)
   packed SIMD BGV bootstrapping pipelines sharing one rotation-key tuple across `C2S` and `S2C`,
   plus the joint key-sampling law over `Cslib.Crypto.RLWE.PackedBootstrapKeys`.
@@ -673,11 +673,11 @@ theorem bgvPackedBootstrapChenHanNoise_le_beigelTarui
     rw [bgvDigitExtractChenHanNoise, bgvDigitExtractNoise_eq_with] at hdig
     exact Nat.add_le_add_left (Nat.mul_le_mul_left _ (bgvPrimePowerLinearNoise_mono_input hdig)) _
 
-/-- Unexposed generic Halevi–Shoup packed SIMD BGV bootstrapping parameterized by
+/-- Generic Halevi–Shoup packed SIMD BGV bootstrapping parameterized by
 `liftPoly : ℕ → Polynomial ℤ`, sharing one `p ^ (e + r)`-scaled `(rlk, babyKeys, giantKeys,
 swapKey)` tuple and one bootstrapping ciphertext `bk_s` across `CoeffToSlot`, slotwise digit
 extraction, and `SlotToCoeff`. -/
-noncomputable def bgvPackedBootstrapWith (liftPoly : ℕ → Polynomial ℤ)
+@[expose] noncomputable def bgvPackedBootstrapWith (liftPoly : ℕ → Polynomial ℤ)
     {m p q_in q₀ Q : ℕ} (hm : 1 ≤ m) (hp : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
     (e r n₁ n₂ b ksLen : ℕ)
     (rlk : KeySwitchKey (2 ^ m) Q ksLen)

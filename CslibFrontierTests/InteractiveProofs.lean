@@ -94,11 +94,11 @@ example : BitString.increment [true, true, false] = [false, false, true] ∧
     BitString.increment^[5] [false, false, false] = [true, false, true] ∧
     BitString.increment [true, true] = [false, false] ∧
     BitString.lsbValue [true, false, true] = 5 ∧
-    Interaction.encodeWord 3 [true] = [false, false, true, true] :=
+    BitString.encodeWord 3 [true] = [false, false, true, true] :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 example : (List.range (Interaction.codeCount 2)).map (fun i =>
-    Interaction.decodeWord (BitString.increment^[i] (Interaction.firstCode 2))) =
+    BitString.decodeWord (BitString.increment^[i] (Interaction.firstCode 2))) =
       [[false, false], [false], [true, false], [], [false, true], [true], [true, true]] := by
   decide
 

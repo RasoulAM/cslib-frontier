@@ -9,10 +9,11 @@ Each run generates `index.html`, `zoo.js`, and `search-index.json` directly from
 `doc-gen4` declaration index (`declarations/declaration-data.bmp`), with zero external Python or
 JavaScript dependencies:
 
-* **Five curated grids:** *Uniform classes* (60 classes from `L = SL`, `RL`, `BPL`, `NL`, `CL`,
+* **Five curated grids:** *Uniform classes* (68 classes from `L = SL`, `RL`, `BPL`, `NL`, `CL`,
   `LogCFL`, `SC`, `PolyL` through the Boolean hierarchy, `P^NP[log]`, `S₂ᵖ`/`O₂ᵖ`, `Σ₂ᵖ`/`Π₂ᵖ`,
-  gap-definable counting classes (`SPP`, `LWPP`, `WPP`, `AWPP`, `C=P`), `SBP`, `BPP_path`, `StoqMA`,
-  `A₀PP`, `∃ℝ`, `PSPACE = IP`, `E`, `NE`, `NQuasiP`, `EXP`, `NEXP = MIP`, `MAEXP`, `EXPSPACE`),
+  counting classes (`Few`, `SPP`, `LWPP`, `WPP`, `AWPP`, `APP`, `AmpMP`, `C=P`, `coC=P = NQP`),
+  `SBP`, `BPP_path`, `ZQP`, `StoqMA`, `QCMA`, `QMA`, `A₀PP = SBQP`, `∃ℝ`, `PSPACE = IP`, `E`, `NE`,
+  `NQuasiP`, `EXP`, `NEXP = MIP`, `MAEXP`, `EXPSPACE`),
   *Nonuniform Boolean circuits* (`AC⁰`, `AC⁰[2]`, `ACC⁰`, `TC⁰`, `Formula = NC¹`, `AC¹`, `NC²`,
   `P/poly`), *Total search (`TFNP`)* (`EOPL`, `SOPL`, `PLS`, `PPAD`, `PPADS`, `PPA`, `PPP`, `TFNP`),
   *Algebraic & fine-grained* (`VP`, border `VP̄`, `VNP` with `VP ⊊ VNP`, plus formalized fine-grained
@@ -28,7 +29,7 @@ JavaScript dependencies:
   library proves anything the literature layer considers open or false, `build.py` exits non-zero
   and blocks publication.
 * **Client-side exploration (`zoo.js`):** coupled SVG Hasse diagram (quotient transitive reduction,
-  layered with complement pairs such as `Σ₂ᵖ`/`Π₂ᵖ` at equal height, dummy points routing long edges
+  layered with complement pairs such as `Σ₂ᵖ`/`Π₂ᵖ` and `C=P`/`coC=P` at equal height, dummy points routing long edges
   between boxes, hover/click upward and downward cones), click-any-cell proof and literature derivation drawer,
   open-target and separation filters, class search, and deep-linkable URL hashes
   (`#tab=uniform&cell=L:PSPACE&filter=open-targets`).

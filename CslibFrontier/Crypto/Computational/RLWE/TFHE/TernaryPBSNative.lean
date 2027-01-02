@@ -298,17 +298,15 @@ theorem computableInPolyTime_ternaryBlindRotateResidues {α : Type} {enc : α �
       by_cases h : d x = 0 ∨ q x = 0
       · simp [inv, step, par, ternaryStepResidues, h]
       · have hne : d x ≠ 0 ∧ q x ≠ 0 := not_or.mp h
-        have hadd (l₁ l₂ : List ℕ) (hl : l₂.length ≤ d x) :
-            (addResidues (q x) l₁ l₂).length ≤ d x ∧ ∀ r ∈ addResidues (q x) l₁ l₂, r < q x :=
-          ⟨by simpa [addResidues] using (Nat.min_le_right l₁.length l₂.length).trans hl, fun _ hr =>
-            let ⟨_, _, heq⟩ := List.mem_map.mp hr
-            heq ▸ Nat.mod_lt _ (Nat.pos_of_ne_zero hne.2)⟩
         have hb := rgswExternalProductResidues_bounds (d x) (q x) (b_g x) (ℓ x) (fun _ => hne.2)
           neg_i (ctSubResidues (q x) (ctMonomialMulResidues (d x) (q x)
             ((2 * d x - a_i % (2 * d x)) % (2 * d x)) acc) acc)
         simp only [inv, step, par, ternaryStepResidues, Bool.or_eq_true, decide_eq_true_eq, h,
           ↓reduceIte, ctAddResidues]
-        exact ⟨(hadd _ _ hb.1).1, (hadd _ _ hb.2.1).1, (hadd _ _ hb.1).2, (hadd _ _ hb.2.1).2⟩)
+        exact ⟨(length_addResidues (q x) _ _).trans_le ((Nat.min_le_right _ _).trans hb.1),
+          (length_addResidues (q x) _ _).trans_le ((Nat.min_le_right _ _).trans hb.2.1),
+          (addResidues_bounds _ (q x) (fun _ => hne.2) _ _ le_rfl).2,
+          (addResidues_bounds _ (q x) (fun _ => hne.2) _ _ le_rfl).2⟩)
     (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) (by growth_poly)
     (fun x acc hinv => encCtResidues_length_le_of_bounds (d x) (q x) acc hinv)).of_enc_eq
     fun x => congrArg encCtResidues <| by

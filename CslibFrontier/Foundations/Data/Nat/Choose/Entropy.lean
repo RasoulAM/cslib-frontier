@@ -13,6 +13,10 @@ import CslibFrontier.Foundations.Combinatorics.BinomialTail
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Analysis.SpecialFunctions.Stirling
+import Mathlib.Data.Nat.Choose.Cast
+import Mathlib.Analysis.Real.Pi.Bounds
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
 # Entropy bounds for partial binomial sums
@@ -34,6 +38,9 @@ binomial expansion of `(p + (1 - p)) ^ n = 1` (`Cslib.choose_mul_pow_le_mode`).
 
 ## Main results
 
+* `Cslib.choose_le_four_mul_exp_neg_binEntropy_mul_choose_triple`: bounding the factorials at
+  sizes `n` and `3n` together improves the factor `√(24k)` in [HeckettCostaWaldchen2026, Lemma A.1,
+  p. 32] to 4 for positive `k`.
 * `Cslib.sum_choose_mul_pow_le_exp_mul_qaryEntropy`: the `q`-ary entropy bound.
 * `Cslib.sum_choose_le_exp_mul_binEntropy`, `Cslib.sum_choose_lt_exp_mul_binEntropy`: the binary
   entropy bound `∑_{j ≤ r} C(n, j) ≤ exp (n h(α))` for `α ≤ 1 / 2` (and strict for `0 < n, 0 < α`).
@@ -240,5 +247,128 @@ theorem qaryEntropy_le_log {q : ℕ} (hq : 2 ≤ q) {p : ℝ} (hp0 : 0 ≤ p) (h
   rcases le_total p (1 - 1 / (q : ℝ)) with h | h
   · exact (qaryEntropy_strictMonoOn hq).monotoneOn ⟨hp0, h⟩ ⟨hp0.trans h, le_rfl⟩ h
   · exact (qaryEntropy_strictAntiOn hq).antitoneOn ⟨le_rfl, h.trans hp1⟩ ⟨h, hp1⟩ h
+
+noncomputable section
+
+open Stirling
+open scoped Nat
+
+private def ratio (n : ℕ) := ((3 * n)! : ℝ) / n !
+
+private def factor (n : ℕ) := (3 : ℝ) ^ (3 * n) * ((n / exp 1) ^ n) ^ 2
+
+private theorem ratio_eq {n : ℕ} (hn : 0 < n) :
+    ratio n = (√3 * stirlingSeq (3 * n) / stirlingSeq n) * factor n := by
+  unfold ratio factor stirlingSeq
+  rw [Nat.cast_mul, Nat.cast_ofNat, show 2 * (3 * (n : ℝ)) = 3 * (2 * n) by ring,
+    Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 3), mul_div_assoc (3 : ℝ) n, mul_pow]
+  rw [pow_mul' (n / exp 1) 3 n]
+  field_simp
+
+private theorem stirling_mono {n m : ℕ} (hn : 0 < n) (hnm : n ≤ m) :
+    stirlingSeq m ≤ stirlingSeq n := by
+  obtain _ | n := n
+  · omega
+  obtain _ | m := m
+  · omega
+  exact stirlingSeq'_antitone (show n ≤ m by omega)
+
+private theorem ratio_bounds {n : ℕ} (hn : 0 < n) :
+    factor n ≤ ratio n ∧ ratio n ≤ 2 * factor n := by
+  have hs : 0 < stirlingSeq n := lt_of_lt_of_le (by positivity) (sqrt_pi_le_stirlingSeq hn.ne')
+  have hm : stirlingSeq n ≤ √3 * stirlingSeq (3 * n) := by
+    calc
+      _ ≤ stirlingSeq 1 := stirling_mono Nat.zero_lt_one hn
+      _ ≤ 3 := by
+        rw [stirlingSeq_one, div_le_iff₀ (by positivity)]
+        have : 1 ≤ √2 := (le_sqrt' (by norm_num)).mpr (by norm_num)
+        linarith [exp_one_lt_three]
+      _ = √3 * √3 := (mul_self_sqrt (by norm_num)).symm
+      _ ≤ _ := by
+        apply mul_le_mul_of_nonneg_left _ (by positivity)
+        exact (sqrt_le_sqrt pi_gt_three.le).trans (sqrt_pi_le_stirlingSeq (by omega))
+  have hu : √3 * stirlingSeq (3 * n) ≤ 2 * stirlingSeq n :=
+    mul_le_mul (sqrt_le_iff.mpr (by norm_num)) (stirling_mono hn (by omega))
+      (le_trans (by positivity) (sqrt_pi_le_stirlingSeq (by omega))) (by norm_num)
+  have hf : 0 < factor n := by unfold factor; positivity
+  rw [ratio_eq hn]
+  exact ⟨le_mul_of_one_le_left hf.le ((one_le_div hs).mpr hm),
+    mul_le_mul_of_nonneg_right ((div_le_iff₀ hs).mpr hu) hf.le⟩
+
+private theorem choose_ratio {n k : ℕ} (h : k < n) :
+    (n.choose k : ℝ) / (3 * n).choose (3 * k) = ratio k * ratio (n - k) / ratio n := by
+  rw [Nat.cast_choose ℝ h.le, Nat.cast_choose ℝ (by omega : 3 * k ≤ 3 * n), ← Nat.mul_sub]
+  unfold ratio
+  field_simp
+
+private theorem entropy_factor {n k : ℕ} (hk : 0 < k) (h : k < n) :
+    factor k * factor (n - k) / factor n =
+      exp (-2 * n * binEntropy (k / (n : ℝ))) := by
+  have hn : 0 < n := by omega
+  have hl : 0 < n - k := by omega
+  let t := k / (n : ℝ)
+  have ht : 0 < t := by unfold t; positivity
+  have hu : 1 - t = ((n - k : ℕ) : ℝ) / n := by
+    unfold t
+    rw [Nat.cast_sub h.le]
+    field_simp
+  have hu' : 0 < 1 - t := hu.symm ▸ (by positivity : 0 < ((n - k : ℕ) : ℝ) / n)
+  have he : -2 * n * binEntropy t =
+      (k * log t + ((n - k : ℕ) : ℝ) * log (1 - t)) * 2 := by
+    rw [binEntropy_eq_negMulLog_add_negMulLog_one_sub, negMulLog_def, Nat.cast_sub h.le]
+    have ht' : n * t = (k : ℝ) := by unfold t; field_simp
+    linear_combination 2 * (log t - log (1 - t)) * ht'
+  rw [he, show ∀ x : ℝ, exp (x * 2) = exp x ^ (2 : ℕ) from fun x => by
+      rw [mul_two, exp_add, sq], exp_add, exp_natCast_mul, exp_natCast_mul, exp_log ht,
+    exp_log hu', hu]
+  unfold factor t
+  have hn' : k + (n - k) = n := by omega
+  have hp : (3 : ℝ) ^ (3 * n) = 3 ^ (3 * k) * 3 ^ (3 * (n - k)) := by
+    rw [← pow_add, ← mul_add, hn']
+  rw [hp]
+  have hp' (x : ℝ) : x ^ n = x ^ k * x ^ (n - k) := by rw [← pow_add, hn']
+  simp only [div_pow]
+  rw [hp' n, hp' (exp 1)]
+  field_simp
+
+private theorem interior {N k : ℕ} (hk : 1 ≤ k) (h : k < N) :
+    (N.choose k : ℝ) / (3 * N).choose (3 * k) ≤
+      4 * exp (-2 * N * binEntropy (k / (N : ℝ))) := by
+  have h1 := ratio_bounds hk
+  have h2 := ratio_bounds (show 0 < N - k by omega)
+  have h3 := ratio_bounds (show 0 < N by omega)
+  rw [choose_ratio h, ← entropy_factor hk h]
+  calc
+    _ ≤ 2 * factor k * (2 * factor (N - k)) / factor N := by
+      have h0 : 0 < factor N := by
+        have : 0 < N := by omega
+        unfold factor
+        positivity
+      have h4 : 0 < factor k := by unfold factor; positivity
+      have h5 : 0 < ratio (N - k) := by unfold ratio; positivity
+      exact div_le_div₀ (by unfold factor; positivity)
+        (mul_le_mul h1.2 h2.2 h5.le (by positivity)) h0 h3.1
+    _ = _ := by ring
+
+/-- The binomial coefficient at size `N` is bounded by the entropy factor times the
+coefficient at triple size. If `k > N`, both counts vanish. If `N = 0`, the exponent
+is zero independently of the value assigned to the quotient inside the entropy. -/
+theorem choose_le_four_mul_exp_neg_binEntropy_mul_choose_triple (N k : ℕ) :
+    (N.choose k : ℝ) ≤
+      4 * exp (-2 * N * binEntropy (k / (N : ℝ))) * (3 * N).choose (3 * k) := by
+  rcases lt_trichotomy k N with h | rfl | h
+  · by_cases hk : k = 0
+    · subst k
+      norm_num
+    exact (div_le_iff₀ (by exact_mod_cast Nat.choose_pos (by omega : 3 * k ≤ 3 * N))).mp
+      (interior (by omega) h)
+  · by_cases hk : k = 0
+    · subst k
+      norm_num
+    norm_num [div_self (Nat.cast_ne_zero.mpr hk : (k : ℝ) ≠ 0)]
+  · rw [Nat.choose_eq_zero_of_lt h, Nat.cast_zero]
+    positivity
+
+end
 
 end Cslib

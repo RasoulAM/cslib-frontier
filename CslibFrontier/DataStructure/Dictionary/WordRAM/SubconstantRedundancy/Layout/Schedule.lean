@@ -26,8 +26,7 @@ Intermediate Word-RAM layout module toward `#5349` ([LiLiangYuZhou2024, Section 
 `CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds`:
 
 1. **Unconditional universe-gap and width bounds**: proves `validRegime_poly_mul_n_le_univ`
-   (`16 * (p_max + 2) * n * (Nat.log 2 n) ^ 10 ≤ U`), `canonical_idBits_le_mul_log`, and
-   `routerRightUniv_le_paddedUniv`.
+   (`16 * (p_max + 2) * n * (Nat.log 2 n) ^ 10 ≤ U`) and `canonical_idBits_le_mul_log`.
 2. **Contiguous pre-forest bitstream prefix (`forestBitOffOf`)**: aligns
    `canonicalMinimapEnv` (`LeafMinimap.MinimapEnv`), `canonicalMinimapReplaceLayout`
    (`LeafMinimapReplace.MinimapReplaceLayout`), and `canonicalMinimapBaseSubEnv`
@@ -50,8 +49,8 @@ Intermediate Word-RAM layout module toward `#5349` ([LiLiangYuZhou2024, Section 
 
 ## Main results
 
-* `Layout.validRegime_poly_mul_n_le_univ`, `canonical_idBits_le_mul_log`,
-  `routerRightUniv_le_paddedUniv`: polynomial universe-gap and per-level width/universe bounds.
+* `Layout.validRegime_poly_mul_n_le_univ`, `canonical_idBits_le_mul_log`: polynomial universe-gap
+  and per-level ID-width bounds.
 * `workTmpHdrOffOf_add_leafHdrBits_lt_forestBitOffOf`: strict bound placing the staged minimap
   header scratch slot below `forestBitOffOf` for every `TreeSchedule`.
 * `canonical_leaf_scale_bounds`, `canonical_sub3TotalBits_add_idBits3_le`: leaf-scale and level-3
@@ -165,30 +164,6 @@ theorem canonical_idBits_le_mul_log {U V n R p_min q_min p_max q_max ℓ : ℕ}
       _ = 2 ^ (L + 2) := (pow_succ' 2 _).symm
   calc 4 * Nat.clog 2 (2 * P.nFloor ℓ) ≤ 4 * (L + 2) := Nat.mul_le_mul_left 4 hcl
     _ ≤ 8 * L := by omega
-
-/-- Router right-hand universe fits inside `P.paddedUniv`. -/
-theorem routerRightUniv_le_paddedUniv (P : TreeSchedule) {ℓ : ℕ}
-    (hℓ : ℓ ≤ P.depth) :
-    P.routerRightUniv ℓ ≤ P.paddedUniv := by
-  dsimp only [TreeSchedule.routerRightUniv]
-  by_cases h0 : ℓ = 0
-  · subst h0
-    rw [ite_eq_left rfl]
-    have heq := P.numNodes_mul_idUniv_mul_quotUniv le_rfl (Nat.one_le_of_lt P.two_le_depth)
-    dsimp only [TreeSchedule.quotUniv] at heq
-    calc 2 ^ P.idBits 1 * P.quotOne
-        ≤ P.numNodes 1 * (2 ^ P.idBits 1 * P.quotOne) :=
-          Nat.le_mul_of_pos_left _ (P.numNodes_pos 1)
-      _ = P.paddedUniv := by rw [← Nat.mul_assoc, heq]
-  · rw [ite_eq_right h0]
-    have heq := P.numNodes_mul_idUniv_mul_quotUniv (by omega : 1 ≤ ℓ) hℓ
-    have hpos : 1 ≤ P.numNodes ℓ * P.quotUniv ℓ :=
-      Nat.mul_pos (P.numNodes_pos ℓ) (P.quotUniv_pos ℓ)
-    calc 2 ^ (P.idBits ℓ - P.branchBits ℓ) ≤ 2 ^ P.idBits ℓ :=
-          Nat.pow_le_pow_right Nat.two_pos (Nat.sub_le _ _)
-      _ ≤ (P.numNodes ℓ * P.quotUniv ℓ) * 2 ^ P.idBits ℓ := Nat.le_mul_of_pos_left _ hpos
-      _ = P.numNodes ℓ * 2 ^ P.idBits ℓ * P.quotUniv ℓ := by ring
-      _ = P.paddedUniv := heq
 
 /-! ## Section 2: Pre-Forest Bitstream Prefix Schedule -/
 

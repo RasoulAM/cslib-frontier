@@ -468,11 +468,14 @@ Routine (R): 5.6(2) string equality, 5.6(3) pattern occurrences (see §5.4 and T
             git("commit", "-q", "-m", "doc: add sample audits")
             H = type("FakeHistory", (), {})()
             H.repo = repo
-            H.commits = [h.Commit("1" * 40, 1795000000, "x", "doc: add sample audits", [])]
+            head = git("rev-parse", "HEAD").stdout.strip()
+            H.commits = [h.Commit(head, int(git("show", "-s", "--format=%ct").stdout),
+                                  "x", "doc: add sample audits", [])]
 
             rows_by_book, ch_titles = audits.load_with_chapters(repo)
             self.assertEqual(set(rows_by_book), {"arora-barak", "nrtv", "libkin"})
-            daily_audit = sd.audit_daily(H, ["2026-11-29"])
+            daily_audit = sd.audit_daily(H, [H.commits[-1].date.isoformat()])
+            self.assertEqual(daily_audit["arora-barak"], [2])
             res_payload = {"results": [{"id": "halt", "title": "Halting",
                                         "theorems": [["Cslib.halting", "M"]]}]}
             tb = sd.textbooks(H, rows_by_book, res_payload, daily_audit, ch_titles)
@@ -552,6 +555,44 @@ Routine (R): 5.6(2) string equality, 5.6(3) pattern occurrences (see §5.4 and T
             hist_head = audits.covered_history(repo, book, ref=sha2)
             self.assertEqual([n for _, n in hist_earlier], [1])
             self.assertEqual([n for _, n in hist_head], [1, 2])
+
+    def test_audit_dates_track_the_lean_snapshot_across_doc_only_commits(self):
+        import site_data as sd
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = Path(tmpdir)
+
+            def git(*args, when="2026-12-01T10:00:00Z"):
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
+                    env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e",
+                         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e",
+                         "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when,
+                         "HOME": tmpdir, "PATH": "/usr/bin:/bin"}).stdout.strip()
+
+            git("init", "-q")
+            lean = repo / "Example.lean"
+            lean.write_text("-- initial\n")
+            git("add", ".")
+            git("commit", "-qm", "initial")
+            audit = repo / "results/nrtv-2007.md"
+            audit.parent.mkdir()
+            audit.write_text("## Chapter 1: Games\n\n"
+                             "| Item | Kind | Page | Disposition & Lean Mapping |\n|---|---|---|---|\n"
+                             "| 1.1, Game | Definition | 4 | **Covered.** `Cslib.Game`. |\n")
+            git("add", ".")
+            git("commit", "-qm", "audit on a day without Lean", when="2026-12-02T10:00:00Z")
+            lean.write_text("-- later\n")
+            git("commit", "-qam", "latest Lean", when="2026-12-03T10:00:00Z")
+            sha = git("rev-parse", "HEAD")
+            audit.write_text(audit.read_text() +
+                             "| 1.2, Nash | Theorem | 6 | **Covered.** `Cslib.Nash`. |\n")
+            git("commit", "-qam", "audit after Lean", when="2026-12-03T12:00:00Z")
+            H = h.History(repo, cache=repo / "cache.gz")
+            daily = sd.audit_daily(H, [c.date.isoformat() for c in H.commits])
+            self.assertEqual(daily["nrtv"], [0, 1])
+            summary = sd.participation([], daily, H.commits[-1], None)
+            self.assertEqual(summary["coverage"]["sha"], sha)
+            self.assertEqual(summary["coverage"]["books"]["nrtv"]["covered"], 1)
 
 
 class UnusedImports(unittest.TestCase):
@@ -643,6 +684,34 @@ class PageData(unittest.TestCase):
         self.assertEqual(c["grown"], [["CslibFrontier.Crypto.A", 4]])
         self.assertEqual(c["area_code"], {"Crypto": 4, "Logics": 5})
         self.assertEqual(c["largest"][0]["pr"], 2)
+
+    def test_participation_requires_complete_followup_and_tracks_missing_authors(self):
+        import site_data as sd
+        head = self.H.commits[-1]
+        end = head.time - sd.DAY
+
+        def opened(login, age, merged=False, title="fix(Area): change"):
+            t = end - age * sd.DAY
+            return dict(author=login, title=title, created=t, merged=t if merged else None)
+
+        prs = [opened("A", 30), opened("a", 23), opened("B", 31), opened("B", 1),
+               opened("C", 60), opened("D", 29), opened("app[bot]", 44), opened("ghost", 45),
+               opened("E", 46), opened("E", 45), opened("E", 44), opened("E", 7, True),
+               opened("F", 6, True), opened("f", 4, True, "fix: edit"), opened(None, 3, True),
+               opened("G", 0, True, "fixture: example")]
+        summary = sd.participation(prs, {"book": [7, 9], "book@7": 8}, head, None)
+        self.assertEqual(summary["returning"], {"cohort": 3, "returned": 1})
+        self.assertEqual(summary["fixes"], {"accounts": 1, "largest": 2,
+                                           "attributed": 2, "unattributed": 1})
+        self.assertEqual(summary["coverage"]["books"], {
+            "book": {"title": "book", "covered": 9, "week_ago": 8}})
+        self.assertEqual(summary["as_of"], end)
+        self.assertIsNone(summary["followup"])
+        report = {"merged": 51, "as_of": end - 100, "followup": {
+            "observed": 45, "requested": 5, "revised": 3}}
+        current = sd.participation(prs, {}, head, report)
+        self.assertEqual(current["followup"], {"as_of": end - 100, "merged": 51,
+                                             "observed": 45, "requested": 5, "revised": 3})
 
     def test_rolling_measures_before_and_after(self):
         import site_data as sd

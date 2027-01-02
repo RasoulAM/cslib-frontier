@@ -20,13 +20,18 @@ the convergence bounds with the sharp periodic counterexamples into exact necess
 characterizations:
 
 * `DijkstraRing.Defs`: local privilege predicate, central-daemon (`dijkstraRing`) and simultaneous
-  atomic-subset (`dijkstraDistRing`) transition systems, privileged sets, and canonical two-plateau
-  configurations ([Dijkstra][Dijkstra1974], pp. 643–644).
+  atomic-subset (`dijkstraDistRing`) transition systems, privileged sets, unique-privilege set
+  `DijkstraLegitimate` (strictly larger than the canonical cycle for `n ≥ 2, K ≥ 3`, and equal to
+  `Set.univ` at `n = 2`), and canonical legitimate cycle `DijkstraCanonicalLegitimate`
+  ([Dijkstra][Dijkstra1974], pp. 643-644).
 * `DijkstraRing.Convergence`: deadlock-freedom, two-plateau characterization, closure under both
-  daemons, exact `n`-step round-robin token circulation, discrepancy-potential worst-case
-  convergence bounds (`dijkstraDistRing_mTr_legitimate_of_le`,
-  `dijkstraDistRing_selfStabilizing_of_le`, `dijkstraRing_mTr_legitimate_of_le`), and Note 1
-  central-daemon stabilization for `n - 1 ≤ K` (`dijkstraRing_selfStabilizing_of_pred_le`).
+  daemons, exact `n`-step round-robin token circulation, p. 643 conditions (3) and (4) on
+  `DijkstraCanonicalLegitimate`, discrepancy-potential worst-case convergence bounds
+  (`dijkstraDistRing_mTr_legitimate_of_le`, `dijkstraDistRing_selfStabilizing_of_le`,
+  `dijkstraRing_mTr_legitimate_of_le`, `dijkstraRing_mTr_legitimate_of_pred_le`,
+  `dijkstraRing_mTr_canonicalLegitimate_of_pred_le`), and Note 1 central-daemon stabilization for
+  `n - 1 ≤ K` (`dijkstraRing_selfStabilizing_of_pred_le`,
+  `dijkstraRing_selfStabilizing_canonical_of_pred_le`).
 * `DijkstraRing.Counterexamples`: explicit periodic non-stabilizing executions showing sharpness of
   `n - 1 ≤ K` under the central daemon (`dijkstraRing_not_selfStabilizing_of_lt_pred`) and `n ≤ K`
   in the simultaneous atomic-subset model (`dijkstraDistRing_not_selfStabilizing_of_lt`).
@@ -37,9 +42,11 @@ characterizations:
 ## Main results
 
 * `Cslib.Distributed.SelfStabilization.dijkstraDistRing_selfStabilizing_iff`,
-  `Cslib.Distributed.SelfStabilization.dijkstraRing_selfStabilizing_iff`: exact `n ≤ K` and
-  `n - 1 ≤ K` characterizations for the simultaneous atomic-subset and central-daemon models
-  (`2 ≤ n`, `2 ≤ K`).
+  `Cslib.Distributed.SelfStabilization.dijkstraRing_selfStabilizing_iff`,
+  `Cslib.Distributed.SelfStabilization.dijkstraRing_selfStabilizing_canonical_iff`: exact `n ≤ K`
+  and `n - 1 ≤ K` characterizations for the simultaneous atomic-subset and central-daemon models,
+  including stabilization to the canonical legitimate cycle `DijkstraCanonicalLegitimate`
+  (`2 ≤ K`).
 
 ## References
 
@@ -69,5 +76,20 @@ theorem dijkstraRing_selfStabilizing_iff {n K : ℕ} [NeZero n] [NeZero K]
   ⟨fun hss => not_lt.mp fun hlt =>
       dijkstraRing_not_selfStabilizing_of_lt_pred hK (by omega) hss,
     dijkstraRing_selfStabilizing_of_pred_le hn hK⟩
+
+/-- Exact central-daemon characterization (`2 ≤ K`) with respect to the canonical legitimate cycle
+`DijkstraCanonicalLegitimate n K` (which satisfies all four p. 643 conditions of
+[Dijkstra][Dijkstra1974]): `dijkstraRing n K` is self-stabilizing to
+`DijkstraCanonicalLegitimate n K` iff `n - 1 ≤ K`. -/
+theorem dijkstraRing_selfStabilizing_canonical_iff {n K : ℕ} [NeZero n] [NeZero K]
+    (hK : 2 ≤ K) :
+    SelfStabilizing (dijkstraRing n K) (DijkstraCanonicalLegitimate n K) ↔ n - 1 ≤ K :=
+  ⟨fun hss => not_lt.mp fun hlt =>
+      dijkstraRing_not_selfStabilizing_of_lt_pred hK (by omega)
+        ⟨fun _ hs _ _ htr => dijkstraRing_legitimate_closed hK hs htr,
+          dijkstraRing_not_isTerminal,
+          Subrelation.wf (fun ⟨hs, htr⟩ =>
+            ⟨fun hc => hs (dijkstraCanonicalLegitimate_subset hc), htr⟩) hss.converges⟩,
+    dijkstraRing_selfStabilizing_canonical_of_pred_le⟩
 
 end Cslib.Distributed.SelfStabilization

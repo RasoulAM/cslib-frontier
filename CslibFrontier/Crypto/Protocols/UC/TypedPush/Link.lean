@@ -17,6 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Iteration.Add
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Languages.Probabilistic.QueryCount.Iterate
+import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -72,7 +73,8 @@ The three-role pull-to-push bridge built on `TypedSystem` lives in
 * `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_run`: a `fuel`-step run makes at most
   `t + FinEnum.card Node * t + fuel * t` sampling calls when every component has budget `t`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_some_mono`, `eval_run_none_antitone`,
-  `eval_run_some_le_add_none`, `eval_run_eq_of_none_eq_zero`, `eval_exec_eq_of_none_eq_zero`:
+  `eval_run_eq_pure_none_of_le`, `eval_run_some_le_add_none`, `eval_run_eq_of_none_eq_zero`,
+  `eval_exec_eq_of_none_eq_zero`:
   fuel monotonicity, two-fuel truncation upper bound, and decision stability once timeout mass
   vanishes (instantiating `CslibFrontier/Languages/Probabilistic/Iteration/Absorbing.lean`).
 * `Cslib.Crypto.Protocols.UC.TypedPush.support_runFrom_monotonicity`: append-only growth of
@@ -91,9 +93,11 @@ Operational unfolding, general- and pure-initialization, state-map projection, a
 helpers: `step_of_output_isSome`, `step_env`, `step_node_of_mem_halted`,
 `step_node_of_not_mem_halted`, `runFrom_zero`, `runFrom_succ`, `runFrom_add`, `runFull_eq`,
 `runFrom_of_output_isSome`, `runFrom_succ_env`, `runFrom_succ_node`, `runFrom_succ_env_of_pure`,
-`runFrom_succ_node_of_pure`, `runFrom_succ_node_of_mem_halted`, `eval_initSystem`,
+`runFrom_succ_node_of_pure`, `runFrom_succ_node_of_mem_halted`, `runFrom_out_env`,
+`runFrom_out_node`, `runFrom_out_done`, `eval_initSystem`,
 `eval_runFull`, `eval_run`, `eval_exec`, `eval_initSystem_of_pure`, `eval_runFull_of_pure_init`,
-`eval_runFrom_some_mono`, `eval_run_zero`, `isQueryBounded_initSystem`, `isQueryBounded_step`,
+`eval_runFrom_some_mono`, `eval_run_zero`, `eval_run_eq_pure_none_of_some_eq_zero`,
+`isQueryBounded_initSystem`, `isQueryBounded_step`,
 `isQueryBounded_runFrom`, `StateSim.mapState_env`, `StateSim.mapState_node`,
 `StateSim.replaceNode_mapEnv`, `StateSim.replaceNode_mapNode_self`,
 `StateSim.replaceNode_mapNode_ne`.
@@ -329,6 +333,34 @@ theorem runFrom_succ_node_of_mem_halted (S : TypedSystem envSig nodeSig) (fuel :
     runFrom S (fuel + 1) ts st = runFrom S fuel { ts with token := .env .resume } st := by
   rw [runFrom_succ, step_node_of_mem_halted S ho ht hh, pure_bind]
 
+/-- One-step pure-output reduction for `runFrom` on a deterministic environment activation. -/
+theorem runFrom_out_env {S : TypedSystem envSig nodeSig} {f : ℕ}
+    {ts : SchedulerState envSig nodeSig} {st : SystemState S} {d : EnvDelivery envSig}
+    {out : EnvOutcome envSig} {e' : S.env.State} {v : Option Bool}
+    (ho : ts.output = none) (ht : ts.token = .env d)
+    (hh : S.env.handle d st.env = pure (out, e'))
+    (hk : (runFrom S f (ts.stepEnv S.wiring out) { st with env := e' }).eval.map
+      (fun x => x.1.output) = PMF.pure v) :
+    (runFrom S (f + 1) ts st).eval.map (fun x => x.1.output) = PMF.pure v := by
+  rwa [runFrom_succ_env_of_pure S f ho ht hh]
+
+/-- One-step pure-output reduction for `runFrom` on a deterministic live-node activation. -/
+theorem runFrom_out_node {S : TypedSystem envSig nodeSig} {f : ℕ}
+    {ts : SchedulerState envSig nodeSig} {st : SystemState S} {i : Node}
+    {inp : PortInput (nodeSig i)} {out : PushOutcome (nodeSig i)} {s' : (S.comp i).State}
+    {v : Option Bool} (ho : ts.output = none) (ht : ts.token = .node i inp) (hnh : ts.halted = ∅)
+    (hh : (S.comp i).handle inp (st.node i) = pure (out, s'))
+    (hk : (runFrom S f (ts.stepNode S.wiring i out) (st.updateNode i s')).eval.map
+      (fun x => x.1.output) = PMF.pure v) :
+    (runFrom S (f + 1) ts st).eval.map (fun x => x.1.output) = PMF.pure v := by
+  rwa [runFrom_succ_node_of_pure S f ho ht (by simp [hnh]) hh]
+
+/-- Pure-output termination for `runFrom` once the scheduler state records `some b`. -/
+theorem runFrom_out_done {S : TypedSystem envSig nodeSig} {f : ℕ}
+    {ts : SchedulerState envSig nodeSig} {st : SystemState S} {b : Bool} (ho : ts.output = some b) :
+    (runFrom S f ts st).eval.map (fun x => x.1.output) = PMF.pure (some b) := by
+  rw [runFrom_of_output_isSome S f (by simp [ho]), ProbComp.eval_pure, PMF.pure_map, ho]
+
 end Operational
 
 /-! ### Pure initialization and zero-fuel evaluation -/
@@ -407,6 +439,15 @@ theorem eval_runFull_of_pure_init (S : TypedSystem envSig nodeSig)
     (hEnv : S.env.init = pure st₀.env) (hNode : ∀ i : Node, (S.comp i).init = pure (st₀.node i)) :
     (runFull S aux fuel).eval = (runFrom S fuel (SchedulerState.initial aux) st₀).eval := by
   simp only [runFull, ProbComp.eval_bind, eval_initSystem_of_pure S st₀ hEnv hNode, PMF.pure_bind]
+
+/-- A run deciding each bit with probability `0` times out with probability `1`. -/
+theorem eval_run_eq_pure_none_of_some_eq_zero (S : TypedSystem envSig nodeSig) (aux : List Bool)
+    {fuel : ℕ} (h : ∀ b, (run S aux fuel).eval (some b) = 0) :
+    (run S aux fuel).eval = PMF.pure none := by
+  rw [← PMF.map_id (run S aux fuel).eval, PMF.map_eq_pure_iff]
+  rintro (_ | b) hb
+  · rfl
+  · exact absurd (h b) ((PMF.mem_support_iff _ _).mp hb)
 
 /-- A zero-fuel run evaluates to `PMF.pure none`. -/
 theorem eval_run_zero (S : TypedSystem envSig nodeSig) (aux : List Bool) :
@@ -514,6 +555,17 @@ theorem eval_run_none_antitone (S : TypedSystem envSig nodeSig) (aux : List Bool
     (run S aux fuel₂).eval none ≤ (run S aux fuel₁).eval none := by
   simp only [run, runFull_eq_bind_iterate]
   exact ProbComp.eval_iterate_none_antitone (step_absorb S) _ h
+
+/-- If `run S aux fuel₂` times out with probability `1` (`PMF.pure none`), then every shorter run
+`fuel₁ ≤ fuel₂` also has output distribution `PMF.pure none`. -/
+theorem eval_run_eq_pure_none_of_le (S : TypedSystem envSig nodeSig) (aux : List Bool)
+    {fuel₁ fuel₂ : ℕ} (h : fuel₁ ≤ fuel₂) (hnone : (run S aux fuel₂).eval = PMF.pure none) :
+    (run S aux fuel₁).eval = PMF.pure none := by
+  ext (_ | b)
+  · rw [PMF.pure_apply, ite_eq_left rfl]
+    exact le_antisymm (PMF.coe_le_one _ _) (by simpa [hnone] using eval_run_none_antitone S aux h)
+  · rw [PMF.pure_apply, ite_eq_right (by simp)]
+    exact le_antisymm ((eval_run_some_mono S aux h b).trans (by simp [hnone])) zero_le
 
 /-- Extra fuel shifts at most the earlier timeout mass `(run ... fuel₁).eval none` into `some b`. -/
 theorem eval_run_some_le_add_none (S : TypedSystem envSig nodeSig) (aux : List Bool)

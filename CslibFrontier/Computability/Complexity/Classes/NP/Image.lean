@@ -36,6 +36,8 @@ reduction, every problem in `NP`.
 ## Main results
 
 * `Cslib.Complexity.mem_P_image`: images of problems in `P` under encodings with decoders.
+* `Turing.MultiTapeTM.Decoder.range_mem_P`: every encoding with a total polynomial-time decoder has
+  range in `P encBits`.
 * `Cslib.Complexity.mem_NP_image`: images of problems in `NP` under encodings with decoders.
 * `Cslib.Complexity.mem_coNP_image`: images of problems in `coNP` under encodings with decoders.
 * `Cslib.Complexity.image_SAT_mem_NP`: the encodings of the satisfiable formulas.
@@ -64,6 +66,12 @@ theorem mem_P_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB) {B 
   · rintro ⟨hw, hfw⟩
     exact ⟨D.decode w, (hBf _).2 hfw, hw⟩
 
+/-- The range of an encoding with a total polynomial-time decoder is decidable in polynomial time
+on bit strings. -/
+theorem _root_.Turing.MultiTapeTM.Decoder.range_mem_P {β : Type} {enc : β ↪ List Bool}
+    (D : Decoder enc) : Set.range enc ∈ P encBits :=
+  Set.image_univ.symm ▸ mem_P_image D univ_mem_P
+
 /-- **Images of problems in `NP`.** The encodings of the members of a problem in `NP` form a
 problem in `NP` on words, when the encoding has a decoder: the verifier decodes the word, checks
 that it encodes what was decoded, and runs the verifier of the problem. -/
@@ -89,8 +97,8 @@ problem in `coNP` on words, when the encoding has a decoder: the complement of t
 image of the complement together with the words that encode nothing, which form a problem in `P`. -/
 theorem mem_coNP_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB) {B : Set β}
     (hB : B ∈ coNP encB) : encB '' B ∈ coNP encBits := by
-  rw [mem_coNP, encB.injective.compl_image_eq, ← Set.image_univ]
-  exact union_mem_NP (mem_NP_image D hB) (P_subset_NP (compl_mem_P (mem_P_image D univ_mem_P)))
+  rw [mem_coNP, encB.injective.compl_image_eq]
+  exact union_mem_NP (mem_NP_image D hB) (P_subset_NP (compl_mem_P D.range_mem_P))
 
 /-- The encodings of the satisfiable formulas form a problem in `NP` on words. -/
 theorem image_SAT_mem_NP : encCNF '' SAT ∈ NP encBits :=

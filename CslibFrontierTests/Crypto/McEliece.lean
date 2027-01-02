@@ -15,6 +15,8 @@ import CslibFrontier.Crypto.Protocols.McEliece.NiederreiterKEM
 import CslibFrontier.Crypto.Protocols.McEliece.WordEquivalence
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
 import CslibFrontier.Probability.PMF.Option
+import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Algebra.Polynomial.SpecificDegree
 import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
 
@@ -23,12 +25,16 @@ import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
 
 Executable and boundary tests for `CslibFrontier.Crypto.Protocols.McEliece` (algebraic core,
 `GF2LinAlg`, `FiniteOW`, and `WordEquivalence`) instantiated on the systematic `[7, 4, 3]` binary
-Hamming code over `ZMod 2` (`t = 1`), covering masked orthogonality, completeness, beyond-radius
-coset collision/mis-decryption, singular-scrambler collisions, `isFullRankBits` exact bit-length
-and rank regressions, `hamming7Code` / `hamming7WordParams` instantiations, constant-parameter
-OW-CPA falsification (`not_wordMcElieceOWCPA_hamming7`, `not_wordNiederreiterOWCPA_hamming7`),
-fail-closed zero-fuel and dimension-dependent uniform-cap sampler/key-generation witnesses, and
-weight-`> t` sampler-support exclusion.
+Hamming code over `ZMod 2` (`t = 1`) and a growing-dimension randomized multi-code family
+`blockMixWordParams` (`dim κ = κ + 1`, `blockLen κ = 4 * (κ + 1)`, `trapdoorLen κ = κ + 1`,
+`2^(κ + 1)` secret codes including non-permutation-equivalent codes), covering masked
+orthogonality, completeness, beyond-radius coset collision/mis-decryption, singular-scrambler
+collisions, `isFullRankBits` exact bit-length and rank regressions, `hamming7Code` /
+`hamming7WordParams` instantiations, constant-parameter OW-CPA falsification
+(`not_wordMcElieceOWCPA_hamming7`, `not_wordNiederreiterOWCPA_hamming7`), randomized multi-code
+secret variation and trapdoor-dependent decoding witnesses, fail-closed zero-fuel and
+dimension-dependent uniform-cap sampler/key-generation witnesses, and weight-`> t` sampler-support
+exclusion.
 -/
 
 public section
@@ -277,45 +283,51 @@ private theorem hamming7SynTable_len (s : Fin 3 → ZMod 2) :
       ebits.length = 7 := by
   fin_cases s <;> decide
 
-private def hamming7SynDecodeWord (_ : ℕ) (sbits : List Bool) : Option (List Bool) :=
+private def hamming7SynDecodeWord (_ : ℕ) (_ : List Bool) (sbits : List Bool) :
+    Option (List Bool) :=
   hamming7SynTable.lookup sbits
 
-private def hamming7DecodeWord (_ : ℕ) (ybits : List Bool) : Option (List Bool) :=
+private def hamming7DecodeWord (_ : ℕ) (_ : List Bool) (ybits : List Bool) : Option (List Bool) :=
   (hamming7SynTable.lookup (wordHash 3 (matToBits H7) ybits)).map fun ebits =>
     vecMatBits 7 4 (matToBits R7) (vecXorBits ybits ebits)
 
 private theorem hamming7SynDecodeWord_poly :
-    ComputableInPolyTime (fun p : ℕ × List Bool => hamming7SynDecodeWord p.1 p.2)
-      (encProd encUnary encBits) (encSilentOption encBits) :=
-  (ComputableInPolyTime.listLookup encBits encBits).comp
-    ((ComputableInPolyTime.snd encUnary encBits).prod
-      (ComputableInPolyTime.const hamming7SynTable))
+    ComputableInPolyTime (fun ⟨κ, td, s⟩ => hamming7SynDecodeWord κ td s)
+      (encKeyedInput encBits) (encSilentOption encBits) := by
+  have _ := @ComputableInPolyTime.listLookup
+  unfold hamming7SynDecodeWord
+  realize_ppt
 
 private theorem hamming7DecodeWord_poly :
-    ComputableInPolyTime (fun p : ℕ × List Bool => hamming7DecodeWord p.1 p.2)
-      (encProd encUnary encBits) (encSilentOption encBits) := by
-  have hs : ComputableInPolyTime (fun p : ℕ × List Bool => wordHash 3 (matToBits H7) p.2)
-      (encProd encUnary encBits) encBits :=
+    ComputableInPolyTime (fun ⟨κ, td, y⟩ => hamming7DecodeWord κ td y)
+      (encKeyedInput encBits) (encSilentOption encBits) := by
+  have hy : ComputableInPolyTime (fun x : ℕ × List Bool × List Bool => x.2.2)
+      (encKeyedInput encBits) encBits :=
+    (ComputableInPolyTime.snd encBits encBits).comp
+      (ComputableInPolyTime.snd encUnary (encProd encBits encBits))
+  have hs : ComputableInPolyTime
+      (fun x : ℕ × List Bool × List Bool => wordHash 3 (matToBits H7) x.2.2)
+      (encKeyedInput encBits) encBits :=
     computableInPolyTime_wordHash (ComputableInPolyTime.const 3)
-      (ComputableInPolyTime.const (matToBits H7)) (ComputableInPolyTime.snd encUnary encBits)
+      (ComputableInPolyTime.const (matToBits H7)) hy
   have hsyn : ComputableInPolyTime
-      (fun p : ℕ × List Bool => hamming7SynTable.lookup (wordHash 3 (matToBits H7) p.2))
-      (encProd encUnary encBits) (encSilentOption encBits) :=
+      (fun x : ℕ × List Bool × List Bool =>
+        hamming7SynTable.lookup (wordHash 3 (matToBits H7) x.2.2))
+      (encKeyedInput encBits) (encSilentOption encBits) :=
     (ComputableInPolyTime.listLookup encBits encBits).comp
       (hs.prod (ComputableInPolyTime.const hamming7SynTable))
   have hmap : ComputableInPolyTime
-      (fun q : (ℕ × List Bool) × List Bool =>
-        vecMatBits 7 4 (matToBits R7) (vecXorBits q.1.2 q.2))
-      (encProd (encProd encUnary encBits) encBits) encBits := by
-    refine computableInPolyTime_vecMatBits (ComputableInPolyTime.const 7)
-      (ComputableInPolyTime.const 4) (ComputableInPolyTime.const (matToBits R7)) ?_
-    exact computableInPolyTime_vecXorBits
-      ((ComputableInPolyTime.snd encUnary encBits).comp (ComputableInPolyTime.fst _ _))
-      (ComputableInPolyTime.snd _ _)
+      (fun q : (ℕ × List Bool × List Bool) × List Bool =>
+        vecMatBits 7 4 (matToBits R7) (vecXorBits q.1.2.2 q.2))
+      (encProd (encKeyedInput encBits) encBits) encBits :=
+    computableInPolyTime_vecMatBits (ComputableInPolyTime.const 7)
+      (ComputableInPolyTime.const 4) (ComputableInPolyTime.const (matToBits R7))
+      (computableInPolyTime_vecXorBits (hy.comp (ComputableInPolyTime.fst _ _))
+        (ComputableInPolyTime.snd _ _))
   exact ComputableInPolyTime.optionMapWithInput hsyn hmap
 
 private theorem hamming7DecodeWord_spec (y : Fin 7 → ZMod 2) :
-    (hamming7DecodeWord 0 (Cslib.BitString.zmodToBits y)).map (Cslib.BitString.bitsToZMod 4) =
+    (hamming7DecodeWord 0 [] (Cslib.BitString.zmodToBits y)).map (Cslib.BitString.bitsToZMod 4) =
       hamming7Decode y := by
   dsimp only [hamming7DecodeWord, hamming7Decode]
   have hs : wordHash 3 (matToBits H7) (Cslib.BitString.zmodToBits y) =
@@ -331,7 +343,9 @@ private theorem hamming7DecodeWord_spec (y : Fin 7 → ZMod 2) :
   have hy_len : (vecXorBits (Cslib.BitString.zmodToBits y) ebits).length = 7 := by
     simp [length_vecXorBits, he_len]
   have hR7 : ∀ v : Fin 7 → ZMod 2, Matrix.vecMul v R7 = fun i : Fin 4 => v (i.castAdd 3) := by
-    intro v; ext i; fin_cases i <;> simp [Matrix.vecMul, R7, dotProduct, Fin.sum_univ_succ]
+    intro v
+    ext i
+    fin_cases i <;> simp [Matrix.vecMul, R7, dotProduct, Fin.sum_univ_succ]
   have hsub : ∀ a b : Fin 7 → ZMod 2, a + b = a - b := fun a b => by
     ext i
     have h : ∀ x y : ZMod 2, x + y = x - y := by decide
@@ -346,24 +360,23 @@ private def hamming7WordParams : WordCodeParams where
   codim _ := 3
   blockLen _ := 7
   weight _ := 1
-  code _ := hamming7Code
-  weight_le _ := le_rfl
-  weight_le_blockLen _ := by decide
-  genMatWord _ := matToBits G7
-  parityMatWord _ := matToBits H7
+  trapdoorLen _ := 0
+  codeGen _ := pure ⟨matToBits G7, matToBits H7, []⟩
   decodeWord := hamming7DecodeWord
   synDecodeWord := hamming7SynDecodeWord
+  weight_le_blockLen _ := by decide
   dim_poly := ComputableInPolyTime.const 4
   blockLen_poly := ComputableInPolyTime.const 7
   weight_poly := ComputableInPolyTime.const 1
-  genMatWord_poly := ComputableInPolyTime.const (matToBits G7)
-  parityMatWord_poly := ComputableInPolyTime.const (matToBits H7)
+  trapdoorLen_poly := ComputableInPolyTime.const 0
+  codeGen_ppt :=
+    (ComputableInPolyTime.const (⟨matToBits G7, matToBits H7, []⟩ : WordCodeSample)).isPPTOn
   decodeWord_poly := hamming7DecodeWord_poly
   synDecodeWord_poly := hamming7SynDecodeWord_poly
-  genMatWord_eq _ := rfl
-  parityMatWord_eq _ := rfl
-  decodeWord_eq _ y := hamming7DecodeWord_spec y
-  synDecodeWord_eq _ s := hamming7SynTable_spec s
+  codeGen_valid _ sample hsample := by
+    simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hsample
+    subst hsample
+    exact ⟨rfl, hamming7Code, le_rfl, rfl, rfl, hamming7DecodeWord_spec, hamming7SynTable_spec⟩
 
 /-- Constant finite dimension `k = 4` yields non-negligible guessing advantage `2⁻⁴`, falsifying
 `WordMcElieceOWCPA`. -/
@@ -468,6 +481,11 @@ private example :
     norm_num
   exact ⟨hgl2, hperm3, hmc, hnied⟩
 
+private theorem exists_some_of_none_lt_one {α : Type} (μ : PMF (Option α))
+    (h : (μ none).toNNReal < 1) : ∃ a, some a ∈ μ.support := by
+  rw [← ENNReal.coe_lt_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ENNReal.coe_one] at h
+  exact (PMF.exists_some_ne_zero_of_none_lt_one μ h).imp fun _ => (PMF.mem_support_iff _ _).mpr
+
 -- Positive witness: at `κ = 1`, both `mcElieceWordKeyGen` and `niederreiterWordKeyGen` emit
 -- valid key pairs with positive probability (`Pr[none] ≤ 209/256 < 1`), and emitted key pairs
 -- decrypt honestly encrypted messages and weight-1 errors via `mcElieceWordPKE_correct` and
@@ -485,20 +503,16 @@ private example :
         (niederreiterWordPKE hamming7WordParams 1).decrypt (some sk) s =
           some [false, false, false, true, false, false, false]) := by
   have hlt1 : (3 / 4 : ℝ≥0) ^ (4 * 1) + (2⁻¹ : ℝ≥0) ^ 1 < 1 := by norm_num
-  have hex_some {α : Type} (μ : PMF (Option α)) (h : (μ none).toNNReal < 1) :
-      ∃ a, some a ∈ μ.support := by
-    rw [← ENNReal.coe_lt_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ENNReal.coe_one] at h
-    exact (PMF.exists_some_ne_zero_of_none_lt_one μ h).imp fun _ => (PMF.mem_support_iff _ _).mpr
-  obtain ⟨⟨pkM, skM⟩, hM⟩ := hex_some _ ((eval_mcElieceWordKeyGen_none_le hamming7WordParams
-    1).trans_lt hlt1)
+  obtain ⟨⟨pkM, skM⟩, hM⟩ := exists_some_of_none_lt_one _
+    ((eval_mcElieceWordKeyGen_none_le hamming7WordParams 1).trans_lt hlt1)
   obtain ⟨c, hc⟩ := (ProbComp.eval ((mcElieceWordPKE hamming7WordParams 1).encrypt (some pkM)
     [true, false, true, true])).support_nonempty
   have hM_pke : (some pkM, some skM) ∈
       (ProbComp.eval (mcElieceWordPKE hamming7WordParams 1).keyGen).support := by
     rw [mcElieceWordPKE, ProbComp.eval_map, PMF.mem_support_map_iff]
     exact ⟨some (pkM, skM), hM, rfl⟩
-  obtain ⟨⟨pkN, skN⟩, hN⟩ := hex_some _ ((eval_niederreiterWordKeyGen_none_le hamming7WordParams
-    1).trans_lt hlt1)
+  obtain ⟨⟨pkN, skN⟩, hN⟩ := exists_some_of_none_lt_one _
+    ((eval_niederreiterWordKeyGen_none_le hamming7WordParams 1).trans_lt hlt1)
   obtain ⟨s, hs⟩ := (ProbComp.eval ((niederreiterWordPKE hamming7WordParams 1).encrypt (some pkN)
     [false, false, false, true, false, false, false])).support_nonempty
   have hN_pke : (some pkN, some skN) ∈
@@ -577,6 +591,649 @@ private example :
     by simp [niederreiterWordDecrypt, hamming7WordParams]⟩
 
 end OWCPAWitnesses
+
+/-! ### Growing-dimension randomized multi-code `WordCodeParams` witness -/
+
+section RandomizedMultiCodeWitness
+
+open Cslib Cslib.Crypto Cslib.Probability Cslib.BitString.LinearHash Turing.MultiTapeTM
+open scoped ENNReal NNReal
+
+private def blockMixGenRow (m : ℕ) (td : List Bool) (i : ℕ) : List Bool :=
+  (List.range m).flatMap fun b =>
+    if b == i then [true, true, true, td.getD i false] else [false, false, false, false]
+
+private def blockMixGenBits (m : ℕ) (td : List Bool) : List Bool :=
+  (List.range m).flatMap (blockMixGenRow m td)
+
+private def blockMixParityRow0 (m blk : ℕ) : List Bool :=
+  (List.range m).flatMap fun b =>
+    if b == blk then [true, true, false, false] else [false, false, false, false]
+
+private def blockMixParityRow1 (m blk : ℕ) : List Bool :=
+  (List.range m).flatMap fun b =>
+    if b == blk then [true, false, true, false] else [false, false, false, false]
+
+private def blockMixParityRow2 (m : ℕ) (td : List Bool) (blk : ℕ) : List Bool :=
+  (List.range m).flatMap fun b =>
+    if b == blk then [td.getD blk false, false, false, true] else [false, false, false, false]
+
+private def blockMixParityBits (m : ℕ) (td : List Bool) : List Bool :=
+  (List.range m).flatMap fun blk =>
+    blockMixParityRow0 m blk ++ blockMixParityRow1 m blk ++ blockMixParityRow2 m td blk
+
+private def blockMixDecodeWord (κ : ℕ) (td y : List Bool) : Option (List Bool) :=
+  some <| (List.range (κ + 1)).map fun i =>
+    let v0 := y.getD (4 * i) false
+    let v1 := y.getD (4 * i + 1) false
+    let v2 := y.getD (4 * i + 2) false
+    let v3 := y.getD (4 * i + 3) false
+    if td.getD i false then (if v0 == v3 then v0 else v1)
+    else (if v0 == v1 then v0 else v2)
+
+private def blockMixSynDecodeWord (κ : ℕ) (td s : List Bool) : Option (List Bool) :=
+  some <| (List.range (κ + 1)).flatMap fun blk =>
+    let s0 := s.getD (3 * blk) false
+    let s1 := s.getD (3 * blk + 1) false
+    let s2 := s.getD (3 * blk + 2) false
+    let b := td.getD blk false
+    [ s0 && s1 && (if b then s2 else !s2),
+      s0 && !s1 && !s2,
+      !s0 && s1 && !s2,
+      !s0 && !s1 && s2 ]
+
+private noncomputable def blockMixCodeGen (κ : ℕ) : ProbComp WordCodeSample := do
+  let td ← Cslib.BitString.sampleList (κ + 1)
+  return ⟨blockMixGenBits (κ + 1) td, blockMixParityBits (κ + 1) td, td⟩
+
+private theorem length_flatMap_const {α : Type} (l : List α) (f : α → List Bool) (c : ℕ)
+    (hf : ∀ x ∈ l, (f x).length = c) : (l.flatMap f).length = l.length * c := by
+  induction l with
+  | nil => simp
+  | cons a t ih =>
+    simp only [List.flatMap_cons, List.length_append, List.length_cons,
+      hf a (List.mem_cons_self ..), ih fun x hx => hf x (List.mem_cons_of_mem _ hx)]
+    ring
+
+private theorem length_blockMixGenRow (m : ℕ) (td : List Bool) (i : ℕ) :
+    (blockMixGenRow m td i).length = 4 * m := by
+  rw [blockMixGenRow, length_flatMap_const _ _ 4 (fun b _ => by by_cases hb : b == i <;> simp [hb]),
+    List.length_range, Nat.mul_comm]
+
+private theorem length_blockMixGenBits (m : ℕ) (td : List Bool) :
+    (blockMixGenBits m td).length = m * (4 * m) := by
+  rw [blockMixGenBits, length_flatMap_const _ _ (4 * m) (fun i _ => length_blockMixGenRow m td i),
+    List.length_range]
+
+private theorem length_blockMixParityRow0 (m blk : ℕ) :
+    (blockMixParityRow0 m blk).length = 4 * m := by
+  rw [blockMixParityRow0,
+    length_flatMap_const _ _ 4 (fun b _ => by by_cases hb : b == blk <;> simp [hb]),
+    List.length_range, Nat.mul_comm]
+
+private theorem length_blockMixParityRow1 (m blk : ℕ) :
+    (blockMixParityRow1 m blk).length = 4 * m := by
+  rw [blockMixParityRow1,
+    length_flatMap_const _ _ 4 (fun b _ => by by_cases hb : b == blk <;> simp [hb]),
+    List.length_range, Nat.mul_comm]
+
+private theorem length_blockMixParityRow2 (m : ℕ) (td : List Bool) (blk : ℕ) :
+    (blockMixParityRow2 m td blk).length = 4 * m := by
+  rw [blockMixParityRow2,
+    length_flatMap_const _ _ 4 (fun b _ => by by_cases hb : b == blk <;> simp [hb]),
+    List.length_range, Nat.mul_comm]
+
+private theorem length_blockMixParityBits (m : ℕ) (td : List Bool) :
+    (blockMixParityBits m td).length = 3 * m * (4 * m) := by
+  rw [blockMixParityBits, length_flatMap_const _ _ (3 * (4 * m)) (fun blk _ => by
+    simp only [List.length_append, length_blockMixParityRow0, length_blockMixParityRow1,
+      length_blockMixParityRow2]
+    ring), List.length_range]
+  ring
+
+private theorem getD_flatMap_const4 {m : ℕ} (f : ℕ → List Bool)
+    (hf : ∀ b < m, (f b).length = 4) {j : ℕ} (hj : j < 4 * m) :
+    ((List.range m).flatMap f).getD j false = (f (j / 4)).getD (j % 4) false := by
+  have hdiv : j / 4 < m := by omega
+  have hmod : j % 4 < 4 := by omega
+  have hrow : Cslib.BitString.listRow 4 (j / 4) ((List.range m).flatMap f) = f (j / 4) := by
+    simpa [hdiv] using Cslib.BitString.listRow_flatMap_append (α := ℕ) (width := 4) f
+      (List.range m) (fun b hb => hf b (List.mem_range.mp hb)) [] (j / 4) (by simpa using hdiv)
+  have hget := Cslib.BitString.getD_listRow (width := 4) (row := j / 4)
+    (word := (List.range m).flatMap f) hmod
+  rw [hrow, show (j / 4) * 4 + j % 4 = j by omega] at hget
+  exact hget.symm
+
+private theorem matFromBits_apply_test {r c : ℕ} (w : List Bool) (i : Fin r) (j : Fin c) :
+    matFromBits r c w i j = if w.getD (i.val * c + j.val) false then 1 else 0 := by
+  rw [matFromBits, Cslib.Matrix.ofBinary_apply, Cslib.Matrix.binaryEntry,
+    Cslib.BitString.listRow_eq_ofFn 1 (⟨i.val * c + j.val, Nat.lt_succ_self _⟩ : Fin _),
+    List.ofFn_succ, List.ofFn_zero]
+  simp only [Cslib.BitString.block, Cslib.BitString.ofList, finProdFinEquiv, Equiv.coe_fn_mk,
+    Fin.val_mk, Fin.val_zero, zero_add, one_mul]
+  cases w.getD (i.val * c + j.val) false
+  · decide
+  · decide
+
+private theorem blockMixG_apply (m : ℕ) (td : List Bool) (i : Fin m) (j : Fin (4 * m)) :
+    matFromBits m (4 * m) (blockMixGenBits m td) i j =
+      if j.val / 4 = i.val ∧ (j.val % 4 ≠ 3 ∨ td.getD i.val false = true) then 1 else 0 := by
+  rw [matFromBits_apply_test]
+  have hrow : Cslib.BitString.listRow (4 * m) i.val (blockMixGenBits m td) =
+      blockMixGenRow m td i.val := by
+    simpa [blockMixGenBits] using Cslib.BitString.listRow_flatMap_append (α := ℕ) (width := 4 * m)
+      (blockMixGenRow m td) (List.range m)
+      (fun b _ => length_blockMixGenRow m td b) [] i.val (by simp)
+  have hget := Cslib.BitString.getD_listRow (width := 4 * m) (row := i.val)
+    (word := blockMixGenBits m td) j.isLt
+  rw [hrow] at hget
+  rw [← hget, blockMixGenRow, getD_flatMap_const4 _ (fun b _ => by by_cases h : b == i.val <;>
+    simp [h]) j.isLt]
+  have hm : j.val % 4 = 0 ∨ j.val % 4 = 1 ∨ j.val % 4 = 2 ∨ j.val % 4 = 3 := by omega
+  by_cases hq : j.val / 4 = i.val
+  · simp only [hq, beq_self_eq_true, ↓reduceIte, true_and]
+    rcases hm with h | h | h | h <;> simp [h]
+  · rcases hm with h | h | h | h <;> simp [hq, h]
+
+private theorem blockMixH_apply (m : ℕ) (td : List Bool) (a : Fin (3 * m)) (j : Fin (4 * m)) :
+    matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j =
+      if j.val / 4 = a.val / 3 ∧
+        ((a.val % 3 = 0 ∧ (j.val % 4 = 0 ∨ j.val % 4 = 1)) ∨
+         (a.val % 3 = 1 ∧ (j.val % 4 = 0 ∨ j.val % 4 = 2)) ∨
+         (a.val % 3 = 2 ∧ (j.val % 4 = 3 ∨
+           (td.getD (a.val / 3) false = true ∧ j.val % 4 = 0)))) then 1 else 0 := by
+  rw [matFromBits_apply_test]
+  have hlen0 := length_blockMixParityRow0 m (a.val / 3)
+  have hlen1 := length_blockMixParityRow1 m (a.val / 3)
+  have hblk_lt : a.val / 3 < m := by omega
+  have hblk_row : Cslib.BitString.listRow (3 * (4 * m)) (a.val / 3) (blockMixParityBits m td) =
+      blockMixParityRow0 m (a.val / 3) ++ blockMixParityRow1 m (a.val / 3) ++
+        blockMixParityRow2 m td (a.val / 3) := by
+    simpa [blockMixParityBits, hblk_lt] using Cslib.BitString.listRow_flatMap_append
+      (α := ℕ) (width := 3 * (4 * m))
+      (fun blk => blockMixParityRow0 m blk ++ blockMixParityRow1 m blk ++
+        blockMixParityRow2 m td blk) (List.range m)
+      (fun blk _ => by
+        simp only [List.length_append, length_blockMixParityRow0, length_blockMixParityRow1,
+          length_blockMixParityRow2]
+        ring) [] (a.val / 3) (by simpa using hblk_lt)
+  have hoff : a.val * (4 * m) + j.val =
+      (a.val / 3) * (3 * (4 * m)) + (a.val % 3 * (4 * m) + j.val) := by
+    have := (Nat.div_add_mod a.val 3).symm
+    nlinarith
+  have hrem_lt : a.val % 3 * (4 * m) + j.val < 3 * (4 * m) := by
+    have : a.val % 3 ≤ 2 := by omega
+    nlinarith [j.isLt]
+  have hget := Cslib.BitString.getD_listRow (width := 3 * (4 * m)) (row := a.val / 3)
+    (word := blockMixParityBits m td) hrem_lt
+  rw [hblk_row] at hget
+  rw [hoff, ← hget]
+  have hmod3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+  have hmod4 : j.val % 4 = 0 ∨ j.val % 4 = 1 ∨ j.val % 4 = 2 ∨ j.val % 4 = 3 := by omega
+  have hrow4 (p : List Bool) (hp : p.length = 4) :
+      ((List.range m).flatMap fun b => if b == a.val / 3 then p else
+        [false, false, false, false]).getD j.val false =
+        if j.val / 4 = a.val / 3 then p.getD (j.val % 4) false else false := by
+    rw [getD_flatMap_const4 _ (fun b _ => by by_cases h : b == a.val / 3 <;> simp [h, hp]) j.isLt]
+    by_cases hq : j.val / 4 = a.val / 3
+    · simp [hq]
+    · rcases hmod4 with h | h | h | h <;> simp [hq, h]
+  rcases hmod3 with hr | hr | hr
+  · rw [hr, zero_mul, zero_add, List.getD_eq_getElem?_getD, List.append_assoc,
+      List.getElem?_append_left (Nat.lt_of_lt_of_eq j.isLt hlen0.symm),
+      ← List.getD_eq_getElem?_getD, blockMixParityRow0, hrow4 _ rfl]
+    by_cases hq : j.val / 4 = a.val / 3 <;> rcases hmod4 with h | h | h | h <;> simp [hq, h]
+  · rw [hr, one_mul, List.getD_eq_getElem?_getD, List.append_assoc,
+      List.getElem?_append_right (by omega), hlen0, Nat.add_sub_cancel_left,
+      List.getElem?_append_left (Nat.lt_of_lt_of_eq j.isLt hlen1.symm),
+      ← List.getD_eq_getElem?_getD, blockMixParityRow1, hrow4 _ rfl]
+    by_cases hq : j.val / 4 = a.val / 3 <;> rcases hmod4 with h | h | h | h <;> simp [hq, h]
+  · have hlen01 : (blockMixParityRow0 m (a.val / 3) ++
+        blockMixParityRow1 m (a.val / 3)).length = 4 * m + 4 * m := by
+      rw [List.length_append, hlen0, hlen1]
+    rw [hr, List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega), hlen01,
+      show 2 * (4 * m) + j.val - (4 * m + 4 * m) = j.val by omega,
+      ← List.getD_eq_getElem?_getD, blockMixParityRow2, hrow4 _ rfl]
+    by_cases hq : j.val / 4 = a.val / 3 <;> rcases hmod4 with h | h | h | h <;> simp [hq, h]
+
+private theorem sum_blockMixH_row (m : ℕ) (td : List Bool) (a : Fin (3 * m))
+    (v : Fin (4 * m) → ZMod 2) :
+    ∑ j : Fin (4 * m), matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j * v j =
+      let blk := a.val / 3
+      let v0 := v ⟨4 * blk, by omega⟩
+      if a.val % 3 = 0 then v0 + v ⟨4 * blk + 1, by omega⟩
+      else if a.val % 3 = 1 then v0 + v ⟨4 * blk + 2, by omega⟩
+      else (if td.getD blk false = true then v0 else 0) + v ⟨4 * blk + 3, by omega⟩ := by
+  let blk := a.val / 3
+  let j0 : Fin (4 * m) := ⟨4 * blk, by omega⟩
+  let j1 : Fin (4 * m) := ⟨4 * blk + 1, by omega⟩
+  let j2 : Fin (4 * m) := ⟨4 * blk + 2, by omega⟩
+  let j3 : Fin (4 * m) := ⟨4 * blk + 3, by omega⟩
+  let S : Finset (Fin (4 * m)) := {j0, j1, j2, j3}
+  rw [← Finset.sum_subset (Finset.subset_univ S)]
+  · have hsum4 : ∑ j ∈ S, matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j * v j =
+        matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j0 * v j0 +
+        matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j1 * v j1 +
+        matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j2 * v j2 +
+        matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j3 * v j3 := by
+      have h01 : j0 ≠ j1 := Fin.ne_of_val_ne (show 4 * blk ≠ 4 * blk + 1 by omega)
+      have h02 : j0 ≠ j2 := Fin.ne_of_val_ne (show 4 * blk ≠ 4 * blk + 2 by omega)
+      have h03 : j0 ≠ j3 := Fin.ne_of_val_ne (show 4 * blk ≠ 4 * blk + 3 by omega)
+      have h12 : j1 ≠ j2 := Fin.ne_of_val_ne (show 4 * blk + 1 ≠ 4 * blk + 2 by omega)
+      have h13 : j1 ≠ j3 := Fin.ne_of_val_ne (show 4 * blk + 1 ≠ 4 * blk + 3 by omega)
+      have h23 : j2 ≠ j3 := Fin.ne_of_val_ne (show 4 * blk + 2 ≠ 4 * blk + 3 by omega)
+      simp [S, Finset.sum_insert, h01, h02, h03, h12, h13, h23, add_assoc]
+    rw [hsum4]
+    have hj0d : j0.val / 4 = blk ∧ j0.val % 4 = 0 :=
+      ⟨show (4 * blk) / 4 = blk by omega, show (4 * blk) % 4 = 0 by omega⟩
+    have hj1d : j1.val / 4 = blk ∧ j1.val % 4 = 1 :=
+      ⟨show (4 * blk + 1) / 4 = blk by omega, show (4 * blk + 1) % 4 = 1 by omega⟩
+    have hj2d : j2.val / 4 = blk ∧ j2.val % 4 = 2 :=
+      ⟨show (4 * blk + 2) / 4 = blk by omega, show (4 * blk + 2) % 4 = 2 by omega⟩
+    have hj3d : j3.val / 4 = blk ∧ j3.val % 4 = 3 :=
+      ⟨show (4 * blk + 3) / 4 = blk by omega, show (4 * blk + 3) % 4 = 3 by omega⟩
+    have hmod3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+    rcases hmod3 with hr | hr | hr <;>
+      simp [blockMixH_apply, blk, hj0d.1, hj0d.2, hj1d.1, hj1d.2, hj2d.1, hj2d.2, hj3d.1, hj3d.2,
+        hr, j0, j1, j2, j3]
+  · intro j _ hj
+    simp only [S, Finset.mem_insert, Finset.mem_singleton, not_or] at hj
+    have hne : j.val / 4 ≠ blk := by
+      intro hdiv
+      have hm : j.val % 4 = 0 ∨ j.val % 4 = 1 ∨ j.val % 4 = 2 ∨ j.val % 4 = 3 := by omega
+      rcases hm with h0 | h1 | h2 | h3
+      · exact hj.1 (Fin.ext (show j.val = 4 * blk by omega))
+      · exact hj.2.1 (Fin.ext (show j.val = 4 * blk + 1 by omega))
+      · exact hj.2.2.1 (Fin.ext (show j.val = 4 * blk + 2 by omega))
+      · exact hj.2.2.2 (Fin.ext (show j.val = 4 * blk + 3 by omega))
+    simp [blockMixH_apply, blk, hne]
+
+private theorem blockMix_orth (m : ℕ) (td : List Bool) :
+    matFromBits m (4 * m) (blockMixGenBits m td) *
+      (matFromBits (3 * m) (4 * m) (blockMixParityBits m td)).transpose = 0 := by
+  ext i a
+  rw [Matrix.mul_apply, Matrix.zero_apply]
+  have hswap : ∑ j : Fin (4 * m),
+      matFromBits m (4 * m) (blockMixGenBits m td) i j *
+        (matFromBits (3 * m) (4 * m) (blockMixParityBits m td)).transpose j a =
+      ∑ j : Fin (4 * m),
+        matFromBits (3 * m) (4 * m) (blockMixParityBits m td) a j *
+          matFromBits m (4 * m) (blockMixGenBits m td) i j :=
+    Finset.sum_congr rfl fun _ _ => mul_comm ..
+  rw [hswap, sum_blockMixH_row]
+  dsimp only
+  have hdiv0 : (4 * (a.val / 3)) / 4 = a.val / 3 := by omega
+  have hdiv1 : (4 * (a.val / 3) + 1) / 4 = a.val / 3 := by omega
+  have hdiv2 : (4 * (a.val / 3) + 2) / 4 = a.val / 3 := by omega
+  have hdiv3 : (4 * (a.val / 3) + 3) / 4 = a.val / 3 := by omega
+  have hmod0 : (4 * (a.val / 3)) % 4 = 0 := by omega
+  have hmod1 : (4 * (a.val / 3) + 1) % 4 = 1 := by omega
+  have hmod2 : (4 * (a.val / 3) + 2) % 4 = 2 := by omega
+  have hmod3 : (4 * (a.val / 3) + 3) % 4 = 3 := by omega
+  have hmod : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+  rcases hmod with hr | hr | hr
+  · simp only [hr, ↓reduceIte, blockMixG_apply, hdiv0, hdiv1, hmod0, hmod1,
+      eq_true (by decide : (0 : ℕ) ≠ 3), eq_true (by decide : (1 : ℕ) ≠ 3), true_or, and_true]
+    exact CharTwo.add_self_eq_zero (if a.val / 3 = i.val then (1 : ZMod 2) else 0)
+  · simp only [hr, one_ne_zero, ↓reduceIte, blockMixG_apply, hdiv0, hdiv2, hmod0, hmod2,
+      eq_true (by decide : (0 : ℕ) ≠ 3), eq_true (by decide : (2 : ℕ) ≠ 3), true_or, and_true]
+    exact CharTwo.add_self_eq_zero (if a.val / 3 = i.val then (1 : ZMod 2) else 0)
+  · simp only [hr, show (2 : ℕ) ≠ 0 by decide, show (2 : ℕ) ≠ 1 by decide, ↓reduceIte,
+      blockMixG_apply, hdiv0, hdiv3, hmod0, hmod3, eq_true (by decide : (0 : ℕ) ≠ 3),
+      ne_eq, not_true_eq_false, true_or, false_or, and_true]
+    by_cases hq : a.val / 3 = i.val
+    · rw [hq]
+      simp only [true_and]
+      exact CharTwo.add_self_eq_zero (if td.getD i.val false = true then (1 : ZMod 2) else 0)
+    · simp [hq]
+
+private theorem blockMix_rankH (m : ℕ) (td : List Bool) :
+    (matFromBits (3 * m) (4 * m) (blockMixParityBits m td)).rank = 3 * m := by
+  let Q : Matrix (Fin (4 * m)) (Fin (3 * m)) (ZMod 2) :=
+    Matrix.of fun j b => if j.val = 4 * (b.val / 3) + 1 + b.val % 3 then 1 else 0
+  refine rank_eq_of_right_inv _ Q ?_
+  ext a b
+  rw [Matrix.mul_apply, sum_blockMixH_row, Matrix.one_apply]
+  dsimp only
+  have h0 : 4 * (a.val / 3) ≠ 4 * (b.val / 3) + 1 + b.val % 3 := by omega
+  have hmod : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+  rcases hmod with hr | hr | hr
+  · have h1 : 4 * (a.val / 3) + 1 = 4 * (b.val / 3) + 1 + b.val % 3 ↔ a = b :=
+      ⟨fun h => Fin.ext (by omega), fun h => h ▸ by omega⟩
+    simp [Q, hr, h0, h1]
+  · have h2 : 4 * (a.val / 3) + 2 = 4 * (b.val / 3) + 1 + b.val % 3 ↔ a = b :=
+      ⟨fun h => Fin.ext (by omega), fun h => h ▸ by omega⟩
+    simp [Q, hr, h0, h2]
+  · have h3 : 4 * (a.val / 3) + 3 = 4 * (b.val / 3) + 1 + b.val % 3 ↔ a = b :=
+      ⟨fun h => Fin.ext (by omega), fun h => h ▸ by omega⟩
+    simp [Q, hr, h0, h3]
+
+private def blockMixDecode (κ : ℕ) (td : List Bool) (y : Fin (4 * (κ + 1)) → ZMod 2) :
+    Option (Fin (κ + 1) → ZMod 2) :=
+  (blockMixDecodeWord κ td (Cslib.BitString.zmodToBits y)).map
+    (Cslib.BitString.bitsToZMod (κ + 1))
+
+private def blockMixSynDecode (κ : ℕ) (td : List Bool) (s : Fin (3 * (κ + 1)) → ZMod 2) :
+    Option (Fin (4 * (κ + 1)) → ZMod 2) :=
+  (blockMixSynDecodeWord κ td (Cslib.BitString.zmodToBits s)).map
+    (Cslib.BitString.bitsToZMod (4 * (κ + 1)))
+
+private theorem getD_zmodToBits {n : ℕ} (v : Fin n → ZMod 2) {j : ℕ} (hj : j < n) :
+    (Cslib.BitString.zmodToBits v).getD j false = decide (v ⟨j, hj⟩ = 1) := by
+  have h1 := congrFun (Cslib.BitString.bitsToZMod_zmodToBits v) ⟨j, hj⟩
+  dsimp only [Cslib.BitString.bitsToZMod] at h1
+  cases hb : (Cslib.BitString.zmodToBits v).getD j false
+  · rw [hb, Cslib.BitString.bitEquiv_symm_false] at h1
+    rw [← h1]
+    rfl
+  · rw [hb, Cslib.BitString.bitEquiv_symm_true] at h1
+    rw [← h1]
+    rfl
+
+private theorem bitsToZMod_map_range {n : ℕ} (f : ℕ → Bool) (i : Fin n) :
+    Cslib.BitString.bitsToZMod n ((List.range n).map f) i = if f i.val then 1 else 0 := by
+  simp only [Cslib.BitString.bitsToZMod, List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_range i.isLt, Option.map_some, Option.getD_some]
+  cases f i.val
+  · exact Cslib.BitString.bitEquiv_symm_false
+  · exact Cslib.BitString.bitEquiv_symm_true
+
+private theorem blockMix_err_pair {κ : ℕ} {e : Fin (4 * (κ + 1)) → ZMod 2}
+    (he : hammingNorm e ≤ 1) {blk : ℕ} (hblk : blk < κ + 1) (p q : Fin 4) (hpq : p ≠ q) :
+    e ⟨4 * blk + p.val, by omega⟩ = 0 ∨ e ⟨4 * blk + q.val, by omega⟩ = 0 := by
+  have hij : (⟨4 * blk + p.val, by omega⟩ : Fin (4 * (κ + 1))) ≠ ⟨4 * blk + q.val, by omega⟩ :=
+    Fin.ne_of_val_ne (show 4 * blk + p.val ≠ 4 * blk + q.val by
+      have : p.val ≠ q.val := fun h => hpq (Fin.ext h)
+      omega)
+  exact or_iff_not_imp_left.mpr fun hi => not_not.mp fun hj =>
+    hij (Finset.card_le_one.mp he _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hi⟩)
+      _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hj⟩))
+
+private theorem blockMix_hdec (κ : ℕ) (td : List Bool) :
+    IsBoundedDecoder (matFromBits (κ + 1) (4 * (κ + 1)) (blockMixGenBits (κ + 1) td)) 1
+      (blockMixDecode κ td) := by
+  intro m e he
+  let G := matFromBits (κ + 1) (4 * (κ + 1)) (blockMixGenBits (κ + 1) td)
+  have hmul (j : Fin (4 * (κ + 1))) :
+      (Matrix.vecMul m G) j =
+        if j.val % 4 ≠ 3 ∨ td.getD (j.val / 4) false = true then
+          m ⟨j.val / 4, by omega⟩
+        else 0 := by
+    rw [Matrix.vecMul, dotProduct, Finset.sum_eq_single ⟨j.val / 4, by omega⟩]
+    · simp only [G, blockMixG_apply, true_and]
+      split_ifs <;> simp
+    · intro i _ hi
+      have hne : j.val / 4 ≠ i.val := fun h => hi (Fin.ext h.symm)
+      simp [G, blockMixG_apply, hne]
+    · intro h
+      exact absurd (Finset.mem_univ _) h
+  rw [blockMixDecode, blockMixDecodeWord, Option.map_some]
+  apply congrArg some
+  funext i
+  rw [bitsToZMod_map_range]
+  have hv (p : ℕ) (hp : p < 4) :
+      (Cslib.BitString.zmodToBits (Matrix.vecMul m G + e)).getD (4 * i.val + p) false =
+        decide ((if p ≠ 3 ∨ td.getD i.val false = true then m i else 0) +
+          e ⟨4 * i.val + p, by omega⟩ = 1) := by
+    rw [getD_zmodToBits _ (by omega : 4 * i.val + p < 4 * (κ + 1)), Pi.add_apply, hmul]
+    simp [show (4 * i.val + p) / 4 = i.val by omega, show (4 * i.val + p) % 4 = p by omega]
+  have hv0 := hv 0 (by decide)
+  have hv1 := hv 1 (by decide)
+  have hv2 := hv 2 (by decide)
+  have hv3 := hv 3 (by decide)
+  simp only [Nat.add_zero, show (0 : ℕ) ≠ 3 by decide, show (1 : ℕ) ≠ 3 by decide,
+    show (2 : ℕ) ≠ 3 by decide, ne_eq, not_true_eq_false, false_or] at hv0 hv1 hv2 hv3
+  dsimp only
+  rw [hv0, hv1, hv2, hv3]
+  have hdec4 : ∀ (b : Bool) (x e0 e1 e2 e3 : ZMod 2),
+      (e0 = 0 ∨ e1 = 0) → (e0 = 0 ∨ e2 = 0) → (e0 = 0 ∨ e3 = 0) → (e1 = 0 ∨ e2 = 0) →
+      (e1 = 0 ∨ e3 = 0) →
+      (if (if b then
+          (if (decide (x + e0 = 1) == decide ((if b = true then x else 0) + e3 = 1)) then
+            decide (x + e0 = 1) else decide (x + e1 = 1))
+        else (if (decide (x + e0 = 1) == decide (x + e1 = 1)) then
+          decide (x + e0 = 1) else decide (x + e2 = 1))) then (1 : ZMod 2) else 0) = x := by
+    decide
+  exact hdec4 (td.getD i.val false) (m i) _ _ _ _
+    (blockMix_err_pair he i.isLt 0 1 (by decide)) (blockMix_err_pair he i.isLt 0 2 (by decide))
+    (blockMix_err_pair he i.isLt 0 3 (by decide)) (blockMix_err_pair he i.isLt 1 2 (by decide))
+    (blockMix_err_pair he i.isLt 1 3 (by decide))
+
+private theorem blockMix_hsyn (κ : ℕ) (td : List Bool) :
+    IsSyndromeDecoder (matFromBits (3 * (κ + 1)) (4 * (κ + 1)) (blockMixParityBits (κ + 1) td)) 1
+      (blockMixSynDecode κ td) := by
+  intro e he
+  let H := matFromBits (3 * (κ + 1)) (4 * (κ + 1)) (blockMixParityBits (κ + 1) td)
+  rw [blockMixSynDecode, blockMixSynDecodeWord, Option.map_some]
+  apply congrArg some
+  funext j
+  let blk := j.val / 4
+  have hblk : blk < κ + 1 := by omega
+  have hs0 : Cslib.Code.syndrome H e ⟨3 * blk, by omega⟩ =
+      e ⟨4 * blk, by omega⟩ + e ⟨4 * blk + 1, by omega⟩ := by
+    rw [Cslib.Code.syndrome_eq, Matrix.mulVec, dotProduct, sum_blockMixH_row]
+    simp [show (3 * blk) / 3 = blk by omega, show (3 * blk) % 3 = 0 by omega]
+  have hs1 : Cslib.Code.syndrome H e ⟨3 * blk + 1, by omega⟩ =
+      e ⟨4 * blk, by omega⟩ + e ⟨4 * blk + 2, by omega⟩ := by
+    rw [Cslib.Code.syndrome_eq, Matrix.mulVec, dotProduct, sum_blockMixH_row]
+    simp [show (3 * blk + 1) / 3 = blk by omega, show (3 * blk + 1) % 3 = 1 by omega]
+  have hs2 : Cslib.Code.syndrome H e ⟨3 * blk + 2, by omega⟩ =
+      (if td.getD blk false = true then e ⟨4 * blk, by omega⟩ else 0) +
+        e ⟨4 * blk + 3, by omega⟩ := by
+    rw [Cslib.Code.syndrome_eq, Matrix.mulVec, dotProduct, sum_blockMixH_row]
+    simp [show (3 * blk + 2) / 3 = blk by omega, show (3 * blk + 2) % 3 = 2 by omega]
+  rw [Cslib.BitString.bitsToZMod, getD_flatMap_const4 _ (fun _ _ => rfl) j.isLt]
+  dsimp only [H] at hs0 hs1 hs2
+  simp only [show j.val / 4 = blk from rfl, getD_zmodToBits _ (by omega : 3 * blk < 3 * (κ + 1)),
+    getD_zmodToBits _ (by omega : 3 * blk + 1 < 3 * (κ + 1)),
+    getD_zmodToBits _ (by omega : 3 * blk + 2 < 3 * (κ + 1)), hs0, hs1, hs2]
+  have hbit : ∀ b : Bool, Cslib.BitString.bitEquiv.symm b = if b then (1 : ZMod 2) else 0 := by
+    decide
+  rw [hbit]
+  have hsyn4 : ∀ (tb : Bool) (r : Fin 4) (e0 e1 e2 e3 : ZMod 2),
+      (e0 = 0 ∨ e1 = 0) → (e0 = 0 ∨ e2 = 0) → (e0 = 0 ∨ e3 = 0) →
+      (e1 = 0 ∨ e2 = 0) → (e1 = 0 ∨ e3 = 0) → (e2 = 0 ∨ e3 = 0) →
+      (if (let s0 := decide (e0 + e1 = 1)
+           let s1 := decide (e0 + e2 = 1)
+           let s2 := decide ((if tb = true then e0 else 0) + e3 = 1)
+           [ s0 && s1 && (if tb then s2 else !s2), s0 && !s1 && !s2, !s0 && s1 && !s2,
+             !s0 && !s1 && s2 ].getD r.val false) then (1 : ZMod 2) else 0) =
+        if r.val = 0 then e0 else if r.val = 1 then e1 else if r.val = 2 then e2 else e3 := by
+    decide
+  rw [hsyn4 (td.getD blk false) ⟨j.val % 4, by omega⟩
+    (e ⟨4 * blk, by omega⟩) (e ⟨4 * blk + 1, by omega⟩)
+    (e ⟨4 * blk + 2, by omega⟩) (e ⟨4 * blk + 3, by omega⟩)
+    (blockMix_err_pair he hblk 0 1 (by decide)) (blockMix_err_pair he hblk 0 2 (by decide))
+    (blockMix_err_pair he hblk 0 3 (by decide)) (blockMix_err_pair he hblk 1 2 (by decide))
+    (blockMix_err_pair he hblk 1 3 (by decide)) (blockMix_err_pair he hblk 2 3 (by decide))]
+  have hmod : j.val % 4 = 0 ∨ j.val % 4 = 1 ∨ j.val % 4 = 2 ∨ j.val % 4 = 3 := by omega
+  rcases hmod with h0 | h1 | h2 | h3
+  · simpa [h0] using congrArg e (Fin.ext (show 4 * blk = j.val by omega))
+  · simpa [h1] using congrArg e (Fin.ext (show 4 * blk + 1 = j.val by omega))
+  · simpa [h2] using congrArg e (Fin.ext (show 4 * blk + 2 = j.val by omega))
+  · simpa [h3] using congrArg e (Fin.ext (show 4 * blk + 3 = j.val by omega))
+
+private def blockMixFiniteCode (κ : ℕ) (td : List Bool) :
+    FiniteCode (κ + 1) (3 * (κ + 1)) (4 * (κ + 1)) where
+  G := matFromBits (κ + 1) (4 * (κ + 1)) (blockMixGenBits (κ + 1) td)
+  H := matFromBits (3 * (κ + 1)) (4 * (κ + 1)) (blockMixParityBits (κ + 1) td)
+  t := 1
+  decode := blockMixDecode κ td
+  synDecode := blockMixSynDecode κ td
+  orth := blockMix_orth (κ + 1) td
+  rankH := blockMix_rankH (κ + 1) td
+  dim_add := by omega
+  hdec := blockMix_hdec κ td
+  hsyn := blockMix_hsyn κ td
+
+private theorem blockMixCodeGen_ppt :
+    IsPPTOn encUnary encWordCodeSample blockMixCodeGen := by
+  unfold blockMixCodeGen blockMixGenBits blockMixGenRow blockMixParityBits
+    blockMixParityRow0 blockMixParityRow1 blockMixParityRow2
+  realize_ppt
+
+private theorem blockMixDecodeWord_poly :
+    ComputableInPolyTime (fun ⟨κ, td, y⟩ => blockMixDecodeWord κ td y)
+      (encKeyedInput encBits) (encSilentOption encBits) := by
+  unfold blockMixDecodeWord
+  realize_ppt
+
+private theorem blockMixSynDecodeWord_poly :
+    ComputableInPolyTime (fun ⟨κ, td, s⟩ => blockMixSynDecodeWord κ td s)
+      (encKeyedInput encBits) (encSilentOption encBits) := by
+  unfold blockMixSynDecodeWord
+  realize_ppt
+
+private theorem blockMixCodeGen_valid (κ : ℕ) (sample : WordCodeSample)
+    (hsample : sample ∈ (ProbComp.eval (blockMixCodeGen κ)).support) :
+    sample.trapdoor.length = κ + 1 ∧
+      ∃ code : FiniteCode (κ + 1) (3 * (κ + 1)) (4 * (κ + 1)),
+        1 ≤ code.t ∧
+        sample.genMat = matToBits code.G ∧
+        sample.parityMat = matToBits code.H ∧
+        (∀ y : Fin (4 * (κ + 1)) → ZMod 2,
+          (blockMixDecodeWord κ sample.trapdoor (Cslib.BitString.zmodToBits y)).map
+              (Cslib.BitString.bitsToZMod (κ + 1)) = code.decode y) ∧
+        (∀ s : Fin (3 * (κ + 1)) → ZMod 2,
+          (blockMixSynDecodeWord κ sample.trapdoor (Cslib.BitString.zmodToBits s)).map
+              (Cslib.BitString.bitsToZMod (4 * (κ + 1))) = code.synDecode s) := by
+  simp only [blockMixCodeGen, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hsample
+  rcases hsample with ⟨td, htd, rfl⟩
+  have htd_len : td.length = κ + 1 := by
+    rw [Cslib.BitString.eval_sampleList, Cslib.BitString.uniformList, PMF.mem_support_map_iff]
+      at htd
+    rcases htd with ⟨b, _, rfl⟩
+    exact List.length_ofFn
+  refine ⟨htd_len, blockMixFiniteCode κ td, le_rfl,
+    (matToBits_matFromBits (length_blockMixGenBits (κ + 1) td)).symm,
+    (matToBits_matFromBits (length_blockMixParityBits (κ + 1) td)).symm,
+    fun _ => rfl, fun _ => rfl⟩
+
+/-- Growing-dimension randomized multi-code `WordCodeParams` instantiation (`dim κ = κ + 1`,
+`codim κ = 3 * (κ + 1)`, `blockLen κ = 4 * (κ + 1)`, `weight κ = 1`, `trapdoorLen κ = κ + 1`):
+`codeGen κ` samples `td ← {0, 1}^{κ+1}` uniformly and constructs `κ + 1` independent `[4, 1, ≥ 3]`
+blocks choosing between weight-`3` and weight-`4` non-permutation-equivalent block codes. -/
+private noncomputable def blockMixWordParams : WordCodeParams where
+  dim κ := κ + 1
+  codim κ := 3 * (κ + 1)
+  blockLen κ := 4 * (κ + 1)
+  weight _ := 1
+  trapdoorLen κ := κ + 1
+  codeGen := blockMixCodeGen
+  decodeWord := blockMixDecodeWord
+  synDecodeWord := blockMixSynDecodeWord
+  weight_le_blockLen κ := by omega
+  dim_poly := by realize_ppt
+  blockLen_poly := by realize_ppt
+  weight_poly := ComputableInPolyTime.const 1
+  trapdoorLen_poly := by realize_ppt
+  codeGen_ppt := blockMixCodeGen_ppt
+  decodeWord_poly := blockMixDecodeWord_poly
+  synDecodeWord_poly := blockMixSynDecodeWord_poly
+  codeGen_valid := blockMixCodeGen_valid
+
+-- Growing-dimension witness: unlike constant-dimension `hamming7WordParams`, `blockMixWordParams`
+-- has negligible guessing floor `(2⁻¹) ^ (dim κ)`, samples strictly distinct non-permutation-
+-- equivalent secret codes in `codeGen 1` (generator weights 6 vs. 8), genuinely depends on the
+-- secret trapdoor in both `decodeWord` and `synDecodeWord`, emits valid key pairs with 2-bit
+-- trapdoors that decrypt via `mcElieceWordPKE_correct` / `niederreiterWordPKE_correct`, rejects
+-- malformed secret-key lengths, and instantiates `wordMcElieceOWCPA_iff_wordNiederreiterOWCPA`.
+private example :
+    Negligible (fun κ => (2⁻¹ : ℝ≥0) ^ blockMixWordParams.dim κ) ∧
+    (let s0 : WordCodeSample :=
+        ⟨blockMixGenBits 2 [false, false], blockMixParityBits 2 [false, false], [false, false]⟩
+     let s1 : WordCodeSample :=
+        ⟨blockMixGenBits 2 [true, true], blockMixParityBits 2 [true, true], [true, true]⟩
+     s0 ∈ (ProbComp.eval (blockMixWordParams.codeGen 1)).support ∧
+     s1 ∈ (ProbComp.eval (blockMixWordParams.codeGen 1)).support ∧
+     s0.genMat ≠ s1.genMat ∧ s0.parityMat ≠ s1.parityMat ∧
+     s0.genMat.count true ≠ s1.genMat.count true ∧
+     blockMixWordParams.decodeWord 1 s0.trapdoor
+       [true, false, false, true, false, false, false, false] ≠
+       blockMixWordParams.decodeWord 1 s1.trapdoor
+         [true, false, false, true, false, false, false, false] ∧
+     blockMixWordParams.synDecodeWord 1 s0.trapdoor [true, true, false, false, false, false] ≠
+       blockMixWordParams.synDecodeWord 1 s1.trapdoor [true, true, false, false, false, false]) ∧
+    (∃ pk sk, some (pk, sk) ∈ (ProbComp.eval (mcElieceWordKeyGen blockMixWordParams 1)).support ∧
+      sk.length = 2 * 2 + 8 * 8 + 2 ∧
+      ∃ c ∈ (ProbComp.eval ((mcElieceWordPKE blockMixWordParams 1).encrypt (some pk)
+        [true, false])).support,
+        (mcElieceWordPKE blockMixWordParams 1).decrypt (some sk) c = some [true, false]) ∧
+    (∃ pk sk, some (pk, sk) ∈
+        (ProbComp.eval (niederreiterWordKeyGen blockMixWordParams 1)).support ∧
+      sk.length = 6 * 6 + 8 * 8 + 2 ∧
+      ∃ s ∈ (ProbComp.eval ((niederreiterWordPKE blockMixWordParams 1).encrypt (some pk)
+        [true, false, false, false, false, false, false, false])).support,
+        (niederreiterWordPKE blockMixWordParams 1).decrypt (some sk) s =
+          some [true, false, false, false, false, false, false, false]) ∧
+    mcElieceWordDecrypt blockMixWordParams 1 (List.replicate 68 false)
+      (List.replicate 8 false) = none ∧
+    niederreiterWordDecrypt blockMixWordParams 1 (List.replicate 100 false)
+      (List.replicate 6 false) = none ∧
+    (WordMcElieceOWCPA blockMixWordParams ↔ WordNiederreiterOWCPA blockMixWordParams) := by
+  have hneg : Negligible (fun κ => (2⁻¹ : ℝ≥0) ^ blockMixWordParams.dim κ) := by
+    have hle : ∀ κ, (2⁻¹ : ℝ≥0) ^ blockMixWordParams.dim κ ≤ (2⁻¹ : ℝ≥0) ^ κ := fun κ =>
+      pow_le_pow_of_le_one zero_le (by norm_num) (Nat.le_succ κ)
+    negligible using hle
+  have hmem_codeGen : ∀ td : List Bool, td.length = 2 →
+      (⟨blockMixGenBits 2 td, blockMixParityBits 2 td, td⟩ : WordCodeSample) ∈
+        (ProbComp.eval (blockMixWordParams.codeGen 1)).support := fun td hlen => by
+    simp only [blockMixWordParams, blockMixCodeGen, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    refine ⟨td, ?_, rfl⟩
+    rw [Cslib.BitString.eval_sampleList, Cslib.BitString.uniformList, PMF.mem_support_map_iff]
+    exact ⟨Cslib.BitString.ofList 2 td, Probability.PMF.mem_support_uniformOfFintype _,
+      Cslib.BitString.ofFn_ofList hlen⟩
+  have hlt1 : (3 / 4 : ℝ≥0) ^ (4 * 1) + (2⁻¹ : ℝ≥0) ^ 1 < 1 := by norm_num
+  obtain ⟨⟨pkM, skM⟩, hM⟩ := exists_some_of_none_lt_one _
+    ((eval_mcElieceWordKeyGen_none_le blockMixWordParams 1).trans_lt hlt1)
+  have hM_len : skM.length = 2 * 2 + 8 * 8 + 2 := by
+    simp only [mcElieceWordKeyGen, blockMixWordParams, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hM
+    rcases hM with ⟨sample, hsample, Sopt, _, Popt, _, hite⟩
+    cases Sopt <;> cases Popt <;>
+      simp only [Option.isSome_none, Option.isSome_some, Bool.and_false,
+        Bool.and_true, Bool.false_eq_true, ↓reduceIte, Option.getD_some, reduceCtorEq,
+        Option.some.injEq, Prod.mk.injEq] at hite
+    obtain ⟨htd, _⟩ := blockMixWordParams.codeGen_valid 1 sample hsample
+    simp only [hite.2, List.length_append, length_rightInverseBits, length_permMatBits, htd]
+    rfl
+  obtain ⟨c, hc⟩ := (ProbComp.eval ((mcElieceWordPKE blockMixWordParams 1).encrypt (some pkM)
+    [true, false])).support_nonempty
+  have hM_pke : (some pkM, some skM) ∈
+      (ProbComp.eval (mcElieceWordPKE blockMixWordParams 1).keyGen).support := by
+    rw [mcElieceWordPKE, ProbComp.eval_map, PMF.mem_support_map_iff]
+    exact ⟨some (pkM, skM), hM, rfl⟩
+  obtain ⟨⟨pkN, skN⟩, hN⟩ := exists_some_of_none_lt_one _
+    ((eval_niederreiterWordKeyGen_none_le blockMixWordParams 1).trans_lt hlt1)
+  have hN_len : skN.length = 6 * 6 + 8 * 8 + 2 := by
+    simp only [niederreiterWordKeyGen, blockMixWordParams, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hN
+    rcases hN with ⟨sample, hsample, Mopt, _, Popt, _, hite⟩
+    cases Mopt <;> cases Popt <;>
+      simp only [Option.isSome_none, Option.isSome_some, Bool.and_false,
+        Bool.and_true, Bool.false_eq_true, ↓reduceIte, Option.getD_some, reduceCtorEq,
+        Option.some.injEq, Prod.mk.injEq] at hite
+    obtain ⟨htd, _⟩ := blockMixWordParams.codeGen_valid 1 sample hsample
+    simp only [hite.2, List.length_append, length_rightInverseBits, length_permMatBits, htd]
+    rfl
+  obtain ⟨s, hs⟩ := (ProbComp.eval ((niederreiterWordPKE blockMixWordParams 1).encrypt (some pkN)
+    [true, false, false, false, false, false, false, false])).support_nonempty
+  have hN_pke : (some pkN, some skN) ∈
+      (ProbComp.eval (niederreiterWordPKE blockMixWordParams 1).keyGen).support := by
+    rw [niederreiterWordPKE, ProbComp.eval_map, PMF.mem_support_map_iff]
+    exact ⟨some (pkN, skN), hN, rfl⟩
+  exact ⟨hneg, ⟨hmem_codeGen [false, false] rfl, hmem_codeGen [true, true] rfl,
+      by decide, by decide, by decide, by decide, by decide⟩,
+    ⟨pkM, skM, hM, hM_len, c, hc, mcElieceWordPKE_correct blockMixWordParams 1 hM_pke rfl hc⟩,
+    ⟨pkN, skN, hN, hN_len, s, hs,
+      niederreiterWordPKE_correct blockMixWordParams 1 hN_pke rfl rfl hs⟩,
+    by simp [mcElieceWordDecrypt, blockMixWordParams],
+    by simp [niederreiterWordDecrypt, blockMixWordParams],
+    wordMcElieceOWCPA_iff_wordNiederreiterOWCPA blockMixWordParams⟩
+
+end RandomizedMultiCodeWitness
 
 /-! ### Classic McEliece parameters and multi-error (`t = 2`) Goppa Niederreiter witnesses -/
 

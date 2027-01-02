@@ -886,7 +886,7 @@ private theorem rank_one_sublattice_wedge [FiniteDimensional ℝ E] (e : Orthono
     have hm1 : (m : ℝ) • wedgeVec e (s 0) (s 1) = 0 := by
       rw [Int.cast_smul_eq_zsmul]
       exact (Submodule.mem_bot ℤ).mp (hbot ▸ ⟨hmU, Submodule.smul_mem _ m
-        (Submodule.subset_span (Set.mem_singleton _))⟩)
+        (Submodule.subset_span (Set.mem_singleton_self _))⟩)
     exact hw0 ((smul_eq_zero.mp hm1).resolve_left (Int.cast_ne_zero.mpr hm0))
   have hU₁_rk : finrank ℤ U₁ = 1 := le_antisymm
     ((finrank_eq_finrank_span U₁).trans_le <|
@@ -968,7 +968,8 @@ private theorem quotientLattice_sub_tensorWedge [FiniteDimensional ℝ E]
   rw [span_inf_span_singleton_eq hv0, ← hc, sum_upperPairs_four, hc423, zero_smul, add_zero]
   simp only [map_add, ← Int.cast_smul_eq_zsmul ℝ, map_smul]
   have hp01 : W₁ᗮ.starProjection (wedgeBasis e s p401) = 0 :=
-    Submodule.starProjection_orthogonal_apply_eq_zero (Submodule.subset_span (Set.mem_singleton _))
+    Submodule.starProjection_orthogonal_apply_eq_zero
+      (Submodule.subset_span (Set.mem_singleton_self _))
   rw [hp01, smul_zero, zero_add, wedgeBasis_apply, wedgeBasis_apply, wedgeBasis_apply,
     wedgeBasis_apply, orthProj_wedge_pair e S_sub hS_sub s'0.property (s 2),
     orthProj_wedge_pair e S_sub hS_sub s'0.property (s 3),

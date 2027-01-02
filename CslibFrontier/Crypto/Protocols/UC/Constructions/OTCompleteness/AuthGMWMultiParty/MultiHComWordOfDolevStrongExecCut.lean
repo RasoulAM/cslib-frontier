@@ -258,7 +258,7 @@ private theorem party_step_reply_le {n : ℕ} [NeZero n] (cap : ℕ → ℕ) (κ
         pkgComposeHetFamily, pkgMultiHybridWrap, multiHComHybridWord, liftHetMultiParty,
         Machine.comp, StateT.run, MultiHComHybridWordState.updParty]
       simp only [hi, ↓reduceIte]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
 
 private theorem ofDS_step_bounds {n t G K B : ℕ} [NeZero n]
     {pot : Finset (Fin n) → DolevStrong.MultiDSWordState n → ℕ}

@@ -19,10 +19,13 @@ transformation, and labels (`TEXT`). This file decodes the records of `Cslib.Lay
 into structures with exact integer arithmetic, checking a subset of the record grammar (Calma
 GDSII stream 6.0) and failing closed, with an error message, on anything else.
 
-* **Records**: every record must have the data type and data length of its record type
-  (`Cslib.Layout.Gds.recordOk`; markers carry no data), records come in the order of the
+* **Records**: every record must have even data length and the data type and data length of its
+  record type (`Cslib.Layout.Gds.recordOk`; markers carry no data), ASCII string records
+  (`LIBNAME`, `STRNAME`, `SNAME`, `STRING`) must be non-empty printable ASCII with canonical
+  at-most-one-NUL padding (`Cslib.Layout.Gds.decodeName`), records come in the order of the
   grammar, and the fields of an element come in the grammar's order, each at most once, with the
-  required ones present.
+  required ones present. Modern length relaxations (`STRNAME`/`SNAME` longer than 32 bytes, and
+  `LAYER`/`DATATYPE`/`TEXTTYPE` up to `2 ^ 15 - 1`) are accepted.
 * **Boundaries** must be rectangles (`Cslib.Layout.Gds.rectOfPolygon_spec`: the rectangle's
   corners are the polygon's vertices).
 * **Paths** must have horizontal or vertical segments that do not turn back, an even positive
@@ -33,8 +36,10 @@ GDSII stream 6.0) and failing closed, with an error message, on anything else.
 * **References** must have magnification `1`, an angle that is a multiple of 90 degrees and no
   absolute flags; an `AREF` becomes one reference per array element. The placement is a
   `Cslib.Layout.Trans` (mirror, quarter turns, offset), which hierarchy flattening interprets.
-* **Labels** (`TEXT`) are checked like the other elements (fields, one `XY` point, `MAG` and
-  `ANGLE` only with `STRANS`) and skipped.
+* **Labels** (`TEXT`) are checked like the other elements (non-negative `LAYER` and `TEXTTYPE`,
+  valid `PRESENTATION` bits, valid `PATHTYPE`, one `XY` point, `STRANS`/`MAG`/`ANGLE` via
+  `Cslib.Layout.Gds.refTrans` with `MAG` and `ANGLE` only with `STRANS`, and valid `STRING`) and
+  skipped.
 
 Decoded shapes have positive width and height (`Cslib.Layout.Gds.proper_of_decode`).
 
@@ -42,7 +47,7 @@ Decoded shapes have positive width and height (`Cslib.Layout.Gds.proper_of_decod
 
 * `Cslib.Layout.Trans`, `Cslib.Layout.Gds.Ref`, `Cslib.Layout.Gds.Cell`,
   `Cslib.Layout.Gds.Library`: placements, references, structures and libraries.
-* `Cslib.Layout.Gds.decode`: the decoder.
+* `Cslib.Layout.Gds.decode`, `Cslib.Layout.Gds.decodeName`: the decoder and ASCII name checker.
 * `Cslib.Layout.Gds.pathRects`, `Cslib.Layout.Gds.straightRect`: the rectangles of a path.
 
 ## Main results
@@ -196,13 +201,15 @@ def recordShape : Nat → Option (Nat × Option Nat)
   | 0x1B | 0x1C => some (5, some 8)
   | _ => none
 
-/-- A record has the data type and data length of its record type: `HEADER` (2-byte integer),
-`BGNLIB` and `BGNSTR` (twelve 2-byte integers), `UNITS` (two 8-byte reals), the markers
-`ENDLIB`, `ENDSTR`, `BOUNDARY`, `PATH`, `SREF`, `AREF`, `TEXT`, `ENDEL` (no data), and so on. -/
+/-- A record has even data length and the data type and data length of its record type: `HEADER`
+(2-byte integer), `BGNLIB` and `BGNSTR` (twelve 2-byte integers), `UNITS` (two 8-byte reals), the
+markers `ENDLIB`, `ENDSTR`, `BOUNDARY`, `PATH`, `SREF`, `AREF`, `TEXT`, `ENDEL` (no data), and so
+on. -/
 def recordOk (r : Record) : Bool :=
-  match recordShape r.rtype.toNat with
-  | some (dt, len) => r.dtype.toNat == dt && len.all (· == r.data.length)
-  | none => false
+  r.data.length % 2 == 0 &&
+    match recordShape r.rtype.toNat with
+    | some (dt, len) => r.dtype.toNat == dt && len.all (· == r.data.length)
+    | none => false
 
 /-! ### Decoding elements -/
 
@@ -240,8 +247,19 @@ structure ElemFields where
   xy : Option (List (Int × Int)) := none
   deriving Repr
 
-/-- A name without its trailing zero padding. -/
-def stripName (bs : List UInt8) : List UInt8 := (bs.reverse.dropWhile (· == 0)).reverse
+/-- Decode a Calma GDSII 6.0 ASCII string record (`LIBNAME`, `STRNAME`, `SNAME`, `STRING`):
+requires even byte length, strips at most one trailing NUL padding byte, rejects empty results,
+and requires every remaining byte to be printable ASCII (`0x20..0x7E`, rejecting embedded NULs and
+extra trailing NUL pairs). -/
+def decodeName (what : String) (bs : List UInt8) : Except String (List UInt8) :=
+  if bs.length % 2 != 0 then .error s!"{what}: odd byte length"
+  else
+    let s := match bs.reverse with
+      | 0 :: rest => rest.reverse
+      | _ => bs
+    if s.isEmpty then .error s!"{what}: empty ASCII string"
+    else if s.all fun b => 0x20 ≤ b.toNat && b.toNat ≤ 0x7E then .ok s
+    else .error s!"{what}: invalid ASCII byte or extra NUL padding"
 
 /-- The only 2-byte integer of a data field. -/
 def oneInt16 (what : String) (data : List UInt8) : Except String Int :=
@@ -318,25 +336,33 @@ def required : Nat → List Nat
   | _ => []
 
 /-- Read one field record of an element: it must be a field of the element's kind, after the
-fields already read. `TEXT` fields are checked for order and shape (`XY` is one point) but
-not kept. -/
+fields already read. All element kinds, including `TEXT`, validate their fields. -/
 def addField (e : ElemFields) (r : Record) : Except String ElemFields := do
   let rt := r.rtype.toNat
   let some k := fieldRank e.kind rt | throw s!"record type {rt} not allowed in element {e.kind}"
   if k < e.next then throw s!"record type {rt} out of order or repeated in element {e.kind}"
   let e := { e with next := k + 1, seen := rt :: e.seen }
-  if e.kind == 0x0C then
-    if rt == 0x10 && (points r.data).map List.length != some 1 then
-      throw "TEXT: XY must be one point"
-    return e
   match rt with
   | 0x0D => return { e with layer := some (← natInt16 "LAYER" r.data) }
   | 0x0E => return { e with datatype := some (← natInt16 "DATATYPE" r.data) }
+  | 0x16 =>
+    let _ ← natInt16 "TEXTTYPE" r.data
+    return e
+  | 0x17 =>
+    match r.data with
+    | [b0, b1] =>
+      if b0 == 0 && (b1 &&& 0xC0) == 0 && ((b1 >>> 2) &&& 3) < 3 && (b1 &&& 3) < 3 then
+        return e
+      else throw "PRESENTATION: reserved or out-of-range bits"
+    | _ => throw "PRESENTATION: expected 2 bytes"
   | 0x0F => return { e with width := some (← oneInt32 "WIDTH" r.data) }
   | 0x21 => return { e with pathtype := some (← oneInt16 "PATHTYPE" r.data) }
   | 0x30 => return { e with bgnextn := some (← oneInt32 "BGNEXTN" r.data) }
   | 0x31 => return { e with endextn := some (← oneInt32 "ENDEXTN" r.data) }
-  | 0x12 => return { e with sname := some (stripName r.data) }
+  | 0x12 => return { e with sname := some (← decodeName "SNAME" r.data) }
+  | 0x19 =>
+    let _ ← decodeName "STRING" r.data
+    return e
   | 0x1A => return { e with strans := some r.data }
   | 0x1B => return { e with mag := some r.data }
   | 0x1C => return { e with angle := some r.data }
@@ -469,6 +495,9 @@ theorem mem_pathRects {h e0 e1 : Int} {ps : List (Int × Int)} {rs : List Rect}
 /-- A shape with positive width and height. -/
 def Proper (s : LayerRect) : Prop := s.box.x0 < s.box.x1 ∧ s.box.y0 < s.box.y1
 
+instance (s : LayerRect) : Decidable (Proper s) :=
+  inferInstanceAs (Decidable (_ < _ ∧ _ < _))
+
 private theorem proper_expand {h : Int} (hh : 1 ≤ h) (a b : Int × Int) (l : Nat) :
     Proper ⟨l, (segBox a b).expand h⟩ := by
   simp only [Proper, Rect.expand, segBox, Int.min_def, Int.max_def]
@@ -554,49 +583,27 @@ def pathRectsAll (h e0 e1 : Int) (ps : List (Int × Int)) : Option (List Rect) :
   | [a, b] => (straightRect h e0 e1 a b).map ([·])
   | _ => pathRects h e0 e1 ps
 
-private theorem proper_box {r : Rect} (h : r.x0 < r.x1 ∧ r.y0 < r.y1) (l : Nat) :
-    Proper ⟨l, r⟩ := h
-
 private theorem pathRectsAll_proper {h e0 e1 : Int} {ps : List (Int × Int)}
     {rs : List Rect} (hp : pathRectsAll h e0 e1 ps = some rs) (l : Nat) :
     ∀ r ∈ rs, Proper ⟨l, r⟩ := by
   unfold pathRectsAll at hp
   split at hp
-  · rename_i a b
-    obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp hp
+  · obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp hp
     simp only [List.mem_singleton, forall_eq]
-    unfold straightRect at hr
-    generalize (extendSeg e0 e1 a b).1 = u at hr
-    generalize (extendSeg e0 e1 a b).2 = v at hr
-    unfold straightRectOf at hr
+    unfold straightRect straightRectOf at hr
     split_ifs at hr with hc
-    simp only [Option.some.injEq] at hr
-    subst hr
-    obtain ⟨a1, a2⟩ := u
-    obtain ⟨b1, b2⟩ := v
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Prod.mk.injEq, Bool.or_eq_true,
+    cases hr
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true,
       beq_iff_eq, Bool.not_eq_true', beq_eq_false_iff_ne, decide_eq_true_eq] at hc
-    obtain ⟨⟨⟨⟨hpos, -⟩, -⟩, hne⟩, hd⟩ := hc
-    apply proper_box
-    by_cases hab : a.2 = b.2
-    · have h2 : a2 = b2 := by rcases hd with ⟨-, h⟩ | ⟨h, -⟩ <;> [exact h; exact absurd hab h]
-      simp only [growAcross, segBox, hab, beq_self_eq_true, ↓reduceIte, Int.min_def,
-        Int.max_def]
-      split_ifs <;> omega
-    · have h1 : a1 = b1 := by rcases hd with ⟨h, -⟩ | ⟨-, h⟩ <;> [exact absurd h hab; exact h]
-      simp only [growAcross, segBox, beq_eq_false_iff_ne.2 hab, Bool.false_eq_true, ↓reduceIte,
-        Int.min_def, Int.max_def]
-      split_ifs <;> omega
+    simp only [Proper, growAcross, segBox, Int.min_def, Int.max_def]
+    split_ifs <;> grind
   · unfold pathRects at hp
     dsimp only at hp
     split_ifs at hp with hc
-    simp only [Option.some.injEq] at hp
-    subst hp
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    obtain ⟨⟨⟨⟨⟨hpos, -⟩, -⟩, -⟩, -⟩, -⟩ := hc
-    simp only [List.mem_map]
-    rintro r ⟨t, -, rfl⟩
-    exact proper_expand (by omega) t.start t.stop l
+    cases hp
+    rintro r hr
+    obtain ⟨t, -, rfl⟩ := List.mem_map.1 hr
+    exact proper_expand (by grind) t.start t.stop l
 
 /-- An adjusted centre line has as many points as the path. -/
 theorem length_adjustEnds (h e0 e1 : Int) (ps : List (Int × Int)) :
@@ -706,6 +713,19 @@ def elemRefs (e : ElemFields) : Except String (List Ref) :=
     | _, _, _ => .error "AREF: missing SNAME, COLROW or three XY points"
   | _ => .ok []
 
+/-- Validate a finished `TEXT` element: single-point `XY`, Calma GDSII 6.0 `PATHTYPE`
+(`0`, `1`, `2`, or `4` when present), and supported `STRANS`, `MAG`, and `ANGLE` via `refTrans`. -/
+def checkText (e : ElemFields) : Except String Unit := do
+  if e.kind == 0x0C then
+    match e.pathtype with
+    | none | some 0 | some 1 | some 2 | some 4 => pure ()
+    | some _ => throw "TEXT: unsupported PATHTYPE"
+    match e.xy with
+    | some [o] =>
+      let _ ← refTrans e o
+      pure ()
+    | _ => throw "TEXT: XY must be one point"
+
 /-- The shapes and references of a finished element, once its required fields are there and
 `MAG` or `ANGLE` (of a reference or a label) come with `STRANS`. -/
 def finishElem (e : ElemFields) : Except String (List LayerRect × List Ref) := do
@@ -713,6 +733,7 @@ def finishElem (e : ElemFields) : Except String (List LayerRect × List Ref) := 
     throw s!"element {e.kind}: a required field is missing"
   if (e.seen.contains 0x1B || e.seen.contains 0x1C) && !e.seen.contains 0x1A then
     throw s!"element {e.kind}: MAG or ANGLE without STRANS"
+  checkText e
   let ss ← elemShapes e
   let rs ← elemRefs e
   pure (ss, rs)
@@ -720,38 +741,26 @@ def finishElem (e : ElemFields) : Except String (List LayerRect × List Ref) := 
 private theorem pathShapes_proper {e : ElemFields} {l : Nat} {w : Int} {ps : List (Int × Int)}
     {ss : List LayerRect} (h : pathShapes e l w ps = .ok ss) : ∀ s ∈ ss, Proper s := by
   unfold pathShapes at h
-  by_cases hw : w ≤ 0 ∨ w % 2 ≠ 0
-  · simp only [hw, ↓reduceIte] at h; cases h
-  · simp only [hw, ↓reduceIte] at h
-    split at h
-    · cases h
-    · split at h
-      · rename_i rs hrs
-        simp only [Except.ok.injEq] at h
-        subst h
-        simp only [List.mem_map]
-        rintro s ⟨r, hr, rfl⟩
-        exact pathRectsAll_proper hrs l r hr
-      · cases h
+  split_ifs at h
+  split at h <;> try cases h
+  split at h <;> cases h
+  rename_i rs hrs
+  rintro s hs
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hs
+  exact pathRectsAll_proper hrs l r hr
 
 private theorem elemShapes_proper {e : ElemFields} {ss : List LayerRect}
     (h : elemShapes e = .ok ss) : ∀ s ∈ ss, Proper s := by
   unfold elemShapes at h
   split at h
-  · split at h
-    · split at h
-      · simp only [Except.ok.injEq] at h
-        subst h
-        rename_i r hr
-        obtain ⟨h1, h2, -⟩ := rectOfPolygon_spec hr
-        simpa [Proper] using ⟨h1, h2⟩
-      · cases h
-    · cases h
-  · split at h
-    · exact pathShapes_proper h
-    · cases h
-  · simp only [Except.ok.injEq] at h
-    subst h
+  · split at h <;> try cases h
+    split at h <;> cases h
+    rename_i r hr
+    obtain ⟨h1, h2, -⟩ := rectOfPolygon_spec hr
+    simpa [Proper] using ⟨h1, h2⟩
+  · split at h <;> try cases h
+    exact pathShapes_proper h
+  · cases h
     simp
 
 private theorem finishElem_proper {e : ElemFields} {ss : List LayerRect} {rs : List Ref}
@@ -759,13 +768,11 @@ private theorem finishElem_proper {e : ElemFields} {ss : List LayerRect} {rs : L
   unfold finishElem at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split_ifs at h
-  split at h
-  · cases h
-  · rename_i ss' hss
-    split at h
-    · cases h
-    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.1 ▸ elemShapes_proper hss
+  split at h <;> try cases h
+  split at h <;> try cases h
+  rename_i ss' hss
+  split at h <;> cases h
+  exact elemShapes_proper hss
 
 /-! ### Decoding a library -/
 
@@ -795,7 +802,9 @@ def grammarStep (st : DecodeState) (r : Record) : Except String DecodeState :=
   match st with
   | .start => if r.rtype.toNat == 0x00 then .ok .header else .error "expected HEADER"
   | .header => if r.rtype.toNat == 0x01 then .ok .bgnlib else .error "expected BGNLIB"
-  | .bgnlib => if r.rtype.toNat == 0x02 then .ok .libname else .error "expected LIBNAME"
+  | .bgnlib =>
+    if r.rtype.toNat == 0x02 then (decodeName "LIBNAME" r.data).map fun _ => .libname
+    else .error "expected LIBNAME"
   | .libname => if r.rtype.toNat == 0x03 then .ok (.lib r.data []) else .error "expected UNITS"
   | .lib u cs =>
     match r.rtype.toNat with
@@ -803,7 +812,8 @@ def grammarStep (st : DecodeState) (r : Record) : Except String DecodeState :=
     | 0x04 => .ok (.done ⟨u, cs.reverse⟩)
     | _ => .error "expected BGNSTR or ENDLIB"
   | .bgnstr u cs =>
-    if r.rtype.toNat == 0x06 then .ok (.str u cs ⟨stripName r.data, [], []⟩)
+    if r.rtype.toNat == 0x06 then
+      (decodeName "STRNAME" r.data).map fun nm => .str u cs ⟨nm, [], []⟩
     else .error "expected STRNAME"
   | .str u cs c =>
     match r.rtype.toNat with
@@ -842,57 +852,53 @@ private def StateProper : DecodeState → Prop
 private theorem grammarStep_proper {st st' : DecodeState} {r : Record} (hs : StateProper st)
     (h : grammarStep st r = .ok st') : StateProper st' := by
   cases st with
-  | start | header | bgnlib =>
+  | start | header | libname =>
     simp only [grammarStep] at h
     split_ifs at h
-    · cases h; trivial
-  | libname =>
-    simp only [grammarStep] at h
+    cases h
+    simp [StateProper]
+  | bgnlib =>
+    simp only [grammarStep, Except.map] at h
     split_ifs at h
-    · cases h; simp [StateProper]
+    split at h <;> cases h
+    trivial
+  | bgnstr u cs =>
+    simp only [grammarStep, Except.map] at h
+    split_ifs at h
+    split at h <;> cases h
+    exact ⟨hs, by simp⟩
   | lib u cs =>
     simp only [grammarStep] at h
-    split at h
-    · cases h; exact hs
-    · cases h; simpa [StateProper] using hs
-    · cases h
-  | bgnstr u cs =>
-    simp only [grammarStep] at h
-    split_ifs at h
-    · cases h; exact ⟨hs, by simp⟩
+    split at h <;> cases h <;> simpa [StateProper] using hs
   | str u cs c =>
     simp only [grammarStep] at h
     split at h
     · cases h
-      obtain ⟨h1, h2⟩ := hs
       intro c' hc'
       rcases List.mem_cons.1 hc' with rfl | hc'
-      · simpa using h2
-      · exact h1 c' hc'
+      · simpa using hs.2
+      · exact hs.1 c' hc'
     · split_ifs at h
-      · cases h; exact hs
+      cases h
+      exact hs
   | elem u cs c e =>
-    simp only [grammarStep] at h
+    simp only [grammarStep, Except.map] at h
     split_ifs at h
-    · split at h
-      · rename_i ss rs' hf
-        cases h
-        refine ⟨hs.1, fun s hs' => ?_⟩
-        rcases List.mem_append.1 hs' with hs' | hs'
-        · exact finishElem_proper hf s (List.mem_reverse.1 hs')
-        · exact hs.2 s hs'
-      · cases h
-    · cases ha : addField e r with
-      | error m => simp [ha, Except.map] at h
-      | ok e' => simp only [ha, Except.map, Except.ok.injEq] at h; subst h; exact hs
+    · split at h <;> cases h
+      rename_i hf
+      refine ⟨hs.1, fun s hs' => ?_⟩
+      rcases List.mem_append.1 hs' with hs' | hs'
+      · exact finishElem_proper hf s (List.mem_reverse.1 hs')
+      · exact hs.2 s hs'
+    · split at h <;> cases h
+      exact hs
   | done l => simp [grammarStep] at h
 
 private theorem decodeStep_proper {st st' : DecodeState} {r : Record} (hs : StateProper st)
     (h : decodeStep st r = .ok st') : StateProper st' := by
   unfold decodeStep at h
-  by_cases hr : (!recordOk r) = true
-  · simp only [hr, ↓reduceIte] at h; cases h
-  · simp only [hr] at h; exact grammarStep_proper hs h
+  split_ifs at h
+  exact grammarStep_proper hs h
 
 private theorem foldlM_proper :
     ∀ (rs : List Record) (st st' : DecodeState), StateProper st →
@@ -902,23 +908,16 @@ private theorem foldlM_proper :
     exact h ▸ hs
   | r :: rs, st, st', hs, h => by
     simp only [List.foldlM_cons, bind, Except.bind] at h
-    split at h
-    · cases h
-    · rename_i st1 h1
-      exact foldlM_proper rs st1 st' (decodeStep_proper hs h1) h
+    split at h <;> try cases h
+    exact foldlM_proper rs _ st' (decodeStep_proper hs ‹_›) h
 
 /-- **Decoded shapes are proper rectangles**: every shape of a decoded library has positive
 width and height (so none is an inverted, empty rectangle). -/
 theorem proper_of_decode {rs : List Record} {l : Library} (h : decode rs = .ok l) :
     ∀ c ∈ l.cells, ∀ s ∈ c.shapes, Proper s := by
   unfold decode at h
-  split at h
-  · simp only [Except.ok.injEq] at h
-    subst h
-    rename_i l' hf
-    exact foldlM_proper rs .start _ trivial hf
-  · cases h
-  · cases h
+  split at h <;> cases h
+  exact foldlM_proper rs .start _ trivial ‹_›
 
 /-! ### Examples -/
 
@@ -1045,6 +1044,41 @@ private example :
       (decode (exText [exLayer, exTextType, ⟨0x10, 3, encodeInt32s [1, 1, 2, 2]⟩,
         exString])).toOption = none ∧
       (decode (exText [exLayer, exTextType, exMag, exPoint, exString])).toOption = none := by
+  decide +kernel
+
+/-- ASCII name validation: even-length (`[0x41, 0x42]`) and single-NUL-padded (`[0x41, 0]`) names
+pass, while odd-length, empty, NUL-only, extra-trailing-NUL, embedded-NUL, and non-ASCII payloads
+are rejected. -/
+private example :
+    let stream (nm : List UInt8) : List Record :=
+      [⟨0, 2, [2, 0x58]⟩, ⟨1, 2, List.replicate 24 0⟩, ⟨2, 6, [0x4C, 0]⟩,
+        ⟨3, 5, List.replicate 16 0⟩, ⟨5, 2, List.replicate 24 0⟩, ⟨6, 6, nm⟩,
+        ⟨7, 0, []⟩, ⟨4, 0, []⟩]
+    (decode (stream [0x41, 0x42])).toOption.map (·.cells.map (·.name)) = some [[0x41, 0x42]] ∧
+    (decode (stream [0x41, 0])).toOption.map (·.cells.map (·.name)) = some [[0x41]] ∧
+    (decode (stream [0x41])).toOption = none ∧
+    (decode (stream [])).toOption = none ∧
+    (decode (stream [0, 0])).toOption = none ∧
+    (decode (stream [0x41, 0, 0, 0])).toOption = none ∧
+    (decode (stream [0x41, 0, 0x42, 0])).toOption = none ∧
+    (decode (stream [0x41, 0x80])).toOption = none := by
+  decide +kernel
+
+/-- `TEXT` field validation rejects negative `LAYER`/`TEXTTYPE`, unsupported `PATHTYPE`, reserved
+`STRANS` bits, `MAG = 0`, non-90-degree `ANGLE`, and reserved `PRESENTATION` bits. -/
+private example :
+    (decode (exText [⟨0x0D, 2, [0xFF, 0xFF]⟩, exTextType, exPoint, exString])).toOption = none ∧
+    (decode (exText [exLayer, ⟨0x16, 2, [0xFF, 0xFF]⟩, exPoint, exString])).toOption = none ∧
+    (decode (exText [exLayer, exTextType, ⟨0x21, 2, encodeInt16 (-99)⟩, exPoint,
+      exString])).toOption = none ∧
+    (decode (exText [exLayer, exTextType, ⟨0x17, 1, [0xFF, 0xFF]⟩, exPoint,
+      exString])).toOption = none ∧
+    (decode (exText [exLayer, exTextType, ⟨0x1A, 1, [0xFF, 0xFF]⟩, exPoint,
+      exString])).toOption = none ∧
+    (decode (exText [exLayer, exTextType, exStrans, ⟨0x1B, 5, List.replicate 8 0⟩, exPoint,
+      exString])).toOption = none ∧
+    (decode (exText [exLayer, exTextType, exStrans, ⟨0x1C, 5, [0x42, 0x2D, 0, 0, 0, 0, 0, 0]⟩,
+      exPoint, exString])).toOption = none := by
   decide +kernel
 
 end Gds

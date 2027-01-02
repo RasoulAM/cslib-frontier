@@ -9,6 +9,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Guess
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Loop
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Sequential
 import Mathlib.Tactic.FinCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 
 /-! Native counting execution clients: duplicate endpoints, unequal stopping times, singleton
 deterministic lifting, additive sequencing clocks and the explicit exclusion of stuck choices. -/

@@ -15,7 +15,8 @@ import Mathlib.Algebra.GroupWithZero.Units.Fintype
 # Normalized projective coordinates for Hamming and simplex codes
 
 Every nonzero vector is a unique nonzero scalar multiple of a normalized projective
-point. The normalized points give the columns of a projective Hamming check matrix.
+point. The normalized points give the columns of a projective Hamming check matrix. This matrix
+has full row rank, and nonzero words in its kernel have weight at least three.
 -/
 
 @[expose] public section
@@ -23,6 +24,7 @@ point. The normalized points give the columns of a projective Hamming check matr
 namespace Cslib.Code
 
 open Finset
+open scoped Matrix
 
 /-- Normalized projective points in `Fin k → F`: vectors whose first nonzero entry is `1`. -/
 abbrev SimplexPoint (F : Type*) [Zero F] [One F] (k : ℕ) : Type _ :=
@@ -82,5 +84,64 @@ theorem card_simplexPoint_mul (F : Type*) [Field F] [Fintype F] [DecidableEq F] 
 def projectiveCheckMatrix {F : Type*} [Zero F] [One F] {n k : ℕ}
     (e : Fin n ≃ SimplexPoint F k) : Matrix (Fin k) (Fin n) F :=
   Matrix.of fun i j => (e j).val i
+
+section CheckMatrix
+
+variable {F : Type*} {n k : ℕ}
+
+/-- The column of the check matrix at the position of `p` is `p`. -/
+theorem col_projectiveCheckMatrix_symm [Zero F] [One F] (e : Fin n ≃ SimplexPoint F k)
+    (p : SimplexPoint F k) :
+    (projectiveCheckMatrix e).col (e.symm p) = p.val :=
+  congrArg Subtype.val (e.apply_symm_apply p)
+
+/-- Every syndrome of the projective check matrix occurs, since the unit vectors are among its
+columns. -/
+theorem mulVec_projectiveCheckMatrix_surjective [Semiring F] (e : Fin n ≃ SimplexPoint F k) :
+    Function.Surjective (projectiveCheckMatrix e).mulVec := fun y => by
+  let p (i : Fin k) : SimplexPoint F k :=
+    ⟨Pi.single i 1, i, Pi.single_eq_same i 1, fun _ hj => Pi.single_eq_of_ne hj.ne 1⟩
+  refine ⟨∑ i, Pi.single (e.symm (p i)) (y i), ?_⟩
+  rw [Matrix.mulVec_sum]
+  ext j
+  simp [Matrix.mulVec_single, col_projectiveCheckMatrix_symm, p, Pi.single_apply]
+
+/-- Distinct normalized projective columns are pairwise linearly independent, so every nonzero
+word in the kernel of the check matrix has at least three nonzero entries. The Hamming weight is
+written out as a count because `hammingNorm` imports the real numbers. -/
+theorem three_le_card_ne_zero_of_projectiveCheckMatrix_mulVec_eq_zero [Field F] [DecidableEq F]
+    (e : Fin n ≃ SimplexPoint F k) {c : Fin n → F} (hc : projectiveCheckMatrix e *ᵥ c = 0)
+    (hne : c ≠ 0) : 3 ≤ #{j | c j ≠ 0} := by
+  set S := univ.filter fun j : Fin n => c j ≠ 0
+  have hsum : ∑ j ∈ S, c j • (e j).val = 0 := by
+    ext i
+    rw [Finset.sum_apply, Finset.sum_subset (subset_univ S) fun j _ hj =>
+      by simp [show c j = 0 by simpa [S] using hj]]
+    simpa [projectiveCheckMatrix, Matrix.mulVec, dotProduct, mul_comm] using congrFun hc i
+  have hpos : 0 < #S := by
+    obtain ⟨j, hj⟩ := Function.ne_iff.mp hne
+    exact Finset.card_pos.mpr ⟨j, mem_filter.mpr ⟨mem_univ j, hj⟩⟩
+  by_contra hlt
+  rcases (by omega : #S = 1 ∨ #S = 2) with hw1 | hw2
+  · obtain ⟨j₀, hj₀⟩ := Finset.card_eq_one.mp hw1
+    have hcj0 : c j₀ ≠ 0 := by simpa [S] using (hj₀ ▸ mem_singleton_self j₀ : j₀ ∈ S)
+    rw [hj₀, Finset.sum_singleton] at hsum
+    obtain ⟨i, hi, _⟩ := (e j₀).property
+    exact hcj0 (by simpa [hi] using congrFun hsum i)
+  · obtain ⟨j₁, j₂, hjne, hj12⟩ := Finset.card_eq_two.mp hw2
+    have hcj1 : c j₁ ≠ 0 := by simpa [S] using (hj12 ▸ mem_insert_self j₁ {j₂} : j₁ ∈ S)
+    have hcj2 : c j₂ ≠ 0 := by
+      simpa [S] using (hj12 ▸ mem_insert_of_mem (mem_singleton_self j₂) : j₂ ∈ S)
+    rw [hj12, Finset.sum_pair hjne] at hsum
+    have heq : c j₁ • (e j₁).val = (-c j₂) • (e j₂).val := by
+      rw [neg_smul]
+      exact eq_neg_of_add_eq_zero_left hsum
+    have hp := (simplexPointProdUnitsEquivNeZero F k).injective
+      (show simplexPointProdUnitsEquivNeZero F k (e j₁, Units.mk0 (c j₁) hcj1) =
+        simplexPointProdUnitsEquivNeZero F k
+          (e j₂, Units.mk0 (-c j₂) (neg_ne_zero.mpr hcj2)) from Subtype.ext heq)
+    exact hjne (e.injective (congrArg Prod.fst hp))
+
+end CheckMatrix
 
 end Cslib.Code

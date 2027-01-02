@@ -47,7 +47,7 @@ theorem freeClosure_eq_span (S : Set (X → Bool)) :
   · apply c.closure_min (fun _ hx => Submodule.subset_span (Or.inr hx))
     intro op args ha hw
     cases op with
-    | one => exact Submodule.subset_span (Set.mem_insert _ _)
+    | one => exact Submodule.subset_span (Set.mem_insert_self _ _)
     | xor => exact V.add_mem (ha 0) (ha 1)
     | and => contradiction
   · have hc : c.IsClosed (c S) := c.isClosed_closure _
@@ -79,7 +79,7 @@ theorem coe_span_of_closed (hT : freeClosure I andCost T = T) :
 
 theorem one_mem_of_closed (hT : freeClosure I andCost T = T) : (1 : X → Bool) ∈ T := by
   rw [← hT, freeClosure_eq_span]
-  exact Submodule.subset_span (Set.mem_insert _ _)
+  exact Submodule.subset_span (Set.mem_insert_self _ _)
 
 /-- The extension adjoining a new truth table is a sum with a single line. -/
 theorem freeClosure_insert (hT : freeClosure I andCost T = T) (v : X → Bool) :

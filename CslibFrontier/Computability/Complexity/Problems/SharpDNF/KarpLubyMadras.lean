@@ -287,7 +287,7 @@ private theorem countTrue_relative_deviation (count : ℕ) (program : ProbComp B
   rw [ProbComp.eval_countTrue, PMF.toOuterMeasure_map_apply]
   have h := Probability.PMF.pi_sum_abs_sub_mean_ge_mul (fun _ : Fin count => ProbComp.eval program)
     (fun _ bit => (bit.toNat : ℝ)) (by intro i bit _; cases bit <;> norm_num) hδ hδ₁
-  simpa [Set.preimage_ofPred_eq, Nat.cast_sum, Fintype.sum_bool] using h
+  simpa [Set.preimage_ofPred_eq, Nat.cast_sum, Fintype.sum_bool] using h.le
 
 /-- A trial on a formula without models never accepts. -/
 theorem eval_trial_true_of_modelCount_eq_zero {φ : DNF V} (h : DNF.modelCount φ = 0) :

@@ -206,6 +206,13 @@ theorem inputFits_encodeCSR (G : Graph) {w : ℕ} (hfit : Fits w G.wordBound) :
   · have := G.le_of_mem_encodeCSR hv
     fits
 
+/-- At the standard CSR input base, `wordBound` covers the scratch space required by
+the DFS passes, including the extra room above `kTopAddr`. -/
+theorem fits_top (G : Graph) {w : ℕ} (hfit : Fits w G.wordBound) :
+    Fits w (kTopAddr 3 G.n G.m + G.m + 4) := by
+  simp only [kTopAddr, wordBound] at hfit ⊢
+  fits
+
 end Graph
 
 attribute [local wram_arith] Graph.wordBound
@@ -337,11 +344,6 @@ private theorem setup_branch_spec (G : Graph) {w B : ℕ} (hfit : Fits w G.wordB
     wram_call (hpos (Nat.pos_of_ne_zero hn0) s hs) with y ⟨hy_list, hy_fit⟩
     exact ⟨by omega, hy_list, hy_fit⟩
 
-private theorem fits_top (G : Graph) {w : ℕ} (hfit : Fits w G.wordBound) :
-    Fits w (kTopAddr 3 G.n G.m + G.m + 4) := by
-  simp only [kTopAddr, Graph.wordBound] at hfit ⊢
-  fits
-
 /-- **Linear-time topological sort on the word RAM.** From the CSR input `G.encodeCSR`, `topoCode`
 leaves `topoWords G` (the reverse DFS finishing order, which by
 `Cslib.Algorithms.Lean.DFS.isTopologicalOrder_topologicalSort_iff` is a topological order exactly
@@ -360,7 +362,7 @@ theorem topoCode_spec (G : Graph) {w : ℕ} (hfit : Fits w G.wordBound) :
   have hP_fit : Fits w (P + G.n + 1) := by wram_omega
   have hlen : (topoWords G).length = G.n := by simp [topoWords, length_topologicalSort_finRange]
   refine WP.exists_execWithin ?_
-  wram_call (forwardDFSCode_spec hN G.adj 3 G.m le_rfl (fits_top G hfit) hs_r hs_n
+  wram_call (forwardDFSCode_spec hN G.adj 3 G.m le_rfl (G.fits_top hfit) hs_r hs_n
       (hs_mem ▸ G.csrAt_init))
     with s₁ ⟨-, hs₁_omem, -, -, hs₁_fr⟩
   wram_exec * [hs₁_fr, hs_ord, hs_n, hs_r.czero, ← hP_def]
@@ -396,7 +398,7 @@ theorem sccCode_spec (G : Graph) {w : ℕ} (hfit : Fits w G.wordBound) :
   have hP_fit : Fits w (P + G.n + 1) := by wram_omega
   have hlen : (sccWords G).length = G.n := by simp [sccWords]
   refine WP.exists_execWithin ?_
-  wram_call (sccIndexCode_spec hN G.adj 3 G.m le_rfl (fits_top G hfit) hs_r hs_n hs_cur hs_roff
+  wram_call (sccIndexCode_spec hN G.adj 3 G.m le_rfl (G.fits_top hfit) hs_r hs_n hs_cur hs_roff
       hs_redge hs_ord hs_comp (hs_mem ▸ G.csrAt_init))
     with s₁ ⟨hs₁_comp, -, hs₁_fr⟩
   wram_exec * [hs₁_fr, hs_comp, hs_r.cone, hs_n, ← hP_def]

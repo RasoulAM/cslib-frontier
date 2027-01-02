@@ -146,7 +146,7 @@ theorem synthesis_mux {n : ℕ} {s : Set ((Fin n → Bool) → Bool)}
     dsimp only [t₁, t₂]
     cases sel x <;> cases lo x <;> cases hi x <;> rfl
   rw [heq]
-  exact Set.mem_singleton _
+  exact Set.mem_singleton_self _
 
 /-- One-gate-per-bit little-endian `=` comparator: `decide (bitsListVal bits x = t)` in
 `bits.length` binary full-basis gates given `(fun _ => true) ∈ s`. -/
@@ -163,7 +163,7 @@ theorem synthesis_cmpEq {n : ℕ} :
       funext x
       simp only [bitsListVal, decide_true]
     rw [heq]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   | b :: rest, t, s, hT, hbits, ht => by
     have hb : b ∈ s := hbits (List.mem_cons_self ..)
     have hrest : listSet rest ⊆ s := fun f hf => hbits (List.mem_cons_of_mem b hf)
@@ -196,6 +196,6 @@ theorem synthesis_cmpEq {n : ℕ} :
             decide_eq_false_iff_not]
           omega
     rw [heq]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
 
 end Cslib.Circuits.Boolean.BitListSynthesis

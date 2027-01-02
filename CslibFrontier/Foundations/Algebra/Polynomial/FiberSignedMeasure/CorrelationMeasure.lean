@@ -535,7 +535,7 @@ theorem exists_poly_sum_levelMeasure_mul {b d M : ℕ} (ω : Fin b → Fin M)
     ∃ hPoly : ℚ[X], hPoly.natDegree ≤ d ∧
       ∀ r : Fin M, ∑ q : Fin (2 * b) → Bool, levelMeasure (d := d) ω r q * Q q =
         hPoly.eval (r.val : ℚ) := by
-  refine Submodule.span_induction (p := fun Q _ =>
+  refine Submodule.span_induction (motive := fun Q _ =>
       ∃ hPoly : ℚ[X], hPoly.natDegree ≤ d ∧
         ∀ r : Fin M, ∑ q : Fin (2 * b) → Bool, levelMeasure (d := d) ω r q * Q q =
           hPoly.eval (r.val : ℚ)) ?_ ?_ ?_ ?_ hQ
@@ -967,7 +967,7 @@ private theorem reduce_correlation_measure_mod_prime {b s p m : ℕ} [Fact p.Pri
         (fun q => signLinearForm (R := ℤ) (carryWeights ω) q ^ D) 1
         (by simpa [x, signLinearForm_pow_intCast ℚ] using
           sum_rationalCorrelationMeasure_mul_pow ω hinvFin D hD_lt_M)
-  · refine Submodule.span_induction (p := fun Q _ =>
+  · refine Submodule.span_induction (motive := fun Q _ =>
         ∑ q : Fin (2 * b) → Bool,
           μ q * Q q * signLinearForm (R := ZMod p) (carryWeights ω) q ^ e = 0)
       ?_ (by simp) ?_ ?_ hQ

@@ -322,13 +322,22 @@ misses were in the first seven hours), and no job saw a file written by a merge-
 
 ## Cold-cache gate
 
-After a change of `lean-toolchain` or `lake-manifest.json`, the `cold-cache-gate` job holds
-pull-request and merge-group Lean builds until `main` has saved the `.lake/packages` entry for
-the new pins, which it does after its first successful build on them, so that they do not compile
-from scratch. The `cold-cache` step inside `select-checks` first runs `cold_cache_gate.py
---should-wait` and skips `cold-cache-gate` (`needed=false`) whenever the snapshot already exists,
-this commit itself changes the pins, or no `main` build is running (failing safe to `cold-cache-gate`
-on probe failure or timeout). The limits and release conditions are in
+After a pin change the first successful Lean build on `main` saves `.lake/packages`.
+This supplies dependencies. Separate jobs publish the Frontier modules. During
+[#25296](https://github.com/cslib-community/cslib-frontier/pull/25296) the
+[packages entry](https://github.com/cslib-community/cslib-frontier/actions/runs/53118562556/job/164488429499)
+appeared nearly five minutes before the
+[MIT publication](https://github.com/cslib-community/cslib-frontier/actions/runs/53118562556/job/164492865171).
+Merge groups that started between the two had to compile Frontier when they missed the cache volume.
+
+The `cold-cache` step in `select-checks` and the `cold-cache-gate` job use the same test.
+Pull requests and merge groups wait for the packages entry while a push to `main` is active.
+For up to five minutes from the save, they also allow a push already running at save time
+to finish, checking once a minute. A later push cannot prolong this wait. This gives
+publishers time to finish without requiring a successful upload. The original build deadline
+still applies. A commit changing the pins skips the wait, as does a build with an older entry.
+
+Probe errors enable the wait job. Repeated errors in that job let the build start. See
 `scripts/ci/cold_cache_gate.py`. Set the repository variable `DISABLE_COLD_CACHE_GATE` to `1` or
 `true` (`gh variable set DISABLE_COLD_CACHE_GATE --body 1`) to skip the job without a commit.
 
@@ -378,8 +387,8 @@ requests and merge groups) makes those jobs try the handoff first and restore th
 when the handoff installed no build. Jobs without a usable handoff, pushes to `main`, manual runs
 and pull requests from forks keep the default order.
 
-The Guide and daily-lint workflows restore both entries and save neither. The cold-cache gate
-waits for the packages entry. `DISABLE_CACHE_RESTORE` disables all of these steps, and
+The Guide and daily-lint workflows restore both entries and save neither. The [cold-cache gate](#cold-cache-gate)
+uses the packages entry to time the wait for publication. `DISABLE_CACHE_RESTORE` disables all of these steps, and
 `CACHE_RECOVERY_GENERATION` is part of both keys.
 
 During the transition, a job that finds no build snapshot restores the newest whole-`.lake`
@@ -676,6 +685,33 @@ Lake can reuse its immutable artifact cache, but expect dependency downloads and
 independent package checkouts, and compilation when outputs are unavailable. This option cannot
 be combined with `--copy-cslib` or `--copy-packages`.
 
+## Preview an upgrade
+
+From a full clone, including a fork, run one of these commands with Git 2.42 or newer.
+No GitHub token or push access is needed.
+
+```bash
+python3 scripts/preview_bump.py
+python3 scripts/preview_bump.py CslibFrontier.Foundations.GroupTheory.Perm.StringIso
+```
+
+The first command runs the [focused check](../../manual/workflows/contributing.md#choose-a-local-check)
+against Frontier's public `bump/next` tip. If that branch is absent after landing, it uses
+`main`. When possible, it puts your starting commit on the same pins for comparison so the
+check covers your changes without including unrelated work that landed on `main` since staging.
+Exit 3 means the change needs a different check. The second command runs a strict
+build of just the named Lake targets. Both commands print the two revisions and leave the
+local merge in a detached worktree under `.worktrees/`. Commit your changes first. Staged,
+unstaged and untracked files stay in the original checkout. A merge conflict or a change
+that would override the selected pins stops the preview before the build.
+
+The preview tries the [bump cache](#the-bumpnext-bucket) first on `bump/next`. Existing
+cache overrides and opt-outs still apply. A miss can mean a cold build. Repeat the command
+to reuse the clean preview at the same revisions. For repairs, work in the printed directory,
+run `scripts/build.sh <target> --wfail --iofail` there and transfer just the fixes to your
+branch. Keep the local merge private. Once you have saved your changes, remove the preview
+from the original checkout with `git worktree remove <printed-directory>`.
+
 ## The bump/next bucket
 
 `bump/next` (policy/build-and-files.md, "The bump/next branch") is `main` on the next pins, so
@@ -689,8 +725,9 @@ repository variable `BUMP_CACHE_BUCKET` is set.
 | --- | --- | --- |
 | The daily manual run of Lean CI on `bump/next` | writes | After every check has passed, the build job stages its outputs as `main` does; the separate job `publish-bump-cache` verifies that staged publication and uploads it. It is the only job of the workflow that requests the writer identity. |
 | A run on `bump/next`, or a pull request into it | reads | The remote-cache step asks the bump bucket before the configured origins (`COMPLEXITYLIB_CACHE_EXTRA_URLS`), for ancestors of the checkout as usual: earlier heads of `bump/next` are ancestors. |
-| Pin-changing same-repo PRs into `main`, their merge groups, and the first builds of `main` on new pins | read | See below. |
-| Everything else (ordinary PRs into `main`, fork PRs, ordinary merge groups, local checkouts) | nothing | They neither read nor write it. |
+| Pin-changing same-repo PRs into `main`, their merge groups, cold groups immediately behind them, and the first builds of `main` on new pins | read | See below. |
+| A [local upgrade preview](#preview-an-upgrade) against `bump/next` | reads | The merge includes the staged tip as an ancestor, so the existing reader can reuse its outputs. |
+| Everything else (ordinary PRs into `main`, fork PRs, ordinary merge groups, ordinary local builds) | nothing | They neither read nor write it. |
 
 **Bump PRs, bump merge groups, and `main` after a bump.** A pin-bump pull request into `main`,
 its merge-queue build, and the first build of `main` after the bump lands have no `.lake/build`
@@ -702,12 +739,24 @@ pins at the main origins. The step *Restore build outputs published by bump/next
 - a same-repo `pull_request` targeting `main` (`head.repo.full_name == github.repository`) or a
   `merge_group` build when `.lake/packages`, build snapshots, the cache volume (for merge groups),
   and handoffs all missed **and** `scripts/cache/restore.py --require-pin-change` verifies that
-  `lean-toolchain` or `lake-manifest.json` changed relative to the base commit (failing closed
-  with a diagnostic whenever the base commit or `git diff` is unavailable, so non-bump runs never
-  fall through to the bump bucket; fork PRs are excluded both by `head.repo.full_name` and by
-  `vars.BUMP_CACHE_BUCKET != ''`).
+  `lean-toolchain` or `lake-manifest.json` changed relative to the base commit. Fork PRs are
+  excluded. A missing base or failed diff cannot establish a pin change.
 
-It fetches the five newest first-parent commits of `bump/next`, keeps those whose `lean-toolchain`
+GitHub can start a group behind the upgrade before the first `main` snapshot exists. The
+recorded base of this group already has the new pins. Only for `main` merge groups,
+`--include-queued-bump` checks up to eight ancestors in the history already available to CI
+(one queue window, #25803). The checkout must match the event and its parent must match
+the recorded base. Every commit back to the upgrade must have a single parent and leave
+the toolchain, manifest and lakefile unchanged. The reader verifies the pin change against
+the upgrade's parent. It stops at a history gap, a merge or the first changed build input.
+
+GitHub can delete `bump/next` as soon as the PR merges. If fetching it fails on the first
+`main` push or a group following the upgrade, the reader asks GitHub's public API for the PR
+merged at the verified pin-changing commit.
+It retries the fetch at the recorded head only for a single matching `bump/next` PR from this
+repository into `main`. A missing or ambiguous record leaves the build to compile normally.
+
+From the live or recorded head it takes the five newest first-parent commits, keeps those whose `lean-toolchain`
 and `lake-manifest.json` are byte-identical to the checkout's (a commit that cannot be read is
 dropped), and asks the bump bucket, and no other origin, for their mappings, newest first
 (`restore.py --origin … --from-branch bump/next --missing`). The mapping passes the same checks
@@ -716,6 +765,31 @@ one only where a module's input hash matches: modules whose source or imports di
 `bump/next` and `main` are compiled. `main` publishes its own results to the main origins as
 before, so the bump bucket is read only while a pin bump is landing (until `main` has saved its
 new `.lake/packages` cache and published to the main origins).
+
+**If the bump bucket misses.** A cold job can still use the same archives that the successful
+`bump/next` dispatch uploaded to Actions. A closed bucket (HTTP 403) needs no access change.
+After a confirmed miss, `scripts/cache_handoff.py restore --bump-publication` looks for
+up to five revisions along one first-parent chain.
+
+- A daily or manual dispatch on `bump/next` starts with its parent. A same-repository
+  repair PR into `bump/next` starts with the base parent of its test merge. Both use the
+  history already fetched by the ordinary remote reader after it exhausted the bump
+  bucket and configured origins. A single-URL override skips this route.
+- An upgrade PR into `main`, its merge group, a qualifying group behind it or the first `main` build starts at the
+  live or recorded branch head fetched by the dedicated bump reader above.
+
+The reader intersects these revisions with recent successful
+`workflow_dispatch` runs on `bump/next`. The toolchain, manifest and lakefile must match.
+It checks the authoritative workflow, repository, branch, revision, success of the latest
+attempt and its `bump-publication-<sha>-<attempt>` artifact, then rechecks them before
+import. The same 4 GiB limit, digest checks and private Lake import as the main publication
+apply. Actions retains the artifact for two days. The build and all checks still run.
+
+A volume, package, remote cache or main publication hit skips recovery. A skipped lookup,
+incompatible pins or an unconfirmed shutdown cannot enable it. The fallback honors the
+same switches as the corresponding bucket reader, plus `DISABLE_BUILD_HANDOFF` and, on
+PRs, `DISABLE_PR_BUILD_HANDOFF`. It runs only at recovery generation zero. No GitHub
+token goes to the HTTP reader or to Lake.
 
 Set the repository variable `DISABLE_BUMP_CACHE_ON_MAIN` to `1` or `true` to skip the step
 without a commit (for `main` pushes, merge groups, and bump PRs into `main`). The switch stops
@@ -736,12 +810,34 @@ handoff, so that no build starts beside a cache writer that may still be running
 that the incident of November 17, 2026 taught, applied more strictly: outputs built on other
 pins match nothing, so they are never downloaded.
 
-Tests and results files are not `module` files, and their input hashes cover more of each
-dependency's outputs. A run that compiles its dependencies itself, as every run on `bump/next`
-and the first build of `main` do (neither has a packages entry in the Actions cache), may
-therefore find the published test outputs stale and compile those; the library's modules are
-unaffected ([#9983](https://github.com/cslib-community/cslib-frontier/issues/9983)). How much
-of a published set the first build of `main` reuses has not been measured.
+**Measure reuse in the Lean job.** A successful download says what was available.
+Lake checks each module's inputs before unpacking it. Use the completed `lean-checks` job ID
+from the job URL to count the last operation logged for each Frontier submodule. This skips
+native build targets such as `:c.o` and avoids counting the preliminary Lake tests twice.
+
+```bash
+job=164488429499
+gh api "repos/cslib-community/cslib-frontier/actions/jobs/$job/logs" |
+  LC_ALL=C awk '
+    $4 ~ /^(Unpacked|Built|Replayed)$/ {
+      sub(/\r$/, "", $5)
+      if ($5 ~ /^CslibFrontier(Tests|Results)?\.[^:]+$/) last[$5] = $4
+    }
+    END { for (m in last) n[last[m]]++; for (op in n) print op, n[op] }'
+```
+
+Compare jobs on the same tree. Count only `Unpacked` as archive reuse. A local snapshot
+can leave up-to-date modules silent, so these counts describe the logged operations only.
+For [#25296](https://github.com/cslib-community/cslib-frontier/pull/25296), the
+[upgrade PR](https://github.com/cslib-community/cslib-frontier/actions/runs/53110245236/job/164462445500)
+unpacked 29,494 of 30,251 modules. The
+[merge group](https://github.com/cslib-community/cslib-frontier/actions/runs/53117103909/job/164483832524)
+and [first main build](https://github.com/cslib-community/cslib-frontier/actions/runs/53118562556/job/164488429499)
+each unpacked 29,829 and built 422. The PR's 335 extra builds were 327 tests and eight results.
+
+Files without a `module` header depend on more outputs from their imports.
+When a runner compiles its own dependencies, compare the affected modules and their dependency
+traces across jobs before blaming the download ([#9983](https://github.com/cslib-community/cslib-frontier/issues/9983)).
 
 **Writer.** `bump-cache-writer` can create and read objects in the bump bucket and nothing else.
 Its Workload Identity pool, `github-bump`, is separate from the main writer's pool `github`: the
@@ -794,10 +890,10 @@ requests they have read (policy/build-and-files.md, "The bump/next branch"), enf
 `refs/heads/bump/next`, whichever job or workflow file of that branch asks, and the writer
 cannot write to the main bucket. Pin-changing same-repo pull requests into `main` and their merge
 groups also read the bump bucket when normal caches miss (neither writes to any cache or stages a
-handoff without a `.lake/packages` cache hit); ordinary pull requests into `main`, fork pull
-requests, ordinary merge groups and local checkouts never ask the bump bucket, though they are not
-isolated from it: once a build of `main` has reused
-its outputs, `main` saves them in its snapshot and publishes them to the main GCS bucket and to
+handoff without a `.lake/packages` cache hit). A [local upgrade preview](#preview-an-upgrade)
+opts into the same trusted bucket. Ordinary pull requests into `main`, fork pull requests,
+ordinary merge groups and default local builds consume these outputs indirectly. Once a build
+of `main` has reused them, `main` saves them in its snapshot and publishes them to the main GCS bucket and to
 MIT as its own, and every reader of those gets them. `DISABLE_BUMP_CACHE_ON_MAIN` stops further
 lookups without a commit and recalls nothing; the
 [recovery procedure](../../tools/cache-origin/SECURITY.md#if-a-publisher-origin-or-restored-output-is-compromised)

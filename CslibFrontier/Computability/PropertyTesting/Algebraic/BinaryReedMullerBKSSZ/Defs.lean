@@ -7,9 +7,9 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.PCP.LocalTest.Repetition
 public import CslibFrontier.Foundations.Data.Code.ReedMuller
 public import CslibFrontier.Foundations.Data.Hamming.PropertyDistance
+public import CslibFrontier.Foundations.Data.LocalTest
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Data.Finset.Basic
@@ -41,6 +41,8 @@ characterization, hyperplane sewing, and BKSSZ soundness development, re-exporte
   Codes*][AlonKaufmanKrivelevichLitsynRon2005]
 * [A. Bhattacharyya, S. Kopparty, G. Schoenebeck, M. Sudan, D. Zuckerman, *Optimal Testing of
   Reed–Muller Codes*][BhattacharyyaKoppartySchoenebeckSudanZuckerman2010]
+* Directly imports `CslibFrontier/Foundations/Data/LocalTest.lean` (Bolton Bailey, Samuel
+  Schlesinger) and `CslibFrontier/Foundations/Data/Hamming/PropertyDistance.lean` (Vincent Liew).
 -/
 
 public section

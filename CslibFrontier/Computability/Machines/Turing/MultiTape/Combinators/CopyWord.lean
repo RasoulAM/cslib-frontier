@@ -61,7 +61,7 @@ public noncomputable def emitWord (e : Fin (0 + 2) ↪ Fin k) (mark : Symbol) :
 -- of `outputToWord` in cslib #1111 is one cell larger
 /-- `loadWord Symbol i` writes the input `v` to the blank tape `i` and changes nothing else. -/
 public theorem transformsTapes_loadWord (i : Fin k) (v : List Symbol) :
-    TransformsTapes (loadWord Symbol i) (fun inp ws => inp = v ∧ ws i = [])
+    TransformsInSpace (loadWord Symbol i) (fun inp ws => inp = v ∧ ws i = [])
       (fun _ ws ws' e => ws' = Function.update ws i v ∧ e = [])
       (3 * v.length + 6) (2 * v.length + k + 3) :=
   ((computesTidily_tidyCopy v).outputToWord.tapeEmb i).imp
@@ -73,7 +73,7 @@ public theorem transformsTapes_loadWord (i : Fin k) (v : List Symbol) :
 `e 2`, and changes nothing else. -/
 public theorem transformsTapes_copyWord (e : Fin (0 + 1 + 2) ↪ Fin k) (mark : Symbol)
     (v : List Symbol) :
-    TransformsTapes (copyWord e mark) (fun _ ws => ws (e 1) = v ∧ ws (e 0) = [] ∧ ws (e 2) = [])
+    TransformsInSpace (copyWord e mark) (fun _ ws => ws (e 1) = v ∧ ws (e 0) = [] ∧ ws (e 2) = [])
       (fun _ ws ws' em => ws' = Function.update ws (e 0) v ∧ em = [])
       (3 * v.length + 10) (4 * v.length + k + 15) := by
   -- vendored: the space bound of `onWords` in cslib #1111 is 3 cells larger, paid for by `e 2`
@@ -94,7 +94,7 @@ public theorem transformsTapes_copyWord (e : Fin (0 + 1 + 2) ↪ Fin k) (mark : 
 tape. -/
 public theorem transformsTapes_emitWord (e : Fin (0 + 2) ↪ Fin k) (mark : Symbol)
     (v : List Symbol) :
-    TransformsTapes (emitWord e mark) (fun _ ws => ws (e 0) = v ∧ ws (e 1) = [])
+    TransformsInSpace (emitWord e mark) (fun _ ws => ws (e 0) = v ∧ ws (e 1) = [])
       (fun _ ws ws' em => ws' = ws ∧ em = v) (2 * v.length + 8) (2 * v.length + k + 10) := by
   -- vendored: `computesTidily_iff` of crei:crei/tidy-universal is `computesTidily_iff_runFrom`
   obtain ⟨hrun, hspace⟩ := computesTidily_iff_runFrom.mp (computesTidily_tidyCopy v)

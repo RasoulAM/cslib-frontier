@@ -302,7 +302,7 @@ private theorem cartan_dieudonne_of_fixed_anisotropic {n : ℕ}
     rw [Submodule.eq_bot_iff]
     intro x ⟨hxV, hxP⟩
     rcases Submodule.mem_span_singleton.mp hxV with ⟨c, rfl⟩
-    have h0 := hxP v₀ (Submodule.subset_span (Set.mem_singleton v₀))
+    have h0 := hxP v₀ (Submodule.subset_span (Set.mem_singleton_self v₀))
     rw [symmPair_smul_left] at h0
     rcases mul_eq_zero.mp h0 with rfl | hq
     · simp
@@ -333,7 +333,7 @@ private theorem cartan_dieudonne_of_fixed_anisotropic {n : ℕ}
       rw [hb_eq, hφ_pair, symmPair, hAu, dotProduct_zero]
     have hv₀_orth : symmPair A v₀ (φ u) = 0 :=
       (symmPair_comm hA _ _).trans
-        ((bP.equivFun.symm u).property v₀ (Submodule.subset_span (Set.mem_singleton v₀)))
+        ((bP.equivFun.symm u).property v₀ (Submodule.subset_span (Set.mem_singleton_self v₀)))
     have hAφu : A.mulVec (φ u) = 0 := by
       ext i
       have hmem : Pi.single i (1 : K) ∈ V₀ ⊔ P := hsup ▸ Submodule.mem_top
@@ -352,7 +352,7 @@ private theorem cartan_dieudonne_of_fixed_anisotropic {n : ℕ}
     intro p hp x hx
     rcases Submodule.mem_span_singleton.mp hx with ⟨c, rfl⟩
     rw [symmPair_smul_right, ← hHv₀, ← symmPair_conj, hH, hp v₀
-      (Submodule.subset_span (Set.mem_singleton v₀)), mul_zero]
+      (Submodule.subset_span (Set.mem_singleton_self v₀)), mul_zero]
   let h_res : P →ₗ[K] P := H.mulVecLin.restrict hHP
   let H' : Matrix (Fin n) (Fin n) K := LinearMap.toMatrix bP bP h_res
   have hH'_mulVec : ∀ u, H.mulVec (φ u) = φ (H'.mulVec u) := fun u => by
@@ -375,7 +375,7 @@ private theorem cartan_dieudonne_of_fixed_anisotropic {n : ℕ}
     rw [hφ_quad]
     exact hw_ne i
   have horth_v₀ : ∀ u, symmPair A (φ u) v₀ = 0 := fun u =>
-    (bP.equivFun.symm u).property v₀ (Submodule.subset_span (Set.mem_singleton v₀))
+    (bP.equivFun.symm u).property v₀ (Submodule.subset_span (Set.mem_singleton_self v₀))
   have hrefl_compat : ∀ u y,
       (householderRefl A (φ u)).mulVec (φ y) = φ ((householderRefl A' u).mulVec y) := by
     intro u y

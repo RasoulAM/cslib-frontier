@@ -176,8 +176,7 @@ theorem bootConstResidues_eq (n q : ℕ) (b : Bool) :
     bootConstResidues n q b =
       lweCtResidues (⟨0, (boolPhase q b : ZMod q)⟩ : LWECiphertext n q) := by
   apply Prod.ext
-  · refine List.ext_getElem (by simp [bootConstResidues, lweCtResidues, polyResidues])
-      fun _ _ _ => by simp [bootConstResidues, lweCtResidues, polyResidues]
+  · simpa [bootConstResidues, lweCtResidues] using (polyResidues_zero (d := n) (q := q)).symm
   · cases b
     · simp only [bootConstResidues, Bool.false_eq_true, ↓reduceIte, lweCtResidues, boolPhase,
         Int.cast_neg, Int.cast_natCast]
@@ -231,31 +230,13 @@ theorem BootBinGate.applyResidues_eq {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_
       lweCtResidues (op.apply b_g b_ks ek ct₁ ct₂) := by
   by_cases hq : q = 0
   · subst hq
-    have htv : testPoly (signLUT d 0) = 0 := by
-      ext j
-      simp [coeffs_testPoly, signLUT]
+    have hlut : signLUT d 0 = fun _ => 0 := funext fun _ => by simp [signLUT]
     have hlen : (op.affineInputResidues 0 (lweCtResidues ct₁) (lweCtResidues ct₂)).1.length = n :=
       by cases op <;> simp [BootBinGate.affineInputResidues, lweAddResidues, addResidues,
         lweCtResidues, polyResidues]
-    have hse0 : sampleExtractResidues d 0 ([], []) = (List.replicate d 0, 0) := by
-      simp [sampleExtractResidues, sampleExtractAtResidues]
-    have hse_m : sampleExtract (⟨0, 0⟩ : Ciphertext d 0) = ⟨0, 0⟩ := by
-      ext j <;> simp [sampleExtract_mask, sampleExtract_body]
-    have hbr0 : ∀ (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d)),
-        blindRotate b_g ek.bk a b 0 = ⟨0, 0⟩ := fun a b => by
-      have hacc : blindRotate b_g ek.bk a b 0 = blindRotateAcc b_g ek.bk a b ⟨0, 0⟩ := by
-        rw [blindRotate_eq, blindRotateAcc_eq]
-        simp [Ciphertext.mulConst]
-      rw [hacc, blindRotateAcc_zero]
-    rw [BootBinGate.applyResidues, pbsResidues, BootBinGate.apply, pbs_eq, htv, hbr0, hse_m]
-    dsimp only
-    rw [hlen, show blindRotateResidues d 0 b_g ℓ (evalKeyResidues ek).1 _ _ (signLUTResidues d 0) =
-      ([], []) by simp [blindRotateResidues, blindRotateAccResidues, blindRotateAccWithResidues],
-      hse0, lweKeySwitchResidues_zero_ct]
-    apply Prod.ext
-    · refine List.ext_getElem (by simp [lweCtResidues, polyResidues]) fun i _ _ => ?_
-      simp [lweKeySwitch_mask, Radix.digit_eq_div_pow_mod, lweCtResidues, polyResidues]
-    · simp [lweKeySwitch_body, Radix.digit_eq_div_pow_mod, lweCtResidues]
+    rw [BootBinGate.applyResidues, BootBinGate.apply, hlut, pbs_zero_lut_eq,
+      pbsResidues_q_zero, hlen]
+    simp [lweCtResidues, polyResidues_zero]
   · let : NeZero q := ⟨hq⟩
     rw [BootBinGate.applyResidues, evalKeyResidues, signLUTResidues_eq,
       op.affineInputResidues_eq (Nat.pos_of_ne_zero hq), pbsResidues_eq, BootBinGate.apply]

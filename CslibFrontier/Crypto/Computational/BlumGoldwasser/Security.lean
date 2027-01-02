@@ -34,10 +34,11 @@ Fix a message length `k : ℕ`, an admissible uniform strict-PPT word adversary 
 bit `bit : Bool`.
 
 1. **Statistical switch to uniform quadratic residues** (`advantage_gameOn_hybridZero_le`): in
-   `Encryption.gameOn (validMessages k) (keyGen gen) encrypt A bit n`, replacing the dyadic
-   unit-sampling draw `r ← sampleModNat (n + |N|) N; s₁ = (unitOrOne N r) ^ 2 mod N` with a uniform
-   quadratic residue `s ← uniformQR d` changes advantage by at most `5 / 2 ^ n`
-   (`Game.advantage_sampleModNat_units_le` and `uniform_units_map_sq`).
+   `Encryption.gameOn (validMessages k) (keyGen gen) encrypt A bit n`, replacing the capped
+   block-rejection draws `seed? ← sampleSeed n N` and `mask? ← sampleMask n |N|` with a uniform
+   quadratic residue `s ← uniformQR d` and uniform `|N|`-bit mask changes advantage by at most
+   `5 / 2 ^ n` (`closeTo_sampleSeed_uniformUnits`, `closeTo_sampleMask_uniformList`, and
+   `uniform_units_map_sq`).
 2. **Bit-by-bit hybrid sequence** (`hybridGame k i`, `0 ≤ i ≤ k`): hybrid `i` replaces the first
    `i` ciphertext bits by independent uniform random bits and encrypts the remaining `k - i` bits
    `m.drop i` with `bgStream` starting from a uniform quadratic residue `s ← uniformQR d`.
@@ -164,12 +165,17 @@ theorem eval_gameOn_blumGoldwasser (k : ℕ) (gen : ℕ → ProbComp BlumDesc)
           if validMessages k n (encNat d.modulus) choice.msg₀ choice.msg₁
           then
             let m := if bit then choice.msg₁ else choice.msg₀
-            (ProbComp.eval (ProbComp.sampleModNat (n + (encNat d.modulus).length) d.modulus)).bind
-              fun r =>
-                (BitString.uniformList d.modulus.bits.length).bind fun mask =>
-                  let res := bgStream d.modulus mask (powMod d.modulus (unitOrOne d.modulus r) 2) m
-                  ProbComp.eval (adversary.guess n choice.state
-                    (encProd encBits (encProd encNat encBits) (mask, res.1, res.2)))
+            (ProbComp.eval (sampleSeed n d.modulus)).bind fun seed? =>
+              (ProbComp.eval (sampleMask n d.modulus.bits.length)).bind fun mask? =>
+                match seed? with
+                | none => ProbComp.eval (adversary.guess n choice.state [])
+                | some s₀ =>
+                  match mask? with
+                  | none => ProbComp.eval (adversary.guess n choice.state [])
+                  | some mask =>
+                    let res := bgStream d.modulus mask (powMod d.modulus s₀ 2) m
+                    ProbComp.eval (adversary.guess n choice.state
+                      (encProd encBits (encProd encNat encBits) (mask, res.1, res.2)))
           else
             PMF.pure false := by
   rw [eval_gameOn]
@@ -177,8 +183,11 @@ theorem eval_gameOn_blumGoldwasser (k : ℕ) (gen : ℕ → ProbComp BlumDesc)
   peel_binds d choice
   by_cases hval : validMessages k n (encNat d.modulus) choice.msg₀
       choice.msg₁ = true
-  · simp only [hval, ↓reduceIte, encrypt, BitString.eval_sampleList, ofBits_encNat, rhl_inline]
-    simp only [encNat_apply]
+  · simp only [hval, ↓reduceIte, encrypt, isValidBlumPublicKey_encNat_modulus, ofBits_encNat,
+      rhl_inline]
+    rw [encNat_apply]
+    peel_binds seed? mask?
+    cases seed? <;> cases mask? <;> simp
   · simp only [hval, Bool.false_eq_true, ↓reduceIte]
 
 /-- Step `0` of the hybrid sequence is within `5 / 2 ^ n` of the real IND-CPA game. -/
@@ -187,39 +196,43 @@ private theorem advantage_gameOn_hybridZero_le (k : ℕ) (gen : ℕ → ProbComp
     (adversary : WordAdversary) (bit : Bool) :
     Game.advantage (ProbComp.eval (gameOn (validMessages k) (keyGen gen) encrypt adversary bit n))
       (hybridGame k 0 gen adversary bit n) ≤ 5 / 2 ^ n := by
-  rw [eval_gameOn_blumGoldwasser, hybridGame]
+  rw [eval_gameOn, hybridGame]
+  simp only [keyGen, rhl_inline]
   peel_binds d choice
-  have : NeZero (d.p * d.q) := ⟨d.modulus_pos.ne'⟩
-  by_cases hval : validMessages k n (encNat d.modulus) choice.msg₀
-      choice.msg₁ = true
+  by_cases hval : validMessages k n (encNat d.modulus) choice.msg₀ choice.msg₁ = true
   · simp only [hval, ↓reduceIte, BitString.uniformList_zero, PMF.pure_bind, List.drop_zero,
-      List.nil_append]
+      List.nil_append, encrypt, isValidBlumPublicKey_encNat_modulus, ofBits_encNat,
+      ProbComp.eval_bind]
+    rw [encNat_apply]
+    have : NeZero (d.p * d.q) := ⟨d.modulus_pos.ne'⟩
+    let W := d.modulus.bits.length
     let m := if bit then choice.msg₁ else choice.msg₀
-    let cont : ℕ → Game := fun s₁ =>
-      (BitString.uniformList d.modulus.bits.length).bind fun mask =>
-        let res := bgStream d.modulus mask s₁ m
-        ProbComp.eval (adversary.guess n choice.state
-          (encProd encBits (encProd encNat encBits) (mask, res.1, res.2)))
-    have hqr : (uniformQR d).bind (fun s => cont (s : ZMod d.modulus).val) =
-        (PMF.uniformOfFintype (ZMod d.modulus)ˣ).bind fun u =>
-          cont (powMod d.modulus (unitOrOne d.modulus u.val.val) 2) := by
-      rw [uniformQR, ← uniform_units_map_sq d.p d.q, PMF.bind_map]
-      congr 1 with u : 1
-      have hcop : Nat.gcd u.val.val d.modulus = 1 := ZMod.val_coe_unit_coprime u
-      have huo : unitOrOne d.modulus u.val.val = u.val.val := by simp [unitOrOne, hcop]
-      have hsq : powMod d.modulus u.val.val 2 =
-          ((u ^ 2 : (ZMod d.modulus)ˣ) : ZMod d.modulus).val := by
-        rw [powMod_of_ne_zero d.modulus_pos.ne', Units.val_pow_eq_pow_val, ← ZMod.val_natCast,
-          Nat.cast_pow, ZMod.natCast_zmod_val]
-      simp only [Function.comp_def, huo, hsq]
-    change Game.advantage
-      ((ProbComp.eval (ProbComp.sampleModNat (n + (encNat d.modulus).length) d.modulus)).bind
-        fun r => cont (powMod d.modulus (unitOrOne d.modulus r) 2))
-      ((uniformQR d).bind fun s => cont (s : ZMod d.modulus).val) ≤ 5 / 2 ^ n
-    rw [hqr]
-    exact Game.advantage_sampleModNat_units_le d.hp d.hq d.hpq
-      (hsize d d_mem).1 (hsize d d_mem).2
-      fun r => cont (powMod d.modulus (unitOrOne d.modulus r) 2)
+    have hWn : n ≤ W := (hsize d d_mem).1.trans
+      ((Nat.size_le_size (Nat.le_mul_of_pos_right d.p d.hq.pos)).trans_eq
+        (Nat.size_eq_bits_len d.modulus).symm)
+    have hclose := (closeTo_sampleSeed_uniformUnits d (hsize d d_mem).1 (hsize d d_mem).2).bind
+      (g := fun seed? => ((BitString.uniformList W).map some).bind fun mask? =>
+        ProbComp.eval (match seed? with | none => pure [] | some s₀ => match mask? with
+          | none => pure [] | some mask =>
+            let res := bgStream d.modulus mask (powMod d.modulus s₀ 2) m
+            pure (encProd encBits (encProd encNat encBits) (mask, res.1, res.2))))
+      (fun seed? _ => (closeTo_sampleMask_uniformList W n).bind_left _)
+    have hbound : (((1 / 2 ^ (n + 3) + 2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) +
+        ((1 / 2 ^ W : ℝ≥0) : ℝ≥0∞)) ≤ ((5 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      rw [← ENNReal.coe_add, ENNReal.coe_le_coe]
+      have hWpow : (1 / 2 ^ W : ℝ≥0) ≤ 1 / 2 ^ n :=
+        div_le_div_of_nonneg_left zero_le_one (by positivity) (pow_le_pow_right₀ (by norm_num) hWn)
+      have h25 : (1 / 2 ^ (n + 3) : ℝ≥0) + 2 / 2 ^ n + 1 / 2 ^ n = (25 / 8 : ℝ≥0) / 2 ^ n := by
+        rw [pow_add]
+        ring
+      exact (add_le_add le_rfl hWpow).trans (h25.le.trans (div_le_div_of_nonneg_right
+        (NNReal.coe_le_coe.mp (by norm_num)) (by positivity)))
+    have hadv := Game.advantage_bind_le_of_closeTo (hclose.mono hbound)
+      (fun ct => ProbComp.eval (adversary.guess n choice.state ct))
+    refine (congrArg (Game.advantage _) ?_).trans_le hadv
+    rw [uniformQR, ← uniform_units_map_sq d.p d.q]
+    simp only [rhl_inline, Function.comp_def, powMod_of_ne_zero d.modulus_pos.ne',
+      Units.val_pow_eq_pow_val, ← ZMod.val_natCast, Nat.cast_pow, ZMod.natCast_zmod_val, W, m]
   · simp only [hval, Bool.false_eq_true, ↓reduceIte, Game.advantage_self, zero_le]
 
 /-- Helper game for hybrid step `i`: like `hybridGame k i`, but bit `i` of the ciphertext is masked
@@ -456,8 +469,9 @@ ciphertext (after [GoldreichLevin1989]) rather than Blum–Goldwasser's least-si
 extraction, and `INDCPAOn (validMessages k)` fixes a constant message length `k : ℕ` independent
 of the security parameter `n`. Security holds against all uniform strict-PPT word adversaries
 (`WordAdversary.IsPPT`). The prime-size guard `hsize` (`n ≤ d.p.size ∧ n ≤ d.q.size`) ensures
-that the dyadic sampler `ProbComp.sampleModNat` followed by `unitOrOne` is within `5 / 2 ^ n`
-statistical distance of a uniform quadratic residue (and of the Rabin challenge law). -/
+that the capped block-rejection seed and mask samplers (`sampleSeed`, `sampleMask`) lie within
+`5 / 2 ^ n` statistical distance of a uniform quadratic residue and uniform `|N|`-bit mask (and
+that the Rabin challenge law lies within `5 / 2 ^ n` of uniform quadratic residues). -/
 theorem RabinOneWay.indcpaOn_blumGoldwasserGL_fixedLen (k : ℕ) {gen : ℕ → ProbComp BlumDesc}
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hRabin : RabinOneWay fun n => ProbComp.eval (gen n)) :
@@ -485,9 +499,9 @@ ciphertext (after [GoldreichLevin1989]) rather than Blum–Goldwasser's least-si
 extraction, and `INDCPAOn (validMessages k)` fixes a constant message length `k : ℕ` independent
 of the security parameter `n`. Security holds against all uniform strict-PPT word adversaries
 (`WordAdversary.IsPPT`), via `rabinOneWay_of_factoringHard`. The prime-size guard `hsize`
-(`n ≤ d.p.size ∧ n ≤ d.q.size`) ensures that the dyadic sampler `ProbComp.sampleModNat` followed
-by `unitOrOne` is within `5 / 2 ^ n` statistical distance of a uniform quadratic residue (and of
-the Rabin challenge law). -/
+(`n ≤ d.p.size ∧ n ≤ d.q.size`) ensures that the capped block-rejection seed and mask samplers
+(`sampleSeed`, `sampleMask`) lie within `5 / 2 ^ n` statistical distance of a uniform quadratic
+residue and uniform `|N|`-bit mask (and of the Rabin challenge law). -/
 theorem FactoringHard.indcpaOn_blumGoldwasserGL_fixedLen (k : ℕ) {gen : ℕ → ProbComp BlumDesc}
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hFac : FactoringHard fun n => ProbComp.eval (gen n)) :
@@ -504,9 +518,9 @@ constant message length `k : ℕ` independent of the security parameter `n`. Sec
 all uniform strict-PPT word adversaries (`WordAdversary.IsPPT`), via
 `QuadraticResiduosityHard.factoringHard` for any Blum-modulus generator `gen` whose modulus
 distribution matches `setup` (`hmod`). The prime-size guard `hsize`
-(`n ≤ d.p.size ∧ n ≤ d.q.size`) ensures that the dyadic sampler `ProbComp.sampleModNat` followed
-by `unitOrOne` is within `5 / 2 ^ n` statistical distance of a uniform quadratic residue (and of
-the Rabin challenge law). -/
+(`n ≤ d.p.size ∧ n ≤ d.q.size`) ensures that the capped block-rejection seed and mask samplers
+(`sampleSeed`, `sampleMask`) lie within `5 / 2 ^ n` statistical distance of a uniform quadratic
+residue and uniform `|N|`-bit mask (and of the Rabin challenge law). -/
 theorem QuadraticResiduosityHard.indcpaOn_blumGoldwasserGL_fixedLen (k : ℕ)
     {setup : ℕ → PMF ModulusDesc} {gen : ℕ → ProbComp BlumDesc}
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)

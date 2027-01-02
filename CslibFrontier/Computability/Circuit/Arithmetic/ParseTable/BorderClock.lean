@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import Cslib.Foundations.Data.Nat.PolynomialBound
+public import CslibFrontier.Computability.WordRAM.Defs
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 import CslibFrontier.Foundations.Analysis.Asymptotics.PowerAbsorption
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogEstimates
 import CslibFrontier.Foundations.Data.Nat.LogRpow
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Rpow
@@ -36,6 +38,15 @@ theorem short_clock_le {n R : ℕ} (hn : 1 ≤ n) {b : ℝ} (hb : 0 ≤ b) :
   exact mul_le_mul_of_nonneg_left
     (Real.rpow_le_self_of_one_le (Nat.one_le_cast.mpr hn) (sub_le_self 1 hb)) (by positivity)
 
+/-- The input size is at most the larger clock, rounded up. -/
+theorem le_large_clock {n R : ℕ} (hR : 1 ≤ R) {b : ℝ} (hb : 0 ≤ b) :
+    n ≤ ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊ := by
+  obtain rfl | hn := Nat.eq_zero_or_pos n
+  · exact Nat.zero_le _
+  exact Nat.cast_le.mp <| (Real.self_le_rpow_of_one_le (Nat.one_le_cast.mpr hn)
+    (le_add_of_nonneg_right hb)).trans ((le_mul_of_one_le_left (by positivity)
+      (Nat.one_le_cast.mpr hR)).trans (Nat.le_ceil _))
+
 /-- The square of the input reservation volume is an integer upper bound even
 after rounding the larger clock up. -/
 theorem large_clock_le_sq {n R : ℕ} (hn : 1 ≤ n) {b : ℝ} (hb : b ≤ 1) :
@@ -48,6 +59,26 @@ theorem large_clock_le_sq {n R : ℕ} (hn : 1 ≤ n) {b : ℝ} (hb : b ≤ 1) :
     (by positivity) (by positivity)
   rw [← Real.rpow_natCast]
   exact Real.rpow_le_rpow_of_exponent_le (Nat.one_le_cast.mpr hn) (by norm_num; linarith)
+
+/-- The actual border word width can address the twentieth power of the input reservation volume. -/
+theorem volume_pow_le_border_words (X : ℕ) :
+    X ^ 20 ≤ 2 ^ ⌈20 * logb 2 (X : ℝ)⌉₊ := by
+  obtain rfl | hX := Nat.eq_zero_or_pos X
+  · simp
+  have h := Cslib.ForMathlib.Real.le_pow_ceil_logb one_lt_two
+    (pow_pos (Nat.cast_pos.mpr hX : (0 : ℝ) < X) 20)
+  rw [logb_pow, Nat.cast_ofNat] at h
+  exact_mod_cast h
+
+/-- At the manuscript's actual word width, every address through the larger clock fits. -/
+theorem fits_border_clock {n R : ℕ} (hn : 2 ≤ n) {b : ℝ} (hb : b ≤ 1) :
+    WordRAM.Fits ⌈20 * logb 2 ((n : ℝ) * R)⌉₊ ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊ := by
+  obtain rfl | hR := Nat.eq_zero_or_pos R
+  · simp
+  have hX := hn.trans (Nat.le_mul_of_pos_right n hR)
+  rw [← Nat.cast_mul]
+  exact (large_clock_le_sq (by omega : 1 ≤ n) hb).trans_lt
+    ((Nat.pow_lt_pow_right hX (by decide : 2 < 20)).trans_le (volume_pow_le_border_words _))
 
 /-- Each polynomial resource of the border program, including the stored advice and entry
 clock, occupies at most `1/C` of the reservation for every fixed positive integer `C`. -/
@@ -205,24 +236,21 @@ theorem processors_le_of_short_volume {b : ℝ} {R n p rows cost extra : ℕ}
   exact_mod_cast (le_of_mul_le_mul_right hwords hn')
 
 /-- Scanning `R n` records at a polynomial cost in the actual word width fits the larger
-clock, together with any polynomial auxiliary work in `M`. One `ρ` works for every smaller
-positive border exponent `σ` and every such auxiliary polynomial. -/
+clock, together with any polynomial auxiliary work in `M`. This holds for every reservation
+exponent `0 < ρ < η`, every smaller positive border exponent `σ` and every such auxiliary
+polynomial. -/
 theorem exists_border_scan_large_clock {b : ℝ} (hb : 0 < b) {cost : ℕ → ℕ}
-    (hcost : PolynomiallyBounded cost) : ∃ ρ : ℝ, 0 < ρ ∧ ρ < b ∧ ∀ σ : ℝ, 0 < σ → σ < ρ →
-      ∀ p : ℕ → ℕ, PolynomiallyBounded p → ∀ᶠ n : ℕ in atTop,
+    (hcost : PolynomiallyBounded cost) : ∃ η : ℝ, 0 < η ∧ ∀ ρ : ℝ, 0 < ρ → ρ < η →
+      ∀ σ : ℝ, 0 < σ → σ < ρ → ∀ p : ℕ → ℕ, PolynomiallyBounded p → ∀ᶠ n : ℕ in atTop,
         let R : ℕ := 2 ^ ⌈(n : ℝ) ^ ρ⌉₊
         let w := ⌈20 * logb 2 ((n : ℝ) * R)⌉₊
         let M := ⌊(2 : ℝ) ^ ((n : ℝ) ^ σ)⌋₊ + n + w
         R * n * cost w + p M ≤ ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊ := by
   obtain ⟨η, hη, cap⟩ := exists_word_cost_threshold hb
     (show PolynomiallyBounded (fun n => cost n + 1) by fun_prop)
-  let ρ := min 1 (min b η) / 2
-  have hρ : 0 < ρ := by dsimp [ρ]; positivity
-  have hsmall : ρ < min 1 (min b η) := half_lt_self (by positivity)
-  have hρle : ρ ≤ 1 := hsmall.le.trans (min_le_left _ _)
-  have hρb : ρ < b := hsmall.trans_le ((min_le_right _ _).trans (min_le_left _ _))
-  have hρη : ρ < η := hsmall.trans_le ((min_le_right _ _).trans (min_le_right _ _))
-  refine ⟨ρ, hρ, hρb, fun σ hσ hs p hp => ?_⟩
+  refine ⟨min 1 η, lt_min one_pos hη, fun ρ hρ hρη' σ hσ hs p hp => ?_⟩
+  have hρle : ρ ≤ 1 := hρη'.le.trans (min_le_left _ _)
+  have hρη : ρ < η := hρη'.trans_le (min_le_right _ _)
   let w (n : ℕ) := ⌈20 * logb 2 ((n : ℝ) * (2 : ℝ) ^ ⌈(n : ℝ) ^ ρ⌉₊)⌉₊
   have hw : PolynomiallyBounded w := polynomiallyBounded_border_wordWidth hρle
   filter_upwards [eventually_border_resource_le hσ hs hw hp 1, eventually_ge_atTop 1,

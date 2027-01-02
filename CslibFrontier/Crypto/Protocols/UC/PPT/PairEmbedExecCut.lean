@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Protocols.UC.PPT.PairEmbedSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.RepliesFitPost
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
-import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Tactic.RealizePPT
@@ -1044,8 +1043,11 @@ theorem embedPair_execCut_concreteDummyWitness_of_replyBounded (p0 p1 : Fin n) (
         ⟨(execCap_embedPair_dummy_iff inPort net₁ p0 p1 hne π C Z).mp ht,
           (le_max_right 1 _).trans hm, hW.restrictPairEnv p0 p1 hne ((le_max_left 1 _).trans hm)⟩⟩
 
-/-- Concrete `PPTEnvBudget` lift to any reply-bounded, `AdversaryRequestCostBounded` strict-PPT `A`
-targeting `Profile.execCut` (statistical in `(Z, draw)`; no reply bound on `π` or `φ`). -/
+/-- Concrete `PPTEnvBudget` lift to any `AdversaryRequestCostBounded` strict-PPT `A` targeting
+`Profile.execCut` (statistical in `(Z, draw)`; no reply bound on `π` or `φ`), given explicit
+adversary-absorption constants `(c, d, cR, dR)` and `WithinPPTEnv` transfer `habs` (obtainable
+independently of `child`, `S`, `minCap₁`, `minCap₂`, `Φ`, and `ε` via
+`Computational.WithinPPTEnv.absorbAdversary`). -/
 theorem embedPair_execCut_concreteWitness_of_replyBounded (control : WordPort Q R)
     (p0 p1 : Fin n) (hne : p0 ≠ p1) {A : ExecAdversary n In Out NQ₁ NR₁ Q R}
     (hSR : Machine.IsReplyBounded S (.net (inPort.party.sum net₂)) (.net (inPort.party.sum net₁)))
@@ -1057,27 +1059,31 @@ theorem embedPair_execCut_concreteWitness_of_replyBounded (control : WordPort Q 
       π φ (dummyAdversary 2 _ _) S Φ ε)
     (hA : A.IsPPT (inPort.party.sum net₁) control)
     (hAc : AdversaryRequestCostBounded (inPort.party.sum net₁) control A)
-    (hAR : Machine.IsReplyBounded A (.net (inPort.party.sum net₁)) (.net control)) :
-    ∃ c d cR dR : ℕ, 1 ≤ c ∧ 1 ≤ d ∧ 1 ≤ cR ∧ 1 ≤ dR ∧ ∀ minCap minCap' : ℕ → ℕ,
-      (∀ κ, minCap' κ ≤ minCap κ) →
-      (∀ κ, gluePoly cR dR
-        (2 * κ + 2 * max 1 (minCap₁ κ) + Nat.card (Finset (Fin n)) + 2) ≤ minCap κ) →
-      ConcreteWitness
-        (ConcreteProfile.ofPPTBudget inPort.party control
-          (pairEmbedCostExecCutSource inPort.party net₁ control (π.embedPair p0 p1 hne)) minCap)
-        (ConcreteProfile.ofPPTBudget inPort.party control
-          (Profile.execCut inPort.party net₂ control (φ.embedPair p0 p1 hne)) minCap')
-        (π.embedPair p0 p1 hne) (φ.embedPair p0 p1 hne) A (compSim (embedDummySim p0 p1 hne S) A)
-        (fun _ r => r) (fun κ r =>
-          let m := gluePoly c d (κ + r.queries + r.reqLen + max 1 (minCap₁ κ))
-          ε κ (pairRestrictBudget ⟨m, m, max 1 (minCap₁ κ), r.auxLen⟩)) := by
+    {c d cR dR : ℕ}
+    (habs : ∀ {κ rcOut : ℕ} (C : Finset (Fin n)) {b : PPTEnvBudget}
+      {Z : Environment n In Out Q R} {draw : Sampler},
+      gluePoly cR dR (2 * κ + 2 * rcOut + Nat.card (Finset (Fin n)) + 2) ≤ b.replyCap →
+      WithinPPTEnv inPort.party control κ b Z draw →
+      WithinPPTEnv inPort.party (inPort.party.sum net₁) κ
+        ⟨gluePoly c d (κ + b.queries + b.reqLen + rcOut),
+          gluePoly c d (κ + b.queries + b.reqLen + rcOut), rcOut, b.auxLen⟩
+        (absorbAdversary C A Z) draw)
+    (minCap minCap' : ℕ → ℕ) (hmin : ∀ κ, minCap' κ ≤ minCap κ)
+    (hcap : ∀ κ, gluePoly cR dR
+      (2 * κ + 2 * max 1 (minCap₁ κ) + Nat.card (Finset (Fin n)) + 2) ≤ minCap κ) :
+    ConcreteWitness
+      (ConcreteProfile.ofPPTBudget inPort.party control
+        (pairEmbedCostExecCutSource inPort.party net₁ control (π.embedPair p0 p1 hne)) minCap)
+      (ConcreteProfile.ofPPTBudget inPort.party control
+        (Profile.execCut inPort.party net₂ control (φ.embedPair p0 p1 hne)) minCap')
+      (π.embedPair p0 p1 hne) (φ.embedPair p0 p1 hne) A (compSim (embedDummySim p0 p1 hne S) A)
+      (fun _ r => r) (fun κ r =>
+        let m := gluePoly c d (κ + r.queries + r.reqLen + max 1 (minCap₁ κ))
+        ε κ (pairRestrictBudget ⟨m, m, max 1 (minCap₁ κ), r.auxLen⟩)) := by
   have hdum := embedPair_execCut_concreteDummyWitness_of_replyBounded inPort net₁ net₂ p0 p1 hne
     hSR child
   have hSR' := (Machine.isReplyBounded_embedDummySim_iff inPort net₂ net₁ p0 p1 hne S).mpr hSR
   obtain ⟨bd, hbd, hsends⟩ := hAc
-  obtain ⟨c, d, cR, dR, hc, hd, hcR, hdR, habs⟩ :=
-    WithinPPTEnv.absorbAdversary (party := inPort.party) hA hAR
-  refine ⟨c, d, cR, dR, hc, hd, hcR, hdR, fun minCap minCap' hmin hcap => ?_⟩
   let Φa : ℕ → PPTEnvBudget → PPTEnvBudget := fun κ r =>
     let m := gluePoly c d (κ + r.queries + r.reqLen + max 1 (minCap₁ κ))
     ⟨m, m, max 1 (minCap₁ κ), r.auxLen⟩
@@ -1285,46 +1291,63 @@ include hparty
 
 /-- Concrete `PPTEnvBudget` single-child composition of a pair-embedded subroutine into
 `Profile.execCut` when `ρ, π, φ, S, A` are globally `Machine.IsReplyBounded` (statistical in
-`(Z, draw)`), accepting an arbitrary child target `ConcreteProfile` given `S.IsPPT`. -/
-theorem compose_embedPair_execCut_concreteWitness_of_replyBounded {ResChild₂ : Type*}
-    {minCap₁ : ℕ → ℕ}
-    {pf : ConcreteProfile 2 SubIn SubOut NQ₂ NR₂
-      (RoutedNetQ 2 SubIn NQ₁) (RoutedNetR SubOut NR₁) ResChild₂}
-    {A : ExecAdversary n In Out (NetQ ⊕ RoutedNetQ n SubIn NQ₁) (NetR ⊕ RoutedNetR SubOut NR₁) Q R}
-    {Φ : ℕ → PPTEnvBudget → ResChild₂} {ε : ℕ → PPTEnvBudget → ℝ≥0}
+`(Z, draw)`), accepting an arbitrary child target `ConcreteProfile` given `S.IsPPT`: extracts
+existentially quantified hybrid-absorption constants `(cP, dP, cRP, dRP)` from `(hparty, hρ, hρR)`
+ahead of `A`, and adversary-absorption constants `(cA, dA, cRA, dRA)` from `(hA, hAR)` ahead of
+`π`, `φ`, `S`, `child`, `minCap₁`, `Φ`, and `ε`. -/
+theorem compose_embedPair_execCut_concreteWitness_of_replyBounded.{u}
     (hρ : ρ.IsPPT party raw subIn.party)
-    (hρR : Machine.IsReplyBounded ρ (.net subIn.party) (.protocol party raw))
-    (hπR : Machine.IsReplyBounded π .empty (.protocol subIn.party subNet₁))
-    (hφR : Machine.IsReplyBounded φ .empty (.protocol subIn.party subNet₂))
-    (hS : S.IsPPT (subIn.party.sum subNet₂) (subIn.party.sum subNet₁))
-    (hSR : Machine.IsReplyBounded S (.net (subIn.party.sum subNet₂))
-      (.net (subIn.party.sum subNet₁)))
-    (child : ConcreteWitness
-      (ConcreteProfile.ofPPTBudget subIn.party (subIn.party.sum subNet₁)
-        (Profile.execCut subIn.party subNet₁ (subIn.party.sum subNet₁) π) minCap₁)
-      pf π φ (dummyAdversary 2 _ _) S Φ ε)
-    (hA : A.IsPPT (outerNetPort party raw subIn.party subNet₁) control)
-    (hAc : AdversaryRequestCostBounded (outerNetPort party raw subIn.party subNet₁) control A)
-    (hAR : Machine.IsReplyBounded A (.net (outerNetPort party raw subIn.party subNet₁))
-      (.net control)) :
-    ∃ cA dA cRA dRA cP dP cRP dRP : ℕ,
-      1 ≤ cA ∧ 1 ≤ dA ∧ 1 ≤ cRA ∧ 1 ≤ dRA ∧ 1 ≤ cP ∧ 1 ≤ dP ∧ 1 ≤ cRP ∧ 1 ≤ dRP ∧
-      ∀ minCap minCap' rcMid : ℕ → ℕ, (∀ κ, minCap' κ ≤ minCap κ) →
-        (∀ κ, gluePoly cRA dRA (2 * κ + 2 * rcMid κ + Nat.card (Finset (Fin n)) + 2) ≤ minCap κ) →
-        (∀ κ, gluePoly cRP dRP
-          (2 * κ + 2 * max 1 (minCap₁ κ) + Nat.card (Finset (Fin n)) + 2) ≤ rcMid κ) →
-        ConcreteWitness
-          (ConcreteProfile.ofPPTBudget party control (pairEmbedCostExecCutSource party
-            (raw.sum (subIn.party.sum subNet₁)) control (compose ρ (π.embedPair p0 p1 hne))) minCap)
-          (ConcreteProfile.ofPPTBudget party control (Profile.execCut party
-            (raw.sum (subIn.party.sum subNet₂)) control (compose ρ (φ.embedPair p0 p1 hne)))
-            minCap')
-          (compose ρ (π.embedPair p0 p1 hne)) (compose ρ (φ.embedPair p0 p1 hne))
-          A (compSim (hybridSim (embedDummySim p0 p1 hne S)) A) (fun _ r => r)
-          (fun κ r => let mid := gluePoly cA dA (κ + r.queries + r.reqLen + rcMid κ)
-            let mc := max 1 (minCap₁ κ)
-            let ch := gluePoly cP dP (κ + mid + mid + mc)
-            ε κ (pairRestrictBudget ⟨ch, ch, mc, r.auxLen⟩)) := by
+    (hρR : Machine.IsReplyBounded ρ (.net subIn.party) (.protocol party raw)) :
+    ∃ cP dP cRP dRP : ℕ, 1 ≤ cP ∧ 1 ≤ dP ∧ 1 ≤ cRP ∧ 1 ≤ dRP ∧
+      ∀ {A : ExecAdversary n In Out (NetQ ⊕ RoutedNetQ n SubIn NQ₁)
+          (NetR ⊕ RoutedNetR SubOut NR₁) Q R},
+        A.IsPPT (outerNetPort party raw subIn.party subNet₁) control →
+        Machine.IsReplyBounded A (.net (outerNetPort party raw subIn.party subNet₁))
+          (.net control) →
+        ∃ cA dA cRA dRA : ℕ, 1 ≤ cA ∧ 1 ≤ dA ∧ 1 ≤ cRA ∧ 1 ≤ dRA ∧
+          ∀ {ResChild₂ : Type u} {minCap₁ : ℕ → ℕ}
+            {π : Protocol 2 SubIn SubOut NQ₁ NR₁} {φ : Protocol 2 SubIn SubOut NQ₂ NR₂}
+            {S : ExecAdversary 2 SubIn SubOut NQ₂ NR₂ (RoutedNetQ 2 SubIn NQ₁)
+              (RoutedNetR SubOut NR₁)}
+            {pf : ConcreteProfile 2 SubIn SubOut NQ₂ NR₂
+              (RoutedNetQ 2 SubIn NQ₁) (RoutedNetR SubOut NR₁) ResChild₂}
+            {Φ : ℕ → PPTEnvBudget → ResChild₂} {ε : ℕ → PPTEnvBudget → ℝ≥0},
+            AdversaryRequestCostBounded (outerNetPort party raw subIn.party subNet₁) control A →
+            Machine.IsReplyBounded π .empty (.protocol subIn.party subNet₁) →
+            Machine.IsReplyBounded φ .empty (.protocol subIn.party subNet₂) →
+            S.IsPPT (subIn.party.sum subNet₂) (subIn.party.sum subNet₁) →
+            Machine.IsReplyBounded S (.net (subIn.party.sum subNet₂))
+              (.net (subIn.party.sum subNet₁)) →
+            ConcreteWitness
+              (ConcreteProfile.ofPPTBudget subIn.party (subIn.party.sum subNet₁)
+                (Profile.execCut subIn.party subNet₁ (subIn.party.sum subNet₁) π) minCap₁)
+              pf π φ (dummyAdversary 2 _ _) S Φ ε →
+            ∀ minCap minCap' rcMid : ℕ → ℕ, (∀ κ, minCap' κ ≤ minCap κ) →
+              (∀ κ, gluePoly cRA dRA (2 * κ + 2 * rcMid κ + Nat.card (Finset (Fin n)) + 2) ≤
+                minCap κ) →
+              (∀ κ, gluePoly cRP dRP
+                (2 * κ + 2 * max 1 (minCap₁ κ) + Nat.card (Finset (Fin n)) + 2) ≤ rcMid κ) →
+              ConcreteWitness
+                (ConcreteProfile.ofPPTBudget party control (pairEmbedCostExecCutSource party
+                  (raw.sum (subIn.party.sum subNet₁)) control (compose ρ (π.embedPair p0 p1 hne)))
+                  minCap)
+                (ConcreteProfile.ofPPTBudget party control (Profile.execCut party
+                  (raw.sum (subIn.party.sum subNet₂)) control (compose ρ (φ.embedPair p0 p1 hne)))
+                  minCap')
+                (compose ρ (π.embedPair p0 p1 hne)) (compose ρ (φ.embedPair p0 p1 hne))
+                A (compSim (hybridSim (embedDummySim p0 p1 hne S)) A) (fun _ r => r)
+                (fun κ r => let mid := gluePoly cA dA (κ + r.queries + r.reqLen + rcMid κ)
+                  let mc := max 1 (minCap₁ κ)
+                  let ch := gluePoly cP dP (κ + mid + mid + mc)
+                  ε κ (pairRestrictBudget ⟨ch, ch, mc, r.auxLen⟩)) := by
+  obtain ⟨cP, dP, cRP, dRP, hcP, hdP, hcRP, hdRP, habsP⟩ :=
+    WithinPPTEnv.absorbHybrid (nq := subNet₁) hparty hρ hρR
+  refine ⟨cP, dP, cRP, dRP, hcP, hdP, hcRP, hdRP, fun {A} hA hAR => ?_⟩
+  obtain ⟨cA, dA, cRA, dRA, hcA, hdA, hcRA, hdRA, habsA⟩ :=
+    WithinPPTEnv.absorbAdversary (party := party) hA hAR
+  refine ⟨cA, dA, cRA, dRA, hcA, hdA, hcRA, hdRA,
+    fun {ResChild₂ minCap₁ π φ S pf Φ ε}
+      hAc hπR hφR hS hSR child minCap minCap' rcMid hmin hcapA hcapP => ?_⟩
   have hS' := hS.embedDummySim subIn p0 p1 hne
   have hdum : ConcreteWitness
       (ConcreteProfile.ofPPTBudget subIn.party (subIn.party.sum subNet₁)
@@ -1345,13 +1368,24 @@ theorem compose_embedPair_execCut_concreteWitness_of_replyBounded {ResChild₂ :
   have hπR' := (Machine.isReplyBounded_embedPair_iff subIn subNet₁ p0 p1 hne π).mpr hπR
   have hφR' := (Machine.isReplyBounded_embedPair_iff subIn subNet₂ p0 p1 hne φ).mpr hφR
   obtain ⟨bd, hbd, hsends⟩ := hAc
-  exact concreteOneChildWitness_ppt ρ (π.embedPair p0 p1 hne) (φ.embedPair p0 p1 hne)
-    (embedDummySim p0 p1 hne S) hdum A hparty hρ hρR hA hAR
+  let Φ_absorb : ℕ → PPTEnvBudget → PPTEnvBudget := fun κ r =>
+    let mid := gluePoly cA dA (κ + r.queries + r.reqLen + rcMid κ)
+    let mc := max 1 (minCap₁ κ)
+    let ch := gluePoly cP dP (κ + mid + mid + mc)
+    ⟨ch, ch, mc, r.auxLen⟩
+  exact concreteOneChildWitness ρ (π.embedPair p0 p1 hne) (φ.embedPair p0 p1 hne)
+    (embedDummySim p0 p1 hne S) hdum A Φ_absorb (fun _ r => r)
+    (p := ConcreteProfile.ofPPTBudget party control (pairEmbedCostExecCutSource party
+      (raw.sum (subIn.party.sum subNet₁)) control (compose ρ (π.embedPair p0 p1 hne))) minCap)
+    (t := ConcreteProfile.ofPPTBudget party control (Profile.execCut party
+      (raw.sum (subIn.party.sum subNet₂)) control (compose ρ (φ.embedPair p0 p1 hne))) minCap')
     ⟨hA.comp_of_replyBounded_cost (hS'.hybridSim party raw) hHR bd hbd
       fun p req s => hsends p req.2 s, trivial⟩
-    (fun C _ _ => ⟨adversaryCap_dummy _ _ _ _, ReplyCap.of_global _ C hπR'.routeCorrupt⟩)
-    (fun C _ hp => ⟨adversaryCap_compSim hHR hp.1,
-      ReplyCap.of_global _ C (hρR.hybridWrap.comp hφR'.routeCorrupt).routeCorrupt⟩)
+    (fun κ _ C _ _ hp => ⟨⟨adversaryCap_dummy _ _ _ _, ReplyCap.of_global _ C hπR'.routeCorrupt⟩,
+      le_rfl, habsP C (hcapP κ) (habsA C ((hcapA κ).trans hp.2.1) hp.2.2)⟩)
+    (fun κ _ C _ _ hp _ => ⟨⟨adversaryCap_compSim hHR hp.1.1,
+      ReplyCap.of_global _ C (hρR.hybridWrap.comp hφR'.routeCorrupt).routeCorrupt⟩,
+      (hmin κ).trans hp.2.1, hp.2.2⟩)
 
 /-- Asymptotic single-child `Profile.execCut` composition of a pair-embedded subroutine when
 `ρ, π, φ, S` are globally `Machine.IsReplyBounded`, accepting both `Profile.execCut` and uncapped

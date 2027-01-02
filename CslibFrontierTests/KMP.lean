@@ -115,7 +115,7 @@ example : "ababab".toList.HasPeriod 2 ∧
     ((isProperBorderLen_iff_hasPeriod (w := "ababab".toList) (k := 2)).mp
       ⟨by decide, by decide⟩).2
   have hper10 : "ababab".toList.HasPeriod 10 :=
-    List.hasPeriod_of_length_le "ababab".toList 10 (by decide)
+    List.HasPeriod.of_length_le (by decide)
   have hmin2 : minPeriod "ababab".toList = 2 := by
     have hsum := minPeriod_add_maxBorderLen "ababab".toList
     have hb : maxBorderLen "ababab".toList = 4 := by decide

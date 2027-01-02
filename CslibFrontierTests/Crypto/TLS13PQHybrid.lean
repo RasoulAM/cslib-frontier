@@ -118,6 +118,52 @@ theorem rfc10024_keyShare_reject_bad_len :
     decodeServerKeyShare .secP256r1MLKEM768 [0x01, 0x02] = none := by
   decide +kernel
 
+/-- Exact RFC 10024 §§4.1-4.2 key-share length enforcement for all three hybrid named groups:
+both `decodeClientKeyShare` and `decodeServerKeyShare` reject empty, 1-byte-undersized,
+1-byte-oversized (trailing byte), and cross-group oversized byte strings. -/
+theorem rfc10024_keyShare_exact_length_rejection :
+    (∀ g : HybridNamedGroup,
+      decodeClientKeyShare g [] = none ∧
+      decodeServerKeyShare g [] = none ∧
+      decodeClientKeyShare g (List.replicate (g.clientShareLen - 1) 0xAA) = none ∧
+      decodeServerKeyShare g (List.replicate (g.serverShareLen - 1) 0xBB) = none ∧
+      decodeClientKeyShare g (List.replicate (g.clientShareLen + 1) 0xCC) = none ∧
+      decodeServerKeyShare g (List.replicate (g.serverShareLen + 1) 0xDD) = none ∧
+      (decodeClientKeyShare g (List.replicate g.clientShareLen 0x11)).isSome = true ∧
+      (decodeServerKeyShare g (List.replicate g.serverShareLen 0x22)).isSome = true) ∧
+    decodeClientKeyShare .x25519MLKEM768 (List.replicate 1217 0x00) = none ∧
+    decodeClientKeyShare .x25519MLKEM768 (List.replicate 1249 0x00) = none ∧
+    decodeClientKeyShare .x25519MLKEM768 (List.replicate 1665 0x00) = none ∧
+    decodeClientKeyShare .secP256r1MLKEM768 (List.replicate 1250 0x00) = none ∧
+    decodeClientKeyShare .secP256r1MLKEM768 (List.replicate 1665 0x00) = none ∧
+    decodeClientKeyShare .secP384r1MLKEM1024 (List.replicate 1666 0x00) = none ∧
+    decodeServerKeyShare .x25519MLKEM768 (List.replicate 1121 0x00) = none ∧
+    decodeServerKeyShare .x25519MLKEM768 (List.replicate 1153 0x00) = none ∧
+    decodeServerKeyShare .x25519MLKEM768 (List.replicate 1665 0x00) = none ∧
+    decodeServerKeyShare .secP256r1MLKEM768 (List.replicate 1154 0x00) = none ∧
+    decodeServerKeyShare .secP256r1MLKEM768 (List.replicate 1665 0x00) = none ∧
+    decodeServerKeyShare .secP384r1MLKEM1024 (List.replicate 1666 0x00) = none := by
+  refine ⟨fun g => ?_, ?_⟩
+  · refine ⟨Option.not_isSome_iff_eq_none.mp (by
+        rw [decodeClientKeyShare_isSome_iff]
+        cases g <;> decide),
+      Option.not_isSome_iff_eq_none.mp (by
+        rw [decodeServerKeyShare_isSome_iff]
+        cases g <;> decide),
+      Option.not_isSome_iff_eq_none.mp (by
+        simp only [decodeClientKeyShare_isSome_iff, List.length_replicate]
+        cases g <;> decide),
+      Option.not_isSome_iff_eq_none.mp (by
+        simp only [decodeServerKeyShare_isSome_iff, List.length_replicate]
+        cases g <;> decide),
+      Option.not_isSome_iff_eq_none.mp (by simp),
+      Option.not_isSome_iff_eq_none.mp (by simp),
+      by simp, by simp⟩
+  · simp only [decodeClientKeyShare, decodeServerKeyShare, HybridNamedGroup.clientShareLen,
+      HybridNamedGroup.serverShareLen, HybridNamedGroup.pqPkLen, HybridNamedGroup.pqCtLen,
+      HybridNamedGroup.tradShareLen, List.length_replicate]
+    decide
+
 /-- Concrete RFC 10024 §4.1-4.2 `encodeClientKeyShare`/`decodeClientKeyShare` and
 `encodeServerKeyShare`/`decodeServerKeyShare` round-trip, concatenation-order (PQ-first for
 `X25519MLKEM768` vs Trad-first for `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`), and cross-group
@@ -717,6 +763,100 @@ theorem tls13Core_rfc8446_finishedKey_vector :
     some ks.serverFinishedKey.val ≠
       tls13ExpandLabelSHA256 sHTS (asciiBytes "finished") sha256EmptyHash 32 := by
   decide +kernel
+
+private def compositeZMod6TLS13Scheme :
+    TLS13Scheme (ZMod 6) 6 Unit Unit (ZMod 6) (ZMod 6) Unit Unit Unit where
+  g := 1
+  earlySecret := 0
+  emptyHash := 0
+  extractDH _ z := z
+  extractZero k := k
+  deriveFinishedKey k := k
+  expand k _ d := k + d
+  hash bs := (bs.length : ZMod 6)
+  digestBytes d := [⟨d.val, lt_trans d.val_lt (by decide)⟩]
+  digestBytes_injective _ _ h := ZMod.val_injective 6 (Fin.mk.inj (List.cons.inj h).1)
+  mac fk d := fk + d
+  sigKeyGen := pure ((), ())
+  sigSign _ _ := pure ()
+  sigVerify _ _ _ := true
+  serverEE := ()
+  serverCert := ()
+  wire :=
+    { encodeCH := fun ch => [⟨ch.ephemeralShare.val, lt_trans ch.ephemeralShare.val_lt (by decide)⟩]
+      encodeSH := fun sh => [⟨sh.ephemeralShare.val, lt_trans sh.ephemeralShare.val_lt (by decide)⟩]
+      encodeAux := fun _ => []
+      encodeSig := fun _ => []
+      encodeTag := fun k => [⟨k.val, lt_trans k.val_lt (by decide)⟩]
+      encodeCH_injective := fun ⟨_, a⟩ ⟨_, b⟩ h =>
+        congrArg (TLS13ClientHello.mk ()) (ZMod.val_injective 6 (Fin.mk.inj (List.cons.inj h).1))
+      encodeSH_injective := fun ⟨_, a⟩ ⟨_, b⟩ h =>
+        congrArg (TLS13ServerHello.mk ()) (ZMod.val_injective 6 (Fin.mk.inj (List.cons.inj h).1))
+      encodeAux_injective := fun _ _ _ => rfl
+      encodeSig_injective := fun _ _ _ => rfl
+      encodeTag_injective := fun _ _ h => ZMod.val_injective 6 (Fin.mk.inj (List.cons.inj h).1)
+      encodeCH_lt := fun _ => by simp
+      encodeSH_lt := fun _ => by simp
+      encodeAux_lt := fun _ => by simp
+      encodeSig_lt := fun _ => by simp
+      encodeTag_lt := fun _ => by simp }
+
+/-- RFC 8446 §§4.2.8.2, 7.4.2 / RFC 7748 §6.1 zero-share and low-order zero-DH rejection witness
+for `TLS13Scheme`: covers prime-order `ZMod 7` zero-share rejection (for arbitrary `Finished` tags)
+and nonzero `honestRun` exponents/DH, composite `ZMod 6` low-order `2 • 3 = 0` rejection even with
+nonzero peer shares and arbitrary `Finished` tags, and degenerate `g = 0` rejection. -/
+theorem tls13Core_zero_dh_rejection_witness :
+    let S := tls13SHA256WitnessScheme
+    let S0 : TLS13Scheme (ZMod 7) 7 Unit Unit Bytes32 Bytes32 Unit Unit Unit :=
+      { S with g := (0 : ZMod 7) }
+    let chHonest := S.clientInit () (3 : ZMod 7)
+    let chLow : TLS13ClientHello (ZMod 6) Unit := ⟨(), 3⟩
+    S.serverRespond () () (5 : ZMod 7) ⟨(), 0⟩ = pure none ∧
+    S.serverRespond () () (0 : ZMod 7) chHonest = pure none ∧
+    (∀ finished : Bytes32,
+      S.clientFinish () (3 : ZMod 7) chHonest ⟨⟨(), 0⟩, (), (), (), finished⟩ = none) ∧
+    (∀ finished : Bytes32,
+      S.clientFinish () (0 : ZMod 7) chHonest ⟨⟨(), 5⟩, (), (), (), finished⟩ = none) ∧
+    compositeZMod6TLS13Scheme.serverRespond () () (2 : ZMod 6) chLow = pure none ∧
+    (∀ finished : ZMod 6,
+      compositeZMod6TLS13Scheme.clientFinish () (2 : ZMod 6) chLow
+        ⟨⟨(), 3⟩, (), (), (), finished⟩ = none) ∧
+    ProbComp.eval S0.honestRun = PMF.pure ⟨none, none⟩ ∧
+    (∀ out ∈ (ProbComp.eval S.honestRun).support,
+      ∀ tS ksS, out.serverOutput = some (tS, ksS) →
+        ∃ x y : (ZMod 7)ˣ,
+          (x : ZMod 7) ≠ 0 ∧ (y : ZMod 7) ≠ 0 ∧
+          tS.fin.cv.ch.ephemeralShare = (x : ZMod 7) • S.g ∧
+          tS.fin.cv.sh.ephemeralShare = (y : ZMod 7) • S.g ∧
+          ((x : ZMod 7) * (y : ZMod 7)) • S.g ≠ 0 ∧
+          ksS = S.deriveKeySchedule (((x : ZMod 7) * (y : ZMod 7)) • S.g)
+            (S.hsHash tS.fin.cv.ch tS.fin.cv.sh) (S.apHash tS)) ∧
+    (∀ out ∈ (ProbComp.eval S.honestRun).support,
+      (∀ tS ksS, out.serverOutput = some (tS, ksS) →
+        tS.fin.cv.ch.ephemeralShare ≠ 0 ∧ tS.fin.cv.sh.ephemeralShare ≠ 0) ∧
+      (∀ tC ksC, out.clientOutput = some (tC, ksC) →
+        tC.fin.cv.ch.ephemeralShare ≠ 0 ∧ tC.fin.cv.sh.ephemeralShare ≠ 0)) ∧
+    (∀ out ∈ (ProbComp.eval S.honestRun).support,
+      ∃ tS ksS, out.serverOutput = some (tS, ksS) ∧ out.clientOutput = some (tS, ksS) ∧
+        tS.fin.cv.ch.ephemeralShare ≠ 0 ∧ tS.fin.cv.sh.ephemeralShare ≠ 0) ∧
+    (∀ {sk rS y ch fl tFull ks},
+      some (fl, tFull, ks) ∈ (ProbComp.eval (S.serverRespond sk rS y ch)).support →
+      ch.ephemeralShare ≠ 0 ∧ fl.sh.ephemeralShare ≠ 0 ∧ y • ch.ephemeralShare ≠ 0) ∧
+    (∀ {pk x ch fl res}, S.clientFinish pk x ch fl = some res →
+      fl.sh.ephemeralShare ≠ 0 ∧ x • fl.sh.ephemeralShare ≠ 0) :=
+  ⟨tls13SHA256WitnessScheme.serverRespond_eq_none_of_dh_zero () () 5 _ (smul_zero _),
+   tls13SHA256WitnessScheme.serverRespond_eq_none_of_dh_zero () () 0 _ (by simp),
+   fun _ => tls13SHA256WitnessScheme.clientFinish_eq_none_of_dh_zero () 3 _ _ (smul_zero _),
+   fun _ => tls13SHA256WitnessScheme.clientFinish_eq_none_of_dh_zero () 0 _ _ (by simp),
+   compositeZMod6TLS13Scheme.serverRespond_eq_none_of_dh_zero () () 2 _ (by decide),
+   fun _ => compositeZMod6TLS13Scheme.clientFinish_eq_none_of_dh_zero () 2 _ _
+     (show (2 : ZMod 6) • (3 : ZMod 6) = 0 by decide),
+   TLS13Scheme.honestRun_of_g_zero _ rfl,
+   tls13SHA256WitnessScheme.honestRun_nonzero_exponents_and_dh,
+   tls13SHA256WitnessScheme.honestRun_ephemeralShare_ne_zero,
+   tls13SHA256WitnessScheme.tls13_honest_agreement (by decide) (fun _ _ _ _ _ => rfl),
+   fun h => tls13SHA256WitnessScheme.ephemeralShare_ne_zero_of_mem_serverRespond h,
+   fun h => tls13SHA256WitnessScheme.ephemeralShare_ne_zero_of_clientFinish_eq_some h⟩
 
 private def tls13HybridSHA256WitnessScheme :
     TLS13HybridScheme Unit Unit Unit Bytes32 (ZMod 7) 7 Unit Unit Bytes32 Bytes32
@@ -1504,13 +1644,13 @@ theorem asymptotic_decoupled_length_witnesses
       Game.Indistinguishable
         (fun A n => ProbComp.eval (tls13HybridWordRealGame sampleLenKEMKG sampleLenKEMEnc
           (P256.p256GroupFamily.elGamalKeyGenProb fun _ => ())
-          (P256.p256GroupFamily.hashedElGamalEncapsProb (fun _ => List.replicate 256 false)
-            fun _ => ())
+          (P256.p256GroupFamily.hashedElGamalEncapsProb P256.p256DecodableGroupFamily.isElem
+            (fun _ => List.replicate 256 false) fun _ => ())
           zeroTranscriptHash extract expand A n))
         (fun A n => ProbComp.eval (tls13HybridWordIdealGame sampleLenKEMKG sampleLenKEMEnc
           (P256.p256GroupFamily.elGamalKeyGenProb fun _ => ())
-          (P256.p256GroupFamily.hashedElGamalEncapsProb (fun _ => List.replicate 256 false)
-            fun _ => ())
+          (P256.p256GroupFamily.hashedElGamalEncapsProb P256.p256DecodableGroupFamily.isElem
+            (fun _ => List.replicate 256 false) fun _ => ())
           id A n))
         (IsPPT encBool)) ∧
     (¬ ∃ H : P256.p256GroupFamily.Desc × List Bool → List Bool,
@@ -1545,7 +1685,9 @@ theorem asymptotic_decoupled_length_witnesses
     rcases henc with ⟨k, hk, rfl⟩
     rw [BitString.eval_sampleList] at hk
     exact BitString.length_of_mem_support_uniformList hk
-  refine ⟨fun hPQ => tls13HybridWord_ecdhePQ_bestOfBothWorlds (Or.inl hPQ) hExp hKG hEnc
+  refine ⟨fun hPQ => tls13HybridWord_ecdhePQ_bestOfBothWorlds
+      P256.p256DecodableGroupFamily.computableInPolyTime_isElem
+      P256.p256DecodableGroupFamily.isElem_eq_true_iff (Or.inl hPQ) hExp hKG hEnc
       (.const (List.replicate 256 false)) (.const ()) (fun _ _ => List.length_replicate)
       hTh hOut hLenN (fun _ _ => rfl),
     fun ⟨H, hH⟩ => by have h0 := hH 0 []; have h1 := hH 1 []; omega,
@@ -2613,8 +2755,11 @@ theorem schnorrGroups_handshake_efficiency_nonvacuity (p : SchnorrParam) :
     let tlsAdv : ∀ q : SchnorrParam, TLS13Scheme.TLS13FSAdversary
         (schnorrGroups.Carrier q.groupParameters) (BitString q.secParam) Unit Bool
         (BitString q.secParam) Unit Unit Unit Unit :=
-      fun _ => ⟨⟨fun _ ch => pure (ch, ()), fun _ fl => pure (fl, ())⟩,
-        fun _ _ out => pure (match out with | some (kc, _) => decide (kc = 0) | none => false)⟩
+      fun q =>
+        ⟨⟨fun _ ch => pure (ch, ()),
+          fun _ flOpt => pure
+            (flOpt.getD ⟨⟨0, schnorrGroups.generator q.groupParameters⟩, (), (), false, 0⟩, ())⟩,
+         fun _ _ out => pure (match out with | some (kc, _) => decide (kc = 0) | none => false)⟩
     let noiseAdv : ∀ q : SchnorrParam, NoiseXXScheme.NoiseXXFSAdversary
         (schnorrGroups.Carrier q.groupParameters) (schnorrGroups.order q.groupParameters)
         (BitString q.secParam) (BitString q.secParam)
@@ -2671,10 +2816,47 @@ theorem schnorrGroups_handshake_efficiency_nonvacuity (p : SchnorrParam) :
       fun ⟨_, _, _⟩ => by simp only [tlsAdv, map_pure]; rfl
   have hP2 : IsPPTOn tls13SchnorrCtx.encPhase2In encBits
       (fun x => let (st₁, fl) := x.val;
-        tls13SchnorrCtx.encPhase2Out x.param <$> (tlsAdv x.param).phase2 st₁ fl) :=
-    ((of_schnorrParamInput fun _ hv =>
-      encProd_mk (encProd_snd hv) (.const (encUnit ()))).isPPTOn).congr
-      fun ⟨_, _, _⟩ => by simp only [tlsAdv, map_pure]; rfl
+        tls13SchnorrCtx.encPhase2Out x.param <$> (tlsAdv x.param).phase2 st₁ fl) := by
+    have hp := encParamInput_param_polyTime schnorrGroups _
+      (fun q => encProd encUnit (encOption (tls13SchnorrCtx.encFl q))) .id'
+    have hopt := encProd_snd (encParamInput_val_polyTime schnorrGroups _
+      (fun q => encProd encUnit (encOption (tls13SchnorrCtx.encFl q))) .id')
+    have hz := encBitString_zero (computable_schnorrParam_sec.comp hp)
+    have hg := schnorrGroups.computableInPolyTime_encode_generator
+      ((encHandshakeParam_groupParameters_polyTime schnorrGroups .id').comp hp)
+    have hsh : ComputableInPolyTime (fun x => encTLS13ServerHello
+        (tls13SchnorrCtx.encG x.param) (tls13SchnorrCtx.encR x.param)
+        ⟨0, schnorrGroups.generator x.param.groupParameters⟩)
+        tls13SchnorrCtx.encPhase2In encBits :=
+      (encProd_mk hz hg).of_enc_eq fun _ => rfl
+    have hdef : ComputableInPolyTime (fun x => tls13SchnorrCtx.encFl x.param
+        ⟨⟨0, schnorrGroups.generator x.param.groupParameters⟩, (), (), false, 0⟩)
+        tls13SchnorrCtx.encPhase2In encBits :=
+      (encProd_mk hsh (encProd_mk (.const (encUnit ()))
+        (encProd_mk (.const (encUnit ()))
+          (encProd_mk (.const (encBool false)) hz)))).of_enc_eq fun _ => rfl
+    have hEmpty :=
+      (ListEncoding.isEmpty (enc₁ := encBool) (enc := encBits)).computableInPolyTime.comp hopt
+    have hTail : ComputableInPolyTime
+        (fun x => (encOption (tls13SchnorrCtx.encFl x.param) x.val.2).tail)
+        tls13SchnorrCtx.encPhase2In encBits :=
+      (ListEncoding.tail (enc₁ := encBool) (enc := encBits)).computableInPolyTime.comp hopt
+    have hNone := (hdef.prod
+      (ComputableInPolyTime.const (encOut := encBits) (encUnit ()))).encoding_comp.isPPTOn
+    have hSome := (hTail.prod
+      (ComputableInPolyTime.const (encOut := encBits) (encUnit ()))).encoding_comp.isPPTOn
+    exact (IsPPTOn.cond hEmpty hNone hSome).congr fun ⟨q, ⟨_, o⟩⟩ => by
+      cases o with
+      | none =>
+        simp only [Function.comp_apply, Turing.MultiTapeTM.encOption_none, List.isEmpty_nil,
+          ↓reduceIte, ProbComp.eval_pure, ProbComp.eval_map, PMF.pure_map, tlsAdv,
+          Option.getD_none]
+        rfl
+      | some fl =>
+        simp only [Function.comp_apply, Turing.MultiTapeTM.encOption_some, List.isEmpty_cons,
+          Bool.false_eq_true, ↓reduceIte, List.tail_cons, ProbComp.eval_pure, ProbComp.eval_map,
+          PMF.pure_map, tlsAdv, Option.getD_some]
+        rfl
   have hFSCont := isPPTOn_tls13FSCont tls13SchnorrCtx tlsAdv
     (isPPTOn_schnorrTLSPhase3.congr fun ⟨_, _, _, o⟩ => by
       dsimp only [tlsAdv]
@@ -2718,9 +2900,10 @@ theorem schnorrGroups_handshake_efficiency_nonvacuity (p : SchnorrParam) :
           BitString.ofList_ofFn, BitString.ofList_ofFn]) _⟩
 
 /-- Growing-parameter concrete forward-secrecy bound witness: connects `familySampleExp` with
-explicit sampling-loss term `δ = 1 / 2 ^ p.secParam` (`6 * δ < 1` for `p.secParam ≥ 3`,
-`8 * δ < 1` for `p.secParam ≥ 4`) to both `tls13_forwardSecrecy_adv_le` and
-`noiseXX_forwardSecrecy_adv_le` on any `p : SchnorrParam`. -/
+explicit sampling-loss term `δ = 1 / 2 ^ p.secParam` (`6 * δ + 6 / q` for TLS 1.3 accounting for
+unit-scalar sampling on prime order `q = schnorrGroups.order p.groupParameters`, and `8 * δ` for
+Noise XX, with `6 * δ < 1` for `p.secParam ≥ 3` and `8 * δ < 1` for `p.secParam ≥ 4`) to both
+`tls13_forwardSecrecy_adv_le` and `noiseXX_forwardSecrecy_adv_le` on any `p : SchnorrParam`. -/
 theorem schnorrGroups_forwardSecrecy_bounds (p : SchnorrParam)
     (A : TLS13Scheme.TLS13FSAdversary (schnorrGroups.Carrier p.groupParameters)
       (BitString p.secParam) Unit Bool (BitString p.secParam) Unit Unit Unit Unit)
@@ -2760,7 +2943,7 @@ theorem schnorrGroups_forwardSecrecy_bounds (p : SchnorrParam)
            (S₁.tls13ToHsExtractKDF samp A.toTLS13Mitm (S₁.tls13FSIdealCont A) k)) +
        PRF.advantage (fun k q => S₁.expand k q.1 q.2)
          (S₁.tls13ToHsExpandPRF samp A.toTLS13Mitm (S₁.tls13FSIdealCont A))) +
-      6 * δ) ∧
+      6 * δ + 6 / (schnorrGroups.order p.groupParameters : ℝ≥0)) ∧
     (Experiment.advantage (S₂.noiseXXFSExperiment B false) (S₂.noiseXXFSExperiment B true) ≤
       (ddhAdvantage (schnorrGroups.order p.groupParameters) S₂.g (S₂.noiseXXFSToDDH samp B false) +
        KeyDerivation.advantage (PMF.uniformOfFintype _) (fun _ => ())
@@ -2814,18 +2997,22 @@ theorem not_schnorrGroups_ddh_const_d23 :
     ¬ schnorrGroups.DDH (fun _ => PMF.pure (schnorrD23 : schnorrGroups.Desc)) :=
   PrimeOrderGroupFixture.not_ddh_const schnorrGroups schnorrD23
 
-private theorem tls13FS_adv_half {G : Type} [AddCommGroup G] {q : ℕ} [NeZero q] [Module (ZMod q) G]
+private theorem tls13FS_adv_half {G : Type} [AddCommGroup G] [DecidableEq G] {q : ℕ} [NeZero q]
+    [Module (ZMod q) G]
     (S : TLS13Scheme G q (BitString 1) Unit (BitString 1) (BitString 1) Unit Unit Bool)
-    (hkg : S.sigKeyGen = pure ((), ())) (hss : ∀ sk m, S.sigSign sk m = pure m.isEmpty)
+    (hg : S.g ≠ 0) (hkg : S.sigKeyGen = pure ((), ()))
+    (hss : ∀ sk m, S.sigSign sk m = pure m.isEmpty)
     (hsv : ∀ pk m σ, S.sigVerify pk m σ = decide (σ = m.isEmpty))
     (hExp : ∀ k l₁ l₂ d, S.expand k l₁ d = S.expand k l₂ d) :
+    let dummyFl : TLS13ServerFlight G (BitString 1) Unit Bool (BitString 1) :=
+      ⟨⟨0, S.g⟩, S.serverEE, S.serverCert, false, 0⟩
     let A : TLS13Scheme.TLS13FSAdversary G (BitString 1) Unit Bool (BitString 1)
         Unit Unit Unit Unit :=
-      ⟨⟨fun _ ch => pure (ch, ()), fun _ fl => pure (fl, ())⟩,
+      ⟨⟨fun _ ch => pure (ch, ()), fun _ flOpt => pure (flOpt.getD dummyFl, ())⟩,
         fun _ _ out => pure (match out with | some (kc, ks) => decide (kc = ks) | none => false)⟩
     Experiment.advantage (S.tls13FSExperiment A false) (S.tls13FSExperiment A true) =
       (1 / 2 : ℝ≥0) := by
-  intro A
+  intro dummyFl A
   let mkFl (x y : ZMod q) (rC rS : BitString 1) :
       TLS13ServerFlight G (BitString 1) Unit Bool (BitString 1) :=
     let ch : TLS13ClientHello _ _ := ⟨rC, x • S.g⟩
@@ -2835,24 +3022,40 @@ private theorem tls13FS_adv_half {G : Type} [AddCommGroup G] {q : ℕ} [NeZero q
     let tag := S.mac (S.deriveFinishedKey sHTS)
       (S.finHash ⟨⟨ch, sh, S.serverEE, S.serverCert⟩, sig⟩)
     ⟨sh, S.serverEE, S.serverCert, sig, tag⟩
-  have hcf : ∀ (x y : ZMod q) (rC rS : BitString 1),
-      ∃ tFull ksC, S.clientFinish () x ⟨rC, x • S.g⟩ (mkFl x y rC rS) = some (tFull, ksC) ∧
+  have hGood (x y : (ZMod q)ˣ) :
+      ¬ ((x : ZMod q) • S.g = 0 ∨ (y : ZMod q) • S.g = 0 ∨
+        (y : ZMod q) • ((x : ZMod q) • S.g) = 0) :=
+    not_or.mpr ⟨x.isUnit.smul_eq_zero.not.mpr hg,
+      not_or.mpr ⟨y.isUnit.smul_eq_zero.not.mpr hg,
+        y.isUnit.smul_eq_zero.not.mpr (x.isUnit.smul_eq_zero.not.mpr hg)⟩⟩
+  have hcf : ∀ (x y : (ZMod q)ˣ) (rC rS : BitString 1),
+      ∃ tFull ksC, S.clientFinish () (x : ZMod q) ⟨rC, (x : ZMod q) • S.g⟩
+          (mkFl (x : ZMod q) (y : ZMod q) rC rS) = some (tFull, ksC) ∧
         ksC.clientAppTrafficSecret = ksC.serverAppTrafficSecret := by
     intro x y rC rS
-    have hdh : x • (y • S.g) = y • (x • S.g) := by rw [smul_smul, smul_smul, mul_comm]
-    refine ⟨⟨⟨⟨⟨rC, x • S.g⟩, (mkFl x y rC rS).sh, S.serverEE, S.serverCert⟩,
-        (mkFl x y rC rS).certVerify⟩, (mkFl x y rC rS).finished⟩,
-      S.deriveKeySchedule (x • (y • S.g)) (S.hsHash ⟨rC, x • S.g⟩ ⟨rS, y • S.g⟩)
-        (S.apHash ⟨⟨⟨⟨rC, x • S.g⟩, (mkFl x y rC rS).sh, S.serverEE, S.serverCert⟩,
-          (mkFl x y rC rS).certVerify⟩, (mkFl x y rC rS).finished⟩), ?_,
+    have hY : (y : ZMod q) • S.g ≠ 0 := y.isUnit.smul_eq_zero.not.mpr hg
+    have hYX : (y : ZMod q) • ((x : ZMod q) • S.g) ≠ 0 :=
+      y.isUnit.smul_eq_zero.not.mpr (x.isUnit.smul_eq_zero.not.mpr hg)
+    have hdh : (x : ZMod q) • ((y : ZMod q) • S.g) = (y : ZMod q) • ((x : ZMod q) • S.g) := by
+      rw [smul_smul, smul_smul, mul_comm]
+    refine ⟨⟨⟨⟨⟨rC, (x : ZMod q) • S.g⟩, (mkFl (x : ZMod q) (y : ZMod q) rC rS).sh, S.serverEE,
+          S.serverCert⟩,
+        (mkFl (x : ZMod q) (y : ZMod q) rC rS).certVerify⟩,
+        (mkFl (x : ZMod q) (y : ZMod q) rC rS).finished⟩,
+      S.deriveKeySchedule ((x : ZMod q) • ((y : ZMod q) • S.g))
+        (S.hsHash ⟨rC, (x : ZMod q) • S.g⟩ ⟨rS, (y : ZMod q) • S.g⟩)
+        (S.apHash ⟨⟨⟨⟨rC, (x : ZMod q) • S.g⟩, (mkFl (x : ZMod q) (y : ZMod q) rC rS).sh,
+          S.serverEE, S.serverCert⟩,
+          (mkFl (x : ZMod q) (y : ZMod q) rC rS).certVerify⟩,
+          (mkFl (x : ZMod q) (y : ZMod q) rC rS).finished⟩), ?_,
       hExp _ .cApTraffic .sApTraffic _⟩
-    simp only [TLS13Scheme.clientFinish, TLS13Scheme.deriveKeySchedule, mkFl, hsv, hdh,
-      decide_true, Bool.true_and, ↓reduceIte]
+    simp only [TLS13Scheme.clientFinish, TLS13Scheme.deriveKeySchedule, mkFl, hsv, hdh, hY, hYX,
+      or_self, ↓reduceIte, decide_true, Bool.true_and]
   have hreal : ProbComp.eval (S.tls13FSExperiment A false) true = 1 := by
     have hpmf : ProbComp.eval (S.tls13FSExperiment A false) = PMF.pure true := by
       simp only [TLS13Scheme.tls13FSExperiment, TLS13Scheme.clientInit, TLS13Scheme.serverRespond,
-        A, hkg, hss, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-        PMF.pure_bind]
+        A, hkg, hss, hGood, Bool.false_eq_true, ↓reduceIte, Option.map_some, Option.getD_some,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
       refine (congrArg (PMF.bind _) (funext fun x => congrArg (PMF.bind _) (funext fun y =>
         congrArg (PMF.bind _) (funext fun rC => congrArg (PMF.bind _) (funext fun rS => by
           obtain ⟨_, _, h1, h2⟩ := hcf x y rC rS
@@ -2868,7 +3071,8 @@ private theorem tls13FS_adv_half {G : Type} [AddCommGroup G] {q : ℕ} [NeZero q
         ProbComp.eval (ProbComp.uniform (BitString 1 × BitString 1) >>= fun k =>
           pure (decide (k.1 = k.2))) := by
       simp only [TLS13Scheme.tls13FSExperiment, TLS13Scheme.clientInit, TLS13Scheme.serverRespond,
-        A, hkg, hss, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+        A, hkg, hss, hGood, ↓reduceIte, Option.map_some, Option.getD_some, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.pure_bind]
       refine (congrArg (PMF.bind _) (funext fun x => congrArg (PMF.bind _) (funext fun y =>
         congrArg (PMF.bind _) (funext fun rC => congrArg (PMF.bind _) (funext fun rS =>
           show _ = ProbComp.eval (ProbComp.uniform (BitString 1) >>= fun kc =>
@@ -2890,15 +3094,20 @@ private theorem tls13FS_adv_half {G : Type} [AddCommGroup G] {q : ℕ} [NeZero q
 checking `kc = ks` achieves exact forward-secrecy distinguishing advantage `1 / 2 > 0`. -/
 theorem tls13FS_degenerate_adv_half :
     let p : SchnorrParam := ⟨1, schnorrD23⟩
+    let dummyFl : TLS13ServerFlight (schnorrGroups.Carrier p.groupParameters)
+        (BitString 1) Unit Bool (BitString 1) :=
+      ⟨⟨0, (tls13SchnorrScheme p).g⟩, (tls13SchnorrScheme p).serverEE,
+        (tls13SchnorrScheme p).serverCert, false, 0⟩
     let A : TLS13Scheme.TLS13FSAdversary (schnorrGroups.Carrier p.groupParameters)
         (BitString 1) Unit Bool (BitString 1) Unit Unit Unit Unit :=
-      ⟨⟨fun _ ch => pure (ch, ()), fun _ fl => pure (fl, ())⟩,
+      ⟨⟨fun _ ch => pure (ch, ()), fun _ flOpt => pure (flOpt.getD dummyFl, ())⟩,
         fun _ _ out => pure (match out with | some (kc, ks) => decide (kc = ks) | none => false)⟩
     Experiment.advantage
       ((tls13SchnorrScheme p).tls13FSExperiment A false)
       ((tls13SchnorrScheme p).tls13FSExperiment A true) = (1 / 2 : ℝ≥0) :=
-  tls13FS_adv_half (tls13SchnorrScheme ⟨1, schnorrD23⟩) rfl (fun _ _ => rfl) (fun _ _ _ => rfl)
-    (fun _ _ _ _ => rfl)
+  tls13FS_adv_half (tls13SchnorrScheme ⟨1, schnorrD23⟩)
+    (schnorrGroups.generator_ne_zero schnorrD23)
+    rfl (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ _ => rfl)
 
 /-- Negative non-triviality witness for `noiseXXFSExperiment`: on
 `noiseSchnorrScheme ⟨1, schnorrD23⟩` (whose `splitOp` outputs `(ck, ckᶜ)`), checking

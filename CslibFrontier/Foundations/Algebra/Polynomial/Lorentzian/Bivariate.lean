@@ -291,7 +291,7 @@ theorem newton_ultraLogConcave_of_splits {d : ℕ} {p : Polynomial ℝ}
             (bivHomog S.card (S.map fun r => Polynomial.X - Polynomial.C r).prod.coeff) := by
         intro S
         induction S using Multiset.induction_on with
-        | empty =>
+        | zero =>
           intro _
           simpa only [Multiset.card_zero, Multiset.map_zero, Multiset.prod_zero, map_one] using
             hC_lor 0 zero_le_one

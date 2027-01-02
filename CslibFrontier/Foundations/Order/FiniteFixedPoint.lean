@@ -36,6 +36,9 @@ point within `n` iterations, without requiring `Fintype α`.
   cardinality at most `n` reaches a fixed point after `n` iterations.
 * `Finset.iterate_fixed_of_subset`: an extensive map on `Finset α` preserving subsets of `U`
   reaches a fixed point after `U.card` iterations from any `s₀ ⊆ U`.
+* `Cslib.ForMathlib.Finset.mem_iterate_card_iff`: a predicate preserved by an extensive map,
+  and contained in every closed set, holds exactly on the closure of `∅` reached after
+  `Fintype.card α` steps.
 -/
 
 public section
@@ -124,3 +127,29 @@ theorem iterate_fixed_of_subset {f : Finset α → Finset α} {s₀ U : Finset �
   exact iterate_fixed_of_card_le hf (card_le_card (hsub _))
 
 end Finset
+
+namespace Cslib.ForMathlib.Finset
+
+variable {α : Type*}
+
+/-- If an extensive map `F` on `Finset α` turns sets of elements satisfying `P` into such sets,
+and every `F`-closed set contains all elements satisfying `P`, then `P` holds exactly on
+`F^[Fintype.card α] ∅`, the closure of `∅` under `F`. -/
+theorem mem_iterate_card_iff [Fintype α] {F : Finset α → Finset α} (hF : ∀ X, X ⊆ F X)
+    {P : α → Prop} (hs : ∀ X : Finset α, (∀ x ∈ X, P x) → ∀ x ∈ F X, P x)
+    (hc : ∀ X, F X ⊆ X → ∀ x, P x → x ∈ X) (x : α) :
+    x ∈ F^[Fintype.card α] ∅ ↔ P x := by
+  have key : ∀ k, ∀ x ∈ F^[k] ∅, P x := by
+    intro k
+    induction k with
+    | zero => simp
+    | succ k ih =>
+      rw [Function.iterate_succ_apply']
+      exact hs _ ih
+  refine ⟨key _ x, fun hx => hc _ ?_ x hx⟩
+  have := Finset.iterate_fixed_of_subset (U := Finset.univ) hF (fun _ _ => Finset.subset_univ _)
+    (Finset.empty_subset _)
+  rw [Finset.card_univ] at this
+  exact this.le
+
+end Cslib.ForMathlib.Finset

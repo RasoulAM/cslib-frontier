@@ -523,6 +523,38 @@ class GuideSelectionTests(unittest.TestCase):
         self.assertEqual(res_b.returncode, 0, res_b.stderr)
         self.assertEqual(parse_outputs(out_b), {"check": "true", "render": "false"})
 
+    def test_sharded_bib_and_sources_parity(self):
+        for name, path in (
+            ("monolith_bib", "references.bib"),
+            ("shard_bib", "bib/crypto.bib"),
+            ("monolith_sources", "manual/sources.md"),
+            ("shard_sources", "manual/sources/crypto.md"),
+        ):
+            checkout, base, _ = self.make_repo(
+                self.base_tree(),
+                head_writes={path: "entry\n"},
+                name=name,
+            )
+            res, out = self.run_selector(checkout, base)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(parse_outputs(out), {"check": "false", "render": "false"}, path)
+
+        for name, bad_path in (
+            ("nested_bib", "bib/sub/crypto.bib"),
+            ("hidden_bib", "bib/.hidden.bib"),
+            ("lean_in_bib", "bib/Bad.lean"),
+            ("nested_sources", "manual/sources/sub/crypto.md"),
+            ("hidden_sources", "manual/sources/.hidden.md"),
+        ):
+            checkout, base, _ = self.make_repo(
+                self.base_tree(),
+                head_writes={bad_path: "entry\n"},
+                name=name,
+            )
+            res, out = self.run_selector(checkout, base)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(parse_outputs(out), {"check": "true", "render": "false"}, bad_path)
+
 
 if __name__ == "__main__":
     unittest.main()

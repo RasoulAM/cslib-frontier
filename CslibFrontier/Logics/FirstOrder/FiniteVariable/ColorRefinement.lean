@@ -262,7 +262,7 @@ private theorem partialIsoOn_graph_insert_iff {S : Set (Fin 2)} {a : Fin 2 → V
     Function.update_of_ne (fin_two_add_one_ne p) d b
   constructor
   · intro h hp1
-    have h1 := h p (Set.mem_insert p S) (p + 1) (Set.mem_insert_of_mem p hp1)
+    have h1 := h p (Set.mem_insert_self p S) (p + 1) (Set.mem_insert_of_mem p hp1)
     rw [Function.update_self, Function.update_self, hupd_a, hupd_b] at h1
     exact ⟨h1.1, (G.adj_comm _ _).trans (h1.2.trans (H.adj_comm _ _))⟩
   · intro h i hi j hj
@@ -337,7 +337,7 @@ theorem bijPebbleWinsForever_sum_right {R : Type*} (K : SimpleGraph R) {k : ℕ}
       refine ⟨insert j T, Function.update a' j x, Function.update b' j (f x), fun i hi => ?_,
         hJ.genPebbleWinsForever (hf x), fun i hi => ?_⟩
       · rcases eq_or_ne i j with rfl | hij
-        · exact Set.mem_insert _ _
+        · exact Set.mem_insert_self _ _
         · exact Set.mem_insert_of_mem _ (hsub ⟨Set.mem_of_mem_insert_of_ne hi.1 hij, by
             simpa [hij] using hi.2⟩)
       · rcases eq_or_ne i j with rfl | hij
@@ -409,7 +409,7 @@ theorem bijPebbleWins_graph_iff (m : ℕ) (S : Set (Fin 2)) (a : Fin 2 → V) (b
         constructor
         · rintro ⟨f, hf⟩
           refine ⟨f, fun c => ⟨(hf c).1.1, (hf c).1.2, ?_⟩⟩
-          have hpc := (hf c).2.1 p (Set.mem_insert p S)
+          have hpc := (hf c).2.1 p (Set.mem_insert_self p S)
           rwa [Function.update_self, Function.update_self] at hpc
         · rintro ⟨f, hf⟩
           have hhist : G.colorHistogram (fun _ => ()) m = H.colorHistogram (fun _ => ()) m := by

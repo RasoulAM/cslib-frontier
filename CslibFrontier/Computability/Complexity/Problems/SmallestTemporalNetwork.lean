@@ -81,6 +81,8 @@ constraints.
 * `Cslib.Complexity.TemporalNetwork.IsEquivalentPart`: some of the entries, with the same schedules.
 * `Cslib.Complexity.TemporalNetwork.numEntries`: the number of entries.
 * `Cslib.Complexity.TemporalNetwork.smallestPart`: the promise problem.
+* `Cslib.Complexity.TemporalNetwork.matrixTable` and `Cslib.Complexity.TemporalNetwork.matrixImpl`:
+  single-pass `Std.HashMap` table and closure-sharing `@[csimp]` implementation of `matrix`.
 
 ## Main results
 
@@ -89,6 +91,8 @@ constraints.
   `Cslib.Complexity.TemporalNetwork.equivalentPart_npHard`: so are the two decision problems.
 * `Cslib.Complexity.TemporalNetwork.minimumEquivalentDigraph_polyTimeReducible_equivalentPart`: the
   reduction, for parts with the same schedules.
+* `Cslib.Complexity.TemporalNetwork.matrix_eq_matrixImpl`: unconditional `@[csimp]` equivalence
+  between `matrix` and `matrixImpl`.
 
 ## References
 
@@ -188,6 +192,87 @@ theorem matrix_eq_top (h : ∀ c ∈ N.constraints, ¬ (c.source = i.val ∧ c.t
   simpa using h
 
 end Matrix
+
+private def matrixTableLoop (K : Type*) [IntCast K] [LinearOrder K]
+    (acc : Std.HashMap (ℕ × ℕ) K) : List TemporalConstraint → Std.HashMap (ℕ × ℕ) K
+  | [] => acc
+  | c :: cs =>
+    let k := (c.source, c.target)
+    let b : K := c.bound
+    let acc' := match acc[k]? with
+      | none => acc.insert k b
+      | some prev => if b < prev then acc.insert k b else acc
+    matrixTableLoop K acc' cs
+
+/-- Single-pass `Std.HashMap` table mapping each constraint pair `(source, target)` to its minimum
+cast bound in `K`. Built in one pass over `N.constraints` via `Std.HashMap.emptyWithCapacity` so
+compiled queries to `TemporalNetwork.matrix` avoid rescanning `N.constraints`. Kept unexposed
+(opaque to `rfl` across strict `module` boundaries) and `@[noinline]` so partially applied calls
+evaluate the table once. -/
+@[noinline] def matrixTable (K : Type*) [IntCast K] [LinearOrder K] (N : TemporalNetwork) :
+    Std.HashMap (ℕ × ℕ) K :=
+  matrixTableLoop K (Std.HashMap.emptyWithCapacity N.constraints.length) N.constraints
+
+/-- Closure-sharing `Std.HashMap`-backed implementation of `TemporalNetwork.matrix` (wired via
+`@[csimp]`). Binds `N.matrixTable K` once before serving `(i, j)` lookups in expected `O(1)` time
+under `Std.HashMap` hashing. Across strict `module` boundaries, this `@[expose, macro_inline]`
+wrapper unfolds by `rfl` only to `fun i j => match (N.matrixTable K)[(i.val, j.val)]? with ...`,
+while `matrixTable` remains unexposed and opaque to `rfl`. -/
+@[expose, macro_inline] def matrixImpl (K : Type*) [IntCast K] [LinearOrder K]
+    (N : TemporalNetwork) : {v // v ∈ N.points} → {v // v ∈ N.points} → WithTop K :=
+  have tbl := N.matrixTable K
+  fun i j =>
+    match tbl[(i.val, j.val)]? with
+    | some b => (b : WithTop K)
+    | none => ⊤
+
+private theorem matrixTableLoop_getElem? {K : Type*} [IntCast K] [LinearOrder K] (p : ℕ × ℕ) :
+    ∀ (acc : Std.HashMap (ℕ × ℕ) K) (cs : List TemporalConstraint),
+      (match (matrixTableLoop K acc cs)[p]? with | some b => (b : WithTop K) | none => ⊤) =
+        min (match acc[p]? with | some b => (b : WithTop K) | none => ⊤)
+          ((cs.filter fun c => c.source = p.1 ∧ c.target = p.2).map
+            fun c => (c.bound : K)).minimum
+  | acc, [] => by
+    simp only [matrixTableLoop, List.filter_nil, List.map_nil, List.minimum_nil,
+      min_eq_left le_top]
+  | acc, c :: cs => by
+    rw [matrixTableLoop, matrixTableLoop_getElem?]
+    by_cases h : c.source = p.1 ∧ c.target = p.2
+    · have hp : (c.source, c.target) = p := Prod.ext h.1 h.2
+      simp only [List.filter_cons, decide_eq_true h, ↓reduceIte, List.map_cons,
+        List.minimum_cons, ← min_assoc]
+      congr 1
+      rw [← hp]
+      cases hacc : acc[(c.source, c.target)]? with
+      | none =>
+        simp only [Std.HashMap.getElem?_insert, beq_self_eq_true, ↓reduceIte,
+          min_eq_right le_top]
+      | some prev =>
+        by_cases hlt : (c.bound : K) < prev
+        · simp only [hlt, ↓reduceIte, Std.HashMap.getElem?_insert, beq_self_eq_true,
+            ← WithTop.coe_min, min_eq_right hlt.le]
+        · simp only [hlt, ↓reduceIte, hacc, ← WithTop.coe_min, min_eq_left (not_lt.mp hlt)]
+    · have hne : (c.source, c.target) ≠ p := fun heq =>
+        h ⟨congrArg Prod.fst heq, congrArg Prod.snd heq⟩
+      have hbeq : ((c.source, c.target) == p) = false := beq_false_of_ne hne
+      simp only [List.filter_cons, decide_eq_false h, Bool.false_eq_true, ↓reduceIte]
+      congr 1
+      cases acc[(c.source, c.target)]? with
+      | none =>
+        simp only [Std.HashMap.getElem?_insert, hbeq, Bool.false_eq_true, ↓reduceIte]
+      | some prev =>
+        by_cases hlt : (c.bound : K) < prev
+        · simp only [hlt, ↓reduceIte, Std.HashMap.getElem?_insert, hbeq, Bool.false_eq_true]
+        · simp only [hlt, ↓reduceIte]
+
+/-- Unconditional `@[csimp]` equivalence replacing `TemporalNetwork.matrix` with its
+closure-sharing `Std.HashMap` implementation `TemporalNetwork.matrixImpl`. -/
+@[csimp] theorem matrix_eq_matrixImpl : @matrix = @matrixImpl := by
+  funext K _ _ N i j
+  have h := matrixTableLoop_getElem? (K := K) (i.val, j.val)
+    (Std.HashMap.emptyWithCapacity N.constraints.length) N.constraints
+  simpa only [matrixImpl, matrixTable, Std.HashMap.getElem?_emptyWithCapacity,
+    min_eq_right le_top, matrix] using h.symm
 
 section Part
 

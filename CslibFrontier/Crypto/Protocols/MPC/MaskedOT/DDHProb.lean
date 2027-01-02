@@ -904,10 +904,10 @@ theorem isPPT_roundEnvToDDHDistinguisher {E : F.DDHOTReceiverRoundEnv} (hE : E.I
       (congrArg W (F.ddhOTReceiverGuessWords_eq x c.inputs c.state bBits rBits sBits))
       (hWeq ⟨x.secParam, x.groupParameters, c.state, _, _⟩).symm)
 
-/-- Under `F.DDH setup`, every uniform strict-PPT two-stage receiver round environment
-`E : F.DDHOTReceiverRoundEnv` has negligible advantage between the ideal round game (with
-`S₂ n d {1} = F.ddhOTReceiverSimProb n d`) and the real round game of `F.ddhOTProbProtocol`.
-Step toward [LindellPinkas2009], Theorem 7 (#6045), not the cited result. -/
+/-- Step toward [LindellPinkas2009], Theorem 7 (#6045), not the cited result: under `F.DDH setup`,
+every uniform strict-PPT two-stage receiver round environment `E : F.DDHOTReceiverRoundEnv` has
+negligible advantage between the ideal round game (with `S₂ n d {1} = F.ddhOTReceiverSimProb n d`)
+and the real round game of `F.ddhOTProbProtocol`. -/
 theorem DDH.negligible_bind_roundGame_ddhOTProb {F : PrimeOrderGroupFamily}
     {setup : ℕ → PMF F.Desc} (hDDH : F.DDH setup)
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →

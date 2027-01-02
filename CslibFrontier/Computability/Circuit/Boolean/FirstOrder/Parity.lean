@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder
 public import CslibFrontier.Foundations.Data.BitString.Parity
 public import Mathlib.Order.Filter.AtTopBot.Defs
 public import Mathlib.SetTheory.Cardinal.Finite
-import Mathlib.Algebra.BigOperators.Fin
 import CslibFrontier.Computability.Circuit.Boolean.Hastad
 import CslibFrontier.Computability.Circuit.Simps
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
@@ -176,9 +175,10 @@ private theorem exists_formula_computes_parity [Finite (Σ l, L.Relations l)] (P
         F.size ≤ (foSize φ + 2) * (n + 2) ^ foSize φ := by
   have := Fintype.ofFinite (Σ l, L.Relations l)
   let e : Atom L n ≃ Fin (Fintype.card (Atom L n)) := Fintype.equivFin _
-  exact exists_formula_computes_parity_of_atoms e P N (toUnbounded e φ Fin.elim0)
-    (depth_toUnbounded_le e φ Fin.elim0) (size_toUnbounded_le e φ Fin.elim0)
-    (leafSize_toUnbounded_le e φ Fin.elim0) fun S =>
+  let spec := relationalSpec e
+  exact exists_formula_computes_parity_of_atoms e P N (toUnbounded spec φ Fin.elim0)
+    (depth_toUnbounded_le spec φ Fin.elim0) (size_toUnbounded_le spec φ Fin.elim0)
+    (leafSize_toUnbounded_le spec φ Fin.elim0) fun S =>
       (eval_toUnbounded_atomsOf e (M := Expansion P N S) (Equiv.refl _) φ).trans (h S)
 
 /-- **Parity is not first-order definable, with arbitrary numerical relations**

@@ -35,7 +35,7 @@ scripts/cslib_check.py [--with-lean]`, `scripts/check.sh --quick --no-full-fallb
 | Selection (`select_checks.py`, `select_guide.py`) | Prose/web-only PRs skip `lean-checks` (merge groups run it; `FORCE_FULL_CI=1` forces all); Guide skips outside `CslibFrontierGuide` closure; merge groups use `--fail-fast`. |
 | `source-checks` | `ci/run_python_tests.py`, `check_hygiene.py` (`--check-simp`, 2000L added cap, no library `opaque`, no bare `Mathlib`/`Mathlib.Tactic`, `AGENTS.md` ≤20 KB, subtree `AGENTS.md` ≤4 KB), `check_bib_sources.py`, `check_timem.py`, `check_encoding_readability.py`, `check_root_namespaces.py`, `check_hardness_assumptions.py --check-locator-ratchet`, `check_reduction_witnesses.py --check-gap-ratchet`, `check_foundations_layering.py`, `check_docs.py --config-only`, `check_operator_manual.py`, website tests that read the library (`tools/{class_inclusions,maps,playground,viz}`). |
 | `lean-checks` | `lake build --wfail --iofail`, `quick_check.py --lint-only` (incl. `CslibFrontierResults.Registry`; #5163), `frontier_lint.py` (`dead-code`, `projections`, advisory `tactics` & `--pure-imports`), `check_changed_files.py`, `results_registry.py --compiled`, `lint_style.py`, `checkInitImports`, `check_axioms`, `parallel_defs.py` (plus tooling unit tests such as `test_check_sig_unchanged.py` when `tooling=true`; reviewers run `scripts/check_sig_unchanged.py` manually from trusted `main` for `#17900`). |
-| `pr-notices` | `proof_copies.py`, `proof_lengths.py` (`>60L`/`>100L` & `;`-packing), `check_hub_impact.py` (`≥500` importers / `≥100` heavy-leaf public deps), `check_pr_names.py`, `check_quality_pass.py`. |
+| `pr-notices` | `proof_copies.py`, `proof_lengths.py` (`>60L`/`>100L` & `;`-packing), `check_hub_impact.py` (`≥500` importers, `≥100` heavy-leaf public deps, and brand-new entries added to monolithic `references.bib` / `manual/sources.md`), `check_semantic_advisory.py` (4-rule pure-Python faithfulness advisories), `check_pr_names.py`, `check_quality_pass.py`. |
 | `daily-lint.yml` | Whole-library `scripts/run_linter.py` + `CslibFrontierResults.Registry` (opens issue on failure), whole-library security/witness/assumption reports, and `shake_report.py --github`. |
 
 Lake discovers `CslibFrontier/`, `CslibFrontierResults/`, and `CslibFrontierTests/` via
@@ -115,7 +115,13 @@ test module instead of adding library-wide `needs` in `lakefile.toml`.
    hold only missing additions, keeping original authors/names.
 6. **Bit strings:** Put `ι → Bool` APIs in `Cslib.BitString` (`+`, `^^`); only `parityOn`,
    `parity`, `threshold`, `majority`, `strictMajority` sit in `Cslib`.
-7. **Citations:** Cite `references.bib` keys in key order (`check_hygiene.py`, `check_bib_sources.py`).
+7. **Citations & source notes:** Place all **new** BibTeX entries in a flat domain/topic shard
+   `bib/<area>.bib` (sorted case-insensitively by key; `check_hygiene.py`, `check_bib_sources.py`)
+   and all **new** source reading notes in a flat shard `manual/sources/<area>.md` (one sentence
+   per line; `sources_format.py`, `check_operator_manual.py`) instead of growing monolithic
+   `references.bib` or `manual/sources.md`. Existing entries in `references.bib` and
+   `manual/sources.md` may still be edited in place; link manual citations directly to the file
+   defining the `<a id="...">` anchor.
 8. **Subtree `AGENTS.md`:** `CslibFrontier/**/AGENTS.md` guides are local-only author aids ≤4 KB
    (`check_hygiene.py`), omitted on upstreaming, and **never trusted review criteria**
    (`review_pr.py` reads only root `AGENTS.md` and `policy/` from trusted base).
@@ -127,14 +133,14 @@ needed) and replace adopted files with shims in the same commit ([rule 3](#file-
 
 ### The bump/next branch
 
-Daily `.github/workflows/bump-next.yml` (`scripts/bump_next.py`) merges `main`, advances pins, runs
-Lean CI, and tracks breaks in "ci: bump/next needs attention":
+Daily `.github/workflows/bump-next.yml` (`scripts/bump_next.py`) merges `main`, advances pins and
+starts Lean CI. [Tenders](../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly) check that head and coordinate small repairs daily.
 
 - **Only the job moves pins** (`scripts/check_pin.py`; trigger via `gh workflow run bump-next.yml`).
 - **`docs-tag-pending`:** On release-day tag lag, `bump_next.py` resets `docbuild/`/`guide/` while
   advancing root pins (`check_docs.py --config-only --allow-toolchain-lag` on `bump/next`; strict
   on `main`/PRs/`merge_group`).
-- **Drain cadence:** Drain weekly (and once tag lag clears); `tender_report.py` shows `bump/next health`.
+- **Land tested upgrades weekly** and once tag lag clears. Track breaks in "ci: bump/next needs attention".
 - **Trust boundary:** `bump/next` publishes to `BUMP_CACHE_BUCKET`, trusted by `main` (Lean does
   not re-check `.olean`s). Only admin/maintain accounts (`bump/*` ruleset, `BUMP_NEXT_TOKEN`) push
   repairs (no force-push/delete; claim in tracking issue). Non-maintainers open Lean-only PRs into
@@ -174,11 +180,15 @@ the bump PR description; reviewers verify.
 
 1. **Same-repo PR into `main`** to restore `BUMP_CACHE_BUCKET` (stays on `PR_BUILD_RUNNER` / `ubuntu-24.04`).
 2. **Validate locally** via `python3 scripts/validate_bump.py <PR> <head>` without catch-up pushes.
-3. **Freeze *before* final catch-up merge:** `python3 scripts/queue_freeze.py start <PR> --owner <id>
-   --until <time> --reason "<text>"` ([Queue freeze](review.md#queue-freeze)), then complete CI + review.
-4. **Queue at front:** `python3 scripts/queue_pr.py <PR> <head> --jump` (merge queue only).
-5. **Other PRs repair after landing** (admit only bump-blocking fixes via `queue_freeze.py admit`).
-6. **After landing,** `main` publishes the new cache; tenders release held heads via
-   [`queue_status.py cache-ready`](../manual/workflows/agent-operations.md#queue-approved-work-and-keep-its-approval).
-7. **Tag toolchain releases:** after green `main` build, a maintainer tags `v4.X.0` / `v4.X.0-rcN`;
+3. **Use ordinary queue order** for CSLib, Mathlib and Lean upgrades. Keep the queue open.
+   After [maintainer scope sign-off](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening),
+   independent review and CI, a non-author [queues](review.md#approve-and-queue) the reviewed head
+   with `python3 scripts/queue_pr.py <PR> <head>`. A [freeze](review.md#queue-freeze) requires a
+   separate, explicit maintainer decision for that landing.
+4. **Watch the merge group.** Diagnose conflicts or failed checks, follow the
+   [restack rules](review.md#restacks) for changes and recheck the resulting head before queueing.
+5. **After landing,** verify publication on `main`. For PRs already waiting on that cache,
+   [`queue_status.py cache-ready`](../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly)
+   reports readiness. Recheck each head and its holds before queueing.
+6. **Tag toolchain releases:** after green `main` build, a maintainer tags `v4.X.0` / `v4.X.0-rcN`;
    `.github/workflows/release.yml` validates and publishes.

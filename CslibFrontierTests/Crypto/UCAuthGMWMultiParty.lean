@@ -799,7 +799,7 @@ private example (b : ℕ) :
   refine ⟨fun h => ?_, (authGMWSimWordCertificate_step_le 3 _ 1 C b q s (.inr (.inl .ack), s')
     ?_).2⟩
   · exact absurd (congrArg (fun t => (t.st.party 0).wire.zeroCommitted) h) (by decide)
-  · exact Set.mem_singleton ((.inr (.inl .ack), s') : AuthGMWRealR 3 × AuthGMWSimWordState 3)
+  · exact Set.mem_singleton_self ((.inr (.inl .ack), s') : AuthGMWRealR 3 × AuthGMWSimWordState 3)
 
 /-- Error values and pointwise bounds for `cap κ = κ + 1`: `authGMWWordErr` is `0` at `n = 1` and
 strictly between `0` and `1 / 2` at `n = 2, 3`, `κ = 10`. The advantage of any adversary is `0` for
@@ -2824,7 +2824,7 @@ private theorem not_steady_storeReplyAdv {n : ℕ} {NQ NR : Type}
           (WordInterface.net net).mem_support_lowerWith_query probe (r k) _ le_rfl, ?_⟩,
         rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve _ req s₀ _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ _ []) _)
   exact Set.infinite_range_of_injective (f := st)
@@ -4847,7 +4847,7 @@ private example (Cset : Finset (Fin 2)) :
   let u := List.replicate (bound ⟨0, 0, ∅⟩ + 1) true
   have h := hbound ⟨0, 0, ∅⟩ u PUnit.unit (u ++ u, PUnit.unit) (by
     simp only [A, doublingAdv2, StateT.run, ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change (u ++ u).length ≤ _ at h
   simp only [u, List.length_append, List.length_replicate] at h
   omega
@@ -6050,7 +6050,7 @@ private example (C : Finset (Fin 3)) :
   let u := List.replicate (bound ⟨0, 0, ∅⟩ + 1) true
   have h := hbound ⟨0, 0, ∅⟩ u PUnit.unit (u ++ u, PUnit.unit) (by
     simp only [dblAdv3, doublingAdv, StateT.run, ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change (u ++ u).length ≤ _ at h
   simp only [u, List.length_append, List.length_replicate] at h
   omega

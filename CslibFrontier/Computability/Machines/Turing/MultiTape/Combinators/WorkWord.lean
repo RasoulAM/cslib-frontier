@@ -10,12 +10,13 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.MarkWork
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 public import Mathlib.Data.Fintype.Sum
 import Mathlib.Tactic.FinCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Clearing and replacing work words
@@ -52,7 +53,7 @@ theorem runsBetween_clearWorkFromCursor (pos : Fin (input.length + 2)) (w : List
     ⟨none, pos, fun _ => tapeOfList w, fun _ => (p : ℤ), out⟩
   let finish : Cfg 1 Symbol Unit input := ⟨none, pos, fun _ _ => none, fun _ => 0, out⟩
   obtain ⟨pos', ws', e, hclear, ⟨hpos, rfl, rfl⟩, _⟩ :=
-    (transformsTapes_clearWork w).freezeInput input pos (fun _ => w) out rfl
+    (transformsInSpace_clearWork w).freezeInput input pos (fun _ => w) out rfl
   subst pos'
   rw [List.append_nil] at hclear
   have hrewind := runFrom_rewindWork_none (Symbol := Symbol) pos (tapeOfList w) out rfl hp

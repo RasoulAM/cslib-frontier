@@ -519,6 +519,90 @@ class MainTests(unittest.TestCase):
                 c.main(["--check-gap-ratchet", "--scan-output", str(scan_file)])
         self.assertEqual(raised.exception.code, 2)
 
+    def test_scoped_scan_output_skips_elsewhere_and_fails_closed(self) -> None:
+        scoped_file = self.baseline.parent / "scoped_reductions.jsonl"
+        schnorr_rows = [
+            line for line in OUTPUT.splitlines()
+            if '"CslibFrontier.Crypto.Schnorr"' in line
+        ]
+        skipped_via_row = json.dumps({
+            "v": VIA_REDUCTION,
+            "p": [],
+            "at": "",
+            "vm": [],
+            "em": "",
+            "missing": [],
+            "refs": [],
+            "defs": [],
+            "cdefs": [],
+            "skipped": True,
+        })
+        scoped_file.write_text(
+            "\n".join([*schnorr_rows, skipped_via_row]) + "\n"
+            + json.dumps({
+                "theorems": 2,
+                "modules": 1,
+                "missing": [],
+                "scoped": True,
+                "scope_modules": ["CslibFrontier.Crypto.Schnorr"],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        # Baseline includes untouched SIGNATURE_PATH and GARBLING_PATH (`via_certified_program`
+        # marked `skipped`) entries: scoped scan must not mark them stale or invalid, while still
+        # enforcing Schnorr.
+        baseline_with_via = {**BASELINE, VIA_REDUCTION: VIA_ENTRY}
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, out, err = self.run_main(baseline_with_via, "--scan-output", str(scoped_file))
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("Not enforced", out)
+
+        # A `via_certified_program` entry whose check row is omitted altogether still fails closed,
+        # and a `skipped` verdict fails closed if its module is ever compared in scope.
+        omitted_via_file = self.baseline.parent / "scoped_omitted_via.jsonl"
+        omitted_via_file.write_text(
+            "\n".join(schnorr_rows) + "\n"
+            + json.dumps({
+                "theorems": 2,
+                "modules": 1,
+                "missing": [],
+                "scoped": True,
+                "scope_modules": ["CslibFrontier.Crypto.Schnorr"],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, _, err = self.run_main(
+                baseline_with_via, "--scan-output", str(omitted_via_file)
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("the Lean pass did not verify it", err)
+
+        skipped_reductions, skipped_checks = c.load_scan_output(scoped_file)
+        in_scope_skipped = c.compare(
+            skipped_reductions, baseline_with_via, {GARBLING_PATH}, skipped_checks
+        )
+        self.assertEqual(len(in_scope_skipped.invalid), 1)
+        self.assertIn("the Lean pass did not verify it", in_scope_skipped.invalid[0][2])
+
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, _, err = self.run_main({EXEMPT: BASELINE[EXEMPT]}, "--scan-output", str(scoped_file))
+        self.assertEqual(code, 1)
+        self.assertIn(UNCERTIFIED, err)
+
+        for extra in (("--all",), ("--report",), ("--list",), ("--update-baseline",)):
+            with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")), \
+                    self.assertRaises(SystemExit) as raised:
+                self.run_main(baseline_with_via, *extra, "--scan-output", str(scoped_file))
+            self.assertIn("whole-library", str(raised.exception.code))
+
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")), \
+                mock.patch.object(c.csp.cer, "touched_modules",
+                                  return_value={SCHNORR_PATH, SIGNATURE_PATH}), \
+                self.assertRaises(SystemExit) as raised:
+            self.run_main(baseline_with_via, "--scan-output", str(scoped_file))
+        self.assertIn("omits 1 changed module(s)", str(raised.exception.code))
+
     def test_pull_request_mode_reports_untouched_modules(self) -> None:
         code, out, err = self.run_main({UNCERTIFIED: BASELINE[UNCERTIFIED]})
         self.assertEqual(code, 0)
@@ -834,6 +918,85 @@ theorem loss_le : schemeAdvantage S A n ≤ advantage G (certified A) n + loss A
 def attack (_S : Scheme) : Adversary := fun _ => ⟨fun _ => true⟩
 theorem attack_le : n ≤ schemeAdvantage S (attack S) n := Nat.le_refl _
 
+/-- Security game evaluation on the bounded side (like `Pr[...sufCmaGame ...] ≤ ... + advantage`). -/
+def sufGame (_S : Scheme) (_A : Adversary) (_n : Nat) : ProbComp Bool := ⟨fun _ => true⟩
+def evalProb (_p : ProbComp Bool) : Nat := 0
+def sufBoundRed (A : Adversary) : Adversary := A
+theorem isPPT_sufBoundRed (_h : IsPPT A) : IsPPT (sufBoundRed A) := trivial
+theorem sufBoundRed_le :
+    evalProb (sufGame S A n) ≤ advantage G (sufBoundRed A) n := Nat.zero_le _
+
+/-- Security experiment evaluation on the bounded side (like `ProbComp.eval (collisionExperiment ...)`). -/
+def collisionExperiment (_A : Adversary) (_n : Nat) : ProbComp Bool := ⟨fun _ => true⟩
+def expBoundRed (A : Adversary) : Adversary := A
+theorem isPPT_expBoundRed (_h : IsPPT A) : IsPPT (expBoundRed A) := trivial
+theorem expBoundRed_le :
+    evalProb (collisionExperiment A n) ≤ advantage G (expBoundRed A) n := Nat.zero_le _
+
+/-- Custom advantage wrapper unfolding in two steps to a strict advantage (like `gpvIBELWEProb`). -/
+def customProb (S : Scheme) (A : Adversary) (n : Nat) : Nat := schemeAdvantage S A n
+def customProbNested (S : Scheme) (A : Adversary) (n : Nat) : Nat := customProb S A n
+def unfoldAdvRed (A : Adversary) : Adversary := A
+theorem isPPT_unfoldAdvRed (_h : IsPPT A) : IsPPT (unfoldAdvRed A) := trivial
+theorem unfoldAdvRed_eq :
+    customProbNested S A n = advantage G (unfoldAdvRed A) n :=
+  Nat.le_antisymm (Nat.le_refl _) (Nat.le_refl _)
+
+/-- Numeric-valued short `*Adv` advantage alias (like `baseIndDollarAdv`), plus a one-step alias. -/
+def shortAdv (_S : Scheme) (_A : Adversary) (n : Nat) : Nat := n
+def shortAdvRed (A : Adversary) : Adversary := A
+theorem isPPT_shortAdvRed (_h : IsPPT A) : IsPPT (shortAdvRed A) := trivial
+theorem shortAdvRed_le :
+    shortAdv S A n ≤ advantage G (shortAdvRed A) n := Nat.le_refl _
+
+def aliasShortAdv (S : Scheme) (A : Adversary) (n : Nat) : Nat := shortAdv S A n
+def aliasShortAdvRed (A : Adversary) : Adversary := A
+theorem isPPT_aliasShortAdvRed (_h : IsPPT A) : IsPPT (aliasShortAdvRed A) := trivial
+theorem aliasShortAdvRed_le :
+    aliasShortAdv S A n ≤ advantage G (aliasShortAdvRed A) n := Nat.le_refl _
+
+/-- Soundness `*AcceptGame` on the bounded side (like `VDAF.invalidAcceptGame`) stays covered. -/
+def invalidAcceptGame (_S : Scheme) (_A : Adversary) (_n : Nat) : ProbComp Bool := ⟨fun _ => true⟩
+def invalidAcceptRed (A : Adversary) : Adversary := A
+theorem isPPT_invalidAcceptRed (_h : IsPPT A) : IsPPT (invalidAcceptRed A) := trivial
+theorem invalidAcceptRed_le :
+    evalProb (invalidAcceptGame S A n) ≤ advantage G (invalidAcceptRed A) n := Nat.zero_le _
+
+/-- Failure `*IncorrectGame` on the bounded side (like `multiPartyMulIncorrectGame`) stays covered. -/
+def incorrectGame (_S : Scheme) (_A : Adversary) (_n : Nat) : ProbComp Bool := ⟨fun _ => true⟩
+def incorrectRed (A : Adversary) : Adversary := A
+theorem isPPT_incorrectRed (_h : IsPPT A) : IsPPT (incorrectRed A) := trivial
+theorem incorrectRed_le :
+    evalProb (incorrectGame S A n) ≤ advantage G (incorrectRed A) n := Nat.zero_le _
+
+/-- A reduction whose own name ends in `Adv` must remain detected as a reduction. -/
+def reductionAdv (A : Adversary) : Adversary := A
+theorem isPPT_reductionAdv (_h : IsPPT A) : IsPPT (reductionAdv A) := trivial
+theorem reductionAdv_le :
+    schemeAdvantage S A n ≤ advantage G (reductionAdv A) n := Nat.le_refl _
+
+/-- An impossibility lower bound whose bounded side is a completeness probability unfolding to
+`succProbability (acceptGame ...)` is excluded, as is direct evaluation of `acceptGame`. -/
+def succProbability (_p : ProbComp Bool) : Nat := 0
+def acceptGame (_S : Scheme) (_n : Nat) : ProbComp Bool := ⟨fun _ => true⟩
+def acceptProb (S : Scheme) (n : Nat) : Nat := succProbability (acceptGame S n)
+def impossibilityProtocol (S : Scheme) : Scheme := S
+def impossibilityEnv (_S : Scheme) : Adversary := fun _ => ⟨fun _ => true⟩
+theorem impossibility_le :
+    acceptProb S n ≤ 1 + schemeAdvantage (impossibilityProtocol S) (impossibilityEnv S) n :=
+  Nat.zero_le _
+theorem impossibility_acceptGame_le :
+    evalProb (acceptGame S n) ≤
+      1 + schemeAdvantage (impossibilityProtocol S) (impossibilityEnv S) n :=
+  Nat.zero_le _
+
+/-- Numeric search-game wrapper unfolding to `succProbability (sufGame ...)` stays covered. -/
+def sufProb (S : Scheme) (A : Adversary) (n : Nat) : Nat := succProbability (sufGame S A n)
+def sufProbRed (A : Adversary) : Adversary := A
+theorem isPPT_sufProbRed (_h : IsPPT A) : IsPPT (sufProbRed A) := trivial
+theorem sufProbRed_le :
+    sufProb S A n ≤ advantage G (sufProbRed A) n := Nat.zero_le _
+
 /-- A simulator on the bounded side (a known gap). -/
 def simulator (A : Adversary) : Adversary := A
 theorem simulator_le : schemeAdvantage S (simulator A) n ≤ advantage G (certified A) n :=
@@ -1120,9 +1283,13 @@ class CompiledFixtureTests(unittest.TestCase):
         bundle = root / "reductions.jsonl"
         subprocess.run([*cmd, "--bundle", str(root / "premises.jsonl"), "-", str(bundle)],
                        cwd=c.ROOT, input=stdin, capture_output=True, text=True, check=True)
+        cls.build = root / "build"
+        cls.module_names = [module for module, _ in modules]
+        cls.scoped_map = scoped
         cls.bundled = bundle.read_text(encoding="utf-8")
         cls.standalone = out
         reductions, cls.summary = c.parse(out)
+        cls.raw_reductions = reductions
         cls.reductions = {name.removeprefix(PREFIX): r for name, r in reductions.items()}
         # One verdict per request, in order; most share a reduction, so `parse_checks` would
         # keep only the last.
@@ -1160,8 +1327,23 @@ class CompiledFixtureTests(unittest.TestCase):
         self.assertEqual(self.certificate("typedScheme"), ("", ()))
 
     def test_schemes_laws_numbers_and_attacks_are_not_reductions(self) -> None:
-        for name in ("derivedScheme", "keyLaw", "loss", "attack", "privatelyStated"):
+        for name in ("derivedScheme", "keyLaw", "loss", "attack", "privatelyStated",
+                     "impossibilityProtocol", "impossibilityEnv"):
             self.assertNotIn(name, self.reductions)
+
+    def test_bounded_side_security_metrics_are_covered(self) -> None:
+        for name, wit in (
+            ("sufBoundRed", "isPPT_sufBoundRed"),
+            ("expBoundRed", "isPPT_expBoundRed"),
+            ("unfoldAdvRed", "isPPT_unfoldAdvRed"),
+            ("shortAdvRed", "isPPT_shortAdvRed"),
+            ("aliasShortAdvRed", "isPPT_aliasShortAdvRed"),
+            ("invalidAcceptRed", "isPPT_invalidAcceptRed"),
+            ("incorrectRed", "isPPT_incorrectRed"),
+            ("sufProbRed", "isPPT_sufProbRed"),
+            ("reductionAdv", "isPPT_reductionAdv"),
+        ):
+            self.assertEqual(self.certificate(name), ("direct", (wit,)), name)
 
     def test_known_limitations(self) -> None:
         # Review covers these cases (the reader's docstring, "Known gaps of this mode").
@@ -1171,7 +1353,7 @@ class CompiledFixtureTests(unittest.TestCase):
                          [t for r in self.reductions.values() for t in r.theorems])
 
     def test_exactly_the_expected_reductions(self) -> None:
-        self.assertEqual(len(self.reductions), 14)
+        self.assertEqual(len(self.reductions), 23)
         self.assertEqual(len(c.uncertified(self.reductions)), 9)
         self.assertEqual(self.summary["missing"], [])
 
@@ -1305,6 +1487,539 @@ class CompiledFixtureTests(unittest.TestCase):
         self.assertEqual(verdict.certified_definitions, (PREFIX + "certifiedOther",))
         self.assertEqual(self.verdicts["scoped"].definitions,
                          ((PREFIX + "wrappedStep", CONSUMERS_PATH),))
+
+    def test_scoped_mode_on_compiled_fixture(self) -> None:
+        cmd = c.csp.security_premises_command(c.ROOT, str(self.build))
+        req_valid = via_request(VIA_REQUESTS["valid"])
+        req_scoped = self.scoped_map["scoped"]
+        req_renamed = via_request(VIA_REQUESTS["renamed"])
+        req_missing_consumer = self.scoped_map["missing consumer"]
+
+        # Empty scope with all-present `via` entries: 0 scanned modules, 0 reductions, and each
+        # out-of-scope `via` request emits a lightweight `skipped=True` marker row.
+        stdin_clean_empty = "\n".join([
+            *self.module_names, req_valid, req_scoped, "scope_mode\t1",
+        ]) + "\n"
+        out_clean_empty = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_clean_empty,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        red_clean, sum_clean = c.parse(out_clean_empty)
+        self.assertEqual(red_clean, {})
+        self.assertEqual(sum_clean["modules"], 0)
+        self.assertEqual(sum_clean["scoped"], True)
+        self.assertEqual(sum_clean["scope_modules"], [])
+        clean_rows = [json.loads(line) for line in out_clean_empty.splitlines() if '"v"' in line]
+        self.assertEqual(len(clean_rows), 2)
+        self.assertTrue(all(r.get("skipped") is True for r in clean_rows))
+
+        # Empty scope with a broken `via` request (missing declaration): the broken entry is
+        # activated (including its reduction module so `stale` parity holds) and reports its exact
+        # missing declaration.
+        stdin_empty = "\n".join([
+            *self.module_names, req_renamed, "scope_mode\t1",
+        ]) + "\n"
+        out_empty = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_empty,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        red_empty, sum_empty = c.parse(out_empty)
+        self.assertIn(PREFIX + "typedStep", red_empty)
+        self.assertEqual(sum_empty["scoped"], True)
+        self.assertEqual(sum_empty["scope_modules"], [])
+        checks_empty = c.parse_checks(out_empty)
+        self.assertEqual(checks_empty[PREFIX + "typedStep"], self.verdicts["renamed"])
+        self.assertFalse(checks_empty[PREFIX + "typedStep"].skipped)
+
+        # Missing pinned consumer on an instance-scoped request must also fail on empty scope.
+        stdin_miss_c = "\n".join([
+            *self.module_names, req_missing_consumer, "scope_mode\t1",
+        ]) + "\n"
+        out_miss_c = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_miss_c,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        checks_miss_c = c.parse_checks(out_miss_c)
+        self.assertEqual(checks_miss_c[PREFIX + "typedStep"], self.verdicts["missing consumer"])
+        self.assertFalse(checks_miss_c[PREFIX + "typedStep"].skipped)
+
+        # Scope on Consumers module: reverse-import closure activates the instance-scoped `via`
+        # request and produces the exact same referrers, definitions, and problems as unscoped.
+        stdin_consumers = "\n".join([
+            *self.module_names, req_scoped, "scope_mode\t1", f"scope\t{CONSUMERS_MODULE}",
+        ]) + "\n"
+        out_consumers = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_consumers,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        checks_consumers = c.parse_checks(out_consumers)
+        self.assertEqual(checks_consumers[PREFIX + "typedStep"], self.verdicts["scoped"])
+        self.assertFalse(checks_consumers[PREFIX + "typedStep"].skipped)
+
+        # Scope on Fixture module via `--bundle`: all Fixture reductions match unscoped.
+        with tempfile.TemporaryDirectory() as tmp:
+            p_out = pathlib.Path(tmp) / "premises.jsonl"
+            r_out = pathlib.Path(tmp) / "reductions.jsonl"
+            stdin_fix = "\n".join([
+                *self.module_names, req_scoped, "scope_mode\t1", f"scope\t{FIXTURE_MODULE}",
+            ]) + "\n"
+            subprocess.run(
+                [*cmd, "--bundle", str(p_out), "-", str(r_out)],
+                cwd=c.ROOT, input=stdin_fix, capture_output=True, text=True, check=True,
+            )
+            red_fix, checks_fix, sum_fix = c._load_scan_output_with_summary(r_out)
+            self.assertEqual(sum_fix["scoped"], True)
+            self.assertEqual(sum_fix["scope_modules"], [FIXTURE_MODULE])
+            self.assertEqual(red_fix, self.raw_reductions)
+            self.assertEqual(checks_fix[PREFIX + "typedStep"], self.verdicts["scoped"])
+
+    def _compile_fixture_modules(
+        self, root: pathlib.Path, modules: tuple[tuple[str, str], ...],
+    ) -> pathlib.Path:
+        build = root / "build"
+        lean = ["lake", "env", "sh", "-c", 'LEAN_PATH="$0:$LEAN_PATH" exec lean "$@"',
+                str(build)]
+        for mod, text in modules:
+            src = root / "src" / c.csp.module_path(mod)
+            olean = (build / c.csp.module_path(mod)).with_suffix(".olean")
+            src.parent.mkdir(parents=True, exist_ok=True)
+            olean.parent.mkdir(parents=True, exist_ok=True)
+            src.write_text(text, encoding="utf-8")
+            proc = subprocess.run(
+                [*lean, f"--root={root / 'src'}", "-o", str(olean), str(src)],
+                cwd=c.ROOT, capture_output=True, text=True,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(
+                    f"lean failed compiling {mod}:\n{proc.stdout}\n{proc.stderr}"
+                )
+        return build
+
+    def test_scoped_mode_diamond_and_reducibility_parity(self) -> None:
+        # Shared abbrev part `sharedX` reached at depth 0 along a 4-hop path AND at depth 2 along
+        # a shorter reducible path to a certified leaf in untouched `DiamondLeafY`, plus a
+        # non-reducible `def` whose body mentions an untouched module that Pass 2 must not expand.
+        types_mod = "CslibFrontier.Crypto.DiamondTypes"
+        leaf_mod = "CslibFrontier.Crypto.DiamondLeafY"
+        unused_mod = "CslibFrontier.Crypto.DiamondUnused"
+        shared_mod = "CslibFrontier.Crypto.DiamondSharedX"
+        mid_mod = "CslibFrontier.Crypto.DiamondMid"
+        top_mod = "CslibFrontier.Crypto.DiamondTop"
+        pfx = "Cslib.Crypto.DiamondFixture."
+
+        types_src = """module
+public import Init
+public section
+
+structure PFunctor.FreeM (α : Type) where
+  run : Nat → α
+
+namespace Cslib.Crypto.DiamondFixture
+
+abbrev ProbComp := PFunctor.FreeM
+abbrev Adversary := Nat → ProbComp Bool
+
+@[expose] def IsPPT (_A : Adversary) : Prop := True
+@[expose] def advantage (_A : Adversary) (n : Nat) : Nat := n
+@[expose] def schemeAdvantage (_A : Adversary) (n : Nat) : Nat := n
+
+end Cslib.Crypto.DiamondFixture
+"""
+        leaf_src = f"""module
+public import {types_mod}
+public section
+
+namespace Cslib.Crypto.DiamondFixture
+
+def leafY (A : Adversary) : Adversary := A
+theorem isPPT_leafY {{A : Adversary}} (_h : IsPPT A) : IsPPT (leafY A) := trivial
+
+def leafZ (A : Adversary) : Adversary := A
+theorem isPPT_leafZ {{A : Adversary}} (_h : IsPPT A) : IsPPT (leafZ A) := trivial
+
+end Cslib.Crypto.DiamondFixture
+"""
+        unused_src = f"""module
+public import {types_mod}
+public section
+
+namespace Cslib.Crypto.DiamondFixture
+
+def unusedPart (A : Adversary) : Adversary := A
+theorem unusedPart_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (unusedPart A) n := Nat.le_refl _
+
+end Cslib.Crypto.DiamondFixture
+"""
+        shared_src = f"""module
+public import {leaf_mod}
+public section
+
+namespace Cslib.Crypto.DiamondFixture
+
+abbrev sharedX (A : Adversary) : Adversary := leafY A
+abbrev sharedXRev (A : Adversary) : Adversary := leafZ A
+
+end Cslib.Crypto.DiamondFixture
+"""
+        mid_src = f"""module
+public import {shared_mod}
+public import {unused_mod}
+public section
+
+namespace Cslib.Crypto.DiamondFixture
+
+abbrev hopD1 (A : Adversary) : Adversary := sharedX A
+abbrev hopC1 (A : Adversary) : Adversary := hopD1 A
+abbrev hopB1 (A : Adversary) : Adversary := hopC1 A
+abbrev hopA1 (A : Adversary) : Adversary := sharedX A
+
+abbrev hopD2 (A : Adversary) : Adversary := sharedXRev A
+abbrev hopC2 (A : Adversary) : Adversary := hopD2 A
+abbrev hopB2 (A : Adversary) : Adversary := hopC2 A
+abbrev hopA2 (A : Adversary) : Adversary := sharedXRev A
+
+def nonRedLong (A : Adversary) : Adversary := hopC1 A
+theorem isPPT_nonRedLong {{A : Adversary}} (_h : IsPPT A) : IsPPT (nonRedLong A) := trivial
+
+def nonRedUnused (A : Adversary) : Adversary := unusedPart A
+theorem isPPT_nonRedUnused {{A : Adversary}} (_h : IsPPT A) : IsPPT (nonRedUnused A) := trivial
+
+end Cslib.Crypto.DiamondFixture
+"""
+        top_src = f"""module
+public import {mid_mod}
+public section
+
+namespace Cslib.Crypto.DiamondFixture
+
+abbrev zLongRoot (A : Adversary) : Adversary := hopB1 A
+theorem zLongRoot_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (zLongRoot A) n := Nat.le_refl _
+
+abbrev aShortRoot (A : Adversary) : Adversary := hopA1 A
+theorem aShortRoot_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (aShortRoot A) n := Nat.le_refl _
+
+abbrev aLongRoot (A : Adversary) : Adversary := hopB2 A
+theorem aLongRoot_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (aLongRoot A) n := Nat.le_refl _
+
+abbrev zShortRoot (A : Adversary) : Adversary := hopA2 A
+theorem zShortRoot_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (zShortRoot A) n := Nat.le_refl _
+
+abbrev singleDiamond (A : Adversary) : Adversary := nonRedLong (hopA1 A)
+theorem singleDiamond_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (singleDiamond A) n := Nat.le_refl _
+
+abbrev usesNonRedUnused (A : Adversary) : Adversary := nonRedUnused A
+theorem usesNonRedUnused_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (usesNonRedUnused A) n := Nat.le_refl _
+
+end Cslib.Crypto.DiamondFixture
+"""
+        modules = (
+            (types_mod, types_src),
+            (leaf_mod, leaf_src),
+            (unused_mod, unused_src),
+            (shared_mod, shared_src),
+            (mid_mod, mid_src),
+            (top_mod, top_src),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            build = self._compile_fixture_modules(root, modules)
+            cmd = c.csp.security_premises_command(c.ROOT, str(build))
+            mod_names = [m for m, _ in modules]
+
+            out_unscoped = subprocess.run(
+                [*cmd, "--reductions"], cwd=c.ROOT, input="\n".join(mod_names) + "\n",
+                capture_output=True, text=True, check=True,
+            ).stdout
+            red_unscoped, _ = c.parse(out_unscoped)
+
+            stdin_scoped = "\n".join([*mod_names, "scope_mode\t1", f"scope\t{top_mod}"]) + "\n"
+            out_scoped = subprocess.run(
+                [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_scoped,
+                capture_output=True, text=True, check=True,
+            ).stdout
+            red_scoped, sum_scoped = c.parse(out_scoped)
+
+            expected_top = {
+                pfx + name for name in (
+                    "zLongRoot", "aShortRoot", "aLongRoot", "zShortRoot",
+                    "singleDiamond", "usesNonRedUnused",
+                )
+            }
+            self.assertEqual(set(red_scoped), expected_top)
+            for name in expected_top:
+                self.assertEqual(red_scoped[name], red_unscoped[name], name)
+            for name in ("aShortRoot", "zShortRoot", "singleDiamond", "usesNonRedUnused"):
+                self.assertEqual(red_scoped[pfx + name].certificate, "abbrev", name)
+            for name in ("zLongRoot", "aLongRoot"):
+                self.assertEqual(red_scoped[pfx + name].certificate, "", name)
+            # Non-reducible `nonRedUnused` must not expand into `DiamondUnused`.
+            self.assertNotIn(pfx + "unusedPart", red_scoped)
+            self.assertEqual(sum_scoped["modules"], 4)
+
+    def test_scoped_mode_does_not_leak_pass2_parts_or_break_via_json_report(self) -> None:
+        # In-scope abbrevs reference out-of-scope parts in `PartViaMod`:
+        # - `partVia` has an active non-instance `via_certified_program` baseline entry;
+        # - `partWrapped` is certified via a wrapper (needs internal `stated` in Pass 2 without
+        #   leaking a reduction row);
+        # - `deepPart` is a depth-4 abbrev whose certified leaf lies past `topDeep`'s horizon.
+        leaf_mod = "CslibFrontier.Crypto.PartLeafQ"
+        via_mod = "CslibFrontier.Crypto.PartViaMod"
+        top_mod = "CslibFrontier.Crypto.PartTop"
+        via_path = c.csp.module_path(via_mod)
+        top_path = c.csp.module_path(top_mod)
+        pfx = "Cslib.Crypto.PartFixture."
+
+        leaf_src = """module
+public import Init
+public section
+
+structure PFunctor.FreeM (α : Type) where
+  run : Nat → α
+
+namespace Cslib.Crypto.PartFixture
+
+abbrev ProbComp := PFunctor.FreeM
+abbrev Adversary := Nat → ProbComp Bool
+
+@[expose] def IsPPT (_A : Adversary) : Prop := True
+@[expose] def Negligible (_f : Nat → Nat) : Prop := True
+@[expose] def advantage (_A : Adversary) (n : Nat) : Nat := n
+@[expose] def schemeAdvantage (_A : Adversary) (n : Nat) : Nat := n
+
+def leafQ (A : Adversary) : Adversary := A
+theorem isPPT_leafQ {A : Adversary} (_h : IsPPT A) : IsPPT (leafQ A) := trivial
+
+end Cslib.Crypto.PartFixture
+"""
+        via_src = f"""module
+public import {leaf_mod}
+public section
+
+namespace Cslib.Crypto.PartFixture
+
+@[expose] def partVia (A : Adversary) : Adversary := A
+theorem partVia_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (partVia A) n := Nat.le_refl _
+
+@[expose] def partProgram (A : Adversary) : Adversary := fun k => A k
+theorem isPPT_partProgram {{A : Adversary}} (_h : IsPPT A) : IsPPT (partProgram A) := trivial
+theorem eval_partProgram (A : Adversary) : partProgram A = partVia A := rfl
+theorem partHeadline {{A : Adversary}} (h : IsPPT A) :
+    Negligible fun n => advantage (partProgram A) n :=
+  (fun _ => trivial) (isPPT_partProgram h)
+
+def partWrapped (A : Adversary) : Adversary := A
+theorem partWrapped_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (partWrapped A) n := Nat.le_refl _
+def wrapProg (A : Adversary) : Adversary := partWrapped A
+theorem isPPT_wrapProg {{A : Adversary}} (_h : IsPPT A) : IsPPT (wrapProg A) := trivial
+
+abbrev q3 (A : Adversary) : Adversary := leafQ A
+abbrev q2 (A : Adversary) : Adversary := q3 A
+abbrev q1 (A : Adversary) : Adversary := q2 A
+abbrev deepPart (A : Adversary) : Adversary := q1 A
+theorem deepPart_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (deepPart A) n := Nat.le_refl _
+
+end Cslib.Crypto.PartFixture
+"""
+        top_src = f"""module
+public import {via_mod}
+public section
+
+namespace Cslib.Crypto.PartFixture
+
+abbrev topVia (A : Adversary) : Adversary := partVia A
+theorem topVia_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (topVia A) n := Nat.le_refl _
+
+abbrev topWrapped (A : Adversary) : Adversary := partWrapped A
+theorem topWrapped_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (topWrapped A) n := Nat.le_refl _
+
+abbrev topDeep (A : Adversary) : Adversary := deepPart A
+theorem topDeep_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (topDeep A) n := Nat.le_refl _
+
+end Cslib.Crypto.PartFixture
+"""
+        modules = ((leaf_mod, leaf_src), (via_mod, via_src), (top_mod, top_src))
+        baseline = {
+            pfx + "partVia": {
+                "module": via_path,
+                "kind": c.VIA,
+                "program": pfx + "partProgram",
+                "certificate": pfx + "isPPT_partProgram",
+                "equality": pfx + "eval_partProgram",
+                "headline": pfx + "partHeadline",
+                "why": "out-of-scope reduction run by certified partProgram",
+            },
+            pfx + "topVia": entry(top_path, "exempt", "in-scope abbrev over partVia"),
+            pfx + "topDeep": entry(top_path, "exempt", "in-scope abbrev past depth-4 horizon"),
+        }
+        via_lines = c.via_requests(baseline)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            build = self._compile_fixture_modules(root, modules)
+            cmd = c.csp.security_premises_command(c.ROOT, str(build))
+            mod_names = [m for m, _ in modules]
+
+            stdin_unscoped = "\n".join([*mod_names, *via_lines]) + "\n"
+            out_unscoped = subprocess.run(
+                [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_unscoped,
+                capture_output=True, text=True, check=True,
+            ).stdout
+            red_unscoped, checks_unscoped, _ = c._reductions_and_summary_from_output(out_unscoped)
+
+            stdin_scoped = "\n".join([
+                *mod_names, *via_lines, "scope_mode\t1", f"scope\t{top_mod}",
+            ]) + "\n"
+            out_scoped = subprocess.run(
+                [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_scoped,
+                capture_output=True, text=True, check=True,
+            ).stdout
+            bundle_out = root / "reductions.jsonl"
+            subprocess.run(
+                [*cmd, "--bundle", "-", "-", str(bundle_out)],
+                cwd=c.ROOT, input=stdin_scoped, capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(bundle_out.read_text(encoding="utf-8"), out_scoped)
+
+            red_scoped, checks_scoped, _ = c._reductions_and_summary_from_output(out_scoped)
+
+            expected_top = {pfx + "topVia", pfx + "topWrapped", pfx + "topDeep"}
+            self.assertEqual(set(red_scoped), expected_top)
+            for leaked in ("partVia", "partWrapped", "deepPart"):
+                self.assertNotIn(pfx + leaked, red_scoped)
+            for name in expected_top:
+                self.assertEqual(red_scoped[name], red_unscoped[name], name)
+            self.assertEqual(
+                (red_scoped[pfx + "topWrapped"].certificate,
+                 red_scoped[pfx + "topWrapped"].certified_by),
+                ("abbrev", (pfx + "partWrapped",)),
+            )
+            self.assertEqual(set(checks_scoped), {pfx + "partVia"})
+            self.assertTrue(checks_scoped[pfx + "partVia"].skipped)
+            self.assertEqual(checks_unscoped[pfx + "partVia"].problems, ())
+
+            probs_unscoped = c.compare(red_unscoped, baseline, {top_path}, checks_unscoped)
+            probs_scoped = c.compare(red_scoped, baseline, {top_path}, checks_scoped)
+            self.assertFalse(probs_unscoped)
+            self.assertEqual(probs_scoped, probs_unscoped)
+
+            rep_unscoped = c.json_report(
+                "enforce", red_unscoped, baseline, checks_unscoped, probs_unscoped, None,
+                "1 changed module(s)",
+            )
+            rep_scoped = c.json_report(
+                "enforce", red_scoped, baseline, checks_scoped, probs_scoped, None,
+                "1 changed module(s)",
+            )
+            self.assertTrue(all(
+                rec["via_check"] is None or rec["via_check"]["verified"] is True
+                for rec in rep_scoped["reductions"]
+            ))
+            unscoped_by_name = {rec["name"]: rec for rec in rep_unscoped["reductions"]}
+            scoped_by_name = {rec["name"]: rec for rec in rep_scoped["reductions"]}
+            self.assertEqual(set(scoped_by_name), expected_top)
+            for name, rec in scoped_by_name.items():
+                self.assertEqual(rec, unscoped_by_name[name], name)
+
+    def test_scoped_mode_gates_seed_defs_on_in_scope(self) -> None:
+        # A non-Crypto module with only non-`Cslib.Crypto` program-valued helpers must not seed
+        # reverse-importer scanning; a non-Crypto module defining a `Cslib.Crypto.*` program
+        # still satisfies `inScope` and seeds its importers.
+        helper_mod = "CslibFrontier.NonCryptoHelper"
+        cross_mod = "CslibFrontier.CrossNsCrypto"
+        imp_mod = "CslibFrontier.Crypto.HelperImporter"
+
+        helper_src = """module
+public import Init
+public section
+
+structure PFunctor.FreeM (α : Type) where
+  run : Nat → α
+
+namespace NonCryptoHelper
+
+def helperProg : PFunctor.FreeM Bool := ⟨fun _ => true⟩
+
+end NonCryptoHelper
+"""
+        cross_src = f"""module
+public import {helper_mod}
+public section
+
+namespace Cslib.Crypto.CrossNs
+
+abbrev ProbComp := PFunctor.FreeM
+abbrev Adversary := Nat → ProbComp Bool
+
+def crossRed (A : Adversary) : Adversary := A
+
+end Cslib.Crypto.CrossNs
+"""
+        imp_src = f"""module
+public import {helper_mod}
+public import {cross_mod}
+public section
+
+namespace Cslib.Crypto.CrossNs
+
+def advantage (_A : Adversary) (n : Nat) : Nat := n
+def schemeAdvantage (_A : Adversary) (n : Nat) : Nat := n
+
+def impRed (A : Adversary) : Adversary := A
+theorem impRed_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (impRed A) n := Nat.le_refl _
+
+theorem crossRed_le (A : Adversary) (n : Nat) :
+    schemeAdvantage A n ≤ advantage (crossRed A) n := Nat.le_refl _
+
+end Cslib.Crypto.CrossNs
+"""
+        modules = ((helper_mod, helper_src), (cross_mod, cross_src), (imp_mod, imp_src))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            build = self._compile_fixture_modules(root, modules)
+            cmd = c.csp.security_premises_command(c.ROOT, str(build))
+            mod_names = [m for m, _ in modules]
+
+            out_helper = subprocess.run(
+                [*cmd, "--reductions"], cwd=c.ROOT,
+                input="\n".join([*mod_names, "scope_mode\t1", f"scope\t{helper_mod}"]) + "\n",
+                capture_output=True, text=True, check=True,
+            ).stdout
+            red_helper, sum_helper = c.parse(out_helper)
+            self.assertEqual(red_helper, {})
+            self.assertEqual(sum_helper["modules"], 1)
+
+            out_cross = subprocess.run(
+                [*cmd, "--reductions"], cwd=c.ROOT,
+                input="\n".join([*mod_names, "scope_mode\t1", f"scope\t{cross_mod}"]) + "\n",
+                capture_output=True, text=True, check=True,
+            ).stdout
+            red_cross, _ = c.parse(out_cross)
+            self.assertIn("Cslib.Crypto.CrossNs.crossRed", red_cross)
+
+    def test_strict_scope_mode_protocol(self) -> None:
+        cmd = c.csp.security_premises_command(c.ROOT, str(self.build))
+        for bad in ("scope_mode\t0", "scope_mode\tinvalid", "scope_mode", "scope_mode\t1\textra"):
+            stdin = "\n".join([*self.module_names, bad]) + "\n"
+            for extra in ((), ("--reductions",)):
+                proc = subprocess.run(
+                    [*cmd, *extra], cwd=c.ROOT, input=stdin,
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(proc.returncode, 0, (bad, extra))
+                self.assertIn("scope_mode", proc.stderr, (bad, extra))
 
     def _run_match_congr_fixture(self, consumer_src: str) -> tuple[
         list[bytes], c.ViaVerdict, dict[str, c.csp.Hit], dict, dict

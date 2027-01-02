@@ -88,7 +88,7 @@ private theorem one_le_totalInfluence_of_expect_eq_zero (f : (ι → Bool) → B
   rwa [expect_sub_expect_sq_signVal, hf, zero_pow two_ne_zero, sub_zero] at h
 
 /-- An unbiased Boolean function has a coordinate: with none, its total influence would be `0`. -/
-private theorem nonempty_of_expect_signVal_eq_zero (f : (ι → Bool) → Bool)
+theorem nonempty_of_expect_signVal_eq_zero (f : (ι → Bool) → Bool)
     (hf : 𝔼 x, signVal (f x) = 0) : Nonempty ι := by
   rcases isEmpty_or_nonempty ι with hι | hι
   · have hI := one_le_totalInfluence_of_expect_eq_zero f hf

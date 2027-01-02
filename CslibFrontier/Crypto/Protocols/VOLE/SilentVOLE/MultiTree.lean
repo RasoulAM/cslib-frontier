@@ -814,7 +814,8 @@ private theorem eval_multiTreePPRF_game_eq (wordLayer1 : ℕ → ProbComp WordLa
     refine congrArg (PMF.bind _) (funext fun αStar => congrArg (PMF.bind _) (funext fun α => ?_))
     rw [← Game.eval_piSlotDistinguisher_ideal (j := j)]
     simpa only [svSenderTreeSim, svToLayer2PPRFDist, pprfIdealDist, PMF.map, Function.update_self,
-      rhl_inline] using spvoleToPPRFDist_ideal_eq_sim _ (F.toSPVOLEFamily.leafEquiv n) _
+      rhl_inline] using spvoleToPPRFDist_ideal_eq_sim _ (F.toSPVOLEFamily.leafEquiv n)
+        (PMF.uniformOfFintype_map_equiv (F.toSPVOLEFamily.leafEquiv n)) _
         (hL1_valid l1 hl1 j) αStar _
 
 /-- Shared Layer-2 corrupted-sender hybrid step over an exact-width dyadic finite commutative ring

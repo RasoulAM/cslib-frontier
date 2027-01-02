@@ -24,9 +24,14 @@ Exercises the headline definitions and theorems of
    (`¬ IsUniversalTree 4 2 (unorderedUnivTree 4 2)`).
 2. Concrete 4-vertex parity game (`sampleGame`, `winEven = {0, 1}`, `winOdd = {2, 3}`) solved
    deterministically by `treeValueIter (jlTree 4 2) (List.finRange 4)` with explicit winning-region
-   classification, concrete `treeValueIter` output checks, and combinatorial lift-trace bounds
-   (`treeValueIter_correct_and_edgeWork`, `quasiPoly_solver_bound`).
-3. Concrete two-sided universal-tree binomial pincer and nontrivial `d = 1, n = 64`
+   classification, positive and negative `verifyEvenCert`/`verifyOddCert` checks, `SmallMeasure`
+   bit-length ceilings (`clog_card_smallMeasure_le`, `witness_certificate_dichotomy`), and
+   combinatorial lift-trace bounds (`treeValueIter_correct_and_liftOutDegSum_le`,
+   `treeValueIter_jlTree_liftOutDegSum_le`).
+3. Negative/boundary witnesses for omitted `vList` coverage (`treeValueIterFrom` with `vList = []`
+   on a 1-vertex odd-priority loop) and uncompressed priority growth (`prio true = 2 ^ k` forcing
+   exponential `Nat.clog 2 (Fintype.card (SmallMeasure Bool h))` and `(jlTree 2 h).leafCount`).
+4. Concrete two-sided universal-tree binomial pincer and nontrivial `d = 1, n = 64`
    superpolynomial barrier instantiation (`universalTree_tight_quasipoly_pincer`).
 -/
 
@@ -188,22 +193,30 @@ instance instDecidableRelSampleGameAdj : DecidableRel sampleGame.adj := fun u v 
 @[expose] def sampleEvenStrat : PosStrategy (Fin 4) := ![1, 0, 3, 2]
 
 /-- Concrete Jurdziński certificate witnesses: `sampleEvenCert` passes `verifyEvenCert` on `0, 1`
-and satisfies `IsStrategyMeasure` for `sampleEvenStrat`, while `sampleOddCert` passes
-`verifyOddCert` on `2, 3`, plus the concrete bit-length bound. -/
+(and fails on `2`), an invalid constant-zero measure fails `verifyEvenCert`, `sampleOddCert` passes
+`verifyOddCert` on `2, 3` (and fails on `0`), plus both `h` and `h + 1` bit-length ceilings. -/
 theorem witness_sampleGame_jurd_certs :
     sampleGame.verifyEvenCert 2 0 sampleEvenCert = true ∧
     sampleGame.verifyEvenCert 2 1 sampleEvenCert = true ∧
+    sampleGame.verifyEvenCert 2 2 sampleEvenCert = false ∧
+    sampleGame.verifyEvenCert 2 0 (fun _ => some ![0, 0]) = false ∧
     sampleGame.verifyOddCert 2 2 sampleOddCert = true ∧
     sampleGame.verifyOddCert 2 3 sampleOddCert = true ∧
+    sampleGame.verifyOddCert 2 0 sampleOddCert = false ∧
     sampleGame.PosWinsEvenFrom sampleEvenStrat 0 ∧
     sampleGame.PosWinsEvenFrom sampleEvenStrat 1 ∧
     Nat.clog 2 (Fintype.card (SmallMeasure (Fin 4) 2)) ≤
-      Fintype.card (Fin 4) * (2 * Nat.clog 2 (Fintype.card (Fin 4) + 1) + 1) := by
+      Fintype.card (Fin 4) * (2 * Nat.clog 2 (Fintype.card (Fin 4) + 1) + 1) ∧
+    Nat.clog 2 (Fintype.card (SmallMeasure (Fin 4) 3)) ≤
+      Fintype.card (Fin 4) * (3 * Nat.clog 2 (Fintype.card (Fin 4) + 1) + 1) := by
   have hPrio : ∀ u : Fin 4, sampleGame.prio u < 2 * 2 := fun u => by fin_cases u <;> decide
   have hE0 : sampleGame.verifyEvenCert 2 0 sampleEvenCert = true := by decide
   have hE1 : sampleGame.verifyEvenCert 2 1 sampleEvenCert = true := by decide
+  have hE2f : sampleGame.verifyEvenCert 2 2 sampleEvenCert = false := by decide
+  have hEbad : sampleGame.verifyEvenCert 2 0 (fun _ => some ![0, 0]) = false := by decide
   have hO2 : sampleGame.verifyOddCert 2 2 sampleOddCert = true := by decide
   have hO3 : sampleGame.verifyOddCert 2 3 sampleOddCert = true := by decide
+  have hO0f : sampleGame.verifyOddCert 2 0 sampleOddCert = false := by decide
   have hleg : sampleGame.IsLegalPos true sampleEvenStrat := fun u ho => by
     fin_cases u <;> simp only [sampleGame, sampleEvenStrat] at ho ⊢ <;> decide
   have hstrat : sampleGame.IsStrategyMeasure 2 sampleEvenStrat sampleEvenCert := fun u => by
@@ -233,8 +246,8 @@ theorem witness_sampleGame_jurd_certs :
   have hw1 : sampleGame.PosWinsEvenFrom sampleEvenStrat 1 :=
     (sampleGame.posWinsEvenFrom_iff_strategyMeasure hPrio sampleEvenStrat 1).mpr
       ⟨hleg, sampleEvenCert, hstrat, rfl⟩
-  obtain ⟨_, _, _, hbits⟩ := sampleGame.witness_certificate_dichotomy hPrio 0
-  exact ⟨hE0, hE1, hO2, hO3, hw0, hw1, hbits⟩
+  obtain ⟨_, _, _, hbits, hbitsO⟩ := sampleGame.witness_certificate_dichotomy hPrio 0
+  exact ⟨hE0, hE1, hE2f, hEbad, hO2, hO3, hO0f, hw0, hw1, hbits, hbitsO⟩
 
 /-- Zielonka solver computes the exact winning partition `({0, 1}, {2, 3})` on `sampleGame`,
 and agrees with `winEven`, `winOdd`, and the Jurdziński certificates. -/
@@ -246,11 +259,11 @@ theorem witness_sampleGame_zielonka :
     (2 : Fin 4) ∈ sampleGame.winOdd ∧
     (3 : Fin 4) ∈ sampleGame.winOdd := by
   have hPrio : ∀ u : Fin 4, sampleGame.prio u < 2 * 2 := fun u => by fin_cases u <;> decide
-  obtain ⟨hE0, hE1, hO2, hO3, _, _, _⟩ := witness_sampleGame_jurd_certs
-  obtain ⟨hd0E, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 0
-  obtain ⟨hd1E, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 1
-  obtain ⟨_, hd2O, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 2
-  obtain ⟨_, hd3O, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 3
+  obtain ⟨hE0, hE1, _, _, hO2, hO3, _, _, _, _, _⟩ := witness_sampleGame_jurd_certs
+  obtain ⟨hd0E, _, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 0
+  obtain ⟨hd1E, _, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 1
+  obtain ⟨_, hd2O, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 2
+  obtain ⟨_, hd3O, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 3
   have h0E : (0 : Fin 4) ∈ sampleGame.winEven := hd0E.mpr ⟨sampleEvenCert, hE0⟩
   have h1E : (1 : Fin 4) ∈ sampleGame.winEven := hd1E.mpr ⟨sampleEvenCert, hE1⟩
   have h2O : (2 : Fin 4) ∈ sampleGame.winOdd := hd2O.mpr ⟨sampleOddCert, hO2⟩
@@ -336,15 +349,17 @@ theorem witness_sampleGame_treeValueIter :
   have hUniv : IsUniversalTree (Fintype.card (Fin 4)) 2 (jlTree 4 2) :=
     (jlTree_isUniversalTree 4 2).2
   obtain ⟨hpm, hwin_iff, _, _⟩ :=
-    sampleGame.treeValueIter_correct_and_edgeWork hPrio hUniv (List.finRange 4) List.mem_finRange
+    sampleGame.treeValueIter_correct_and_liftOutDegSum_le hPrio hUniv (List.finRange 4)
+      List.mem_finRange
   obtain ⟨_, _, hqp_bound⟩ :=
-    sampleGame.quasiPoly_solver_bound (h := 2) hPrio (List.finRange 4) List.mem_finRange
+    sampleGame.treeValueIter_jlTree_liftOutDegSum_le (h := 2) hPrio (List.finRange 4)
+      List.mem_finRange
   have hlen : (jlTree 4 2).leaves.length = 8 := by
     rw [(jlTree 4 2).leaves_length_and_sorted.1, jlTree_4_2_leafCount]
-  obtain ⟨hd0E, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 0
-  obtain ⟨hd1E, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 1
-  obtain ⟨hd2E, _, hd2D, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 2
-  obtain ⟨hd3E, _, hd3D, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 3
+  obtain ⟨hd0E, _, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 0
+  obtain ⟨hd1E, _, _, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 1
+  obtain ⟨hd2E, _, hd2D, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 2
+  obtain ⟨hd3E, _, hd3D, _, _⟩ := sampleGame.witness_certificate_dichotomy hPrio 3
   have h0E : (0 : Fin 4) ∈ sampleGame.winEven := hd0E.mpr ⟨sampleEvenCert, by decide⟩
   have h1E : (1 : Fin 4) ∈ sampleGame.winEven := hd1E.mpr ⟨sampleEvenCert, by decide⟩
   have h2nE : (2 : Fin 4) ∉ sampleGame.winEven :=
@@ -369,7 +384,128 @@ theorem witness_sampleGame_treeValueIter :
     omega
   exact ⟨hpm, ⟨h0, h1, h2, h3⟩, ⟨h0E, h1E, h2nE, h3nE⟩, hqp_bound, by decide⟩
 
-/-! ### 3. Two-sided pincer & nontrivial `d = 1, n = 64` superpolynomial lower-bound witness -/
+/-! ### 3. Boundary witnesses: empty `vList` and uncompressed priority growth -/
+
+/-- One-vertex odd-priority self-loop game separating `vList = []` from `vList = [()]`. -/
+@[expose] def unitOddGame : ParityGame Unit where
+  adj _ _ := True
+  sinkFree _ := ⟨(), trivial⟩
+  owner _ := true
+  prio _ := 1
+
+instance instDecidableRelUnitOddGameAdj : DecidableRel unitOddGame.adj :=
+  fun _ _ => isTrue trivial
+
+/-- Negative boundary witness for `treeValueIterFrom` without `∀ u, u ∈ vList`: on `unitOddGame`
+with `vList = []`, `treeValueIterFrom` returns `(μ₀, [])` where `μ₀` is not a valid `jlTree 1 1`
+progress measure, whereas with `vList = [()]` `treeValueIter` produces a valid measure and certifies
+`() ∉ unitOddGame.winEven`. -/
+theorem witness_treeValueIterFrom_empty_vList :
+    let T := jlTree 1 1
+    let μ₀ : TreeMeasure Unit T := fun _ => ⟨0, Nat.zero_lt_succ T.leaves.length⟩
+    unitOddGame.treeValueIterFrom T [] μ₀ = (μ₀, []) ∧
+    ¬ unitOddGame.IsTreeProgressMeasure T μ₀ ∧
+    unitOddGame.IsTreeProgressMeasure T (unitOddGame.treeValueIter T [()]).1 ∧
+    () ∉ unitOddGame.winEven := by
+  let T := jlTree 1 1
+  let μ₀ : TreeMeasure Unit T := fun _ => ⟨0, Nat.zero_lt_succ T.leaves.length⟩
+  have hlen : T.leaves.length = 1 := by
+    rw [T.leaves_length_and_sorted.1]
+    simp only [T, jlTree_succ_succ_leafCount, jlTree_zero_succ_leafCount, jlTree_zero_leafCount,
+      Nat.reduceAdd, Nat.reduceDiv, Nat.reduceSub]
+  have hnotPM : ¬ unitOddGame.IsTreeProgressMeasure T μ₀ := by
+    intro hpm
+    obtain ⟨v, hps⟩ := by simpa [unitOddGame] using hpm ()
+    have h0lt : (0 : ℕ) < T.leaves.length := by omega
+    have hdec : T.decodeVal (μ₀ ()) = some (T.leaves[0]'h0lt) := by
+      simp [OrdTree.decodeVal, μ₀, h0lt]
+    rw [show v = () from rfl, hdec] at hps
+    simp only [ProgStep, Nat.reduceMod, tupleLtAbove] at hps
+    obtain ⟨i, _, hlt, _⟩ := hps
+    exact Nat.lt_irrefl _ hlt
+  have hPrio : ∀ u : Unit, unitOddGame.prio u < 2 * 1 := fun _ => Nat.one_lt_two
+  obtain ⟨hpm, _, _, _⟩ := unitOddGame.treeValueIter_correct_and_liftOutDegSum_le hPrio
+    (jlTree_isUniversalTree 1 1).2 [()] (fun | () => List.mem_singleton_self ())
+  have hnotWin : () ∉ unitOddGame.winEven := by
+    intro hw
+    obtain ⟨μ, hμ, hv⟩ := (unitOddGame.mem_winEven_iff_treeProgressMeasure hPrio
+      (jlTree_isUniversalTree 1 1).2 ()).mp hw
+    have hμ0 : (μ ()).val = 0 := by
+      change (μ ()).val < T.leaves.length at hv
+      omega
+    have heq : μ = μ₀ := funext fun | () => Fin.ext hμ0
+    exact hnotPM (heq ▸ hμ)
+  exact ⟨by simp [ParityGame.treeValueIterFrom], hnotPM, hpm, hnotWin⟩
+
+/-- Two-vertex sparse-priority game with priorities `{0, 2 ^ k}` (`O(k)` bits in binary). -/
+@[expose] def sparsePriorityGame (k : ℕ) : ParityGame Bool where
+  adj _ _ := True
+  sinkFree _ := ⟨false, trivial⟩
+  owner _ := true
+  prio b := if b then 2 ^ k else 0
+
+instance instDecidableRelSparsePriorityGameAdj (k : ℕ) :
+    DecidableRel (sparsePriorityGame k).adj :=
+  fun _ _ => isTrue trivial
+
+private theorem jlTree_one_leafCount (h : ℕ) : (jlTree 1 h).leafCount = 1 := by
+  induction h with
+  | zero => exact jlTree_zero_leafCount 1
+  | succ h ih =>
+    rw [jlTree_succ_succ_leafCount 0 h]
+    simp only [Nat.reduceDiv, Nat.reduceSub, jlTree_zero_succ_leafCount, ih, zero_add, add_zero]
+
+private theorem jlTree_two_leafCount (h : ℕ) : (jlTree 2 h).leafCount = h + 1 := by
+  induction h with
+  | zero => exact jlTree_zero_leafCount 2
+  | succ h ih =>
+    rw [jlTree_succ_succ_leafCount 1 h]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceSub, jlTree_one_leafCount,
+      jlTree_zero_succ_leafCount, ih, add_zero]
+    omega
+
+/-- Uncompressed-`h` boundary witness: on `sparsePriorityGame k` (`|V| = 2`, priorities `0` and
+`2 ^ k`), any `h` obeying `∀ u, prio u < 2 * h` forces `h ≥ 2 ^ (k - 1) + 1`, making both
+`Nat.clog 2 (Fintype.card (SmallMeasure Bool h))` and `(jlTree 2 h).leafCount` exponential in `k`
+(checked symbolically for all `k ≥ 1` and evaluated at `k = 10`, `prio true = 1024`). -/
+theorem witness_sparsePriority_uncompressed_h (k : ℕ) (hk : 1 ≤ k) (h : ℕ)
+    (hPrio : ∀ u : Bool, (sparsePriorityGame k).prio u < 2 * h) :
+    2 ^ (k - 1) + 1 ≤ h ∧
+    2 ^ k < Nat.clog 2 (Fintype.card (SmallMeasure Bool h)) ∧
+    Nat.clog 2 (Fintype.card (SmallMeasure Bool h)) ≤
+      Fintype.card Bool * (h * Nat.clog 2 (Fintype.card Bool + 1) + 1) ∧
+    (jlTree 2 h).leafCount = h + 1 ∧
+    2 ^ (k - 1) + 2 ≤ (jlTree 2 h).leafCount := by
+  have htrue : 2 ^ k < 2 * h := by simpa [sparsePriorityGame] using hPrio true
+  have hpow : 2 ^ k = 2 * 2 ^ (k - 1) := by
+    conv_lhs => rw [show k = (k - 1) + 1 by omega, pow_succ, mul_comm]
+  have hh : 2 ^ (k - 1) + 1 ≤ h := by omega
+  have hcard : Fintype.card (SmallMeasure Bool h) = (3 ^ h + 1) ^ 2 := by
+    change Fintype.card (Bool → Option (Fin h → Fin (Fintype.card Bool + 1))) = _
+    rw [Fintype.card_fun, Fintype.card_option, Fintype.card_fun, Fintype.card_fin,
+      Fintype.card_fin, Fintype.card_bool]
+  have h2lt3 : 2 ^ h < 3 ^ h + 1 :=
+    Nat.lt_succ_of_le (Nat.pow_le_pow_left (by decide : 2 ≤ 3) h)
+  have hpow_lt : 2 ^ (2 * h) < Fintype.card (SmallMeasure Bool h) := by
+    rw [hcard, show 2 ^ (2 * h) = (2 ^ h) ^ 2 by rw [← pow_mul, mul_comm]]
+    exact Nat.pow_lt_pow_left h2lt3 (by decide)
+  have hclog_gt : 2 * h < Nat.clog 2 (Fintype.card (SmallMeasure Bool h)) :=
+    (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp
+      (lt_of_lt_of_le hpow_lt (Nat.le_pow_clog (by decide) _))
+  have hjl := jlTree_two_leafCount h
+  refine ⟨hh, by omega, clog_card_smallMeasure_le Bool h, hjl, by omega⟩
+
+/-- Concrete `k = 10` (`prio true = 1024`) specialization of `witness_sparsePriority_uncompressed_h`
+at the minimum admissible `h = 513`. -/
+theorem witness_sparsePriority_1024 :
+    1024 < Nat.clog 2 (Fintype.card (SmallMeasure Bool 513)) ∧
+    (jlTree 2 513).leafCount = 514 := by
+  have hPrio : ∀ u : Bool, (sparsePriorityGame 10).prio u < 2 * 513 := fun u => by
+    cases u <;> decide
+  obtain ⟨_, hclog, _, hjl, _⟩ := witness_sparsePriority_uncompressed_h 10 (by decide) 513 hPrio
+  exact ⟨hclog, hjl⟩
+
+/-! ### 4. Two-sided pincer & nontrivial `d = 1, n = 64` superpolynomial lower-bound witness -/
 
 /-- Nontrivial `d = 1, n = 64` instantiation of the two-sided universal-tree binomial pincer and
 superpolynomial lower bound. -/

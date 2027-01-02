@@ -129,7 +129,7 @@ abbrev program {Coord : Type} {Choice : Type*} {height : ℕ} (tree : Forest Coo
   viable := tree.Viable
   allViable := ⟨fun _ => Classical.arbitrary _, fun _ _ _ => mem_univ _⟩
   ancestors := tree.ancestors
-  self_mem idx := mem_insert idx _
+  self_mem idx := mem_insert_self idx _
 
 /-- `tree` presents `prog` when `prog.viable` and `prog.ancestors` coincide with `tree.Viable` and
 `tree.ancestors`. -/

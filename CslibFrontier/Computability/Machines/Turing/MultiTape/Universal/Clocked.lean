@@ -43,10 +43,12 @@ the machines take, while Levin's universal search uses `runWord` to collect cand
 * `Turing.MultiTapeTM.Universal.computableInPolyTime_runBool`: `runBool` is polynomial-time with
   the number of steps in unary.
 * `Turing.MultiTapeTM.Universal.runWord_eq_some_iff`, `Turing.MultiTapeTM.Universal.runWord_mono`,
+  `Turing.MultiTapeTM.Universal.runWord_eq_of_eq_some`,
   `Turing.MultiTapeTM.Universal.length_le_of_runWord_eq_some`,
   `Turing.MultiTapeTM.Universal.runWord_desc`,
-  `Turing.MultiTapeTM.Universal.runWord_desc_of_halted`: semantics, monotonicity, and output-length
-  bound of `runWord`.
+  `Turing.MultiTapeTM.Universal.runWord_desc_of_halted`,
+  `Turing.MultiTapeTM.Universal.runWord_desc_of_computesInTimeAndSpace`: semantics, monotonicity,
+  determinism, output-length bound, and time-space conversion for `runWord`.
 * `Turing.MultiTapeTM.Universal.computableInPolyTime_runWord`: `runWord` is polynomial-time with
   the number of steps in unary.
 * `Turing.MultiTapeTM.IsComputable.exists_runBool`: clocked runs of a computable Boolean function
@@ -137,6 +139,13 @@ theorem runWord_mono {d : Desc} {w o : List Bool} {t₁ t₂ : ℕ} (ht : t₁ �
     Function.iterate_fixed (stepOut_of_state_eq_none hstate out)]
   simp [hstate]
 
+/-- Determinism of `runWord`: any two halted runs of `d` on `w` return the same bit word. -/
+theorem runWord_eq_of_eq_some {d : Desc} {w o₁ o₂ : List Bool} {t₁ t₂ : ℕ}
+    (h₁ : runWord d w t₁ = some o₁) (h₂ : runWord d w t₂ = some o₂) : o₁ = o₂ := by
+  rcases le_total t₁ t₂ with h | h
+  · exact Option.some.inj ((runWord_mono h h₁).symm.trans h₂)
+  · exact Option.some.inj (h₁.symm.trans (runWord_mono h h₂))
+
 /-- A machine halted within `t` steps emits a word of length at most `t`. -/
 theorem length_le_of_runWord_eq_some {d : Desc} {w o : List Bool} {t : ℕ}
     (h : runWord d w t = some o) : o.length ≤ t := by
@@ -168,6 +177,15 @@ theorem runWord_desc_of_halted {k : ℕ} {State : Type} [Fintype State] (eS : St
     (hhalt : (tm.runFrom (tm.initCfg w) t).Halted) (hT : t ≤ T) :
     runWord (desc eS eBit tm) w T = some (tm.runFrom (tm.initCfg w) t).output := by
   rw [runWord_desc, runFrom_eq_of_halt tm _ hT hhalt, ite_eq_left hhalt]
+
+/-- Convert a `ComputesInTimeAndSpace` witness on a finite binary machine into a `runWord`
+equality on its universal description. -/
+theorem runWord_desc_of_computesInTimeAndSpace {k : ℕ} {State : Type} [Fintype State]
+    (eS : State ↪ ℕ) {tm : MultiTapeTM k Bool State} {w o : List Bool} {t s : ℕ}
+    (h : tm.ComputesInTimeAndSpace w o t s) :
+    runWord (desc eS eBit tm) w t = some o := by
+  obtain ⟨hhalt, hout⟩ := h.runFrom_of_le le_rfl
+  rw [runWord_desc, ite_eq_left hhalt, hout]
 
 /-- **Clocked word-output runs are polynomial-time** with the number of steps in unary. -/
 @[fun_prop]

@@ -24,7 +24,10 @@ register_result "context-free-finiteness-decidability" where
     Cslib.ForMathlib.ContextFreeGrammar.finite_language_iff_shortLanguage,
     Cslib.ForMathlib.ContextFreeGrammar.coe_shortLanguage_of_finite
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent check by claude-source-main-23928 at main commit \
+    f724b3064c: original result (the source states none), checked as mathematics against the scope \
+    and the Table 9.1 context: PASS (#23928, issuecomment-8228823510)."
   scope := "For a Mathlib ContextFreeGrammar g with decidable equality on nonterminals \
     (needed for pumpingBound), with p = pumpingBound g the explicit pumping \
     length (max 2 of the longest right-hand side, raised to one more than the number of \

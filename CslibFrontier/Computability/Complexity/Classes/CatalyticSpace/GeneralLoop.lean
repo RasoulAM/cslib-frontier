@@ -15,14 +15,17 @@ import CslibFrontier.Tactic.Space
 /-!
 # General `s'`-enumeration driver for KMPS catalytic collapses
 
-Implements the space-constructibility-free `s'`-enumeration outer loop (`modes 0..4`, `33..35`,
-and `54` at `compT = 0`) on top of `GeneralCompress.lean` for arbitrary
-`log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3,
-Theorems 3–7):
+Implements the `s`-constructibility-free `s'`-enumeration outer loop (`modes 0..4`, `33..35`,
+and `54` at `compT = 0`) on top of `GeneralCompress.lean` for any `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)`
+([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorems 3-7). At the class level,
+`AdmissibleCatalystBound s c` guarantees `c` is `O(s)`-space computable, so measuring `cTot` from
+the blank endmarker of the `D_c * (c n + 1)`-bit catalytic tape introduces no non-uniform advice
+while `s` itself needs no space-constructibility assumption:
 
 - `kmpsGenStepInit` (`modes 0..4`): measures `n = w.length` (`mode 0`) and `cTot = cat.length`
-  (`mode 1`), recovers exact `c = cTot / D_c - 1`, and iteratively loads `kmpsGenParams` for each
-  candidate window `s' = 0, 1, ..., s` (`modes 2..4`) in linear clean space.
+  (`mode 1`, scanning to the blank catalytic endmarker to recover `c = cTot / D_c - 1`), and
+  iteratively loads `kmpsGenParams` for each candidate window `s' = 0, 1, ..., s` (`modes 2..4`)
+  in linear clean space.
 - `kmpsGenStepLocate` (`modes 33..35`): reversibly locates `initCleanCode` inside the active small
   tree, flagging `stream.tBit = false` and restoring `cat` bit-for-bit whenever `s'` is too small.
 - `kmpsGenStepComp` (`modes 40..56`): agrees with `kmpsStepComp` everywhere except

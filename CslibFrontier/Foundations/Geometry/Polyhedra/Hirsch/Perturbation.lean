@@ -112,7 +112,7 @@ theorem dense_regular_rhs (normals : Row → Space →L[ℝ] ℝ) :
     intro rows
     apply interior_eq_empty_iff_dense_compl.mp
     by_contra hn
-    exact rows.property ((consistent normals rows.val).eq_top_of_nonempty_interior'
+    exact rows.property ((consistent normals rows.val).eq_top_of_nonempty_interior
       (ne_empty_iff_nonempty.mp hn))
   apply ((dense_iInter_of_isOpen ho hd).inter_of_isOpen_left (dense_rational_vector Row)
     (isOpen_iInter_of_finite ho)).mono

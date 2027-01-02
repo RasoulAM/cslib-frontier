@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.FreeDiagramEvaluator
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.FreeWindowWriter
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.SignedColumnResources
 public import CslibFrontier.Computability.WordRAM.Trace.AugmentedFreeSites
 public import CslibFrontier.Computability.WordRAM.Trace.ButterflyCapacity
 public import CslibFrontier.Computability.WordRAM.Trace.CanonicalConsumer
@@ -46,7 +47,8 @@ that its initial registers are the same for every advice list of a given length.
   `ε / d` and `ε / 80`.
 * `eventually_window_advice_le`: the advice-dependent window cost fits in a sixteenth of the
   short clock.
-* `diagonal_parser_capacity`: the large clock pays for the parser and its literal tape.
+* `exists_diagonal_parser_capacity`: for small reservation exponents, the large clock eventually
+  pays for the parser and its literal tape.
 * `diagonal_start_regs`: the parser's initial registers do not depend on the advice.
 * `diagonal_freeDiagram_fits`: every monomial query of the diagram fits the word width.
 
@@ -75,23 +77,24 @@ section Store
 
 /-- The words reserved for the header `freeWindowConstPrefix` that every literal window shares.
 It bounds that header when its two unary fields have length at most `wc` and its numbers and
-`rV + 2` start-row words have at most `wc + 1` bits
+at most `rV + 2` start-row words fit `wc + 1` bits
 (`freeWindowConstPrefix_length_le_diagonalPrefixBudget`). -/
 @[expose] def diagonalPrefixBudget (rV wc : ℕ) : ℕ :=
   2 * wc + 2 * wc + 12 * (wc + 1) + 9 + (rV + 2) * (4 * (wc + 1) + 2)
 
 /-- **Window prefix budget.** The header shared by every literal window fits in
-`diagonalPrefixBudget rV wc` words when `w ≤ wc`, the start row has `rV + 2` words, and every
-number of the header has at most `wc + 1` bits. -/
+`diagonalPrefixBudget rV wc` words when `w ≤ wc`, the start row has at most `rV + 2` words, and
+every number of the header fits `wc + 1` bits. -/
 theorem freeWindowConstPrefix_length_le_diagonalPrefixBudget {w n t pc adviceLen R sz wc rV : ℕ}
-    {row : List ℕ} (hw : w ≤ wc) (hrow : row.length = rV + 2) (hn : n.bits.length ≤ wc + 1)
-    (ht : t.bits.length ≤ wc + 1) (hpc : pc.bits.length ≤ wc + 1)
-    (hAdv : adviceLen.bits.length ≤ wc + 1) (hR : R.bits.length ≤ wc + 1)
-    (hSz : sz.bits.length ≤ wc + 1) (hRow : ∀ x ∈ row, x.bits.length ≤ wc + 1) :
+    {row : List ℕ} (hw : w ≤ wc) (hrow : row.length ≤ rV + 2) (hn : Fits (wc + 1) n)
+    (ht : Fits (wc + 1) t) (hpc : Fits (wc + 1) pc) (hAdv : Fits (wc + 1) adviceLen)
+    (hR : Fits (wc + 1) R) (hSz : Fits (wc + 1) sz) (hRow : ∀ x ∈ row, Fits (wc + 1) x) :
     (freeWindowConstPrefix w n t pc row adviceLen R sz wc).length ≤ diagonalPrefixBudget rV wc := by
-  refine (freeWindowConstPrefix_length_le w n t pc row adviceLen R sz wc (wc + 1) hn ht hpc hAdv hR
-    hSz hRow).trans ?_
-  rw [hrow]
+  have hb {a : ℕ} (ha : Fits (wc + 1) a) : a.bits.length ≤ wc + 1 :=
+    (Nat.size_eq_bits_len a).trans_le (Nat.size_le.mpr ha)
+  refine (freeWindowConstPrefix_length_le w n t pc row adviceLen R sz wc (wc + 1) (hb hn) (hb ht)
+    (hb hpc) (hb hAdv) (hb hR) (hb hSz) fun x hx => hb (hRow x hx)).trans ?_
+  have := Nat.mul_le_mul_right (4 * (wc + 1) + 2) hrow
   unfold diagonalPrefixBudget
   omega
 
@@ -182,24 +185,36 @@ end Exponents
 
 section Parser
 
-/-- **Parser capacity.** If the large clock `U` pays `84 * wc + 419` ticks for each of the
-`R * n` slots, and the spare tick of each slot pays the 14 ticks of each of `c` dense parameters
-and the fixed 21 ticks, then `U` pays for the parser, and the parser's literal tape fits beside
-it in the lane capacity `2 ^ (laneBits (2 * U) low + low)`. -/
-theorem diagonal_parser_capacity {n R wc c U : ℕ} (low : ℕ) (hfix : 14 * c + 21 ≤ R * n)
-    (hu : R * n * (84 * wc + 419) ≤ U) :
-    R * n * (84 * wc + 418) + 14 * c + 21 ≤ U ∧
-      R * (2 * n - 1) * 6 + R * n + c + U ≤ 2 ^ (laneBits (2 * U) low + low) := by
-  -- Peel the spare tick off `hu`. Below, `omega` reaches the recursion limit unless the
-  -- product `R * n * (84 * wc + 418)` is named first.
-  have hu' : R * n * (84 * wc + 418) + R * n ≤ U :=
-    (Nat.mul_add_one (R * n) (84 * wc + 418)).symm.trans_le hu
-  clear hu
-  have h14 : R * n * 14 ≤ R * n * (84 * wc + 418) := Nat.mul_le_mul_left _ (by omega)
+/-- **Eventual parser capacity.** For a short-clock exponent `0 < b` there is `η > 0` such that,
+for all exponents `0 < σ < ρ < η`, eventually the large clock `U = ⌈R * n ^ (1 + b)⌉₊` pays for
+the parser over the `columnParameterBudget M` dense parameters at the auxiliary size
+`M = ⌊2 ^ n ^ σ⌋₊ + n + wc`, and the parser's literal tape fits beside `U` in the lane capacity
+`2 ^ (laneBits (2 * U) low + low)` of every `low`. Here `R = 2 ^ ⌈n ^ ρ⌉₊` and `wc` is the word
+width `⌈20 * logb 2 (n * R)⌉₊`. The clock bound is `exists_border_scan_large_clock` at the word
+cost `84 * wc + 418` and the dense parameters; the tape needs only `13 * R * n` more ticks. -/
+theorem exists_diagonal_parser_capacity {b : ℝ} (hb : 0 < b) :
+    ∃ η : ℝ, 0 < η ∧ ∀ ρ : ℝ, 0 < ρ → ρ < η → ∀ σ : ℝ, 0 < σ → σ < ρ →
+      ∀ᶠ n : ℕ in atTop,
+        let R : ℕ := 2 ^ ⌈(n : ℝ) ^ ρ⌉₊
+        let wc := ⌈20 * Real.logb 2 ((n : ℝ) * (R : ℝ))⌉₊
+        let M := ⌊(2 : ℝ) ^ ((n : ℝ) ^ σ)⌋₊ + n + wc
+        let U := ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊
+        R * n * (84 * wc + 418) + 14 * columnParameterBudget M + 21 ≤ U ∧
+          ∀ low, R * (2 * n - 1) * 6 + R * n + columnParameterBudget M + U ≤
+            2 ^ (laneBits (2 * U) low + low) := by
+  obtain ⟨η, hη, scan⟩ := exists_border_scan_large_clock hb (cost := fun w => 84 * w + 418)
+    (by fun_prop)
+  refine ⟨η, hη, fun ρ hρ hρη σ hσ hσρ => ?_⟩
+  filter_upwards [scan ρ hρ hρη σ hσ hσρ (fun M => 14 * columnParameterBudget M + 21)
+    (by fun_prop)] with n hn
+  intro R wc M U
+  have hn : R * n * (84 * wc + 418) + (14 * columnParameterBudget M + 21) ≤ U := hn
+  -- `omega` reaches the recursion limit unless the product is named first.
+  have h13 : R * n * 13 ≤ R * n * (84 * wc + 418) := Nat.mul_le_mul_left _ (by omega)
   have h2n : R * (2 * n - 1) ≤ 2 * (R * n) :=
     (Nat.mul_le_mul_left R (Nat.sub_le _ _)).trans_eq (by ring)
-  generalize R * n * (84 * wc + 418) = A at hu' h14 ⊢
-  refine ⟨by omega, le_trans ?_ (capacity_laneBits (2 * U) low).1⟩
+  generalize R * n * (84 * wc + 418) = A at hn h13 ⊢
+  refine ⟨by omega, fun low => le_trans ?_ (capacity_laneBits (2 * U) low).1⟩
   omega
 
 /-- The length of the linker pass computed from the empty advice slice: twice the consumers at

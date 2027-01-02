@@ -341,7 +341,7 @@ theorem exists_derivableInSize_of_forall_holds [Nonempty V] {I : Ineq V}
     simp only [Holds, hl, N]
     omega
   obtain ⟨-, ls, hls, hc, -⟩ := exists_refutableInSize_of_not_exists_holds
-    (Γ := insert N Γ) fun ⟨σ, hσ⟩ => (hN σ).1 (hσ N (Set.mem_insert _ _))
+    (Γ := insert N Γ) fun ⟨σ, hσ⟩ => (hN σ).1 (hσ N (Set.mem_insert_self _ _))
       (h σ fun J hJ => hσ J (Set.mem_insert_of_mem _ hJ))
   set Γ₀ : Finset (Ineq V) := ls.toFinset.filter (· ∈ Γ)
   have himp (σ : V → Bool) (hσ : ∀ J ∈ Γ₀, J.Holds σ) : I.Holds σ :=

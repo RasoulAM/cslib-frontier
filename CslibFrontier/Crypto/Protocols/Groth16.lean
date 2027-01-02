@@ -40,7 +40,7 @@ finite-`PMF` perfect zero-knowledge simulation of Groth16 (Groth, EUROCRYPT 2016
      polynomial `Lagrange.nodal Finset.univ roots = ∏ j, (X - C (roots j))` and builds the
      Lagrange-interpolated wire polynomials via Mathlib's `Lagrange.interpolate`.
    - `R1CS.toQAP_satisfies_iff` proves `(inst.toQAP roots).Satisfies pub priv ↔
-     inst.Satisfies pub priv` via `Lagrange.nodal_dvd_iff_eval_eq_zero`, and
+     inst.Satisfies pub priv` via `ForMathlib.Lagrange.nodal_dvd_iff_of_injOn`, and
      `R1CS.toQAP_quotient_coeff_eq_zero` establishes the quotient degree bound
      `∀ k, m ≤ k → h.coeff k = 0`.
 
@@ -235,10 +235,8 @@ theorem R1CS.toQAP_satisfies_iff [Fact q.Prime] (inst : R1CS q m ℓ n)
     {roots : Fin m → ZMod q} (hinj : Function.Injective roots)
     (pub : Fin ℓ → ZMod q) (priv : Fin n → ZMod q) :
     (inst.toQAP roots).Satisfies pub priv ↔ inst.Satisfies pub priv := by
-  have hvs : ((Finset.univ : Finset (Fin m)) : Set (Fin m)).Pairwise
-      fun i j => IsUnit (roots i - roots j) :=
-    fun _ _ _ _ hij => (sub_ne_zero.mpr (hinj.ne hij)).isUnit
-  rw [QAP.Satisfies, R1CS.toQAP, Lagrange.nodal_dvd_iff_eval_eq_zero hvs, R1CS.Satisfies]
+  rw [QAP.Satisfies, R1CS.toQAP, ForMathlib.Lagrange.nodal_dvd_iff_of_injOn hinj.injOn,
+    R1CS.Satisfies]
   simp only [Finset.mem_univ, forall_true_left]
   refine forall_congr' fun j => ?_
   simp only [QAP.residual, eval_sub, eval_mul, eval_evalLin_interpolate hinj, sub_eq_zero]

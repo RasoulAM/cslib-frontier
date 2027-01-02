@@ -8,8 +8,8 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Computability.PCP.ParallelRepetition.AnalyticalNorm
-import CslibFrontier.Probability.PMF.Uniform
-import Mathlib.Algebra.BigOperators.Fin
+public import CslibFrontier.Computability.PCP.ParallelRepetition.DinurSteurer.GeneralRepetition
+public import CslibFrontier.Computability.PCP.Encoded.ParallelEdges
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -34,7 +34,17 @@ using ordinary `import` (never `import all`):
 3. **Disconnected spectral-gap barrier (`disconnectedG`)**: `(2, 2)`-bi-regular disjoint union of
    `witnessG` and a satisfiable 6-cycle proving `0 < unsatVal`, `opNorm = 1`, and
    `∀ lam, |lam| < 1 → ¬ Sigma2Le lam` — certifying that `unsatVal > 0` alone never contracts
-   `opNorm` and that spectral expansion is indispensable.
+   `opNorm` and that spectral expansion is indispensable for the `(2 → (2, ∞))` norm.
+4. **General partial-projection and non-expanding `valPlus` witnesses**:
+   - `parallelEncodedG`: conflicting parallel-edge `Encoded.Graph (Bool → Bool)` failing
+     `NoParallelEdges`, proving strict `< 1` exponential decay on `LabelCoverRepetition.pow`.
+   - `partialRestrictG`: `PartialProjGame` with `0 < (G.restrict keep).val < G.val < 1`, proving
+     strict `< 1` decay on both `val_tensorPow_le_one_sub_sq` and
+     `val_restrict_tensorPow_le_four_mul_rpow`.
+   - `disconnectedG_dinurSteurer_decay`: strict `< 1` exponential decay on `disconnectedG` via
+     `BiRegularProjGame.one_sub_unsatVal_tensorPow_le_one_sub_sq` and
+     `BiRegularProjGame.one_sub_unsatVal_tensorPow_le_dinurSteurer`, directly bypassing the
+     `opNorm = 1` / `¬ Sigma2Le` spectral barrier.
 -/
 
 public section
@@ -294,14 +304,16 @@ def disconnectedG :
   hpos := ⟨by decide, by decide⟩
   reg := ⟨by decide, by decide⟩
 
-private theorem disconnectedG_unsatVal_pos : 0 < disconnectedG.toConstraintGraph.unsatVal := by
-  rw [Cslib.PCP.ConstraintGraph.unsatVal_pos_iff]
+private theorem disconnectedG_not_satisfiable : ¬ disconnectedG.toConstraintGraph.Satisfiable := by
   rintro ⟨σ, hσ⟩
   refine witnessG_not_satisfiable ⟨fun x => match x with
     | Sum.inl u => σ (Sum.inl (false, u))
     | Sum.inr v => σ (Sum.inr (false, v)), fun e => ?_⟩
   simpa [Cslib.PCP.ConstraintGraph.Satisfies, BiRegularProjGame.toConstraintGraph,
     disconnectedG] using hσ (false, e)
+
+private theorem disconnectedG_unsatVal_pos : 0 < disconnectedG.toConstraintGraph.unsatVal :=
+  (Cslib.PCP.ConstraintGraph.unsatVal_pos_iff _).mpr disconnectedG_not_satisfiable
 
 private theorem disconnectedG_opNorm_eq_one : disconnectedG.opNorm = 1 := by
   refine le_antisymm disconnectedG.opNorm_le_one ?_
@@ -380,5 +392,181 @@ theorem disconnectedG_barrier :
       ∀ lam : ℝ, |lam| < 1 → ¬ disconnectedG.Sigma2Le lam :=
   ⟨disconnectedG_unsatVal_pos, disconnectedG_opNorm_eq_one,
     fun _ h => disconnectedG_not_sigma2Le h⟩
+
+/-! ### 4. General Partial-Projection and Non-Expanding Parallel Repetition Witnesses -/
+
+/-- Conflicting two-edge parallel multigraph `Encoded.Graph (Bool → Bool)`. -/
+def parallelEncodedG : Cslib.PCP.Encoded.Graph (Bool → Bool) :=
+  ⟨2, [⟨0, 1, id⟩, ⟨0, 1, (!·)⟩]⟩
+
+/-- `parallelEncodedG` has parallel edges, failing `NoParallelEdges`. -/
+theorem parallelEncodedG_not_noParallelEdges : ¬ parallelEncodedG.NoParallelEdges := by
+  decide
+
+/-- Every assignment leaves at least half the edges of `parallelEncodedG` unsatisfied. -/
+theorem parallelEncodedG_one_sub_unsatVal_le_half :
+    1 - (parallelEncodedG.toGraph Cslib.Complexity.projectionEval).unsatVal ≤ 1 / 2 := by
+  suffices h : (1 / 2 : ℝ) ≤ (parallelEncodedG.toGraph Cslib.Complexity.projectionEval).unsatVal by
+    linarith
+  rw [Cslib.PCP.ConstraintGraph.le_unsatVal_iff]
+  intro σ
+  have hne : ¬ ((parallelEncodedG.toGraph Cslib.Complexity.projectionEval).Satisfies σ
+      ⟨0, by decide⟩ ∧
+      (parallelEncodedG.toGraph Cslib.Complexity.projectionEval).Satisfies σ ⟨1, by decide⟩) := by
+    simp only [Cslib.PCP.ConstraintGraph.Satisfies, Cslib.PCP.Encoded.Graph.toGraph,
+      Cslib.Complexity.projectionEval, parallelEncodedG, List.get_eq_getElem,
+      List.getElem_cons_zero, List.getElem_cons_succ, id_eq]
+    cases (σ 0).1 <;> cases (σ 1).2 <;> decide
+  have hpos : 1 ≤ #((parallelEncodedG.toGraph Cslib.Complexity.projectionEval).unsatEdges σ) := by
+    by_contra hlt
+    have hempty : (parallelEncodedG.toGraph Cslib.Complexity.projectionEval).unsatEdges σ = ∅ :=
+      card_eq_zero.mp (by omega)
+    have hall := (Cslib.PCP.ConstraintGraph.unsatEdges_eq_empty_iff _).mp hempty
+    exact hne ⟨hall ⟨0, by decide⟩, hall ⟨1, by decide⟩⟩
+  rw [Cslib.PCP.ConstraintGraph.unsatFrac]
+  have hcard : Fintype.card (Fin parallelEncodedG.edges.length) = 2 := by decide
+  rw [hcard]
+  have hreal : (1 : ℝ) ≤
+      #((parallelEncodedG.toGraph Cslib.Complexity.projectionEval).unsatEdges σ) := by
+    exact_mod_cast hpos
+  linarith
+
+/-- Strict `< 1` exponential decay on `LabelCoverRepetition.pow k parallelEncodedG` (failing
+`NoParallelEdges`) for every `k ≥ 1`. -/
+theorem parallelEncodedG_pow_strict_decay {k : ℕ} (hk : 1 ≤ k) :
+    1 - ((Cslib.PCP.Encoded.LabelCoverRepetition.pow k parallelEncodedG).toGraph
+        Cslib.Complexity.projectionEval).unsatVal ≤ (63 / 64 : ℝ) ^ k ∧
+      (63 / 64 : ℝ) ^ k < 1 := by
+  refine ⟨?_, pow_lt_one₀ (by norm_num) (by norm_num) (by omega)⟩
+  have h := Cslib.PCP.Encoded.LabelCoverRepetition.one_sub_unsatVal_pow_le_one_sub_sq
+    (g := parallelEncodedG) (ε := 1 / 2) (by norm_num)
+    (by linarith [parallelEncodedG_one_sub_unsatVal_le_half]) k
+  convert h using 2
+  norm_num
+
+/-- Strict `< 1` Dinur-Steurer ratio decay on `LabelCoverRepetition.pow k parallelEncodedG`
+for every `k ≥ 1`. -/
+theorem parallelEncodedG_pow_dinurSteurer_strict_decay {k : ℕ} (hk : 1 ≤ k) :
+    1 - ((Cslib.PCP.Encoded.LabelCoverRepetition.pow k parallelEncodedG).toGraph
+        Cslib.Complexity.projectionEval).unsatVal ≤
+        (2 * Real.sqrt (1 / 2) / (1 + 1 / 2)) ^ ((k : ℝ) / 2) ∧
+      (2 * Real.sqrt (1 / 2) / (1 + 1 / 2)) ^ ((k : ℝ) / 2) < 1 := by
+  refine ⟨Cslib.PCP.Encoded.LabelCoverRepetition.one_sub_unsatVal_pow_le_dinurSteurer
+    (g := parallelEncodedG) (ρ := 1 / 2) (by norm_num)
+    parallelEncodedG_one_sub_unsatVal_le_half k, ?_⟩
+  have hbase : 2 * Real.sqrt (1 / 2) / (1 + 1 / 2) < 1 := by
+    rw [div_lt_one (by norm_num)]
+    have hsq : (2 * Real.sqrt (1 / 2)) ^ 2 < (1 + 1 / 2 : ℝ) ^ 2 := by
+      rw [mul_pow, Real.sq_sqrt (by norm_num)]
+      norm_num
+    nlinarith [Real.sqrt_nonneg (1 / 2 : ℝ)]
+  exact Real.rpow_lt_one (by positivity) hbase (by positivity)
+
+/-- Nine-edge partial-projection game whose restriction strictly decreases game value from
+`2 / 9` to `1 / 9`. -/
+def partialRestrictG : DinurSteurer.PartialProjGame Unit Unit (Fin 9) Bool (Fin 9) where
+  src _ := ()
+  dst _ := ()
+  π e _ := if e = 1 then some 0 else some e
+
+/-- Restriction predicate dropping edge `1` from `partialRestrictG`. -/
+def partialRestrictKeep : Fin 9 → Bool → Bool := fun e _ => decide (e ≠ 1)
+
+/-- Exact game value `2 / 9` for `partialRestrictG`. -/
+theorem partialRestrictG_val_eq : partialRestrictG.val = 2 / 9 := by
+  refine le_antisymm ?_ ?_
+  · rw [DinurSteurer.PartialProjGame.val_eq]
+    refine Real.sSup_le ?_ (by norm_num)
+    rintro _ ⟨f, g, rfl⟩
+    rw [DinurSteurer.PartialProjGame.satFrac_eq, Fintype.card_fin]
+    have hsub : (univ.filter fun e : Fin 9 =>
+        partialRestrictG.π e (f ()) = some (g ())) ⊆ {g (), 1} := fun e he => by
+      have he' := (mem_filter.mp he).2
+      simp only [partialRestrictG] at he'
+      simp only [mem_insert, mem_singleton]
+      by_cases h1 : e = 1
+      · exact Or.inr h1
+      · simp only [h1, ↓reduceIte, Option.some.injEq] at he'
+        exact Or.inl he'
+    have hcard : #(univ.filter fun e : Fin 9 => partialRestrictG.π e (f ()) = some (g ())) ≤ 2 :=
+      (card_le_card hsub).trans card_le_two
+    have hreal : (#(univ.filter fun e : Fin 9 =>
+        partialRestrictG.π e (f ()) = some (g ())) : ℝ) ≤ 2 := by exact_mod_cast hcard
+    linarith
+  · have hsat : partialRestrictG.satFrac (fun _ => false) (fun _ => 0) = 2 / 9 := by
+      rw [DinurSteurer.PartialProjGame.satFrac_eq, Fintype.card_fin]
+      have hcard : #(univ.filter fun e : Fin 9 =>
+          partialRestrictG.π e false = some (0 : Fin 9)) = 2 := by decide
+      rw [hcard]
+      norm_num
+    exact hsat ▸ partialRestrictG.satFrac_le_val _ _
+
+/-- Exact restricted game value `1 / 9` for `partialRestrictG.restrict partialRestrictKeep`. -/
+theorem partialRestrictG_restrict_val_eq :
+    (partialRestrictG.restrict partialRestrictKeep).val = 1 / 9 := by
+  refine le_antisymm ?_ ?_
+  · rw [DinurSteurer.PartialProjGame.val_eq]
+    refine Real.sSup_le ?_ (by norm_num)
+    rintro _ ⟨f, g, rfl⟩
+    rw [DinurSteurer.PartialProjGame.satFrac_eq, Fintype.card_fin]
+    have hsub : (univ.filter fun e : Fin 9 =>
+        (partialRestrictG.restrict partialRestrictKeep).π e (f ()) = some (g ())) ⊆ {g ()} :=
+      fun e he => by
+        have he' := (mem_filter.mp he).2
+        simp only [DinurSteurer.PartialProjGame.restrict, partialRestrictG,
+          partialRestrictKeep] at he'
+        rw [mem_singleton]
+        by_cases h1 : e = 1
+        · simp [h1] at he'
+        · simpa [h1] using he'
+    have hcard : #(univ.filter fun e : Fin 9 =>
+        (partialRestrictG.restrict partialRestrictKeep).π e (f ()) = some (g ())) ≤ 1 :=
+      (card_le_card hsub).trans_eq (card_singleton _)
+    have hreal : (#(univ.filter fun e : Fin 9 =>
+        (partialRestrictG.restrict partialRestrictKeep).π e (f ()) = some (g ())) : ℝ) ≤ 1 := by
+      exact_mod_cast hcard
+    linarith
+  · have hsat : (partialRestrictG.restrict partialRestrictKeep).satFrac
+        (fun _ => false) (fun _ => 0) = 1 / 9 := by
+      rw [DinurSteurer.PartialProjGame.satFrac_eq, Fintype.card_fin]
+      have hcard : #(univ.filter fun e : Fin 9 =>
+          (partialRestrictG.restrict partialRestrictKeep).π e false = some (0 : Fin 9)) = 1 := by
+        decide
+      rw [hcard]
+      norm_num
+    exact hsat ▸ (partialRestrictG.restrict partialRestrictKeep).satFrac_le_val _ _
+
+/-- Concrete witness for strict restriction drop `(G.restrict keep).val < G.val` and strict `< 1`
+parallel repetition decay via `val_restrict_tensorPow_le_four_mul_rpow`. -/
+theorem partialRestrictG_strict_drop_and_decay (r : ℕ) :
+    0 < (partialRestrictG.restrict partialRestrictKeep).val ∧
+      (partialRestrictG.restrict partialRestrictKeep).val < partialRestrictG.val ∧
+      ((partialRestrictG.restrict partialRestrictKeep).tensorPow r).val ≤
+        (8 / 9 : ℝ) ^ (((r + 1 : ℕ) : ℝ) / 4) ∧
+      (8 / 9 : ℝ) ^ (((r + 1 : ℕ) : ℝ) / 4) < 1 := by
+  refine ⟨by rw [partialRestrictG_restrict_val_eq]; norm_num,
+    by rw [partialRestrictG_restrict_val_eq, partialRestrictG_val_eq]; norm_num, ?_,
+    Real.rpow_lt_one (by norm_num) (by norm_num) (by positivity)⟩
+  have h := partialRestrictG.val_restrict_tensorPow_le_four_mul_rpow partialRestrictKeep
+    (ρ := 2 / 9) partialRestrictG_val_eq.le r
+  convert h using 2
+  norm_num
+
+/-- Non-expanding `disconnectedG` still satisfies `unsatVal ≥ 1 / 12` and achieves strict `< 1`
+Dinur-Steurer exponential decay despite `opNorm = 1` and `∀ |lam| < 1, ¬ Sigma2Le lam`. -/
+theorem disconnectedG_dinurSteurer_decay (r : ℕ) :
+    disconnectedG.opNorm = 1 ∧
+      (∀ lam : ℝ, |lam| < 1 → ¬ disconnectedG.Sigma2Le lam) ∧
+      1 - (disconnectedG.tensorPow r).toConstraintGraph.unsatVal ≤ (2303 / 2304 : ℝ) ^ (r + 1) ∧
+      (2303 / 2304 : ℝ) ^ (r + 1) < 1 := by
+  have hunsat : (1 / 12 : ℝ) ≤ disconnectedG.toConstraintGraph.unsatVal := by
+    have h := disconnectedG.toConstraintGraph.inv_card_le_unsatVal disconnectedG_not_satisfiable
+    simpa [Fintype.card_prod, Fintype.card_bool, Fintype.card_fin] using h
+  refine ⟨disconnectedG_opNorm_eq_one, fun _ h => disconnectedG_not_sigma2Le h, ?_,
+    pow_lt_one₀ (by norm_num) (by norm_num) (Nat.succ_ne_zero r)⟩
+  have h := disconnectedG.one_sub_unsatVal_tensorPow_le_one_sub_sq (ε := 1 / 12) (by norm_num)
+    (by linarith) r
+  convert h using 2
+  norm_num
 
 end CslibFrontierTests.AnalyticalNorm

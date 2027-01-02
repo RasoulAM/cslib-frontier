@@ -84,6 +84,9 @@ bits is not transitive-symmetric.
 * `Cslib.BitString.influence_signVal_eq_of_isPretransitive`,
   `Cslib.BitString.fourierCoeff_singleton_signVal_eq_of_isPretransitive`: all coordinates of a
   transitive-symmetric function have the same influence and degree-one coefficient.
+* `Cslib.BitString.card_filter_aut_apply_eq`, `Cslib.BitString.expect_aut_apply_eq`: for a
+  transitive-symmetric function, `Pr_{π ∼ Aut(f)}[π(i) = j] = 1 / n`
+  [O'Donnell, Exercise 2.47][ODonnell2014].
 * `Cslib.BitString.influence_signVal_le_one_div_sqrt_card_of_monotone_of_isPretransitive`:
   Proposition 2.22.
 
@@ -97,6 +100,7 @@ public section
 namespace Cslib.BitString
 
 open Finset
+open scoped BigOperators
 
 variable {ι β γ : Type*}
 
@@ -205,6 +209,43 @@ theorem fourierCoeff_eq_of_card_eq {f : (ι → Bool) → ℝ}
   rw [← hS, fourierCoeff_map_of_mem_aut (aut_eq_top_of_forall_weight_eq hf ▸ Subgroup.mem_top π)]
 
 /-! ### Transitive-symmetric functions -/
+
+/-- **Counting form of Exercise 2.47**: for any function whose automorphism group acts transitively
+on the `n` coordinates, every coordinate image `j` is hit by the same number `|Aut(f)| / n` of
+automorphisms `π ∈ Aut(f)` mapping `i` to `j` [O'Donnell, Exercise 2.47][ODonnell2014]. -/
+theorem card_filter_aut_apply_eq {f : (ι → Bool) → β} [Fintype (aut f)]
+    [MulAction.IsPretransitive (aut f) ι] (i j : ι) :
+    #{π : aut f | (π : Equiv.Perm ι) i = j} * Fintype.card ι = Fintype.card (aut f) := by
+  have heq (j' : ι) :
+      #{π : aut f | (π : Equiv.Perm ι) i = j'} = #{π : aut f | (π : Equiv.Perm ι) i = j} := by
+    obtain ⟨σ, hσ⟩ := MulAction.exists_smul_eq (aut f) j j'
+    refine card_nbij' (fun π => σ⁻¹ * π) (fun π => σ * π) (fun π hπ => ?_) (fun π hπ => ?_)
+      (fun π _ => mul_inv_cancel_left σ π) (fun π _ => inv_mul_cancel_left σ π)
+    · simp only [mem_coe, mem_filter, mem_univ, true_and] at hπ ⊢
+      change ((σ⁻¹ : aut f) : Equiv.Perm ι) (((π : aut f) : Equiv.Perm ι) i) = j
+      rw [hπ, ← hσ]
+      exact (σ : Equiv.Perm ι).symm_apply_apply j
+    · simp only [mem_coe, mem_filter, mem_univ, true_and] at hπ ⊢
+      change ((σ : aut f) : Equiv.Perm ι) (((π : aut f) : Equiv.Perm ι) i) = j'
+      rw [hπ]
+      exact hσ
+  have hpart := card_eq_sum_card_fiberwise (s := (univ : Finset (aut f))) (t := (univ : Finset ι))
+    (f := fun π : aut f => (π : Equiv.Perm ι) i) (fun _ _ => mem_univ _)
+  simp only [card_univ] at hpart
+  rw [sum_congr rfl fun j' _ => heq j', sum_const, card_univ, smul_eq_mul, mul_comm] at hpart
+  exact hpart.symm
+
+/-- **Uniform image probability** [O'Donnell, Exercise 2.47][ODonnell2014]: if `Aut(f)` acts
+transitively on the `n` coordinates, then for a uniformly random automorphism `π ∼ Aut(f)` and any
+coordinates `i, j`, `Pr_{π ∼ Aut(f)}[π(i) = j] = 1 / n`. -/
+theorem expect_aut_apply_eq {f : (ι → Bool) → β} [Fintype (aut f)]
+    [MulAction.IsPretransitive (aut f) ι] (i j : ι) :
+    𝔼 π : aut f, (if (π : Equiv.Perm ι) i = j then (1 : ℝ) else 0) = 1 / Fintype.card ι := by
+  have hcard : (Fintype.card ι : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fintype.card_pos_iff.2 ⟨i⟩).ne'
+  have haut : (Fintype.card (aut f) : ℝ) ≠ 0 :=
+    Nat.cast_ne_zero.2 (Fintype.card_pos_iff.2 ⟨1⟩).ne'
+  rw [Fintype.expect_eq_sum_div_card, sum_boole, div_eq_div_iff haut hcard, one_mul]
+  exact_mod_cast card_filter_aut_apply_eq (f := f) i j
 
 variable (f : (ι → Bool) → Bool) [MulAction.IsPretransitive (aut f) ι]
 

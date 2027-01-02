@@ -116,6 +116,36 @@ The programs are generic in the entry type, so they combine weights only through
 
 The two reductions are in [MinPlus.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/MinPlus.lean), and the [tests](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/ShortestPaths.lean) run all programs on a graph with a negative edge. Together they show that a cost-`T(n)` algorithm for either problem gives one for the other with cost `⌈log₂(n−1)⌉·T(n)` or `T(3n)`. This is the starting point of the APSP class of [Vassilevska Williams and Williams][vww18].
 
+#### Tropical eigenvectors and cycle means
+
+For each vertex, minimize the sum of the arc cost and the destination label over all outgoing arcs.
+The min-plus eigenvector equation says this minimum equals the current label plus a common shift.
+[ShortestPaths/TropicalSpectrum.lean](../../CslibFrontier/Algorithms/ShortestPaths/TropicalSpectrum.lean) relates this equation to `Matrix.mulVec` through `isTropicalEigenvector_distanceGraph_iff`.
+The row is the source and an infinite entry means there is no arc.
+
+On a nonempty finite graph with a nonempty walk between every ordered pair, including returns, `ArcGraph.exists_unique_tropicalEigenvalue` identifies the shift with the minimum cycle mean.
+The same number is the largest feasible shift if we replace each row equality by a lower bound on every outgoing choice.
+Subtract the shift from every arc cost and take shortest **nonempty** walks.
+The columns with zero diagonal in this closure generate exactly the eigenvectors by min-plus combinations (`IsMinCycleMean.exists_criticalColumns`).
+Including the empty walk would incorrectly make every diagonal zero.
+
+[Games/TropicalSpectrum.lean](../../CslibFrontier/Algorithms/Games/TropicalSpectrum.lean) connects the one-player integer graph to the rational value computed by `karpMinCycleMean`.
+It uses the Bellman–Ford certificate at that threshold and a minimizing game cycle.
+The graph retains parallel arcs and ignores player ownership.
+
+#### Checking tropical hull membership
+
+To test a proposed vector `x`, translate each generator until it lies above `x` and touches it somewhere.
+The query belongs to the hull exactly when these contacts cover every coordinate.
+For example, the generators (0, 2) and (2, 0) cover (0, 0), but neither can touch the first coordinate of (0, 3) while staying above its second coordinate.
+Use `Cslib.Algorithms.Tropical.contains` from [TropicalHull.lean](../../CslibFrontier/Algorithms/ShortestPaths/TropicalHull.lean) on a finite family with a finite coordinate set. With no coordinates, the test accepts exactly when there is at least one generator.
+One witness per coordinate suffices on success. On failure, a missing coordinate separates the query from the whole hull by `notMem_hull_iff_separates`.
+
+For a difference system with finite shortest distances, take the **rows** of the distance matrix as generators.
+By `IsShortestDistanceMatrix.isFeasiblePotential_iff_mem_hull` in [TropicalCell.lean](../../CslibFrontier/Algorithms/ShortestPaths/TropicalCell.lean), the same test checks feasibility.
+Here the diagonal includes empty walks. For a nonempty system bounded modulo translations, `exists_tropical_cell` also gives a feasible point whose generator contacts are exactly those shared by all feasible points.
+See [Maclagan and Sturmfels](../sources/tropical-geometry.md#maclagansturmfels2014), §5.2.
+
 #### Negative triangles and the (min,+) product
 
 Import `CslibFrontier.Algorithms.Lean.Query.ShortestPaths.NegTriangleSubcubic` for the reduction from the (min,+) product to negative triangle detection. Its three steps are in [NegTriangleFinding.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/NegTriangleFinding.lean) and [MinPlusViaNegTriangle.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/MinPlusViaNegTriangle.lean). The last of these also has the converse.

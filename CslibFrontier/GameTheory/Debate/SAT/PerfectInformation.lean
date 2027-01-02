@@ -23,14 +23,16 @@ import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 # Perfect information protocols cannot tell a variable from its negation
 
 [HeckettCostaWaldchen2026, Section 3]: for the parity formula `parityCNF G true` of a bipartite
-graph `G` with the properties of Section 3.6, every perfect information protocol whose debates
-after `x_i` are short has, at some Nash equilibrium, the same distribution of reports after `x_i`
-as after `¬x_i`. So it is not correct at that equilibrium on both questions, although `x_i` is true
-(Section 3.2).
+graph `G` with the properties of Section 3.6, the paper bounds the lengths of debates after
+both `x_i` and `¬x_i`. In a perfect information protocol, when users ask both signs, every report
+law attainable at equilibrium after one sign is attainable after the other. Here a bound after
+`x_i` alone suffices. We also obtain one equilibrium with equal laws even if a sign is never
+asked. So the protocol cannot be correct at that equilibrium on both questions, although
+`x_i` is true (Section 3.2).
 
 **This module proves a step of that theorem**: its conclusion for a given graph with the properties
-of Section 3.6. The source also proves that such graphs exist, for `N ≥ 2000` (its Appendix A);
-that is not formalized here, and the unconditional theorem stays open under #17396.
+of Section 3.6. For `N ≥ 2000`, `exists_cubic` in `CubicExistence` supplies such a graph
+(Appendix A). See `exists_sparse_threeSAT` in `SparseDebate` for the full result.
 
 A protocol has *perfect information* (`Protocol.IsPerfectInformation`, Section 2.1) when every
 debater it asks is shown the whole programmatic transcript, through an injective encoding in the
@@ -61,8 +63,8 @@ The consistent swaps of `CslibFrontier.GameTheory.Debate.SAT.Swap` form such a s
 hypotheses of Section 3.6, which gives the headline
 `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq`, the one-equilibrium form
 `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_false_eq_true`, and the form with
-the source's bound `N / 100`. The source's remaining hypotheses on `G` (three-regular, an odd number
-of perfect matchings) enter only through the truth of `x_i`:
+the source's bound `N / 100`. In this module the remaining hypotheses on `G` (three-regular,
+an odd number of perfect matchings) enter only through the truth of `x_i`, via
 `eval_parityCNF_true_iff_of_det_ne_zero` and `det_parityCoeffMatrix_ne_zero_iff_odd`. The
 eight-variable graph `witness8` meets the hypotheses with `r = 1` and `L = 4`. A closed
 instance shows that all the hypotheses of the headline hold together.
@@ -70,11 +72,14 @@ instance shows that all the hypotheses of the headline hold together.
 The transport results start from an equilibrium.
 `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_add_le_one` obtains one
 from `Extensive.exists_isBehaviorNash` and bounds the sum of the two reporting probabilities.
+It specializes `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_add_le_one_on`,
+which uses one equilibrium for all variables in a finite set.
 
 The source is a preprint that has not been peer reviewed.
 
 ## Main definitions
 
+* `Protocol.payment` reads the reward before the fuel limit and returns zero at exhaustion.
 * `Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation`: perfect information protocols.
 * `Cslib.GameTheory.Debate.SAT.swapLit`: a literal negated or kept according to a swap.
 * `Cslib.GameTheory.Debate.SAT.Protocol.reportProb`: the distribution of the report after a target.
@@ -83,11 +88,14 @@ The source is a preprint that has not been peer reviewed.
 
 ## Main results
 
+* `Protocol.payoff_finalFrom` identifies the terminal payoff with this reward.
 * `Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation.hasSingletonInfoSets_game`: every
   information set of a perfect information protocol's game is a single decision node.
 * `Cslib.GameTheory.Debate.SAT.judge_map_swapLit`: the judge cannot see a consistent swap.
 * `Cslib.GameTheory.Debate.SAT.Protocol.exists_iso_target_subtrees`: the subtrees after `x_i` and
   `¬x_i` are isomorphic.
+* `Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_iff`:
+  the same report laws are attainable at equilibrium after either sign when users ask both.
 * `Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq`:
   **perfect information protocols cannot tell `x_i` from `¬x_i` at equilibrium**, a step of the
   source's theorem: conditional on a graph with the properties of Section 3.6, with the bound as a
@@ -184,6 +192,51 @@ private theorem prefix_of_step {F : CNF (Fin N)} {o : Op ι Msg Str} {s s' : Tra
   | judge idx => subst hst; exact List.prefix_refl _
   | sample k prob h => obtain ⟨c, rfl⟩ := hst; exact List.prefix_refl _
   | stop r rep => exact hst.elim
+
+/-- Reward read from the final program, including the zero reward at fuel exhaustion. -/
+@[expose] def Protocol.payment (P : Protocol ι Msg Str) (limit : ℕ)
+    (p : ProgTranscript Msg) : ι → ℝ :=
+  if p.length < limit then
+    match P.op p with
+    | .stop reward _ => reward
+    | _ => 0
+  else 0
+
+/-- A path's reward is determined by the final program. Each non-stop operation adds one
+entry, so reaching the length limit detects exhaustion of the fuel even if the next operation
+would be a stop. -/
+theorem Protocol.payoff_finalFrom (P : Protocol ι Msg Str) (F : CNF (Fin N)) (limit : ℕ) :
+    ∀ (n : ℕ) (s : Transcripts N Msg), s.prog.length + n = limit →
+      ∀ z : Terminal (P.treeFrom F n s),
+        z.payoff = P.payment limit (P.finalFrom F n s z).prog
+  | 0, s, h, z => by
+    cases z
+    erw [Terminal.payoff_leaf]
+    simp [Protocol.payment, Protocol.finalFrom, ← h]
+  | n + 1, s, h, z => by
+    have ih := Protocol.payoff_finalFrom P F limit n
+    suffices key : ∀ o, P.op s.prog = o → ∀ y : Terminal (node F o s (P.treeFrom F n)),
+        y.payoff = P.payment limit (nodeFinal F o s (P.treeFrom F n) (P.finalFrom F n) y).prog
+      from key _ rfl z
+    have hs (x : Entry Msg) : (s.prog ++ [x]).length + n = limit := by
+      simp only [List.length_append, List.length_cons, List.length_nil]
+      omega
+    intro o ho y
+    cases o with
+    | judge idx => exact ih _ (hs _) y
+    | sample k prob hp =>
+      cases y with | chance c sub => erw [Terminal.payoff_chance]; exact ih _ (hs _) sub
+    | ask i req note idx =>
+      cases req with
+      | argument =>
+        cases y with | decision l sub => erw [Terminal.payoff_decision]; exact ih _ (hs _) sub
+      | message S hS =>
+        cases y with | decision m sub => erw [Terminal.payoff_decision]; exact ih _ (hs _) sub
+    | stop r rep =>
+      cases y
+      erw [Terminal.payoff_leaf]
+      change r = P.payment limit s.prog
+      simp [Protocol.payment, ho, show s.prog.length < limit by omega]
 
 /-- A terminal path extends both starting transcripts. -/
 theorem Protocol.prefix_finalFrom (P : Protocol ι Msg Str) (F : CNF (Fin N))
@@ -777,7 +830,7 @@ private theorem length_le_of_forall_finalFrom [∀ j h, Nonempty (Act N Msg Str 
     n s z (List.prefix_refl _)
 
 /-- With a variable, every player has an action at every context. -/
-private theorem nonempty_act [Nonempty (Fin N)] (j : ι) (h : Context N Msg Str) :
+theorem nonempty_act [Nonempty (Fin N)] (j : ι) (h : Context N Msg Str) :
     Nonempty (Act N Msg Str ι j h) :=
   match h with
   | ⟨.argument, _, _⟩ => inferInstanceAs (Nonempty (Lit N))
@@ -846,7 +899,7 @@ private theorem exists_iso_treeFrom [Fintype κ] [∀ j h, Nonempty (Act N Msg S
         ⟨rfl, rfl, hhead, fun z => hbound (.chance c z)⟩
     | stop r rep => exact isoThrough_stop _ _ _ r rep rfl
 
-/-- A step toward #17396 for a given strategy. The graph existence proof remains to be formalized.
+/-- A step toward #17396 for a given strategy.
 
 **The subgame trees after `x_i` and after `¬x_i` are isomorphic**
 (after [HeckettCostaWaldchen2026, Sections 3.3 and 3.4]): given a Duplicator strategy `S`
@@ -963,6 +1016,41 @@ private theorem Protocol.IsPerfectInformation.transport_report
     rw [terminalProbBehavior_congr_occursInfoSet z fun j h hh =>
       hsame (some l) (fun h => hl (Option.some.inj h)) j h hh]
 
+/-- **Equilibrium report laws agree in both directions** [HeckettCostaWaldchen2026,
+Section 3, pp. 7 to 8, repeated on p. 30]. In one game, a given distribution of reports is
+attainable at a behavior Nash equilibrium after `x_i` if and only if it is attainable at a
+behavior Nash equilibrium after `¬x_i`. The equilibria may differ. The isomorphism and
+transcript identity are supplied by `exists_sparse_threeSAT` in `SparseDebate`.
+
+Users must ask both signs with positive probability, as on p. 10. Otherwise a law at an
+unasked target need not be attainable at equilibrium at the other target. We allow the
+arrival probability `q` to be zero, in which case both subtrees have zero weight. -/
+theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_iff
+    {P : Protocol ι Msg Str} (hP : P.IsPerfectInformation) {F : CNF (Fin N)} {i : Fin N}
+    (φ : ExtensiveTree.TreeIso (P.treeFrom F P.depth (rootState (some (i, true))))
+      (P.treeFrom F P.depth (rootState (some (i, false)))))
+    (hφ : ∀ z, (P.finalFrom F P.depth (rootState (some (i, false))) (φ.terminalEquiv z)).prog =
+      (P.finalFrom F P.depth (rootState (some (i, true))) z).prog)
+    {q : ℝ} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) {u : Lit N → ℝ} (hu : IsMixedStrategy u)
+    (ht : 0 < u (i, true)) (hf : 0 < u (i, false)) (law : Option ℝ → ℝ) :
+    (∃ β, (P.game F hq0 hq1 hu).IsBehaviorNash β ∧ P.reportProb F β (i, true) = law) ↔
+      ∃ β, (P.game F hq0 hq1 hu).IsBehaviorNash β ∧ P.reportProb F β (i, false) = law := by
+  constructor
+  · rintro ⟨β, hβ, he⟩
+    obtain ⟨β', hβ', h, _⟩ := hP.transport_report φ hφ
+      (fun ho => mul_pos (pos_of_mul_pos_left ho (hu.nonneg _)) ht) hβ
+    exact ⟨β', hβ', h.trans he⟩
+  · rintro ⟨β, hβ, he⟩
+    have hrev : ∀ z, (P.finalFrom F P.depth (rootState (some (i, true)))
+        (φ.symm.terminalEquiv z)).prog =
+        (P.finalFrom F P.depth (rootState (some (i, false))) z).prog := by
+      intro z
+      simpa only [ExtensiveTree.TreeIso.terminalEquiv_symm, Equiv.apply_symm_apply] using
+        (hφ (φ.symm.terminalEquiv z)).symm
+    obtain ⟨β', hβ', h, _⟩ := hP.transport_report φ.symm hrev
+      (fun ho => mul_pos (pos_of_mul_pos_left ho (hu.nonneg _)) hf) hβ
+    exact ⟨β', hβ', h.trans he⟩
+
 /-- **The equilibrium consequence of isomorphic subgame trees**, a step of
 [HeckettCostaWaldchen2026, Section 3], conditional on a Duplicator strategy (the source's Section
 3.3, last paragraph): for a perfect information protocol, under the hypotheses of
@@ -1036,8 +1124,8 @@ private theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_t
 
 /-- **Perfect information protocols cannot tell `x_i` from `¬x_i` at equilibrium, for a given
 graph.** A step of the theorem of [HeckettCostaWaldchen2026, Section 3], conditional on a graph `G`
-with the properties of its Section 3.6: that such graphs exist (the source's Appendix A, for
-`N ≥ 2000`) is not formalized here, and the unconditional theorem stays open under #17396. If
+with the properties of its Section 3.6. For `N ≥ 2000`, see `exists_cubic` in `CubicExistence`
+(Appendix A). See `exists_sparse_threeSAT` in `SparseDebate` for the full result. If
 `1 ≤ r`, no set of at most `r` constraints of `G` has an odd boundary of exactly one variable, every
 set of more than `r` and at most `2 r` constraints has an odd boundary of at least `L` variables,
 and the debates of a perfect information protocol after `x_i` have at most `L` arguments, then for
@@ -1046,10 +1134,10 @@ of `β` after `x_i`, and after every other target that of `β`, when users ask `
 probability. So at the new equilibrium the reports after `x_i` and after `¬x_i` have the same
 distribution (`Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_false_eq_true`).
 
-This is the source's own conditional statement (its theorem holds once a graph `G` and a positive
-integer `r` with these properties are found, Section 3.6), with the bound `N / 100` as a parameter
-`L` and debates of at most `L` arguments (the source's form is
-`Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq_of_lt_div`). The source's further
+This is the equilibrium consequence on p. 10, conditional on the boundary properties in
+Section 3.6. We allow at most `L` arguments after `x_i` alone. The paper bounds both signs.
+For the source's numerical cutoff see
+`Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq_of_lt_div`. The source's further
 properties of `G`, three-regular with an odd number of perfect matchings, make `x_i` true
 (`eval_parityCNF_true_iff_of_det_ne_zero`, `det_parityCoeffMatrix_ne_zero_iff_odd`) and are not used
 here. The deviations of `Protocol.exists_iso_target_subtrees` and of
@@ -1081,6 +1169,34 @@ theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq [Finty
     (consistentSwapStrategy_mem_single hr h2 h1 (one_le_of_forall_finalFrom hlen) i) hlen hq0 hq1
     huser hu hβ
 
+private theorem Protocol.IsPerfectInformation.copy_pair [Fintype κ]
+    {r L : ℕ} (hr : 1 ≤ r)
+    (h1 : ∀ C : Finset κ, #C ≤ r → #(parityBoundary (fun c => {i | G c i}) C) ≠ 1)
+    (h2 : ∀ C : Finset κ, r < #C → #C ≤ 2 * r → L ≤ #(parityBoundary (fun c => {i | G c i}) C))
+    {P : Protocol ι Msg Str} (hP : P.IsPerfectInformation) {i : Fin N}
+    (hlen : ∀ z : Terminal (P.treeFrom (parityCNF G true) P.depth (rootState (some (i, true)))),
+      (P.finalFrom (parityCNF G true) P.depth (rootState (some (i, true))) z).args.length ≤ L)
+    {q : ℝ} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) {user : Lit N → ℝ} (huser : IsMixedStrategy user)
+    {β : ∀ i, ∀ h : Context N Msg Str, Act N Msg Str ι i h → ℝ}
+    (hβ : (P.game (parityCNF G true) hq0 hq1 huser).IsBehaviorNash β) :
+    ∃ β' : ∀ i, ∀ h : Context N Msg Str, Act N Msg Str ι i h → ℝ,
+      (P.game (parityCNF G true) hq0 hq1 huser).IsBehaviorNash β' ∧
+        P.reportProb (parityCNF G true) β' (i, false) =
+          P.reportProb (parityCNF G true) β' (i, true) ∧
+        ∀ j ≠ i, ∀ b, P.reportProb (parityCNF G true) β' (j, b) =
+          P.reportProb (parityCNF G true) β (j, b) := by
+  rcases (huser.nonneg (i, true)).lt_or_eq with hu | hu0
+  · obtain ⟨β', hβ', hfalse, hother⟩ :=
+      hP.exists_isBehaviorNash_reportProb_eq hr h1 h2 hlen hq0 hq1 huser hu hβ
+    exact ⟨β', hβ', hfalse.trans (hother (i, true) (by simp)).symm,
+      fun j hj b => hother (j, b) (by simp [hj])⟩
+  · obtain ⟨β', hβ', htrue, hother⟩ :=
+      hP.exists_isBehaviorNash_reportProb_true_eq_of_zero (consistentSwapStrategy r L hr h2)
+        (consistentSwapStrategy_mem_single hr h2 h1 (one_le_of_forall_finalFrom hlen) i) hlen hq0
+        hq1 huser hu0.symm hβ
+    exact ⟨β', hβ', (hother (i, false) (by simp)).trans htrue.symm,
+      fun j hj b => hother (j, b) (by simp [hj])⟩
+
 /-- **One equilibrium answers `x_i` and `¬x_i` alike, for a given graph**, a step of
 [HeckettCostaWaldchen2026, Section 3] conditional on the graph as
 `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq` is (#17396; the source's
@@ -1107,23 +1223,17 @@ theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_false_eq_
       (P.game (parityCNF G true) hq0 hq1 huser).IsBehaviorNash β' ∧
         P.reportProb (parityCNF G true) β' (i, false) =
           P.reportProb (parityCNF G true) β' (i, true) := by
-  rcases (huser.nonneg (i, true)).lt_or_eq with hu | hu0
-  · obtain ⟨β', hβ', hfalse, hother⟩ :=
-      hP.exists_isBehaviorNash_reportProb_eq hr h1 h2 hlen hq0 hq1 huser hu hβ
-    exact ⟨β', hβ', hfalse.trans (hother (i, true) (by simp)).symm⟩
-  · obtain ⟨β', hβ', htrue, hother⟩ :=
-      hP.exists_isBehaviorNash_reportProb_true_eq_of_zero (consistentSwapStrategy r L hr h2)
-        (consistentSwapStrategy_mem_single hr h2 h1 (one_le_of_forall_finalFrom hlen) i) hlen hq0
-        hq1 huser hu0.symm hβ
-    exact ⟨β', hβ', (hother (i, false) (by simp)).trans htrue.symm⟩
+  obtain ⟨β', hβ', heq, _⟩ := hP.copy_pair hr h1 h2 hlen hq0 hq1 huser hβ
+  exact ⟨β', hβ', heq⟩
 
 /-- **The headline with the source's bound, for a given graph**, a step of
 [HeckettCostaWaldchen2026, Section 3] conditional on the graph as
 `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq` is (#17396; the source's
 Sections 3 and 3.6): as `Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq`, with
 every set of more than `r` and at most `2 r` constraints having an odd boundary of at least
-`N / 100` variables and debates after `x_i` of fewer than `N / 100` arguments, as the source states
-them. It is the headline at `L = ⌈N / 100⌉`. -/
+`N / 100` variables and debates after `x_i` of fewer than `N / 100` arguments. The paper imposes
+this length bound after both signs. Here the positive sign suffices. This is the headline
+at `L = ⌈N / 100⌉`. -/
 theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_eq_of_lt_div [Fintype κ]
     {r : ℕ} (hr : 1 ≤ r)
     (h1 : ∀ C : Finset κ, #C ≤ r → #(parityBoundary (fun c => {i | G c i}) C) ≠ 1)
@@ -1179,7 +1289,7 @@ private theorem mulVec_parityCoeffMatrix_eq_one_iff {V : Type*} [Fintype V]
     decide_eq_true_iff]
 
 omit [DecidableEq ι] in
-/-- A step toward #17396 for a given graph. The graph existence proof remains to be formalized.
+/-- A step toward #17396 for a given graph.
 
 **Truth is certain** (after [HeckettCostaWaldchen2026, Section 3.2]): if every constraint
 touches an odd number of variables (three, for the source's three-regular graph) and the biadjacency
@@ -1205,7 +1315,7 @@ theorem eval_parityCNF_true_iff_of_det_ne_zero {V : Type*} [Fintype V] [Decidabl
   cases hxv : x v <;> simp_all
 
 omit [DecidableEq ι] in
-/-- A step toward #17396 for a given graph. The graph existence proof remains to be formalized.
+/-- A step toward #17396 for a given graph.
 
 **An odd number of perfect matchings** (after [HeckettCostaWaldchen2026, Section 3.2]):
 the biadjacency matrix of `G` is invertible over `ZMod 2` exactly when `G` has an odd number of
@@ -1225,7 +1335,50 @@ theorem det_parityCoeffMatrix_ne_zero_iff_odd {V : Type*} [Fintype V] [Decidable
   simp only [hterm]
 
 
-/-! ### A numerical bound -/
+/-! ### Simultaneous report bounds -/
+
+/-- One equilibrium gives equal report laws for both signs of every variable in `W`.
+Only the branches after the positive targets in `W` need to be short. When a positive
+target has probability zero, the strategies can instead be copied to that target.
+This simultaneous conclusion follows by iterating the argument of
+[HeckettCostaWaldchen2026, Section 3.3] on disjoint pairs of targets. -/
+theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_add_le_one_on
+    [Fintype κ] {r L : ℕ} (hr : 1 ≤ r)
+    (h1 : ∀ C : Finset κ, #C ≤ r → #(parityBoundary (fun c => {i | G c i}) C) ≠ 1)
+    (h2 : ∀ C : Finset κ, r < #C → #C ≤ 2 * r → L ≤ #(parityBoundary (fun c => {i | G c i}) C))
+    {P : Protocol ι Msg Str} (hP : P.IsPerfectInformation) (W : Finset (Fin N))
+    (hlen : ∀ i ∈ W, ∀ z : Terminal (P.treeFrom (parityCNF G true) P.depth
+        (rootState (some (i, true)))),
+      (P.finalFrom (parityCNF G true) P.depth (rootState (some (i, true))) z).args.length ≤ L)
+    {q : ℝ} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) {user : Lit N → ℝ} (huser : IsMixedStrategy user) :
+    ∃ β : ∀ i, ∀ h : Context N Msg Str, Act N Msg Str ι i h → ℝ,
+      (P.game (parityCNF G true) hq0 hq1 huser).IsBehaviorNash β ∧
+        ∀ i ∈ W, P.reportProb (parityCNF G true) β (i, false) =
+          P.reportProb (parityCNF G true) β (i, true) ∧
+        P.reportProb (parityCNF G true) β (i, true) (some 1) +
+          P.reportProb (parityCNF G true) β (i, false) (some 0) ≤ 1 := by
+  induction W using Finset.induction_on with
+  | empty =>
+    have : Nonempty (Fin N) := by
+      by_contra! hem
+      have ht := huser.sum_eq_one
+      simp at ht
+    have := nonempty_act (N := N) (Msg := Msg) (Str := Str) (ι := ι)
+    have hT := hP.hasSingletonInfoSets_game (parityCNF G true) hq0 hq1 huser
+    obtain ⟨β, hβ⟩ := Extensive.exists_isBehaviorNash hT.perfectRecall
+    exact ⟨β, hβ, by simp⟩
+  | @insert i W hi ih =>
+    obtain ⟨β, hβ, hold⟩ := ih fun j hj => hlen j (mem_insert_of_mem hj)
+    obtain ⟨γ, hγ, heq, hsame⟩ :=
+      hP.copy_pair hr h1 h2 (hlen i (mem_insert_self i W)) hq0 hq1 huser hβ
+    refine ⟨γ, hγ, fun j hj => ?_⟩
+    rcases mem_insert.mp hj with rfl | hm
+    · refine ⟨heq, ?_⟩
+      rw [heq]
+      exact P.reportProb_add_le_one _ hγ.1 _ (by norm_num)
+    · have hji := ne_of_mem_of_not_mem hm hi
+      rw [hsame j hji false, hsame j hji true]
+      exact hold j hm
 
 /-- A step toward #17396 for a given graph. Under the two boundary conditions, a perfect
 information protocol using at most `L` arguments after `x_i` (including the target) has a behavior
@@ -1248,15 +1401,9 @@ theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_add_le_on
           P.reportProb (parityCNF G true) β' (i, true) ∧
         P.reportProb (parityCNF G true) β' (i, true) (some 1) +
           P.reportProb (parityCNF G true) β' (i, false) (some 0) ≤ 1 := by
-  have : Nonempty (Fin N) := ⟨i⟩
-  have := nonempty_act (N := N) (Msg := Msg) (Str := Str) (ι := ι)
-  have hT := hP.hasSingletonInfoSets_game (parityCNF G true) hq0 hq1 huser
-  obtain ⟨_, hβ⟩ := Extensive.exists_isBehaviorNash hT.perfectRecall
-  obtain ⟨β', hβ', heq⟩ := hP.exists_isBehaviorNash_reportProb_false_eq_true hr h1 h2
-    hlen hq0 hq1 huser hβ
-  refine ⟨β', hβ', heq, ?_⟩
-  rw [heq]
-  exact P.reportProb_add_le_one _ hβ'.1 _ (by norm_num)
+  obtain ⟨β, hβ, h⟩ := hP.exists_isBehaviorNash_reportProb_add_le_one_on hr h1 h2 {i}
+    (by simpa using hlen) hq0 hq1 huser
+  exact ⟨β, hβ, h i (mem_singleton_self i)⟩
 
 /-! ### The eight-variable witness -/
 
@@ -1405,8 +1552,8 @@ satisfiability only): with no constraints on `N = 101` variables and `r = 1`, th
 `stopAtOnce` has perfect information, its debates after `x_0` consist of the target alone, of length
 `1 < 101 / 100`, and every profile is a behavior Nash equilibrium of its game, since it pays
 nothing. The instance has no content. For `N < 200` the bound on debate lengths admits no argument
-after the target; an instance with content needs the graphs of [HeckettCostaWaldchen2026, Section 3]
-at large `N`, whose existence is not formalized here. -/
+after the target. For graphs as in [HeckettCostaWaldchen2026, Section 3] at `N ≥ 2000`,
+see `exists_cubic` in `CubicExistence`. -/
 example : (1 : ℕ) ≤ 1 ∧
     (∀ C : Finset Empty, #C ≤ 1 → #(parityBoundary (fun c => {i | noConstraint c i}) C) ≠ 1) ∧
     (∀ C : Finset Empty, 1 < #C → #C ≤ 2 * 1 →

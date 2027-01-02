@@ -161,7 +161,7 @@ private lemma exists_idealPrimeCode_eq_of_primeFactors {R : Type*} [CommRing R]
       ∃ m : Multiset (HeightOneSpectrum R), m.map (primeIdealCode R) = l := by
     intro l
     induction l using Multiset.induction_on with
-    | empty => intro _; exact ⟨0, rfl⟩
+    | zero => intro _; exact ⟨0, rfl⟩
     | cons a l ih =>
       intro h
       obtain ⟨P, hP⟩ := h a (Multiset.mem_cons_self a l)

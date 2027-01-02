@@ -29,10 +29,12 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      id-token: write
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -47,8 +49,24 @@ jobs:
             /scripts/gh_records.py
             /scripts/stale_notices.py
             /scripts/ci/stale_hygiene.py
+      # Private org App installed only here. Trust this workflow on main for schedule
+      # and workflow_dispatch via workload federation. No long-lived key in Actions.
+      - name: Get draft conversion token
+        id: draft
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || inputs.apply == true) &&
+          vars.STALE_DRAFT_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.STALE_DRAFT_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Run stale PR and issue hygiene
+        # A failed mint stays red but must not prevent unrelated hygiene.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
+          STALE_DRAFT_TOKEN: ${{ steps.draft.outputs.token }}
           GH_TOKEN: ${{ github.token }}
           DO_APPLY: ${{ (github.event_name == 'schedule' || inputs.apply == true) && 'true' || 'false' }}
           MAX_PER_RUN: ${{ inputs.max_per_run || '15' }}

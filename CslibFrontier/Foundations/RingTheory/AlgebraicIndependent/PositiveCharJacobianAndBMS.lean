@@ -148,7 +148,7 @@ private def pthPowerSubfield (F : Type*) [Field F] (p : ℕ) (hp : Nat.Prime p) 
   add_mem' := by
     have : Fact p.Prime := ⟨hp⟩
     rintro _ _ ⟨y₁, rfl⟩ ⟨y₂, rfl⟩
-    exact ⟨y₁ + y₂, add_pow_char y₁ y₂ p⟩
+    exact ⟨y₁ + y₂, add_pow_char p y₁ y₂⟩
   zero_mem' := ⟨0, zero_pow hp.ne_zero⟩
   neg_mem' := by
     rintro _ ⟨y, rfl⟩
@@ -895,7 +895,8 @@ theorem exists_coordFreezeHom_aeval_eq_zero_iff
         exact absurd (Finset.mem_univ _) hnot
     have heval_comp : (eval (c ∘ ι)).comp Φ.toRingHom = eval c := by
       refine _root_.MvPolynomial.ringHom_ext (fun _ => by simp [Φ]) fun j => ?_
-      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, Φ, aeval_X, eval_X]
+      simp only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass,
+        RingHom.coe_ofClass, Φ, aeval_X, eval_X]
       by_cases hj : j ∈ Set.range ι
       · obtain ⟨l, rfl⟩ := hj
         rw [hsubst_ι l, eval_X, Function.comp_apply]
@@ -1034,7 +1035,7 @@ theorem exists_bmsVandermondeHom_aeval_eq_zero_iff
       rw [map_mul, show pderiv k (C (c j) + ∑ l : Fin r, C (v j ^ (l.val + 1)) * X l) =
           C (v j ^ (k.val + 1)) by simp [pderiv_X, Pi.single_apply, Finset.sum_ite_eq'],
         eval_C, map_mul, eval_C, map_pow, eval_X]
-      simpa only [RingHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, Φ_bms,
+      simpa only [RingHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, Φ_bms,
         bmsVandermondeHom, J_c, Matrix.map_apply, jacobianMatrix, Matrix.of_apply] using
         congrArg (· * v j ^ (k.val + 1)) (RingHom.congr_fun heval0_comp (pderiv j (fB i)))
     intro hdet0

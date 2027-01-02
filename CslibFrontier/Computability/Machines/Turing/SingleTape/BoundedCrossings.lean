@@ -107,7 +107,7 @@ theorem isRegular_of_crossings_le (hdec : tm.DecidesByHeadInTime ι L yes T) (K 
   rintro _ ⟨u, rfl⟩
   by_cases hu : u = []
   · subst hu
-    exact Set.mem_insert _ _
+    exact Set.mem_insert_self _ _
   · refine Set.mem_insert_of_mem _ ⟨crossingTag tm ι T u, fun p hp => ?_, ?_⟩
     · obtain ⟨v, hc, -⟩ := hp
       refine ⟨?_, Set.mem_univ _⟩

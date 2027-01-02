@@ -7,13 +7,12 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
-import CslibFrontier.GameTheory.Congestion.BeckmannPotential
-import CslibFrontier.GameTheory.Congestion.MarginalCostPricing
+import CslibFrontier.GameTheory.Congestion.AtomicSplittable
 import CslibFrontier.GameTheory.Congestion.CapacityAugmentation
 import CslibFrontier.GameTheory.Congestion.WardropNoRegret
 
 /-!
-# Collected results: nonatomic selfish routing, pricing, capacity augmentation, and no-regret flow
+# Collected results: selfish routing, pricing, capacity augmentation, and no-regret flow
 -/
 
 open Cslib.GameTheory
@@ -316,20 +315,54 @@ register_result "selfish-routing-capacity-augmentation-refinements" where
     NonatomicCongestionGame.affine_scaleRate_bound_iff,
     CongestionGame.exists_atomic_pureNash_socialCost_gt_doubled
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Roughgarden \
-    (NRTV 2007, Ch. 18, Exercise 18.8(b)-(e), p. 485, and Example 18.28, p. 479): all four \
-    theorems match parts (b)-(e), with part (b) explicitly stated in scope as an abstract 4-player \
-    vs 8-player k^4 unweighted atomic congestion game. Pinned source: \
-    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
-    83084d9996024ca9)."
+  review := .recorded
+  reviewNote := "Prior separate-context non-author AI primary-source check (Gemini, 2026-12-27, \
+    commit f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Roughgarden (NRTV 2007, Ch. 18, Exercise 18.8(b)-(e), p. 485, and Example 18.28, p. 479) \
+    checked the earlier four-theorem entry (pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, SHA-256 \
+    83084d9996024ca9). The upgraded directed-network exists_atomic_pureNash_socialCost_gt_doubled \
+    (four-vertex, five-arc simple DAG via FiveArcNetwork, explicit Equiv between Bool and all \
+    legal Multidigraph.IsDipath paths, polynomialLatencies 4 with continuous/monotone/nonnegative \
+    latencies, pure Nash cost 112 vs. copy-symmetric doubled cost 100 with doubled loads) awaits \
+    a separate non-author primary-source delta check."
   scope := "Refinements of Theorem 18.29: (c) general (1 / δ) bound for rate (1 + δ) r with \
     δ > 0; (d) tightness of 1 / δ: for every ε > 0 some degree-d Pigou network has a Wardrop \
     equilibrium of cost 1 at rate 1 and a feasible flow of cost below δ + ε at rate 1 + δ; \
-    (e) exact threshold δ ≥ 1/4 for nonnegative affine latencies; and (b) explicit 4-player vs. \
-    8-player unweighted k^4 atomic congestion game where a pure Nash equilibrium at rate r has \
-    social cost 972 > 128 at rate 2r."
+    (e) exact threshold δ ≥ 1/4 for nonnegative affine latencies; and (b) explicit four-vertex, \
+    five-arc simple directed acyclic network (three unit-weight players vs. six doubled players, \
+    explicit Equiv between Bool and the subtype of legal Multidigraph.IsDipath paths for every \
+    player, degree-4 nonnegative-coefficient polynomial latencies polynomialLatencies 4 that are \
+    continuous, nonnegative, and nondecreasing on [0, ∞) and instantiated as 80, 0, x^4, 0, 17 \
+    on the named concrete witness atomicAugmentCounterexample / atomicAugmentDoubled, and \
+    copy-symmetric doubled profile s_star with exact doubled loads) where a pure Nash equilibrium \
+    at rate r has social cost 112 > 100 at rate 2r."
+
+register_result "atomic-splittable-player-splitting-paradox" where
+  title := "Splitting a player in atomic splittable routing can strictly decrease equilibrium cost"
+  topic := "game theory"
+  sources := [
+    { paper := Roughgarden2007Routing,
+      theorem := "Exercise 18.9",
+      locator := "Exercises, pp. 485-486 (with Section 18.6.2, p. 483)" }
+  ]
+  theorems := [
+    AtomicSplittableGame.isOptimal_splitFlow_iff,
+    AtomicSplittableGame.isDipath_splittingParadox_iff,
+    AtomicSplittableGame.splitting_strictly_decreases_equilibrium_cost
+  ]
+  review := .recorded
+  reviewNote := "Recorded with primary-source locator verified against Roughgarden (NRTV 2007, \
+    Ch. 18, Section 18.6.2, p. 483, and Exercise 18.9, pp. 485-486; pinned CUP 2007 PDF, \
+    SHA-256 83084d9996024ca9). Awaits a separate non-author primary-source check."
+  scope := "Multicommodity atomic splittable selfish routing games. Proves generally that \
+    splitting a player of demand r into two players of demand r / 2 preserves optimal flows and \
+    optimal social cost (isOptimal_splitFlow_iff), and exhibits the four-vertex, five-arc \
+    two-commodity affine directed acyclic network splittingParadoxGame (sharing FiveArcNetwork, \
+    with full simple s_k-t dipath bijection certified by isDipath_splittingParadox_iff and \
+    latencies x, 0, 2x, 0, 2) where optimal cost remains 5 / 2 while splitting player 0 \
+    strictly lowers every equilibrium's cost from 64 / 25 to 124 / 49 (reducing PoA from \
+    128 / 125 to 248 / 245)."
 
 register_result "braess-wheatstone-paradox" where
   title := "Braess's four-node Wheatstone paradox increases equilibrium cost by a factor of 4/3"
@@ -390,7 +423,7 @@ register_result "wardrop-no-regret-convergence" where
   sources := [
     { paper := BlumMansour2007AGT,
       theorem := "Theorem 4.18",
-      locator := "Section 4.7, p. 97" }
+      locator := "Section 4.7, pp. 96-99 (Theorem 4.18 on p. 97)" }
   ]
   theorems := [
     NonatomicCongestionGame.HasAffineLatencies.isApproxWardrop_timeAverageFlow,
@@ -402,13 +435,14 @@ register_result "wardrop-no-regret-convergence" where
     (NRTV 2007, Chapter 4, Section 4.7, Theorem 4.18, pp. 96-97): all 6 points match \
     isApproxWardrop_timeAverageFlow and isApproxWardrop_timeAverageFlow_unit. Pinned source: \
     https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
-    83084d9996024ca9)."
+    83084d9996024ca9). Locator note: Section 4.7 spans pp. 96-99 (model on p. 96, Theorem 4.18 \
+    on p. 97, bounded-slope discussion on pp. 97-98)."
   scope := "Multicommodity and single-commodity unit-rate nonatomic congestion games with \
     nonnegative affine latencies over positive horizons T > 0 (enforced in HasAvgRegretLe): \
     whenever daily feasible flows have average external regret at most ε, their time-averaged \
     flow timeAverageFlow f T is feasible and ε-Wardrop with no degradation in ε. Original \
     nonlinear time-average extensions and the \
     quadratic counterexample in WardropNoRegret.lean are intentionally omitted from this entry, \
-    as is the per-day fraction convergence of Section 4.7, pp. 97–98, which WardropNoRegret.lean \
-    proves for Lipschitz latencies (card_isApproxWardrop_ge_of_lipschitz, \
-    card_daily_user_approx_wardrop_ge_of_lipschitz)."
+    as is the per-day fraction convergence of Section 4.7 (pp. 96-99; discussion on pp. 97-98), \
+    which WardropNoRegret.lean proves for Lipschitz latencies \
+    (card_isApproxWardrop_ge_of_lipschitz, card_daily_user_approx_wardrop_ge_of_lipschitz)."

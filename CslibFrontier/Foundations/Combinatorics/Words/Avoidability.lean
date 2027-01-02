@@ -380,7 +380,7 @@ theorem deleteLetter_append (x : A) (u v : List A) :
 /-- `deleteLetter x` drops a matching head letter `x`. -/
 theorem deleteLetter_cons_eq (x : A) (w : List A) :
     deleteLetter x (x :: w) = deleteLetter x w :=
-  deleteLetters_cons_of_mem (Set.mem_singleton x) w
+  deleteLetters_cons_of_mem (Set.mem_singleton_self x) w
 
 /-- `deleteLetter x` retains any head letter `a ≠ x`. -/
 theorem deleteLetter_cons_ne {x a : A} (hne : a ≠ x) (w : List A) :

@@ -8,9 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Data.ENat.Lattice
 public import Mathlib.InformationTheory.Hamming
-public import Mathlib.Data.ENat.Basic
-import Mathlib.Data.ENat.Lattice
+import CslibFrontier.Foundations.Data.Hamming
 
 /-!
 # Covering radius of a code
@@ -65,5 +65,25 @@ theorem le_hammingCoveringRadius_of_forall_le {ι A : Type*} [Fintype ι] [Decid
   have h : (d : ℕ∞) ≤ ⨅ c : C, (hammingDist y c.val : ℕ∞) :=
     le_iInf fun c => Nat.cast_le.mpr (hy c.val c.property)
   exact h.trans (le_iSup (fun w : ι → A => ⨅ c : C, (hammingDist w c.val : ℕ∞)) y)
+
+/-- The covering radius is the largest weight of a minimum-weight representative
+of an attainable syndrome, [Roth2006], Chapter 4, Problem 4.13(5), p. 123. -/
+theorem hammingCoveringRadius_eq_iSup_iInf_hammingNorm {ι : Type*} [Fintype ι] {B : Type*}
+    [AddCommGroup B] [DecidableEq B] {C : Set (ι → B)} {S : Type*} {σ : (ι → B) → S}
+    (hσ : ∀ x y, σ x = σ y ↔ x - y ∈ C) :
+    hammingCoveringRadius C =
+      ⨆ s : Set.range σ, ⨅ e : {e // σ e = s.val}, (hammingNorm e.val : ℕ∞) := by
+  have hfiber (w : ι → B) :
+      (⨅ c : C, (hammingDist w c.val : ℕ∞)) =
+        ⨅ e : {e // σ e = σ w}, (hammingNorm e.val : ℕ∞) := by
+    apply le_antisymm
+    · refine le_iInf fun e => iInf_le_of_le ⟨w - e.val, (hσ w e.val).mp e.property.symm⟩ ?_
+      rw [← ForMathlib.hammingNorm_sub, sub_sub_cancel]
+    · refine le_iInf fun c => iInf_le_of_le ⟨w - c.val, ((hσ w (w - c.val)).mpr ?_).symm⟩ ?_
+      · simpa only [sub_sub_cancel] using c.property
+      · rw [ForMathlib.hammingNorm_sub]
+  unfold hammingCoveringRadius
+  simp only [hfiber]
+  exact (iSup_range' (fun s => ⨅ e : {e // σ e = s}, (hammingNorm e.val : ℕ∞)) σ).symm
 
 end Cslib.Code

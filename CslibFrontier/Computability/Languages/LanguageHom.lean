@@ -46,8 +46,9 @@ predicates, and general substitutions `τ : α → Language β` lifted via `Free
 * `Language.mem_substWord_iff`, `Language.nil_mem_substWord_iff`: parallel letter-by-letter
   characterization of `substWord`, including erasing rules.
 * `Language.substWord_singleton_hom`, `Language.subst_singleton_hom`, `Language.subst_comp`,
-  `Language.subst_kstar`, `Language.subst_finite`: deterministic specialization, composition,
-  Kleene star, and finiteness preservation for substitutions.
+  `Cslib.ForMathlib.Language.subst_map`, `Language.subst_kstar`, `Language.subst_finite`:
+  deterministic specialization, composition (also with a letter map), Kleene star, and finiteness
+  preservation for substitutions.
 
 ## References
 
@@ -403,5 +404,12 @@ theorem mem_substWord_singleton_iff {g : α → List β} {u : List α} {v : List
     at h
   rw [h]
   rfl
+
+/-- Substituting after a letter map is substituting along the composite. -/
+theorem subst_map {γ : Type*} (τ : β → Language γ) (f : α → β) (L : Language α) :
+    subst τ (map f L) = subst (τ ∘ f) L := by
+  rw [map_eq_image_lift, ← subst_singleton_hom]
+  refine (DFunLike.congr_fun (subst_comp τ _) L).trans (congrArg (subst · L) (funext fun a => ?_))
+  simp [Hom.lift_eq_flatMap]
 
 end Cslib.ForMathlib.Language

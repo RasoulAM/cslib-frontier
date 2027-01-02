@@ -30,8 +30,9 @@ Builds wire-level and prefix-level weighted-max spread-plucking (`WPluck`) appro
 fan-in-`k` monotone real circuits on the padded Harnik–Raz [HarnikRaz2000] polynomial-graph inputs,
 combining `lemma1_kary_gate_identity`, `lemma3_fanink_intersection`, `lemma2_wpluck`,
 `lemma0_spread_eps`, and `hrPolyProb_subset_hrGraph` [AlweissLovettWuZhang2021],
-[CavalarKumarRossman2022], [Pudlak1997], [Razborov1985]. Assembling `circuit_pref_approx` with
-YES/NO separation into the final superpolynomial lower bound is tracked in issue #12099.
+[CavalarKumarRossman2022], [Pudlak1997], [Razborov1985]. `HarnikRazLowerBound`,
+`HarnikRazAsymptotics`, and `HarnikRazTriangleDAG` combine `circuit_pref_approx` with YES/NO
+separation to derive the superpolynomial lower bounds.
 
 ## Main definitions
 
@@ -507,10 +508,9 @@ private theorem evalPrefix_succ_rel {k ℓ N S m : ℕ} {R : ℝ → ℝ → Pro
     exact htrans _ _ _ (hgate _ _ fun j =>
       approxWire_rel_evalWire hrefl C F z (Nat.le_of_succ_le hm) (C.gateIn ⟨m, hm⟩ j) hprev) hcur
 
-/-- Inductive prefix approximation for any fan-in-`k` monotone real circuit `C` on padded Harnik–Raz
-inputs: the first `m ≤ S` gates are approximated by valid `r_k`-unspread weighted families with
-YES and NO failure events each of probability at most `m · (1/2) · 4^{-ℓ}` (the downstream
-YES/NO separation and superpolynomial lower-bound assembly are tracked in issue #12099). -/
+/-- Inductive prefix approximation for any fan-in-`k` monotone real circuit `C` on padded
+Harnik-Raz inputs: the first `m ≤ S` gates are approximated by valid `r_k`-unspread weighted
+families with YES and NO failure events each of probability at most `m · (1/2) · 4^{-ℓ}`. -/
 theorem circuit_pref_approx {k N S : ℕ} (hk : 2 ≤ k) (hN : hrN k (max 10 k) ≤ N)
     (C : MonotoneRealCircuit k N S) :
     let ℓ := hrEll k N

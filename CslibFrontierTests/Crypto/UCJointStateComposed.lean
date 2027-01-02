@@ -2034,7 +2034,7 @@ private theorem plainStashKeyAdv_not_steady :
             (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .pollKey⟩)) (keyR f) cap
             (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>

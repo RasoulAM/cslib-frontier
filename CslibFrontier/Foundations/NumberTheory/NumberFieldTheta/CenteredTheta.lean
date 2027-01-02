@@ -231,7 +231,7 @@ private theorem traceRadialScale_snd_apply (q : InfinitePlace K → ℝ) (hq : �
     (h.trans (by rw [← Complex.real_smul, ← map_smul, Complex.real_smul]))
 
 private theorem traceEmbedding_fst_apply (y : K) (w : {w : InfinitePlace K // IsReal w}) :
-    (WithLp.fst (traceEmbedding K y)).ofLp w = embedding_of_isReal w.property y := by
+    (WithLp.fst (traceEmbedding K y)).ofLp w = embeddingOfIsReal w.property y := by
   simp [traceEmbedding, traceToMixed, mixedEmbedding.euclidean.toMixed]
 
 private theorem traceEmbedding_snd_apply (y : K) (w : {w : InfinitePlace K // IsComplex w}) :
@@ -254,18 +254,18 @@ private theorem norm_sq_traceRadialScale_mul_unit (u : (𝓞 K)ˣ)
   · simp only [traceRadialScale_fst_apply, traceEmbedding_fst_apply, map_mul, Real.norm_eq_abs,
       sq_abs]
     have hw : (w.val (algebraMap (𝓞 K) K (u : 𝓞 K))) ^ 2 =
-        (embedding_of_isReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K))) ^ 2 := by
-      rw [← InfinitePlace.norm_embedding_of_isReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K)),
+        (embeddingOfIsReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K))) ^ 2 := by
+      rw [← InfinitePlace.norm_embeddingOfIsReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K)),
         Real.norm_eq_abs, sq_abs]
     calc
       (w.val (algebraMap (𝓞 K) K (u : 𝓞 K)) * q w.val *
-          embedding_of_isReal w.property y) ^ 2 =
+          embeddingOfIsReal w.property y) ^ 2 =
           (w.val (algebraMap (𝓞 K) K (u : 𝓞 K))) ^ 2 *
-            (q w.val * embedding_of_isReal w.property y) ^ 2 := by ring
-      _ = (embedding_of_isReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K))) ^ 2 *
-            (q w.val * embedding_of_isReal w.property y) ^ 2 := by rw [hw]
-      _ = (q w.val * (embedding_of_isReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K)) *
-            embedding_of_isReal w.property y)) ^ 2 := by ring
+            (q w.val * embeddingOfIsReal w.property y) ^ 2 := by ring
+      _ = (embeddingOfIsReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K))) ^ 2 *
+            (q w.val * embeddingOfIsReal w.property y) ^ 2 := by rw [hw]
+      _ = (q w.val * (embeddingOfIsReal w.property (algebraMap (𝓞 K) K (u : 𝓞 K)) *
+            embeddingOfIsReal w.property y)) ^ 2 := by ring
   · simp only [traceRadialScale_snd_apply, traceEmbedding_snd_apply, map_mul, norm_mul,
       _root_.norm_smul, Complex.norm_real, Real.norm_eq_abs, abs_norm,
       ← InfinitePlace.norm_embedding_eq w.val (algebraMap (𝓞 K) K (u : 𝓞 K))]

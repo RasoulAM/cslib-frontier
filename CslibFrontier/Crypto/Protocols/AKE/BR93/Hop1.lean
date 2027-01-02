@@ -35,7 +35,8 @@ open scoped ENNReal NNReal Cslib.Probability.PMF
 /-- Unified BR93 challenger for `signedDH F S`, parameterized by whether `.corrupt` returns secret
 keys (`leakSK`), whether forged Alice/Bob shares are rejected (`rejectForgeA`, `rejectForgeB`),
 and the `.test` ideal key distribution (`none` for real session key). -/
-@[expose] noncomputable def simBR93Challenger (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+@[expose] noncomputable def simBR93Challenger (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool)
     (leakSK rejectForgeA rejectForgeB : Bool) (idealDraw : Option (PMF (List Bool))) :
     BR93Op × List Bool → StateT BR93State PMF (List Bool) :=
@@ -45,45 +46,52 @@ and the `.test` ideal key distribution (`none` for real session key). -/
     | .sendInit =>
       (ProbComp.eval ((signedDH F S).initFlow n d skA pkA pkB)).map fun res =>
         let slot : BR93Slot :=
-          ⟨res.1, res.2, [], (signedDH F S).flowShare res.2, [], .running, [], false⟩
+          ⟨res.1, res.2, (decSignedShareMsg.decode res.2).share, [], .running, [], false⟩
         (res.2, { s with alice := s.alice ++ [slot] })
     | .sendRespond =>
       let w := decSignedShareMsg.decode req
       if encSignedShareMsg w == req &&
+          F.isElem (d, w.share) && (w.share != F.encode d 0) &&
           S.verify pkA (encSignedDHAuthPayload (.init pkA pkB w.share)) w.sig then
         if rejectForgeA && !(s.alice.any fun a => a.share1 == w.share) then
           PMF.pure (encRespondReply ⟨[], false⟩, s)
         else
-          (ProbComp.eval (F.sampleExp n d)).bind fun b =>
+          (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)).bind fun b =>
             let shareY := F.smul (d, b, F.encode d (F.generator d))
             let payload := encSignedDHAuthPayload (.respond pkA pkB w.share shareY)
             (ProbComp.eval (S.sign skB payload)).map fun sigB =>
               let msg2 := encSignedShareMsg ⟨shareY, sigB⟩
               let key := F.smul (d, b, w.share)
-              let slot : BR93Slot := ⟨[], req, msg2, w.share, shareY, .finished, key, false⟩
+              let slot : BR93Slot := ⟨[], req, w.share, shareY, .finished, key, false⟩
               (encRespondReply ⟨msg2, true⟩, { s with bob := s.bob ++ [slot] })
       else
         PMF.pure (encRespondReply ⟨[], false⟩, s)
     | .sendFinish =>
       let f := decBR93FinishReq.decode req
-      match s.alice[f.sessionIdx]? with
-      | none => PMF.pure (encBool false, s)
-      | some slot =>
-        if slot.phase == .running then
-          let w1 := decSignedShareMsg.decode slot.msg1
-          let w2 := decSignedShareMsg.decode f.message
-          if encSignedShareMsg w2 == f.message &&
-              S.verify pkB (encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share)) w2.sig then
-            if rejectForgeB &&
-                !(s.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share) then
-              PMF.pure (encBool false, s)
+      if encBR93FinishReq f == req then
+        match s.alice[f.sessionIdx]? with
+        | none => PMF.pure (encBool false, s)
+        | some slot =>
+          if slot.phase == .running then
+            let w1 := decSignedShareMsg.decode slot.msg1
+            let w2 := decSignedShareMsg.decode f.message
+            if F.toPrimeOrderGroupFamily.isScalarWord d slot.ephState && (slot.ephState != []) &&
+                encSignedShareMsg w2 == f.message &&
+                F.isElem (d, w2.share) && (w2.share != F.encode d 0) &&
+                S.verify pkB
+                  (encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share)) w2.sig then
+              if rejectForgeB &&
+                  !(s.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share) then
+                PMF.pure (encBool false, s)
+              else
+                let key := F.smul (d, ofBits slot.ephState, w2.share)
+                PMF.pure (encBool true, s.finishSlot f.sessionIdx slot w2.share key)
             else
-              let key := F.smul (d, ofBits slot.ephState, w2.share)
-              PMF.pure (encBool true, s.finishSlot f.sessionIdx slot f.message w2.share key)
+              PMF.pure (encBool false, s)
           else
             PMF.pure (encBool false, s)
-        else
-          PMF.pure (encBool false, s)
+      else
+        PMF.pure (encBool false, s)
     | .reveal => PMF.pure (s.revealStep req)
     | .corrupt => PMF.pure (s.corruptStep leakSK skA skB req)
     | .test =>
@@ -105,7 +113,8 @@ and the `.test` ideal key distribution (`none` for real session key). -/
 
 /-- Parameterized BR93 hybrid game for `signedDH F S` with configurable forgery rejection flags
 and ideal test-key distribution. -/
-@[expose] noncomputable def simBR93Game (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+@[expose] noncomputable def simBR93Game (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (setup : ℕ → PMF F.Desc) (rejectForgeA rejectForgeB : Bool)
     (idealDraw : F.Desc → Option (PMF (List Bool)))
     (adversary : BR93Adversary) (n : ℕ) : Game :=
@@ -122,8 +131,8 @@ and ideal test-key distribution. -/
 /-- `BR93State.finishSlot` preserves `alice.length`, `bob`, all state flags, and every initiator
 slot's `msg1`, `share1`, and `revealed` fields. -/
 theorem BR93State.finishSlot_preserves {s : BR93State} {idx : ℕ} {slot : BR93Slot}
-    (hget : s.alice[idx]? = some slot) (msg2 share2 key : List Bool) :
-    let s' := s.finishSlot idx slot msg2 share2 key
+    (hget : s.alice[idx]? = some slot) (share2 key : List Bool) :
+    let s' := s.finishSlot idx slot share2 key
     s'.alice.length = s.alice.length ∧ s'.bob = s.bob ∧
     s'.tested = s.tested ∧ s'.testRole = s.testRole ∧ s'.testIdx = s.testIdx ∧
     ∀ k (hk : k < s.alice.length),
@@ -132,7 +141,7 @@ theorem BR93State.finishSlot_preserves {s : BR93State} {idx : ℕ} {slot : BR93S
       s'.alice[k].revealed = s.alice[k].revealed ∧
       (k ≠ idx → s'.alice[k] = s.alice[k]) ∧
       (k = idx → s'.alice[k] = { slot with
-        msg2 := msg2, share2 := share2, phase := .finished, sessionKey := key }) := by
+        share2 := share2, phase := .finished, sessionKey := key }) := by
   intro s'
   refine ⟨by simp [s', BR93State.finishSlot], rfl, rfl, rfl, rfl, fun k hk => ?_⟩
   by_cases hki : k = idx
@@ -150,15 +159,17 @@ theorem BR93State.revealStep_eq_or_set (s : BR93State) (req : List Bool) :
         s.isTestedOrPartner r.role r.sessionIdx slot = false ∧
         (s.revealStep req).2 = s.setSlot r.role r.sessionIdx { slot with revealed := true } := by
   simp only [BR93State.revealStep]
-  cases hget : s.getSlot (decBR93SessionRef.decode req).role
-      (decBR93SessionRef.decode req).sessionIdx with
-  | none => exact Or.inl rfl
-  | some slot =>
-    dsimp only
-    split_ifs with hcond
-    · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hcond
-      exact Or.inr ⟨slot, rfl, hcond.1, hcond.2, rfl⟩
-    · exact Or.inl rfl
+  split_ifs with hcan
+  · cases hget : s.getSlot (decBR93SessionRef.decode req).role
+        (decBR93SessionRef.decode req).sessionIdx with
+    | none => exact Or.inl rfl
+    | some slot =>
+      dsimp only
+      split_ifs with hcond
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hcond
+        exact Or.inr ⟨slot, rfl, hcond.1, hcond.2, rfl⟩
+      · exact Or.inl rfl
+  · exact Or.inl rfl
 
 /-- Updating `revealed := true` on an existing slot preserves table lengths, flags, all
 non-`revealed` fields of every slot, and monotonicity of `revealed`. -/
@@ -204,7 +215,7 @@ theorem BR93State.setSlot_revealed_preserves {s : BR93State} {role : Role} {idx 
 
 /-! ### `simBR93Challenger` step invariants, Hop 1, and `sampleExp` bound -/
 
-private theorem mem_support_simBR93Challenger_test_eq {F : PrimeOrderGroupFamily}
+private theorem mem_support_simBR93Challenger_test_eq {F : DecodablePrimeOrderGroupFamily}
     {S : WordSignatureScheme} {n : ℕ} {d : F.Desc} {pkA skA pkB skB : List Bool}
     {leakSK rejA rejB : Bool} {idealDraw : Option (PMF (List Bool))} {req : List Bool}
     {s s'' : BR93State} {slot : BR93Slot} {a : List Bool} {s' : BR93State}
@@ -223,15 +234,16 @@ private theorem mem_support_simBR93Challenger_test_eq {F : PrimeOrderGroupFamily
 
 /-- Elementary state transitions of `simBR93Challenger`. -/
 private inductive SimBR93Step (s : BR93State) : BR93Op → List Bool → BR93State → Prop
-  | noop {op req} (hc : op = .corrupt → s.tested = true) : SimBR93Step s op req s
+  | noop {op req} (hc : op = .corrupt → s.tested = true ∨ encRole (decRole.decode req) ≠ req) :
+      SimBR93Step s op req s
   | sendInit {req} (slot : BR93Slot)
       (hmsg : (decSignedShareMsg.decode slot.msg1).share = slot.share1) :
       SimBR93Step s .sendInit req { s with alice := s.alice ++ [slot] }
   | sendRespond {req} (slot : BR93Slot) :
       SimBR93Step s .sendRespond req { s with bob := s.bob ++ [slot] }
-  | sendFinish {req} (idx : ℕ) (slot : BR93Slot) (msg2 share2 key : List Bool)
+  | sendFinish {req} (idx : ℕ) (slot : BR93Slot) (share2 key : List Bool)
       (hget : s.alice[idx]? = some slot) :
-      SimBR93Step s .sendFinish req (s.finishSlot idx slot msg2 share2 key)
+      SimBR93Step s .sendFinish req (s.finishSlot idx slot share2 key)
   | reveal {req} (role : Role) (idx : ℕ) (slot : BR93Slot)
       (hget : s.getSlot role idx = some slot) :
       SimBR93Step s .reveal req (s.setSlot role idx { slot with revealed := true })
@@ -243,7 +255,7 @@ private inductive SimBR93Step (s : BR93State) : BR93Op → List Bool → BR93Sta
       (htc : s.testCheck req = some (slot, s')) :
       SimBR93Step s .test req s'
 
-private theorem mem_support_simBR93Challenger_step {F : PrimeOrderGroupFamily}
+private theorem mem_support_simBR93Challenger_step {F : DecodablePrimeOrderGroupFamily}
     {S : WordSignatureScheme} {n : ℕ} {d : F.Desc} {pkA skA pkB skB : List Bool}
     {leakSK rejA rejB : Bool} {idealDraw : Option (PMF (List Bool))}
     {op : BR93Op} {req : List Bool} {s : BR93State} {a : List Bool} {s' : BR93State}
@@ -265,18 +277,23 @@ private theorem mem_support_simBR93Challenger_step {F : PrimeOrderGroupFamily}
     · exact .noop (by simp)
   | sendFinish =>
     simp only [simBR93Challenger] at hm
-    cases hget : s.alice[(decBR93FinishReq.decode req).sessionIdx]? with
-    | none =>
-      simp only [hget] at hm
+    by_cases hcan : (encBR93FinishReq (decBR93FinishReq.decode req) == req) = true
+    · rw [ite_eq_left hcan] at hm
+      cases hget : s.alice[(decBR93FinishReq.decode req).sessionIdx]? with
+      | none =>
+        simp only [hget] at hm
+        supp_cases hm
+        exact .noop (by simp)
+      | some slot =>
+        simp only [hget] at hm
+        split_ifs at hm <;> supp_cases hm
+        · exact .noop (by simp)
+        · exact .sendFinish _ _ _ _ hget
+        · exact .noop (by simp)
+        · exact .noop (by simp)
+    · rw [ite_eq_right hcan] at hm
       supp_cases hm
       exact .noop (by simp)
-    | some slot =>
-      simp only [hget] at hm
-      split_ifs at hm <;> supp_cases hm
-      · exact .noop (by simp)
-      · exact .sendFinish _ _ _ _ _ hget
-      · exact .noop (by simp)
-      · exact .noop (by simp)
   | reveal =>
     simp only [simBR93Challenger, PMF.mem_support_pure_iff] at hm
     rcases s.revealStep_eq_or_set req with heq | ⟨slot, hget, _, _, heq⟩ <;>
@@ -286,15 +303,16 @@ private theorem mem_support_simBR93Challenger_step {F : PrimeOrderGroupFamily}
   | corrupt =>
     simp only [simBR93Challenger, PMF.mem_support_pure_iff, BR93State.corruptStep] at hm
     rw [show s' = _ from congrArg Prod.snd hm]
-    by_cases ht : s.tested = true
-    · rw [ite_eq_left ht]
-      exact .noop (fun _ => ht)
-    · rw [ite_eq_right ht]
+    by_cases hnoop : (s.tested || !(encRole (decRole.decode req) == req)) = true
+    · rw [ite_eq_left hnoop]
+      exact .noop fun _ => by grind
+    · rw [ite_eq_right hnoop]
+      have ht : s.tested = false := by grind
       by_cases hr : (decRole.decode req == .left) = true
       · rw [ite_eq_left hr]
-        exact .corruptAlice (Bool.eq_false_of_ne_true ht)
+        exact .corruptAlice ht
       · rw [ite_eq_right hr]
-        exact .corruptBob (Bool.eq_false_of_ne_true ht)
+        exact .corruptBob ht
   | test =>
     cases htc : s.testCheck req with
     | none =>
@@ -304,7 +322,7 @@ private theorem mem_support_simBR93Challenger_step {F : PrimeOrderGroupFamily}
       rcases p with ⟨slot, s''⟩
       exact .test _ _ ((mem_support_simBR93Challenger_test_eq htc hm) ▸ htc)
 
-private theorem mem_support_simBR93Challenger_flags {F : PrimeOrderGroupFamily}
+private theorem mem_support_simBR93Challenger_flags {F : DecodablePrimeOrderGroupFamily}
     {S : WordSignatureScheme} {n : ℕ} {d : F.Desc} {pkA skA pkB skB : List Bool}
     {leakSK rejA rejB : Bool} {idealDraw : Option (PMF (List Bool))}
     {op : BR93Op} {req : List Bool} {s : BR93State} {a : List Bool} {s' : BR93State}
@@ -316,25 +334,30 @@ private theorem mem_support_simBR93Challenger_flags {F : PrimeOrderGroupFamily}
     ((s.corruptedAlice || s.corruptedBob) = true →
       (s'.corruptedAlice || s'.corruptedBob) = true) ∧
     (op ≠ .test → s'.tested = s.tested) ∧
-    (op = .corrupt → s.tested = false → (s'.corruptedAlice || s'.corruptedBob) = true) := by
+    (op = .corrupt → s.tested = false → encRole (decRole.decode req) = req →
+      (s'.corruptedAlice || s'.corruptedBob) = true) := by
   cases mem_support_simBR93Challenger_step hm with
   | noop hc =>
-    exact ⟨fun ht => ⟨ht, rfl⟩, id, fun _ => rfl, fun h ht => absurd (hc h) (by simp [ht])⟩
+    refine ⟨fun ht => ⟨ht, rfl⟩, id, fun _ => rfl, fun h ht hcan => ?_⟩
+    rcases hc h with h1 | h2
+    · exact absurd h1 (by simp [ht])
+    · exact absurd hcan h2
   | sendInit | sendRespond | sendFinish =>
     exact ⟨fun ht => ⟨ht, rfl⟩, id, fun _ => rfl, fun h => by cases h⟩
   | reveal role =>
     cases role <;> exact ⟨fun ht => ⟨ht, rfl⟩, id, fun _ => rfl, fun h => by cases h⟩
   | corruptAlice ht | corruptBob ht =>
     exact ⟨fun h => absurd (ht.symm.trans h) (by decide), fun _ => by simp, fun _ => rfl,
-      fun _ _ => by simp⟩
+      fun _ _ _ => by simp⟩
   | test slot s' htc =>
-    obtain ⟨htf, hca, hcb, _, _, _, _, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
+    obtain ⟨htf, hca, hcb, _, _, _, _, _, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
     exact ⟨fun h => absurd (htf.symm.trans h) (by decide),
       fun h => by simp [hca, hcb] at h, fun h => absurd rfl h, fun h => by cases h⟩
 
 /-- Every supported step of `simBR93Challenger` preserves existing initiator `share1` values,
 existing responder `(share1, share2)` pairs, and the initiator `msg1.share = share1` invariant. -/
-theorem simBR93Challenger_shares_mono (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem simBR93Challenger_shares_mono (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (leakSK rejA rejB : Bool)
     (idealDraw : Option (PMF (List Bool))) {q : BR93Op × List Bool} {s : BR93State}
     {a : List Bool} {s' : BR93State}
@@ -354,7 +377,7 @@ theorem simBR93Challenger_shares_mono (F : PrimeOrderGroupFamily) (S : WordSigna
   cases mem_support_simBR93Challenger_step hm with
   | noop | corruptAlice | corruptBob => exact hRefl rfl rfl
   | test slot s' htc =>
-    obtain ⟨_, _, _, _, _, _, _, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
+    obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
     exact hRefl rfl rfl
   | sendInit slot hmsg =>
     refine ⟨fun x hx => ⟨x, List.mem_append_left _ hx, rfl⟩,
@@ -364,8 +387,8 @@ theorem simBR93Challenger_shares_mono (F : PrimeOrderGroupFamily) (S : WordSigna
     · exact (List.mem_singleton.mp hx) ▸ hmsg
   | sendRespond =>
     exact ⟨fun x hx => ⟨x, hx, rfl⟩, fun x hx => ⟨x, List.mem_append_left _ hx, rfl, rfl⟩, id⟩
-  | sendFinish idx slot msg2 share2 key hget =>
-    obtain ⟨hlen, hbob, _, _, _, hAt⟩ := BR93State.finishSlot_preserves hget msg2 share2 key
+  | sendFinish idx slot share2 key hget =>
+    obtain ⟨hlen, hbob, _, _, _, hAt⟩ := BR93State.finishSlot_preserves hget share2 key
     refine ⟨fun x hx => ?_, fun x hx => ⟨x, hbob.symm ▸ hx, rfl, rfl⟩, fun h x hx => ?_⟩
     · rcases List.mem_iff_getElem.mp hx with ⟨k, hk, rfl⟩
       exact ⟨_, List.getElem_mem (hlen.symm ▸ hk), (hAt k hk).2.1⟩
@@ -386,33 +409,43 @@ theorem simBR93Challenger_shares_mono (F : PrimeOrderGroupFamily) (S : WordSigna
       rw [hm1, hs1]
       exact h _ (List.getElem_mem (hAl ▸ hk))
 
-private theorem br93Challenger_signedDH_eq_sim (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private theorem br93Challenger_signedDH_eq_sim (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (ideal : Bool) :
-    br93Challenger (signedDH F S) n d pkA skA pkB skB ideal =
+    br93Challenger (signedDH F S) (fun m => (decSignedShareMsg.decode m).share)
+        n d pkA skA pkB skB ideal =
       simBR93Challenger F S n d pkA skA pkB skB true false false
-        (if ideal then some ((signedDH F S).idealKey d) else none) := by
+        (if ideal then
+          some ((PMF.uniformOfFintype (ZMod (F.order d))).map fun c =>
+            F.encode d (c • F.generator d))
+        else none) := by
   funext ⟨op, req⟩ s
   cases op <;> simp only [br93Challenger, simBR93Challenger, signedDH, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte]
   · split_ifs <;> simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map, PMF.bind_bind,
       PMF.pure_bind, Function.comp_def, decSignedShareMsg.decode_enc]
-  · cases s.alice[(decBR93FinishReq.decode req).sessionIdx]?
+  · split_ifs
+    · cases s.alice[(decBR93FinishReq.decode req).sessionIdx]?
+      · rfl
+      · dsimp only
+        split_ifs <;> rfl
     · rfl
-    · dsimp only
-      split_ifs <;> rfl
   · cases ideal <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] <;>
       cases s.testCheck req <;> rfl
 
 /-- **Hop 1 (`Corrupt`-before-`Test` elimination):** `br93Advantage` of `signedDH F S` equals
 the advantage of `simBR93Game` (which suppresses `skA`/`skB` on `.corrupt` and masks corrupted
 runs to `false`). -/
-theorem br93Advantage_signedDH_eq_sim (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem br93Advantage_signedDH_eq_sim (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (setup : ℕ → PMF F.Desc) (adversary : BR93Adversary) (n : ℕ) :
-    br93Advantage (signedDH F S) setup adversary n =
+    br93Advantage (signedDH F S) (fun m => (decSignedShareMsg.decode m).share)
+        setup adversary n =
       Game.advantage
         (simBR93Game F S setup false false (fun _ => none) adversary n)
         (simBR93Game F S setup false false
-          (fun d => some ((signedDH F S).idealKey d)) adversary n) := by
+          (fun d => some ((PMF.uniformOfFintype (ZMod (F.order d))).map fun c =>
+            F.encode d (c • F.generator d))) adversary n) := by
   let bad : BR93State → Bool := fun s => s.corruptedAlice || s.corruptedBob
   let ch (d : F.Desc) (pkA skA pkB skB : List Bool) (leak : Bool) (dK : Option (PMF (List Bool))) :=
     simBR93Challenger F S n d pkA skA pkB skB leak false false dK
@@ -428,17 +461,23 @@ theorem br93Advantage_signedDH_eq_sim (F : PrimeOrderGroupFamily) (S : WordSigna
       (fun ⟨op, req⟩ s _ => ?_) (adversary n []) {} rfl
     cases op with
     | corrupt =>
-      cases ht : s.tested with
-      | true => exact Or.inl ⟨by simp [simBR93Challenger, BR93State.corruptStep, ht],
+      by_cases hnoop : (s.tested || !(encRole (decRole.decode req) == req)) = true
+      · exact Or.inl ⟨by simp [simBR93Challenger, BR93State.corruptStep, hnoop],
           fun _ s' _ => by cases bad s' <;> simp⟩
-      | false => refine Or.inr ⟨?_, ?_⟩ <;>
-          exact fun _ _ hm => (mem_support_simBR93Challenger_flags hm).2.2.2 rfl ht
+      · have ht : s.tested = false := by grind
+        have hcan : encRole (decRole.decode req) = req := by grind
+        refine Or.inr ⟨?_, ?_⟩ <;>
+          exact fun _ _ hm => (mem_support_simBR93Challenger_flags hm).2.2.2 rfl ht hcan
     | _ => exact Or.inl ⟨rfl, fun _ s' _ => by cases bad s' <;> simp⟩
   let μ (ideal : Bool) : PMF (Bool × BR93State) := (setup n).bind fun d =>
     (ProbComp.eval (S.keyGen n)).bind fun kA => (ProbComp.eval (S.keyGen n)).bind fun kB =>
       ProbOracleComp.runWith (ch d kA.1 kA.2 kB.1 kB.2 true
-        (if ideal then some ((signedDH F S).idealKey d) else none)) (adversary n []) {}
-  have hgame b : br93Game (signedDH F S) setup b adversary n = (μ b).map Prod.fst := by
+        (if ideal then
+          some ((PMF.uniformOfFintype (ZMod (F.order d))).map fun c =>
+            F.encode d (c • F.generator d))
+        else none)) (adversary n []) {}
+  have hgame b : br93Game (signedDH F S) (fun m => (decSignedShareMsg.decode m).share)
+      setup b adversary n = (μ b).map Prod.fst := by
     simp only [br93Game, μ, PMF.map_bind, br93Challenger_signedDH_eq_sim]
     rfl
   rw [br93Advantage, br93RealGame, br93IdealGame, hgame false, hgame true,
@@ -459,7 +498,7 @@ theorem br93Advantage_signedDH_eq_sim (F : PrimeOrderGroupFamily) (S : WordSigna
           | none => exact Or.inl ⟨by simp [ch, simBR93Challenger, htc],
               fun _ s' _ => by cases s'.tested <;> cases bad s' <;> simp⟩
           | some p =>
-            obtain ⟨_, hca, hcb, _, _, _, _, hs'⟩ := BR93State.spec_of_testCheck_eq_some htc
+            obtain ⟨_, hca, hcb, _, _, _, _, _, hs'⟩ := BR93State.spec_of_testCheck_eq_some htc
             refine Or.inr ⟨fun _ _ hm => ?_, fun _ _ hm => ?_⟩ <;>
               simp [mem_support_simBR93Challenger_test_eq htc hm, hs', bad, hca, hcb]
         | _ => exact Or.inl ⟨rfl, fun _ s' _ => by cases s'.tested <;> cases bad s' <;> simp⟩))]
@@ -468,14 +507,17 @@ theorem br93Advantage_signedDH_eq_sim (F : PrimeOrderGroupFamily) (S : WordSigna
     · peel_binds d kA kB
       exact h2
 
-/-- Replacing the exact uniform `idealKey d` draw on `.test` by `sampleExpKeyLaw F n d` changes
+/-- Replacing the exact uniform ideal-key draw on `.test` by `sampleExpKeyLaw` changes
 `simBR93Game` by at most `1 / 2 ^ n`. -/
 theorem advantage_simBR93Game_idealExact_idealSampleExp_le
-    (F : PrimeOrderGroupFamily) (S : WordSignatureScheme) (setup : ℕ → PMF F.Desc)
+    (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme) (setup : ℕ → PMF F.Desc)
     (rejA rejB : Bool) (adversary : BR93Adversary) (n : ℕ) :
     Game.advantage
-      (simBR93Game F S setup rejA rejB (fun d => some ((signedDH F S).idealKey d)) adversary n)
-      (simBR93Game F S setup rejA rejB (fun d => some (sampleExpKeyLaw F n d)) adversary n) ≤
+      (simBR93Game F S setup rejA rejB
+        (fun d => some ((PMF.uniformOfFintype (ZMod (F.order d))).map fun c =>
+          F.encode d (c • F.generator d))) adversary n)
+      (simBR93Game F S setup rejA rejB
+        (fun d => some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n) ≤
       1 / 2 ^ n := by
   simp only [simBR93Game]
   peel_binds d keysA keysB
@@ -504,7 +546,7 @@ theorem advantage_simBR93Game_idealExact_idealSampleExp_le
         exact ht
       | some p =>
         rcases p with ⟨slot, s''⟩
-        obtain ⟨_, _, _, _, _, _, _, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
+        obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc
         refine Or.inr ⟨?_, fun c a s' hm => (mem_support_simBR93Challenger_test_eq htc hm) ▸ rfl⟩
         simp only [hParam, simBR93Challenger, htc, PMF.pure_map]
         split_ifs
@@ -514,20 +556,21 @@ theorem advantage_simBR93Game_idealExact_idealSampleExp_le
     | _ =>
       exact Or.inl ⟨fun _ _ => rfl, fun a s' hm =>
         ((mem_support_simBR93Challenger_flags hm).2.2.1 (by decide)) ▸ ht⟩
-  have hSampleEq : sampleExpKeyLaw F n d =
-      ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))).map
-        fun c => F.encode d (c • F.generator d) := by
+  have hSampleEq : sampleExpKeyLaw F.toPrimeOrderGroupFamily n d =
+      ((ProbComp.eval (F.toPrimeOrderGroupFamily.sampleExp n d)).map
+        (Nat.cast : ℕ → ZMod (F.order d))).map fun c => F.encode d (c • F.generator d) := by
     simp only [sampleExpKeyLaw, PMF.map_comp, Function.comp_def, F.smul_encode]
   have hPre (dC : PMF (ZMod (F.order d))) := ProbOracleComp.runWith_presample_once hParam dC
     (fun s => s.tested = true) hdone_eq
     (fun _ _ _ ht _ _ hm => ((mem_support_simBR93Challenger_flags hm).1 ht).1)
     (hstep _) (adversary n []) {} (by decide)
-  have hR := (hPre ((ProbComp.eval (F.sampleExp n d)).map Nat.cast)).trans (PMF.bind_map _ _ _)
+  have hR := (hPre ((ProbComp.eval (F.toPrimeOrderGroupFamily.sampleExp n d)).map Nat.cast)).trans
+    (PMF.bind_map _ _ _)
   simp only [Function.comp_def] at hR
-  have hAdv := F.advantage_bind_sampleExp_le n d fun c =>
+  have hAdv := F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d fun c =>
     (ProbOracleComp.runWith (hParam (PMF.pure c)) (adversary n []) {}).map
       fun p => p.1 && !(p.2.corruptedAlice || p.2.corruptedBob)
   rw [Game.advantage_comm, ← PMF.map_bind, ← PMF.map_bind, ← hPre _, ← hR] at hAdv
-  simpa only [hParam, signedDH, ← hSampleEq] using hAdv
+  simpa only [hParam, ← hSampleEq] using hAdv
 
 end Cslib.Crypto.Protocols.AKE

@@ -146,14 +146,14 @@ def linearMapZModEquiv (ι₁ ι₂ : Type*) :
       map_add' := fun _ _ => by simp only [map_add]
       map_smul' := fun c z => by
         rw [(toZModSpace ι₁).symm.map_smulₛₗ, map_smul, (toZModSpace ι₂).map_smulₛₗ]
-        simp only [RingEquiv.toRingHom_eq_coe, RingHom.coe_coe, bitEquiv.symm_apply_apply,
+        simp only [RingEquiv.toRingHom_eq_ofClass, RingHom.coe_ofClass, bitEquiv.symm_apply_apply,
           RingHom.id_apply] }
   invFun g :=
     { toFun := fun x => (toZModSpace ι₂).symm (g (toZModSpace ι₁ x))
       map_add' := fun _ _ => by simp only [map_add]
       map_smul' := fun c x => by
         rw [(toZModSpace ι₁).map_smulₛₗ, map_smul, (toZModSpace ι₂).symm.map_smulₛₗ]
-        simp only [RingEquiv.toRingHom_eq_coe, RingHom.coe_coe, bitEquiv.apply_symm_apply,
+        simp only [RingEquiv.toRingHom_eq_ofClass, RingHom.coe_ofClass, bitEquiv.apply_symm_apply,
           RingHom.id_apply] }
   left_inv f := LinearMap.ext fun x => by
     simp only [LinearMap.coe_mk, AddHom.coe_mk, LinearEquiv.symm_apply_apply]

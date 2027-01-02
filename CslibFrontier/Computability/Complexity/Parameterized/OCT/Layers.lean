@@ -10,8 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.PolyTransfer
 public import Mathlib.Algebra.Polynomial.CoeffList
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Coefficients
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Pivot
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Coefficients
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Pivot
 
 /-!
 # Selecting shadow layers by polynomial minors
@@ -58,6 +58,18 @@ def columns (s : Finset (Finset U)) : List (Finset U) :=
 theorem columns_spec (s : Finset (Finset U)) : (columns s).Nodup ∧ (columns s).toFinset = s :=
   by simp [columns, ordered]
 
+/-- Column enumeration preserves membership. -/
+@[simp] theorem mem_columns {Y : Finset U} {F : Finset (Finset U)} :
+    Y ∈ columns F ↔ Y ∈ F := by
+  rw [← List.mem_toFinset, (columns_spec _).2]
+
+/-- The increasing lists of labels occur in strict lexicographic order. -/
+theorem pairwise_columns (s : Finset (Finset U)) :
+    (columns s).Pairwise (fun Y Z => Y.sort (· ≤ ·) < Z.sort (· ≤ ·)) :=
+  letI := subsetOrder U
+  letI : PartialOrder (Finset U) := (subsetOrder U).toPartialOrder
+  s.sortedLT_sort.pairwise
+
 variable [DecidableEq S] [DecidableEq T] (xs : List S) (ys : List T)
 
 private def rows (j : ℕ) : List (Row S T j) :=
@@ -68,7 +80,7 @@ private theorem mem_entries (hx : ∀ x, x ∈ xs) (hy : ∀ y, y ∈ ys)
     (Y, r) ∈ columns s ×ˢ rows xs ys j ↔ Y ∈ s := by
   have hr : r ∈ rows xs ys j :=
     List.mem_product.mpr ⟨mem_monomials hx _, mem_monomials hy _⟩
-  rw [List.mem_product, and_iff_left hr, ← List.mem_toFinset, (columns_spec s).2]
+  rw [List.mem_product, and_iff_left hr, mem_columns]
 
 variable [Fintype S] [Fintype T]
 
@@ -91,6 +103,40 @@ The degree bound `d` refers to a single entry in either input matrix. -/
     let s := Finset.upShadow (layer d a b j)
     Pivot.run rs.toFinset.card ((j + 1) * (d + d)) (columns s ×ˢ rs)
       (fun Y => build xs ys d a b (j + 1) (Y.sort (· ≤ ·)))
+
+/-- The initial layer contains just the empty set, even over an empty alphabet. -/
+@[simp] theorem layer_zero (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) :
+    layer xs ys d a b 0 = {∅} := by rw [layer]
+
+/-- The exact scan order for one successor layer, including the order within ties. -/
+theorem layer_succ (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) (j : ℕ) :
+    layer xs ys d a b (j + 1) =
+      let rs := monomials xs (j + 1) ×ˢ monomials ys (j + 1)
+      let s := Finset.upShadow (layer xs ys d a b j)
+      Pivot.run rs.toFinset.card ((j + 1) * (d + d)) (columns s ×ˢ rs)
+        (fun Y => build xs ys d a b (j + 1) (Y.sort (· ≤ ·))) := by
+  rw [layer]
+  rfl
+
+/-- Even with truncated products the pivot scan can only select candidates. -/
+theorem layer_succ_subset (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) (j : ℕ) :
+    layer xs ys d a b (j + 1) ⊆ (layer xs ys d a b j).upShadow := by
+  rw [layer_succ]
+  refine Finset.Subset.trans (Pivot.run_subset _ _ _ _) ?_
+  intro Y hY
+  obtain ⟨⟨Z, r⟩, hm, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hY)
+  exact mem_columns.mp (List.mem_product.mp hm).1
+
+/-- The layer index determines the size of every selected set, independently of
+the truncation width and of the input polynomials. -/
+theorem layer_sized (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) (j : ℕ) :
+    (layer xs ys d a b j : Set (Finset U)).Sized j := by
+  induction j with
+  | zero =>
+    intro Y hY
+    have : Y = ∅ := Finset.mem_singleton.mp hY
+    simp [this]
+  | succ j ih => exact fun Y hY => ih.upShadow (layer_succ_subset xs ys d a b j hY)
 
 /-- The computed layers agree with selection at zero after decoding the coefficient lists. -/
 theorem layer_eq (hx : ∀ x, x ∈ xs) (hy : ∀ y, y ∈ ys)

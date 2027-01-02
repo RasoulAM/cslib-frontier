@@ -11,7 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Wor
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OnWords
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Option
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
@@ -201,7 +201,7 @@ on the first cell of its word. -/
 private lemma runs_of_spec {S : Type*} {M : MultiTapeTM (kk + 6) Bool S}
     {P : (input : List Bool) → (Fin (kk + 6) → List Bool) → Prop}
     {Q : (input : List Bool) → (Fin (kk + 6) → List Bool) → (Fin (kk + 6) → List Bool) →
-      List Bool → Prop} {t s : ℕ} (h : TransformsTapes M P Q t s)
+      List Bool → Prop} {t s : ℕ} (h : TransformsInSpace M P Q t s)
     {c f r p st c' f' r' p' st' : List Bool} {oc os : ℤ} {e out out' : List Bool}
     (hP : P input (tapeWords c f r p st))
     (hQ : ∀ ws e', Q input (tapeWords c f r p st) ws e' →
@@ -238,7 +238,7 @@ private lemma runs_clear_nm (j : Fin 6) {c f r p st c' f' r' p' st' : List Bool}
       (cfgS input c' f' r' p' st' oc os 0 0 out)
       (3 * ((![[], c, f, r, p, st] j).length + 1))
       ((![[], c, f, r, p, st] j).length + 1 + (kk + 6)) :=
-  runs_of_spec (e := []) (transformsTapes_clearWork_tapeEmb (Symbol := Bool) (nm j) _) (by simp)
+  runs_of_spec (e := []) (transformsInSpace_clearWork_tapeEmb (Symbol := Bool) (nm j) _) (by simp)
     (fun _ _ ⟨hws, he⟩ => ⟨by rw [hws, update_tapeWords, hup]; rfl, he⟩) (List.append_nil out).symm
 
 private lemma runs_clearC (c f r p st : List Bool) (oc os : ℤ) (out : List Bool) :
@@ -303,7 +303,7 @@ private lemma tapeWords_owEmb_eq_nil {v o : Fin 6} {hv : v.val ≠ 0} {ho : o.va
     · simp
 
 private lemma runs_words_nm {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List Bool} {t s' : ℕ}
-    (h : TransformsTapes tm (fun inp ws => inp = c ∧ ws = fun _ => [])
+    (h : TransformsInSpace tm (fun inp ws => inp = c ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = y) t s')
     (o : Fin 6) {f r p st f' r' p' st' : List Bool} (hnil : ![[], c, f, r, p, st] o = [])
     (hup : Function.update ![[], c, f, r, p, st] o y = ![[], c, f', r', p', st'])
@@ -325,7 +325,7 @@ private lemma runs_words_nm {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List
 
 /-- The halting test: from the current value to the halting flag. -/
 private lemma runs_halt {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List Bool} {t s' : ℕ}
-    (h : TransformsTapes tm (fun inp ws => inp = c ∧ ws = fun _ => [])
+    (h : TransformsInSpace tm (fun inp ws => inp = c ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = y) t s') (r p st : List Bool) (oc os : ℤ)
     (out : List Bool) :
     RunsBetween (wordsM tm 1 2 (by decide) (by decide) (by decide))
@@ -335,7 +335,7 @@ private lemma runs_halt {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List Boo
 
 /-- A round machine, from the current value to the pushed frames. -/
 private lemma runs_push {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List Bool} {t s' : ℕ}
-    (h : TransformsTapes tm (fun inp ws => inp = c ∧ ws = fun _ => [])
+    (h : TransformsInSpace tm (fun inp ws => inp = c ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = y) t s') (f r st : List Bool) (oc os : ℤ)
     (out : List Bool) :
     RunsBetween (wordsM tm 1 4 (by decide) (by decide) (by decide))
@@ -345,7 +345,7 @@ private lemma runs_push {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List Boo
 
 /-- A round machine, from the current value to the round word. -/
 private lemma runs_next {S : Type*} {tm : MultiTapeTM kk Bool S} {c y : List Bool} {t s' : ℕ}
-    (h : TransformsTapes tm (fun inp ws => inp = c ∧ ws = fun _ => [])
+    (h : TransformsInSpace tm (fun inp ws => inp = c ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = y) t s') (f p st : List Bool) (oc os : ℤ)
     (out : List Bool) :
     RunsBetween (wordsM tm 1 3 (by decide) (by decide) (by decide))
@@ -359,11 +359,12 @@ noncomputable def initM {S : Type*} (tm : MultiTapeTM kk Bool S) :=
   tm.outputToWord.extendTapes (initEmb (kk := kk))
 
 private lemma runs_init {S : Type*} {tm : MultiTapeTM kk Bool S} {y : List Bool} {t s' : ℕ}
-    (h : TransformsTapes tm (fun inp ws => inp = input ∧ ws = fun _ => [])
+    (h : TransformsInSpace tm (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = y) t s') (out : List Bool) :
     RunsBetween (initM tm) (cfgS input [] [] [] [] [] 0 0 0 0 out)
       (cfgS input y [] [] [] [] 0 0 0 0 out)
       (t + y.length + 2) (s' + 2 * y.length + kk + 4 + 5) := by
+  rw [← computesTidily_iff_transformsInSpace] at h
   have := runs_of_spec (input := input) (e := []) (oc := 0) (os := 0) (out := out) (out' := out)
     (ComputesTidilyInTimeAndSpace.outputToWord_extendTapes h (initEmb (kk := kk))) (c := [])
     (f := []) (r := []) (p := [])
@@ -519,11 +520,11 @@ private theorem runs_round {SH SP SN : Type*} {tH : MultiTapeTM kk Bool SH}
     {ea f st0 u rest X ea' f' : List Bool} {os os' : ℤ} {tpop spop tp sp tn sn th sh : ℕ}
     (hpop : RunsBetween (popM (kk := kk)) (cfgS input ea [] [] [] st0 0 os 0 0 [])
       (cfgS input ea [] (delimit u) [] rest 0 os' (delimit u).length 0 []) tpop spop)
-    (hP : TransformsTapes tP (fun inp ws => inp = delimit u ++ ea ∧ ws = fun _ => [])
+    (hP : TransformsInSpace tP (fun inp ws => inp = delimit u ++ ea ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = X) tp sp)
-    (hN : TransformsTapes tN (fun inp ws => inp = delimit u ++ ea ∧ ws = fun _ => [])
+    (hN : TransformsInSpace tN (fun inp ws => inp = delimit u ++ ea ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = ea') tn sn)
-    (hH : TransformsTapes tH (fun inp ws => inp = ea' ∧ ws = fun _ => [])
+    (hH : TransformsInSpace tH (fun inp ws => inp = ea' ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = f') th sh) :
     RunsBetween (body tH tP tN) (cfgS input ea f [] [] st0 0 os 0 0 [])
       (cfgS input ea' f' [] [] (X ++ rest) 0 (os' - X.length) 0 0 [])
@@ -636,16 +637,16 @@ value computed from the input with an empty stack, which halts after `n` rounds 
 stack, then the machine computes the halting value, within the costs of the initialization, of
 the halting tests and of the rounds. -/
 theorem runs_stackLoop
-    (hH : ∀ a, TransformsTapes tH (fun inp ws => inp = encA a ∧ ws = fun _ => [])
+    (hH : ∀ a, TransformsInSpace tH (fun inp ws => inp = encA a ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = [halt a]) (TH a) (SH' a))
-    (hP : ∀ z, TransformsTapes tP
+    (hP : ∀ z, TransformsInSpace tP
       (fun inp ws => inp = delimit (encSilentOption encG z.1) ++ encA z.2 ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = encList encG (round z).1) (TP z) (SP' z))
-    (hN : ∀ z, TransformsTapes tN
+    (hN : ∀ z, TransformsInSpace tN
       (fun inp ws => inp = delimit (encSilentOption encG z.1) ++ encA z.2 ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = encA (round z).2) (TN z) (SN' z))
     {tinit sinit : ℕ} (s : ℕ → α × List γ) (n : ℕ)
-    (hI : TransformsTapes tI (fun inp ws => inp = input ∧ ws = fun _ => [])
+    (hI : TransformsInSpace tI (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = encA (s 0).1) tinit sinit)
     (h0 : (s 0).2 = [])
     (hs : ∀ i, s (i + 1) = ((round (zIn s i)).2, (round (zIn s i)).1 ++ (s i).2.tail))

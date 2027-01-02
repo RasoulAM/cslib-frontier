@@ -37,7 +37,9 @@ non-vacuity witnesses for:
    `SSH_MSG_NEWKEYS` resets).
 2. RFC 10042 (`mlkem768x25519-sha256`) and RFC 9941 (`sntrup761x25519-sha512`) hybrid KEX framing,
    all-zero X25519 rejection, combined shared secret `K = HASH(K_PQ ‖ K_CL)`, 8-field exchange hash
-   `H`, and 64-byte key derivation.
+   `H`, FIPS 203 Section 4.2.1 Algorithm 3 LSB-first `bits256ToBytes` vectors,
+   `HybridKexMethod.Valid`, multi-block RFC 4253 Section 7.2 `deriveKeyN`/`deriveKey64` expansion,
+   and zero/short-hash rejection.
 3. OpenSSH `chacha20-poly1305@openssh.com` sealing, length decryption, exact plaintext recovery on a
    `valid 8 false = true` packet, tamper rejection, and concrete Terrapin (CVE-2023-48795) legacy
    prefix-truncation acceptance (`terrapin_legacy_sshChaCha_counterexample`) contrasted with Strict
@@ -445,6 +447,153 @@ theorem test_deriveKey64_encC2S_vector :
     deriveKey64 mlkem768x25519Sha256 sampleCombinedKExpected sampleExchangeHExpected
       sampleExchangeHExpected .encC2S = some sampleEncC2SKey64Expected := by
   decide +kernel
+
+/-- Regression test for FIPS 203 Section 4.2.1 Algorithm 3 (`BitsToBytes`) LSB-first intra-byte bit
+ordering in `bits256ToBytes`: bit `8 * i + j` carries weight `2 ^ j` (matching
+`Keccak.fixedBytesEquivBitsLE 32`), distinguishes LSB-first from MSB-first in both byte output and
+combined `mlkem768x25519Sha256` shared secret derivation. -/
+theorem test_bits256ToBytes_fips203_lsb_first :
+    let bit0 : Fin 256 → Bool := fun k => decide (k.val = 0)
+    let bit7 : Fin 256 → Bool := fun k => decide (k.val = 7)
+    let bit8 : Fin 256 → Bool := fun k => decide (k.val = 8)
+    let mixed : Fin 256 → Bool := fun k =>
+      k.val == 0 || k.val == 1 || k.val == 3 || k.val == 7
+    bits256ToBytes bit0 = 0x01 :: List.replicate 31 0x00 ∧
+    bits256ToBytes bit0 ≠ 0x80 :: List.replicate 31 0x00 ∧
+    bits256ToBytes bit7 = 0x80 :: List.replicate 31 0x00 ∧
+    bits256ToBytes bit8 = [0x00, 0x01] ++ List.replicate 30 0x00 ∧
+    bits256ToBytes mixed = 0x8b :: List.replicate 31 0x00 ∧
+    bits256ToBytes mixed ≠ 0xd1 :: List.replicate 31 0x00 ∧
+    bits256ToBytes bit0 = ((Keccak.fixedBytesEquivBitsLE 32).symm bit0).toList ∧
+    combineSharedSecret mlkem768x25519Sha256 (bits256ToBytes bit0) sampleSsCL ≠
+      combineSharedSecret mlkem768x25519Sha256 (0x80 :: List.replicate 31 0x00) sampleSsCL := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
+    bits256ToBytes_eq_fixedBytesEquivBitsLE_symm _, by decide +kernel⟩
+
+private def sampleConst20Method : HybridKexMethod where
+  name := "test-const-20"
+  pqEkLen := 32
+  pqCtLen := 32
+  pqSsLen := 32
+  clPkLen := 32
+  clSsLen := 32
+  hashBytes := fun _ => List.replicate 20 0xaa
+  hashLen := 20
+
+private def sampleSha1LikeMethod : HybridKexMethod where
+  name := "test-sha1-like-20"
+  pqEkLen := 32
+  pqCtLen := 32
+  pqSsLen := 32
+  clPkLen := 32
+  clSsLen := 32
+  hashBytes := fun bs => List.replicate 20 ⟨bs.length % 256, Nat.mod_lt _ (by decide)⟩
+  hashLen := 20
+
+private def sampleZeroHashMethod : HybridKexMethod where
+  name := "test-zero-hash"
+  pqEkLen := 32
+  pqCtLen := 32
+  pqSsLen := 32
+  clPkLen := 32
+  clSsLen := 32
+  hashBytes := fun _ => []
+  hashLen := 0
+
+private def sampleEmptyHashMethod : HybridKexMethod where
+  name := "test-empty-hash-64"
+  pqEkLen := 32
+  pqCtLen := 32
+  pqSsLen := 32
+  clPkLen := 32
+  clSsLen := 32
+  hashBytes := fun _ => []
+  hashLen := 64
+
+private def sampleShortHashMethod : HybridKexMethod where
+  name := "test-short-hash-32"
+  pqEkLen := 32
+  pqCtLen := 32
+  pqSsLen := 32
+  clPkLen := 32
+  clSsLen := 32
+  hashBytes := fun _ => List.replicate 10 0xaa
+  hashLen := 32
+
+private def sampleShortSecondBlockMethod : HybridKexMethod where
+  name := "test-short-second-block-32"
+  pqEkLen := 32
+  pqCtLen := 32
+  pqSsLen := 32
+  clPkLen := 32
+  clSsLen := 32
+  hashBytes := fun bs =>
+    if bs.length ≤ 10 then List.replicate 32 0x11 else List.replicate 10 0x22
+  hashLen := 32
+
+/-- Positive tests for `HybridKexMethod.Valid` and multi-block RFC 4253 Section 7.2 expansion
+(`deriveKeyN`, `deriveKey64`): both canonical methods (`mlkem768x25519Sha256`,
+`sntrup761x25519Sha512`) and valid 20-byte hash methods succeed with exact requested output length,
+including 4-block expansion `K_1 ‖ K_2 ‖ K_3 ‖ K_4`. -/
+theorem test_hybridKex_valid_and_deriveKey_expansion :
+    mlkem768x25519Sha256.Valid ∧
+    sntrup761x25519Sha512.Valid ∧
+    sampleSha1LikeMethod.Valid ∧
+    (∃ k, deriveKey64 mlkem768x25519Sha256 [0x01] [] [] .encC2S = some k ∧ k.length = 64) ∧
+    (∃ k, deriveKey64 sntrup761x25519Sha512 [0x01] [] [] .encC2S = some k ∧ k.length = 64) ∧
+    deriveKey64 sampleConst20Method [0x01] [] [] .encC2S = some (List.replicate 64 0xaa) ∧
+    deriveKey64 sampleSha1LikeMethod [0x01] [] [] .encC2S =
+      some (List.replicate 20 0x06 ++ List.replicate 20 0x19 ++
+        List.replicate 20 0x2d ++ List.replicate 4 0x41) ∧
+    deriveKeyN 80 sampleSha1LikeMethod [0x01] [] [] .encC2S =
+      some (List.replicate 20 0x06 ++ List.replicate 20 0x19 ++
+        List.replicate 20 0x2d ++ List.replicate 20 0x41) := by
+  have hSha1Valid : sampleSha1LikeMethod.Valid :=
+    { hashLen_pos := by decide
+      hashBytes_length := fun _ => List.length_replicate }
+  have hMlkem : ∃ k, deriveKey64 mlkem768x25519Sha256 [0x01] [] [] .encC2S = some k ∧
+      k.length = 64 := by
+    obtain ⟨k, hk, _⟩ := exists_deriveKeyN_of_valid (n := 64) valid_mlkem768x25519Sha256
+      (sharedK := [0x01]) (exchangeH := []) (sessionId := []) (by decide) .encC2S
+    exact ⟨k, hk, length_deriveKey64_mlkem hk⟩
+  have hSntrup : ∃ k, deriveKey64 sntrup761x25519Sha512 [0x01] [] [] .encC2S = some k ∧
+      k.length = 64 := by
+    obtain ⟨k, hk, _⟩ := exists_deriveKeyN_of_valid (n := 64) valid_sntrup761x25519Sha512
+      (sharedK := [0x01]) (exchangeH := []) (sessionId := []) (by decide) .encC2S
+    exact ⟨k, hk, length_deriveKey64 hk⟩
+  exact ⟨valid_mlkem768x25519Sha256, valid_sntrup761x25519Sha512, hSha1Valid, hMlkem, hSntrup,
+    by decide, by decide, by decide⟩
+
+/-- Negative tests for `HybridKexMethod.Valid` and `deriveKey64` / `deriveKeyN`: zero-length hash
+methods (`hashLen = 0`) and lying/short hash functions (empty output, short first block, or short
+expansion block) fail `HybridKexMethod.Valid` and are rejected with `none`. -/
+theorem test_hybridKex_short_and_zero_hash_rejected :
+    ¬ sampleZeroHashMethod.Valid ∧
+    deriveKey64 sampleZeroHashMethod [0x01] [] [] .encC2S = none ∧
+    ¬ sampleEmptyHashMethod.Valid ∧
+    deriveKey64 sampleEmptyHashMethod [0x01] [] [] .encC2S = none ∧
+    ¬ sampleShortHashMethod.Valid ∧
+    deriveKey64 sampleShortHashMethod [0x01] [] [] .encC2S = none ∧
+    ¬ sampleShortSecondBlockMethod.Valid ∧
+    deriveKey64 sampleShortSecondBlockMethod [0x01] [] [] .encC2S = none := by
+  refine ⟨fun h => Nat.lt_irrefl 0 h.hashLen_pos,
+    deriveKeyN_eq_none_of_hashLen_zero 64 rfl [0x01] [] [] .encC2S,
+    fun h => by
+      have hl := h.hashBytes_length []
+      simp only [sampleEmptyHashMethod, List.length_nil] at hl
+      omega,
+    by decide,
+    fun h => by
+      have hl := h.hashBytes_length []
+      simp only [sampleShortHashMethod, List.length_replicate] at hl
+      omega,
+    by decide,
+    fun h => by
+      have hl := h.hashBytes_length (List.replicate 11 0x00)
+      simp only [sampleShortSecondBlockMethod, List.length_replicate,
+        show ¬ (11 ≤ 10) by decide, ↓reduceIte] at hl
+      omega,
+    by decide⟩
 
 /-! ### 3. Kernel-checked OpenSSH `chacha20-poly1305@openssh.com` & Terrapin vectors -/
 
@@ -1435,10 +1584,13 @@ hardness disjunction `KEMINDCPA id pqKeyGen pqEncaps ∨ (F.DDH ∧ F.SecureKDF)
 `witness_xorDualScheme_joint_dualPRF_laws` for concrete joint satisfiability of the non-crypto
 efficiency and dual-length laws). -/
 theorem witness_sshHybridKexSecure_of_pq_or_ddh
-    {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
+    {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool}
+    {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
     {pqKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {pqEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
     {combine sessionKDF : List Bool → List Bool → List Bool}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hpqKeyGen : IsPPTOn encUnary (encProd encBits encBits) pqKeyGen)
     (hpqEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => pqEncaps p.1 p.2))
@@ -1457,12 +1609,12 @@ theorem witness_sshHybridKexSecure_of_pq_or_ddh
       { pqKeyGen := pqKeyGen
         pqEncaps := pqEncaps
         clKeyGen := F.elGamalKeyGenProb d
-        clEncaps := F.hashedElGamalEncapsProb H d
+        clEncaps := F.hashedElGamalEncapsProb isElem H d
         combine := combine
         sessionKDF := sessionKDF
         context := fun _ => []
         skLen := id } :=
-  sshHybridKexSecure_of_pq_or_ddh hpqKeyGen hpqEncaps hpqLen hH hHLen hd
+  sshHybridKexSecure_of_pq_or_ddh hisElem hmem hpqKeyGen hpqEncaps hpqLen hH hHLen hd
     (by realize_ppt) hKdf
     (hEither.imp (fun hPQ => ⟨hPQ, hCombL⟩) (fun ⟨hDDH, hGroupKDF⟩ => ⟨hDDH, hGroupKDF, hCombR⟩))
 

@@ -43,17 +43,21 @@ register_result "wordram-additive-quasilinear-ntime" where
     correspondence."
   scope := "Fixed deterministic word-RAM programs over Basis.additive (RAMTIME .additive enc T; \
     RAM-model background: CookReckhow1973, paywalled) for arbitrary injective encodings \
-    enc : alpha -> List Bool and time-constructible T : Nat -> Nat. GurevichShelah1989 Section 3, \
-    Theorem 2 establishes NQL = NNLT for random-access computers; this entry formalizes the \
-    deterministic Basis.additive word-RAM-to-(NTIME ∩ coNTIME) simulation analogue on bare \
-    multi-tape Turing machines at time (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d via \
-    chronological-trace verification and LSB radix sort on (addr, time), giving an unconditional \
-    quasilinear verifier bound on all certificates (valid or malformed). Making the \
-    polylogarithmic exponent d explicitly uniform across all languages A, register counts r, and \
-    additive programs p strengthens the preceding Lean quantification (not a strict improvement \
-    over the fixed-sorter construction of GurevichShelah1989, which leaves degree uniformity \
-    implicit). The verifier bounds (computableInO_verifyAdditiveExec, \
-    computableInO_verifyAdditiveExecList) and the class \
+    enc : alpha -> List Bool and time-constructible T : Nat -> Nat. Because RAMTIME pins the \
+    word-width threshold to logWidth k n = k * (Nat.log 2 n + 1) independently of T, it matches \
+    Omega(log(n + T n))-bit word RAMs for polynomially bounded T (including the quasilinear \
+    regime of GurevichShelah1989 Theorem 2) but caps addressable memory at 2 ^ w = poly(n) words \
+    (trapping superpolynomial T inside PSPACE, unlike unbounded-register RAMs in \
+    CookReckhow1973). GurevichShelah1989 Section 3, Theorem 2 establishes NQL = NNLT for \
+    random-access computers; this entry formalizes the deterministic Basis.additive \
+    word-RAM-to-(NTIME ∩ coNTIME) simulation analogue on bare multi-tape Turing machines at time \
+    (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d via chronological-trace verification and \
+    LSB radix sort on (addr, time), giving an unconditional quasilinear verifier bound on all \
+    certificates (valid or malformed). Making the polylogarithmic exponent d explicitly uniform \
+    across all languages A, register counts r, and additive programs p strengthens the preceding \
+    Lean quantification (not a strict improvement over the fixed-sorter construction of \
+    GurevichShelah1989, which leaves degree uniformity implicit). The verifier bounds \
+    (computableInO_verifyAdditiveExec, computableInO_verifyAdditiveExecList) and the class \
     theorem (mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive) quantify their uniform degrees \
     separately, while machine realizations and multiplicative constants may still depend on the \
     program or language. Restricted to Basis.additive rather than multiplication or arbitrary \
@@ -99,13 +103,14 @@ register_result "crt-doubling-sign-recovery" where
     Strings\", SICOMP 35(6), Kolmogorov complexity) was removed as a misattribution."
 
 register_result "vmw-bqtisp-subset-prtisp-ram" where
-  title := "Time-space efficient unbounded-error randomized simulation of quantum word RAMs"
+  title := "Time-space efficient unbounded-error randomized simulation of measurement-oblivious \
+    real-basis quantum word RAMs"
   topic := "quantum complexity"
   sources := [
     { paper := vanMelkebeekWatson2012,
       theorem := "Theorem 1.1 (measurement-oblivious, real-basis Word RAM specialization) and \
         Section 3.3.1 Lemma 3.4 (exact real-dyadic pair-of-paths special case)",
-      locator := "Theory of Computing 8(1):1–51 \
+      locator := "Theory of Computing 8(1):1-51 \
         (https://theoryofcomputing.org/articles/v008a001/v008a001.pdf, SHA-256 2dc98628), §1 \
         Theorem 1.1 p. 2 and §3.3.1 Lemma 3.4 p. 18" }
   ]
@@ -122,25 +127,37 @@ register_result "vmw-bqtisp-subset-prtisp-ram" where
     2026-12-11 at commit 6234d7e3c2 (not human review). Checked ChannelOp, \
     BQRAMDecidesInTimeAndSpace, BQTISP_RAM, FairPrTISP_RAM, BQTISP_RAM_subset_FairPrTISP_RAM, \
     BQTISP_RAM_subset_PrTISP_RAM, vmwAcceptProb_eq, and half_lt_vmwAcceptProb_iff against \
-    vanMelkebeekWatson2012 (Theory of Computing 8(1):1–51, \
+    vanMelkebeekWatson2012 (Theory of Computing 8(1):1-51, \
     https://theoryofcomputing.org/articles/v008a001/v008a001.pdf, 51 pp., SHA-256 2dc98628, §1 \
     Theorem 1.1 p. 2 and §3.3.1 Lemma 3.4 p. 18). Historical precursors FortnowRogers1999 \
     (BQP ⊆ AWPP ⊆ PP) and Watrous2003 (PL algebraic simulation) are credited in scope rather \
     than sources because neither theorem is formalized here."
-  scope := "Word-RAM real-basis specialization of the van Melkebeek-Watson simulation: proves \
-    BQTISP_RAM .standard enc t s subset FairPrTISP_RAM .standard enc t s subset PrTISP_RAM \
-    .standard enc t s for arbitrary t, s : Nat -> Nat and injective enc : alpha -> List Bool \
-    (historical precursors in vanMelkebeekWatson2012 §3.2: FortnowRogers1999 §3 for \
-    BQP ⊆ AWPP ⊆ PP and Watrous2003 §4 for PL space-efficient simulation). Whereas \
-    vanMelkebeekWatson2012 Theorem 1.1 (and its general approximator Theorems 3.1–3.2, not \
-    formalized here) handles general algebraic amplitudes and measurement-dependent classical \
-    control in time O(t log t) and space O(s + log t), the measurement-oblivious deterministic \
-    word-RAM controller here emits operations over the real universal gate set {H, NOT, CNOT, \
-    Toffoli} with mid-circuit computational-basis measurements, qubit resets to |0>, and local \
-    classical control, charging classical write-footprint words plus active qubits (W.card + q) \
-    to space; because path amplitudes are exact dyadic powers of 1 / √2, vmwAcceptProb_eq gives \
-    the exact real-dyadic special case of Lemma 3.4 (which in vanMelkebeekWatson2012 is an \
-    approximation inequality for rounded complex amplitudes α ∈ {1, i, -1, -i}), and the \
-    simulation incurs constant-factor O(t) time and O(s) space overhead with zero ancilla \
-    blowup. Does not cover general complex-amplitude gates, measurement-dependent classical \
-    control, or multi-tape quantum Turing machines."
+  scope := "Word-RAM measurement-oblivious real-basis specialization of the van Melkebeek-Watson \
+    simulation: proves BQTISP_RAM .standard enc t s ⊆ FairPrTISP_RAM .standard enc t s ⊆ \
+    PrTISP_RAM .standard enc t s for arbitrary t, s : Nat -> Nat and injective \
+    enc : alpha -> List Bool (historical precursors in vanMelkebeekWatson2012 §3.2: \
+    FortnowRogers1999 §3 for BQP ⊆ AWPP ⊆ PP and Watrous2003 §4 for PL space-efficient \
+    simulation). Whereas vanMelkebeekWatson2012 Theorem 1.1 (and its general approximator \
+    Theorems 3.1-3.2, not formalized here) handles general algebraic amplitudes and \
+    measurement-dependent classical control in time O(t log t) and bit space O(s + log t), the \
+    measurement-oblivious deterministic word-RAM controller here emits operations over the real \
+    universal gate set {H, NOT, CNOT, Toffoli} with mid-circuit computational-basis \
+    measurements, qubit resets to |0>, and local classical control, charging classical \
+    write-footprint words plus active qubits (W.card + q) to BQTISP_RAM space. Two model-level \
+    deviations from bit-space Turing bounds apply: (1) PrTISP_RAM and FairPrTISP_RAM charge \
+    sparse w-bit write-footprint cardinality at w >= logWidth (k + 2) n = \
+    (k + 2) * (Nat.log 2 n + 1) rather than bit space: compileVMW stores the two qubit copies \
+    unpacked at 1 bit per w-bit word at addresses 2 ^ (w - 1) + j and \
+    2 ^ (w - 1) + 2 ^ (w - 2) + j (up to 2 * q words for q qubits, i.e., O(s * w) bits with \
+    max written address Theta(2 ^ w)), while O(1) uncharged w-bit registers (r + 12 simulator \
+    registers plus additive word slack) absorb O(log n) bits (including diffCount, and O(log t) \
+    bits for polynomial t); (2) both BQTISP_RAM and PrTISP_RAM quantify over all \
+    w >= logWidth k n independently of t and s with registers bounded below 2 ^ w, capping \
+    addressable qubits and memory words at 2 ^ w = poly(n) (with qubits >= 2 ^ (w - 2) \
+    unaddressed in the width-w simulator), so quantifying over arbitrary t, s gives no \
+    superpolynomial addressable space. Because path amplitudes are exact dyadic powers of \
+    1 / sqrt(2), vmwAcceptProb_eq gives the exact real-dyadic special case of Lemma 3.4 (which \
+    in vanMelkebeekWatson2012 is an approximation inequality for rounded complex amplitudes \
+    alpha in {1, i, -1, -i}), and the simulation incurs constant-factor O(t) time and O(s) \
+    word-space overhead with zero ancilla blowup. Does not cover general complex-amplitude \
+    gates, measurement-dependent classical control, or multi-tape quantum Turing machines."

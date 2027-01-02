@@ -41,8 +41,10 @@ simple graphs `SimpleGraph V`.
 * `Cslib.Combinatorics.PlanarAndRotationSystems.faceNext`,
   `Cslib.Combinatorics.PlanarAndRotationSystems.dartFaceSet`,
   `Cslib.Combinatorics.PlanarAndRotationSystems.faceCount`,
-  `Cslib.Combinatorics.PlanarAndRotationSystems.eulerGenus`: face-boundary successor permutation,
-  dart-face orbits, total face count (including isolated vertices), and orientable Euler genus.
+  `Cslib.Combinatorics.PlanarAndRotationSystems.eulerGenus`,
+  `Cslib.Combinatorics.PlanarAndRotationSystems.orientableGenus`: face-boundary successor
+  permutation, dart-face orbits, total face count (including isolated vertices), combinatorial Euler
+  genus `2 c - χ`, and orientable (handle) genus `g`.
 * `Cslib.Combinatorics.PlanarAndRotationSystems.splicePerm`,
   `Cslib.Combinatorics.PlanarAndRotationSystems.spliceRestrict`,
   `Cslib.Combinatorics.PlanarAndRotationSystems.spliceTwoRestrict`: element-splicing operations on
@@ -144,11 +146,19 @@ structure GraphRotationSystem {V : Type u} [Fintype V] [DecidableEq V]
     {G : SimpleGraph V} [DecidableRel G.Adj] (R : GraphRotationSystem G) : ℕ :=
   permOrbitCount (faceNext R) + isoCount G
 
-/-- Computable orientable Euler genus `eulerGenus R` satisfying
-`V + F + 2 * eulerGenus R = E + 2 * c` identically on every finite simple graph. -/
+/-- Computable combinatorial Euler genus `eulerGenus R = E + 2 * c - (V + F)` (`2 * c - χ`),
+summing the Euler genera `2 * g` of all connected components of the orientable surface determined
+by `R`. -/
 @[expose] def eulerGenus {V : Type u} [Fintype V] [DecidableEq V]
     {G : SimpleGraph V} [DecidableRel G.Adj] (R : GraphRotationSystem G) : ℕ :=
-  (G.edgeFinset.card + 2 * graphCompCount G - (Fintype.card V + faceCount R)) / 2
+  G.edgeFinset.card + 2 * graphCompCount G - (Fintype.card V + faceCount R)
+
+/-- Computable orientable (handle) genus `orientableGenus R = eulerGenus R / 2`, summing the
+component orientable genera `g` and satisfying `V + F + 2 * orientableGenus R = E + 2 * c`
+identically on every finite simple graph (half the Euler genus `2 * c - χ`). -/
+@[expose] def orientableGenus {V : Type u} [Fintype V] [DecidableEq V]
+    {G : SimpleGraph V} [DecidableRel G.Adj] (R : GraphRotationSystem G) : ℕ :=
+  eulerGenus R / 2
 
 lemma faceNext_fst {V : Type u} [Fintype V] [DecidableEq V]
     {G : SimpleGraph V} [DecidableRel G.Adj] (R : GraphRotationSystem G) (d : G.Dart) :

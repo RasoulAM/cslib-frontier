@@ -11,6 +11,7 @@ public import CslibFrontier.Foundations.Combinatorics.Kakeya.MultiplicityMethod.
 public import CslibFrontier.Init
 public import Mathlib.Algebra.CharP.Basic
 
+import CslibFrontier.Foundations.Data.Fin.ResidueCount
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 import Mathlib.Analysis.SpecificLimits.Basic
 import Mathlib.Tactic.LinearCombination
@@ -490,39 +491,6 @@ private theorem isKakeyaSet_charTwoKakeyaSet {F : Type*} [Field F] [Fintype F] [
     · rw [add_smul_apply_normalize a v hvj t i]
       simp [a, show ¬ i < j from hlt, hjmax i (by omega)]
 
-private theorem card_filter_mod_eq {q j r : ℕ} (hq : 0 < q) (hr : r < q) :
-    (univ.filter fun i : Fin j => i.val % q = r).card =
-      if r < j % q then j / q + 1 else j / q := by
-  set cnt := if r < j % q then j / q + 1 else j / q
-  have hj_eq : j = j / q * q + j % q := (Nat.div_add_mod' j q).symm
-  have hm_lt : j % q < q := Nat.mod_lt j hq
-  rw [← card_range cnt]
-  refine Finset.card_bij (fun i _ => i.val / q) ?_ ?_ ?_
-  · intro i hi
-    have hmod : i.val % q = r := (mem_filter.mp hi).2
-    have hdiv := Nat.div_add_mod' i.val q
-    rw [mem_range]
-    dsimp only [cnt]
-    split_ifs <;> nlinarith [i.isLt]
-  · intro i₁ hi₁ i₂ hi₂ hdiv
-    apply Fin.ext
-    have h1 := Nat.div_add_mod' i₁.val q
-    have h2 := Nat.div_add_mod' i₂.val q
-    rw [← h1, ← h2, hdiv, (mem_filter.mp hi₁).2, (mem_filter.mp hi₂).2]
-  · intro k hk
-    rw [mem_range] at hk
-    have hlt : k * q + r < j := by
-      dsimp only [cnt] at hk
-      split_ifs at hk
-      · nlinarith
-      · have hle := Nat.mul_le_mul_right q (Nat.succ_le_of_lt hk)
-        rw [Nat.succ_mul] at hle
-        omega
-    refine ⟨⟨k * q + r, hlt⟩, mem_filter.mpr ⟨mem_univ _, by
-      simp [Nat.add_mod, Nat.mul_mod_left, Nat.mod_eq_of_lt hr]⟩, ?_⟩
-    dsimp only
-    rw [mul_comm k q, Nat.mul_add_div hq, Nat.div_eq_of_lt hr, add_zero]
-
 /-- **All-dimension characteristic-`2` Kakeya upper bound** (Kopparty–Lev–Saraf–Sudan 2011;
 extending Blokhuis–Mazzocca 2008 to all `n`, including `n > q`): for any enumeration
 `γ : Fin (Fintype.card F) ≃ F`, `charTwoKakeyaSet γ n` is a Kakeya set satisfying the staggered
@@ -569,7 +537,9 @@ theorem isKakeyaSet_and_card_charTwoKakeyaSet {F : Type*} [Field F] [Fintype F] 
     simp_rw [hfac]
     rw [Finset.prod_mul_distrib, Finset.prod_const, Finset.card_univ, Fintype.card_fin,
       Finset.prod_ite, Finset.prod_const, Finset.prod_const_one, mul_one,
-      card_filter_mod_eq hq_pos (γ.symm t).isLt]
+      Cslib.ForMathlib.Fin.card_filter_mod_eq (n := j) (m := q) (γ.symm t).isLt,
+      add_ite]
+    simp only [Nat.add_zero]
   simp_rw [hterm]
   rw [← Equiv.sum_comp γ]
   simp only [Equiv.symm_apply_apply, apply_ite (fun k => 2 ^ k * (q / 2) ^ j), Finset.sum_ite,

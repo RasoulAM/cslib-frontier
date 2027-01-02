@@ -383,49 +383,18 @@ theorem indexedCodewordMod_eq_hornerBits {w n : ℕ} (v : Fin w) (j : Fin (codeL
   obtain ⟨_, _, _⟩ := decodeCoordinate w n j
   rfl
 
-private theorem nonzeroPointBits_ne_zero {b : ℕ} (i : Fin (2 ^ b - 1)) :
-    nonzeroPointBits i ≠ 0 := fun h => by
-  have h' := congrArg (fun x => (BitString.equivFin b x).val) h
-  rw [show (0 : BitString b) = fun _ => false from rfl, BitString.val_equivFin_false b] at h'
-  simp [nonzeroPointBits] at h'
-
-private noncomputable def pointUnit {b : ℕ} (hb : b ≠ 0) (i : Fin (2 ^ b - 1)) :
-    (BinaryField b)ˣ :=
-  Units.mk0 ((BinaryField.equivBits hb).symm (nonzeroPointBits i)) (fun h =>
-    nonzeroPointBits_ne_zero i (by simpa using congrArg (BinaryField.equivBits hb) h))
-
-private theorem unitBits_pos {b : ℕ} (hb : b ≠ 0) (u : (BinaryField b)ˣ) :
-    0 < (BitString.equivFin b (BinaryField.equivBits hb u)).val :=
-  Nat.pos_of_ne_zero fun h => u.ne_zero <| (BinaryField.equivBits hb).injective <|
-    (BitString.equivFin b).injective <| Fin.ext <|
-      h.trans ((BitString.val_equivFin_false b).symm.trans <|
-        congrArg (fun x => (BitString.equivFin b x).val) (map_zero (BinaryField.equivBits hb)).symm)
-
-private noncomputable def pointEquiv {b : ℕ} (hb : b ≠ 0) :
-    Fin (2 ^ b - 1) ≃ (BinaryField b)ˣ where
-  toFun := pointUnit hb
-  invFun u :=
-    let r := BitString.equivFin b (BinaryField.equivBits hb u)
-    ⟨r.val - 1, by have := r.isLt; have := unitBits_pos hb u; dsimp [r] at *; omega⟩
-  left_inv i := Fin.ext (by simp [pointUnit, nonzeroPointBits])
-  right_inv u := Units.ext <| by
-    simp only [pointUnit, Units.val_mk0, nonzeroPointBits]
-    have hr := unitBits_pos hb u
-    rw [show (⟨(BitString.equivFin b (BinaryField.equivBits hb ↑u)).val - 1 + 1, _⟩ : Fin (2 ^ b)) =
-      BitString.equivFin b (BinaryField.equivBits hb ↑u) from Fin.ext (by dsimp only; omega)]
-    simp
-
 private noncomputable def coordinateEquiv (w n : ℕ) :
     Fin (codeLength w n) ≃ Coordinate w n :=
   (decodeCoordinate w n).trans
-    (Equiv.prodCongr (pointEquiv (fieldDegree_ne_zero w n)) (Equiv.refl _))
+    (Equiv.prodCongr (BinaryField.unitsEquivFin (fieldDegree_ne_zero w n)).symm (Equiv.refl _))
 
 private theorem indexedCodeword_eq {w n : ℕ} (v : Fin w) (j : Fin (codeLength w n)) :
     indexedCodeword v j = codeword v (coordinateEquiv w n j) := by
   simp only [indexedCodeword, coordinateEquiv, Equiv.trans_apply]
   obtain ⟨i, half, bit⟩ := decodeCoordinate w n j
-  simpa [pointEquiv, pointUnit] using
-    codewordBit_eq v (pointUnit (fieldDegree_ne_zero w n) i) half bit
+  simpa only [Equiv.prodCongr_apply, Prod.map_apply, Equiv.refl_apply,
+    BinaryField.equivBits_unitsEquivFin_symm, nonzeroPointBits] using
+    codewordBit_eq v ((BinaryField.unitsEquivFin (fieldDegree_ne_zero w n)).symm i) half bit
 
 open BinaryField in
 /-- Table-free evaluation returns the same bit in the existing indexed coordinate order. -/
@@ -435,9 +404,10 @@ theorem indexedCodewordMod_eq {w n : ℕ} (v : Fin w) (j : Fin (codeLength w n))
   obtain ⟨i, half, bit⟩ := decodeCoordinate w n j
   dsimp only
   let hb := fieldDegree_ne_zero w n
-  have hpoint : equivBits hb (pointUnit hb i) = nonzeroPointBits i := by simp [pointUnit]
-  rw [modulusBitsScan_eq, ← hpoint, codewordBit_eq v (pointUnit hb i),
-    codewordBitWith_eq (fieldOfBits_fieldMulMod hb) v (pointUnit hb i)]
+  have hpoint : equivBits hb ((unitsEquivFin hb).symm i) = nonzeroPointBits i :=
+    equivBits_unitsEquivFin_symm hb i
+  rw [modulusBitsScan_eq, ← hpoint, codewordBit_eq v ((unitsEquivFin hb).symm i),
+    codewordBitWith_eq (fieldOfBits_fieldMulMod hb) v ((unitsEquivFin hb).symm i)]
 
 /-- The executable block length has the same quantitative bounds as the algebraic one. -/
 theorem codeLength_bounds (w n : ℕ) :

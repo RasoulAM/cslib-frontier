@@ -78,6 +78,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TreePack.traceStep`: single-level half-trace cleanup step (`ctOdd = 0`).
 * `Cslib.Crypto.RLWE.TreePack.packLWEsNoiseBound`: worst-case `ℓ_∞` noise bound for `packLWEs`.
 * `Cslib.Crypto.RLWE.TreePack.packLWEsSparseWithCount`: instrumented sparse tree packing.
+* `Cslib.Crypto.RLWE.TreePack.packTree`: binary packing-tree phase of `packLWEsSparse`.
+* `Cslib.Crypto.RLWE.TreePack.traceDown`: half-trace cleanup phase of `packLWEsSparse`.
 * `Cslib.Crypto.RLWE.TreePack.packLWEsSparse`: sparse packing of `2 ^ k` LWE ciphertexts.
 * `Cslib.Crypto.RLWE.TreePack.packLWEs`: full packing of `2 ^ m` LWE ciphertexts (`k = m`).
 * `Cslib.Crypto.RLWE.TreePack.packLWEsScaledNoiseBound`: unit-gain `ℓ_∞` noise bound.
@@ -91,6 +93,12 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TreePack.packLWEsSparse_keySwitch_count_eq`: exact `2 ^ k - 1 + (m - k)`.
 * `Cslib.Crypto.RLWE.TreePack.packLWEs_keySwitch_count_eq`: exact `2 ^ m - 1`.
 * `Cslib.Crypto.RLWE.TreePack.packLWEsSparse_keySwitch_count_lt_naive`: `< m * 2 ^ k` for `1 ≤ k`.
+* `Cslib.Crypto.RLWE.TreePack.packTree_zero`, `Cslib.Crypto.RLWE.TreePack.packTree_succ`:
+  recursive equations for the packing-tree phase.
+* `Cslib.Crypto.RLWE.TreePack.traceDown_zero`, `Cslib.Crypto.RLWE.TreePack.traceDown_succ`:
+  recursive equations for the half-trace cleanup phase.
+* `Cslib.Crypto.RLWE.TreePack.packLWEsSparse_eq_traceDown_packTree`: phase decomposition of
+  `packLWEsSparse`.
 * `Cslib.Crypto.RLWE.TreePack.packLWEsSparse_phase_and_noise_le`: sparse phase and noise bound.
 * `Cslib.Crypto.RLWE.TreePack.packLWEs_phase_and_noise_le`: full phase and noise bound.
 * `Cslib.Crypto.RLWE.TreePack.packLWEsScaled_phase_and_noise_le`: unit-gain phase and noise bound.
@@ -337,6 +345,19 @@ private def traceDownWithCount {m q ℓ : ℕ} (b : ℕ) (ksk : ExpandKey m m q 
     let res := traceDownWithCount b ksk s (by omega) next
     (res.1, res.2 + 1)
 
+/-- Binary packing-tree phase of `packLWEsSparse`, folding `2 ^ k` embedded LWE ciphertexts
+through levels `m - 1, …, m - k`. -/
+def packTree {m q ℓ : ℕ} (b k : ℕ) (hk : k ≤ m)
+    (ksk : ExpandKey m m q ℓ) (cts : Fin (2 ^ k) → LWECiphertext (2 ^ m) q) :
+    Ciphertext (2 ^ m) q :=
+  (packTreeWithCount b ksk k (m - k) (by omega) fun j => lweToRLWE (cts j)).1
+
+/-- Half-trace cleanup phase of `packLWEsSparse`, applying `s` `traceStep` calls at levels
+`s - 1, …, 0`. -/
+def traceDown {m q ℓ : ℕ} (b s : ℕ) (hs : s ≤ m)
+    (ksk : ExpandKey m m q ℓ) (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
+  (traceDownWithCount b ksk s hs ct).1
+
 /-- Instrumented sparse tree packing of `2 ^ k` (`k ≤ m`) scalar LWE ciphertexts into the
 `2 ^ (m - k)`-strided coefficients of one RLWE ciphertext, paired with its exact
 `automorphKeySwitch` call count. -/
@@ -360,6 +381,62 @@ def packLWEsSparseWithCount {m q ℓ : ℕ} (b k : ℕ) (hk : k ≤ m)
     (ksk : ExpandKey m m q ℓ) (cts : Fin (2 ^ m) → LWECiphertext (2 ^ m) q) :
     Ciphertext (2 ^ m) q :=
   packLWEsSparse b m le_rfl ksk cts
+
+private theorem packTree_fst_congr {m q ℓ : ℕ} (b : ℕ) (ksk : ExpandKey m m q ℓ)
+    {t s₁ s₂ : ℕ} (hs : s₁ = s₂) {h₁ : t + s₁ = m} {h₂ : t + s₂ = m}
+    {f₁ f₂ : Fin (2 ^ t) → Ciphertext (2 ^ m) q} (hf : ∀ i, f₁ i = f₂ i) :
+    (packTreeWithCount b ksk t s₁ h₁ f₁).1 = (packTreeWithCount b ksk t s₂ h₂ f₂).1 := by
+  subst hs
+  have : f₁ = f₂ := funext hf
+  subst this
+  rfl
+
+/-- Base case of `packTree` at `k = 0`: embeds the single LWE ciphertext directly. -/
+theorem packTree_zero {m q ℓ : ℕ} (b : ℕ) (hk : 0 ≤ m)
+    (ksk : ExpandKey m m q ℓ) (cts : Fin (2 ^ 0) → LWECiphertext (2 ^ m) q) :
+    packTree b 0 hk ksk cts = lweToRLWE (cts ⟨0, Nat.one_pos⟩) := by
+  unfold packTree packTreeWithCount
+  rfl
+
+/-- Recursive step of `packTree` at `k + 1 ≤ m`, splitting inputs into even and odd indices. -/
+theorem packTree_succ {m q ℓ : ℕ} (b k : ℕ) (hk : k + 1 ≤ m)
+    (ksk : ExpandKey m m q ℓ) (cts : Fin (2 ^ (k + 1)) → LWECiphertext (2 ^ m) q) :
+    packTree b (k + 1) hk ksk cts =
+      packStep b ⟨m - (k + 1), by omega⟩ (ksk.keys ⟨m - (k + 1), by omega⟩)
+        (packTree b k (by omega) ksk fun j => cts ⟨2 * j.val, by
+          rw [pow_succ']
+          omega⟩)
+        (packTree b k (by omega) ksk fun j => cts ⟨2 * j.val + 1, by
+          rw [pow_succ']
+          omega⟩) := by
+  unfold packTree
+  rw [packTreeWithCount]
+  exact congrArg₂ (packStep b ⟨m - (k + 1), by omega⟩ (ksk.keys ⟨m - (k + 1), by omega⟩))
+    (packTree_fst_congr b ksk (s₁ := m - (k + 1) + 1) (s₂ := m - k) (by omega) fun _ => rfl)
+    (packTree_fst_congr b ksk (s₁ := m - (k + 1) + 1) (s₂ := m - k) (by omega) fun _ => rfl)
+
+/-- Base case of `traceDown` at `s = 0`: returns the input ciphertext unchanged. -/
+theorem traceDown_zero {m q ℓ : ℕ} (b : ℕ) (hs : 0 ≤ m)
+    (ksk : ExpandKey m m q ℓ) (ct : Ciphertext (2 ^ m) q) :
+    traceDown b 0 hs ksk ct = ct := by
+  unfold traceDown
+  rw [traceDownWithCount]
+
+/-- Recursive step of `traceDown` at `s + 1 ≤ m`: applies `traceStep` at level `s` then recurses. -/
+theorem traceDown_succ {m q ℓ : ℕ} (b s : ℕ) (hs : s + 1 ≤ m)
+    (ksk : ExpandKey m m q ℓ) (ct : Ciphertext (2 ^ m) q) :
+    traceDown b (s + 1) hs ksk ct =
+      traceDown b s (by omega) ksk (traceStep b ⟨s, by omega⟩ (ksk.keys ⟨s, by omega⟩) ct) := by
+  unfold traceDown
+  rw [traceDownWithCount]
+
+/-- `packLWEsSparse` decomposes into `traceDown` composed with `packTree`. -/
+theorem packLWEsSparse_eq_traceDown_packTree {m q ℓ : ℕ} (b k : ℕ) (hk : k ≤ m)
+    (ksk : ExpandKey m m q ℓ) (cts : Fin (2 ^ k) → LWECiphertext (2 ^ m) q) :
+    packLWEsSparse b k hk ksk cts =
+      traceDown b (m - k) (Nat.sub_le m k) ksk (packTree b k hk ksk cts) := by
+  unfold packLWEsSparse packLWEsSparseWithCount traceDown packTree
+  rfl
 
 private theorem packTreeWithCount_snd {m q ℓ : ℕ} (b : ℕ) (ksk : ExpandKey m m q ℓ) :
     ∀ (k s : ℕ) (h : k + s = m) (cts : Fin (2 ^ k) → Ciphertext (2 ^ m) q),

@@ -196,7 +196,7 @@ theorem joins_insert_iff {S : Set E} {e : E} {u v : V} :
   · rintro (h | ⟨x, y, hxy, hux, hyv⟩)
     · exact h.mono (Set.subset_insert _ _)
     · exact (hux.mono (Set.subset_insert _ _)).trans
-        ((Joins.of_mem (Set.mem_insert _ _) hxy).trans (hyv.mono (Set.subset_insert _ _)))
+        ((Joins.of_mem (Set.mem_insert_self _ _) hxy).trans (hyv.mono (Set.subset_insert _ _)))
 
 /-- **`Joins` is reachability**: `u` and `v` are joined by edges of `S` exactly when they are
 reachable from each other in the simple graph underlying the multigraph restricted to `S`. -/

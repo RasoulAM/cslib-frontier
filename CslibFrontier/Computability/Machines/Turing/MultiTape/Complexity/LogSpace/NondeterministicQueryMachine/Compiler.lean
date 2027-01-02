@@ -51,7 +51,7 @@ def Inv (a : α) (ws : Fin R.k → List Bool) : Prop :=
   ∃ s flag, (M.withInit (start a)).Reachable (enc a) s ∧ ws = R.boundary s flag
 
 private theorem pass_inv (a : α) (b : Bool) (ws : Fin R.k → List Bool) (h : R.Inv a ws) :
-    ∃ t, TransformsTapes (R.P b) (fun inp w => inp = enc a ∧ w = ws)
+    ∃ t, TransformsInSpace (R.P b) (fun inp w => inp = enc a ∧ w = ws)
       (fun _ _ w' _ => R.Inv a w') t (R.c * S a) := by
   obtain ⟨s, flag, hs, rfl⟩ := h
   obtain ⟨t, ht⟩ := R.pass_spec a s hs b flag
@@ -59,7 +59,7 @@ private theorem pass_inv (a : α) (b : Bool) (ws : Fin R.k → List Bool) (h : R
     (fun _ _ _ _ _ ⟨hw, _⟩ => ⟨_, _, Reachable.step _ (enc a) hs b, hw⟩) le_rfl le_rfl⟩
 
 private theorem finish_spec (a : α) (ws : Fin R.k → List Bool) (h : R.Inv a ws) :
-    ∃ t, TransformsTapes R.F (fun inp w => inp = enc a ∧ w = ws)
+    ∃ t, TransformsInSpace R.F (fun inp w => inp = enc a ∧ w = ws)
       (fun _ _ _ _ => True) t (R.c * S a) := by
   obtain ⟨s, flag, hs, rfl⟩ := h
   obtain ⟨t, ht⟩ := R.final_spec a s hs flag

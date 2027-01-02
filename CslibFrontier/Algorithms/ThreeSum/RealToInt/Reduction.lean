@@ -257,7 +257,7 @@ theorem listing_to_decision_via_hasSolution
 
 open Classical in
 /-- **Supporting Stage-1 coverage step for a modeled instance** (a step of
-[FischerPolakSchmidt2026], Lemma 4.4, pp. 22–23; no comparison-addition runtime is proved):
+[FischerPolakSchmidt2026], Lemma 4.4, pp. 22-24; no comparison-addition runtime is proved):
 combines `red.unpopPairs`, bad-bucket pairs `red.badSet ω ×ˢ A` (under the Markov bound
 `#(red.badSet ω) * t ≤ 2 * (27 * 25 ^ 3) * (65 * c + 4) * g * s`), and `goodBuckets_to_realConv`
 (bridged via `oneArrayToSymmConv` into Stage-2 `HasSymmRealConv`) for `HasFinsetThreeSum A`. -/

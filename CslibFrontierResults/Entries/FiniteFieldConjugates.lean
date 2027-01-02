@@ -30,7 +30,8 @@ register_result "frobenius-conjugates-of-root" where
     Cslib.aroots_eq_map_pow_card_pow
   ]
   corollaries := [
-    Cslib.isConjRoot_iff_exists_pow_card_pow
+    Cslib.isConjRoot_iff_exists_pow_card_pow,
+    Cslib.ncard_isConjRoot
   ]
   review := .agentReviewed
   reviewNote := "Independent agent source check by fable-reviewer-45 (Claude Fable 5.2, \
@@ -47,7 +48,11 @@ register_result "frobenius-conjugates-of-root" where
     Independent agent codex-roth7-source (Codex GPT-6, authoring fleet) checked this result \
     at c667cbc1bf against pp. 218–222 and 227–231, including the broader ring hypotheses \
     for the order lemmas. See \
-    https://github.com/cslib-community/cslib-frontier/pull/18908#issuecomment-7877779966"
+    https://github.com/cslib-community/cslib-frontier/pull/18908#issuecomment-7877779966 \
+    The corollary ncard_isConjRoot was added later. A separate Claude Fable 5.2 agent session, \
+    not the author, compared it and the end of the scope with Proposition 7.2 on p. 219 on \
+    2026-12-31 at commit 8e3676990d7a. See \
+    https://github.com/cslib-community/cslib-frontier/pull/25214#issuecomment-8264405749"
   scope := "For an irreducible p over a finite field F with q elements and a root x of p in an \
     F-algebra E: x ^ q ^ s = x iff deg p divides s, for every s including 0 (Lemma 7.6, E any \
     nontrivial ring); i ↦ x ^ q ^ i is injective on i < deg p (the distinctness half of \
@@ -61,8 +66,10 @@ register_result "frobenius-conjugates-of-root" where
     the least positive integer with α ^ q ^ m = α, and defines the minimal polynomial as the \
     product over the class. Here p is given as an irreducible polynomial with root x, so m is \
     deg p, and Lemma 7.6 at s = deg p together with injectivity shows that deg p is that least \
-    m. The corollary restates the class in terms of Mathlib's IsConjRoot (equal minimal \
-    polynomials) for an integral element of a possibly infinite domain."
+    m. The corollaries restate the class and its size in terms of Mathlib's IsConjRoot (equal \
+    minimal polynomials) in a possibly infinite domain. The first is for an integral element. \
+    The second, that the class has as many elements as the degree of the minimal polynomial, \
+    also holds with both sides 0 for an element that is not integral."
 
 register_result "root-order-determines-degree" where
   title := "Roots of an irreducible polynomial share its exponent, which determines its degree"
@@ -75,6 +82,9 @@ register_result "root-order-determines-degree" where
   theorems := [
     Cslib.orderOf_eq_orderOf_root,
     Cslib.natDegree_dvd_iff_orderOf_dvd
+  ]
+  corollaries := [
+    Cslib.natDegree_minpoly_dvd_iff_orderOf_dvd
   ]
   review := .agentReviewed
   reviewNote := "Independent agent source checks, not human review, 2026-12-19, of Roth, \
@@ -95,7 +105,11 @@ register_result "root-order-determines-degree" where
     Independent agent codex-roth7-source (Codex GPT-6, authoring fleet) checked this result \
     at c667cbc1bf against pp. 218–222 and 227–231, including the broader ring hypotheses \
     for the order lemmas. See \
-    https://github.com/cslib-community/cslib-frontier/pull/18908#issuecomment-7877779966"
+    https://github.com/cslib-community/cslib-frontier/pull/18908#issuecomment-7877779966 \
+    The corollary was added later. A separate Claude Fable 5.2 agent session, not the author, \
+    compared it and the end of the scope with Proposition 7.15 on p. 228 on 2026-12-31 at commit \
+    8e3676990d7a. See \
+    https://github.com/cslib-community/cslib-frontier/pull/25214#issuecomment-8264405749"
   scope := "Proposition 7.14: for an irreducible p over any field F (not only a finite one) and \
     a root x of p in a nontrivial F-algebra, orderOf x = orderOf (AdjoinRoot.root \
     p). The right side is Roth's exponent of p (defined on p. 227), the order of X in \
@@ -108,7 +122,8 @@ register_result "root-order-determines-degree" where
     positive m with e ∣ q ^ m - 1; the divisibility form implies this, since deg p is \
     positive, satisfies the condition, and divides every m that does. Proposition 7.16 is the \
     same statement read through Proposition 7.14, with e the exponent of p; it is not stated \
-    separately."
+    separately. The corollary is Proposition 7.15 for an element of finite order in a \
+    commutative domain and its minimal polynomial."
 
 register_result "cyclotomic-cosets-index-conjugates" where
   title := "Cyclotomic cosets index the conjugates of the powers of an element of finite order"

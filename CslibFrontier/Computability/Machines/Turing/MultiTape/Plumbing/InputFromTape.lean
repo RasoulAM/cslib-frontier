@@ -156,7 +156,7 @@ public theorem transformsTapes_inputFromWord (mark : Symbol)
     {M : MultiTapeTM k Symbol State} {w e : List Symbol} {ws₀ ws₁ : Fin k → List Symbol}
     {t s : ℕ} (hM : ∃ p : M.RunPath w, p.head = wordsCfg w (some M.q₀) ws₀ [] ∧
       p.last = wordsCfg w none ws₁ e ∧ p.time ≤ t ∧ p.space ≤ s) :
-    TransformsTapes (M.inputFromWord mark)
+    TransformsInSpace (M.inputFromWord mark)
       (fun _ ws => ws = Fin.append ws₀ ![w, []])
       (fun _ _ ws' em => ws' = Fin.append ws₁ ![w, []] ∧ em = e)
       (t + 4) (s + 2 * w.length + 2 * k + 12) := by
@@ -190,7 +190,7 @@ public theorem transformsTapes_inputFromWord_of_runFrom (mark : Symbol)
     {t s : ℕ} (hrun : M.runFrom (wordsCfg w (some M.q₀) ws₀ []) t = wordsCfg w none ws₁ e)
     (hspace : (MultiTapeNTM.RunPath.ofDeterministic M (wordsCfg w (some M.q₀) ws₀ []) t).space ≤
       s) :
-    TransformsTapes (M.inputFromWord mark)
+    TransformsInSpace (M.inputFromWord mark)
       (fun _ ws => ws = Fin.append ws₀ ![w, []])
       (fun _ _ ws' em => ws' = Fin.append ws₁ ![w, []] ∧ em = e)
       (t + 4) (s + 2 * w.length + 2 * k + 12) :=
@@ -210,7 +210,7 @@ public lemma append_nil_eq_update {k : ℕ} (w : List Symbol) :
 /-- A tidy machine run on the word on a work tape, emitting what it computes. -/
 public theorem ComputesTidilyInTimeAndSpace.inputFromWord {k : ℕ} {tm : MultiTapeTM k Symbol State}
     (mark : Symbol) {w y : List Symbol} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace w y t s) :
-    TransformsTapes (tm.inputFromWord mark)
+    TransformsInSpace (tm.inputFromWord mark)
       (fun _ ws => True ∧ ws = Function.update (fun _ => []) (Fin.natAdd k 0) w)
       (fun _ ws ws' em => ws' = Function.update ws (Fin.natAdd k 0) w ∧ em = y)
       -- vendored: `+ 8` rather than crei's `+ 6`, as cslib #1111's `inputFromWord` uses two more
@@ -231,7 +231,7 @@ public theorem ComputesTidilyInTimeAndSpace.inputFromWord_extendTapes
     {tm : MultiTapeTM k Symbol State} (mark : Symbol) {input output : List Symbol} {t s K : ℕ}
     (h : tm.ComputesTidilyInTimeAndSpace input output t s)
     {e : Fin (k + 2) ↪ Fin K} {V : Fin K} (he : e (Fin.natAdd k 0) = V) :
-    TransformsTapes ((tm.inputFromWord mark).extendTapes e)
+    TransformsInSpace ((tm.inputFromWord mark).extendTapes e)
       (fun _ ws => ws = Function.update (fun _ => []) V input)
       (fun _ ws ws' em => ws' = ws ∧ em = output)
       (t + 4) (s + 2 * (input.length + 2) + 2 * k + 8 + (K - (k + 2))) := by

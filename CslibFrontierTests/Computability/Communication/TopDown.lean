@@ -8,9 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Communication.TopDown.Correlation
-import CslibFrontier.Computability.Communication.TopDown.RoundEquiv
 import CslibFrontier.Computability.Communication.TopDown.RoundHierarchy
-import Mathlib.Tactic.NormNum
 
 /-!
 # Top-Down Communication Protocol Tests
@@ -112,6 +110,94 @@ example :
   exact RoundProtocol.abs_agreement_parity_sub_half_le (n := n) (d := 0) (r := 2) (T := T)
     (by decide) (RoundProtocol.output ⟨0, by decide⟩) hP (mBits := ((T + 1 : ℕ) : ℝ))
     (ε₀ := 1 / 4) (by norm_num) (by norm_num [T]) hM (by norm_num [n, T])
+
+/-- Amplifying positive witness for `abs_agreement_parity_sub_half_le` at `d = 1, r = 128`,
+`ε₀ = 1 / 4`, `T = 87382`, where the boosted correlation bound drops strictly below `3 / 8`
+(and well below the single-block bound `63 / 128`). -/
+example :
+    let T : ℕ := 87382
+    let n : ℕ := 128 * (128 * 194 * (32768 * (T + 4)) ^ 2)
+    |agreement {x | parity n x = true} {x | x ⟨0, by decide⟩ = true} - 1 / 2| ≤
+      (1 / 4 : ℝ) + (1 / 2 - 1 / 4) * (127 / 128 : ℝ) ^ 128 ∧
+    (1 / 4 : ℝ) + (1 / 2 - 1 / 4) * (127 / 128 : ℝ) ^ 128 < 3 / 8 := by
+  intro T n
+  have hP : (RoundProtocol.output (⟨0, by decide⟩ : Fin n) :
+      KWRoundProtocol (Fin n) Unit 1).SolvesKW (fun x => x ⟨0, by decide⟩) := fun x y hx hy => by
+    intro h
+    exact Bool.noConfusion (hx.symm.trans (h.trans hy))
+  have hM_gen : ∀ t : ℕ, ((2 : ℝ) ^ t + t + 1) ≤ (2 : ℝ) ^ ((t + 1 : ℕ) : ℝ) := fun t => by
+    rw [Real.rpow_natCast, pow_succ]
+    have htle : (t : ℝ) + 1 ≤ (2 : ℝ) ^ t := by exact_mod_cast Nat.lt_two_pow_self (n := t)
+    linarith
+  have hM : ((2 : ℝ) ^ T + T + Fintype.card Unit) ≤ (2 : ℝ) ^ ((T + 1 : ℕ) : ℝ) := by
+    simpa only [Fintype.card_unit, Nat.cast_one] using hM_gen T
+  have hbd := RoundProtocol.abs_agreement_parity_sub_half_le (n := n) (d := 1) (r := 128) (T := T)
+    (by decide) (RoundProtocol.output ⟨0, by decide⟩) hP (mBits := ((T + 1 : ℕ) : ℝ))
+    (ε₀ := 1 / 4) (by norm_num) (by norm_num [T]) hM (by norm_num [n, T])
+  have hpow16 : (127 / 128 : ℝ) ^ 16 < 9 / 10 := by norm_num
+  have hpow128 : (127 / 128 : ℝ) ^ 128 < 1 / 2 := by
+    calc (127 / 128 : ℝ) ^ 128 = ((127 / 128 : ℝ) ^ 16) ^ 8 := by norm_num [← pow_mul]
+      _ < (9 / 10 : ℝ) ^ 8 := pow_lt_pow_left₀ hpow16 (by positivity) (by norm_num)
+      _ < 1 / 2 := by norm_num
+  exact ⟨hbd, by linarith⟩
+
+/-- Negative witness (inverse-polynomial floor obstruction) for `abs_agreement_parity_sub_half_le`:
+for any feasible parameters `(n, d, r, T, M, mBits, ε₀)` (`0 < r`, `0 < ε₀`), either `1 / 2 ≤ ε₀`
+(yielding a trivial bound `≥ 1 / 2`) or `hT`, `hM`, and `hbudget` force
+`128 * 194 ^ ((d + 1) * d / 2) * (32768 * (16384 / (3 * ε₀ ^ 2))) ^ (d + 1) < n / r`; at
+`d = 0, r = 1`, the bound cannot beat `151348 / √n`. -/
+example {n d r T : ℕ} {M : Type} [Fintype M] {mBits ε₀ : ℝ}
+    (hr : 0 < r) (hε₀ : 0 < ε₀)
+    (hT : 1 ≤ 3 * ε₀ ^ 2 * (1 / 128 : ℝ) ^ 2 * (T : ℝ))
+    (hM : (2 : ℝ) ^ T + (T : ℝ) + (Fintype.card M : ℝ) ≤ (2 : ℝ) ^ mBits)
+    (hbudget : 128 * (194 : ℝ) ^ ((d + 1) * d / 2) * (32768 * (mBits + 3)) ^ (d + 1) ≤
+      (n : ℝ) / (r : ℝ)) :
+    (1 / 2 ≤ ε₀ → (1 / 2 : ℝ) ≤ ε₀ + (1 / 2 - ε₀) * (127 / 128 : ℝ) ^ r) ∧
+    (ε₀ < 1 / 2 →
+      128 * (194 : ℝ) ^ ((d + 1) * d / 2) * (32768 * (16384 / (3 * ε₀ ^ 2))) ^ (d + 1) <
+        (n : ℝ) / (r : ℝ) ∧
+      ε₀ < ε₀ + (1 / 2 - ε₀) * (127 / 128 : ℝ) ^ r) ∧
+    (d = 0 → r = 1 → ε₀ < 1 / 2 →
+      (151348 : ℝ) / Real.sqrt n < ε₀ + (1 / 2 - ε₀) * (127 / 128 : ℝ) ^ r) := by
+  have hpow_pos : (0 : ℝ) < (127 / 128 : ℝ) ^ r := by positivity
+  have hpow_le : (127 / 128 : ℝ) ^ r ≤ 1 := pow_le_one₀ (by norm_num) (by norm_num)
+  have hT_ge : 16384 / (3 * ε₀ ^ 2) ≤ (T : ℝ) := by
+    rw [div_le_iff₀ (by positivity)]
+    linarith
+  have hT_pos : (0 : ℝ) < (T : ℝ) := lt_of_lt_of_le (by positivity) hT_ge
+  have hmBits_gt : (T : ℝ) < mBits := by
+    have hpow_lt : (2 : ℝ) ^ (T : ℝ) < (2 : ℝ) ^ mBits := by
+      rw [Real.rpow_natCast]
+      have hcard : (0 : ℝ) ≤ (Fintype.card M : ℝ) := Nat.cast_nonneg _
+      linarith
+    exact (Real.rpow_lt_rpow_left_iff (by norm_num : (1 : ℝ) < 2)).mp hpow_lt
+  have hlt : 16384 / (3 * ε₀ ^ 2) < mBits + 3 := by linarith
+  have hfloor :
+      128 * (194 : ℝ) ^ ((d + 1) * d / 2) * (32768 * (16384 / (3 * ε₀ ^ 2))) ^ (d + 1) <
+        (n : ℝ) / (r : ℝ) := by
+    refine lt_of_lt_of_le ?_ hbudget
+    have hbase : 32768 * (16384 / (3 * ε₀ ^ 2)) < 32768 * (mBits + 3) := by linarith
+    have hpow : (32768 * (16384 / (3 * ε₀ ^ 2))) ^ (d + 1) < (32768 * (mBits + 3)) ^ (d + 1) :=
+      pow_lt_pow_left₀ hbase (by positivity) (Nat.succ_ne_zero d)
+    have hcpos : (0 : ℝ) < 128 * (194 : ℝ) ^ ((d + 1) * d / 2) := by positivity
+    exact mul_lt_mul_of_pos_left hpow hcpos
+  refine ⟨fun hge => by nlinarith, fun hlt_half => ⟨hfloor, by nlinarith⟩, ?_⟩
+  rintro rfl rfl hlt_half
+  simp only [Nat.zero_add, mul_zero, Nat.zero_div, pow_zero, mul_one, pow_one, Nat.cast_one,
+    div_one] at hfloor
+  have hn_pos : (0 : ℝ) < (n : ℝ) := lt_of_lt_of_le (by positivity) hfloor.le
+  have hsq : (151348 : ℝ) ^ 2 < (n : ℝ) * ε₀ ^ 2 := by
+    have hfloor' : 128 * (32768 * 16384) / (3 * ε₀ ^ 2) < (n : ℝ) := by
+      simpa only [mul_div_assoc] using hfloor
+    have h1 := (div_lt_iff₀ (by positivity : (0 : ℝ) < 3 * ε₀ ^ 2)).mp hfloor'
+    linarith
+  have hsqrt_pos : 0 < Real.sqrt n := Real.sqrt_pos.mpr hn_pos
+  have hsq' : (151348 : ℝ) ^ 2 < (Real.sqrt n * ε₀) ^ 2 := by
+    rw [mul_pow, Real.sq_sqrt hn_pos.le]
+    exact hsq
+  have hprod : (151348 : ℝ) < Real.sqrt n * ε₀ := lt_of_pow_lt_pow_left₀ 2 (by positivity) hsq'
+  have hdiv : (151348 : ℝ) / Real.sqrt n < ε₀ := (div_lt_iff₀ hsqrt_pos).mpr (by linarith)
+  nlinarith
 
 end CslibFrontierTests.Computability.Communication.TopDown.Correlation
 

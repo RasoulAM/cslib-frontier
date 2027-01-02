@@ -336,7 +336,7 @@ private theorem exists_round {v v' : List Bool}
         (cfg (input := input) N (some (.round R.q₀)) v 0 [])).state ≠ none) ∧
       ((wordGame P R N).next false)^[τ] (cfg (input := input) N (some (.round R.q₀)) v 0 []) =
         cfg N (some .disp0) v' 0 [] := by
-  obtain ⟨τ, hτ, h1, h2, h3⟩ := exists_phase_of_lift (liftCfg .round)
+  obtain ⟨τ, hτ, h1, h2, h3, -⟩ := exists_traced_phase_of_lift (liftCfg .round)
     (fun b _ => next_liftCfg_round b) _ tR
   rw [show liftCfg (S₁ := S₁) .round
       (wordsCfg input (some R.q₀) (Function.update (fun _ => []) N v) []) =
@@ -557,22 +557,14 @@ private theorem mem_window_of_le {S : ℕ} {z : ℤ} {s : ℕ} (h : z ∈ window
     z ∈ window S :=
   mem_window.mpr ((mem_window.mp h).trans hs)
 
-private theorem workTapePos_runFrom_mem {S : Type} (M : MultiTapeTM k Bool S)
-    {c₀ : Cfg k Bool S input} {t j s B : ℕ} (h0 : ∀ i, c₀.workTapePos i = 0) (hj : j ≤ t)
-    (hspace : (MultiTapeNTM.RunPath.ofDeterministic M c₀ t).space ≤ s) (hs : s ≤ B) (i : Fin k) :
-    (M.runFrom c₀ j).workTapePos i ∈ window B :=
-  mem_window_of_le (MultiTapeNTM.RunPath.inWindow_of_space_le
-    (p := MultiTapeNTM.RunPath.ofDeterministic M c₀ t) h0 hspace _
-    ⟨⟨j, Nat.lt_succ_of_le hj⟩, rfl⟩ i) hs
-
 private theorem Good.workTapePos_mem (hP : PrepSpec P N input w₀ tP sP)
     (hR : RoundSpec R N input U w₀ tR sR) {S : ℕ} (hSP : sP ≤ S) (hSR : sR ≤ S) (hS : 1 ≤ S)
     {c : Cfg k Bool (State S₁ S₂) input} (hc : Good P R N input U w₀ tP tR c) (i : Fin k) :
     c.workTapePos i ∈ window S := by
   cases hc with
-  | prep j hj => exact workTapePos_runFrom_mem P (fun _ => rfl) hj hP.2 hSP i
+  | prep j hj => exact P.workTapePos_runFrom_mem_window rfl hj (hP.2.trans hSP)
   | @round u x r b j hreach hj =>
-    exact workTapePos_runFrom_mem R (fun _ => rfl) hj (hR u x r hreach b).2 hSR i
+    exact R.workTapePos_runFrom_mem_window rfl hj ((hR u x r hreach b).2.trans hSR)
   | d0 _ _ => exact workTapePos_cfg_mem (Nat.zero_le S) i
   | d1 _ _ _ => exact workTapePos_cfg_mem hS i
   | dm _ => exact workTapePos_cfg_mem hS i
@@ -600,7 +592,7 @@ private theorem exists_prep
         ((wordGame P R N).toPTM.toNTM.initCfg input)).state ≠ none) ∧
       ((wordGame P R N).next false)^[τ] ((wordGame P R N).toPTM.toNTM.initCfg input) =
         dcfg N w₀ := by
-  obtain ⟨τ, hτ, h1, h2, h3⟩ := exists_phase_of_lift (liftCfg .prep)
+  obtain ⟨τ, hτ, h1, h2, h3, -⟩ := exists_traced_phase_of_lift (liftCfg .prep)
     (fun b _ => next_liftCfg_prep b) (Cfg.init P.q₀ input) tP
   rw [hP] at h3
   exact ⟨τ, hτ, h1, h2, h3.trans (cfg_zero _ _ _).symm⟩

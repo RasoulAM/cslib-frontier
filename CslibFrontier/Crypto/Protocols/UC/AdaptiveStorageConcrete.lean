@@ -172,7 +172,9 @@ private theorem otpHandle_kernel (κ : ℕ) (i : Fin 2) (x : Bool)
   all_goals
     uc_norm [otpStateDist, unifBit]
 
-private noncomputable def otpRouterKernel (κ : ℕ)
+/-- Markov kernel lifting `otpIdeal` router states to `otpReal` router states by sampling the
+hidden one-time-pad bit when party `1` is ready and party `0` has not yet run. -/
+noncomputable def otpRouterKernel (κ : ℕ)
     (rs₂ : AdaptiveRouterState ((otpIdeal.machine κ).State) Unit 2) :
     PMF (AdaptiveRouterState ((otpReal.machine κ).State) Unit 2) :=
   (otpStateDist κ rs₂.inner).map fun s₁ =>
@@ -192,7 +194,9 @@ private theorem otpRouter_party_kernel {γ S₁ S₂ : Type} (κ : ℕ) (i : Fin
   simp only [PMF.map, Prod.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind] at h ⊢
   exact h
 
-private theorem otpRouter_handle_kernel (mode : CorruptionMode) (κ : ℕ) (C₀ : Finset (Fin 2))
+/-- One-step Markov-kernel intertwining between `adaptiveRouter mode otpReal` and
+`adaptiveRouter mode otpIdeal` along `otpRouterKernel`. -/
+theorem otpRouter_handle_kernel (mode : CorruptionMode) (κ : ℕ) (C₀ : Finset (Fin 2))
     (q : AdaptivePartyQ 2 Bool ⊕ AdaptiveNetQ 2 Bool Unit)
     (rs₂ : AdaptiveRouterState ((otpIdeal.machine κ).State) Unit 2) :
     (otpRouterKernel κ rs₂).bind (fun rs₁ =>
@@ -226,6 +230,29 @@ private theorem otpRouter_handle_kernel (mode : CorruptionMode) (κ : ℕ) (C₀
       simp only [hi, ↓reduceIte] <;> uc_norm [otpRouterKernel]
   · uc_norm [adaptiveRouter, StateT.run, otpRouterKernel, otpReal, otpIdeal,
       AdaptiveProtocol.recordSnapshot]
+
+/-- `otpRouterKernel` maps `otpIdeal`'s initial router distribution to `otpReal`'s. -/
+theorem otpRouter_init_kernel (mode : CorruptionMode) (κ : ℕ) (C₀ : Finset (Fin 2)) :
+    (adaptiveRouter mode otpReal κ C₀).init.eval =
+      (adaptiveRouter mode otpIdeal κ C₀).init.eval.bind (otpRouterKernel κ) := by
+  have hfold : ∀ {α : Type} (l : List (Fin 2)) (a : α),
+      List.foldl (fun acc (_ : Fin 2) => acc) a l = a := fun l a => by
+    induction l generalizing a <;> simp [*]
+  have hR : (adaptiveRouter mode otpReal κ C₀).init.eval =
+      PMF.pure (⟨((false, none) : (otpReal.machine κ).State), C₀, fun _ => [()]⟩ :
+        AdaptiveRouterState (otpReal.machine κ).State Unit 2) := by
+    simp [adaptiveRouter, otpReal, AdaptiveProtocol.applyInitialCorruptions, List.finRange, hfold]
+  have hI : (adaptiveRouter mode otpIdeal κ C₀).init.eval =
+      PMF.pure (⟨((false, false) : (otpIdeal.machine κ).State), C₀, fun _ => [()]⟩ :
+        AdaptiveRouterState (otpIdeal.machine κ).State Unit 2) := by
+    simp [adaptiveRouter, otpIdeal, AdaptiveProtocol.applyInitialCorruptions, List.finRange, hfold]
+  rw [hR, hI]
+  exact Eq.trans (by
+    dsimp only [otpRouterKernel, otpStateDist]
+    exact (PMF.pure_map (fun s₁ : (otpReal.machine κ).State =>
+      ({ inner := s₁, corrupted := C₀, trace := fun _ => [()] } :
+        AdaptiveRouterState (otpReal.machine κ).State Unit 2)) (false, none)).symm)
+    (PMF.pure_bind _ _).symm
 
 private theorem adaptiveExecMachine_init_unit (mode : CorruptionMode)
     (P : AdaptiveProtocol 2 Bool Bool Unit Unit Unit)

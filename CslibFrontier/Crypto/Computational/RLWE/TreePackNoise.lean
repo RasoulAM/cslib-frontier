@@ -15,6 +15,7 @@ public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
@@ -315,17 +316,7 @@ theorem succProbability_treePackBFVDecodeErrorGame_shift_eq_one
 
 /-! ### 3. Witnesses -/
 
-private def witTreeSign (b : Bool) : ℤ := if b then 1 else -1
-
-private noncomputable def witTreePolyLaw : PMF (Negacyclic ℤ 4) :=
-  (Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map fun ω =>
-    Negacyclic.ofCoeffs fun r => witTreeSign (ω r)
-
-private noncomputable def witTreeCoinLaw : PMF ℤ :=
-  (PMF.uniformOfFintype Bool).map witTreeSign
-
-private noncomputable def witTreeSecretLaw : PMF (Negacyclic (ZMod 16777217) 4) :=
-  witTreePolyLaw.map (castPoly (q := 16777217))
+open NoiseWitness
 
 private def witTreeMsg : Negacyclic (ZMod 17) 4 := Negacyclic.ofCoeffs ![1, 2, 15, 5]
 
@@ -336,18 +327,19 @@ private def witTreeMsg : Negacyclic (ZMod 17) 4 := Negacyclic.ofCoeffs ![1, 2, 1
 private example :
     let δ : ℤ := (BFV.delta 16777217 17 : ℤ)
     (treePackBFVDecodeErrorGame (m := 2) (q := 16777217) (t := 17) 3 10
-      witTreeSecretLaw witTreePolyLaw witTreeCoinLaw witTreeMsg witTreeMsg).succProbability < 1 ∧
+      (coinSecretLaw 16777217 4) (coinPolyLaw 4) coinLaw
+      witTreeMsg witTreeMsg).succProbability < 1 ∧
     (treePackBFVDecodeErrorGame (m := 2) (q := 16777217) (t := 17) 3 10
-      witTreeSecretLaw witTreePolyLaw (witTreeCoinLaw.map (· + δ))
+      (coinSecretLaw 16777217 4) (coinPolyLaw 4) (coinLaw.map (· + δ))
       witTreeMsg witTreeMsg).succProbability = 1 := by
   intro δ
   constructor
   · have hle := succProbability_treePackBFVDecodeErrorGame_le_of_subgaussian
       (m := 2) (q := 16777217) (ℓ := 3) (t := 17) (B_ksk := 7) (B_in := 7) 10
-      (fun _ _ => ⟨8388608, by decide⟩) (fun _ _ => by norm_num) witTreeSecretLaw
-      (fun _ => PMF.uniformOfFintype Bool) witTreeSign 1
+      (fun _ _ => ⟨8388608, by decide⟩) (fun _ _ => by norm_num) (coinSecretLaw 16777217 4)
+      (fun _ => PMF.uniformOfFintype Bool) coinSign 1
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-      (PMF.uniformOfFintype Bool) witTreeSign 1
+      (PMF.uniformOfFintype Bool) coinSign 1
       (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       witTreeMsg (fun _ => by norm_num [packLWEsScaledNoiseBound])
     simp only [show ¬ (17 = 1) by decide, ↓reduceIte] at hle
@@ -361,24 +353,17 @@ private example :
     norm_num at hexp ⊢
     linarith
   · let msg' : Negacyclic (ZMod 17) 4 := Negacyclic.ofCoeffs ![2, 3, 16, 6]
-    have hcoin : ∀ e ∈ witTreeCoinLaw.support, |e| ≤ (1 : ℤ) := fun e he => by
-      obtain ⟨c, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-      cases c <;> decide
-    have hpoly : ∀ e ∈ witTreePolyLaw.support, ∀ r : Fin 4, |e.coeffs r| ≤ (1 : ℤ) :=
-      fun e he r => by
-        obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-        change |witTreeSign (ω r)| ≤ 1
-        cases ω r <;> decide
     have hne : msg' ≠ witTreeMsg := fun h =>
       absurd (congrArg (fun p : Negacyclic (ZMod 17) 4 => p.coeffs 0) h) (by decide)
     exact succProbability_treePackBFVDecodeErrorGame_shift_eq_one
       (m := 2) (q := 16777217) (ℓ := 3) (t := 17) (B_ksk := 1) (B_in := 1) 10
-      (fun _ => ⟨8388608, by decide⟩) (fun _ => by norm_num) witTreeSecretLaw
-      witTreePolyLaw (witTreeCoinLaw.map (· + δ)) witTreeMsg msg' witTreeMsg (fun _ => δ)
+      (fun _ => ⟨8388608, by decide⟩) (fun _ => by norm_num) (coinSecretLaw 16777217 4)
+      (coinPolyLaw 4) (coinLaw.map (· + δ)) witTreeMsg msg' witTreeMsg (fun _ => δ)
       (fun j => by fin_cases j <;> decide) hne
       (by norm_num [packLWEsScaledNoiseBound])
-      (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hpoly)
-      (fun _ => ThresholdFHE.toOuterMeasure_shift_le_zero witTreeCoinLaw δ hcoin)
+      (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp
+        fun _ => abs_coeffs_le_of_mem_coinPolyLaw)
+      (fun _ => ThresholdFHE.toOuterMeasure_shift_le_zero coinLaw δ fun _ => abs_le_of_mem_coinLaw)
 
 -- Witness W2: `t = 1` collapse, `m = 0` with even `q = 2 ^ 16, b = ℓ = 0` (proving `Odd q`,
 -- `hq_decomp`, and `hsub_ksk` are inactive at `m = 0`), and `σ_in = 0` via

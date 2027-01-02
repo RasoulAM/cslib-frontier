@@ -886,7 +886,9 @@ theorem fSyncSigWord_exists_stepPolyBounded (n : ℕ) [NeZero n] (sender : Fin n
 
 /-! ### Sharp reply-bound characterization -/
 
-private theorem length_inbox_singleton_gt {n : ℕ} [NeZero n] (r B : ℕ)
+/-- A singleton inbox containing a chain of message length at least `B` encodes to more than `B`
+bits. -/
+theorem length_inbox_singleton_gt {n : ℕ} [NeZero n] (r B : ℕ)
     (ch : SyncSigChain n (List Bool)) (hch : B ≤ ch.msg.length) :
     B < ((syncSigPartyPort n).reply (some (.inbox r {ch}))).length := by
   rw [length_syncSigPartyPort_reply]

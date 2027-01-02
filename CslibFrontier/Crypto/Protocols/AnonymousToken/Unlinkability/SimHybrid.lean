@@ -137,7 +137,7 @@ uses `dummy`, `hop ≤ idx` uses the real note message). -/
         let resp ← adv.finalizeChallenge j choice.st noteAct.nf choice.debit cPrime pi
         if !(resp.refund < env.bound &&
             env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then
-          return false
+          adv.guess resp.st
         else
           let noteNext : SimNote Nullifier := ⟨nfPrime, tPrime, resp.refund⟩
           let balOtherNext := balOther + refOther - choice.debit
@@ -292,16 +292,20 @@ private lemma spendValid_of_noteInv [DecidableEq C]
 
 private lemma eval_simGate [DecidableEq C]
     (c1 c2 : Bool)
-    (kOra : ProbOracleComp (ProofSpec PK C Context Nullifier O Sig Proof) Bool)
-    (kSim : ProbComp Bool)
+    (abortOra kOra : ProbOracleComp (ProofSpec PK C Context Nullifier O Sig Proof) Bool)
+    (abortSim kSim : ProbComp Bool)
+    (habort : ProbComp.eval (abortOra.run
+        (simProofOracle env.Com env.tag env.S env.bound env.sys env.ck)) =
+      ProbComp.eval abortSim)
     (hk : c1 = true → c2 = true →
       ProbComp.eval (kOra.run (simProofOracle env.Com env.tag env.S env.bound env.sys env.ck)) =
         ProbComp.eval kSim) :
-    ProbComp.eval ((if !(c1 && c2) then pure false else kOra).run
+    ProbComp.eval ((if !(c1 && c2) then abortOra else kOra).run
         (simProofOracle env.Com env.tag env.S env.bound env.sys env.ck)) =
-      ProbComp.eval (if !(c1 && c2) then pure false else kSim) := by
+      ProbComp.eval (if !(c1 && c2) then abortSim else kSim) := by
   cases hfin : c1 && c2
-  · simp [runWith_norm, pmf_norm]
+  · simp only [Bool.not_false, ↓reduceIte]
+    exact habort
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨hc1, hc2⟩ := (Bool.and_eq_true _ _).mp hfin
     exact hk hc1 hc2
@@ -325,13 +329,16 @@ private lemma eval_spendQuery_sim_eq [DecidableEq C]
     (hc : cPrime = env.Com.eval env.ck ⟨nfPrime, ctx, note.bal + note.ref - debit⟩ rPrime)
     (k : Option Proof → ProbOracleComp (ProofSpec PK C Context Nullifier O Sig Proof) Bool)
     (finalize : Proof → ProbComp (SpendResp Sig State))
-    (kOra : SpendResp Sig State →
+    (abortOra kOra : SpendResp Sig State →
       ProbOracleComp (ProofSpec PK C Context Nullifier O Sig Proof) Bool)
-    (kSim : SpendResp Sig State → ProbComp Bool)
+    (abortSim kSim : SpendResp Sig State → ProbComp Bool)
+    (habort : ∀ resp, ProbComp.eval ((abortOra resp).run
+        (simProofOracle env.Com env.tag env.S env.bound env.sys env.ck)) =
+      ProbComp.eval (abortSim resp))
     (hSome : ∀ pi, k (some pi) = do
       let resp ← ProbOracleComp.sample (finalize pi)
       if !(resp.refund < env.bound &&
-          env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then return false
+          env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then abortOra resp
       else kOra resp)
     (hk : ∀ resp,
       NoteInv env.Com env.tag env.S env.bound env.ck pk ctx
@@ -348,7 +355,7 @@ private lemma eval_spendQuery_sim_eq [DecidableEq C]
     (ProbComp.eval (env.sys.simulate env.ck (.spend ⟨pk, ctx, note.nf, debit, cPrime⟩))).bind
       fun pi => (ProbComp.eval (finalize pi)).bind fun resp =>
         ProbComp.eval (if !(resp.refund < env.bound &&
-            env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then pure false
+            env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then abortSim resp
           else kSim resp) := by
   subst hc
   obtain ⟨_, _, hrem_lt⟩ := decide_eq_true_eq.mp hok
@@ -358,7 +365,7 @@ private lemma eval_spendQuery_sim_eq [DecidableEq C]
   rw [hSome]
   simp only [ProbOracleComp.run_sample, ProbOracleComp.run_bind, pmf_norm]
   peel_binds resp
-  refine eval_simGate env _ _ _ _ fun hrf hvs => ?_
+  refine eval_simGate env _ _ _ _ _ _ (habort resp) fun hrf hvs => ?_
   rw [decide_eq_true_eq] at hrf
   exact hk resp ⟨rfl, hrem_lt, hrf, hvs⟩
 
@@ -389,7 +396,10 @@ private lemma challengeLoopOracle_sim_eq [DecidableEq C]
       have hact := ((Bool.and_eq_true _ _).mp hguard).1
       simpa only [← ProbOracleComp.eval_run_eq_evalWith] using
         eval_spendQuery_sim_eq env pk ctx noteAct choice.debit nfPrime rPrime hinv hact rfl
-          _ _ _ _ (fun _ => rfl) fun resp hnext => ih (by omega) _ _ _ _ hnext
+          _ _ (fun resp => ProbOracleComp.sample (adv.guess resp.st)) _
+          (fun resp => adv.guess resp.st) _
+          (fun _ => by simp [ProbOracleComp.run_sample]) (fun _ => rfl)
+          fun resp hnext => ih (by omega) _ _ _ _ hnext
 
 /-- Equivalence between `preLoopOracle` under `simProofOracle` and `preLoopSim` at `hop = 0`
 whenever both client notes satisfy `NoteInv`. -/
@@ -422,7 +432,8 @@ private lemma preLoopOracle_sim_eq [DecidableEq C]
       peel_binds nfPrime rPrime
       simp only [← ProbOracleComp.eval_run_eq_evalWith]
       exact eval_spendQuery_sim_eq env pk ctx noteSel choice.debit nfPrime rPrime hsel hguard rfl
-        _ _ _ _ (fun _ => rfl) fun resp hnext => by
+        _ _ (fun _ => pure false) _ (fun _ => pure false) _
+        (fun _ => by simp [runWith_norm, pmf_norm]) (fun _ => rfl) fun resp hnext => by
         cases choice.client
         · simpa only [Bool.false_eq_true, ↓reduceIte, ClientNote.toSim] using
             ih (by omega) _ note1 resp.st hnext h1
@@ -457,7 +468,8 @@ theorem unlinkOracleProgram_sim_eq [DecidableEq C] (b : Bool) :
     simp only [runWith_norm, pmf_norm]
     peel_binds issResp
     rw [← ProbOracleComp.eval_run_eq_evalWith]
-    exact eval_simGate env _ _ _ _ fun hs0 hs1 =>
+    exact eval_simGate env _ _ (pure false) _ (pure false) _
+      (by simp [runWith_norm, pmf_norm]) fun hs0 hs1 =>
       preLoopOracle_sim_eq env adv initOut.pk initOut.ctx b preRounds (le_refl _) _ _ issResp.st
         ⟨rfl, ht0ub, Nat.zero_lt_of_lt ht0ub, hs0⟩ ⟨rfl, ht1ub, Nat.zero_lt_of_lt ht1ub, hs1⟩
 
@@ -486,7 +498,7 @@ private def challengeLoopG4Skeleton (pk : PK) (ctx : Context) (rem : ℕ)
         let resp ← adv.finalizeChallenge j choice.st nfAct choice.debit cPrime pi
         if !(resp.refund < env.bound &&
             env.S.verify pk (env.tag cPrime resp.refund) resp.sig) then
-          return false
+          adv.guess resp.st
         else
           challengeLoopG4Skeleton pk ctx rem' (by omega)
             (balAct + refAct - choice.debit) resp.refund
@@ -534,7 +546,7 @@ private lemma challengeLoopSim_G4_eq_skeleton (pk : PK) (ctx : Context) (rem : �
     · simp only [pmf_norm]
       pmf_swap with nfAct rPrime pi resp
       split_ifs with hfin
-      · simp [ProbComp.eval_pure, PMF.bind_const]
+      · simp [PMF.bind_const]
       · exact ih (by omega) _ _ _ _ _
 
 /-- Pre-challenge skeleton at the final hybrid `hop = 2 + preRounds + challengeSpends`. -/

@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.VertexColors
 public import CslibFrontier.Computability.Complexity.Problems.LongPath
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Complexity.FineGrained.Padding
+import CslibFrontier.Computability.Complexity.Problems.Graph.FastAdj
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Carry
@@ -55,18 +56,26 @@ tractable in `k` (`Cslib.Complexity.ColorfulPath_mem_FPT`). The constant `δ` is
 * `Cslib.Complexity.ColorCoding.Reaches`: the colorful paths with a given color set and last
   vertex.
 * `Cslib.Complexity.ColorCoding.table`: the dynamic programming table over color sets.
+* `Cslib.Complexity.ColorCoding.tableImpl`: array- and hash-map-backed compiler implementation of
+  `Cslib.Complexity.ColorCoding.table`.
 * `Cslib.Complexity.ColorCoding.TableInput`: graph, color list, and unary mask count `numSets`
   for `Cslib.Complexity.ColorCoding.computableInPolyTime_table`.
 * `Cslib.Complexity.colorfulPathBool`: the decider.
+* `Cslib.Complexity.colorfulPathBoolImpl`: array- and hash-map-backed compiler implementation of
+  `Cslib.Complexity.colorfulPathBool`.
 
 ## Main results
 
 * `Cslib.Complexity.ColorCoding.reaches_iff`: the recurrence of the dynamic programming.
 * `Cslib.Complexity.ColorCoding.mem_table_getD`: correctness of the table: the entry at a color
   set lists exactly the endpoints of colorful paths with that color set.
+* `Cslib.Complexity.ColorCoding.table_eq_tableImpl`: unconditional `@[csimp]` equivalence of
+  `Cslib.Complexity.ColorCoding.table` and `Cslib.Complexity.ColorCoding.tableImpl`.
 * `Cslib.Complexity.ColorCoding.exists_reaches_iff`: colorful paths with color set
   `{0, …, k - 1}` are the colorful paths on `k` vertices with colors less than `k`.
 * `Cslib.Complexity.colorfulPathBool_eq_true_iff`: correctness of the decider.
+* `Cslib.Complexity.colorfulPathBool_eq_colorfulPathBoolImpl`: unconditional `@[csimp]`
+  equivalence of `Cslib.Complexity.colorfulPathBool` and `Cslib.Complexity.colorfulPathBoolImpl`.
 * `Cslib.Complexity.ColorCoding.computableInPolyTime_table`: the table on `N` color sets is
   polynomial-time for `N` in unary.
 * `Cslib.Complexity.ColorfulPath_decidableInExpTime`, `Cslib.Complexity.ColorfulPath_mem_FPT`:
@@ -232,6 +241,306 @@ theorem exists_reaches_iff {k : ℕ} (hk : 0 < k) :
     exact ⟨v, L, hp, hnd, fun c => by
       simp [Nat.testBit_two_pow_sub_one, ← Finset.mem_range, ← hfs, or_comm]⟩
 
+/-! ### Compiled array- and hash-map-backed dynamic programming -/
+
+/-- Deduplicated vertices of a graph paired with their dense-index lookup map. -/
+private structure IndexedVerts where
+  /-- Distinct vertices in first-occurrence order. -/
+  verts : Array ℕ
+  /-- Map from each distinct vertex to its dense index in `verts`. -/
+  idx : Std.HashMap ℕ ℕ
+
+/-- Deduplicated vertices of a graph paired with their first-occurrence colors and dense-index
+lookup map. -/
+private structure IndexedColoredVerts where
+  /-- Distinct vertices in first-occurrence order. -/
+  verts : Array ℕ
+  /-- First-occurrence vertex colors aligned with `verts`. -/
+  colors : Array ℕ
+  /-- Map from each distinct vertex to its dense index in `verts`. -/
+  idx : Std.HashMap ℕ ℕ
+
+/-- One dynamic-programming row represented both as a boolean reachability array and as the
+corresponding vertex list in `Graph.distinctVertices` order. -/
+private structure RowWithList where
+  /-- Boolean reachability flags indexed by dense vertex index. -/
+  bits : Array Bool
+  /-- Reachable vertices in `Graph.distinctVertices` order. -/
+  verts : List ℕ
+
+/-- Accumulator state for computing `Cslib.Complexity.ColorCoding.tableImpl` row by row. -/
+private structure DpTableState where
+  /-- Boolean reachability rows for masks computed so far. -/
+  dpBits : Array (Array Bool)
+  /-- Vertex-list rows for masks computed so far. -/
+  rows : Array (List ℕ)
+
+private def AdjInv (G : Graph) (verts : Array ℕ) (adj : Array (List ℕ)) : Prop :=
+  ∀ (iv j : ℕ), j ∈ adj[iv]?.getD [] ↔
+    ∃ u v, verts[j]? = some u ∧ verts[iv]? = some v ∧ G.toSimpleGraph.Adj u v
+
+private def DpBitsInv (G : Graph) (χ : ℕ → ℕ) (verts : Array ℕ)
+    (dpBits : Array (Array Bool)) : Prop :=
+  ∀ (r : ℕ), r < dpBits.size → ∀ (i : ℕ),
+    (dpBits[r]?.getD #[])[i]?.getD false = true ↔ ∃ v, verts[i]? = some v ∧ Reaches G χ r v
+
+private def indexVertsLoop : List ℕ → Array ℕ → Std.HashMap ℕ ℕ → IndexedVerts
+  | [], verts, idx => ⟨verts, idx⟩
+  | v :: vs, verts, idx =>
+    if idx.contains v then
+      indexVertsLoop vs verts idx
+    else
+      let i := verts.size
+      indexVertsLoop vs (verts.push v) (idx.insert v i)
+
+private def indexVertsColorsLoop :
+    List ℕ → List ℕ → Array ℕ → Array ℕ → Std.HashMap ℕ ℕ → IndexedColoredVerts
+  | [], _, verts, cols, idx => ⟨verts, cols, idx⟩
+  | v :: vs, cs, verts, cols, idx =>
+    let cs' := cs.tail
+    if idx.contains v then
+      indexVertsColorsLoop vs cs' verts cols idx
+    else
+      let i := verts.size
+      indexVertsColorsLoop vs cs' (verts.push v) (cols.push (cs.headD 0)) (idx.insert v i)
+
+private def isReachable (dpBits : Array (Array Bool)) (adj : Array (List ℕ))
+    (m c i : ℕ) : Bool :=
+  if m.testBit c then
+    let pow := 1 <<< c
+    if m == pow then true
+    else
+      let prevRow := dpBits.getD (m - pow) #[]
+      (adj.getD i []).any fun j => prevRow.getD j false
+  else false
+
+private def fillRowWithList (verts colors : Array ℕ) (adj : Array (List ℕ))
+    (dpBits : Array (Array Bool)) (m : ℕ) :
+    ℕ → Array Bool → List ℕ → RowWithList
+  | 0, rowBits, rowList => ⟨rowBits, rowList⟩
+  | k + 1, rowBits, rowList =>
+    if isReachable dpBits adj m (colors.getD k 0) k then
+      fillRowWithList verts colors adj dpBits m k
+        (rowBits.setIfInBounds k true) (verts.getD k 0 :: rowList)
+    else
+      fillRowWithList verts colors adj dpBits m k rowBits rowList
+
+private abbrev entryPred (G : Graph) (χ : ℕ → ℕ) (m v : ℕ) : Bool :=
+  m.testBit (χ v) &&
+    (m == 2 ^ χ v || ((table G χ m).getD (m - 2 ^ χ v) []).any fun u => G.adjBool u v)
+
+private theorem indexVertsLoop_spec :
+    ∀ (vs pref : List ℕ) (verts : Array ℕ) (idx : Std.HashMap ℕ ℕ),
+      verts.toList = pref.eraseDups → (∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v) →
+      let res := indexVertsLoop vs verts idx
+      res.verts.toList = (pref ++ vs).eraseDups ∧
+        ∀ (v i : ℕ), res.idx[v]? = some i ↔ res.verts[i]? = some v
+  | [], _, _, _, hv, hi => by simpa [indexVertsLoop] using ⟨hv, hi⟩
+  | v :: vs, pref, verts, idx, hv, hi => by
+    unfold indexVertsLoop
+    obtain ⟨hseen, hnew⟩ := Graph.indexVerts_step_array hv hi v
+    cases hc : idx.contains v
+    · obtain ⟨_, hv', hi'⟩ := hnew hc
+      simpa [List.append_assoc] using indexVertsLoop_spec vs (pref ++ [v]) _ _ hv' hi'
+    · simpa [List.append_assoc] using indexVertsLoop_spec vs (pref ++ [v]) _ _ (hseen hc) hi
+
+private theorem indexVertsColorsLoop_spec (G : Graph) (allCs : List ℕ) :
+    ∀ (vs cs pref : List ℕ) (verts cols : Array ℕ) (idx : Std.HashMap ℕ ℕ),
+      G.vertices = pref ++ vs →
+      (∀ j, cs.getD j 0 = allCs.getD (pref.length + j) 0) →
+      verts.toList = pref.eraseDups →
+      (∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v) →
+      cols.size = verts.size →
+      (∀ (i v : ℕ), verts[i]? = some v → cols[i]?.getD 0 = colorOf G allCs v) →
+      let res := indexVertsColorsLoop vs cs verts cols idx
+      res.verts.toList = G.distinctVertices ∧
+        (∀ (v i : ℕ), res.idx[v]? = some i ↔ res.verts[i]? = some v) ∧
+        ∀ (i v : ℕ), res.verts[i]? = some v → res.colors[i]?.getD 0 = colorOf G allCs v
+  | [], _, pref, verts, cols, idx, hG, _, hv, hi, _, hcol =>
+    ⟨by simpa [indexVertsColorsLoop, Graph.distinctVertices,
+      selectDistinct_replicate_eq_eraseDups, hG] using hv, hi, hcol⟩
+  | v :: vs, cs, pref, verts, cols, idx, hG, hcs, hv, hi, hcsz, hcol => by
+    unfold indexVertsColorsLoop
+    obtain ⟨hseen, hnew⟩ := Graph.indexVerts_step_array hv hi v
+    have htail j : cs.tail.getD j 0 = allCs.getD ((pref ++ [v]).length + j) 0 := by
+      cases cs <;> simpa [Nat.add_assoc, Nat.add_comm 1 j] using hcs (j + 1)
+    cases hc : idx.contains v
+    · obtain ⟨hnot, hv', hi'⟩ := hnew hc
+      have hcv : cs.headD 0 = colorOf G allCs v := by
+        cases cs <;> simpa [colorOf, hG, List.idxOf_append_of_notMem hnot] using hcs 0
+      exact indexVertsColorsLoop_spec G allCs vs cs.tail (pref ++ [v]) _ _ _
+        (by simpa [List.append_assoc] using hG) htail hv' hi' (by simp [hcsz])
+        fun i w hw => by grind [hcol i w]
+    · exact indexVertsColorsLoop_spec G allCs vs cs.tail (pref ++ [v]) _ _ _
+        (by simpa [List.append_assoc] using hG) htail (hseen hc) hi hcsz hcol
+
+private theorem adjInv_buildAdj (G : Graph) {verts : Array ℕ} {idx : Std.HashMap ℕ ℕ}
+    (hverts : verts.toList = G.distinctVertices)
+    (hidx : ∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v) :
+    AdjInv G verts (Graph.collectAdj idx G.edges (Array.replicate verts.size [])) := by
+  have hidx' : ∀ (v i : ℕ), idx[v]? = some i ↔ G.distinctVertices[i]? = some v := fun v i => by
+    simpa [← hverts] using hidx v i
+  have hsz : verts.size = G.distinctVertices.length := by rw [← Array.length_toList, hverts]
+  intro iv j
+  rw [Graph.mem_collectAdj_replicate_iff hidx' hsz]
+  grind [SimpleGraph.adj_comm]
+
+private theorem isReachable_eq_true_iff {G : Graph} {χ : ℕ → ℕ} {verts : Array ℕ}
+    {adj : Array (List ℕ)} {dpBits : Array (Array Bool)} {m i v : ℕ}
+    (hverts : verts.toList = G.distinctVertices) (hadj : AdjInv G verts adj)
+    (hdp : DpBitsInv G χ verts dpBits) (hm : m = dpBits.size) (hvi : verts[i]? = some v) :
+    isReachable dpBits adj m (χ v) i = true ↔ Reaches G χ m v := by
+  have hvmem (u : ℕ) : u ∈ G.vertices ↔ ∃ (j : ℕ), verts[j]? = some u := by
+    rw [← Graph.mem_distinctVertices, ← hverts, Array.mem_toList_iff, Array.mem_iff_getElem?]
+  dsimp only [isReachable]
+  rw [Nat.shiftLeft_eq, Nat.one_mul, reaches_iff]
+  split_ifs with hbit heq
+  · simp [beq_iff_eq.1 heq, (hvmem v).2 ⟨i, hvi⟩]
+  · have hlt := Nat.lt_of_lt_of_eq
+      (Nat.sub_lt_self (Nat.two_pow_pos _) (Nat.ge_two_pow_of_testBit hbit)) hm
+    simp only [List.any_eq_true, Array.getD_eq_getD_getElem?, hadj i, hdp _ hlt,
+      (hvmem v).2 ⟨i, hvi⟩, hbit, true_and, beq_iff_eq.not.1 heq, false_or]
+    exact ⟨by grind, fun ⟨u, hr, ha⟩ =>
+      ((hvmem u).1 (reaches_iff.1 hr).1).elim fun j hj => ⟨j, ⟨u, v, hj, hvi, ha⟩, u, hj, hr⟩⟩
+  · simp [hbit]
+
+private theorem dpBitsInv_push {G : Graph} {χ : ℕ → ℕ} {verts : Array ℕ}
+    {dpBits : Array (Array Bool)} {rb : Array Bool} (hdp : DpBitsInv G χ verts dpBits)
+    (hrb : ∀ (i : ℕ),
+      rb[i]?.getD false = true ↔ ∃ v, verts[i]? = some v ∧ Reaches G χ dpBits.size v) :
+    DpBitsInv G χ verts (dpBits.push rb) := fun r hr i => by
+  grind [hdp r, hrb i]
+
+private theorem fillRowWithList_spec {G : Graph} {χ : ℕ → ℕ} {verts colors : Array ℕ}
+    {adj : Array (List ℕ)} {dpBits : Array (Array Bool)} {m : ℕ}
+    (hverts : verts.toList = G.distinctVertices)
+    (hcols : ∀ (i v : ℕ), verts[i]? = some v → colors[i]?.getD 0 = χ v)
+    (hadj : AdjInv G verts adj) (hdp : DpBitsInv G χ verts dpBits) (hm : m = dpBits.size) :
+    ∀ (k : ℕ), k ≤ verts.size → ∀ (rowBits : Array Bool) (rowList : List ℕ),
+      rowBits.size = verts.size →
+      (∀ (j : ℕ),
+        rowBits[j]?.getD false = true ↔ k ≤ j ∧ ∃ v, verts[j]? = some v ∧ Reaches G χ m v) →
+      let res := fillRowWithList verts colors adj dpBits m k rowBits rowList
+      (∀ (j : ℕ), res.bits[j]?.getD false = true ↔ ∃ v, verts[j]? = some v ∧ Reaches G χ m v) ∧
+      res.verts = (verts.toList.take k).filter (entryPred G χ m) ++ rowList
+  | 0, _, _, _, _, hrow => by simpa [fillRowWithList] using hrow
+  | k + 1, hk, rowBits, rowList, hsz, hrow => by
+    have hkv : k < verts.size := Nat.lt_of_succ_le hk
+    have hvk : verts[k]? = some verts[k] := Array.getElem?_eq_getElem hkv
+    have hreach : isReachable dpBits adj m (colors.getD k 0) k = true ↔ Reaches G χ m verts[k] :=
+      (Array.getD_eq_getD_getElem? .. ▸ hcols k _ hvk) ▸
+        isReachable_eq_true_iff hverts hadj hdp hm hvk
+    have hmem := mem_table_getD (G := G) (χ := χ) (v := verts[k]) (Nat.lt_succ_self m)
+    rw [table_succ, List.getD_append_right _ _ _ _ (length_table m).le, length_table,
+      Nat.sub_self, List.getD_cons_zero, entry, List.mem_filter] at hmem
+    have hpred : entryPred G χ m verts[k] = isReachable dpBits adj m (colors.getD k 0) k :=
+      Bool.eq_iff_iff.2 (by grind [hverts ▸ Array.getElem_mem_toList hkv])
+    rw [fillRowWithList, List.take_succ_eq_append_getElem (by simp [hkv]), Array.getElem_toList,
+      List.filter_append, List.filter_cons, List.filter_nil, List.append_assoc, hpred]
+    cases hr : isReachable dpBits adj m (colors.getD k 0) k
+    · simpa using fillRowWithList_spec hverts hcols hadj hdp hm k (by omega) rowBits rowList hsz
+        fun j => by grind [hrow j]
+    · simpa [Array.getD_eq_getD_getElem?, hkv] using fillRowWithList_spec hverts hcols hadj hdp hm
+        k (by omega) (rowBits.setIfInBounds k true) (verts.getD k 0 :: rowList) (by simp [hsz])
+        fun j => by grind [hrow j]
+
+private theorem fold_dpTable_spec {G : Graph} {χ : ℕ → ℕ} {verts colors : Array ℕ}
+    {adj : Array (List ℕ)} (hverts : verts.toList = G.distinctVertices)
+    (hcols : ∀ (i v : ℕ), verts[i]? = some v → colors[i]?.getD 0 = χ v)
+    (hadj : AdjInv G verts adj) :
+    ∀ (N : ℕ),
+      let st := Nat.fold N (fun m _ (st : DpTableState) =>
+        let ⟨dpBits, rows⟩ := st
+        let res := fillRowWithList verts colors adj dpBits m verts.size
+          (Array.replicate verts.size false) []
+        ⟨dpBits.push res.bits, rows.push res.verts⟩) (DpTableState.mk #[] #[])
+      st.dpBits.size = N ∧ DpBitsInv G χ verts st.dpBits ∧ st.rows.toList = table G χ N
+  | 0 => ⟨by simp, by simp [DpBitsInv], by simp [table]⟩
+  | N + 1 => by
+    obtain ⟨hsz, hdp, hrows⟩ := fold_dpTable_spec hverts hcols hadj N
+    have ⟨hrmem, hrl⟩ := fillRowWithList_spec hverts hcols hadj hdp hsz.symm verts.size le_rfl
+      (Array.replicate verts.size false) [] Array.size_replicate fun j => by grind
+    rw [Nat.fold_succ]
+    refine ⟨by simp only [Array.size_push, hsz], dpBitsInv_push hdp fun i => by grind [hrmem i], ?_⟩
+    rw [Array.toList_push, hrows, hrl, List.append_nil, List.take_of_length_le (by simp), hverts,
+      table_succ]
+    rfl
+
+private theorem fold_rowBits_spec {G : Graph} {χ : ℕ → ℕ} {verts colors : Array ℕ}
+    {adj : Array (List ℕ)} {dpBits : Array (Array Bool)} {m : ℕ}
+    (hverts : verts.toList = G.distinctVertices)
+    (hcols : ∀ (i v : ℕ), verts[i]? = some v → colors[i]?.getD 0 = χ v)
+    (hadj : AdjInv G verts adj) (hdp : DpBitsInv G χ verts dpBits) (hm : m = dpBits.size) :
+    ∀ (k : ℕ), k ≤ verts.size →
+      let rb := Nat.fold k (fun i _ rowBits =>
+        if isReachable dpBits adj m (colors.getD i 0) i then rowBits.setIfInBounds i true
+        else rowBits) (Array.replicate verts.size false)
+      rb.size = verts.size ∧
+      ∀ (j : ℕ), rb[j]?.getD false = true ↔
+        j < k ∧ ∃ v, verts[j]? = some v ∧ Reaches G χ m v
+  | 0, _ => ⟨by simp, fun j => by grind [Nat.fold_zero]⟩
+  | k + 1, hk => by
+    obtain ⟨hsz, hrow⟩ := fold_rowBits_spec hverts hcols hadj hdp hm k (by omega)
+    have hvk : verts[k]? = some verts[k] := Array.getElem?_eq_getElem (Nat.lt_of_succ_le hk)
+    have hreach : isReachable dpBits adj m (colors.getD k 0) k = true ↔ Reaches G χ m verts[k] :=
+      (Array.getD_eq_getD_getElem? .. ▸ hcols k _ hvk) ▸
+        isReachable_eq_true_iff hverts hadj hdp hm hvk
+    rw [Nat.fold_succ]
+    split_ifs <;> exact ⟨by simp only [Array.size_setIfInBounds, hsz], fun j => by grind [hrow j]⟩
+
+private theorem fold_dpBits_spec {G : Graph} {χ : ℕ → ℕ} {verts colors : Array ℕ}
+    {adj : Array (List ℕ)} (hverts : verts.toList = G.distinctVertices)
+    (hcols : ∀ (i v : ℕ), verts[i]? = some v → colors[i]?.getD 0 = χ v)
+    (hadj : AdjInv G verts adj) :
+    ∀ (N : ℕ),
+      let dpBits := Nat.fold N (fun m _ dpBits =>
+        dpBits.push (Nat.fold verts.size (fun i _ rowBits =>
+          if isReachable dpBits adj m (colors.getD i 0) i then rowBits.setIfInBounds i true
+          else rowBits) (Array.replicate verts.size false))) #[]
+      dpBits.size = N ∧ DpBitsInv G χ verts dpBits
+  | 0 => ⟨by simp, by simp [DpBitsInv]⟩
+  | N + 1 => by
+    obtain ⟨hsz, hdp⟩ := fold_dpBits_spec hverts hcols hadj N
+    obtain ⟨_, hrmem⟩ := fold_rowBits_spec hverts hcols hadj hdp hsz.symm verts.size le_rfl
+    rw [Nat.fold_succ]
+    exact ⟨by simp only [Array.size_push, hsz], dpBitsInv_push hdp fun i => by grind [hrmem i]⟩
+
+/-- Compiled array- and hash-map-backed implementation of `Cslib.Complexity.ColorCoding.table`.
+Deduplicates `G.vertices` into an index map in one pass, builds undirected non-loop adjacency
+lists once, evaluates `χ` once per distinct vertex, and computes all `N` rows over an
+`Array (Array Bool)` dynamic-programming table. -/
+def tableImpl (G : Graph) (χ : ℕ → ℕ) (N : ℕ) : List (List ℕ) :=
+  if N == 0 then []
+  else
+    let ⟨verts, idx⟩ := indexVertsLoop G.vertices #[] ∅
+    let colors := verts.map χ
+    let adj := Graph.collectAdj idx G.edges (Array.replicate verts.size [])
+    let st := Nat.fold N (fun m _ (st : DpTableState) =>
+      let ⟨dpBits, rows⟩ := st
+      let res := fillRowWithList verts colors adj dpBits m verts.size
+        (Array.replicate verts.size false) []
+      ⟨dpBits.push res.bits, rows.push res.verts⟩) (DpTableState.mk #[] #[])
+    st.rows.toList
+
+/-- `Cslib.Complexity.ColorCoding.table` agrees unconditionally with its compiled implementation
+`Cslib.Complexity.ColorCoding.tableImpl`. -/
+@[csimp]
+theorem table_eq_tableImpl :
+    (@table : Graph → (ℕ → ℕ) → ℕ → List (List ℕ)) = @tableImpl := by
+  funext G χ N
+  cases N with
+  | zero => rfl
+  | succ N =>
+    rcases hres : indexVertsLoop G.vertices #[] ∅ with ⟨verts, idx⟩
+    have ⟨hverts, hidx⟩ :
+        verts.toList = G.vertices.eraseDups ∧
+          ∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v := by
+      simpa [hres] using indexVertsLoop_spec G.vertices [] #[] ∅ rfl (by simp)
+    have hvd := hverts.trans (selectDistinct_replicate_eq_eraseDups G.vertices).symm
+    obtain ⟨_, _, hrows⟩ := fold_dpTable_spec (χ := χ) (colors := verts.map χ) hvd
+      (fun i v hv => by simp [hv]) (adjInv_buildAdj G hvd hidx) (N + 1)
+    simpa [tableImpl, hres] using hrows.symm
+
 /-! ### Polynomial time on padded inputs -/
 
 variable (G χ) in
@@ -369,6 +678,54 @@ theorem colorfulPathBool_eq_true_iff (x : ColorfulPathInstance) :
     obtain ⟨v, hv⟩ := (ColorCoding.exists_reaches_iff hk).2 hx
     exact ⟨hkn, by simpa only [Nat.min_eq_right hkn] using
       List.ne_nil_of_mem ((ColorCoding.mem_table_getD hlt).2 hv)⟩
+
+/-- Compiled array- and hash-map-backed implementation of `Cslib.Complexity.colorfulPathBool`.
+Deduplicates `x.graph.vertices` alongside `x.colors` in one pass, builds undirected non-loop
+adjacency lists once, and evaluates the boolean reachability table without allocating per-mask
+vertex lists. -/
+def colorfulPathBoolImpl (x : ColorfulPathInstance) : Bool :=
+  if x.length == 0 then true
+  else
+    let ⟨verts, colors, idx⟩ :=
+      ColorCoding.indexVertsColorsLoop x.graph.vertices x.colors #[] #[] ∅
+    let n := verts.size
+    if n < x.length then false
+    else
+      let adj := Graph.collectAdj idx x.graph.edges (Array.replicate n [])
+      let N := 2 ^ x.length
+      let dpBits := Nat.fold N (fun m _ dpBits =>
+        dpBits.push (Nat.fold n (fun i _ rowBits =>
+          if ColorCoding.isReachable dpBits adj m (colors.getD i 0) i then
+            rowBits.setIfInBounds i true
+          else rowBits) (Array.replicate n false))) #[]
+      (dpBits.getD (N - 1) #[]).contains true
+
+/-- `Cslib.Complexity.colorfulPathBool` agrees unconditionally with its compiled implementation
+`Cslib.Complexity.colorfulPathBoolImpl`. -/
+@[csimp]
+theorem colorfulPathBool_eq_colorfulPathBoolImpl : @colorfulPathBool = @colorfulPathBoolImpl := by
+  funext ⟨G, cs, k⟩
+  cases k with
+  | zero => simp [colorfulPathBool, colorfulPathBoolImpl]
+  | succ k =>
+    rcases hres : ColorCoding.indexVertsColorsLoop G.vertices cs #[] #[] ∅ with ⟨verts, cols, idx⟩
+    have ⟨hvd, hidx, hcol⟩ := hres ▸ ColorCoding.indexVertsColorsLoop_spec G cs G.vertices cs []
+      #[] #[] ∅ rfl (fun _ => by simp) rfl (by simp) rfl (by simp)
+    simp only [colorfulPathBoolImpl, Nat.succ_ne_zero, beq_iff_eq, ↓reduceIte]
+    rw [hres]
+    dsimp only at hvd hidx hcol ⊢
+    split_ifs with hkn
+    · simp [colorfulPathBool, ← hvd, Nat.not_le.2 hkn]
+    · have ⟨hdpsz, hdp⟩ := ColorCoding.fold_dpBits_spec hvd hcol
+        (ColorCoding.adjInv_buildAdj G hvd hidx) (2 ^ (k + 1))
+      have hlt := (Nat.sub_lt (Nat.two_pow_pos _) Nat.one_pos).trans_eq hdpsz.symm
+      rw [Bool.eq_iff_iff, colorfulPathBool_eq_true_iff, mem_ColorfulPath_iff,
+        ← ColorCoding.exists_reaches_iff (Nat.succ_pos k), Array.contains_iff_mem,
+        Array.mem_iff_getElem?, Array.getD_eq_getD_getElem?]
+      refine ⟨fun ⟨v, hv⟩ => ?_, fun ⟨i, hi⟩ => by grind [(hdp _ hlt i).1 (by grind)]⟩
+      obtain ⟨i, hvi⟩ := Array.mem_iff_getElem?.1 (Array.mem_toList_iff.1
+        (hvd ▸ Graph.mem_distinctVertices.2 (ColorCoding.reaches_iff.1 hv).1))
+      grind [(hdp _ hlt i).2 ⟨v, hvi, hv⟩]
 
 private theorem computableInPolyTime_colorfulPathPad :
     ComputableInPolyTime

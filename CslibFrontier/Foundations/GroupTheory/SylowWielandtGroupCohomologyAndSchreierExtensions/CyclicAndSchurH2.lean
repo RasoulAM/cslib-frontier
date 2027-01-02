@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 public import Mathlib.Data.ZMod.Basic
 public import Mathlib.GroupTheory.SpecificGroups.Quaternion
 
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Algebra.Group.TypeTags.Finite
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FinCases
@@ -60,6 +61,7 @@ assert_not_exists Complex
 
 namespace Cslib.GroupTheory.SylowAndGroupCohomology
 
+open Cslib.ForMathlib.ZMod (val_add_eq_ite)
 open scoped BigOperators
 
 private abbrev zNat {n : ℕ} (k : ℕ) : Multiplicative (ZMod n) :=
@@ -68,15 +70,6 @@ private abbrev zNat {n : ℕ} (k : ℕ) : Multiplicative (ZMod n) :=
 private abbrev zOne {n : ℕ} : Multiplicative (ZMod n) :=
   Multiplicative.ofAdd (1 : ZMod n)
 
-private lemma zmod_val_add_eq {n : ℕ} [NeZero n] (x y : ZMod n) :
-    (x + y).val = if x.val + y.val < n then x.val + y.val else x.val + y.val - n := by
-  have hx := ZMod.val_lt x
-  have hy := ZMod.val_lt y
-  rw [ZMod.val_add]
-  split_ifs with hlt
-  · exact Nat.mod_eq_of_lt hlt
-  · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-
 private lemma zmod_val_add_one {n : ℕ} [NeZero n] (x : ZMod n) :
     (x + 1).val = if x.val + 1 < n then x.val + 1 else 0 := by
   have hx := ZMod.val_lt x
@@ -84,7 +77,7 @@ private lemma zmod_val_add_one {n : ℕ} [NeZero n] (x : ZMod n) :
   · subst hn1
     have h1 := ZMod.val_lt (x + 1)
     simp [show x.val = 0 by omega, show (x + 1).val = 0 by omega]
-  · rw [zmod_val_add_eq, ZMod.val_one'' (by omega)]
+  · rw [val_add_eq_ite, ZMod.val_one'' (by omega)]
     split_ifs <;> omega
 
 private lemma zNat_mul_zOne {n : ℕ} (k : ℕ) : zNat k * zOne = zNat (n := n) (k + 1) := by
@@ -111,7 +104,7 @@ private lemma zOne_mul_zNat {n : ℕ} (k : ℕ) : zOne * zNat k = zNat (n := n) 
     change ρ g (if y.val + z.val < n then 0 else a) +
         (if x.val + (y + z).val < n then 0 else a) =
       (if (x + y).val + z.val < n then 0 else a) + (if x.val + y.val < n then 0 else a)
-    rw [zmod_val_add_eq x y, zmod_val_add_eq y z]
+    rw [val_add_eq_ite x y, val_add_eq_ite y z]
     have hga : ρ g a = a := ha g
     split_ifs <;> first | omega | simp [hga]
 
@@ -149,7 +142,7 @@ private lemma cyclicNormSum_mem_invariants (ρ : Multiplicative (ZMod n) →* Ad
     induction k with
     | zero => simp [zNat]
     | succ k ih =>
-      rw [← zOne_mul_zNat, map_mul, AddMonoid.End.coe_mul, Function.comp_apply, ih, hact1]
+      rw [← zOne_mul_zNat, map_mul, FunLike.coe_mul_eq_comp, Function.comp_apply, ih, hact1]
   simpa only [zNat, ZMod.natCast_zmod_val, ofAdd_toAdd] using hnat (Multiplicative.toAdd g).val
 
 private lemma cyclicCocycle_eq_std_of_apply_one (ρ : Multiplicative (ZMod n) →* AddMonoid.End A)
@@ -176,7 +169,7 @@ private lemma cyclicCocycle_eq_std_of_apply_one (ρ : Multiplicative (ZMod n) �
         rw [zNat, h1, hk_val]
         simp only [hk1, ↓reduceIte]
       rw [hgk1, map_zero, zero_add] at hc
-      rw [hc, h1 (x + (k : ZMod n)), ih hk x, zmod_val_add_eq, hk_val]
+      rw [hc, h1 (x + (k : ZMod n)), ih hk x, val_add_eq_ite, hk_val]
       split_ifs <;> first | omega | simp
   refine TwoCocycle.ext (funext fun g => funext fun h => ?_)
   simpa only [zNat, ZMod.natCast_zmod_val, ofAdd_toAdd, cyclicStdCocycle] using
@@ -285,13 +278,13 @@ theorem isCoboundary2_cyclicStdCocycle_iff (ρ : Multiplicative (ZMod n) →* Ad
         (∑ j ∈ Finset.range (x + y).val, ρ (zNat j) b) +
         (∑ j ∈ Finset.range x.val, ρ (zNat j) b)
     have hshift : ∀ j : ℕ, ρ g (ρ (zNat j) b) = ρ (zNat (x.val + j)) b := fun j => by
-      rw [← Function.comp_apply (f := ρ g), ← AddMonoid.End.coe_mul, ← map_mul,
+      rw [← Function.comp_apply (f := ρ g), ← FunLike.coe_mul_eq_comp, ← map_mul,
         show g * zNat j = zNat (x.val + j) by simp [zNat, x]]
     have hcat : (∑ j ∈ Finset.range x.val, ρ (zNat j) b) +
         (∑ j ∈ Finset.range y.val, ρ (zNat (x.val + j)) b) =
         ∑ k ∈ Finset.range (x.val + y.val), ρ (zNat k) b :=
       (Finset.sum_range_add (fun k => ρ (zNat k) b) x.val y.val).symm
-    rw [map_sum, Finset.sum_congr rfl (fun j _ => hshift j), zmod_val_add_eq x y]
+    rw [map_sum, Finset.sum_congr rfl (fun j _ => hshift j), val_add_eq_ite x y]
     split_ifs with hlt
     · rw [← add_sub_right_comm, add_comm (∑ j ∈ Finset.range y.val, _), hcat, sub_self]
     · have hcat2 : (∑ k ∈ Finset.range (x.val + y.val), ρ (zNat k) b) =
@@ -313,7 +306,7 @@ realizing `DihedralGroup 4` (`D_8`). -/
   map_one_left _ := zero_mul _
   map_one_right _ := mul_zero _
   cocycle_eq u v w := by
-    simp only [one_apply, AddMonoid.End.coe_one, id_eq, toAdd_mul, Prod.fst_add,
+    simp only [one_apply, FunLike.coe_one_eq_id, id_eq, toAdd_mul, Prod.fst_add,
       Prod.snd_add]
     ring
 
@@ -328,7 +321,7 @@ realizing `QuaternionGroup 2` (`Q_8`). -/
   map_one_left _ := by simp
   map_one_right _ := by simp
   cocycle_eq u v w := by
-    simp only [one_apply, AddMonoid.End.coe_one, id_eq, toAdd_mul, Prod.fst_add,
+    simp only [one_apply, FunLike.coe_one_eq_id, id_eq, toAdd_mul, Prod.fst_add,
       Prod.snd_add]
     ring
 
@@ -346,7 +339,7 @@ private lemma not_isCoboundary2_of_asym_v4
       Multiplicative.ofAdd (1, 0) * Multiplicative.ofAdd (0, 1) := by decide
   apply hasym
   rw [h1, h2]
-  simp only [coboundary2, one_apply, AddMonoid.End.coe_one, id_eq, hcomm]
+  simp only [coboundary2, one_apply, FunLike.coe_one_eq_id, id_eq, hcomm]
   abel
 
 /-- Schur's `D_8` central `2`-cocycle is not a coboundary (the extension is non-split). -/

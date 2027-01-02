@@ -7,17 +7,19 @@ Authors: Edward Lockhart
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Communication.Protocol
+public import CslibFrontier.Computability.Communication.Protocol.Transcript
 public import Mathlib.Data.Finset.Card
 
 /-!
-# Variable-length alternating round protocols and bit-preserving normalization
+# Variable-length alternating round protocols
 
 This file defines variable-length prefix-free binary message trees (`Cslib.Communication.BitTree`,
 with prefix-free heavy-leaf averaging `Cslib.Communication.BitTree.exists_leaf_subset_card_ge`)
 and deterministic `k`-round strictly alternating two-party protocols
-(`Cslib.Communication.AlternatingProtocol`), together with a bit-preserving bridge
-`Cslib.Communication.AlternatingProtocol.exists_ofProtocol` from `Cslib.Communication.Protocol`.
+(`Cslib.Communication.AlternatingProtocol`). The bridge from
+`Cslib.Communication.Protocol` preserves outputs without increasing the bit budget. With one
+extra round, `Cslib.Communication.AlternatingProtocol.exists_ofProtocol_preserving_word`
+also preserves the full bit transcript and gives every terminal leaf a fixed output label.
 
 ## Relationship to `RoundProtocol` and `Protocol.alternate`
 
@@ -38,9 +40,9 @@ structural guarantees:
   to transmit a variable-length prefix-free binary message (`Cslib.Communication.BitTree`),
   including zero-bit rounds (`BitTree.leaf`). The simulation
   `Cslib.Communication.AlternatingProtocol.exists_ofProtocol` groups consecutive same-speaker moves
-  of any `p : Protocol X Y Z` with `p.depth ≤ k` into a single `BitTree` round and inserts a
-  zero-bit `BitTree.leaf` round on speaker switches (including when `p` begins with a Bob move),
-  yielding `P.comm ≤ p.depth` with no dummy-bit inflation.
+  of any `p : Protocol X Y Z` with `p.depth ≤ k` into single `BitTree` rounds, starting with an
+  empty round if Bob speaks first. It gives `P.comm ≤ p.depth` with no dummy-bit inflation.
+  It can absorb a final bit into the terminal output function when no round is left to send it.
 
 For round-elimination arguments, `Cslib.Communication.AlternatingProtocol.firstNeed` and
 `Cslib.Communication.AlternatingProtocol.secondNeed` expose both regimes separately:
@@ -81,6 +83,11 @@ theorem eval_leaf (a : α) (x : X) : (leaf a : BitTree X α).eval x = a := rfl
 @[simp]
 theorem eval_branch (bit : X → Bool) (t₀ t₁ : BitTree X α) (x : X) :
     (branch bit t₀ t₁).eval x = cond (bit x) (t₁.eval x) (t₀.eval x) := rfl
+
+/-- The sequence of bits sent in this round on local input `x`. -/
+@[expose] def sentBits : BitTree X α → X → List Bool
+  | .leaf _, _ => []
+  | .branch bit t₀ t₁, x => bit x :: cond (bit x) (t₁.sentBits x) (t₀.sentBits x)
 
 /-- Maximum of `f` over all leaves of the tree. -/
 @[expose] def maxWith (f : α → ℕ) : BitTree X α → ℕ
@@ -259,6 +266,18 @@ theorem run_zero (P : AlternatingProtocol X Y Z 0) (x : X) (y : Y) : P.run x y =
 
 theorem run_succ {k : ℕ} (P : AlternatingProtocol X Y Z (k + 1)) (x : X) (y : Y) :
     P.run x y = (BitTree.eval P x).run y x := rfl
+
+/-- Concatenate the messages actually sent, in round order, without recording empty rounds. -/
+@[expose] def sentBits :
+    {X Y : Type u} → {k : ℕ} → AlternatingProtocol X Y Z k → X → Y → List Bool
+  | _, _, 0, _, _, _ => []
+  | _, _, _ + 1, msg, x, y => BitTree.sentBits msg x ++ sentBits (msg.eval x) y x
+
+/-- Every terminal output function is constant, including at the end of unreachable runs. -/
+@[expose] def ConstantOutputs :
+    {X Y : Type u} → {k : ℕ} → AlternatingProtocol X Y Z k → Prop
+  | _, _, 0, out => ∃ z, out = fun _ => z
+  | _, _, _ + 1, msg => msg.All ConstantOutputs
 
 /-- Worst-case total number of bits communicated across all `k` rounds. -/
 @[expose] def comm : {X Y : Type u} → {k : ℕ} → AlternatingProtocol X Y Z k → ℕ
@@ -453,14 +472,14 @@ private theorem ofProtocolAux_spec {Z : Type w} :
       cases s x <;> exact eval_ofProtocolStep_run k (fun q hq hqd ↦ ofProtocolAux k q hq hqd)
         (fun q hq hqd ↦ (ofProtocolAux_spec k q hq hqd).right) _ _ x y
 
-/-- **Bit-preserving alternating-round simulation**: any deterministic bit protocol
+/-- **Bit-budget-preserving alternating-round simulation**: any deterministic bit protocol
 `p : Protocol X Y Z` of depth at most `k` is simulated by a `k`-round `AlternatingProtocol`
 (with `X` speaking first) of total communication `P.comm ≤ p.depth`.
 
 Unlike `Protocol.alternate` (which inserts constant dummy bits and may double the bit count up to
 `2 * p.depth`), this construction groups consecutive same-speaker bit nodes into a single `BitTree`
-round and inserts zero-bit `BitTree.leaf` rounds whenever the speaker switches—including a leading
-zero-bit first-speaker round when `p` starts with a `Protocol.bob` move. -/
+round and adds a leading zero-bit round when `p` starts with a `Protocol.bob` move.
+If the last bit does not fit, the terminal output function may compute it without sending it. -/
 theorem exists_ofProtocol {X Y : Type u} {Z : Type w} (k : ℕ)
     (p : Protocol X Y Z) (hd : p.depth ≤ k) :
     ∃ P : AlternatingProtocol X Y Z k, P.comm ≤ p.depth ∧ ∀ x y, P.run x y = p.run x y := by
@@ -482,6 +501,104 @@ theorem exists_ofProtocol {X Y : Type u} {Z : Type w} (k : ℕ)
       · simpa only [comm, BitTree.maxDepthAdd_leaf, Protocol.depth_swap] using hc
       · intro x y
         simpa only [run, BitTree.eval_leaf, Protocol.run_swap] using hr y x
+
+private theorem ofProtocolStep_word {X Y : Type u} {Z : Type w} (k : ℕ)
+    (rec : ∀ {A B : Type u} (p : Protocol A B Z),
+      notStartsWithBob p → p.depth ≤ k + 1 → AlternatingProtocol A B Z k)
+    (hrec : ∀ {A B : Type u} (p : Protocol A B Z) (hnb : notStartsWithBob p)
+      (hp : p.depth ≤ k + 1), p.depth ≤ k →
+      (rec p hnb hp).ConstantOutputs ∧ ∀ x y, (rec p hnb hp).sentBits x y = p.sentBits x y) :
+    ∀ (p : Protocol X Y Z) (hp : p.depth ≤ k + 1), p.depth ≤ k →
+      (ofProtocolStep k rec p hp).All ConstantOutputs ∧
+        ∀ x y, (ofProtocolStep k rec p hp).sentBits x ++
+          ((ofProtocolStep k rec p hp).eval x).sentBits y x = p.sentBits x y
+  | .output z, _, _ => by
+    obtain ⟨hc, hw⟩ := hrec (Protocol.output z : Protocol Y X Z) trivial
+      (Nat.zero_le _) (Nat.zero_le _)
+    exact ⟨hc, fun x y => hw y x⟩
+  | .bob s p₀ p₁, _, hd => by
+    let p : Protocol X Y Z := .bob s p₀ p₁
+    have hs : p.swap.depth ≤ k := by simpa only [Protocol.depth_swap] using hd
+    obtain ⟨hc, hw⟩ := hrec p.swap trivial (Nat.le_succ_of_le hs) hs
+    exact ⟨hc, fun x y => (hw y x).trans (p.sentBits_swap x y)⟩
+  | .alice s p₀ p₁, hp, hd => by
+    obtain ⟨hc₀, hw₀⟩ := ofProtocolStep_word k rec hrec p₀
+      (by simp only [Protocol.depth_alice] at hp; omega)
+      (by simp only [Protocol.depth_alice] at hd; omega)
+    obtain ⟨hc₁, hw₁⟩ := ofProtocolStep_word k rec hrec p₁
+      (by simp only [Protocol.depth_alice] at hp; omega)
+      (by simp only [Protocol.depth_alice] at hd; omega)
+    refine ⟨⟨hc₀, hc₁⟩, fun x y => ?_⟩
+    simp only [ofProtocolStep, BitTree.sentBits, BitTree.eval_branch, Protocol.sentBits_alice]
+    cases s x <;> simp only [Bool.cond_false, Bool.cond_true, List.cons_append, hw₀, hw₁]
+
+private theorem ofProtocolAux_word {Z : Type w} :
+    ∀ (k : ℕ) {X Y : Type u} (p : Protocol X Y Z) (hnb : notStartsWithBob p)
+      (hp : p.depth ≤ k + 1), p.depth ≤ k →
+      (ofProtocolAux k p hnb hp).ConstantOutputs ∧
+        ∀ x y, (ofProtocolAux k p hnb hp).sentBits x y = p.sentBits x y
+  | 0, _, _, .output z, _, _, _ => ⟨⟨z, rfl⟩, fun _ _ => rfl⟩
+  | 0, _, _, .alice _ _ _, _, _, hd => by simp [Protocol.depth_alice] at hd
+  | _, _, _, .bob _ _ _, hnb, _, _ => hnb.elim
+  | k + 1, X, Y, .output z, _, _, _ => by
+    obtain ⟨hc, hw⟩ := ofProtocolAux_word k (.output z : Protocol Y X Z) trivial
+      (Nat.zero_le _) (Nat.zero_le _)
+    exact ⟨hc, fun x y => hw y x⟩
+  | k + 1, _, _, .alice s p₀ p₁, _, _, hd => by
+    obtain ⟨hc₀, hw₀⟩ := ofProtocolStep_word k (fun q hq hqd => ofProtocolAux k q hq hqd)
+      (fun q hq hqd h => ofProtocolAux_word k q hq hqd h) p₀
+      (by simp only [Protocol.depth_alice] at hd; omega)
+      (by simp only [Protocol.depth_alice] at hd; omega)
+    obtain ⟨hc₁, hw₁⟩ := ofProtocolStep_word k (fun q hq hqd => ofProtocolAux k q hq hqd)
+      (fun q hq hqd h => ofProtocolAux_word k q hq hqd h) p₁
+      (by simp only [Protocol.depth_alice] at hd; omega)
+      (by simp only [Protocol.depth_alice] at hd; omega)
+    refine ⟨⟨hc₀, hc₁⟩, fun x y => ?_⟩
+    simp only [ofProtocolAux, sentBits, BitTree.sentBits, BitTree.eval_branch,
+      Protocol.sentBits_alice]
+    cases s x <;> simp only [Bool.cond_false, Bool.cond_true, List.cons_append, hw₀, hw₁]
+
+/-- Group consecutive bits sent by one player into a single prefix-free message without changing
+any sent bits or outputs. One extra round accommodates an empty first round when Bob starts.
+With that allowance the converter never evaluates an unsent bit in the terminal output. -/
+theorem exists_ofProtocol_preserving_word {X Y : Type u} {Z : Type w} (k : ℕ)
+    (p : Protocol X Y Z) (hd : p.depth ≤ k) :
+    ∃ P : AlternatingProtocol X Y Z (k + 1), P.comm ≤ p.depth ∧ P.ConstantOutputs ∧
+      ∀ x y, P.run x y = p.run x y ∧ P.sentBits x y = p.sentBits x y := by
+  have starts {A B : Type u} (q : Protocol A B Z) (hnb : notStartsWithBob q)
+      (n : ℕ) (hq : q.depth ≤ n) :
+      let P := ofProtocolAux n q hnb (Nat.le_succ_of_le hq)
+      P.comm ≤ q.depth ∧ P.ConstantOutputs ∧
+        ∀ x y, P.run x y = q.run x y ∧ P.sentBits x y = q.sentBits x y := by
+    obtain ⟨hc, hr⟩ := ofProtocolAux_spec n q hnb (Nat.le_succ_of_le hq)
+    obtain ⟨ht, hw⟩ := ofProtocolAux_word n q hnb (Nat.le_succ_of_le hq) hq
+    exact ⟨hc, ht, fun x y => ⟨hr x y, hw x y⟩⟩
+  cases p with
+  | output z =>
+    exact ⟨ofProtocolAux (k + 1) (.output z) trivial (Nat.zero_le _),
+      starts (.output z) trivial _ (Nat.zero_le _)⟩
+  | alice s p₀ p₁ =>
+    have hs := Nat.le_succ_of_le hd
+    exact ⟨ofProtocolAux (k + 1) (.alice s p₀ p₁) trivial (Nat.le_succ_of_le hs),
+      starts (.alice s p₀ p₁) trivial _ hs⟩
+  | bob s p₀ p₁ =>
+    let p : Protocol X Y Z := .bob s p₀ p₁
+    have hs : p.swap.depth ≤ k := by simpa only [Protocol.depth_swap] using hd
+    obtain ⟨hc, ht, hw⟩ := starts p.swap trivial k hs
+    let tail := ofProtocolAux k p.swap trivial (Nat.le_succ_of_le hs)
+    refine ⟨.leaf tail, ?_, ht, fun x y => ?_⟩
+    · simpa only [comm, BitTree.maxDepthAdd_leaf, Protocol.depth_swap] using hc
+    · exact ⟨(hw y x).1.trans (p.run_swap x y), (hw y x).2.trans (p.sentBits_swap x y)⟩
+
+private example :
+    ∃ P : AlternatingProtocol Unit Bool Bool 2,
+      P.ConstantOutputs ∧ ∀ b, P.run () b = b ∧ P.sentBits () b = [b] := by
+  let p : Protocol Unit Bool Bool := .bob id (.output false) (.output true)
+  obtain ⟨P, _, hc, h⟩ := exists_ofProtocol_preserving_word 1 p (by decide)
+  refine ⟨P, hc, fun b => ⟨(h () b).1.trans ?_, (h () b).2.trans ?_⟩⟩
+  · cases b <;> rfl
+  · simp only [p, Protocol.sentBits_bob]
+    cases b <;> rfl
 
 end AlternatingProtocol
 

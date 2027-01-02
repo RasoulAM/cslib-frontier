@@ -84,7 +84,7 @@ theorem coverNumber_univ_fin_one : coverNumber (Set.univ : Set (Fin 1 → Bool))
 
 /-- On one variable, the constant-`true` function has multi-partition `true`-cover number `⊤`. -/
 example : coverNumberFun true (fun _ : Fin 1 → Bool => true) = ⊤ := by
-  simpa only [coverNumberFun, preimage_const_of_mem (mem_singleton true)] using
+  simpa only [coverNumberFun, preimage_const_of_mem (mem_singleton_self true)] using
     coverNumber_univ_fin_one
 
 /-- On two variables over `ℕ`, the infinite diagonal has no finite balanced-rectangle cover, so its

@@ -32,8 +32,8 @@ Defines the novel sub-exponential prime-modulus decision-LWE assumption
 `PrimeLWE.uniformEnsemble`.
 
 Proves:
-* Explicit bit-length bounds for `PrimeLWE.encZMod` and `PrimeLWE.encMatrix`, plus polynomial
-  bit-size of `q κ` under a sub-exponential ratio bound.
+* Explicit bit-length bounds for `PrimeLWE.encZMod`, `PrimeLWE.encZModVec`, and
+  `PrimeLWE.encMatrix`, plus polynomial bit-size of `q κ` under a sub-exponential ratio bound.
 * Implications from `SubExpPrimeDecisionLWE` to `NonuniformlyIndistinguishable` and standard
   uniform-PPT `PrimeDecisionLWE`.
 * Multi-column matrix-secret hybrid (`SubExpPrimeDecisionLWE.matrixSecret`): for any polynomially
@@ -54,7 +54,8 @@ Proves:
 
 ## Main results
 
-* `Cslib.Crypto.PrimeLWE.length_encZMod_le`, `Cslib.Crypto.PrimeLWE.length_encMatrix_le`,
+* `Cslib.Crypto.PrimeLWE.length_encZMod_le`, `Cslib.Crypto.PrimeLWE.length_encZModVec_le`,
+  `Cslib.Crypto.PrimeLWE.length_encMatrix_le`,
   `Cslib.Crypto.PrimeLWE.polynomiallyBounded_encMatrixMaxLen`,
   `Cslib.Crypto.PrimeLWE.polynomiallyBounded_size_of_subExpRatio`: encoding length and modulus
   bit-size bounds.
@@ -106,6 +107,13 @@ theorem length_encZMod_le {q : ℕ} [NeZero q] (a : ZMod q) :
   simp only [encZMod, encZModMaxLen, Function.Embedding.coeFn_mk, length_encIntBin,
     ZMod.cast_eq_val, Int.natAbs_natCast]
   exact Nat.add_le_add_right (Nat.size_le_size (ZMod.val_lt a).le) 1
+
+/-- Every vector `v : Fin k → ZMod q` (for `q ≠ 0`) encodes in at most `encZModVecMaxLen k q`
+bits. -/
+theorem length_encZModVec_le {k q : ℕ} [NeZero q] (v : Fin k → ZMod q) :
+    (encZModVec k q v).length ≤ encZModVecMaxLen k q := by
+  simp only [encZModVec, encZModVecMaxLen, Function.Embedding.coeFn_mk]
+  exact length_encList_le_mul (encZMod q) (by simp) fun a _ => length_encZMod_le a
 
 /-- Every matrix `M : Matrix (Fin rows) (Fin cols) (ZMod q)` encodes in at most
 `encMatrixMaxLen rows cols q` bits. -/

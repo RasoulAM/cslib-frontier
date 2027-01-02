@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.Handshake.NoiseCompiler.SuffixEngine
+import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
@@ -117,7 +118,7 @@ abbrev NoiseFSAdversary (G : Type) (q : ℕ) (K D PSK CTStatic CTEmpty : Type) :
 section ForwardSecrecy
 
 variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
-  [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
+  [AddCommGroup G] [Module (ZMod q) G]
   [Fintype G] [DecidableEq G]
   [Fintype K] [Nonempty K] [DecidableEq K]
   [Fintype D] [Nonempty D] [DecidableEq D]
@@ -125,7 +126,7 @@ variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
   (S : NoiseCompilerScheme G q K D PSK CTStatic CTEmpty)
 
 /-- Passive Forward Secrecy experiment using `evalPattern`. -/
-@[expose] noncomputable def noiseFSExperiment (p : HandshakePattern)
+@[expose] noncomputable def noiseFSExperiment [NeZero q] (p : HandshakePattern)
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) (ideal : Bool) : Experiment := do
   let sI ← $ᵗ ZMod q
   let sR ← $ᵗ ZMod q
@@ -136,16 +137,39 @@ variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
   let keys ← if ideal then $ᵗ (K × K) else pure (S.split stF)
   A ⟨sI, sR, psk, tr, stF.core.handshakeHash, keys⟩
 
-/-- Interactive Forward Secrecy experiment running the full two-party compiler `runPattern`.
-Requires both parties to complete with matching transport keys and handshake hashes; any abort or
-disagreement returns `ideal` so a reject-all or disagreeing scheme cannot collapse both worlds to
-zero advantage. -/
-@[expose] noncomputable def noiseFSInteractiveExperiment (p : HandshakePattern)
+/-- Replacing four independent uniform `ZMod q` scalars by uniform units `(ZMod q)ˣ` shifts any
+continuation law by statistical distance at most `4 / q` when `q` is prime. -/
+private theorem closeTo_units4_bind {q : ℕ} [Fact q.Prime] {β : Type}
+    (k : ZMod q → ZMod q → ZMod q → ZMod q → PMF β) :
+    CloseTo
+      ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+        (PMF.uniformOfFintype (ZMod q)).bind fun b =>
+          (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+            (PMF.uniformOfFintype (ZMod q)).bind fun d => k a b c d)
+      ((PMF.uniformOfFintype (ZMod q)ˣ).bind fun a =>
+        (PMF.uniformOfFintype (ZMod q)ˣ).bind fun b =>
+          (PMF.uniformOfFintype (ZMod q)ˣ).bind fun c =>
+            (PMF.uniformOfFintype (ZMod q)ˣ).bind fun d => k a b c d)
+      (((4 : ℝ≥0) / q : ℝ≥0) : ENNReal) := by
+  have hu := closeTo_uniformOfFintype_zmod_units q
+  have h4 : ((q : ENNReal)⁻¹ + ((q : ENNReal)⁻¹ + ((q : ENNReal)⁻¹ + (q : ENNReal)⁻¹))) =
+      (((4 : ℝ≥0) / q : ℝ≥0) : ENNReal) := by
+    have hq0 : (q : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (Fact.out : q.Prime).ne_zero
+    rw [ENNReal.coe_div hq0, ENNReal.coe_ofNat, ENNReal.coe_natCast, div_eq_mul_inv]
+    ring
+  have h := hu.bind fun a _ => hu.bind fun b _ => hu.bind fun c _ => hu.bind_left (k a b c)
+  simpa only [PMF.bind_map, Function.comp_def, h4] using h
+
+/-- Interactive Forward Secrecy experiment running the full two-party compiler `runPattern` over
+honest unit scalars `(ZMod q)ˣ`. Requires both parties to complete with matching transport keys
+and handshake hashes; any abort or disagreement returns `ideal` so a reject-all or disagreeing
+scheme cannot collapse both worlds to zero advantage. -/
+@[expose] noncomputable def noiseFSInteractiveExperiment [NeZero q] (p : HandshakePattern)
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) (ideal : Bool) : Experiment := do
-  let sI ← $ᵗ ZMod q
-  let sR ← $ᵗ ZMod q
-  let eI ← $ᵗ ZMod q
-  let eR ← $ᵗ ZMod q
+  let sI ← $ᵗ (ZMod q)ˣ
+  let sR ← $ᵗ (ZMod q)ˣ
+  let eI ← $ᵗ (ZMod q)ˣ
+  let eR ← $ᵗ (ZMod q)ˣ
   let psk ← $ᵗ PSK
   let res := S.runPattern p ⟨sI, sR, eI, eR, psk⟩
   match res.initSession, res.respSession with
@@ -157,20 +181,90 @@ zero advantage. -/
       return ideal
   | _, _ => return ideal
 
-omit [Fintype G] [DecidableEq G] [Fintype D] [Nonempty D] [DecidableEq PSK] in
-/-- For every valid pattern `p` under AEAD correctness, the interactive FS experiment has the exact
-same law as `noiseFSExperiment`. -/
-theorem eval_noiseFSInteractiveExperiment_eq (hS : S.aeadStatic.Correct)
-    (hE : S.aeadEmpty.Correct) {p : HandshakePattern} (hp : p.validHandshake = true)
+omit [Fintype G] [Fintype D] [Nonempty D] [DecidableEq PSK] in
+private theorem closeTo_interactivePattern [Fact q.Prime] (hS : S.aeadStatic.Correct)
+    (hE : S.aeadEmpty.Correct) (hg : S.g ≠ 0) {p : HandshakePattern} (hp : p.validHandshake = true)
+    (view : HandshakeKeyBundle q PSK → List (CompiledMessage G CTStatic CTEmpty) → D → K × K →
+      Experiment)
+    (ideal : Bool) :
+    CloseTo
+      (ProbComp.eval (do
+        let sI ← $ᵗ ZMod q
+        let sR ← $ᵗ ZMod q
+        let eI ← $ᵗ ZMod q
+        let eR ← $ᵗ ZMod q
+        let psk ← $ᵗ PSK
+        let (tr, stF) := S.evalPattern p (HandshakeDHInputs.ofScalars S.g ⟨sI, sR, eI, eR, psk⟩)
+        let keys ← if ideal then $ᵗ (K × K) else pure (S.split stF)
+        view ⟨sI, sR, eI, eR, psk⟩ tr stF.core.handshakeHash keys))
+      (ProbComp.eval (do
+        let sI ← $ᵗ (ZMod q)ˣ
+        let sR ← $ᵗ (ZMod q)ˣ
+        let eI ← $ᵗ (ZMod q)ˣ
+        let eR ← $ᵗ (ZMod q)ˣ
+        let psk ← $ᵗ PSK
+        let res := S.runPattern p ⟨sI, sR, eI, eR, psk⟩
+        match res.initSession, res.respSession with
+        | some sessI, some sessR =>
+          if sessI.transportKeys = sessR.transportKeys ∧
+              sessI.handshakeHash = sessR.handshakeHash then
+            let keys ← if ideal then $ᵗ (K × K) else pure sessI.transportKeys
+            view ⟨sI, sR, eI, eR, psk⟩ res.transcript sessI.handshakeHash keys
+          else
+            return ideal
+        | _, _ => return ideal))
+      ↑((4 : ℝ≥0) / (q : ℝ≥0)) := by
+  have hU :
+      ProbComp.eval (do
+        let sI ← $ᵗ (ZMod q)ˣ
+        let sR ← $ᵗ (ZMod q)ˣ
+        let eI ← $ᵗ (ZMod q)ˣ
+        let eR ← $ᵗ (ZMod q)ˣ
+        let psk ← $ᵗ PSK
+        let res := S.runPattern p ⟨sI, sR, eI, eR, psk⟩
+        match res.initSession, res.respSession with
+        | some sessI, some sessR =>
+          if sessI.transportKeys = sessR.transportKeys ∧
+              sessI.handshakeHash = sessR.handshakeHash then
+            let keys ← if ideal then $ᵗ (K × K) else pure sessI.transportKeys
+            view ⟨sI, sR, eI, eR, psk⟩ res.transcript sessI.handshakeHash keys
+          else
+            return ideal
+        | _, _ => return ideal) =
+      (PMF.uniformOfFintype (ZMod q)ˣ).bind fun sI =>
+        (PMF.uniformOfFintype (ZMod q)ˣ).bind fun sR =>
+          (PMF.uniformOfFintype (ZMod q)ˣ).bind fun eI =>
+            (PMF.uniformOfFintype (ZMod q)ˣ).bind fun eR =>
+              (PMF.uniformOfFintype PSK).bind fun psk =>
+                ProbComp.eval (do
+                  let (tr, stF) := S.evalPattern p
+                    (HandshakeDHInputs.ofScalars S.g
+                      ⟨(sI : ZMod q), (sR : ZMod q), (eI : ZMod q), (eR : ZMod q), psk⟩)
+                  let keys ← if ideal then $ᵗ (K × K) else pure (S.split stF)
+                  view ⟨sI, sR, eI, eR, psk⟩ tr stF.core.handshakeHash keys) := by
+    simp only [ProbComp.eval_bind, ProbComp.eval_uniform]
+    peel_binds sI sR eI eR psk
+    obtain ⟨sessI, sessR, hrun, _, _, hhI, hhR, hkI, hkR⟩ := S.runPattern_eq_evalPattern hS hE hp
+      ⟨(sI : ZMod q), (sR : ZMod q), (eI : ZMod q), (eR : ZMod q), psk⟩
+      (HandshakeDHInputs.allNonZero_ofScalars_units hg sI sR eI eR psk)
+    simp only [hrun, hhI, hhR, hkI, hkR, and_self, ↓reduceIte]
+    cases ideal <;> simp only [↓reduceIte, Bool.false_eq_true, evalPattern, evalPatternWith,
+      evalPatternBy]
+  rw [hU]
+  simp only [ProbComp.eval_bind, ProbComp.eval_uniform]
+  exact closeTo_units4_bind _
+
+omit [Fintype G] [Fintype D] [Nonempty D] [DecidableEq PSK] in
+/-- For prime `q` and nonzero generator `S.g ≠ 0`, every valid pattern `p` under AEAD correctness
+has interactive FS law within `4 / q` statistical distance of `noiseFSExperiment`. -/
+theorem closeTo_noiseFSInteractiveExperiment [Fact q.Prime] (hS : S.aeadStatic.Correct)
+    (hE : S.aeadEmpty.Correct) (hg : S.g ≠ 0) {p : HandshakePattern} (hp : p.validHandshake = true)
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) (ideal : Bool) :
-    ProbComp.eval (S.noiseFSInteractiveExperiment p A ideal) =
-      ProbComp.eval (S.noiseFSExperiment p A ideal) := by
-  simp only [noiseFSInteractiveExperiment, noiseFSExperiment, ProbComp.eval_uniform, rhl_inline]
-  peel_binds sI sR eI eR psk
-  obtain ⟨sessI, sessR, hrun, _, _, hhI, hhR, hkI, hkR⟩ :=
-    S.runPattern_eq_evalPattern hS hE hp ⟨sI, sR, eI, eR, psk⟩
-  simp only [hrun, hhI, hhR, hkI, hkR, and_self, ↓reduceIte]
-  cases ideal <;> rfl
+    CloseTo (ProbComp.eval (S.noiseFSExperiment p A ideal))
+      (ProbComp.eval (S.noiseFSInteractiveExperiment p A ideal))
+      ↑((4 : ℝ≥0) / (q : ℝ≥0)) :=
+  S.closeTo_interactivePattern hS hE hg hp
+    (fun k tr h keys => A ⟨k.sI, k.sR, k.psk, tr, h, keys⟩) ideal
 
 /-- Compromised static/PSK context sampler for FS reductions, drawing `(s_i, s_r)` via
 `sampleExp` and `psk` uniformly. -/
@@ -192,7 +286,7 @@ theorem eval_noiseFSInteractiveExperiment_eq (hS : S.aeadStatic.Correct)
     (ZMod q × ZMod q × PSK) → List (CompiledMessage G CTStatic CTEmpty) → D → K × K → Experiment :=
   fun ⟨sI, sR, psk⟩ tr h keys => A ⟨sI, sR, psk, tr, h, keys⟩
 
-omit [NeZero q] [Fintype G] [DecidableEq G] [Fintype K] [Nonempty K] [DecidableEq K]
+omit [Fintype G] [DecidableEq G] [Fintype K] [Nonempty K] [DecidableEq K]
   [Fintype D] [Nonempty D] [DecidableEq D] [Fintype PSK] [Nonempty PSK] [DecidableEq PSK] in
 private theorem fsMkInputs_embedding : S.DHAnchorEmbedding .dhEE S.fsMkInputs where
   ne_psk := by decide
@@ -207,7 +301,7 @@ private theorem fsMkInputs_embedding : S.DHAnchorEmbedding .dhEE S.fsMkInputs wh
   anchor_val _ _ _ _ := rfl
 
 /-- Explicit concrete FS security bound expression for a pattern `p` with `ee` at index `k`. -/
-noncomputable abbrev noiseFSBound (sampleExp : ProbComp (ZMod q)) (δ : ℝ≥0)
+noncomputable abbrev noiseFSBound [NeZero q] (sampleExp : ProbComp (ZMod q)) (δ : ℝ≥0)
     (p : HandshakePattern) (k : ℕ) (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) : ℝ≥0 :=
   (ddhAdvantage q S.g
      (S.dhAnchorToDDH p (fsCtxSampler sampleExp) S.fsMkInputs (fsViewAdapter A) false) +
@@ -238,7 +332,7 @@ DDH on `(e_i, e_r)`, Dual-PRF on `ee`, the inductive post-`ee` PRF suffix chain,
 advantage, plus `8 * δ` exponent-sampling transfer. This is a per-instance concrete reduction step;
 uniform `(1^n, d)` efficiency certificates and `PrimeOrderGroupFamily.DDHDistinguisher.IsPPT`
 witnesses live in `CslibFrontier.Crypto.Protocols.Handshake.NoiseCompiler.Efficiency`. -/
-theorem noiseCompiler_forwardSecrecy_adv_le
+theorem noiseCompiler_forwardSecrecy_adv_le [NeZero q]
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
@@ -272,8 +366,8 @@ theorem noiseCompiler_forwardSecrecy_adv_le
     using [hHop false, hMain, Game.advantage_comm _ _ ▸ hHop true]
 
 /-- Interactive Forward Secrecy reduction bound for any valid `HandshakePattern` `p` with unique
-`ee`. -/
-theorem noiseCompiler_forwardSecrecy_interactive_adv_le
+`ee` over a prime-order group (adds `8 / q` unit-to-`ZMod q` statistical-distance transfer). -/
+theorem noiseCompiler_forwardSecrecy_interactive_adv_le [Fact q.Prime]
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
@@ -284,13 +378,20 @@ theorem noiseCompiler_forwardSecrecy_interactive_adv_le
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) :
     Experiment.advantage (S.noiseFSInteractiveExperiment p A false)
       (S.noiseFSInteractiveExperiment p A true) ≤
-      S.noiseFSBound sampleExp δ p k A := by
-  rw [Experiment.advantage, S.eval_noiseFSInteractiveExperiment_eq hS hE hp A false,
-    S.eval_noiseFSInteractiveExperiment_eq hS hE hp A true]
-  exact S.noiseCompiler_forwardSecrecy_adv_le hg sampleExp hExp p hk hAt hUniq A
+      S.noiseFSBound sampleExp δ p k A + 8 / (q : ℝ≥0) := by
+  have hg0 : S.g ≠ 0 := fun h0 => one_ne_zero (hg.injective (by simp [h0]))
+  have hF := Game.closeTo_iff_advantage_le.mp
+    (S.closeTo_noiseFSInteractiveExperiment hS hE hg0 hp A false)
+  have hT := Game.closeTo_iff_advantage_le.mp
+    (S.closeTo_noiseFSInteractiveExperiment hS hE hg0 hp A true)
+  rw [Experiment.advantage]
+  game_trans [ProbComp.eval (S.noiseFSExperiment p A false),
+    ProbComp.eval (S.noiseFSExperiment p A true)]
+    using [Game.advantage_comm _ _ ▸ hF,
+      S.noiseCompiler_forwardSecrecy_adv_le hg sampleExp hExp p hk hAt hUniq A, hT]
 
 /-- Forward Secrecy instantiation for canonical `Noise_XX` (`ee` at schedule index `0`). -/
-theorem noiseXX_compiler_forwardSecrecy_adv_le
+theorem noiseXX_compiler_forwardSecrecy_adv_le [Fact q.Prime]
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
@@ -298,12 +399,12 @@ theorem noiseXX_compiler_forwardSecrecy_adv_le
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) :
     Experiment.advantage (S.noiseFSInteractiveExperiment noisePatternXX A false)
       (S.noiseFSInteractiveExperiment noisePatternXX A true) ≤
-      S.noiseFSBound sampleExp δ noisePatternXX 0 A :=
+      S.noiseFSBound sampleExp δ noisePatternXX 0 A + 8 / (q : ℝ≥0) :=
   S.noiseCompiler_forwardSecrecy_interactive_adv_le hS hE hg sampleExp hExp
     (by decide) (k := 0) (by decide) (by decide) (by decide) A
 
 /-- Forward Secrecy instantiation for canonical `Noise_IK` (`ee` at schedule index `2`). -/
-theorem noiseIK_compiler_forwardSecrecy_adv_le
+theorem noiseIK_compiler_forwardSecrecy_adv_le [Fact q.Prime]
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
@@ -311,12 +412,12 @@ theorem noiseIK_compiler_forwardSecrecy_adv_le
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) :
     Experiment.advantage (S.noiseFSInteractiveExperiment noisePatternIK A false)
       (S.noiseFSInteractiveExperiment noisePatternIK A true) ≤
-      S.noiseFSBound sampleExp δ noisePatternIK 2 A :=
+      S.noiseFSBound sampleExp δ noisePatternIK 2 A + 8 / (q : ℝ≥0) :=
   S.noiseCompiler_forwardSecrecy_interactive_adv_le hS hE hg sampleExp hExp
     (by decide) (k := 2) (by decide) (by decide) (by decide) A
 
 /-- Forward Secrecy instantiation for canonical `Noise_NK` (`ee` at schedule index `1`). -/
-theorem noiseNK_compiler_forwardSecrecy_adv_le
+theorem noiseNK_compiler_forwardSecrecy_adv_le [Fact q.Prime]
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
@@ -324,12 +425,12 @@ theorem noiseNK_compiler_forwardSecrecy_adv_le
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) :
     Experiment.advantage (S.noiseFSInteractiveExperiment noisePatternNK A false)
       (S.noiseFSInteractiveExperiment noisePatternNK A true) ≤
-      S.noiseFSBound sampleExp δ noisePatternNK 1 A :=
+      S.noiseFSBound sampleExp δ noisePatternNK 1 A + 8 / (q : ℝ≥0) :=
   S.noiseCompiler_forwardSecrecy_interactive_adv_le hS hE hg sampleExp hExp
     (by decide) (k := 1) (by decide) (by decide) (by decide) A
 
 /-- Forward Secrecy instantiation for WireGuard `Noise_IKpsk2` (`ee` at schedule index `4`). -/
-theorem noiseIKpsk2_compiler_forwardSecrecy_adv_le
+theorem noiseIKpsk2_compiler_forwardSecrecy_adv_le [Fact q.Prime]
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
@@ -337,7 +438,7 @@ theorem noiseIKpsk2_compiler_forwardSecrecy_adv_le
     (A : NoiseFSAdversary G q K D PSK CTStatic CTEmpty) :
     Experiment.advantage (S.noiseFSInteractiveExperiment noisePatternIKpsk2 A false)
       (S.noiseFSInteractiveExperiment noisePatternIKpsk2 A true) ≤
-      S.noiseFSBound sampleExp δ noisePatternIKpsk2 4 A :=
+      S.noiseFSBound sampleExp δ noisePatternIKpsk2 4 A + 8 / (q : ℝ≥0) :=
   S.noiseCompiler_forwardSecrecy_interactive_adv_le hS hE hg sampleExp hExp
     (by decide) (k := 4) (by decide) (by decide) (by decide) A
 
@@ -371,7 +472,7 @@ abbrev NoisePSKAdversary (G : Type) (q : ℕ) (K D CTStatic CTEmpty : Type) :=
 section PSKConfidentiality
 
 variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
-  [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
+  [AddCommGroup G] [Module (ZMod q) G]
   [Fintype G] [DecidableEq G]
   [Fintype K] [Nonempty K] [DecidableEq K]
   [Fintype D] [Nonempty D] [DecidableEq D]
@@ -379,7 +480,7 @@ variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
   (S : NoiseCompilerScheme G q K D PSK CTStatic CTEmpty)
 
 /-- DH-assumption-free PSK confidentiality experiment (`evalPattern` form). -/
-@[expose] noncomputable def noisePSKExperiment (p : HandshakePattern)
+@[expose] noncomputable def noisePSKExperiment [NeZero q] (p : HandshakePattern)
     (A : NoisePSKAdversary G q K D CTStatic CTEmpty) (ideal : Bool) : Experiment := do
   let sI ← $ᵗ ZMod q
   let sR ← $ᵗ ZMod q
@@ -390,16 +491,16 @@ variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
   let keys ← if ideal then $ᵗ (K × K) else pure (S.split stF)
   A ⟨sI, sR, eI, eR, tr, stF.core.handshakeHash, keys⟩
 
-/-- Interactive DH-assumption-free PSK confidentiality experiment running `runPattern`. Requires
-both parties to complete with matching transport keys and handshake hashes; any abort or
-disagreement returns `ideal` so a reject-all or disagreeing scheme cannot collapse both worlds to
-zero advantage. -/
-@[expose] noncomputable def noisePSKInteractiveExperiment (p : HandshakePattern)
+/-- Interactive DH-assumption-free PSK confidentiality experiment running `runPattern` over
+honest unit scalars `(ZMod q)ˣ`. Requires both parties to complete with matching transport keys
+and handshake hashes; any abort or disagreement returns `ideal` so a reject-all or disagreeing
+scheme cannot collapse both worlds to zero advantage. -/
+@[expose] noncomputable def noisePSKInteractiveExperiment [NeZero q] (p : HandshakePattern)
     (A : NoisePSKAdversary G q K D CTStatic CTEmpty) (ideal : Bool) : Experiment := do
-  let sI ← $ᵗ ZMod q
-  let sR ← $ᵗ ZMod q
-  let eI ← $ᵗ ZMod q
-  let eR ← $ᵗ ZMod q
+  let sI ← $ᵗ (ZMod q)ˣ
+  let sR ← $ᵗ (ZMod q)ˣ
+  let eI ← $ᵗ (ZMod q)ˣ
+  let eR ← $ᵗ (ZMod q)ˣ
   let psk ← $ᵗ PSK
   let res := S.runPattern p ⟨sI, sR, eI, eR, psk⟩
   match res.initSession, res.respSession with
@@ -411,20 +512,17 @@ zero advantage. -/
       return ideal
   | _, _ => return ideal
 
-omit [Fintype G] [DecidableEq G] [Fintype D] [Nonempty D] [DecidableEq PSK] in
-/-- For every valid pattern `p` under AEAD correctness, the interactive PSK experiment has the
-exact same law as `noisePSKExperiment`. -/
-theorem eval_noisePSKInteractiveExperiment_eq (hS : S.aeadStatic.Correct)
-    (hE : S.aeadEmpty.Correct) {p : HandshakePattern} (hp : p.validHandshake = true)
+omit [Fintype G] [Fintype D] [Nonempty D] [DecidableEq PSK] in
+/-- For prime `q` and nonzero generator `S.g ≠ 0`, every valid pattern `p` under AEAD correctness
+has interactive PSK law within `4 / q` statistical distance of `noisePSKExperiment`. -/
+theorem closeTo_noisePSKInteractiveExperiment [Fact q.Prime] (hS : S.aeadStatic.Correct)
+    (hE : S.aeadEmpty.Correct) (hg : S.g ≠ 0) {p : HandshakePattern} (hp : p.validHandshake = true)
     (A : NoisePSKAdversary G q K D CTStatic CTEmpty) (ideal : Bool) :
-    ProbComp.eval (S.noisePSKInteractiveExperiment p A ideal) =
-      ProbComp.eval (S.noisePSKExperiment p A ideal) := by
-  simp only [noisePSKInteractiveExperiment, noisePSKExperiment, ProbComp.eval_uniform, rhl_inline]
-  peel_binds sI sR eI eR psk
-  obtain ⟨sessI, sessR, hrun, _, _, hhI, hhR, hkI, hkR⟩ :=
-    S.runPattern_eq_evalPattern hS hE hp ⟨sI, sR, eI, eR, psk⟩
-  simp only [hrun, hhI, hhR, hkI, hkR, and_self, ↓reduceIte]
-  cases ideal <;> rfl
+    CloseTo (ProbComp.eval (S.noisePSKExperiment p A ideal))
+      (ProbComp.eval (S.noisePSKInteractiveExperiment p A ideal))
+      ↑((4 : ℝ≥0) / (q : ℝ≥0)) :=
+  S.closeTo_interactivePattern hS hE hg hp
+    (fun k tr h keys => A ⟨k.sI, k.sR, k.eI, k.eR, tr, h, keys⟩) ideal
 
 /-- Base sampler for DH-assumption-free PSK reductions: draws all 4 DH scalars via `sampleExp`
 and injects dummy `psk₀` into the overridden `.psk` slot. -/
@@ -468,7 +566,7 @@ KDF security, and `8 * δ` exponent-sampling transfer (zero DH assumptions). Thi
 concrete reduction step; `CslibFrontier.Crypto.Protocols.Handshake.NoiseCompiler.Efficiency`
 provides classical uniform strict oracle-PPT certificates (`isOraclePPTOn_pskToDualPRF`, not
 QPT). -/
-theorem noiseCompiler_psk_confidentiality_adv_le
+theorem noiseCompiler_psk_confidentiality_adv_le [NeZero q]
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (psk₀ : PSK) (p : HandshakePattern) {k : ℕ}
@@ -539,14 +637,15 @@ theorem noiseCompiler_psk_confidentiality_adv_le
       S.suffixStage_zero_adv_le p k (S.pskBase sampleExp psk₀) (pskViewAdapter A) hk,
       Game.advantage_comm _ _ ▸ hToStage true]
 
-omit [Fintype G] [DecidableEq G] [DecidableEq PSK] in
+omit [Fintype G] [DecidableEq PSK] in
 /-- DH-assumption-free PSK confidentiality instantiation for WireGuard `Noise_IKpsk2` (`psk` at
-final schedule index `6`, so `suffixChainAdv = 0`: purely Dual-PRF on `hkdf3` plus `Split` KDF).
+final schedule index `6`, so `suffixChainAdv = 0`: purely Dual-PRF on `hkdf3` plus `Split` KDF,
+plus `8 / q` unit-to-`ZMod q` statistical-distance transfer for prime `q` with `S.g ≠ 0`).
 The companion efficiency witness in
 `CslibFrontier.Crypto.Protocols.Handshake.NoiseCompiler.Efficiency` certifies classical uniform
 strict oracle-PPT rather than QPT. -/
-theorem noiseIKpsk2_psk_confidentiality_adv_le [Finite G]
-    (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
+theorem noiseIKpsk2_psk_confidentiality_adv_le [Fact q.Prime] [Finite G]
+    (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct) (hg : S.g ≠ 0)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (psk₀ : PSK) (A : NoisePSKAdversary G q K D CTStatic CTEmpty) :
@@ -561,15 +660,21 @@ theorem noiseIKpsk2_psk_confidentiality_adv_le [Finite G]
             (pskViewAdapter A) keys)) +
       PRF.advantage (fun psk ck => S.hkdf3 ck psk)
         (S.pskToDualPRF sampleExp psk₀ noisePatternIKpsk2 6 A true) +
-      8 * δ := by
+      8 * δ + 8 / (q : ℝ≥0) := by
   classical
   let _ : Fintype G := Fintype.ofFinite G
-  rw [Experiment.advantage,
-    S.eval_noisePSKInteractiveExperiment_eq hS hE (p := noisePatternIKpsk2) (by decide) A false,
-    S.eval_noisePSKInteractiveExperiment_eq hS hE (p := noisePatternIKpsk2) (by decide) A true]
-  simpa only [show noisePatternIKpsk2.mixSchedule.length - 1 - 6 = 0 by decide, suffixChainAdv,
-    add_zero] using S.noiseCompiler_psk_confidentiality_adv_le sampleExp hExp psk₀
-      noisePatternIKpsk2 (k := 6) (by decide) (by decide) (by decide) A
+  have hF := Game.closeTo_iff_advantage_le.mp
+    (S.closeTo_noisePSKInteractiveExperiment hS hE hg (p := noisePatternIKpsk2) (by decide) A false)
+  have hT := Game.closeTo_iff_advantage_le.mp
+    (S.closeTo_noisePSKInteractiveExperiment hS hE hg (p := noisePatternIKpsk2) (by decide) A true)
+  have hCore := S.noiseCompiler_psk_confidentiality_adv_le sampleExp hExp psk₀
+    noisePatternIKpsk2 (k := 6) (by decide) (by decide) (by decide) A
+  simp only [show noisePatternIKpsk2.mixSchedule.length - 1 - 6 = 0 by decide, suffixChainAdv,
+    add_zero] at hCore
+  rw [Experiment.advantage]
+  game_trans [ProbComp.eval (S.noisePSKExperiment noisePatternIKpsk2 A false),
+    ProbComp.eval (S.noisePSKExperiment noisePatternIKpsk2 A true)]
+    using [Game.advantage_comm _ _ ▸ hF, hCore, hT]
 
 end PSKConfidentiality
 
@@ -1045,13 +1150,16 @@ variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ}
 
 /-- **Defensive Counterexample 1 (`noiseNK_unauthenticated_initiator_counterexample`)**: in
 `Noise_NK` (`← s; ...; → e, es; ← e, ee`), the interactive execution `runPattern` is completely
-independent of the initiator's static private key `s_i` (`s_i` is never read), the responder
-always accepts with `peerStatic = none` for *any* arbitrary unauthenticated initiator key
-`s_fake : ZMod q`, and both sides still derive identical transport keys. This formally separates
-`Noise_NK` from mutually authenticated patterns (`Noise_XX`, `Noise_IK`, `Noise_IKpsk2`). -/
-theorem noiseNK_unauthenticated_initiator_counterexample
-    (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
-    (sI₁ sI₂ sR eI eR : ZMod q) (psk : PSK) :
+independent of the initiator's static private key `s_i` (`s_i` is never read, even when `s_i = 0`),
+the responder always accepts with `peerStatic = none` for *any* arbitrary unauthenticated initiator
+key `s_fake : ZMod q` (given nonzero `ee` and `es` DH outputs, which imply nonzero `sR • g`,
+`eI • g`, and `eR • g`), and both sides still derive identical transport keys. This formally
+separates `Noise_NK` from mutually authenticated patterns (`Noise_XX`, `Noise_IK`,
+`Noise_IKpsk2`). -/
+theorem noiseNK_unauthenticated_initiator_counterexample [DecidableEq G]
+    (hE : S.aeadEmpty.Correct)
+    (sI₁ sI₂ sR eI eR : ZMod q) (psk : PSK)
+    (hee : (eI * eR) • S.g ≠ 0) (hes : (eI * sR) • S.g ≠ 0) :
     S.runPattern noisePatternNK ⟨sI₁, sR, eI, eR, psk⟩ =
       S.runPattern noisePatternNK ⟨sI₂, sR, eI, eR, psk⟩ ∧
     ∃ sessI sessR,
@@ -1060,18 +1168,18 @@ theorem noiseNK_unauthenticated_initiator_counterexample
           (HandshakeDHInputs.ofScalars S.g ⟨sI₁, sR, eI, eR, psk⟩)).1⟩ ∧
       sessR.peerStatic = none ∧
       sessI.transportKeys = sessR.transportKeys := by
-  obtain ⟨sessI, sessR, hrun, _, _, _, _, hkI, hkR⟩ :=
-    S.runPattern_eq_evalPattern hS hE (p := noisePatternNK) (by decide) ⟨sI₁, sR, eI, eR, psk⟩
-  have hSimp : S.runPattern noisePatternNK ⟨sI₁, sR, eI, eR, psk⟩ =
-      S.runPattern noisePatternNK ⟨sI₂, sR, eI, eR, psk⟩ ∧
-      (S.runPattern noisePatternNK ⟨sI₁, sR, eI, eR, psk⟩).respSession.map
-        CompiledSession.peerStatic = some none := by
-    dsimp only [NonceCipher.Correct] at hE
-    simp [runPattern, noisePatternNK, initPreMessagesState, runMessages, writeMessage, readMessage,
-      writeTokens, readTokens, writeToken, readToken, encryptAndHashPayload, decryptAndHashPayload,
-      mixHash, mixKey, HandshakeDHInputs.ofScalars, smul_smul, mul_comm, hE]
-  exact ⟨hSimp.1, sessI, sessR, hrun, Option.some.inj (by simpa [hrun] using hSimp.2),
-    hkI.trans hkR.symm⟩
+  have hne {a b : ZMod q} (hab : (a * b) • S.g ≠ 0) : a • S.g ≠ 0 ∧ b • S.g ≠ 0 :=
+    ⟨fun h => hab (by rw [mul_comm, mul_smul, h, smul_zero]),
+     fun h => hab (by rw [mul_smul, h, smul_zero])⟩
+  have hes' : (sR * eI) • S.g ≠ 0 := by rwa [mul_comm]
+  dsimp only [NonceCipher.Correct] at hE
+  simp [runPattern, evalPattern, evalPatternWith, evalPatternBy, evalMessagesBy, evalMessageBy,
+    evalTokenBy, evalMixStepBy, overrideHandler, applyMixEvent, noisePatternNK,
+    initPreMessagesState, initState, runMessages, writeMessage, readMessage, writeTokens,
+    readTokens, writeToken, readToken, checkedMixKey, encryptAndHashPayload,
+    decryptAndHashPayload, mixHash, mixKey, split, HandshakeDHInputs.ofScalars,
+    HandshakeDHInputs.mixGroupInput, smul_smul, mul_comm, (hne hes).2, (hne hee).1, (hne hee).2,
+    hee, hes', hE]
 
 /-- Explicit passive Forward Secrecy distinguisher against `noisePatternIKNoEE` (which omits `ee`):
 using only the compromised static private keys `(s_i, s_r)` and the public ephemerals `(E_i, E_r)`
@@ -1153,18 +1261,20 @@ theorem noiseIKNoEE_breaks_forwardSecrecy_counterexample
 `writeMessage`/`readMessage` MITM attack on `Noise_XX` when `MixHash` is omitted
 (`SNoMix := { S with mixHashOp := fun h _ => h }`). For any keys `(sI, sR, e₁, eR, psk)` and
 substituted flight-1 ephemeral public key `e₂Pub : G` with `e₁ • g ≠ e₂Pub`,
-`eR • (e₁ • g) = eR • e₂Pub`, and `sR • (e₁ • g) = sR • e₂Pub` (e.g. `eR = sR = 0` in any group,
-or when `8 ∣ q` a Curve25519 low-order cofactor-8 torsion shift `e₂Pub = e₁ • g + T` with clamped
-scalars `8 ∣ eR, sR`), swapping flight 1 from `m₁` to `m₁' = ⟨[.ephemeral e₂Pub], none⟩` completes
-all three `Noise_XX` flights on both parties with identical final `handshakeHash` and identical
-split transport keys. Requires only AEAD correctness (`hS`, `hE`) and imposes no deterministic
+`eR • (e₁ • g) = eR • e₂Pub`, and `sR • (e₁ • g) = sR • e₂Pub` plus nonzero DH outputs `hEE`,
+`hES`, and `hSE` (which imply all five public keys are nonzero; for example, a cofactor-torsion
+shift `e₂Pub = e₁ • g + T` in a composite-order group such as `ZMod 6` or Curve25519 with clamped
+scalars), swapping flight 1 from `m₁` to `m₁' = ⟨[.ephemeral e₂Pub], none⟩` completes all three
+`Noise_XX` flights on both parties with identical final `handshakeHash` and identical split
+transport keys. Requires only AEAD correctness (`hS`, `hE`) and imposes no deterministic
 AD-rejection hypothesis. -/
-theorem noise_omitted_mixHash_mitm_attack
+theorem noise_omitted_mixHash_mitm_attack [DecidableEq G]
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
     (sI sR e₁ eR : ZMod q) (e₂Pub : G) (psk : PSK)
     (hNe : e₁ • S.g ≠ e₂Pub)
     (hCollE : eR • (e₁ • S.g) = eR • e₂Pub)
-    (hCollS : sR • (e₁ • S.g) = sR • e₂Pub) :
+    (hCollS : sR • (e₁ • S.g) = sR • e₂Pub)
+    (hEE : eR • (e₁ • S.g) ≠ 0) (hES : sR • (e₁ • S.g) ≠ 0) (hSE : eR • (sI • S.g) ≠ 0) :
     let SNoMix : NoiseCompilerScheme G q K D PSK CTStatic CTEmpty :=
       { S with mixHashOp := fun h _ => h }
     let f1 : MessagePattern := ⟨.initiator, [.e]⟩
@@ -1185,10 +1295,19 @@ theorem noise_omitted_mixHash_mitm_attack
       SNoMix.split stI₃ = SNoMix.split stR₃ := by
   have hc (a b : ZMod q) : a • (b • S.g) = b • (a • S.g) := by
     rw [smul_smul, smul_smul, mul_comm]
+  have hEE₂ : eR • e₂Pub ≠ 0 := hCollE ▸ hEE
+  have hES₂ : sR • e₂Pub ≠ 0 := hCollS ▸ hES
+  have hSE' : sI • (eR • S.g) ≠ 0 := by rwa [← hc eR sI]
+  have he₁ : e₁ • S.g ≠ 0 := fun h => hEE (by rw [h, smul_zero])
+  have he₂ : e₂Pub ≠ 0 := fun h => hEE₂ (by rw [h, smul_zero])
+  have heR : eR • S.g ≠ 0 := fun h => hEE (by rw [hc, h, smul_zero])
+  have hsR : sR • S.g ≠ 0 := fun h => hES (by rw [hc, h, smul_zero])
+  have hsI : sI • S.g ≠ 0 := fun h => hSE (by rw [h, smul_zero])
   dsimp only [NonceCipher.Correct] at hS hE
-  simp [writeMessage, readMessage, writeTokens, readTokens, writeToken, readToken,
+  simp [writeMessage, readMessage, writeTokens, readTokens, writeToken, readToken, checkedMixKey,
     encryptAndHashStatic, decryptAndHashStatic, encryptAndHashPayload, decryptAndHashPayload,
-    mixHash, mixKey, initState, split, hNe, hc e₁ eR, hCollE, hS, hc e₁ sR, hCollS, hc eR sI, hE]
+    mixHash, mixKey, initState, split, hNe, hc e₁ eR, hCollE, hS, hc e₁ sR, hCollS, hc eR sI, hE,
+    he₁, he₂, heR, hsR, hsI, hEE₂, hES₂, hSE']
 
 /-- **Defensive Counterexample 3b (`noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none`)**:
 with real `MixHash` enabled on `Noise_XX`, Alice's `readMessage` rejects flight 2 (`= none`)
@@ -1198,10 +1317,12 @@ pointwise non-acceptance condition avoids the unsatisfiable universal determinis
 premise `∀ ad₁ ≠ ad₂, decrypt ... = none`, which no correct `NonceCipher` satisfies when
 `|D| > |CTStatic|` (or, for a fixed-tag AEAD with an AD-independent ciphertext body, when
 `|D| > |Tag|`). -/
-theorem noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none
+theorem noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none [DecidableEq G]
     (sI sR e₁ eR : ZMod q) (e₂Pub : G) (psk : PSK)
     (hNe : e₁ • S.g ≠ e₂Pub)
     (hCollE : eR • (e₁ • S.g) = eR • e₂Pub)
+    (hsR : sR • S.g ≠ 0)
+    (hEE : eR • (e₁ • S.g) ≠ 0) (hES : sR • e₂Pub ≠ 0)
     (hReject :
       let h1 (e : G) :=
         (S.encryptAndHashPayload (S.mixHash S.initState (S.encodeGroup e))).2.core.handshakeHash
@@ -1220,13 +1341,17 @@ theorem noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none
       S.readMessage false psk f1 ksR₀ S.initState m₁' = some (ksR₁, stR₁) ∧
       S.writeMessage false psk f2 ksR₁ stR₁ = some (m₂, stR₂) ∧
       S.readMessage false psk f2 ksI₀ stI₁ m₂ = none := by
-  have hEE : e₁ • (eR • S.g) = eR • e₂Pub := by rw [smul_smul, mul_comm, ← smul_smul, hCollE]
+  have hEE' : e₁ • (eR • S.g) = eR • e₂Pub := by rw [smul_smul, mul_comm, ← smul_smul, hCollE]
+  have hEE₂ : eR • e₂Pub ≠ 0 := hCollE ▸ hEE
+  have he₁ : e₁ • S.g ≠ 0 := fun h => hEE (by rw [h, smul_zero])
+  have he₂ : e₂Pub ≠ 0 := fun h => hEE₂ (by rw [h, smul_zero])
+  have heR : eR • S.g ≠ 0 := fun h => hEE₂ (by rw [← hEE', h, smul_zero])
   cases hp : S.hashEmptyPlainPayload <;> (
     simp only [encryptAndHashPayload, mixHash, initState, hp, hCollE, ↓reduceIte,
       Bool.false_eq_true] at hReject
-    simp [writeMessage, readMessage, writeTokens, readTokens, writeToken, readToken,
+    simp [writeMessage, readMessage, writeTokens, readTokens, writeToken, readToken, checkedMixKey,
       encryptAndHashStatic, decryptAndHashStatic, encryptAndHashPayload, decryptAndHashPayload,
-      mixHash, mixKey, initState, hp, hNe, hEE, hReject])
+      mixHash, mixKey, initState, hp, hNe, hEE', hEE₂, he₁, he₂, heR, hsR, hES, hReject])
 
 end DefensiveCounterexamples
 
@@ -1255,8 +1380,9 @@ private def rejectAllNoiseScheme :
   encodeCTEmpty _ := []
 
 private theorem rejectAll_adv_eq_one (p : HandshakePattern)
-    (hnone : ∀ keys : HandshakeKeyBundle 7 Unit,
-      (rejectAllNoiseScheme.runPattern p keys).initSession = none) :
+    (hnone : ∀ sI sR eI eR : (ZMod 7)ˣ,
+      (rejectAllNoiseScheme.runPattern p
+        ⟨(sI : ZMod 7), (sR : ZMod 7), (eI : ZMod 7), (eR : ZMod 7), ()⟩).initSession = none) :
     (∀ A, Experiment.advantage
         (rejectAllNoiseScheme.noiseFSInteractiveExperiment p A false)
         (rejectAllNoiseScheme.noiseFSInteractiveExperiment p A true) = 1) ∧
@@ -1285,25 +1411,28 @@ private example :
     (∀ A, Experiment.advantage
         (rejectAllNoiseScheme.noisePSKInteractiveExperiment noisePatternIKpsk2 A false)
         (rejectAllNoiseScheme.noisePSKInteractiveExperiment noisePatternIKpsk2 A true) = 1) := by
-  have h1 := rejectAll_adv_eq_one noisePatternIKNoEE (fun keys => by
+  have hu : ∀ a : (ZMod 7)ˣ, (a : ZMod 7) ≠ 0 := fun a h =>
+    (by decide : (1 : ZMod 7) ≠ 0) (by simpa [h] using a.mul_inv.symm)
+  have h1 := rejectAll_adv_eq_one noisePatternIKNoEE (fun sI sR eI eR => by
     simp [runPattern, initPreMessagesState, initState, runMessages, writeMessage, readMessage,
-      writeTokens, readTokens, writeToken, readToken, encryptAndHashStatic, decryptAndHashStatic,
-      encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey, HandshakeDHInputs.ofScalars,
-      noisePatternIKNoEE, rejectAllNoiseScheme, rejectAllCipher])
-  have h2 := rejectAll_adv_eq_one noisePatternXX (fun keys => by
+      writeTokens, readTokens, writeToken, readToken, checkedMixKey, encryptAndHashStatic,
+      decryptAndHashStatic, encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey,
+      HandshakeDHInputs.ofScalars, noisePatternIKNoEE, rejectAllNoiseScheme, rejectAllCipher, hu])
+  have h2 := rejectAll_adv_eq_one noisePatternXX (fun sI sR eI eR => by
     simp [runPattern, initPreMessagesState, initState, runMessages, writeMessage, readMessage,
-      writeTokens, readTokens, writeToken, readToken, encryptAndHashStatic, decryptAndHashStatic,
-      encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey, HandshakeDHInputs.ofScalars,
-      noisePatternXX, rejectAllNoiseScheme, rejectAllCipher])
-  have h3 := rejectAll_adv_eq_one noisePatternIKpsk2 (fun keys => by
+      writeTokens, readTokens, writeToken, readToken, checkedMixKey, encryptAndHashStatic,
+      decryptAndHashStatic, encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey,
+      HandshakeDHInputs.ofScalars, noisePatternXX, rejectAllNoiseScheme, rejectAllCipher, hu])
+  have h3 := rejectAll_adv_eq_one noisePatternIKpsk2 (fun sI sR eI eR => by
     simp [runPattern, initPreMessagesState, initState, runMessages, writeMessage, readMessage,
-      writeTokens, readTokens, writeToken, readToken, encryptAndHashStatic, decryptAndHashStatic,
-      encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey, mixKeyAndHash,
-      HandshakeDHInputs.ofScalars, noisePatternIKpsk2, rejectAllNoiseScheme, rejectAllCipher])
+      writeTokens, readTokens, writeToken, readToken, checkedMixKey, encryptAndHashStatic,
+      decryptAndHashStatic, encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey,
+      mixKeyAndHash, HandshakeDHInputs.ofScalars, noisePatternIKpsk2, rejectAllNoiseScheme,
+      rejectAllCipher, hu])
   exact ⟨h1.1, h2.1, h3.2⟩
 
 private def compressingTagNoiseScheme :
-    NoiseCompilerScheme (ZMod 3) 3 Bool (Fin 16) Bool (ZMod 3 × Bool) Bool where
+    NoiseCompilerScheme (ZMod 6) 6 Bool (Fin 16) Bool (ZMod 6 × Bool) Bool where
   g := 1
   initChainingKey := false
   initHash := 0
@@ -1323,13 +1452,15 @@ private def compressingTagNoiseScheme :
   encodeCTStatic c := [⟨c.1.val, lt_trans c.1.val_lt (by decide)⟩]
   encodeCTEmpty c := [if c then 1 else 0]
 
-/-- Compressing-tag boundary witness (`|CTStatic| = 6 < 16 = |D|`): universal deterministic AD
-rejection is false, yet `noise_omitted_mixHash_mitm_attack` completes the omitted-`MixHash` MITM,
-`noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none` holds on a non-colliding parity pair
-(`e₁ = 1`, `e₂Pub = 2`), and flight 2 is accepted on a tag-colliding pair (`e₁ = 0`, `e₂Pub = 2`)
-despite distinct flight-1 hashes (`stI₁.core.handshakeHash ≠ stR₁.core.handshakeHash`). -/
+/-- Compressing-tag boundary witness (`|CTStatic| = 12 < 16 = |D|` on `ZMod 6`): universal
+deterministic AD rejection is false, yet `noise_omitted_mixHash_mitm_attack` completes the
+omitted-`MixHash` MITM with nonzero cofactor-torsion DH outputs (`sR = eR = 2`, `e₁ = 1`,
+`e₂Pub = 4`), `noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none` rejects on that
+non-colliding parity pair, and flight 2 is accepted on a nonzero tag-colliding torsion pair
+(`sR = eR = 3`, `e₁ = 1`, `e₂Pub = 3`) despite distinct flight-1 hashes
+(`stI₁.core.handshakeHash ≠ stR₁.core.handshakeHash`). -/
 private example :
-    Fintype.card (ZMod 3 × Bool) < Fintype.card (Fin 16) ∧
+    Fintype.card (ZMod 6 × Bool) < Fintype.card (Fin 16) ∧
     ¬ (∀ k pt ad₁ ad₂ n, ad₁ ≠ ad₂ →
         compressingTagNoiseScheme.aeadStatic.decrypt k
           (compressingTagNoiseScheme.aeadStatic.encrypt k pt ad₁ n) ad₂ n = none) ∧
@@ -1337,9 +1468,9 @@ private example :
      let f1 : MessagePattern := ⟨.initiator, [.e]⟩
      let f2 : MessagePattern := ⟨.responder, [.e, .ee, .s, .es]⟩
      let f3 : MessagePattern := ⟨.initiator, [.s, .se]⟩
-     let ksI₀ : PartyKeyState (ZMod 3) 3 := ⟨1, 1, none, none⟩
-     let ksR₀ : PartyKeyState (ZMod 3) 3 := ⟨0, 0, none, none⟩
-     let m₁' : CompiledMessage (ZMod 3) (ZMod 3 × Bool) Bool := ⟨[.ephemeral 2], none⟩
+     let ksI₀ : PartyKeyState (ZMod 6) 6 := ⟨1, 1, none, none⟩
+     let ksR₀ : PartyKeyState (ZMod 6) 6 := ⟨2, 2, none, none⟩
+     let m₁' : CompiledMessage (ZMod 6) (ZMod 6 × Bool) Bool := ⟨[.ephemeral 4], none⟩
      ∃ m₁ m₂ m₃ stI₁ ksR₁ stR₁ stR₂ ksI₂ stI₂ stI₃ ksR₃ stR₃,
        m₁ ≠ m₁' ∧
        SNoMix.writeMessage false false f1 ksI₀ SNoMix.initState = some (m₁, stI₁) ∧
@@ -1352,9 +1483,9 @@ private example :
        SNoMix.split stI₃ = SNoMix.split stR₃) ∧
     (let f1 : MessagePattern := ⟨.initiator, [.e]⟩
      let f2 : MessagePattern := ⟨.responder, [.e, .ee, .s, .es]⟩
-     let ksI₀ : PartyKeyState (ZMod 3) 3 := ⟨1, 1, none, none⟩
-     let ksR₀ : PartyKeyState (ZMod 3) 3 := ⟨0, 0, none, none⟩
-     let m₁' : CompiledMessage (ZMod 3) (ZMod 3 × Bool) Bool := ⟨[.ephemeral 2], none⟩
+     let ksI₀ : PartyKeyState (ZMod 6) 6 := ⟨1, 1, none, none⟩
+     let ksR₀ : PartyKeyState (ZMod 6) 6 := ⟨2, 2, none, none⟩
+     let m₁' : CompiledMessage (ZMod 6) (ZMod 6 × Bool) Bool := ⟨[.ephemeral 4], none⟩
      ∃ m₁ m₂ stI₁ ksR₁ stR₁ stR₂,
        m₁ ≠ m₁' ∧
        compressingTagNoiseScheme.writeMessage false false f1 ksI₀
@@ -1365,9 +1496,9 @@ private example :
        compressingTagNoiseScheme.readMessage false false f2 ksI₀ stI₁ m₂ = none) ∧
     (let f1 : MessagePattern := ⟨.initiator, [.e]⟩
      let f2 : MessagePattern := ⟨.responder, [.e, .ee, .s, .es]⟩
-     let ksI₀ : PartyKeyState (ZMod 3) 3 := ⟨1, 0, none, none⟩
-     let ksR₀ : PartyKeyState (ZMod 3) 3 := ⟨0, 0, none, none⟩
-     let m₁' : CompiledMessage (ZMod 3) (ZMod 3 × Bool) Bool := ⟨[.ephemeral 2], none⟩
+     let ksI₀ : PartyKeyState (ZMod 6) 6 := ⟨1, 1, none, none⟩
+     let ksR₀ : PartyKeyState (ZMod 6) 6 := ⟨3, 3, none, none⟩
+     let m₁' : CompiledMessage (ZMod 6) (ZMod 6 × Bool) Bool := ⟨[.ephemeral 3], none⟩
      (match compressingTagNoiseScheme.writeMessage false false f1 ksI₀
               compressingTagNoiseScheme.initState,
             compressingTagNoiseScheme.readMessage false false f1 ksR₀
@@ -1380,16 +1511,19 @@ private example :
         | none => false
       | _, _ => false) = true) := by
   have hS : compressingTagNoiseScheme.aeadStatic.Correct := by
-    intro k pt ad n; simp [compressingTagNoiseScheme]
+    intro k pt ad n
+    simp [compressingTagNoiseScheme]
   have hE : compressingTagNoiseScheme.aeadEmpty.Correct := by
-    intro k pt ad n; cases pt; simp [compressingTagNoiseScheme]
+    intro k pt ad n
+    cases pt
+    simp [compressingTagNoiseScheme]
   refine ⟨by decide, fun h => by
       have hc := h false 0 0 2 0 (by decide)
       simp [compressingTagNoiseScheme] at hc,
-    compressingTagNoiseScheme.noise_omitted_mixHash_mitm_attack hS hE 1 0 1 0 2 false
-      (by decide) (by decide) (by decide),
-    compressingTagNoiseScheme.noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none 1 0 1 0 2
-      false (by decide) (by decide) (by decide),
+    compressingTagNoiseScheme.noise_omitted_mixHash_mitm_attack hS hE 1 2 1 2 4 false
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+    compressingTagNoiseScheme.noise_mixHash_rejects_flight1_swap_of_decrypt_eq_none 1 2 1 2 4
+      false (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
     by decide⟩
 
 end BoundaryWitnesses

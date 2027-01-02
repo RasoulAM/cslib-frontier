@@ -186,7 +186,8 @@ private theorem evalLaurentLastTwo_blow_eq_affine {F E : Type*} [CommRing F] [Co
     MvPolynomial.ringHom_ext (fun _ => by simp [MvPolynomial.shift]) fun k => Fin.lastCases
       (by simp [MvPolynomial.shift])
       (fun i => by
-        simp only [RingHom.coe_comp, AlgHom.toRingHom_eq_coe, Function.comp_apply, RingHom.coe_coe,
+        simp only [RingHom.coe_comp, AlgHom.toRingHom_eq_ofClass,
+          Function.comp_apply, RingHom.coe_ofClass,
           MvPolynomial.shift_X, Fin.lastCases_castSucc, map_zero, add_zero, blowPoly_X_castSucc,
           map_mul, evalLaurentLastTwo_X_castSucc_castSucc, evalLaurentLastTwo_X_castSucc_last,
           evalLaurentLastTwo_X_last, MvPolynomial.map_X, aeval_X]
@@ -413,7 +414,7 @@ private theorem aw_prod_truncTotal_mvHenselRoot {F L : Type u} [Field F] [CharZe
   rw [MvPolynomial.coeff_sum, Finset.sum_range_succ, show g_fn d_u = 0 by simp [g_fn, g_P],
     map_zero, zero_mul, AddMonoidAlgebra.coeff_zero, zero_apply, add_zero,
     ← Fin.sum_univ_eq_sum_range, MvPowerSeries.coeff_truncTotal_eq_ite, MvPowerSeries.coeff_map,
-    AlgHom.toRingHom_eq_coe, RingHom.coe_coe, ← map_zero lift_i, ← apply_ite lift_i,
+    AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, ← map_zero lift_i, ← apply_ite lift_i,
     ← MvPowerSeries.coeff_truncTotal_eq_ite, ← B.sum_repr (P_E.coeff u), map_sum]
   refine sum_congr rfl fun j _ => ?_
   rw [map_smul, Algebra.smul_def, show B j = α ^ (j : ℕ) by simp [B, α, AdjoinRoot.powerBasis'_gen],

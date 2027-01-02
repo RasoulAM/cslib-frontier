@@ -166,6 +166,34 @@ theorem exists_absorbing_of_no_isCEssential {sig : AlgSig} {α : Type*} [Finite 
   exact ⟨t, hCsub, isSubalg_univ A, Set.subset_univ _,
     fun x j _ hx => ht x (Finset.mem_filter.mpr ⟨Finset.mem_univ _, j, hx⟩)⟩
 
+/-- If `S` is a minimal subalgebra with respect to subalgebras containing `C`, and `a, x, y ∈ S`
+satisfy `(x, y) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a}))`, then `(a, a)` belongs to that
+same cross subalgebra. -/
+theorem mem_cross_diag_of_min {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {C S : Set α} (hS : A.IsSubalg S)
+    (hmin : ∀ V : Set α, A.IsSubalg V → C ⊆ V → (V ∩ S).Nonempty → S ⊆ V)
+    {a x y : α} (ha : a ∈ S) (hx : x ∈ S) (hy : y ∈ S)
+    (hxy : (x, y) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a}))) :
+    (a, a) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a})) := by
+  let Rₐ : Set (α × α) := (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a}))
+  have hRₐsub : (A.prod A).IsSubalg Rₐ := isSubalg_subgen _ _
+  have hRₐsymm : ∀ p ∈ Rₐ, p.swap ∈ Rₐ :=
+    subgen_subset (S := Prod.swap ⁻¹' Rₐ) (fun _ f z hz => hRₐsub.op_mem f (Prod.swap ∘ z) hz)
+      fun _ hp => hp.elim (fun h => mem_subgen (Or.inr ⟨h.2, h.1⟩))
+        (fun h => mem_subgen (Or.inl ⟨h.2, h.1⟩))
+  let Fₐ : Set α := {z | (z, a) ∈ Rₐ}
+  let Hₐ : Set α := {z | ∃ w ∈ S, (z, w) ∈ Rₐ}
+  have hCFₐ : C ⊆ Fₐ := fun _ hc => mem_subgen (Or.inr ⟨hc, rfl⟩)
+  have hFₐsub : A.IsSubalg Fₐ := fun _ f z hz => by
+    simpa only [Fₐ, Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
+      hRₐsub.op_mem f (fun l => (z l, a)) hz
+  have hHₐsub : A.IsSubalg Hₐ := fun _ f z hz => by
+    choose w hwS hzw using hz
+    exact ⟨A.op f w, hS.op_mem f w hwS, hRₐsub.op_mem f (fun l => (z l, w l)) hzw⟩
+  obtain ⟨w, hwS, haw⟩ := hmin Hₐ hHₐsub (fun _ hc => ⟨a, ha, hCFₐ hc⟩)
+    ⟨x, ⟨y, hy, hxy⟩, hx⟩ ha
+  exact hmin Fₐ hFₐsub hCFₐ ⟨w, hRₐsymm (a, w) haw, hwS⟩ ha
+
 end
 
 /-- Given a `(k + 1)`-ary absorbing term `t` for a central subuniverse `C` and `3 ≤ k`, no `k`-ary
@@ -208,21 +236,6 @@ theorem not_isCEssential_of_succ_absorbing {sig : AlgSig} {α : Type*}
   have haC : a ∉ C := fun ha =>
     let ⟨i, hi⟩ := hR.2.1 (xs z0) (hxsR z0)
     hi (if hiz : i = z0 then (congrArg (xs z0) hiz).symm ▸ ha else hxsC z0 i hiz)
-  let Rₐ : Set (α × α) := (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a}))
-  have hRₐsub : (A.prod A).IsSubalg Rₐ := isSubalg_subgen _ _
-  have hRₐsymm : ∀ p ∈ Rₐ, p.swap ∈ Rₐ :=
-    subgen_subset (S := Prod.swap ⁻¹' Rₐ) (fun _ f x hx => hRₐsub.op_mem f (Prod.swap ∘ x) hx)
-      fun _ hp => hp.elim (fun h => mem_subgen (Or.inr ⟨h.2, h.1⟩))
-        (fun h => mem_subgen (Or.inl ⟨h.2, h.1⟩))
-  let Fₐ : Set α := {x | (x, a) ∈ Rₐ}
-  let Hₐ : Set α := {x | ∃ y ∈ S0 R, (x, y) ∈ Rₐ}
-  have hCFₐ : C ⊆ Fₐ := fun _ hc => mem_subgen (Or.inr ⟨hc, rfl⟩)
-  have hFₐsub : A.IsSubalg Fₐ := fun _ f y hy => by
-    simpa only [Fₐ, Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
-      hRₐsub.op_mem f (fun l => (y l, a)) hy
-  have hHₐsub : A.IsSubalg Hₐ := fun _ f x hx => by
-    choose y hyS0 hxy using hx
-    exact ⟨A.op f y, hS0sub.op_mem f y hyS0, hRₐsub.op_mem f (fun l => (x l, y l)) hxy⟩
   let idx₁ : Fin (k + 1) → Fin k := Fin.cases z0 id
   let idx₂ : Fin (k + 1) → Fin k := fun ⟨v, _⟩ =>
     match v with | 0 => ⟨1, by omega⟩ | 1 => ⟨2, by omega⟩ | _ + 2 => z0
@@ -247,19 +260,19 @@ theorem not_isCEssential_of_succ_absorbing {sig : AlgSig} {α : Type*}
             simp only [hv, show (1 : ℕ) ≠ 2 by decide, ↓reduceIte]))
         · exact hr (Fin.ext (by dsimp only [idx₂] at hv; simp only [hv, ↓reduceIte]))
         · exact hj (Fin.ext hv)⟩
-  have hmemRₐ : ((A.pow k).eval t (xs ∘ idx₁) z0, (A.pow k).eval t (xs ∘ idx₂) z0) ∈ Rₐ := by
+  have hmemRₐ : ((A.pow k).eval t (xs ∘ idx₁) z0, (A.pow k).eval t (xs ∘ idx₂) z0) ∈
+      (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a})) := by
     have hne {u : Fin k} (hu : u.val ≠ 0) : xs u z0 ∈ C :=
       hxsC _ z0 fun heq => hu (congrArg Fin.val heq.symm)
-    have h := hRₐsub.eval_mem t (x := fun r => (xs (idx₁ r) z0, xs (idx₂ r) z0)) fun r => by
+    have h := (isSubalg_subgen (A.prod A) (({a} ×ˢ C) ∪ (C ×ˢ {a}))).eval_mem t
+      (x := fun r => (xs (idx₁ r) z0, xs (idx₂ r) z0)) fun r => by
       rcases r with ⟨_ | _ | n, _⟩
       · exact mem_subgen (Or.inl ⟨rfl, hne Nat.one_ne_zero⟩)
       · exact mem_subgen (Or.inl ⟨rfl, hne (Nat.succ_ne_zero 1)⟩)
       · exact mem_subgen (Or.inr ⟨hne (Nat.succ_ne_zero n), rfl⟩)
     rw [eval_prod] at h
     simpa only [eval_pi, Function.comp_def] using h
-  obtain ⟨y, hyS0, hay⟩ := hmin Hₐ hHₐsub (fun _ hc => ⟨a, haS0, hCFₐ hc⟩)
-    ⟨_, ⟨_, hy₂S0, hmemRₐ⟩, hy₁S0⟩ haS0
-  exact hC.2 a haC (hmin Fₐ hFₐsub hCFₐ ⟨y, hRₐsymm (a, y) hay, hyS0⟩ haS0)
+  exact hC.2 a haC (mem_cross_diag_of_min hS0sub hmin haS0 hy₁S0 hy₂S0 hmemRₐ)
 
 public section
 

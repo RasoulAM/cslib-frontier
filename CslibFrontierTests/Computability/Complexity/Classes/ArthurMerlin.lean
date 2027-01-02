@@ -9,6 +9,10 @@ module
 
 import CslibFrontier.Computability.Circuit.Boolean.PPoly
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Exp
+import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Games.PolyRounds
+import CslibFrontier.Computability.Complexity.Classes.P.Countable
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.FunPropLists
+import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 
 /-!
 # Arthur-Merlin Concrete Boundary Witnesses
@@ -54,5 +58,62 @@ example : ArthurMerlin.isValidExpPad 1 [] = false := by
   rw [← hx, List.length_nil] at hlen
   have := Nat.one_le_two_pow (n := x.length ^ 1)
   omega
+
+/-- Positive witness for `MATIME`: `MA` coincides with `⋃ k, MATIME (· ^ k)`. -/
+example : MA encBits = ⋃ k, MATIME encBits (· ^ k) := by
+  ext A
+  simp only [Set.mem_iUnion, mem_MA_iff_exists_mem_MATIME]
+
+/-- Sublinear-floor boundary witness for `MATIME`: under the threshold-length verifier convention,
+`MATIME` at `t = 0` already contains `DTIME _ id`, including the non-trivial first-bit language
+`{x : List Bool | x.headD false = true}` under `encList encBool`. -/
+example :
+    DTIME (encList encBool) id ⊆ MATIME (encList encBool) (fun _ => 0) ∧
+    {x : List Bool | x.headD false = true} ∈ MATIME (encList encBool) (fun _ => 0) :=
+  ⟨DTIME_id_subset_MATIME_zero, DTIME_id_subset_MATIME_zero
+    (setOf_mem_DTIME_of_computableInO (ComputableInOWithOutput.headD' (enc := encBool) false)
+      fun _ => le_rfl)⟩
+
+/-- Positive witness for `AMPolyRounds`: on unary polynomial-time round counts, `AMPolyRounds` is
+monotone and contains `P` (in particular `∅ ∈ AMPolyRounds encBits id`). -/
+example :
+    P encBits ⊆ AMPolyRounds encBits id ∧
+    (∅ : Set (List Bool)) ∈ AMPolyRounds encBits id := by
+  have hsub : P encBits ⊆ AMPolyRounds encBits id := by
+    rw [← AMk_zero, AMk_eq_AMPolyRounds]
+    exact AMPolyRounds_mono (fun _ => Nat.zero_le _) ComputableInPolyTime.id'
+  exact ⟨hsub, hsub empty_mem_P⟩
+
+/-- Superpolynomial collapse witness for `AMPolyRounds`: under exact-pattern semantics,
+`AMPolyRounds encBits (fun n => 2 ^ n) = ∅`. -/
+example : AMPolyRounds encBits (fun n => 2 ^ n) = ∅ := by
+  refine AMPolyRounds_eq_empty_of_not_computableInPolyTime fun h => ?_
+  obtain ⟨c, d, hcd⟩ := h.polyBounded_length.exists_le
+  have hpb : PolynomiallyBounded (fun n : ℕ => c * (n + 1) ^ d) := by fun_prop
+  obtain ⟨n, hn⟩ := hpb.eventually_lt_two_pow.exists
+  have hle := hcd n
+  simp only [encUnary_apply, List.length_replicate] at hle
+  omega
+
+/-- Bounded non-poly-time collapse witness for `AMPolyRounds`: there exists `k : ℕ → ℕ` with
+`1 ≤ k n ≤ 2` everywhere such that `AMPolyRounds encBits k = ∅`. -/
+example : ∃ k : ℕ → ℕ, (∀ n, 1 ≤ k n ∧ k n ≤ 2) ∧ AMPolyRounds encBits k = ∅ := by
+  classical
+  obtain ⟨e, he⟩ := (countable_P encUnary).exists_eq_range ⟨∅, empty_mem_P⟩
+  let S : Set ℕ := {n | n ∉ e n}
+  have hS : S ∉ P encUnary := fun h => by
+    obtain ⟨n, hn⟩ := he ▸ h
+    have hmem := congrFun (congrArg Membership.mem hn) n
+    simp only [S, Set.mem_ofPred_eq] at hmem
+    tauto
+  let k : ℕ → ℕ := fun n => if n ∈ S then 2 else 1
+  refine ⟨k, ?_, AMPolyRounds_eq_empty_of_not_computableInPolyTime fun hk => hS ?_⟩
+  · intro n
+    dsimp only [k]
+    split_ifs <;> omega
+  · refine ⟨fun n => decide (k n = 2),
+      ComputableInPolyTime.decide_eq' hk (ComputableInPolyTime.const 2), fun n => ?_⟩
+    simp only [k, decide_eq_true_eq]
+    split_ifs with hn <;> simp [hn]
 
 end Cslib.Tests.ArthurMerlinExp

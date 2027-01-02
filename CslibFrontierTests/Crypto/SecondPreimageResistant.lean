@@ -303,12 +303,12 @@ example :
       shoupComposeEval (fun _ => 2) (fun _ => 2) (fun _ => 1) (fun _ => 3) h 0
         [true, false, false, true, true, false] [true, true, false, true, true] = [true, true] := by
   have : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
-  have hv1 : padicValNat 2 1 = 0 := by
-    rw [Nat.padicValNat_def, multiplicity_eq_zero_of_not_dvd (by decide : ¬ 2 ∣ 1)]
-  have hv2 : padicValNat 2 2 = 1 := by
-    rw [Nat.padicValNat_def, Nat.Prime.multiplicity_self]
-  have hv3 : padicValNat 2 3 = 0 := by
-    rw [Nat.padicValNat_def, multiplicity_eq_zero_of_not_dvd (by decide : ¬ 2 ∣ 3)]
+  have hv1 : trailingZeros 1 = 0 := by
+    rw [trailingZeros_eq_multiplicity, multiplicity_eq_zero_of_not_dvd (by decide : ¬ 2 ∣ 1)]
+  have hv2 : trailingZeros 2 = 1 := by
+    rw [trailingZeros_eq_multiplicity, Nat.Prime.multiplicity_self]
+  have hv3 : trailingZeros 3 = 0 := by
+    rw [trailingZeros_eq_multiplicity, multiplicity_eq_zero_of_not_dvd (by decide : ¬ 2 ∣ 3)]
   refine ⟨by decide, ?_⟩
   dsimp only [shoupComposeEval, shoupCascade, shoupState, shoupStepInput, shoupChunk]
   rw [hv1, hv2, hv3]
@@ -322,7 +322,7 @@ example :
     let T := [false, true, true, false]
     let masks := shoupPackMasks 2 1 3 2 step x T
     shoupStepInput 2 1 masks x 2 (shoupState 2 1 step masks x 1) =
-        BitString.listRow 2 (padicValNat 2 2) T ++ shoupChunk 2 1 2 x ∧
+        BitString.listRow 2 (trailingZeros 2) T ++ shoupChunk 2 1 2 x ∧
       (BitString.uniformList (shoupMasksLen 2 3)).map (shoupPackMasks 2 1 3 2 step x) =
         BitString.uniformList 4 :=
   ⟨shoupStepInput_shoupPackMasks _ (fun _ _ => BitString.length_listXor _ _)

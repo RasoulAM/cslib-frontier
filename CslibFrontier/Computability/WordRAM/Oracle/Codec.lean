@@ -59,7 +59,7 @@ public section
 
 namespace Cslib.WordRAM
 
-open Cslib.ForMathlib.List (length_pos_and_le_of_mem_toChunks length_toChunks length_toChunks_le
+open Cslib.ForMathlib.List (length_pos_and_le_of_mem_toChunks length_toChunks_le
   toChunks_of_ne_nil)
 
 /-! ## Memory slices -/
@@ -177,14 +177,7 @@ theorem packBits_zero (bs : List Bool) : packBits 0 bs = [] := by
 
 @[simp]
 theorem packBits_nil (w : ℕ) : packBits w [] = [] := by
-  unfold packBits
-  split_ifs with hw
-  · rfl
-  · have hwpos : 0 < w := Nat.pos_of_ne_zero hw
-    have hlen : (List.toChunks w ([] : List Bool)).length = 0 := by
-      simpa [Nat.zero_add, Nat.div_eq_of_lt (by omega : w - 1 < w)] using
-        length_toChunks hwpos ([] : List Bool)
-    rw [List.eq_nil_of_length_eq_zero hlen, List.map_nil]
+  simp [packBits]
 
 /-- One-step recursion equation for `packBits` on non-empty bitstrings when `0 < w`. -/
 theorem packBits_cons {w : ℕ} (hw : 0 < w) (b : Bool) (bs : List Bool) :
@@ -214,7 +207,7 @@ theorem packBits_fits (w : ℕ) (bs : List Bool) : ∀ v ∈ packBits w bs, Fits
 /-- Exact packed word count `⌈bs.length / w⌉` when `0 < w`. -/
 theorem length_packBits {w : ℕ} (hw : 0 < w) (bs : List Bool) :
     (packBits w bs).length = (bs.length + w - 1) / w := by
-  simp [packBits, hw.ne', length_toChunks hw]
+  simp [packBits, hw.ne', List.length_toChunks hw]
 
 /-- Packed word count never exceeds the bit length. -/
 theorem length_packBits_le (w : ℕ) (bs : List Bool) : (packBits w bs).length ≤ bs.length := by

@@ -1,23 +1,30 @@
 /-
-Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Copyright (c) 2026 Christian Reitwiessner, Aviv Bar Natan. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Christian Reitwiessner
+Authors: Christian Reitwiessner, Aviv Bar Natan
 -/
 
 module
--- upstream: submitted #1111 @3441fa81
+-- upstream: candidate
 
 public import Cslib.Computability.Machines.Turing.MultiTape.Nondeterministic
+public import CslibFrontier.Init
 
 /-!
-# Output growth along run paths
+# Running paths and output growth
 
-The additions of cslib PR #1111 to
-`Cslib.Computability.Machines.Turing.MultiTape.Nondeterministic`: a step emits at most one symbol,
-so a run path emits at most one symbol per step.
+A running step starts in a nonhalting configuration. Restricting to these steps permits
+exact simulation even when the target machine continues past the source's halt. A step
+emits at most one symbol, so a run path emits at most one symbol per step.
+
+## Main definitions
+
+* `Turing.MultiTapeNTM.runningStepRel`: a machine step starting in a live state.
+* `Turing.MultiTapeNTM.Follows.runningStepHom`: the configuration map on running steps.
 
 ## Main results
 
+* `Turing.MultiTapeNTM.RunPath.exists_running`: truncate a halted path at its first halt.
 * `Turing.MultiTapeNTM.RunPath.length_output_last_le`: a run path emits at most one symbol per
   step.
 -/
@@ -31,6 +38,11 @@ variable {k : ℕ} {State Symbol : Type*} {input : List Symbol}
 namespace MultiTapeNTM
 
 variable {ntm : MultiTapeNTM k Symbol State}
+
+/-- The steps of `ntm` from running configurations: the steps within a run until it halts. -/
+abbrev runningStepRel (ntm : MultiTapeNTM k Symbol State) (input : List Symbol) :
+    SetRel (Cfg k Symbol State input) (Cfg k Symbol State input) :=
+  {(c, c') | ¬c.Halted ∧ ntm.Step c c'}
 
 namespace RunPath
 
@@ -49,7 +61,41 @@ lemma length_output_last_le (p : ntm.RunPath input) :
     simp only [time, RelSeries.last_snoc, RelSeries.head_snoc, RelSeries.snoc_length] at ih ⊢
     lia
 
+/-- A path that ends halted runs from its head to its last configuration in running steps, up to
+its first halted configuration. -/
+lemma exists_running (p : ntm.RunPath input) (h : p.last.Halted) :
+    ∃ q : RelSeries (ntm.runningStepRel input), q.head = p.head ∧ q.last = p.last ∧
+      q.length ≤ p.length ∧ ∀ c ∈ q, c ∈ p := by
+  classical
+  -- cut the path at its first halted configuration
+  have hex : ∃ n, ∃ hn : n < p.length + 1, (p ⟨n, hn⟩).Halted := ⟨p.length, by lia, h⟩
+  obtain ⟨hn, hhalt⟩ := Nat.find_spec hex
+  refine ⟨⟨Nat.find hex, fun i => p ⟨i, by lia⟩, fun i =>
+    ⟨fun hi => Nat.find_min hex i.isLt ⟨_, hi⟩, p.step ⟨i, by lia⟩⟩⟩, rfl,
+    (p.last_eq_of_halted _ hhalt).symm, Nat.lt_succ_iff.mp hn, fun _ ⟨i, hi⟩ => ⟨_, hi⟩⟩
+
 end RunPath
+
+namespace Follows
+
+variable {k' : ℕ} {State' : Type*} {input' : List Symbol} {ntm' : MultiTapeNTM k' Symbol State'}
+  {state : State → State'} {adapter : Adapter k k' Symbol State State'}
+
+/-- **A follower mirrors the running steps.** If `ntm'` follows `ntm`, and `f` sends a configuration
+in state `q` to one in state `state q`, from which `adapter` reads what the configuration reads and
+on which each adapted action acts as the action acts on the configuration, then `f` maps each
+running step of `ntm` to a step of `ntm'`. -/
+@[expose] def runningStepHom (h : ntm'.Follows ntm state adapter)
+    (f : Cfg k Symbol State input → Cfg k' Symbol State' input')
+    (hstate : ∀ c q, c.state = some q → (f c).state = some (state q))
+    (hread : ∀ c, adapter.read (f c).headSymbols = c.headSymbols)
+    (haction : ∀ c action,
+      (adapter.action (f c).headSymbols action).apply (f c) = f (action.apply c)) :
+    (ntm.runningStepRel input).Hom (ntm'.stepRel input') :=
+  ⟨f, fun {c _} ⟨hrunning, hstep⟩ ↦ (Option.ne_none_iff_exists'.mp hrunning).elim fun q hq ↦
+    h.step f hstep (by rw [hq, hstate c q hq]; rfl) (hread c) fun action h ↦ h ▸ haction c action⟩
+
+end Follows
 
 end MultiTapeNTM
 

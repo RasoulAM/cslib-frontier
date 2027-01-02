@@ -375,7 +375,7 @@ theorem closeTo_view_linearShareWord_of_not_accepts {n q N : ℕ} [Fact q.Prime]
       (((linearUniformAccessScheme P).shareDist (uniformOfFintype (LinearKey P))
         (m₁ : ZMod q)).map (encodeShares P ZMod.val)).map (maskShares coal) := by
     rw [hfactor m₀, hfactor m₁,
-      (linearUniformAccessScheme P).viewDist_eq_of_not_authorized (Set.mem_singleton _) hs
+      (linearUniformAccessScheme P).viewDist_eq_of_not_authorized (Set.mem_singleton_self _) hs
         (m₀ : ZMod q) (m₁ : ZMod q)]
   simpa only [two_mul] using h₀.trans (hideal ▸ h₁)
 

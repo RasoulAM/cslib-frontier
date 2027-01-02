@@ -86,7 +86,7 @@ precede the next graph, whose degree is `2 ^ next`. -/
 
 namespace RegisterForms
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
 
 /-- All eight words of the cursor are available in the chosen arithmetic. -/
 structure CursorData (c : α → Cursor) : Prop where
@@ -103,15 +103,16 @@ structure CursorData (c : α → Cursor) : Prop where
 
 /-- The volume and base count suffice even if the lane span itself
 is unavailable. The growth factor is fixed by the shrinking grid. -/
-theorem advanceData (factor j next : ℕ) {c : α → Cursor} {n tail : α → ℕ}
+theorem advanceData [AddMemClass σ (α → ℕ)] [WordModule R A] (factor j next : ℕ)
+    {c : α → Cursor} {n tail : α → ℕ}
     (nodes : Word A n) (volume : Word A fun x => n x * 2 ^ shrinkBits next (tail x))
     (base : Word A fun x => (c x).base) (guesses : Word A fun x => (c x).guesses)
     (cap : Word A fun x => (c x).widthBound) :
     CursorData (A := A) (fun x => advance factor (c x) (n x) j next (tail x)) := by
   obtain ⟨graph, frontier⟩ := advanceGraph j next nodes volume base
   have a := arenaData j (2 ^ next) volume base
-  exact ⟨graph, frontier, a.widths, guesses.add (Word.mul a.motifs (Word.literal 8)),
-    (cap.add (Word.literal 1)).mul (Word.literal factor)⟩
+  exact ⟨graph, frontier, a.widths, guesses.add (Word.mul_right a.motifs (Word.literal 8)),
+    (cap.add (Word.literal 1)).mul_right (Word.literal factor)⟩
 
 end RegisterForms
 

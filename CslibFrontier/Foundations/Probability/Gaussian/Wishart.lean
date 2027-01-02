@@ -13,6 +13,7 @@ public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonalOrder
 import CslibFrontier.Foundations.Probability.Gaussian.PiDensity
 import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Measurable
+import Mathlib.Probability.Distributions.Gaussian.Fernique
 
 /-!
 # Matrix-Gaussian rows and Wishart distributions
@@ -217,6 +218,28 @@ theorem gaussianVec_one :
   rw [gaussianVec, multivariateGaussian_zero_one, ← map_pi_eq_stdGaussian,
     Measure.map_map (by fun_prop) (by fun_prop)]
   simp [Function.comp_def]
+
+/-- Pairwise coordinate products are integrable under `gaussianVec S`. -/
+theorem integrable_mul_gaussianVec (S : Matrix ι ι ℝ) (a b : ι) :
+    Integrable (fun z : ι → ℝ => z a * z b) (gaussianVec S) := by
+  rw [gaussianVec, integrable_map_measure (by fun_prop) (by fun_prop)]
+  have hmem (i : ι) : MemLp (fun x : EuclideanSpace ℝ ι => x i) 2 (multivariateGaussian 0 S) :=
+    IsGaussian.memLp_dual (multivariateGaussian 0 S) (EuclideanSpace.proj i) 2 (by simp)
+  exact (hmem a).integrable_mul (hmem b)
+
+/-- Pairwise coordinate covariance under `gaussianVec S`: `𝔼[z_a z_b] = S a b` for PSD `S`. -/
+theorem integral_mul_gaussianVec {S : Matrix ι ι ℝ} (hS : S.PosSemidef) (a b : ι) :
+    ∫ z : ι → ℝ, z a * z b ∂gaussianVec S = S a b := by
+  rw [gaussianVec, integral_map (by fun_prop) (by fun_prop)]
+  have hmem (i : ι) : MemLp (fun x : EuclideanSpace ℝ ι => x i) 2 (multivariateGaussian 0 S) :=
+    IsGaussian.memLp_dual (multivariateGaussian 0 S) (EuclideanSpace.proj i) 2 (by simp)
+  have hcov := covariance_eval_multivariateGaussian (μ := 0) hS a b
+  rw [covariance_eq_sub (hmem a) (hmem b)] at hcov
+  have h0 (i : ι) : ∫ x : EuclideanSpace ℝ ι, x i ∂multivariateGaussian 0 S = 0 := by
+    have h := (EuclideanSpace.proj (𝕜 := ℝ) i).integral_comp_id_comm
+      (IsGaussian.integrable_id (μ := multivariateGaussian 0 S))
+    simpa [EuclideanSpace.coe_proj] using h
+  simpa [h0 a, h0 b] using hcov
 
 /-- Linear pushforward of a centered Gaussian vector. -/
 theorem gaussianVec_map {S : Matrix ι ι ℝ} (hS : S.PosSemidef) (E : Matrix κ ι ℝ) :

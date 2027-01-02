@@ -15,10 +15,9 @@ import CslibFrontier.Languages.Probabilistic.Norm
 /-!
 # Secret laws and centered-binomial Module-LWE sampling
 
-The existing key/encryption laws accept explicit long-term and ephemeral distributions. Their
-uniform defaults are unchanged. Conditioning the public-key generator on the sampled secret
-retains the correct secret/public-key correlation; forgetting that secret gives exactly the
-existing public encryption view.
+The key/encryption laws take explicit long-term and ephemeral distributions with no uniform
+defaults. Conditioning the public-key generator on the sampled secret retains the correct
+secret/public-key correlation; forgetting that secret gives exactly the public encryption view.
 
 The concrete small-secret instance reuses the centered-binomial program and modular scalar law.
 Nested list sampling has a native strict polynomial-time certificate with unary dimensions and
@@ -35,8 +34,10 @@ margin identifies each sampled integer with the centered lift of its residue.
 * `eval_moduleLWECenteredBinomialRows`, `eval_moduleLWECenteredBinomial_mod`: exact joint laws.
 * `moduleLWECenteredBinomial_inInfNormBound`: centered support bound under the no-wrap margin.
 
-The security reductions in `ModuleEncryption` remain specialized to uniform secrets. These
-sampling results add no small-secret security claim or randomized correctness conclusion.
+The `ModuleLWE.sampleLaw` identities and advantage bounds in `ModuleEncryption` apply to any
+explicit secret and ephemeral laws; this module supplies only the conditioning identities and
+centered-binomial sampling/support lemmas, without asserting a hardness assumption or randomized
+correctness theorem.
 -/
 
 public section

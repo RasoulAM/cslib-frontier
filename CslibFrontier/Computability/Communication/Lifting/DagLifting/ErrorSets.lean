@@ -418,14 +418,16 @@ private noncomputable def stepNodeXPeel (d : ℕ) (hK : 1 ≤ K)
     (out.piece_spec q.val q.property).fixed (q.val.P.card / 2 ^ (10 * K * d))
     (Nat.lt_mul_div_succ q.val.P.card (Nat.two_pow_pos (10 * K * d))) q.val.P Subset.rfl).err
 
-private noncomputable def stepNodeXSet (d : ℕ) (hK : 1 ≤ K)
+/-- Alice errors for a single comparison relative to a previously excluded set. -/
+noncomputable def stepNodeXSet (d : ℕ) (hK : 1 ≤ K)
     (hm : m = 2 ^ (1000 * K)) (a_u : (Fin n → Fin m) → ℤ)
     (prevX : Finset (Fin n → Fin m)) : Finset (Fin n → Fin m) :=
   let out := outerDecomp K (m ^ n / 2 ^ (10 * K * d))
     ((univ : Finset (Fin n → Fin m)) \ prevX)
   out.err ∪ out.pieces.attach.foldr (fun q acc => stepNodeXPeel d hK hm a_u prevX q ∪ acc) ∅
 
-private theorem stepNodeXSet_card_le (d : ℕ) (hK : 1 ≤ K)
+/-- The single-node Alice error bound holds for every prior exclusion. -/
+theorem stepNodeXSet_card_le (d : ℕ) (hK : 1 ≤ K)
     (hm : m = 2 ^ (1000 * K)) (a_u : (Fin n → Fin m) → ℤ)
     (prevX : Finset (Fin n → Fin m)) :
     (stepNodeXSet d hK hm a_u prevX).card * 2 ^ (10 * K * d) ≤ 2 * m ^ n := by
@@ -466,7 +468,8 @@ private theorem stepNodeXSet_card_le (d : ℕ) (hK : 1 ≤ K)
     _ ≤ m ^ n + m ^ n := Nat.add_le_add houtC hinC
     _ = 2 * m ^ n := by ring
 
-private theorem stepNodeXSet_lookup (d : ℕ) (hK : 1 ≤ K)
+/-- A surviving address has a dense maximal piece outside the prior exclusion. -/
+theorem stepNodeXSet_lookup (d : ℕ) (hK : 1 ≤ K)
     (hm : m = 2 ^ (1000 * K)) (a_u : (Fin n → Fin m) → ℤ)
     (prevX : Finset (Fin n → Fin m)) {x : Fin n → Fin m}
     (hxPrev : x ∉ prevX) (hxErr : x ∉ stepNodeXSet d hK hm a_u prevX) :
@@ -492,12 +495,14 @@ private abbrev BobAllows (d : ℕ)
     let p := finProdFinEquiv.symm (t.values i)
     y i.val p.1 = decide (p.2 = 1)
 
-private noncomputable def stepNodeYSet (d : ℕ)
+/-- Bob errors for a single comparison relative to a previously excluded set. -/
+noncomputable def stepNodeYSet (d : ℕ)
     (b_u : (Fin n → Fin m → Bool) → ℤ) (prevY : Finset (Fin n → Fin m → Bool)) :
     Finset (Fin n → Fin m → Bool) :=
   smallTails (univ \ prevY) (BobAllows d) b_u (2 ^ (40 * K * d)) (2 ^ (m * n))
 
-private theorem stepNodeYSet_card_le (d : ℕ) (hn : n ≤ 2 ^ K) (hK : 1 ≤ K)
+/-- The single-node Bob error bound holds for every prior exclusion. -/
+theorem stepNodeYSet_card_le (d : ℕ) (hn : n ≤ 2 ^ K) (hK : 1 ≤ K)
     (hm : m = 2 ^ (1000 * K)) (b_u : (Fin n → Fin m → Bool) → ℤ)
     (prevY : Finset (Fin n → Fin m → Bool)) :
     (stepNodeYSet (K := K) d b_u prevY).card * 2 ^ (18 * K * d) ≤ 2 ^ (m * n) := by
@@ -513,7 +518,8 @@ private theorem stepNodeYSet_card_le (d : ℕ) (hn : n ≤ 2 ^ K) (hK : 1 ≤ K)
   rw [mul_comm]
   exact Nat.le_of_mul_le_mul_left hsum (by positivity)
 
-private theorem stepNodeYSet_lower (d : ℕ)
+/-- A surviving table has a large conditional upper tail outside the prior exclusion. -/
+theorem stepNodeYSet_lower (d : ℕ)
     (b_u : (Fin n → Fin m → Bool) → ℤ) (prevY : Finset (Fin n → Fin m → Bool))
     {I : Finset (Fin n)} {α : Fin n → Fin m} {β : Fin n → Bool} (hI : I.card ≤ d / 46)
     {y : Fin n → Fin m → Bool} (hyPrev : y ∉ prevY)
@@ -542,12 +548,12 @@ structure ErrorPair (n m : ℕ) where
   /-- Cumulative Bob error set. -/
   bob : Finset (Fin n → Fin m → Bool)
 
-variable {φ : CNF (Fin n)}
+variable {φ : CNF (Fin n)} {O : Type} {R : (Fin n → Fin m) → (Fin n → Fin m → Bool) → O → Prop}
 
 /-- Cumulative Alice and Bob error sets accumulated across nodes `0, …, u - 1` of a binary
 `TriangleDag` solving `CnfSearch φ m`. -/
 noncomputable def cumErrors (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
-    (D : TriangleDag (CnfSearch (n := n) φ m) s) : ℕ → ErrorPair n m
+    (D : TriangleDag R s) : ℕ → ErrorPair n m
   | 0 => ⟨∅, ∅⟩
   | u + 1 =>
     let prev := cumErrors d hK hm D u
@@ -558,7 +564,7 @@ noncomputable def cumErrors (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
 
 /-- Both components of `cumErrors` grow monotonically along the topological node index. -/
 theorem cumErrors_mono (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
-    (D : TriangleDag (CnfSearch φ m) s) {u v : ℕ} (huv : u ≤ v) :
+    (D : TriangleDag R s) {u v : ℕ} (huv : u ≤ v) :
     (cumErrors d hK hm D u).alice ⊆ (cumErrors d hK hm D v).alice ∧
       (cumErrors d hK hm D u).bob ⊆ (cumErrors d hK hm D v).bob := by
   induction huv with
@@ -572,7 +578,7 @@ theorem cumErrors_mono (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
 
 /-- Cardinality bounds on the cumulative Alice and Bob error sets after `u` topological steps. -/
 theorem cumErrors_card_le (d : ℕ) (hn : n ≤ 2 ^ K) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
-    (D : TriangleDag (CnfSearch φ m) s) (u : ℕ) :
+    (D : TriangleDag R s) (u : ℕ) :
     (cumErrors d hK hm D u).alice.card * 2 ^ (10 * K * d) ≤ u * (2 * m ^ n) ∧
       (cumErrors d hK hm D u).bob.card * 2 ^ (18 * K * d) ≤ u * 2 ^ (m * n) := by
   induction u with
@@ -623,6 +629,17 @@ theorem stepNodeY_below (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
     simpa [cumErrors, dite_eq_left, u.isLt] using hy
   exact stepNodeYSet_lower (K := K) d (D.bobWeight u) (cumErrors d hK hm D u.val).bob hI
     (fun h => hy' (mem_union_left _ h)) (fun h => hy' (mem_union_right _ h)) hyAllow
+
+
+/-- The cumulative sets include the individual charge for every processed node. -/
+theorem stepNode_subset_cumErrors (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K))
+    (D : TriangleDag R s) (u : Fin s) :
+    stepNodeXSet d hK hm (D.aliceWeight u) (cumErrors d hK hm D u.val).alice ⊆
+        (cumErrors d hK hm D (u.val + 1)).alice ∧
+    stepNodeYSet (K := K) d (D.bobWeight u) (cumErrors d hK hm D u.val).bob ⊆
+        (cumErrors d hK hm D (u.val + 1)).bob := by
+  simp only [cumErrors, dite_eq_left_of_eq_true (eq_true u.isLt)]
+  exact ⟨subset_union_right, subset_union_right⟩
 
 end NodeErrorSets
 

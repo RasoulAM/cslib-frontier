@@ -13,6 +13,7 @@ public import Mathlib.Data.Nat.Prime.Defs
 public import Mathlib.RingTheory.Ideal.Quotient.Basic
 public import Mathlib.RingTheory.Ideal.Span
 
+import CslibFrontier.Foundations.Algebra.BigOperators.GeomSum
 import Mathlib.Algebra.Polynomial.BigOperators
 import Mathlib.Data.Int.GCD
 import Mathlib.Data.Nat.Multiplicity
@@ -326,24 +327,12 @@ section Ramification
 
 variable {p e : ℕ} [hp : Fact p.Prime]
 
-private theorem sum_range_pow_mul {R : Type*} [CommSemiring R] (x : R) (a b : ℕ) :
-    ∑ m ∈ range (a * b), x ^ m =
-      (∑ i ∈ range a, x ^ i) * ∑ j ∈ range b, (x ^ a) ^ j := by
-  induction b with
-  | zero => simp
-  | succ b ih =>
-    rw [Nat.mul_succ, sum_range_add, ih, sum_range_succ, mul_add]
-    congr 1
-    rw [sum_mul]
-    refine sum_congr rfl fun i _ => ?_
-    rw [pow_add, pow_mul, mul_comm (x ^ i)]
-
 omit hp in
 private theorem cycZeta_pow_sum_eq_zero {s : ℕ} (hs : s < e) :
     ∑ r ∈ range (p ^ (e - s)), (cycZeta p (p ^ (e - 1)) ^ p ^ s) ^ r = 0 := by
   have hsplit : p ^ (e - s) = p ^ (e - 1 - s) * p := by
     rw [← pow_succ, show e - 1 - s + 1 = e - s by omega]
-  rw [hsplit, sum_range_pow_mul]
+  rw [hsplit, ForMathlib.Finset.sum_range_mul_pow]
   have hpow : (cycZeta p (p ^ (e - 1)) ^ p ^ s) ^ p ^ (e - 1 - s) =
       cycZeta p (p ^ (e - 1)) ^ p ^ (e - 1) := by
     rw [← pow_mul, ← pow_add, show s + (e - 1 - s) = e - 1 by omega]
@@ -359,11 +348,12 @@ private theorem isUnit_geomSum_cycZeta {s c : ℕ} (hs : s < e) (hc : ¬ p ∣ c
   obtain ⟨b, -, hcb_mod⟩ :=
     Nat.exists_mul_mod_eq_one_of_coprime hcop (one_lt_pow₀ hp.out.one_lt (by omega))
   refine isUnit_iff_exists_inv.mpr ⟨∑ u ∈ range b, (x ^ c) ^ u, ?_⟩
-  rw [← sum_range_pow_mul, ← Nat.div_add_mod (c * b) (p ^ (e - s)), hcb_mod,
+  rw [← ForMathlib.Finset.sum_range_mul_pow, ← Nat.div_add_mod (c * b) (p ^ (e - s)), hcb_mod,
     sum_range_succ', pow_zero]
   have htail : ∑ m ∈ range (p ^ (e - s) * (c * b / p ^ (e - s))), x ^ (m + 1) = 0 := by
     simp_rw [pow_succ']
-    rw [← mul_sum, sum_range_pow_mul, cycZeta_pow_sum_eq_zero hs, zero_mul, mul_zero]
+    rw [← mul_sum, ForMathlib.Finset.sum_range_mul_pow, cycZeta_pow_sum_eq_zero hs, zero_mul,
+      mul_zero]
   rw [htail, zero_add]
 
 private theorem cycZeta_pow_sub_mul_eq_zero {a b : ℕ}

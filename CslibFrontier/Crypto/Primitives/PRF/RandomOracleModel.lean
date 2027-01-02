@@ -12,10 +12,8 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Foundations.Data.BitString.ShortWords
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Languages.Probabilistic.Oracle.Trace
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.PRHL
@@ -199,64 +197,11 @@ private noncomputable def emitKey (encode : Key → X → M) : X ⊕ M → List 
   | .inl _ => []
   | .inr m => (keyOf encode m).toList
 
-/-- The challenger of `answers` that also records the keys named by the `O`-queries. -/
-private noncomputable abbrev tracked (encode : Key → X → M) (f : X → T) (O : M → T) :
-    (q : X ⊕ M) → StateT (List Key) PMF (ROSpec X T M T q) :=
-  OracleComp.traceHandler (answers f O) (fun q _ => emitKey encode q)
-
-/-- Until an `O`-query names the key, the challenger whose oracle is replaced on the points of
-that key by the table `f` answers as the challenger with an independent oracle. -/
-private theorem identicalUntilBad_tracked (hencode : Function.Injective2 encode) (key : Key)
-    (f : X → T) (O : M → T) :
-    ProbOracleComp.IdenticalUntilBad (tracked encode f (Function.extend (encode key) f O))
-      (tracked encode f O) (fun log => key ∈ log) :=
-  (OracleComp.identicalUntilBad_traceHandler _ _ (fun q _ => emitKey encode q) (key ∈ ·)
-    (fun h hk => h hk) fun q _ hq => by
-      cases q with
-      | inl _ => rfl
-      | inr m =>
-        have hm : ¬ ∃ x, encode key x = m := fun ⟨x, hx⟩ =>
-          hq (by simp [emitKey, ← hx, keyOf_encode hencode])
-        dsimp only [answers, OracleComp.sumHandler]
-        rw [Function.extend_apply' _ _ _ hm]).probOracleComp
-
 end Tracking
 
 section Bound
 
-variable {encode : Key → X → M} [Fintype Key]
-
-/-- Averaged over the key, a run that does not depend on the key names it with probability at most
-`Q / |Key|`. -/
-private theorem sum_toOuterMeasure_mem_le (f : X → T) (O : M → T) {α : Type}
-    {A : ProbOracleComp (ROSpec X T M T) α} {Q : ℕ}
-    (hQ : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (Sum.elim (fun _ => 0) (fun _ => 1))) A Q)
-    (c : ℝ≥0∞) :
-    ∑ key : Key, c *
-        (ProbOracleComp.runWith (tracked encode f O) A []).toOuterMeasure {z | key ∈ z.2} ≤
-      Q * c := by
-  classical
-  set P := ProbOracleComp.runWith (tracked encode f O) A []
-  calc ∑ key : Key, c * P.toOuterMeasure {z | key ∈ z.2}
-      = ∑' z, ∑ key : Key, c * Set.indicator {z : α × List Key | key ∈ z.2} P z := by
-        simp_rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
-        exact (Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable).symm
-    _ ≤ ∑' z, P z * (Q * c) := tsum_le_tsum fun z => by
-        simp only [Set.indicator_apply, Set.mem_ofPred_eq, ← List.mem_toFinset, mul_ite, mul_zero,
-          Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const, nsmul_eq_mul]
-        by_cases hz : P z = 0
-        · simp [hz]
-        · have hlen : z.2.toFinset.card ≤ Q := (List.toFinset_card_le _).trans <| by
-            simpa using ProbOracleComp.length_le_of_mem_support_runWith_traceHandler hQ
-              (answers f O) (fun q _ => emitKey encode q)
-              (fun q _ => by cases q with | inl _ => simp [emitKey] | inr m =>
-                cases h : keyOf encode m <;> simp [emitKey, h])
-              ((PMF.mem_support_iff _ _).mpr hz)
-          calc (z.2.toFinset.card : ℝ≥0∞) * (c * P z) ≤ Q * (c * P z) := by gcongr
-            _ = P z * (Q * c) := by ring
-    _ = Q * c := by rw [ENNReal.tsum_mul_right, P.tsum_coe, one_mul]
-
-variable [Nonempty Key]
+variable {encode : Key → X → M} [Fintype Key] [Nonempty Key]
 
 /-- For a fixed table and oracle, replacing the oracle on the points of a uniform key by the table
 changes the adversary's output by at most `Q / |Key|`. -/
@@ -268,28 +213,21 @@ private theorem advantage_bind_extend_le (hencode : Function.Injective2 encode) 
             (answers f (Function.extend (encode key) f O))) A)
         (OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle (answers f O)) A) : ℝ) ≤
       Q / Fintype.card Key := by
-  classical
-  set G1 : Key → PMF Bool := fun key =>
-    OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle
-      (answers f (Function.extend (encode key) f O))) A
-  set G2 : PMF Bool :=
-    OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle (answers f O)) A
-  set bad : Key → ℝ≥0∞ := fun key =>
-    (ProbOracleComp.runWith (tracked encode f O) A []).toOuterMeasure {z | key ∈ z.2}
-  set u := uniformOfFintype Key
-  have hsum : ∑' key, u key * bad key ≤ Q * (Fintype.card Key : ℝ≥0∞)⁻¹ := by
-    rw [tsum_fintype]
-    simp only [u, Cslib.Probability.PMF.uniformOfFintype_apply]
-    exact sum_toOuterMeasure_mem_le (encode := encode) f O hQ _
-  have hadv : (Game.advantage (u.bind G1) G2 : ℝ≥0∞) ≤ Q * (Fintype.card Key : ℝ≥0∞)⁻¹ := by
-    rw [← PMF.bind_const u G2]
-    refine (Game.coe_advantage_bind_le_affine_tsum u G1 _ (b := 0) (c := 1) fun key _ => ?_).trans
-      (by simpa only [zero_add, one_mul] using hsum)
-    have hub := identicalUntilBad_tracked hencode key f O
-    have hclose := (hub.closeTo_run A []).map Prod.fst
-    rw [hub.bad_eq, ProbOracleComp.runWith_traceHandler_map_fst,
-      ProbOracleComp.runWith_traceHandler_map_fst] at hclose
-    simpa only [zero_add, one_mul] using Game.closeTo_iff_coe_advantage_le.mp hclose
+  have hclose := ProbOracleComp.closeTo_bind_uniformOfFintype_interpret_of_emit_notMem
+    (fun key => answers f (Function.extend (encode key) f O)) (answers f O)
+    (fun q _ => emitKey encode q)
+    (fun q _ => by cases q with | inl _ => simp [emitKey] | inr m =>
+      cases h : keyOf encode m <;> simp [emitKey, h])
+    (fun key q _ hq => by
+      cases q with
+      | inl _ => rfl
+      | inr m =>
+        have hm : ¬ ∃ x, encode key x = m := fun ⟨x, hx⟩ =>
+          hq (by simp [emitKey, ← hx, keyOf_encode hencode])
+        dsimp only [answers, OracleComp.sumHandler]
+        rw [Function.extend_apply' _ _ _ hm])
+    hQ
+  have hadv := Game.closeTo_iff_coe_advantage_le.mp hclose
   ennreal_to_real at hadv
   simpa only [div_eq_mul_inv] using hadv
 

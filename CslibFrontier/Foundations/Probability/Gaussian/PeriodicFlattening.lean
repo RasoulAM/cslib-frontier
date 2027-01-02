@@ -12,6 +12,7 @@ public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 import CslibFrontier.Foundations.Analysis.Lattice.QuotientMeasure
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Integral
+import CslibFrontier.Foundations.Probability.Gaussian.MultivariateSum
 import CslibFrontier.Foundations.Probability.Gaussian.Quotient
 import CslibFrontier.Foundations.Probability.Gaussian.Standard
 
@@ -141,20 +142,6 @@ section SublatticeFlattening
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 
-private theorem multivariateGaussian_add_zero {S₁ S₂ : Matrix ι ι ℝ}
-    (h₁ : S₁.PosSemidef) (h₂ : S₂.PosSemidef) :
-    ((multivariateGaussian 0 S₁).prod (multivariateGaussian 0 S₂)).map (fun p => p.1 + p.2) =
-      multivariateGaussian 0 (S₁ + S₂) := by
-  apply Measure.ext_of_charFun
-  ext t
-  change charFun ((multivariateGaussian 0 S₁).conv (multivariateGaussian 0 S₂)) t = _
-  rw [charFun_conv, charFun_multivariateGaussian h₁, charFun_multivariateGaussian h₂,
-    charFun_multivariateGaussian (h₁.add h₂), ← Complex.exp_add]
-  congr 1
-  simp only [inner_zero_right, Complex.ofReal_zero, zero_mul, zero_sub, Matrix.add_mulVec,
-    dotProduct_add, Complex.ofReal_add]
-  ring
-
 /-- Covariance-splitting monotonicity (Paper 4, `State/Flat.lean:near_split`): if `0 ≤ S' ≤ S` and
 shifting a `multivariateGaussian 0 S'` expectation along `v` changes it by at most `C` from every
 base point `a`, then the same bound holds for `multivariateGaussian 0 S`. -/
@@ -173,8 +160,9 @@ theorem abs_integral_add_sub_multivariateGaussian_le_of_le {S S' : Matrix ι ι 
   have hsplit (x : EuclideanSpace ℝ ι) :
       ∫ g, f (x + g) ∂multivariateGaussian 0 S =
         ∫ a, (∫ g, f (a + x + g) ∂multivariateGaussian 0 S') ∂multivariateGaussian 0 (S - S') := by
-    have hmap := congrArg (fun ν => ∫ g, f (x + g) ∂ν) (multivariateGaussian_add_zero hsub hS')
-    rw [sub_add_cancel] at hmap
+    have hmap := congrArg (fun ν => ∫ g, f (x + g) ∂ν)
+      (map_add_multivariateGaussian 0 0 hsub hS')
+    rw [zero_add, sub_add_cancel] at hmap
     rw [← hmap, integral_map (f := fun g => f (x + g)) (by fun_prop)
       (Measurable.aestronglyMeasurable (by fun_prop)), ← integral_prod _ (hint x)]
     exact integral_congr_ae (.of_forall fun p => by
@@ -323,7 +311,7 @@ private example :
   let L : Submodule ℤ ℝ := Submodule.span ℤ (Set.range (Basis.singleton Unit ℝ))
   have hspan : L = Submodule.span ℤ ({(1 : ℝ)} : Set ℝ) := by
     simp only [L, Set.range_unique, Basis.singleton_apply]
-  have h1mem : (1 : ℝ) ∈ L := hspan ▸ Submodule.subset_span (Set.mem_singleton 1)
+  have h1mem : (1 : ℝ) ∈ L := hspan ▸ Submodule.subset_span (Set.mem_singleton_self 1)
   have : DiscreteTopology (LinearMap.BilinForm.dualSubmodule (innerₗ ℝ) L) :=
     ZLattice.discreteTopology_dualSubmodule L
   have : IsZLattice ℝ (LinearMap.BilinForm.dualSubmodule (innerₗ ℝ) L) :=

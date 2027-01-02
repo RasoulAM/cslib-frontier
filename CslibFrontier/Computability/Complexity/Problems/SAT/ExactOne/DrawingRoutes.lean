@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingEndpoints
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.GeometryProfilesCollar
 import Mathlib.Data.List.GetD
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import CslibFrontier.Foundations.Geometry.Orthogonal.Trim
 
@@ -72,12 +71,6 @@ theorem clauseGeometry_incidence_points_bounds {φ : CNF ℕ} {d : Graph.Orthogo
       (profile_prefix_incidence_points_bounds (clauseProfile c) f hf)
   · exact collarRoute_points_bounds _
       (profile_prefix_incidence_points_bounds (clauseProfile c) f hf)
-
-/-- A common translation preserves membership in a closed local square. -/
-theorem inPointBox_translate_iff (c v : Point) (radius : ℕ) (p : ℝ × ℝ) :
-    inPointBox (c + v) radius (p + realPoint v) ↔ inPointBox c radius p := by
-  simp only [inPointBox, Prod.fst_add, Prod.snd_add, realPoint, Int.cast_add]
-  refine and_congr ?_ (and_congr ?_ (and_congr ?_ ?_)) <;> constructor <;> intro <;> linarith
 
 /-- The translated local prefix used by an actual output incidence. -/
 def positiveStem (φ : CNF ℕ) (d : Graph.OrthogonalDrawing) (i : ℕ)

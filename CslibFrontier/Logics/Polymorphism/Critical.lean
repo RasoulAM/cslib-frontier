@@ -164,6 +164,25 @@ theorem IsMeetIrredSubalg.uniqueCover_spec {sig : AlgSig.{w}} {α : Type u} [Fin
         hmin ⟨R', fun {n} => hR'.1 n⟩ (SetLike.coe_ssubset_coe.mp hR'.2)),
     fun R' hR' hRR' => Set.sInter_subset_of_mem ⟨hR', hRR'⟩⟩
 
+/-- Pulling back a meet-irreducible subalgebra along an `IdemAlg` isomorphism preserves
+meet-irreducibility. -/
+theorem IsMeetIrredSubalg.preimage_equiv {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (e : α ≃ β)
+    (he : ∀ {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → α),
+      e (A.op f x) = B.op f (e ∘ x))
+    {R : Set β} (hR : B.IsMeetIrredSubalg R) :
+    A.IsMeetIrredSubalg (e ⁻¹' R) := by
+  have hpre {X : Set α} (h : R = e.symm ⁻¹' X) : e ⁻¹' R = X :=
+    Set.ext fun x => by
+      simpa only [Set.mem_preimage, Equiv.symm_apply_apply] using Set.ext_iff.mp h (e x)
+  exact ⟨hR.1.preimage e he,
+    fun hU => hR.2.1 (e.surjective.preimage_injective (hU.trans Set.preimage_univ.symm)),
+    fun S T hS hT hST => (hR.2.2 (e.symm ⁻¹' S) (e.symm ⁻¹' T)
+      (hS.preimage e.symm (equiv_symm_hom e he))
+      (hT.preimage e.symm (equiv_symm_hom e he)) <| Set.ext fun y => by
+        simpa only [Set.mem_preimage, Equiv.apply_symm_apply, Set.mem_inter_iff] using
+          Set.ext_iff.mp hST (e.symm y)).imp hpre hpre⟩
+
 /-- An indexed relation `R ⊆ ∀ i, α i` is critical for a family `A` of idempotent algebras if it
 is subdirect, meet-irreducible as a subalgebra of `IdemAlg.pi A`, and has no universal coordinate
 relation `conAt R i` (every coordinate is essential). -/
@@ -189,21 +208,8 @@ theorem IsCriticalRel.preimage_piCongr {sig : AlgSig.{w}}
       obtain ⟨j, rfl⟩ := e.surjective i
       simpa only [Φ, Equiv.piCongr_apply_apply, pi_op, Function.comp_def] using
         hg j f fun k => x k j
-  have hΦ_symm_op {n : ℕ} (f : sig.toLanguage.Functions n) (y : Fin n → ∀ i, β₂ i) :
-      Φ.symm ((IdemAlg.pi A₂).op f y) = (IdemAlg.pi A₁).op f (Φ.symm ∘ y) :=
-    Φ.injective <| by
-      have hcomp : Φ ∘ Φ.symm ∘ y = y := funext fun _ => Φ.apply_symm_apply _
-      rw [Φ.apply_symm_apply, hΦ_op, hcomp]
-  obtain ⟨hsub, ⟨hQ_sub, hQ_ne, hQ_mir⟩, hcon⟩ := hQ
-  have hpre {X : Set (∀ j, β₁ j)} (h : Q = Φ.symm ⁻¹' X) : e.piCongr g ⁻¹' Q = X :=
-    Set.ext fun t => by
-      simpa only [Set.mem_preimage, Equiv.symm_apply_apply] using Set.ext_iff.mp h (Φ t)
-  refine ⟨fun j a => ?_, ⟨hQ_sub.preimage Φ hΦ_op,
-    fun hU => hQ_ne (Φ.surjective.preimage_injective (hU.trans Set.preimage_univ.symm)),
-    fun S T hS hT hST => (hQ_mir (Φ.symm ⁻¹' S) (Φ.symm ⁻¹' T)
-      (hS.preimage Φ.symm hΦ_symm_op) (hT.preimage Φ.symm hΦ_symm_op) <| Set.ext fun u => by
-        simpa only [Set.mem_preimage, Equiv.apply_symm_apply, Set.mem_inter_iff] using
-          Set.ext_iff.mp hST ((e.piCongr g).symm u)).imp hpre hpre⟩, fun j hU => ?_⟩
+  obtain ⟨hsub, hQ_mir, hcon⟩ := hQ
+  refine ⟨fun j a => ?_, hQ_mir.preimage_equiv Φ hΦ_op, fun j hU => ?_⟩
   · obtain ⟨u, huQ, huj⟩ := hsub (e j) (g j a)
     exact ⟨Φ.symm u, by rwa [Set.mem_preimage, Equiv.apply_symm_apply],
       (g j).injective <| by

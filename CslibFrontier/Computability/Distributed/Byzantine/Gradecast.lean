@@ -134,7 +134,8 @@ downstream Graded Verifiable Secret Sharing consumer (`GradedSV` / `GradedR`, §
 * `Cslib.Distributed.Byzantine.Gradecast.claim_T1_1`: Claim T1-1 ([FeldmanMicali1997] §5.2, p. 893):
   no honest player sends a message longer than `k` bits in rounds 1–3.
 * `Cslib.Distributed.Byzantine.Gradecast.boundedGradecastHonestBitsSent_le`: honest communication
-  bound `(2 * (univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * k`.
+  bound `(2 * (univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * (k + 1)`
+  (counting `0` bits for silence `none` and `v.length + 1` bits for `some v`).
 * `Cslib.Distributed.Byzantine.Gradecast.boundedGradecastOutput_eq_gradecastOutput_truncate`:
   exact equivalence between per-round truncated Gradecast and `gradecastOutput` on the truncated
   schedule.
@@ -612,71 +613,81 @@ theorem claim_T1_1 {P : Type*} [Fintype P] [DecidableEq P] (k : ℕ) {F : Finset
     exact boundedRound3HonestVote_length_le k F dealer t sched s hv
 
 /-- Total number of bits transmitted by honest parties (`∉ F`) across rounds 1, 2, and 3 of
-message-bounded Gradecast. -/
+message-bounded Gradecast, charging `0` bits for silence (`none`) and `v.length + 1` bits for
+`some v` (one presence bit plus `v.length` payload bits, matching `encOptBits`). -/
 @[expose] def boundedGradecastHonestBitsSent {P : Type*} [Fintype P] [DecidableEq P]
     (k : ℕ) (F : Finset P) (dealer : P) (t : ℕ)
     (sched : GradecastSchedule P (List Bool)) : ℕ :=
-  (if dealer ∈ F then 0 else ∑ i : P, ((round1Inbox F dealer sched i).getD []).length) +
-  ∑ s ∈ Finset.univ \ F, ∑ i : P, ((boundedRound2Sent k F dealer sched s i).getD []).length +
-  ∑ s ∈ Finset.univ \ F, ∑ i : P, ((boundedRound3Sent k F dealer t sched s i).getD []).length
+  (if dealer ∈ F then 0 else
+    ∑ i : P, (round1Inbox F dealer sched i).elim 0 (fun v => v.length + 1)) +
+  (∑ s ∈ Finset.univ \ F,
+    ∑ i : P, (boundedRound2Sent k F dealer sched s i).elim 0 (fun v => v.length + 1)) +
+  (∑ s ∈ Finset.univ \ F,
+    ∑ i : P, (boundedRound3Sent k F dealer t sched s i).elim 0 (fun v => v.length + 1))
 
 /-- Bounded-communication consequence of Claim T1-1: when an honest dealer's input has length at
-most `k`, the total number of bits transmitted by all honest parties across rounds 1–3 is at most
-`(2 * (univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * k`. -/
+most `k`, the total number of bits transmitted by all honest parties across rounds 1-3 (counting
+`0` bits for silence `none` and `v.length + 1` bits for `some v`) is at most
+`(2 * (univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * (k + 1)`. -/
 theorem boundedGradecastHonestBitsSent_le {P : Type*} [Fintype P] [DecidableEq P]
     (k : ℕ) (F : Finset P) (dealer : P) (t : ℕ)
     (sched : GradecastSchedule P (List Bool))
     (hdealerLen : dealer ∉ F → ∀ v, sched.dealerInput = some v → v.length ≤ k) :
     boundedGradecastHonestBitsSent k F dealer t sched ≤
-      (2 * (Finset.univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * k := by
-  have hgetD : ∀ {m : Option (List Bool)}, (∀ v, m = some v → v.length ≤ k) →
-      (m.getD []).length ≤ k := by
+      (2 * (Finset.univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * (k + 1) := by
+  have hbits : ∀ {m : Option (List Bool)}, (∀ v, m = some v → v.length ≤ k) →
+      m.elim 0 (fun v => v.length + 1) ≤ k + 1 := by
     intro m hm
     cases m with
-    | none => simp
-    | some v => simpa using hm v rfl
-  have hr1 : (if dealer ∈ F then 0 else ∑ i : P, ((round1Inbox F dealer sched i).getD []).length) ≤
-      (if dealer ∈ F then 0 else 1) * Fintype.card P * k := by
+    | none => exact Nat.zero_le _
+    | some v => exact Nat.succ_le_succ (hm v rfl)
+  have hr1 : (if dealer ∈ F then 0 else
+        ∑ i : P, (round1Inbox F dealer sched i).elim 0 (fun v => v.length + 1)) ≤
+      (if dealer ∈ F then 0 else 1) * Fintype.card P * (k + 1) := by
     split_ifs with hd
     · simp
     · calc
-        ∑ i : P, ((round1Inbox F dealer sched i).getD []).length
-          ≤ ∑ _i : P, k := Finset.sum_le_sum fun i _ => hgetD fun v hv => by
+        ∑ i : P, (round1Inbox F dealer sched i).elim 0 (fun v => v.length + 1)
+          ≤ ∑ _i : P, (k + 1) := Finset.sum_le_sum fun i _ => hbits fun v hv => by
             simp only [round1Inbox, hd, ↓reduceIte] at hv
             exact hdealerLen hd v hv
-        _ = 1 * Fintype.card P * k := by simp
-  have hr2 : ∑ s ∈ Finset.univ \ F, ∑ i : P,
-        ((boundedRound2Sent k F dealer sched s i).getD []).length ≤
-      (Finset.univ \ F).card * Fintype.card P * k := by
+        _ = 1 * Fintype.card P * (k + 1) := by simp
+  have hr2 : ∑ s ∈ Finset.univ \ F,
+        ∑ i : P, (boundedRound2Sent k F dealer sched s i).elim 0 (fun v => v.length + 1) ≤
+      (Finset.univ \ F).card * Fintype.card P * (k + 1) := by
     calc
-      ∑ s ∈ Finset.univ \ F, ∑ i : P, ((boundedRound2Sent k F dealer sched s i).getD []).length
-        ≤ ∑ _s ∈ Finset.univ \ F, ∑ _i : P, k :=
+      ∑ s ∈ Finset.univ \ F,
+          ∑ i : P, (boundedRound2Sent k F dealer sched s i).elim 0 (fun v => v.length + 1)
+        ≤ ∑ _s ∈ Finset.univ \ F, ∑ _i : P, (k + 1) :=
           Finset.sum_le_sum fun s hs => Finset.sum_le_sum fun i _ =>
-            hgetD fun v hv =>
+            hbits fun v hv =>
               boundedRound2Sent_length_le k dealer sched (Finset.mem_sdiff.mp hs).2 i hv
-      _ = (Finset.univ \ F).card * Fintype.card P * k := by simp [Nat.mul_assoc]
-  have hr3 : ∑ s ∈ Finset.univ \ F, ∑ i : P,
-        ((boundedRound3Sent k F dealer t sched s i).getD []).length ≤
-      (Finset.univ \ F).card * Fintype.card P * k := by
+      _ = (Finset.univ \ F).card * Fintype.card P * (k + 1) := by simp [Nat.mul_assoc]
+  have hr3 : ∑ s ∈ Finset.univ \ F,
+        ∑ i : P, (boundedRound3Sent k F dealer t sched s i).elim 0 (fun v => v.length + 1) ≤
+      (Finset.univ \ F).card * Fintype.card P * (k + 1) := by
     calc
-      ∑ s ∈ Finset.univ \ F, ∑ i : P, ((boundedRound3Sent k F dealer t sched s i).getD []).length
-        ≤ ∑ _s ∈ Finset.univ \ F, ∑ _i : P, k :=
+      ∑ s ∈ Finset.univ \ F,
+          ∑ i : P, (boundedRound3Sent k F dealer t sched s i).elim 0 (fun v => v.length + 1)
+        ≤ ∑ _s ∈ Finset.univ \ F, ∑ _i : P, (k + 1) :=
           Finset.sum_le_sum fun s hs => Finset.sum_le_sum fun i _ =>
-            hgetD fun v hv => by
+            hbits fun v hv => by
               have hsF := (Finset.mem_sdiff.mp hs).2
               simp only [boundedRound3Sent, hsF, ↓reduceIte] at hv
               exact boundedRound3HonestVote_length_le k F dealer t sched s hv
-      _ = (Finset.univ \ F).card * Fintype.card P * k := by simp [Nat.mul_assoc]
+      _ = (Finset.univ \ F).card * Fintype.card P * (k + 1) := by simp [Nat.mul_assoc]
   unfold boundedGradecastHonestBitsSent
   calc
-    (if dealer ∈ F then 0 else ∑ i : P, ((round1Inbox F dealer sched i).getD []).length) +
-        ∑ s ∈ Finset.univ \ F, ∑ i : P, ((boundedRound2Sent k F dealer sched s i).getD []).length +
-        ∑ s ∈ Finset.univ \ F, ∑ i : P,
-          ((boundedRound3Sent k F dealer t sched s i).getD []).length
-      ≤ (if dealer ∈ F then 0 else 1) * Fintype.card P * k +
-        (Finset.univ \ F).card * Fintype.card P * k +
-        (Finset.univ \ F).card * Fintype.card P * k := by omega
-    _ = (2 * (Finset.univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * k := by
+    (if dealer ∈ F then 0 else
+        ∑ i : P, (round1Inbox F dealer sched i).elim 0 (fun v => v.length + 1)) +
+        (∑ s ∈ Finset.univ \ F,
+          ∑ i : P, (boundedRound2Sent k F dealer sched s i).elim 0 (fun v => v.length + 1)) +
+        (∑ s ∈ Finset.univ \ F,
+          ∑ i : P, (boundedRound3Sent k F dealer t sched s i).elim 0 (fun v => v.length + 1))
+      ≤ (if dealer ∈ F then 0 else 1) * Fintype.card P * (k + 1) +
+        (Finset.univ \ F).card * Fintype.card P * (k + 1) +
+        (Finset.univ \ F).card * Fintype.card P * (k + 1) := by omega
+    _ = (2 * (Finset.univ \ F).card + if dealer ∈ F then 0 else 1) * Fintype.card P * (k + 1) := by
       simp only [Nat.two_mul, Nat.add_mul]
       omega
 

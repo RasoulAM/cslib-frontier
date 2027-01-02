@@ -7,17 +7,10 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.GameTheory.Congestion.Affine
-import CslibFrontier.GameTheory.Congestion.Polynomial
 import CslibFrontier.GameTheory.Congestion.WeightedAffine
 import CslibFrontier.GameTheory.Congestion.WeightedPolynomial
 import CslibFrontier.GameTheory.Mechanism.OptimalAuction
 import CslibFrontier.GameTheory.Mechanism.SmoothAuction
-import CslibFrontier.GameTheory.Strategic.SmoothHierarchy
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 set_option linter.privateModule false
 
@@ -514,12 +507,26 @@ Concrete non-vacuous checks for `CslibFrontier.GameTheory.Strategic.SinkEquilibr
      equilibrium of `aaeTriangleGame 1 1` is a pure Nash singleton
      (`isSinkEquilibrium_singleton_of_hasFIP`), and `HasAffineLatencies.hasPolynomialLatencies_one`
      bridges affine games into `WeightedPolynomial`.
+3. **Cloned-strategy `gmvGame` witness separating randomized tie-breaking from deterministic
+   selectors:**
+   * Clones path `0` of `gmvGame` into three identical copies (`0`, `4`, `5`), yielding an 8-state
+     sink equilibrium `gmvClonedSink` whose lazy uniform-over-best-responses stationary
+     distribution `gmvClonedPi` (`1/4` on `![3, 1]`, `![2, 1]` and `1/12` on the six cloned states)
+     satisfies the `1014 * socialCost` bound via
+     `expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies` and
+     `forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies`, while NO
+     deterministic selector `br` can make `gmvClonedPi` stationary.
+4. **Zero-player (`Fin 0`) transition-matrix boundary witness:**
+   * Confirms `bestResponseKernelMatrix_of_isEmpty` produces the identity matrix `1`, row-stochastic
+     and stationary on the unique empty profile, and instantiates the universal sink-equilibrium
+     bound on the empty game.
 -/
 
 
 namespace CslibFrontierTests.GameTheory.SinkAndWeightedPolynomial
 
 open Cslib.GameTheory Cslib.GameTheory.WeightedCongestionGame Finset
+open scoped Matrix
 
 /-! ### 1. Goemans–Mirrokni–Vetta `gmvGame`: 4-state sink equilibrium and degree-2 PoA -/
 
@@ -656,5 +663,445 @@ theorem aaeTriangle_fip_sink_and_poly_checked :
     ((aaeTriangleGame 1 1).toCostGame.isPureNash_iff_isSinkEquilibrium_singleton
       (fun _ => false)).1 hFalse,
     fun Q hQ => CostGame.isSinkEquilibrium_singleton_of_hasFIP hAff.hasFIP hQ⟩
+
+/-! ### 3. Cloned-`gmvGame` witness: randomized tie-breaking vs. deterministic selectors -/
+
+/-- Six-strategy clone of `gmvPaths`: strategies `0`, `4`, and `5` share `gmvPaths 0 = {0, 2}`,
+creating a three-way best-response tie for player `1` at `![2, 1]`. -/
+def gmvClonedPaths : Fin 6 → Finset (Fin 6)
+  | 0 => gmvPaths 0
+  | 1 => gmvPaths 1
+  | 2 => gmvPaths 2
+  | 3 => gmvPaths 3
+  | 4 => gmvPaths 0
+  | 5 => gmvPaths 0
+
+/-- Weighted degree-2 polynomial congestion game cloning strategy `0` of `gmvGame` three times. -/
+def gmvClonedGame : WeightedCongestionGame (Fin 2) (fun _ => Fin 6) (Fin 6) where
+  resources _ := gmvClonedPaths
+  weight i := if i = 0 then 1 else 2
+  latency := gmvLatency
+
+private lemma gmvClonedLoad_eval (s : Fin 2 → Fin 6) (e : Fin 6) :
+    gmvClonedGame.load s e =
+      (if e ∈ gmvClonedPaths (s 0) then 1 else 0) +
+        (if e ∈ gmvClonedPaths (s 1) then 2 else 0) := by
+  have h1 : (univ.erase (0 : Fin 2)) = {1} := rfl
+  rw [gmvClonedGame.load_eq_ite_add_erase s 0 e, h1]
+  simp [gmvClonedGame]
+
+/-- The 8-state sink equilibrium of `gmvClonedGame`: `{![3, 1], ![2, 1]}` plus the three cloned
+branches `![2, 0x] → ![3, 0x]` for `0x ∈ {0, 4, 5}`. -/
+def gmvClonedSink : Set (Fin 2 → Fin 6) :=
+  {![3, 1], ![2, 1], ![2, 0], ![2, 4], ![2, 5], ![3, 0], ![3, 4], ![3, 5]}
+
+/-- Stationary distribution of the lazy uniform best-response Markov chain on `gmvClonedSink`:
+mass `1/4` on `![3, 1]` and `![2, 1]`, and `1/12` on each of the six cloned profiles. -/
+noncomputable def gmvClonedPi (s : Fin 2 → Fin 6) : ℝ :=
+  if s = ![3, 1] ∨ s = ![2, 1] then 1 / 4
+  else if s = ![2, 0] ∨ s = ![2, 4] ∨ s = ![2, 5] ∨
+      s = ![3, 0] ∨ s = ![3, 4] ∨ s = ![3, 5] then 1 / 12
+  else 0
+
+theorem hasPolynomialLatencies_gmvClonedGame : gmvClonedGame.HasPolynomialLatencies 2 := by
+  obtain ⟨c, hc, hl⟩ := hasPolynomialLatencies_gmvGame
+  exact ⟨c, hc, hl⟩
+
+private lemma gmvCloned_isBestResponse_21_one (a : Fin 6) :
+    gmvClonedGame.toCostGame.IsBestResponse 1 ![2, 1] a ↔ a = 0 ∨ a = 4 ∨ a = 5 := by
+  fin_cases a <;>
+  · refine ⟨fun h => ?_, fun h b => ?_⟩
+    · first
+      | decide
+      | (have hle := h 0
+         simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] at hle
+         norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update,
+           Fin.isValue] at hle)
+    · first
+      | exact absurd h (by decide)
+      | (fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+         norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update,
+           Fin.isValue])
+
+private lemma gmvCloned_step {u v : Fin 2 → Fin 6} (i : Fin 2) (a : Fin 6)
+    (hv : v = Function.update u i a)
+    (hbr : gmvClonedGame.toCostGame.IsBestResponse i u a)
+    (hlt : gmvClonedGame.toCostGame.cost i (Function.update u i a) <
+      gmvClonedGame.toCostGame.cost i u) :
+    Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep u v :=
+  .single ⟨i, a, hv, hbr, hv ▸ hlt⟩
+
+private lemma gmvClonedPaths_clone {x : Fin 6} (hx : x = 0 ∨ x = 4 ∨ x = 5) :
+    gmvClonedPaths x = gmvPaths 0 := by
+  rcases hx with rfl | rfl | rfl <;> rfl
+
+private lemma gmvCloned_cost_clone {a x : Fin 6} (hx : x = 0 ∨ x = 4 ∨ x = 5) (i : Fin 2) :
+    gmvClonedGame.toCostGame.cost i ![a, x] = gmvClonedGame.toCostGame.cost i ![a, 0] := by
+  simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+  fin_cases i <;>
+    simp only [gmvClonedGame, Fin.zero_eta, Fin.mk_one, Matrix.cons_val_zero, Matrix.cons_val_one,
+      Matrix.cons_val_fin_one, gmvClonedPaths_clone hx] <;>
+    rfl
+
+private lemma gmvCloned_update_zero (a b c : Fin 6) :
+    Function.update (![a, b] : Fin 2 → Fin 6) 0 c = ![c, b] := by
+  ext i
+  fin_cases i <;> rfl
+
+private lemma gmvCloned_update_one (a b c : Fin 6) :
+    Function.update (![a, b] : Fin 2 → Fin 6) 1 c = ![a, c] := by
+  ext i
+  fin_cases i <;> rfl
+
+private lemma gmvCloned_isBestResponse_clone {a x b : Fin 6}
+    (hx : x = 0 ∨ x = 4 ∨ x = 5) (i : Fin 2) :
+    gmvClonedGame.toCostGame.IsBestResponse i ![a, x] b ↔
+      gmvClonedGame.toCostGame.IsBestResponse i ![a, 0] b := by
+  fin_cases i
+  · simp only [CostGame.IsBestResponse, Fin.zero_eta, gmvCloned_update_zero,
+      gmvCloned_cost_clone hx]
+  · simp only [CostGame.IsBestResponse, Fin.mk_one, gmvCloned_update_one]
+
+private lemma gmvCloned_core_br :
+    (∀ c, gmvClonedGame.toCostGame.IsBestResponse 0 ![3, 1] c ↔ c = 2) ∧
+    gmvClonedGame.toCostGame.IsBestResponse 1 ![3, 1] 1 ∧
+    gmvClonedGame.toCostGame.IsBestResponse 0 ![2, 1] 2 ∧
+    (∀ c, gmvClonedGame.toCostGame.IsBestResponse 0 ![2, 0] c ↔ c = 3) ∧
+    (∀ c, c = 0 ∨ c = 4 ∨ c = 5 → gmvClonedGame.toCostGame.IsBestResponse 1 ![2, 0] c) ∧
+    gmvClonedGame.toCostGame.IsBestResponse 0 ![3, 0] 3 ∧
+    (∀ c, gmvClonedGame.toCostGame.IsBestResponse 1 ![3, 0] c ↔ c = 1) := by
+  have huniq (s : Fin 2 → Fin 6) (i : Fin 2) (a₀ : Fin 6)
+      (hbr : gmvClonedGame.toCostGame.IsBestResponse i s a₀)
+      (hlt : ∀ c, c ≠ a₀ → gmvClonedGame.toCostGame.cost i (Function.update s i a₀) <
+        gmvClonedGame.toCostGame.cost i (Function.update s i c)) :
+      ∀ c, gmvClonedGame.toCostGame.IsBestResponse i s c ↔ c = a₀ := fun c =>
+    ⟨fun hc => by_contra fun hne => (hlt c hne).not_ge (hc a₀), fun heq => heq ▸ hbr⟩
+  refine ⟨huniq ![3, 1] 0 2 (fun b => ?_) (fun c hc => ?_), fun b => ?_, fun b => ?_,
+    huniq ![2, 0] 0 3 (fun b => ?_) (fun c hc => ?_), fun c hc b => ?_, fun b => ?_,
+    huniq ![3, 0] 1 1 (fun b => ?_) (fun c hc => ?_)⟩
+  · fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases c <;>
+      first
+      | exact absurd rfl hc
+      | (simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+         norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update,
+           Fin.isValue])
+  · fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases c <;>
+      first
+      | exact absurd rfl hc
+      | (simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+         norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update,
+           Fin.isValue])
+  · rcases hc with rfl | rfl | rfl <;> fin_cases b <;>
+      simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases b <;> simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] <;>
+      norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · fin_cases c <;>
+      first
+      | exact absurd rfl hc
+      | (simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+         norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update,
+           Fin.isValue])
+
+private lemma gmvCloned_cycle_steps (x : Fin 6) (hx : x = 0 ∨ x = 4 ∨ x = 5) :
+    Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep ![3, 1] ![2, 1] ∧
+    Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep ![2, 1] ![2, x] ∧
+    Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep ![2, x] ![3, x] ∧
+    Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep ![3, x] ![3, 1] := by
+  obtain ⟨h31_0, -, -, h20_0, -, -, h30_1⟩ := gmvCloned_core_br
+  refine ⟨gmvCloned_step 0 2 (by decide) ((h31_0 2).2 rfl) ?_,
+    gmvCloned_step 1 x (gmvCloned_update_one 2 1 x).symm ((gmvCloned_isBestResponse_21_one x).2 hx)
+      ?_,
+    gmvCloned_step 0 3 (gmvCloned_update_zero 2 x 3).symm
+      ((gmvCloned_isBestResponse_clone hx 0).2 ((h20_0 3).2 rfl)) ?_,
+    gmvCloned_step 1 1 (gmvCloned_update_one 3 x 1).symm
+      ((gmvCloned_isBestResponse_clone hx 1).2 ((h30_1 1).2 rfl)) ?_⟩
+  · simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+    norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update, Fin.isValue]
+  · rw [gmvCloned_update_one, gmvCloned_cost_clone hx]
+    simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+    norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Fin.isValue]
+  · rw [gmvCloned_update_zero, gmvCloned_cost_clone hx, gmvCloned_cost_clone hx]
+    simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+    norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Fin.isValue]
+  · rw [gmvCloned_update_one, gmvCloned_cost_clone hx]
+    simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval]
+    norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Fin.isValue]
+
+/-- `gmvClonedSink` is an 8-state sink equilibrium of `gmvClonedGame`. -/
+theorem isSinkEquilibrium_gmvClonedSink :
+    gmvClonedGame.toCostGame.IsSinkEquilibrium gmvClonedSink := by
+  obtain ⟨h31_21, h21_20, h20_30, h30_31⟩ := gmvCloned_cycle_steps 0 (Or.inl rfl)
+  obtain ⟨_, h21_24, h24_34, h34_31⟩ := gmvCloned_cycle_steps 4 (Or.inr (Or.inl rfl))
+  obtain ⟨_, h21_25, h25_35, h35_31⟩ := gmvCloned_cycle_steps 5 (Or.inr (Or.inr rfl))
+  have hfrom : ∀ v ∈ gmvClonedSink,
+      Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep ![2, 1] v := by
+    intro v hv
+    simp only [gmvClonedSink, Set.mem_insert_iff, Set.mem_singleton_iff] at hv
+    rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact (h21_20.trans h20_30).trans h30_31
+    · exact .refl
+    · exact h21_20
+    · exact h21_24
+    · exact h21_25
+    · exact h21_20.trans h20_30
+    · exact h21_24.trans h24_34
+    · exact h21_25.trans h25_35
+  have hto : ∀ u ∈ gmvClonedSink,
+      Relation.ReflTransGen gmvClonedGame.toCostGame.BestResponseStep u ![2, 1] := by
+    intro u hu
+    simp only [gmvClonedSink, Set.mem_insert_iff, Set.mem_singleton_iff] at hu
+    rcases hu with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact h31_21
+    · exact .refl
+    · exact (h20_30.trans h30_31).trans h31_21
+    · exact (h24_34.trans h34_31).trans h31_21
+    · exact (h25_35.trans h35_31).trans h31_21
+    · exact h30_31.trans h31_21
+    · exact h34_31.trans h31_21
+    · exact h35_31.trans h31_21
+  refine ⟨⟨![2, 1], by simp [gmvClonedSink]⟩, ?_, fun u v hu hv => (hto u hu).trans (hfrom v hv)⟩
+  intro u v hu ⟨i, a, hv, _, hlt⟩
+  subst hv
+  simp only [gmvClonedSink, Set.mem_insert_iff, Set.mem_singleton_iff] at hu ⊢
+  rcases hu with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> fin_cases i <;> fin_cases a <;>
+    first
+    | decide
+    | (exfalso
+       simp only [toCostGame_cost, unitCost, gmvClonedLoad_eval] at hlt
+       norm_num [gmvClonedGame, gmvClonedPaths, gmvPaths, gmvLatency, Function.update,
+         Fin.isValue] at hlt)
+
+private lemma gmvCloned_lazy_of_br_set (s : Fin 2 → Fin 6) (i : Fin 2) (B : Finset (Fin 6))
+    (hB : ∀ a, gmvClonedGame.toCostGame.IsBestResponse i s a ↔ a ∈ B) (a : Fin 6) :
+    CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame s i a =
+      if s i ∈ B then (if a = s i then 1 else 0)
+      else if a ∈ B then (1 : ℝ) / B.card else 0 := by
+  classical
+  simp only [CostGame.lazyUniformBestResponseKernel, hB, Finset.filter_mem_eq_inter,
+    Finset.univ_inter]
+  split_ifs <;> rfl
+
+private lemma gmvCloned_sink_kernels (x : Fin 6) (hx : x = 0 ∨ x = 4 ∨ x = 5) :
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![3, 1] 0 a =
+      if a = 2 then 1 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![3, 1] 1 a =
+      if a = 1 then 1 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![2, 1] 0 a =
+      if a = 2 then 1 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![2, 1] 1 a =
+      if a ∈ ({0, 4, 5} : Finset (Fin 6)) then 1 / 3 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![2, x] 0 a =
+      if a = 3 then 1 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![2, x] 1 a =
+      if a = x then 1 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![3, x] 0 a =
+      if a = 3 then 1 else 0) ∧
+    (∀ a, CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame ![3, x] 1 a =
+      if a = 1 then 1 else 0) := by
+  obtain ⟨h31_0, h31_1, h21_0, h20_0, h20_1, h30_0, h30_1⟩ := gmvCloned_core_br
+  have hstay (s : Fin 2 → Fin 6) (i : Fin 2)
+      (h : gmvClonedGame.toCostGame.IsBestResponse i s (s i)) (a : Fin 6) :
+      CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame s i a =
+        if a = s i then 1 else 0 := by
+    simp only [CostGame.lazyUniformBestResponseKernel, h, ↓reduceIte]
+    split_ifs <;> rfl
+  have huniq (s : Fin 2 → Fin 6) (i : Fin 2) (a₀ : Fin 6) (hneq : s i ≠ a₀)
+      (hB : ∀ c, gmvClonedGame.toCostGame.IsBestResponse i s c ↔ c = a₀) (a : Fin 6) :
+      CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame s i a =
+        if a = a₀ then 1 else 0 := by
+    rw [gmvCloned_lazy_of_br_set s i {a₀} (by simpa only [mem_singleton] using hB)]
+    simp [hneq]
+  refine ⟨huniq ![3, 1] 0 2 (by decide) h31_0, hstay ![3, 1] 1 h31_1, hstay ![2, 1] 0 h21_0,
+    fun a => ?_,
+    huniq ![2, x] 0 3 (by simp) fun c => (gmvCloned_isBestResponse_clone hx 0).trans (h20_0 c),
+    hstay ![2, x] 1 ((gmvCloned_isBestResponse_clone hx 1).2 (h20_1 x hx)),
+    hstay ![3, x] 0 ((gmvCloned_isBestResponse_clone hx 0).2 h30_0),
+    huniq ![3, x] 1 1 (by rcases hx with rfl | rfl | rfl <;> decide) fun c =>
+      (gmvCloned_isBestResponse_clone hx 1).trans (h30_1 c)⟩
+  rw [gmvCloned_lazy_of_br_set ![2, 1] 1 {0, 4, 5}
+    (fun c => (gmvCloned_isBestResponse_21_one c).trans (by simp))]
+  norm_num
+
+/-- `gmvClonedPi` is stationary for the canonical lazy uniform best-response kernel on
+`gmvClonedGame`. -/
+theorem gmvClonedPi_isBestResponseKernelStationary :
+    CostGame.IsBestResponseKernelStationary
+      (CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame) gmvClonedPi := by
+  classical
+  let S8 : Finset (Fin 2 → Fin 6) :=
+    {![3, 1], ![2, 1], ![2, 0], ![2, 4], ![2, 5], ![3, 0], ![3, 4], ![3, 5]}
+  have hzero : ∀ s ∉ S8, gmvClonedPi s = 0 := fun s hs => by
+    simp only [S8, mem_insert, mem_singleton, not_or] at hs
+    rcases hs with ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+    simp only [gmvClonedPi, h1, h2, h3, h4, h5, h6, h7, h8, or_self, ↓reduceIte]
+  have hsum8 (f : (Fin 2 → Fin 6) → ℝ) (hf : ∀ s ∉ S8, f s = 0) :
+      ∑ s, f s = f ![3, 1] + (f ![2, 1] + (f ![2, 0] + (f ![2, 4] + (f ![2, 5] +
+        (f ![3, 0] + (f ![3, 4] + f ![3, 5])))))) := by
+    rw [← Finset.sum_subset (subset_univ S8) fun s _ hs => hf s hs]
+    dsimp only [S8]
+    repeat rw [Finset.sum_insert (by decide)]
+    rw [Finset.sum_singleton]
+  refine ⟨isMixedStrategy_iff.2 ⟨fun s => ?_, ?_⟩, funext fun t => ?_⟩
+  · unfold gmvClonedPi
+    split_ifs <;> norm_num
+  · rw [hsum8 _ hzero]
+    norm_num [gmvClonedPi]
+  · simp only [Matrix.vecMul, dotProduct]
+    rw [hsum8 _ fun s hs => by rw [hzero s hs, zero_mul]]
+    obtain ⟨h31_0, h31_1, h21_0, h21_1, h20_0, h20_1, h30_0, h30_1⟩ :=
+      gmvCloned_sink_kernels 0 (Or.inl rfl)
+    obtain ⟨-, -, -, -, h24_0, h24_1, h34_0, h34_1⟩ :=
+      gmvCloned_sink_kernels 4 (Or.inr (Or.inl rfl))
+    obtain ⟨-, -, -, -, h25_0, h25_1, h35_0, h35_1⟩ :=
+      gmvCloned_sink_kernels 5 (Or.inr (Or.inr rfl))
+    have ht_eq : t = ![t 0, t 1] := by
+      ext i
+      fin_cases i <;> rfl
+    rw [ht_eq]
+    generalize t 0 = a
+    generalize t 1 = b
+    simp only [CostGame.bestResponseKernelMatrix_apply, Fintype.card_fin, Nat.cast_ofNat,
+      Fin.sum_univ_two, sum_filter, Fin.sum_univ_six,
+      h31_0, h31_1, h21_0, h21_1, h20_0, h20_1, h30_0, h30_1,
+      h24_0, h24_1, h34_0, h34_1, h25_0, h25_1, h35_0, h35_1,
+      gmvCloned_update_zero, gmvCloned_update_one]
+    simp only [Fin.isValue, Fin.reduceEq, mem_insert, mem_singleton, or_false, or_true,
+      ↓reduceIte, ite_self, add_zero, zero_add]
+    fin_cases a <;> fin_cases b <;> norm_num [gmvClonedPi]
+
+/-- **No deterministic best-response selector `br` can make `gmvClonedPi` stationary**: at
+`![2, 1]`, any deterministic selector chooses one clone `a ∈ {0, 4, 5}`, sending mass at least
+`(1/4) * (1/2) = 1/8 > 1/12 = gmvClonedPi ![2, a]` into `![2, a]`. -/
+theorem gmvClonedPi_not_deterministic_stationary (br : (Fin 2 → Fin 6) → Fin 2 → Fin 6)
+    (hbr : ∀ s i, gmvClonedGame.toCostGame.IsBestResponse i s (br s i)) :
+    ¬ CostGame.IsBestResponseStationary br gmvClonedPi := by
+  classical
+  intro hstat
+  set a : Fin 6 := br ![2, 1] 1
+  have ha_mem : a = 0 ∨ a = 4 ∨ a = 5 := (gmvCloned_isBestResponse_21_one a).1 (hbr ![2, 1] 1)
+  set t : Fin 2 → Fin 6 := Function.update ![2, 1] 1 a
+  have ht_pi : gmvClonedPi t = 1 / 12 := by
+    rcases ha_mem with ha | ha | ha <;>
+      simp only [t, ha, show Function.update (![2, 1] : Fin 2 → Fin 6) 1 0 = ![2, 0] by decide,
+        show Function.update (![2, 1] : Fin 2 → Fin 6) 1 4 = ![2, 4] by decide,
+        show Function.update (![2, 1] : Fin 2 → Fin 6) 1 5 = ![2, 5] by decide, gmvClonedPi] <;>
+      norm_num
+  have hmat_ge : (1 / 2 : ℝ) ≤ CostGame.bestResponseMatrix br ![2, 1] t := by
+    rw [CostGame.bestResponseMatrix_apply]
+    simp only [Fintype.card_fin, Nat.cast_ofNat]
+    refine (div_le_div_iff_of_pos_right (by norm_num : (0 : ℝ) < 2)).2 ?_
+    refine Nat.one_le_cast.2 (Finset.card_pos.2 ⟨(1 : Fin 2), ?_⟩)
+    simp only [mem_filter, mem_univ, true_and]
+    rfl
+  have hvec_ge : (1 / 8 : ℝ) ≤ (gmvClonedPi ᵥ* CostGame.bestResponseMatrix br) t := by
+    have hle : gmvClonedPi ![2, 1] * CostGame.bestResponseMatrix br ![2, 1] t ≤
+        ∑ s : Fin 2 → Fin 6, gmvClonedPi s * CostGame.bestResponseMatrix br s t :=
+      single_le_sum (fun s _ => mul_nonneg (hstat.isMixedStrategy.nonneg s)
+        (Matrix.nonneg_of_mem_rowStochastic (i := s) (j := t)
+          (CostGame.bestResponseMatrix_mem_rowStochastic br)))
+        (mem_univ ![2, 1])
+    have h21 : gmvClonedPi ![2, 1] = 1 / 4 := by norm_num [gmvClonedPi]
+    calc (1 / 8 : ℝ) = (1 / 4) * (1 / 2) := by norm_num
+      _ ≤ gmvClonedPi ![2, 1] * CostGame.bestResponseMatrix br ![2, 1] t := by
+          rw [h21]
+          linarith
+      _ ≤ (gmvClonedPi ᵥ* CostGame.bestResponseMatrix br) t := hle
+  have hstat_t : (gmvClonedPi ᵥ* CostGame.bestResponseMatrix br) t = gmvClonedPi t :=
+    congrFun hstat.stationary t
+  linarith
+
+/-- End-to-end check on `gmvClonedGame`: `gmvClonedPi` is stationary for the lazy uniform kernel
+and satisfies the `1014 * socialCost` bound, no deterministic selector makes `gmvClonedPi`
+stationary, and `forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies`
+applies directly to `gmvClonedSink`. -/
+theorem gmvClonedGame_randomized_vs_deterministic_checked :
+    (∀ s', ∑ s, gmvClonedPi s * gmvClonedGame.toCostGame.socialCost s ≤
+      1014 * gmvClonedGame.toCostGame.socialCost s') ∧
+    (∀ br, (∀ s i, gmvClonedGame.toCostGame.IsBestResponse i s (br s i)) →
+      ¬ CostGame.IsBestResponseStationary br gmvClonedPi) ∧
+    (∃ π : (Fin 2 → Fin 6) → ℝ,
+      CostGame.IsBestResponseKernelStationary
+        (CostGame.lazyUniformBestResponseKernel gmvClonedGame.toCostGame) π ∧
+      (∀ s, s ∉ gmvClonedSink → π s = 0) ∧
+      ∀ s', ∑ s, π s * gmvClonedGame.toCostGame.socialCost s ≤
+        1014 * gmvClonedGame.toCostGame.socialCost s') := by
+  have hw : ∀ i : Fin 2, 0 ≤ gmvClonedGame.weight i := fun i => by
+    fin_cases i <;> norm_num [gmvClonedGame]
+  obtain ⟨π, hπ, hsupp, hpoa⟩ :=
+    forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies
+      (d := 2) hw hasPolynomialLatencies_gmvClonedGame isSinkEquilibrium_gmvClonedSink
+  refine ⟨fun s' => ?_, gmvClonedPi_not_deterministic_stationary, π, hπ, hsupp, fun s' => ?_⟩
+  · have hb := expected_socialCost_le_of_isBestResponseKernelStationary_hasPolynomialLatencies
+      (d := 2) hw hasPolynomialLatencies_gmvClonedGame
+      gmvClonedGame.toCostGame.isLazyBestResponseKernel_lazyUniform.toIsBestResponseKernel
+      gmvClonedPi_isBestResponseKernelStationary s'
+    norm_num at hb
+    exact hb
+  · have hb := hpoa s'
+    norm_num at hb
+    exact hb
+
+/-! ### 4. Zero-player (`Fin 0`) transition-matrix boundary witness -/
+
+/-- Empty-player weighted congestion game exercising the `IsEmpty ι` identity boundary. -/
+private def emptyPlayerGame : WeightedCongestionGame (Fin 0) (fun _ => Unit) Unit where
+  resources i := Fin.elim0 i
+  weight i := Fin.elim0 i
+  latency _ _ := 0
+
+/-- On an empty-player game, `bestResponseKernelMatrix` equals the identity matrix `1`, is
+row-stochastic, admits the stationary point mass `fun _ => 1` with zero deterministic drift, and
+satisfies the universal sink-equilibrium bound. -/
+example :
+    CostGame.bestResponseKernelMatrix
+        (CostGame.lazyUniformBestResponseKernel emptyPlayerGame.toCostGame) = 1 ∧
+    CostGame.bestResponseKernelMatrix
+        (CostGame.lazyUniformBestResponseKernel emptyPlayerGame.toCostGame) ∈
+      Matrix.rowStochastic ℝ (Fin 0 → Unit) ∧
+    CostGame.IsBestResponseKernelStationary
+      (CostGame.lazyUniformBestResponseKernel emptyPlayerGame.toCostGame) (fun _ => 1) ∧
+    (∑ s : Fin 0 → Unit, (1 : ℝ) * ∑ i : Fin 0,
+      (emptyPlayerGame.toCostGame.socialCost (Function.update s i (Fin.elim0 i)) -
+        emptyPlayerGame.toCostGame.socialCost s) = 0) ∧
+    (∃ π : (Fin 0 → Unit) → ℝ,
+      CostGame.IsBestResponseKernelStationary
+        (CostGame.lazyUniformBestResponseKernel emptyPlayerGame.toCostGame) π ∧
+      ∀ s', ∑ s, π s * emptyPlayerGame.toCostGame.socialCost s ≤
+        2 * emptyPlayerGame.toCostGame.socialCost s') := by
+  have hmat : CostGame.bestResponseKernelMatrix
+      (CostGame.lazyUniformBestResponseKernel emptyPlayerGame.toCostGame) = 1 :=
+    CostGame.bestResponseKernelMatrix_of_isEmpty _
+  have hstoch := CostGame.bestResponseKernelMatrix_mem_rowStochastic
+    emptyPlayerGame.toCostGame.isLazyBestResponseKernel_lazyUniform.isMixedStrategy
+  have hstat : CostGame.IsBestResponseKernelStationary
+      (CostGame.lazyUniformBestResponseKernel emptyPlayerGame.toCostGame) (fun _ => 1) := by
+    refine ⟨isMixedStrategy_iff.2 ⟨fun _ => zero_le_one, by simp⟩, ?_⟩
+    rw [hmat, Matrix.vecMul_one]
+  have hdetStat : CostGame.IsBestResponseStationary (fun _ i => Fin.elim0 i) (fun _ => 1) :=
+    ⟨hstat.isMixedStrategy, by
+      rw [CostGame.bestResponseKernelMatrix_of_isEmpty, Matrix.vecMul_one]⟩
+  have hdrift :=
+    CostGame.IsBestResponseStationary.sum_drift_eq_zero hdetStat
+      emptyPlayerGame.toCostGame.socialCost
+  have hpoly : emptyPlayerGame.HasPolynomialLatencies 0 :=
+    ⟨fun _ _ => 0, fun _ _ => le_rfl, fun _ _ => by simp [emptyPlayerGame]⟩
+  have hQ : emptyPlayerGame.toCostGame.IsSinkEquilibrium Set.univ :=
+    ⟨⟨fun i => Fin.elim0 i, trivial⟩, fun _ _ _ _ => trivial,
+      fun u v _ _ => (Subsingleton.elim u v) ▸ .refl⟩
+  obtain ⟨π, hπ, _, hpoa⟩ :=
+    forall_isSinkEquilibrium_exists_stationary_socialCost_le_hasPolynomialLatencies
+      (d := 0) (fun i => Fin.elim0 i) hpoly hQ
+  exact ⟨hmat, hstoch, hstat, hdrift, π, hπ, fun s' => by simpa using hpoa s'⟩
 
 end CslibFrontierTests.GameTheory.SinkAndWeightedPolynomial

@@ -530,7 +530,8 @@ private theorem exists_coNTIME_of_chain {π σ : Type} {eP : π ↪ List Bool} {
 /-! ### Part 3: `WindowedVirtualInput`, `WindowedSlowdown`, and the `S(a)-E` contraction loop -/
 
 /-- A deterministic `MultiTapeTM` deciding `A : Set (List Bool)` on a virtually supplied input
-`ι z` in time `O(|z|^{E/D})` and space `O(|z|^{F/D})`, equipped with a radius-`B` coded
+`ι z` in time `O(|z|^{E/D})` and space `O(|z|^{F/D})` (with positive denominator `0 < D` and
+constant factor `c0` absorbing the `O(·)` overhead), equipped with a radius-`B` coded
 input-window builder `buildWin` running in time `O(|z| + (B + 1) · polylog(|z| + B))`. -/
 structure WindowedVirtualInput (A : Set (List Bool)) (E F D : ℕ) where
   /-- Number of work tapes of the deterministic machine. -/
@@ -592,16 +593,19 @@ structure WindowedVirtualInput (A : Set (List Bool)) (E F D : ℕ) where
   hT_a : ∀ z, (tA z) ^ D ≤ c0 * (z.length + 1) ^ E
   /-- Rational space exponent bound `(sA z)^D ≤ c0 * (|z| + 1)^F`. -/
   hS_a : ∀ z, (sA z) ^ D ≤ c0 * (z.length + 1) ^ F
+  /-- Positivity of the exponent denominator `D` (preventing `Nat.pow_zero` collapse). -/
+  hD : 0 < D
 
 attribute [instance] WindowedVirtualInput.fintypeState
 
-/-- **Windowed slowdown hypothesis:** every `A ∈ NTIME(M^{E/D})` (`0 < D ≤ E`) has its complement
-`Aᶜ` decided by a `WindowedVirtualInput` machine in time `M^{E * cN / (D * cD)}` and space
-`M^{E * sN / (D * cD)}`. -/
+/-- **Windowed slowdown hypothesis:** `0 < cD` and every `A ∈ NTIME(M^{E/D})` (`0 < D ≤ E`) has
+its complement `Aᶜ` decided by a `WindowedVirtualInput` machine in time `O(M^{E * cN / (D * cD)})`
+and space `O(M^{E * sN / (D * cD)})`. -/
 abbrev WindowedSlowdown (cN sN cD : ℕ) : Prop :=
-  ∀ {A : Set (List Bool)} {E D : ℕ}, 0 < D → D ≤ E →
-    A ∈ NTIME encBits (fun m => Nat.nthRoot D ((m + 1) ^ E) + 1) →
-    Nonempty (WindowedVirtualInput Aᶜ (E * cN) (E * sN) (D * cD))
+  0 < cD ∧
+    ∀ {A : Set (List Bool)} {E D : ℕ}, 0 < D → D ≤ E →
+      A ∈ NTIME encBits (fun m => Nat.nthRoot D ((m + 1) ^ E) + 1) →
+      Nonempty (WindowedVirtualInput Aᶜ (E * cN) (E * sN) (D * cD))
 
 /-- Soundness + completeness core shared between the base case (`mem_SigmaTwoTIME_of_chain`) and
 the contraction step (`exists_coNTIME_of_chain`) for a `WindowedVirtualInput` split into
@@ -1011,7 +1015,7 @@ private theorem mem_SigmaTwoTIME_of_windowedVirtualInput_of_gap {cN sN cD aN aD 
         (div_lt_iff₀ hbD_pos).mpr (by linarith [(div_lt_iff₀ hδ).mp hbD_gt])
       obtain ⟨c_v, P_good, hB_iff, hP_NTIME⟩ :=
         exists_coNTIME_of_windowedVirtualInput_step W hD hbD hbN_ge hFD hstep_nat
-      obtain ⟨W'⟩ := hSlow hbD hbN_ge hP_NTIME
+      obtain ⟨W'⟩ := hSlow.2 hbD hbN_ge hP_NTIME
       have hW'_space : bN * sN < bD * cD := by
         suffices (bN : ℝ) * sN < bD * cD from by exact_mod_cast this
         have h1 : (bN : ℝ) / bD < (x - 1) + δ_sp :=
@@ -1062,7 +1066,7 @@ theorem coNTIME_rpow_subset_SigmaTwoTIME_rpow_of_windowedSlowdown {cN sN cD rN r
         Lᶜ ∈ SigmaTwoTIME encBits (fun m => Nat.nthRoot aD ((m + 1) ^ aN) + 1) := by
       intro cN sN cD hcN hcs hSlow hr_lt
       have hcD : 0 < cD := Nat.pos_of_ne_zero fun h => by simp [h] at hr_lt
-      obtain ⟨W⟩ := hSlow hrD hrN hL
+      obtain ⟨W⟩ := hSlow.2 hrD hrN hL
       set lam : ℝ := (cN + sN : ℝ) / cD
       obtain ⟨hlam_gt1, hlam1_eq⟩ := lam_sub_one_eq hcD hcs
       set xstar : ℝ := lam / (lam - 1)
@@ -1086,17 +1090,17 @@ theorem coNTIME_rpow_subset_SigmaTwoTIME_rpow_of_windowedSlowdown {cN sN cD rN r
           (div_lt_iff₀ (sub_pos.mpr hx0_lt)).mp (hJ J le_rfl))
     by_cases hcs : cD < cN + sN
     · exact hcore hcN hcs hSlow hr_lt
-    · have hcD : 0 < cD := Nat.pos_of_ne_zero fun h => by simp [h] at hr_lt
+    · have hcD : 0 < cD := hSlow.1
       obtain ⟨rfl, rfl⟩ : cN = cD ∧ sN = 0 := by omega
-      refine hcore (cN := (rN + 1) * cN + 1) (sN := 0) (cD := (rN + 1) * cN)
-        (Nat.le_succ _) (by omega) (fun {A E D} hD hDE hA => ?_) (by
+      refine hcore (cN := (rN + 1) * cN + 1) (sN := 0) (cD := (rN + 1) * cN) (Nat.le_succ _)
+        (by omega) ⟨Nat.mul_pos (Nat.succ_pos _) hcD, fun {A E D} hD hDE hA => ?_⟩ (by
           rw [Nat.add_zero, Nat.add_sub_cancel_left, Nat.mul_one]
           exact (Nat.lt_succ_self rN).trans_le ((Nat.le_mul_of_pos_left _ hrD).trans
             (Nat.mul_le_mul_left _ (Nat.le_mul_of_pos_right _ hcD))))
-      obtain ⟨W⟩ := hSlow hD hDE hA
+      obtain ⟨W⟩ := hSlow.2 hD hDE hA
       have hDcD : D * ((rN + 1) * cN) = (rN + 1) * (D * cN) := by ring
       exact ⟨{ W with
-        c0 := max W.c0 (W.c0 ^ (rN + 1))
+        c0 := max W.c0 (W.c0 ^ (rN + 1)), hD := Nat.mul_pos hD (Nat.mul_pos (Nat.succ_pos _) hcD)
         hT_win_honest := fun z pos hpos B => (W.hT_win_honest z pos hpos B).trans
           (Nat.mul_le_mul_right _ (le_max_left _ _))
         hι_len := fun z => (W.hι_len z).trans (Nat.mul_le_mul_right _ (le_max_left _ _))
@@ -1423,13 +1427,15 @@ private lemma buildVPadWin_inO :
   exact ((h0.prod (hleft.prod hright)).of_enc_eq (encOut := eTape) (g := buildVPadWin)
     fun _ => rfl).mono 4 (fun _ => by omega) (fun _ => by omega)
 
-/-- **Virtual zero-padding `WindowedSlowdown` from `NTIME(n) ⊆ TISP(t, s)`.** -/
+/-- **Virtual zero-padding `WindowedSlowdown` from `NTIME(n) ⊆ TISP(t, s)`** (with positive
+denominator `0 < q`). -/
 theorem windowedSlowdown_of_NTIME_subset_TISP {t s : ℕ → ℕ} {p r_sp q C : ℕ}
+    (hq : 0 < q)
     (hNTISP : NTIME encBits id ⊆ TISP encBits t s)
     (ht : ∀ m, t m ^ q ≤ C * (m + 1) ^ p)
     (hs : ∀ m, s m ^ q ≤ C * (m + 1) ^ r_sp) :
     WindowedSlowdown p r_sp q := by
-  intro A E D hD hDE hA
+  refine ⟨hq, fun {A E D} hD hDE hA => ?_⟩
   obtain ⟨V, c_V, hV_inO, hV_iff⟩ := exists_verifier_of_mem_NTIME hA
   let A_pad : Set (List Bool) :=
     {x | ∃ w : List Bool, w.length = x.length ∧ V (undelimit x, w) = true}
@@ -1464,10 +1470,8 @@ theorem windowedSlowdown_of_NTIME_subset_TISP {t s : ℕ → ℕ} {p r_sp q C : 
     by_cases hz : z ∈ A <;> simp [indicator, hz, hmem]
   have hP_inO : ComputableInOWithOutput P encBits encVPadWinParam
       (fun z => z.length) (fun z => z.length) := by
-    have hfr :=
-      ComputableInOWithOutput.delimit'
-      (ComputableInOWithOutput.of_eq (encIn := encBits) (encMid := encBits)
-      fun _ => rfl)
+    have hfr := (ComputableInOWithOutput.of_eq (encIn := encBits) (encMid := encBits)
+      fun _ => rfl).delimit'
     have hmul : ComputableInOWithOutput (fun n : ℕ => 2 ^ k_pad * n) encNat encNat
         (fun n => (encNat n).length) (fun n => (encNat n).length) :=
       ((ComputableInDegree.shiftLeftNat_le (d := 1) (e := 1) ComputableInDegree.id'
@@ -1538,13 +1542,12 @@ theorem windowedSlowdown_of_NTIME_subset_TISP {t s : ℕ → ℕ} {p r_sp q C : 
     hι_len := fun z => (hι_len z).trans (Nat.mul_le_mul_right _
       ((le_max_left C_ι C_T).trans ((le_max_left _ C_S).trans (le_max_left _ _))))
     hM := fun z => by
-      have h := hM_comp (ι z)
-      simp only [encBits_apply, encBool_apply, hind_eq z] at h
-      exact h
+      simpa only [encBits_apply, encBool_apply, hind_eq z] using hM_comp (ι z)
     hT_a := fun z => (hPow t p ht z).trans (Nat.mul_le_mul_right _
       ((le_max_right C_ι C_T).trans ((le_max_left _ C_S).trans (le_max_left _ _))))
     hS_a := fun z => (hPow s r_sp hs z).trans (Nat.mul_le_mul_right _
       ((le_max_right _ C_S).trans (le_max_left _ _)))
+    hD := Nat.mul_pos hD hq
   }⟩
 
 /-- **Conditional Williams-style `coNTIME ⊆ Σ₂TIME` contraction from `NTIME(n) ⊆ TISP(t, s)`:**
@@ -1564,6 +1567,76 @@ theorem coNTIME_rpow_subset_SigmaTwoTIME_rpow_of_NTIME_subset_TISP
       L ∈ NTIME encBits (fun m => Nat.nthRoot rD ((m + 1) ^ rN) + 1) →
       Lᶜ ∈ SigmaTwoTIME encBits (fun m => Nat.nthRoot aD ((m + 1) ^ aN) + 1) :=
   coNTIME_rpow_subset_SigmaTwoTIME_rpow_of_windowedSlowdown hp haD haN
-    (windowedSlowdown_of_NTIME_subset_TISP hNTISP ht hs) hr_lt
+    (windowedSlowdown_of_NTIME_subset_TISP
+      (Nat.pos_of_ne_zero fun h => by simp [h] at hr_lt) hNTISP ht hs) hr_lt
+
+/-! ### Part 5: Denominator-positivity boundary witnesses -/
+
+/-- Zero denominator `D = 0` is uninhabited in `WindowedVirtualInput`. -/
+private example : IsEmpty (WindowedVirtualInput ∅ 0 0 0) :=
+  ⟨fun W => Nat.lt_irrefl 0 W.hD⟩
+
+/-- Zero denominator `cD = 0` refutes `WindowedSlowdown`. -/
+private example : ¬ WindowedSlowdown 0 0 0 :=
+  fun h => Nat.lt_irrefl 0 h.1
+
+/-- Positive boundary witness: `∅` admits a constant-time, zero-space `WindowedVirtualInput`
+machine at positive denominator `D = 1`. -/
+private example : Nonempty (WindowedVirtualInput ∅ 0 0 1) := by
+  let M : MultiTapeTM 0 Bool Unit :=
+    MultiTapeTM.ofTr () fun _ _ _ => ⟨0, fun i => i.elim0, some false, none⟩
+  refine ⟨{
+    numTapes := 0, State := Unit, fintypeState := inferInstance
+    eS := ⟨fun _ => 0, fun _ _ _ => rfl⟩, M := M
+    π := VPadWinParam, eP := encVPadWinParam, P := fun z => ⟨z, z.length⟩, ι := id
+    buildWin := buildVPadWin, dLog := 1, c0 := 16, eLen := 1
+    tA := fun _ => 1, sA := fun _ => 0, tWin := vpadWinTime
+    hP_inO := (encVPadWinParam_mk_inO (ComputableInOWithOutput.of_eq fun _ => rfl)
+      ComputableInOWithOutput.lengthNat).mono 4
+      (fun _ => by
+        simp only [encBits_apply]
+        omega)
+      (fun _ => by
+        simp only [encBits_apply]
+        omega)
+    hbuildWin_inO := buildVPadWin_inO, hbuildWin_cells := buildVPadWin_cells
+    hbuildWin_spec := fun z pos _ B => by
+      simpa only [Nat.add_zero, List.replicate_zero, List.append_nil, id_eq] using
+        buildVPadWin_spec z 0 pos B
+    hT_win_honest := fun z pos hpos B => by
+      set S := (z.length + B + 2).size + 1
+      have hlen : (encProd encVPadWinParam (encProd encNat encNat)
+          (⟨z, z.length⟩, pos, B)).length =
+          4 * z.length + 2 * (encNat z.length).length + 2 * (encNat pos).length +
+            (encNat B).length + 4 := by
+        enc_len [encVPadWinParam_apply, encVPadWinParamFields]
+      have hsz {m : ℕ} (hm : m ≤ z.length + B + 2) : (encNat m).length ≤ S :=
+        length_encNat_eq_size m ▸ (Nat.size_le_size hm).trans (Nat.le_succ _)
+      have hsz_z := hsz (by omega : z.length ≤ z.length + B + 2)
+      have hsz_p := hsz ((show pos ≤ z.length + 1 from hpos).trans (by omega))
+      have hsz_B := hsz (by omega : B ≤ z.length + B + 2)
+      have hS_le : S ≤ (B + 1) * S := Nat.le_mul_of_pos_left _ (Nat.succ_pos B)
+      have hB_le : B ≤ (B + 1) * S :=
+        (Nat.le_succ B).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
+      dsimp only [vpadWinTime]
+      rw [pow_one]
+      nlinarith
+    hι_len := fun z => by
+      simp only [id_eq, pow_one]
+      omega
+    hM := fun z => by
+      have h1 : (M.runFrom (M.initCfg z) 1).Halted ∧
+          (M.runFrom (M.initCfg z) 1).output = [false] := by
+        refine ⟨?_, ?_⟩ <;>
+          simp [M, runFrom, MultiTapeNTM.initCfg, Cfg.init, Cfg.Halted, step_of_state]
+      exact ⟨⟨1, h1.1, by
+          simpa only [indicator, Set.mem_empty_iff_false, ↓reduceIte, id_eq] using h1.2⟩,
+        runsInTime_of_halted h1.1,
+        fun p => (MultiTapeNTM.RunPath.space_le_mul_time_add_one p.toRunPath).trans_eq
+          (Nat.zero_mul _)⟩
+    hT_a := fun _ => by simp
+    hS_a := fun _ => by simp
+    hD := Nat.one_pos
+  }⟩
 
 end Cslib.Complexity

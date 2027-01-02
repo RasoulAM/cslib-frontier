@@ -21,12 +21,14 @@ import CslibFrontier.Tactic.SuppCases
 import Mathlib.Data.ZMod.Basic -- shake: keep
 
 /-!
-# Concrete 3-Layer Forward Silent-VOLE Realizing `F_sVOLE`
+# Concrete 3-Layer Forward Silent-VOLE Realizing Semi-Honest `F_sVOLE`
 
-Composes three concrete VOLE layers into a transcript-emitting `VOLERealization` of silent VOLE
-(`F_sVOLE`) over any finite characteristic-2 commutative ring `F` (`[CharP F 2]`; corrupted-sender
-security additionally requires a leaf bijection `leafEquiv : BitString κ ≃ F`, forcing dyadic
-cardinality `|F| = 2 ^ κ`) ([BoyleCouteauGilboaIshaiKohlScholl2019]; [BoyleCGIKS2019]), matching
+Composes three concrete VOLE layers into a passive transcript-emitting `SemiHonestVOLERealization`
+of silent VOLE (`F_sVOLE`, with honestly sampled uniform `Δ ←$ F` on the corrupted-receiver side)
+over any finite characteristic-2 commutative ring `F` (`[CharP F 2]`; corrupted-sender security
+accepts any leaf map `leaf : BitString κ → F` whose uniform pushforward is `εLeaf`-close to
+`PMF.uniformOfFintype F`, adding `t * εLeaf`) ([BoyleCouteauGilboaIshaiKohlScholl2019];
+[BoyleCGIKS2019]), matching
 the canonical party roles of `CslibFrontier/Crypto/Protocols/VOLE/Basic.lean` (`w = u * Δ + v`)
 and reusing `RingBitDecomp`, `ringDualLPNReal`/`ringDualLPNIdeal`, and the shared Layer-2
 multi-tree SPVOLE reductions from `CslibFrontier/Crypto/Protocols/VOLE/SilentVOLE/Basic.lean`:
@@ -47,16 +49,19 @@ hybrids **Layer 1 first, then Layer 2, then Layer 3** avoids extra `failProb` pe
   `silentVoleRealization_valid_fail_le`):** correlation validity fails with probability at most
   `ot1.failProb + t * ot2.failProb`, and holds on every supported outcome when both OT failure
   probabilities vanish (`silentVoleExec_correct`).
-* **Corrupted VOLE Sender (`silentVole_fsVoleCorruptSenderAdvantage_le`):** over `[CharP F 2]`
-  with `leafEquiv : BitString κ ≃ F` (`|F| = 2 ^ κ`), reduces `F_sVOLE` corrupted-sender
-  indistinguishability against `silentVoleFsSenderSim` to Layer-1 OT1-sender security
-  (`svToLayer1SenderDist`), Layer-2 OT2-receiver security (`svToLayer2OTRecvDist`), and Layer-2
-  selective GGM PPRF security (`svToLayer2PPRFDist`), with zero dual-LPN, PRG1, or `|F|⁻¹` loss.
-* **Corrupted VOLE Receiver (`silentVole_fsVoleCorruptReceiverAdvantage_le`):** over `[CharP F 2]`,
-  reduces `F_sVOLE` corrupted-receiver indistinguishability against `silentVoleFsReceiverSim` to
-  the `Δ = 0` event (`|F|⁻¹`), Layer-1 OT1-receiver and PRG1 security (`svToLayer1RecvDist`),
-  Layer-2 OT2-sender security (`svToLayer2OTSenderDist`), and regular-noise ring dual-LPN
-  (`ringDualLPNReal` vs `ringDualLPNIdeal` on `svToRingDualLPNDist`), with zero Layer-2 PPRF loss.
+* **Semi-honest corrupted VOLE Sender (`silentVole_fsVoleCorruptSenderAdvantage_le`):** over
+  `[CharP F 2]` with any leaf map `leaf : BitString κ → F` `εLeaf`-close to uniform, reduces
+  semi-honest `F_sVOLE` corrupted-sender indistinguishability against `silentVoleFsSenderSim` to
+  Layer-1 OT1-sender security (`svToLayer1SenderDist`), Layer-2 OT2-receiver security
+  (`svToLayer2OTRecvDist`), Layer-2 selective GGM PPRF security (`svToLayer2PPRFDist`), and
+  `t * εLeaf`, with zero dual-LPN, PRG1, or `|F|⁻¹` loss.
+* **Semi-honest corrupted VOLE Receiver (`silentVole_fsVoleCorruptReceiverAdvantage_le`):** over
+  `[CharP F 2]` (with honest uniform `Δ ←$ F` sampled by `fsVoleSemiHonestCorruptReceiverIdeal`),
+  reduces semi-honest `F_sVOLE` corrupted-receiver indistinguishability against
+  `silentVoleFsReceiverSim` to the `Δ = 0` event (`|F|⁻¹`), Layer-1 OT1-receiver and PRG1 security
+  (`svToLayer1RecvDist`), Layer-2 OT2-sender security (`svToLayer2OTSenderDist`), and regular-noise
+  ring dual-LPN (`ringDualLPNReal` vs `ringDualLPNIdeal` on `svToRingDualLPNDist`), with zero
+  Layer-2 PPRF loss.
 
 Original 3-layer formalization grounded in [BoyleCouteauGilboaIshaiKohlScholl2019] and
 [BoyleCGIKS2019]; it does not state a specific numbered theorem of either paper.
@@ -70,7 +75,7 @@ Original 3-layer formalization grounded in [BoyleCouteauGilboaIshaiKohlScholl201
   `Cslib.Crypto.Protocols.VOLE.silentVoleRealization`,
   `Cslib.Crypto.Protocols.VOLE.silentVoleFsSenderSim`,
   `Cslib.Crypto.Protocols.VOLE.silentVoleFsReceiverSim`: 3-layer Forward Silent-VOLE execution,
-  `VOLERealization`, and `F_sVOLE` corrupted-sender / corrupted-receiver simulators.
+  `SemiHonestVOLERealization`, and semi-honest `F_sVOLE` simulators.
 * `Cslib.Crypto.Protocols.VOLE.svToLayer1SenderDist`,
   `Cslib.Crypto.Protocols.VOLE.svToLayer1RecvDist`,
   `Cslib.Crypto.Protocols.VOLE.svToRingDualLPNDist`: explicit concrete Layer-1 and Layer-3
@@ -176,15 +181,15 @@ Base-VOLE, expands into `t` parallel interactive SPVOLE trees, and compresses vi
       H *ᵥ packBlocks (fun i => (pOuts i).w)⟩
   return ⟨corr, g, pOuts⟩
 
-/-- Transcript-emitting `VOLERealization` for 3-layer Forward Silent-VOLE sampling uniform `Δ`,
-uniform regular indices `α`, and base weights `uBase ← uDist`. -/
+/-- Transcript-emitting `SemiHonestVOLERealization` for 3-layer Forward Silent-VOLE sampling
+uniform `Δ`, uniform regular indices `α`, and base weights `uBase ← uDist`. -/
 @[expose] noncomputable def silentVoleRealization [Fintype F] [Fintype Seed1]
     [Nonempty Seed1] (bd : RingBitDecomp F dDelta) (G1 : PRG.Generator Seed1 (Fin t → F))
     (ot1 : BaseOTScheme dDelta Seed1 TrS1 TrR1)
     (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leaf : BitString κ → F)
     (ot2 : BaseOTScheme dPprf (BitString κ) TrS2 TrR2)
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F) (uDist : ProbComp (Fin t → F)) :
-    VOLERealization F m (SilentVOLESenderTrace dDelta dPprf t κ F Seed1 TrS1 TrR2)
+    SemiHonestVOLERealization F m (SilentVOLESenderTrace dDelta dPprf t κ F Seed1 TrS1 TrR2)
       (SilentVOLEReceiverTrace dDelta t κ F Seed1 TrR1 TrS2) where
   exec := do
     let Δ ← ProbComp.uniform F
@@ -195,16 +200,16 @@ uniform regular indices `α`, and base weights `uBase ← uDist`. -/
       ⟨out.gilboaOut.senderView, fun i => (out.spvoleOuts i).senderView⟩,
       ⟨out.gilboaOut.receiverView, fun i => (out.spvoleOuts i).receiverView⟩⟩
 
-/-- Corrupted VOLE-Sender `F_sVOLE` simulator for 3-layer Forward Silent-VOLE: samples `(α, uBase)`
-and runs `gilboaSenderSim` followed by `t` independent `spvoleSenderSim` calls, compressing `(u, v)`
-via `H` with no dependence on `Δ`. -/
+/-- Semi-honest corrupted VOLE-Sender `F_sVOLE` simulator for 3-layer Forward Silent-VOLE: samples
+`(α, uBase)` and runs `gilboaSenderSim` followed by `t` independent `spvoleSenderSim` calls,
+compressing `(u, v)` via `H` with no dependence on `Δ`. -/
 @[expose] noncomputable def silentVoleFsSenderSim [Fintype F] [Fintype Seed1] [Nonempty Seed1]
     (G1 : PRG.Generator Seed1 (Fin t → F))
     (simOT1S : (Fin dDelta → Bool → Seed1) → ProbComp TrS1)
     (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leaf : BitString κ → F)
     (simOT2R : (Fin dPprf → Bool) → (Fin dPprf → BitString κ) → ProbComp TrR2)
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F) (uDist : ProbComp (Fin t → F)) :
-    ProbComp (VOLESenderSimOut F m
+    ProbComp (SemiHonestVOLESenderSimOut F m
       (SilentVOLESenderTrace dDelta dPprf t κ F Seed1 TrS1 TrR2)) := do
   let α ← ProbComp.uniform (Fin t → BitString dPprf)
   let uBase ← uDist
@@ -214,16 +219,17 @@ via `H` with no dependence on `Δ`. -/
   return ⟨H *ᵥ regularSparseVec α uBase, H *ᵥ packBlocks (fun i => (pViewsS i).v),
     ⟨gViewS, pViewsS⟩⟩
 
-/-- Corrupted VOLE-Receiver `F_sVOLE` simulator for 3-layer Forward Silent-VOLE: samples uniform
-`wBase`, runs `gilboaReceiverSim` and `t` independent `spvoleReceiverSim` calls, and compresses
-the resulting GGM leaf tags via `H` with no dependence on `(α, uBase)`. -/
+/-- Semi-honest corrupted VOLE-Receiver `F_sVOLE` simulator (for dealer-sampled uniform `Δ ←$ F`)
+for 3-layer Forward Silent-VOLE: samples uniform `wBase`, runs `gilboaReceiverSim` and `t`
+independent `spvoleReceiverSim` calls, and compresses the resulting GGM leaf tags via `H` with no
+dependence on `(α, uBase)`. -/
 @[expose] noncomputable def silentVoleFsReceiverSim [Fintype F] [Fintype Seed1]
     [Nonempty Seed1] (bd : RingBitDecomp F dDelta) (G1 : PRG.Generator Seed1 (Fin t → F))
     (simOT1R : (Fin dDelta → Bool) → (Fin dDelta → Seed1) → ProbComp TrR1)
     (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leaf : BitString κ → F)
     (simOT2S : (Fin dPprf → Bool → BitString κ) → ProbComp TrS2)
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F) (Δ : F) :
-    ProbComp (VOLEReceiverSimOut F m
+    ProbComp (SemiHonestVOLEReceiverSimOut F m
       (SilentVOLEReceiverTrace dDelta t κ F Seed1 TrR1 TrS2)) := do
   let wBase ← ProbComp.uniform (Fin t → F)
   let gViewR ← gilboaReceiverSim G1 simOT1R (bd.bits Δ) wBase
@@ -290,7 +296,7 @@ theorem silentVoleExec_correct (pow2 : Fin dDelta → F)
 
 /-- **Realization Correctness in `ℝ≥0∞` (general `failProb`):** `(silentVoleRealization ...).exec`
 violates `VOLECorrelation.Valid` with probability at most `ot1.failProb + t * ot2.failProb`
-(stated directly in `ℝ≥0∞`, matching `VOLERealization` consumers). -/
+(stated directly in `ℝ≥0∞`, matching `SemiHonestVOLERealization` consumers). -/
 theorem silentVoleRealization_valid_fail_le_ennreal [Fintype F]
     (bd : RingBitDecomp F dDelta) (G1 : PRG.Generator Seed1 (Fin t → F))
     (ot1 : BaseOTScheme dDelta Seed1 TrS1 TrR1)
@@ -440,7 +446,7 @@ theorem silentVole_fsSender_eval_hyb1_eq (bd : RingBitDecomp F dDelta)
     rw [hEq]]
 
 /-- Ideal corrupted-sender identity equating `OracleComp.pi (svSenderTreeSim ...)` compressed by
-`svSenderCompress` with `fsVoleCorruptSenderIdeal F (silentVoleFsSenderSim ...) >>= D`. -/
+`svSenderCompress` with `fsVoleSemiHonestCorruptSenderIdeal F (silentVoleFsSenderSim ...) >>= D`. -/
 theorem silentVole_fsSender_eval_ideal_eq (G1 : PRG.Generator Seed1 (Fin t → F))
     (simOT1S : (Fin dDelta → Bool → Seed1) → ProbComp TrS1)
     (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leaf : BitString κ → F)
@@ -456,32 +462,35 @@ theorem silentVole_fsSender_eval_ideal_eq (G1 : PRG.Generator Seed1 (Fin t → F
         let xs ← OracleComp.pi (svSenderTreeSim G2 leaf simOT2R Δ α uBase gViewS.v)
         let p := svSenderCompress H Δ α uBase xs
         D (p.1, ⟨gViewS, p.2⟩)) =
-      ProbComp.eval (fsVoleCorruptSenderIdeal F
+      ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal F
         (silentVoleFsSenderSim G1 simOT1S G2 leaf simOT2R H uDist) >>= D) := by
   unfold svSenderTreeSim
-  simp only [fsVoleCorruptSenderIdeal, silentVoleFsSenderSim, svSenderCompress, eval_pi_bind_pure,
-    pmf_norm, packBlocks_singlePoint_w_eq, voleSample]
+  simp only [fsVoleSemiHonestCorruptSenderIdeal, silentVoleFsSenderSim, svSenderCompress,
+    eval_pi_bind_pure, pmf_norm, packBlocks_singlePoint_w_eq, voleSample]
   pmf_swap
 
-/-- **Concrete `F_sVOLE` Corrupted VOLE-Sender Security Bound:** over any finite characteristic-2
-commutative ring `F` (`[CharP F 2]`) with leaf bijection `leafEquiv : BitString κ ≃ F` (forcing
-dyadic cardinality `|F| = 2 ^ κ`), bounds `fsVoleCorruptSenderAdvantage` against
-`silentVoleFsSenderSim` by Layer-1 OT1-sender advantage (`svToLayer1SenderDist`), Layer-2
-OT2-receiver advantage (`svToLayer2OTRecvDist`), and Layer-2 selective PPRF advantage
-(`svToLayer2PPRFDist`), with zero dual-LPN, PRG1, or `|F|⁻¹` loss. -/
+/-- **Concrete Semi-Honest `F_sVOLE` Corrupted VOLE-Sender Security Bound:** over any finite
+characteristic-2 commutative ring `F` (`[CharP F 2]`) with leaf map `leaf : BitString κ → F` whose
+uniform pushforward is `εLeaf`-close to `PMF.uniformOfFintype F`, bounds
+`fsVoleSemiHonestCorruptSenderAdvantage` against `silentVoleFsSenderSim` by Layer-1 OT1-sender
+advantage (`svToLayer1SenderDist`), Layer-2 OT2-receiver advantage (`svToLayer2OTRecvDist`),
+Layer-2 selective PPRF advantage (`svToLayer2PPRFDist`), and `t * εLeaf`, with zero dual-LPN,
+PRG1, or `|F|⁻¹` loss. -/
 theorem silentVole_fsVoleCorruptSenderAdvantage_le [CharP F 2]
     (bd : RingBitDecomp F dDelta) (G1 : PRG.Generator Seed1 (Fin t → F))
     (ot1 : BaseOTScheme dDelta Seed1 TrS1 TrR1)
     (simOT1S : (Fin dDelta → Bool → Seed1) → ProbComp TrS1)
-    (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leafEquiv : BitString κ ≃ F)
+    (G2 : PRG.Generator (BitString κ) (BitString (2 * κ))) (leaf : BitString κ → F) {εLeaf : ℝ≥0}
+    (hleaf : CloseTo ((PMF.uniformOfFintype (BitString κ)).map leaf)
+      (PMF.uniformOfFintype F) εLeaf)
     (ot2 : BaseOTScheme dPprf (BitString κ) TrS2 TrR2)
     (simOT2R : (Fin dPprf → Bool) → (Fin dPprf → BitString κ) → ProbComp TrR2)
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F) (uDist : ProbComp (Fin t → F))
     (D : VOLECorrelation F m ×
       SilentVOLESenderTrace dDelta dPprf t κ F Seed1 TrS1 TrR2 → ProbComp Bool) :
-    fsVoleCorruptSenderAdvantage
-        (silentVoleRealization bd G1 ot1 G2 leafEquiv ot2 H uDist)
-        (silentVoleFsSenderSim G1 simOT1S G2 leafEquiv simOT2R H uDist) D ≤
+    fsVoleSemiHonestCorruptSenderAdvantage
+        (silentVoleRealization bd G1 ot1 G2 leaf ot2 H uDist)
+        (silentVoleFsSenderSim G1 simOT1S G2 leaf simOT2R H uDist) D ≤
       (∑' Δ : F, ((PMF.uniformOfFintype F) Δ).toNNReal *
         ∑' α : Fin t → BitString dPprf,
           ((PMF.uniformOfFintype (Fin t → BitString dPprf)) α).toNNReal *
@@ -489,9 +498,9 @@ theorem silentVole_fsVoleCorruptSenderAdvantage_le [CharP F 2]
               ((∑ k : Fin dDelta → Bool → Seed1,
                   ot1.corruptSenderAdvantage simOT1S k (bd.bits Δ)
                     (gilboaToOTSenderDist bd.pow2 G1 (bd.bits Δ) uBase
-                      (svToLayer1SenderDist G2 leafEquiv ot2 H α D) k)) /
+                      (svToLayer1SenderDist G2 leaf ot2 H α D) k)) /
                 Fintype.card (Fin dDelta → Bool → Seed1))) +
-      (∑' Δ : F, ((PMF.uniformOfFintype F) Δ).toNNReal *
+      ((∑' Δ : F, ((PMF.uniformOfFintype F) Δ).toNNReal *
         ∑' α : Fin t → BitString dPprf,
           ((PMF.uniformOfFintype (Fin t → BitString dPprf)) α).toNNReal *
             ∑' uBase : Fin t → F, ((ProbComp.eval uDist) uBase).toNNReal *
@@ -501,27 +510,28 @@ theorem silentVole_fsVoleCorruptSenderAdvantage_le [CharP F 2]
                     ((∑ s : BitString κ,
                         ot2.corruptReceiverAdvantage simOT2R (spvoleLevelSums G2 dPprf s)
                           (fun l => !(α j l))
-                          (svToLayer2OTRecvDist G2 leafEquiv ot2 simOT2R H Δ α uBase gViewS.v
+                          (svToLayer2OTRecvDist G2 leaf ot2 simOT2R H Δ α uBase gViewS.v
                             (fun i => uBase i * Δ + gViewS.v i)
                             (fun r => D (r.1, ⟨gViewS, r.2⟩)) j s)) /
                       Fintype.card (BitString κ) +
                     Game.advantage
                       ((pprfRealDist G2 (α j)).bind fun p =>
-                        ProbComp.eval (svToLayer2PPRFDist G2 leafEquiv ot2 simOT2R H Δ α uBase
+                        ProbComp.eval (svToLayer2PPRFDist G2 leaf ot2 simOT2R H Δ α uBase
                           gViewS.v (fun i => uBase i * Δ + gViewS.v i)
                           (fun r => D (r.1, ⟨gViewS, r.2⟩)) j p))
                       ((pprfIdealDist G2 (α j)).bind fun p =>
-                        ProbComp.eval (svToLayer2PPRFDist G2 leafEquiv ot2 simOT2R H Δ α uBase
+                        ProbComp.eval (svToLayer2PPRFDist G2 leaf ot2 simOT2R H Δ α uBase
                           gViewS.v (fun i => uBase i * Δ + gViewS.v i)
-                          (fun r => D (r.1, ⟨gViewS, r.2⟩)) j p)))) := by
+                          (fun r => D (r.1, ⟨gViewS, r.2⟩)) j p)))) +
+        (t : ℝ≥0) * εLeaf) := by
   let hyb1 : Game := ProbComp.eval do
     let Δ ← ProbComp.uniform F
     let α ← ProbComp.uniform (Fin t → BitString dPprf)
     let uBase ← uDist
     let gViewS ← gilboaSenderSim G1 simOT1S uBase
-    svToLayer1SenderDist G2 leafEquiv ot2 H α D
+    svToLayer1SenderDist G2 leaf ot2 H α D
       (gViewS, voleSample uBase gViewS.v (toDelta bd.pow2 (bd.bits Δ)))
-  unfold fsVoleCorruptSenderAdvantage
+  unfold fsVoleSemiHonestCorruptSenderAdvantage
   rw [silentVole_fsSender_eval_real_eq, ← silentVole_fsSender_eval_ideal_eq]
   refine (Game.advantage_triangle _ hyb1 _).trans (add_le_add ?_ ?_)
   · conv_lhs => simp only [hyb1, ProbComp.eval_bind, ProbComp.eval_uniform]
@@ -530,26 +540,40 @@ theorem silentVole_fsVoleCorruptSenderAdvantage_le [CharP F 2]
         advantage_bind_le_tsum_step (B := 1) _ _ _ fun uBase =>
           ⟨by
             have h := gilboaBaseVole_corruptSenderAdvantage_le bd.pow2 G1 ot1 simOT1S (bd.bits Δ)
-              uBase (svToLayer1SenderDist G2 leafEquiv ot2 H α D)
+              uBase (svToLayer1SenderDist G2 leaf ot2 H α D)
             conv_lhs at h => simp only [ProbComp.eval_bind]
             exact h,
             avg_le_one_of_le_one _ fun _ => Game.advantage_le_one _ _⟩).1
   · dsimp only [hyb1]
     rw [silentVole_fsSender_eval_hyb1_eq]
     simp only [ProbComp.eval_bind, ProbComp.eval_uniform]
-    exact (advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2) _ _ _ fun Δ =>
-      advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2) _ _ _ fun α =>
-        advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2) _ _ _ fun uBase =>
-          advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2) _ _ _ fun gViewS =>
-            ⟨by
-              have h := svSender_multiTree_advantage_le G2 leafEquiv ot2 simOT2R H Δ α uBase
-                gViewS.v (fun i => uBase i * Δ + gViewS.v i) (fun _ => rfl)
-                (fun r => D (r.1, ⟨gViewS, r.2⟩))
-              conv_lhs at h => simp only [ProbComp.eval_bind]
-              exact h,
-              sum_fin_le _ 2 fun _ =>
-                (add_le_add (avg_le_one_of_le_one _ fun _ => Game.advantage_le_one _ _)
-                  (Game.advantage_le_one _ _)).trans_eq (by norm_num)⟩).1
+    rw [← tsum_pmf_mul_add_const (PMF.uniformOfFintype F) _ Summable.of_finite]
+    simp_rw [← tsum_pmf_mul_add_const (PMF.uniformOfFintype (Fin t → BitString dPprf)) _
+      Summable.of_finite,
+      ← tsum_pmf_mul_add_const (ProbComp.eval uDist) _ Summable.of_finite]
+    conv_rhs =>
+      enter [1, Δ, 2, 1, α, 2, 1, uBase, 2]
+      rw [← tsum_pmf_mul_add_const]
+      · rfl
+      · tactic =>
+          exact summable_pmf_toNNReal_mul_of_le _ _ (B := (t : ℝ≥0) * 2) fun _ =>
+            sum_fin_le _ 2 fun _ =>
+              (add_le_add (avg_le_one_of_le_one _ fun _ => Game.advantage_le_one _ _)
+                (Game.advantage_le_one _ _)).trans_eq (by norm_num)
+    exact (advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2 + (t : ℝ≥0) * εLeaf) _ _ _
+      fun Δ => advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2 + (t : ℝ≥0) * εLeaf) _ _ _
+        fun α => advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2 + (t : ℝ≥0) * εLeaf) _ _ _
+          fun uBase => advantage_bind_le_tsum_step (B := (t : ℝ≥0) * 2 + (t : ℝ≥0) * εLeaf) _ _ _
+            fun gViewS =>
+              ⟨by
+                have h := svSender_multiTree_advantage_le G2 leaf hleaf ot2 simOT2R H Δ α uBase
+                  gViewS.v (fun i => uBase i * Δ + gViewS.v i) (fun _ => rfl)
+                  (fun r => D (r.1, ⟨gViewS, r.2⟩))
+                conv_lhs at h => simp only [ProbComp.eval_bind]
+                exact h,
+                add_le_add (sum_fin_le _ 2 fun _ =>
+                  (add_le_add (avg_le_one_of_le_one _ fun _ => Game.advantage_le_one _ _)
+                    (Game.advantage_le_one _ _)).trans_eq (by norm_num)) le_rfl⟩).1
 
 /-- Real corrupted-receiver experiment at fixed `Δ` factored through `svToLayer1RecvDist`. -/
 theorem silentVole_fsRecv_eval_real_eq (bd : RingBitDecomp F dDelta)
@@ -634,7 +658,7 @@ theorem silentVole_fsRecv_eval_hyb2_eq (bd : RingBitDecomp F dDelta)
   simp only [svToRingDualLPNDist, silentVoleFsReceiverSim, svRecvCompress, eval_pi_bind_pure,
     pmf_norm, packBlocks_singlePoint_v_eq]
 
-/-- Ideal corrupted-receiver identity factoring `fsVoleCorruptReceiverIdeal` through
+/-- Ideal corrupted-receiver identity factoring `fsVoleSemiHonestCorruptReceiverIdeal` through
 `svToRingDualLPNDist`. -/
 theorem silentVole_fsRecv_eval_ideal_eq (bd : RingBitDecomp F dDelta)
     (G1 : PRG.Generator Seed1 (Fin t → F))
@@ -644,21 +668,23 @@ theorem silentVole_fsRecv_eval_ideal_eq (bd : RingBitDecomp F dDelta)
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F)
     (D : VOLECorrelation F m ×
       SilentVOLEReceiverTrace dDelta t κ F Seed1 TrR1 TrS2 → ProbComp Bool) :
-    ProbComp.eval (fsVoleCorruptReceiverIdeal F
+    ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F
         (silentVoleFsReceiverSim bd G1 simOT1R G2 leaf simOT2S H) >>= D) =
       (PMF.uniformOfFintype F).bind fun Δ =>
         ProbComp.eval (ProbComp.uniform (Fin m → F) >>=
           svToRingDualLPNDist bd G1 simOT1R G2 leaf simOT2S H D Δ) := by
-  simp only [fsVoleCorruptReceiverIdeal, svToRingDualLPNDist, pmf_norm, ProbComp.eval_uniform]
+  simp only [fsVoleSemiHonestCorruptReceiverIdeal, svToRingDualLPNDist, pmf_norm,
+    ProbComp.eval_uniform]
   peel_binds Δ
   pmf_swap
 
-/-- **Concrete `F_sVOLE` Corrupted VOLE-Receiver Security Bound:** over any finite characteristic-2
-commutative ring `F` (`[CharP F 2]`), bounds `fsVoleCorruptReceiverAdvantage` against
-`silentVoleFsReceiverSim` by `|F|⁻¹` (from `Δ = 0`) plus the expectation over `Δ ≠ 0` of Layer-1
-OT1-receiver and PRG1 advantage (`svToLayer1RecvDist`), Layer-2 OT2-sender advantage
-(`svToLayer2OTSenderDist`), and Layer-3 regular-noise ring dual-LPN advantage (`ringDualLPNReal` vs
-`ringDualLPNIdeal` on `svToRingDualLPNDist`), with zero Layer-2 PPRF loss. -/
+/-- **Concrete Semi-Honest `F_sVOLE` Corrupted VOLE-Receiver Security Bound:** over any finite
+characteristic-2 commutative ring `F` (`[CharP F 2]`) with honestly sampled uniform `Δ ←$ F`,
+bounds `fsVoleSemiHonestCorruptReceiverAdvantage` against `silentVoleFsReceiverSim` by `|F|⁻¹`
+(from `Δ = 0`) plus the expectation over `Δ ≠ 0` of Layer-1 OT1-receiver and PRG1 advantage
+(`svToLayer1RecvDist`), Layer-2 OT2-sender advantage (`svToLayer2OTSenderDist`), and Layer-3
+regular-noise ring dual-LPN advantage (`ringDualLPNReal` vs `ringDualLPNIdeal` on
+`svToRingDualLPNDist`), with zero Layer-2 PPRF loss. -/
 theorem silentVole_fsVoleCorruptReceiverAdvantage_le [CharP F 2] [DecidableEq F]
     (bd : RingBitDecomp F dDelta) (G1 : PRG.Generator Seed1 (Fin t → F))
     (ot1 : BaseOTScheme dDelta Seed1 TrS1 TrR1)
@@ -669,7 +695,7 @@ theorem silentVole_fsVoleCorruptReceiverAdvantage_le [CharP F 2] [DecidableEq F]
     (H : Matrix (Fin m) (Fin (t * 2 ^ dPprf)) F) (uDist : ProbComp (Fin t → F))
     (D : VOLECorrelation F m ×
       SilentVOLEReceiverTrace dDelta t κ F Seed1 TrR1 TrS2 → ProbComp Bool) :
-    fsVoleCorruptReceiverAdvantage
+    fsVoleSemiHonestCorruptReceiverAdvantage
         (silentVoleRealization bd G1 ot1 G2 leaf ot2 H uDist)
         (silentVoleFsReceiverSim bd G1 simOT1R G2 leaf simOT2S H) D ≤
       (Fintype.card F : ℝ≥0)⁻¹ +
@@ -706,7 +732,7 @@ theorem silentVole_fsVoleCorruptReceiverAdvantage_le [CharP F 2] [DecidableEq F]
           (ringDualLPNReal H uDist (svToRingDualLPNDist bd G1 simOT1R G2 leaf simOT2S H D Δ))
           (ringDualLPNIdeal m (svToRingDualLPNDist bd G1 simOT1R G2 leaf simOT2S H D Δ)))
       else 0 := by
-  unfold fsVoleCorruptReceiverAdvantage
+  unfold fsVoleSemiHonestCorruptReceiverAdvantage
   rw [silentVole_fsRecv_eval_real_eq, silentVole_fsRecv_eval_ideal_eq]
   refine (Game.advantage_bind_split_bad (PMF.uniformOfFintype F) (fun Δ => decide (Δ = 0))
       (fun Δ => decide (Δ ≠ 0)) _ _ (fun _ h0 hne => by simp_all)).trans
@@ -865,12 +891,12 @@ private example :
     let ot2 : BaseOTScheme 1 (BitString 1) Unit Unit := idealBaseOTScheme 1 () ()
     let ot2Zero : BaseOTScheme 0 (BitString 1) Unit Unit := idealBaseOTScheme 0 () ()
     let uDist : ProbComp (Fin 2 → ZMod 2) := ProbComp.uniform (Fin 2 → ZMod 2)
-    (∀ D, fsVoleCorruptSenderAdvantage
+    (∀ D, fsVoleSemiHonestCorruptSenderAdvantage
         (silentVoleRealization bd2 G1 ot1 G2 witnessLeafEquiv ot2Zero
           (1 : Matrix (Fin 2) (Fin (2 * 2 ^ 0)) (ZMod 2)) uDist)
         (silentVoleFsSenderSim G1 (fun _ => pure ()) G2 witnessLeafEquiv (fun _ _ => pure ())
           (1 : Matrix (Fin 2) (Fin (2 * 2 ^ 0)) (ZMod 2)) uDist) D = 0) ∧
-    (∀ D, fsVoleCorruptReceiverAdvantage
+    (∀ D, fsVoleSemiHonestCorruptReceiverAdvantage
         (silentVoleRealization bd2 G1 ot1 G2 witnessLeafEquiv ot2
           (blockSumMatrix (ZMod 2) 2 1) uDist)
         (silentVoleFsReceiverSim bd2 G1 (fun _ _ => pure ()) G2 witnessLeafEquiv
@@ -887,8 +913,12 @@ private example :
   refine ⟨fun D => le_antisymm ?_ zero_le, fun D => ?_⟩
   · have hpprf : ∀ α : BitString 0, pprfRealDist G2 α = pprfIdealDist G2 α := fun α => by
       simp [pprfRealDist, pprfIdealDist, ggmPuncture, GGM.evalBits_zero, PMF.bind_const]
+    have hleaf : CloseTo ((PMF.uniformOfFintype (BitString 1)).map witnessLeafEquiv)
+        (PMF.uniformOfFintype (ZMod 2)) ((0 : ℝ≥0) : ℝ≥0∞) := by
+      rw [PMF.uniformOfFintype_map_equiv witnessLeafEquiv, ENNReal.coe_zero]
+      exact CloseTo.refl _
     have h := silentVole_fsVoleCorruptSenderAdvantage_le bd2 G1 ot1
-      (fun _ => pure ()) G2 witnessLeafEquiv ot2Zero (fun _ _ => pure ())
+      (fun _ => pure ()) G2 witnessLeafEquiv hleaf ot2Zero (fun _ _ => pure ())
       (1 : Matrix (Fin 2) (Fin (2 * 2 ^ 0)) (ZMod 2)) uDist D
     simp only [hS ot1 rfl, hR ot2Zero rfl, hpprf, Game.advantage_self, Finset.sum_const_zero,
       zero_div, add_zero, mul_zero, tsum_zero] at h

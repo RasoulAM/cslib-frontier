@@ -23,6 +23,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.ContinuousLinearMap
 * `ProbabilityTheory.integrable_norm_sq_gaussianWeight`,
   `ProbabilityTheory.integral_norm_sq_gaussianWeight`: squared-norm integrability and second moment
   `∫ ‖x‖² dν_s = dim(E) · s² / (2π)`.
+* `Cslib.ForMathlib.ProbabilityTheory.stdGaussian_eq_withDensity`: canonical Lebesgue density
+  representation of `stdGaussian E`.
 
 ## References
 
@@ -141,3 +143,25 @@ theorem integral_norm_sq_gaussianWeight (s : ℝ) (hs : 0 < s) :
   ring
 
 end ProbabilityTheory
+
+namespace Cslib.ForMathlib.ProbabilityTheory
+
+open MeasureTheory _root_.ProbabilityTheory Real
+
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+  [MeasurableSpace E] [BorelSpace E]
+
+/-- Canonical Lebesgue density representation of `stdGaussian E`:
+`d(stdGaussian E)(x) = (2π)^{-d/2} exp(-‖x‖² / 2) dx`. -/
+theorem stdGaussian_eq_withDensity :
+    stdGaussian E = volume.withDensity
+      fun x : E => ENNReal.ofReal (exp (-‖x‖ ^ 2 / 2) / √(2 * π) ^ Module.finrank ℝ E) := by
+  have hs : 0 < √(2 * π) := by positivity
+  have h := gaussianWeight_withDensity_eq_map_stdGaussian (E := E) √(2 * π) hs
+  simp only [div_self hs.ne', one_smul, Measure.map_id'] at h
+  refine h.symm.trans (congrArg volume.withDensity <| funext fun x => ?_)
+  rw [gaussianWeight, sq_sqrt two_pi_pos.le]
+  congr 2
+  field_simp
+
+end Cslib.ForMathlib.ProbabilityTheory

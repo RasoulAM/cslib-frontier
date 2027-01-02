@@ -53,8 +53,8 @@ private theorem bitTraces_sum_sq_le {N : ℕ} {x : Fin N → ℝ} (hx : ∀ j, |
 /-- For any prior on the bit, `N` traces carry at most `N / 20000` nats about it. -/
 example {N : ℕ} {x : Fin N → ℝ} {v : ℝ≥0} (hx : ∀ j, |x j| ≤ 1 / 100000)
     (hv : (1 / 10 ^ 6 : ℝ) ≤ v) (π : Measure Bool) [IsProbabilityMeasure π] :
-    klDiv (π ⊗ₘ bitTraces N x v) (π.prod (bitTraces N x v ∘ₘ π)) ≤ ENNReal.ofReal (N / 20000) := by
-  have h := klDiv_compProd_prod_comp_pi_gaussianReal_le π (bitTraces N x v)
+    measureMutualInfo (π ⊗ₘ bitTraces N x v) ≤ ENNReal.ofReal (N / 20000) := by
+  have h := measureMutualInfo_compProd_pi_gaussianReal_le π (bitTraces N x v)
     (bitTraces_apply N x v) (by norm_num) hv (bitTraces_sum_sq_le hx)
   convert h using 2
   ring

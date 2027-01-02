@@ -25,7 +25,11 @@ register_result "regular-left-decodable-decidability" where
   theorems := [
     Cslib.Language.accepts_reverseDFA
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-23232 at main \
+    commit f724b3064c against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 522, 531, 538–539, 550, 559, 576 and 583–584 from \
+    rendered page images: PASS (#23232, issuecomment-8228844214)."
   scope := "For any Mathlib DFA M over a finite alphabet with finitely many states, decidable \
     state equality and decidable acceptance, the computable definition \
     Cslib.Language.decidableLeftDecodableAccepts decides whether M.accepts is a code whose \
@@ -37,6 +41,8 @@ register_result "regular-left-decodable-decidability" where
     invariant under reversal, and the bounded-delay procedure \
     Cslib.Language.decidableRightDecodableAccepts (entry \
     regular-deciphering-delay-decidability) runs on that DFA. L_unif-synch for infinite \
-    regular languages is the entry regular-uniform-synchronization-decidability. Not \
-    formalized: the ω-code entry K^ω and L_precirc. The source assumes an \
+    regular languages is the entry regular-uniform-synchronization-decidability. The ω-code \
+    entry K^ω (Table 9.1, p. 576, referring to Theorem 3.2 for regular languages) is the entry \
+    regular-omega-code-decidability, which also decides (−ω)-codes. Not formalized: the ζ-code \
+    case and L_precirc. The source assumes an \
     alphabet with |X| > 1 (p. 522); the results here hold for every finite alphabet."

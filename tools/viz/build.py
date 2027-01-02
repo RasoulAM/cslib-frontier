@@ -302,9 +302,11 @@ def main() -> int:
     elif args.fetch_agent_activity:
         t = time.time()
         now = dt.datetime.now(dt.timezone.utc)
+        review_log = {}
         events = agent_activity.fetch(github_prs.DEFAULT_REPO, github_prs.token(),
-                                      raw_prs, now)
+                                      raw_prs, now, review_log)
         agents = agent_activity.summarize(events, now)
+        agents["reviews"] = agent_activity.review_summary(raw_prs, review_log, now)
         print(f"agent activity: {len(events)} records ({time.time() - t:.1f}s)", flush=True)
     if agents is not None:
         args.out.mkdir(parents=True, exist_ok=True)

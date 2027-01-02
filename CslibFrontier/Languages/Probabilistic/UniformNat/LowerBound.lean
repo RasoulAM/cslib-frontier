@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Languages.Probabilistic.UniformNat
+import CslibFrontier.Foundations.Data.Fin.ResidueCount
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -38,19 +39,9 @@ open Probability
 open scoped ENNReal
 
 private theorem card_div_le_filter_mod_eq {w m i : ℕ} (hi : i < m) :
-    2 ^ w / m ≤ (Finset.univ.filter (fun x : Fin (2 ^ w) => x.val % m = i)).card := by
-  have hm : 0 < m := (Nat.zero_le _).trans_lt hi
-  let emb : Fin (2 ^ w / m) ↪ Fin (2 ^ w) :=
-    ⟨fun q => ⟨q.val * m + i, by
-      have := Nat.mul_le_mul_right m q.isLt
-      have := Nat.div_mul_le_self (2 ^ w) m
-      linarith⟩, fun _ _ hab => Fin.ext (Nat.mul_right_cancel hm
-        (Nat.add_right_cancel (Fin.mk.inj hab)))⟩
-  calc 2 ^ w / m = (Finset.univ.map emb).card := by simp only [Finset.card_map, Finset.card_fin]
-    _ ≤ (Finset.univ.filter (fun x : Fin (2 ^ w) => x.val % m = i)).card :=
-      Finset.card_le_card fun x hx => by
-        obtain ⟨q, -, rfl⟩ := Finset.mem_map.mp hx
-        simp [emb, Nat.add_comm _ i, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hi]
+    2 ^ w / m ≤ (Finset.univ.filter (fun x : Fin (2 ^ w) => x.val % m = i)).card :=
+  (Nat.le_add_right _ _).trans_eq
+    (Cslib.ForMathlib.Fin.card_filter_mod_eq (n := 2 ^ w) hi).symm
 
 private theorem eval_sampleModNat_eq_card_mul_inv (w m i : ℕ) :
     ProbComp.eval (ProbComp.sampleModNat w m) i =

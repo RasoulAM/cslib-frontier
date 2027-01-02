@@ -14,8 +14,6 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Ve
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.FrozenReference
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SubdivisionContraction
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SubdivisionEmbedding
-import Mathlib.Order.Filter.Finite
-
 
 /-!
 # Recognition subdivisions with literal reference spokes
@@ -64,7 +62,7 @@ theorem exists_subdivision_embedding_with_scaled_reference_spokes
     fun a b c hab hbc hnab hnbc hnac => by
       simpa only [hdir] using hReal.clockwise a b c hab hbc hnab hnbc hnac⟩
   obtain ⟨δ, hδ, halign⟩ := exists_subdivision_embedding_with_reference_spokes hI hP hPReal hfixed
-  obtain ⟨_, F, _, hF, _, hcenter, _, _, _, hfixedGerm⟩ :=
+  obtain ⟨F, hF, hcenter, _, _, hfixedGerm⟩ :=
     halign (δ / 2) ⟨half_pos hδ, half_lt_self hδ⟩
   obtain ⟨A, hA, hvertices, _, hAgerm⟩ := exists_contracted_subdivision_embedding hI hF
   have hAcenter (v : ℕ) (hv : v ∈ I.graph.vertices) : A.vertex v = referencePoint I v := by

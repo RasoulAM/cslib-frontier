@@ -18,6 +18,7 @@ import CslibFrontier.Computability.WordRAM.RegisterFrame
 
 * `caller` adds the comparison bank and a dispatch flag.
 * `program` runs the singleton comparison on zero and the weighted job branch on one.
+* `columnClock` is the clock that both branches need.
 
 ## Main results
 
@@ -68,6 +69,13 @@ def prologue (q : ℕ) : List (Jobs.Instruction .exact (61 + (q + 9))) :=
     .native (.branch (.lt (compareBank q 5) (flag q))
       (2 + (singletonCode q).size + 1))] ++
   ((singletonCode q).assemble 2).map Jobs.Instruction.native ++ [.native (.halt (verdict q))]
+
+/-- The clock of `program` with a tail of fuel `U`: the two dispatch steps plus the longer
+branch, either the singleton comparison of the `h + 2` index words, or the guess of the index and
+exponent words, the description copy `P`, the tail and two more steps. -/
+@[expose] def columnClock (w h : ℕ) (P : DescriptionCopy.Append.Layout) (U : ℕ) : ℕ :=
+  max (10 * (h + 2) + 3)
+    (PackedWords.ticks w (words h) + NativeColumnGuessCopy.ticks h P + U + 2) + 2
 
 /-- The continuation jumps use the final program's address space. -/
 def program {q : ℕ} (tail : List (Jobs.Instruction .exact (61 + (q + 9)))) :
@@ -196,8 +204,7 @@ theorem completed_job_column_with_singleton {reserved clock U cap : ℕ}
     let high := caller h targetBase seedBase x
     let start := initial w h b H L base P high
     let observe := fun z : JobPath (61 + (q + 9)) => (z.accepted cap).elim 0 privateWeight
-    max (10 * (h + 2) + 3) (PackedWords.ticks w (words h) +
-        NativeColumnGuessCopy.ticks h P + U + 2) + 2 ≤ clock →
+    columnClock w h P U ≤ clock →
     SuffixWeight D param target src base dest high (prologue q) tail U cap
       privateWeight weight hH hb hL →
     (∑ slots : Fin clock → Slot w,
@@ -207,6 +214,7 @@ theorem completed_job_column_with_singleton {reserved clock U cap : ℕ}
           weight pair.1 (fun j => pair.2.val (param j)) := by
   classical
   intro P high start observe hClock hTail
+  unfold columnClock at hClock
   have hBound : high.Bounded w := caller_bounded x hx hTargetFit hSeedFit
   rw [sum_verifyJobs _ _ _ _ _
     (initial_bounded D src base dest high hBound hH hb hL valid)]

@@ -9,6 +9,8 @@ module
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Probabilistic.CoinTape
 import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
+import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
+import CslibFrontier.Crypto.Computational.ElGamal.KDF
 import CslibFrontier.Crypto.Protocols.MPC.BatchOT.SequentialSecurityPPT
 import CslibFrontier.Crypto.Protocols.MPC.Composition.HybridPPT.WordMachinery
 import CslibFrontier.Crypto.Protocols.MPC.MaskedOT.Mixture
@@ -85,6 +87,12 @@ A client of `Composition.ForallChallenge`, `composeRoundEnvProg`, `Protocol.real
   a parameter-varying `coins := fun n => n` witness on `encUnary`, a non-dyadic `ZMod 3`
   impossibility witness on `encUnit`, and an exponential `coins := fun n => 2 ^ n` impossibility
   witness on `encUnary`.
+* Positive and negative witnesses for `MaskedOT/KDFDDHProb.lean`: a zero-hypothesis unconditional
+  `MaskedOTDDHProbRoundEnv.IsPPT` and `isPPT_padHidingEnv` / `isPPT_padTransferEnv` witness on
+  `schnorrGroups` with non-trivial `y.view` sensitivity, an unconditional `SecureKDF` + `DDH`
+  instantiation on `schnorrGroups.withSeed` via `exists_secureKDF_withSeed` and `DDH.withSeed`
+  (zero `hKDF` hypothesis, concrete all-coalition simulators), and a zero-hypothesis falsification
+  of the toy `headD false` KDF on `schnorrGroups` (`Game.advantage = 1 / 6`).
 -/
 
 -- This regression module checks ordinary imports and exports no test fixtures.
@@ -1576,5 +1584,304 @@ example :
   omega
 
 end ComposedCoinSamplersPPT
+
+section KDFDDHProbWitnesses
+
+open PrimeOrderGroupFamily Turing.MultiTapeTM
+open scoped NNReal
+
+/-- Concrete Schnorr group `(p = 7, q = 3, g = 2)` of prime order `3` in `(ZMod 7)ˣ`. -/
+private def schnorrDesc7 : schnorrGroups.Desc where
+  modulus := 7
+  order := 3
+  generatorResidue := 2
+  prime_modulus := by decide
+  prime_order := by decide
+  one_lt_generator := by decide
+  generator_lt := by decide
+  generator_pow := by decide
+
+private noncomputable def schnorrReceiverView (m0 : List Bool) :
+    (i : ({1} : Finset (Fin 2))) →
+      PartyView (OTIn (List Bool))
+        (Schedule.ComposedCoins (fun _ => TwoPartyFamily DDHOTSenderBitCoins (List Bool))
+          (MaskedOTCoins (schnorrGroups.Carrier schnorrDesc7))
+          (maskedOTSchedule (schnorrGroups.Carrier schnorrDesc7) (List Bool)))
+        (Schedule.compose (fun _ => ddhOTSchedule (schnorrGroups.Carrier schnorrDesc7))
+          (maskedOTSchedule (schnorrGroups.Carrier schnorrDesc7) (List Bool))) i.val :=
+  let g := schnorrGroups.generator schnorrDesc7
+  let vw : PartyView (OTIn (List Bool))
+      (Schedule.ComposedCoins (fun _ => TwoPartyFamily DDHOTSenderBitCoins (List Bool))
+        (MaskedOTCoins (schnorrGroups.Carrier schnorrDesc7))
+        (maskedOTSchedule (schnorrGroups.Carrier schnorrDesc7) (List Bool)))
+      (Schedule.compose (fun _ => ddhOTSchedule (schnorrGroups.Carrier schnorrDesc7))
+        (maskedOTSchedule (schnorrGroups.Carrier schnorrDesc7) (List Bool))) 1 :=
+    { input := true
+      coins := ((), (fun s hs => by obtain rfl : s = 1 := hs; exact [true], ()))
+      received := (fun _ => g, fun h => absurd h (show (1 : Fin 2) ≠ 0 by decide),
+        fun _ => ((g, g), (g, g)), fun _ => (m0, [false]), ()) }
+  fun ⟨_, hi⟩ => (Finset.mem_singleton.mp hi).symm ▸ vw
+
+private theorem isPPT_ddhOTProbSimAll_receiver (F : PrimeOrderGroupFamily) :
+    SimulatorFamily.IsPPT (P := F.ddhOTProbFamily) F.ddhOTEncoding
+      (fun n d => F.ddhOTProbSimAll n d {1}) := by
+  have heq : (fun n d => F.ddhOTProbSimAll n d {1}) = F.ddhOTReceiverSimProb :=
+    funext fun n => funext fun d => F.ddhOTProbSimAll_receiver n d
+  rw [heq]
+  exact F.isPPT_ddhOTReceiverSimProb
+
+/-- Zero-hypothesis witness on `schnorrGroups` for `MaskedOTDDHProbRoundEnv.IsPPT`,
+`isPPT_padHidingEnv`, `isPPT_padTransferEnv`, and genuine `y.view` sensitivity: `E.choose` reads
+`n` and `d`, `E.guess` reads `y.view` (`masked₀` and `padView.choiceBit`), `y.output`, and
+`y.state`, and `E.guess` distinguishes two receiver views on `schnorrDesc7` differing only in
+`masked₀`. -/
+example :
+    let H : schnorrGroups.Desc × List Bool → List Bool := fun p => [p.2.headD false]
+    let E : schnorrGroups.MaskedOTDDHProbRoundEnv :=
+      { choose := fun n d =>
+          let b := (schnorrGroups.encDesc d).headD false
+          pure (.inr ⟨false, true, [b], [!b], decide (n % 2 = 1), [b]⟩)
+        guess := fun _ d st r =>
+          let out : List Bool := r.2 1
+          let vw := schnorrGroups.maskedOTDDHProbReceiverViewWords encBits d
+            (r.1 ⟨1, Finset.mem_singleton_self 1⟩)
+          pure (out == st && vw.masked₀ == st && vw.padView.choiceBit) }
+    let out : (i : Fin 2) → OTOut (List Bool) i :=
+      Fin.cases (motive := OTOut (List Bool)) () fun _ => [true]
+    E.IsPPT ∧
+    (schnorrGroups.roundEnvToKDFDistinguisher H
+      (schnorrGroups.padHidingEnv H schnorrGroups.kdfPadsProb
+        schnorrGroups.ddhOTProbSimAll E.toRoundEnv)).IsPPT ∧
+    (schnorrGroups.roundEnvToDDHDistinguisher
+      (schnorrGroups.padTransferEnv H schnorrGroups.kdfPadsProb
+        schnorrGroups.ddhOTProbSimAll E.toRoundEnv)).IsPPT ∧
+    E.guess 0 schnorrDesc7 [true] (schnorrReceiverView [true], out) = pure true ∧
+    E.guess 0 schnorrDesc7 [true] (schnorrReceiverView [false], out) = pure false := by
+  intro H E out
+  have hH : ComputableInPolyTime H (encProd schnorrGroups.encDesc encBits) encBits := by
+    realize_ppt [H]
+  have hE : E.IsPPT := by
+    refine ⟨by realize_ppt [E], ?_⟩
+    have hrvw : ComputableInPolyTime
+        (fun y : schnorrGroups.MaskedOTDDHProbGuessInput (List Bool) =>
+          schnorrGroups.maskedOTDDHProbReceiverViewWords encBits y.desc y.view)
+        (schnorrGroups.encMaskedOTDDHProbGuessInput encBits) encMaskedOTDDHProbReceiverViewWords :=
+      (encMaskedOTDDHProbGuessInput_view_polyTime schnorrGroups encBits .id').of_enc_eq fun _ => rfl
+    have _ := encMaskedOTDDHProbReceiverViewWords_masked₀_polyTime hrvw
+    have _ := encDDHOTReceiverViewWords_choiceBit_polyTime
+      (encMaskedOTDDHProbReceiverViewWords_padView_polyTime hrvw)
+    exact (show ComputableInPolyTime
+        (fun y : schnorrGroups.MaskedOTDDHProbGuessInput (List Bool) =>
+          let vw := schnorrGroups.maskedOTDDHProbReceiverViewWords encBits y.desc y.view
+          y.output == y.state && vw.masked₀ == y.state && vw.padView.choiceBit)
+        (schnorrGroups.encMaskedOTDDHProbGuessInput encBits) encBool by realize_ppt).isPPTOn
+  have hsamp := schnorrGroups.isPPTOn_kdfPadsProb
+    (ComputableInPolyTime.fst encUnary schnorrGroups.encDesc)
+    (ComputableInPolyTime.snd encUnary schnorrGroups.encDesc)
+  exact ⟨hE,
+    schnorrGroups.isPPT_padHidingEnv hH schnorrGroups.kdfPadsProb schnorrGroups.ddhOTProbSimAll
+      (isPPT_ddhOTProbSimAll_receiver schnorrGroups) hE,
+    schnorrGroups.isPPT_padTransferEnv hH hsamp schnorrGroups.ddhOTProbSimAll hE, rfl, rfl⟩
+
+private noncomputable def seededMaskedOTSim
+    (H : schnorrGroups.withSeed.Desc × List Bool → List Bool)
+    (n : ℕ) (d : schnorrGroups.withSeed.Desc) (J : Finset (Fin 2)) :
+    CoalitionSimulator
+      (maskedOTSchedule (schnorrGroups.withSeed.Carrier d) (List Bool)) (OTIn (List Bool))
+      (MaskedOTCoins (schnorrGroups.withSeed.Carrier d)) (OTOut (List Bool)) J :=
+  let F := schnorrGroups.withSeed
+  if h : J = {1} then h ▸ maskedOTReceiverSim (F.kdfMask H d) (F.kdfPadsProb n d)
+    (Cslib.BitString.sampleList 128)
+  else fun xI _ => pure fun i =>
+    match i.val, xI i with
+    | 0, m => maskedOTSenderView m (F.generator d, F.generator d)
+    | 1, σ => maskedOTReceiverView σ (F.generator d) ([], [])
+
+/-- Unconditional `SecureKDF` + `DDH` witness on `schnorrGroups.withSeed`: given only a
+super-polynomial-order setup and `schnorrGroups.DDH setup` (zero `hKDF` assumption and zero
+abstract simulator parameters), `exists_secureKDF_withSeed` and `DDH.withSeed` instantiate both
+`SecureKDF.negligible_bind_padHiding` and `DDH.negligible_bind_padTransfer` with 128-bit keys and
+a view-reading round environment. -/
+example (setup : ℕ → PMF schnorrGroups.Desc) {qMin : ℕ → ℕ}
+    (hq0 : ∀ n, 0 < qMin n)
+    (hq : ∀ n, ∀ d ∈ (setup n).support, qMin n ≤ schnorrGroups.order d)
+    (hneg : Negligible fun n => (1 / qMin n : ℝ≥0))
+    (hDDH : schnorrGroups.DDH setup) :
+    ∃ (seedLen : ℕ → schnorrGroups.Desc → ℕ)
+      (H : schnorrGroups.withSeed.Desc × List Bool → List Bool)
+      (E : schnorrGroups.withSeed.MaskedOTDDHProbRoundEnv),
+      let F := schnorrGroups.withSeed
+      let setupS := schnorrGroups.seededSetup setup seedLen
+      E.IsPPT ∧
+      Negligible (fun n => Game.advantage
+        ((setupS n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind
+          (Sum.elim PMF.pure fun c =>
+            (ProbComp.eval (idealJoint (otFunctionality (List Bool)) c.coalition
+              (seededMaskedOTSim H n d c.coalition) c.query)).bind fun r =>
+              ProbComp.eval (composeDistinguisher
+                (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+                (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess r)))
+        ((setupS n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind
+          (Sum.elim PMF.pure fun c =>
+            ((maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d)).realJoint
+              (otWorld (F.Carrier d)) c.coalition c.query).bind fun r =>
+              ProbComp.eval (composeDistinguisher
+                (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+                (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess r)))) ∧
+      Negligible (fun n => Game.advantage
+        ((setupS n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind
+          (Sum.elim PMF.pure fun c =>
+            (composeRoundEnv (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+              (otWorld (F.Carrier d)) noOracleWorld (fun _ => F.ddhOTProbProtocol n d)
+              (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess 0).bind
+              (roundGame fun op J q =>
+                ProbComp.eval (idealJoint (otWorld (F.Carrier d) op) J
+                  (F.ddhOTProbSimAll n d J) q))))
+        ((setupS n).bind fun d => (ProbComp.eval (E.toRoundEnv n d)).bind
+          (Sum.elim PMF.pure fun c =>
+            (composeRoundEnv (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+              (otWorld (F.Carrier d)) noOracleWorld (fun _ => F.ddhOTProbProtocol n d)
+              (fun _ => F.ddhOTProbSimAll n d) c.coalition c.query c.guess 0).bind
+              (roundGame fun _ J q =>
+                (F.ddhOTProbProtocol n d).realJoint noOracleWorld J q)))) := by
+  obtain ⟨seedLen, H, hseed, hH, hlen, hKDF⟩ :=
+    schnorrGroups.exists_secureKDF_withSeed setup 128 hq0 hq hneg
+  let F := schnorrGroups.withSeed
+  have hDDHS : F.DDH (schnorrGroups.seededSetup setup seedLen) := hDDH.withSeed hseed
+  let E : F.MaskedOTDDHProbRoundEnv :=
+    { choose := fun n d =>
+        let m₀ := H (d, F.encode d 0)
+        let m₁ := H (d, F.encode d (F.generator d))
+        pure (.inr ⟨false, true, m₀, m₁, decide (n % 2 = 1), m₀⟩)
+      guess := fun _ d st r =>
+        let out : List Bool := r.2 1
+        let vw := F.maskedOTDDHProbReceiverViewWords encBits d
+          (r.1 ⟨1, Finset.mem_singleton_self 1⟩)
+        pure (out == st && vw.masked₀ == st && vw.padView.choiceBit) }
+  have hd : ComputableInPolyTime (fun p : ℕ × F.Desc => p.2) (encProd encUnary F.encDesc)
+      F.encDesc := ComputableInPolyTime.snd encUnary F.encDesc
+  have _ := computableInPolyTime_encode_zero hd
+  have _ := computableInPolyTime_encode_generator hd
+  have hrvw : ComputableInPolyTime
+      (fun y : F.MaskedOTDDHProbGuessInput (List Bool) =>
+        F.maskedOTDDHProbReceiverViewWords encBits y.desc y.view)
+      (F.encMaskedOTDDHProbGuessInput encBits) encMaskedOTDDHProbReceiverViewWords :=
+    (encMaskedOTDDHProbGuessInput_view_polyTime F encBits .id').of_enc_eq fun _ => rfl
+  have _ := encMaskedOTDDHProbReceiverViewWords_masked₀_polyTime hrvw
+  have _ := encDDHOTReceiverViewWords_choiceBit_polyTime
+    (encMaskedOTDDHProbReceiverViewWords_padView_polyTime hrvw)
+  have hE : E.IsPPT :=
+    { choose := by realize_ppt [E]
+      guess := (show ComputableInPolyTime
+          (fun y : F.MaskedOTDDHProbGuessInput (List Bool) =>
+            let vw := F.maskedOTDDHProbReceiverViewWords encBits y.desc y.view
+            y.output == y.state && vw.masked₀ == y.state && vw.padView.choiceBit)
+          (F.encMaskedOTDDHProbGuessInput encBits) encBool by realize_ppt).isPPTOn }
+  have hsamp := F.isPPTOn_kdfPadsProb (ComputableInPolyTime.fst encUnary F.encDesc) hd
+  refine ⟨seedLen, H, E, hE,
+    SecureKDF.negligible_bind_padHiding hKDF hH (seededMaskedOTSim H)
+      (fun _ _ => by simp [seededMaskedOTSim]) F.ddhOTProbSimAll (isPPT_ddhOTProbSimAll_receiver F)
+      (fun _ d _ _ => hlen d _) hE (fun n d _ ch hch _ => ?_),
+    DDH.negligible_bind_padTransfer hDDHS hH hsamp F.ddhOTProbSimAll
+      F.ddhOTProbSimAll_receiver hE⟩
+  rw [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hch
+  obtain rfl := Sum.inr.inj hch
+  cases decide (n % 2 = 1) <;> exact hlen d _
+
+private theorem schnorrDesc7_encode_headD (c : ZMod (schnorrGroups.order schnorrDesc7)) :
+    (schnorrGroups.encode schnorrDesc7 (c • schnorrGroups.generator schnorrDesc7)).headD
+      false = decide (c = 0) := by
+  have hcast : c = ((c.val : ℕ) : ZMod (schnorrGroups.order schnorrDesc7)) :=
+    (ZMod.natCast_zmod_val c).symm
+  have hgen : schnorrGroups.encode schnorrDesc7 (schnorrGroups.generator schnorrDesc7) =
+      (2 : ℕ).bits := SchnorrGroup.encode_generator schnorrDesc7
+  have hlt : c.val < 3 := c.val_lt
+  have hlhs : schnorrGroups.encode schnorrDesc7 (c • schnorrGroups.generator schnorrDesc7) =
+      SchnorrGroup.smul (schnorrDesc7, c.val, (2 : ℕ).bits) := by
+    conv_lhs => rw [hcast]
+    rw [← schnorrGroups.smul_encode schnorrDesc7 c.val
+      (schnorrGroups.generator schnorrDesc7), hgen]
+    rfl
+  rw [hlhs]
+  rcases (by omega : c.val = 0 ∨ c.val = 1 ∨ c.val = 2) with hv | hv | hv
+  · have hc0 : c = 0 := by
+      rw [hcast, hv]
+      rfl
+    rw [hv, hc0]
+    decide
+  · have hcne : c ≠ 0 := fun hc => by
+      rw [hc] at hv
+      exact absurd hv (by decide)
+    rw [hv, decide_eq_false hcne]
+    decide
+  · have hcne : c ≠ 0 := fun hc => by
+      rw [hc] at hv
+      exact absurd hv (by decide)
+    rw [hv, decide_eq_false hcne]
+    decide
+
+/-- Negative witness falsifying the toy `headD false` KDF `fun p => List.replicate 1
+(p.2.headD false)` directly on `schnorrGroups` at `schnorrDesc7 = (7, 3, 2)`: the three subgroup
+elements `{1, 2, 4}` have LSBs `[true, false, false]`, so a 1-bit key distinguisher reading
+`key.headD false` achieves constant distinguishing advantage `1 / 6`, refuting `SecureKDF`. -/
+example :
+    let setup : ℕ → PMF schnorrGroups.Desc := fun _ => PMF.pure schnorrDesc7
+    let toyH : schnorrGroups.Desc × List Bool → List Bool :=
+      fun p => List.replicate 1 (p.2.headD false)
+    let D : schnorrGroups.KDFDistinguisher := fun _ _ _ _ key => pure (key.headD false)
+    D.IsPPT ∧
+    (∀ n, Game.advantage (schnorrGroups.kdfRealGame setup toyH D n)
+      (schnorrGroups.kdfIdealGame setup (fun _ => 1) D n) = (1 / 6 : ℝ≥0)) ∧
+    ¬ schnorrGroups.SecureKDF setup toyH (fun _ => 1) := by
+  intro setup toyH D
+  have hD : D.IsPPT :=
+    (show ComputableInPolyTime (fun x : schnorrGroups.KDFInput => x.key.headD false)
+        schnorrGroups.encKDFInput encBool by realize_ppt).isPPTOn
+  have hadv : ∀ n, Game.advantage (schnorrGroups.kdfRealGame setup toyH D n)
+      (schnorrGroups.kdfIdealGame setup (fun _ => 1) D n) = (1 / 6 : ℝ≥0) := by
+    intro n
+    have hideal : Game.succProbability (schnorrGroups.kdfIdealGame setup (fun _ => 1) D n) =
+        (1 / 2 : ℝ≥0) := by
+      simp only [Game.succProbability, kdfIdealGame, setup, D, Cslib.BitString.uniformList,
+        ProbComp.eval_pure, pmf_norm, PMF.bind_const]
+      rw [PMF.bind_apply, tsum_fintype]
+      have hsum : (∑ f : Fin 1 → Bool, (PMF.uniformOfFintype (Fin 1 → Bool)) f *
+          (PMF.pure ((List.ofFn f).headD false)) true) = (2 : ENNReal)⁻¹ := by
+        rw [Fintype.sum_eq_single (fun _ => true)]
+        · simp [PMF.uniformOfFintype_apply]
+        · intro f hf
+          have hf0 : f 0 = false := by
+            cases hb : f 0
+            · rfl
+            · exact absurd (funext fun i => by fin_cases i; exact hb) hf
+          simp [hf0]
+      rw [hsum]
+      simp [ENNReal.toNNReal_inv, ENNReal.toNNReal_ofNat]
+    have hreal : Game.succProbability (schnorrGroups.kdfRealGame setup toyH D n) =
+        (1 / 3 : ℝ≥0) := by
+      simp only [Game.succProbability, kdfRealGame, setup, toyH, D, ProbComp.eval_pure,
+        List.replicate_one, List.headD_cons, pmf_norm, PMF.bind_const]
+      rw [PMF.bind_apply, tsum_fintype]
+      have hsum : (∑ c : ZMod (schnorrGroups.order schnorrDesc7),
+          (PMF.uniformOfFintype (ZMod (schnorrGroups.order schnorrDesc7))) c *
+            (PMF.pure ((schnorrGroups.encode schnorrDesc7
+              (c • schnorrGroups.generator schnorrDesc7)).headD false)) true) =
+          (3 : ENNReal)⁻¹ := by
+        rw [Fintype.sum_eq_single (0 : ZMod (schnorrGroups.order schnorrDesc7))]
+        · rw [schnorrDesc7_encode_headD 0]
+          simp only [decide_true, PMF.pure_apply, ↓reduceIte, mul_one,
+            PMF.uniformOfFintype_apply, ZMod.card]
+          rfl
+        · intro c hc
+          rw [schnorrDesc7_encode_headD c]
+          simp [hc]
+      rw [hsum]
+      simp [ENNReal.toNNReal_inv, ENNReal.toNNReal_ofNat]
+    rw [Game.advantage, hreal, hideal, ← NNReal.coe_inj, coe_nnDist, NNReal.dist_eq]
+    norm_num
+  refine ⟨hD, hadv, fun hsec => ?_⟩
+  exact not_negligible_const (by norm_num : (1 / 6 : ℝ≥0) ≠ 0) (by simpa [hadv] using hsec D hD)
+
+end KDFDDHProbWitnesses
 
 end CslibFrontierTests.Crypto.RoundEnvReductions

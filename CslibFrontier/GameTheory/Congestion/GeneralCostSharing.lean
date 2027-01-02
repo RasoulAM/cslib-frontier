@@ -20,13 +20,13 @@ import Mathlib.Tactic.Positivity
 /-!
 # General network cost-sharing schemes, nonoblivious `PoA ≤ 2`, and substantial moves
 
-Formalizes the general cost-sharing framework and results of [TardosWexler2007], Section 19.3.5
-(Theorem 19.15, p. 501) and Exercises 19.10 and 19.12 (p. 514):
+Formalizes the general cost-sharing framework and results of [TardosWexler2007], Section 19.3.5,
+pp. 500-502 (Theorem 19.15 on p. 501), and Exercises 19.10 and 19.12 (p. 514):
 
-1. **General network cost-sharing games (Section 19.3.5, p. 501)** and **weighted proportional
-   cost sharing (Exercise 19.10, p. 514):** re-exported from
+1. **General network cost-sharing games (Section 19.3.5, pp. 500-502; definitions on p. 501)** and
+   **weighted proportional cost sharing (Exercise 19.10, p. 514):** re-exported from
    `CslibFrontier.GameTheory.Congestion.GeneralCostSharing.Basic`.
-2. **Nonoblivious single-sink `PoA ≤ 2` (Theorem 19.15, p. 501):** on any finite undirected
+2. **Nonoblivious single-sink `PoA ≤ 2` (Theorem 19.15, p. 501):** on any finite undirected simple
    single-sink network with nonnegative edge costs `edgeCost : Sym2 V → ℝ` and reachable sources,
    the Prim-ordered priority scheme (`priorityShare`) is nonnegative, fair, and budget-balanced,
    always admits a pure Nash equilibrium (`exists_isPureNash_priority`), and ensures that **every**
@@ -54,9 +54,9 @@ Formalizes the general cost-sharing framework and results of [TardosWexler2007],
 ## Main results
 
 * `Cslib.GameTheory.exists_nonoblivious_costSharing_poa_le_two` ([TardosWexler2007],
-  Theorem 19.15, p. 501): existence of a nonnegative, fair, budget-balanced nonoblivious
-  cost-sharing scheme on any undirected single-sink network with pure-NE existence and `PoA ≤ 2`
-  against all strategy profiles and centralized Steiner subgraphs.
+  Section 19.3.5, pp. 500-502; Theorem 19.15, p. 501): existence of a nonnegative, fair,
+  budget-balanced nonoblivious cost-sharing scheme on any undirected single-sink network with
+  pure-NE existence and `PoA ≤ 2` against all strategy profiles and centralized Steiner subgraphs.
 * `Cslib.GameTheory.substantial_steps_le_div_mul_log`,
   `Cslib.GameTheory.fairConnection_substantial_steps_le`,
   `Cslib.GameTheory.exists_no_substantial_move_cost_ratio_gt` ([TardosWexler2007],
@@ -135,11 +135,12 @@ private theorem priority_equilibrium_player_cost_le {ι : Type*} [Finite V] [Dec
     _ = graphDist G edgeCost (source (order j)) v := by
           rw [List.sum_toFinset _ p_short.property.edges_nodup, graphDist_of_reachable]
 
-/-- **Theorem 19.15** ([TardosWexler2007], p. 501): on any finite undirected single-sink network
-with nonnegative edge costs where every player's source can reach the common sink, there exists a
-nonnegative, fair, budget-balanced (nonoblivious) cost-sharing scheme that admits a pure Nash
-equilibrium and guarantees that **every** pure Nash equilibrium has social cost at most twice the
-cost of any centralized Steiner subnetwork (and hence `PoA ≤ 2` against all strategy profiles). -/
+/-- **Theorem 19.15** ([TardosWexler2007], Section 19.3.5, pp. 500-502; Theorem 19.15, p. 501):
+on any finite undirected simple single-sink network with nonnegative edge costs where every
+player's source can reach the common sink, there exists a nonnegative, fair, budget-balanced
+(nonoblivious) cost-sharing scheme that admits a pure Nash equilibrium and guarantees that
+**every** pure Nash equilibrium has social cost at most twice the cost of any centralized Steiner
+subnetwork (and hence pure-Nash `PoA ≤ 2` against all strategy profiles). -/
 theorem exists_nonoblivious_costSharing_poa_le_two {ι : Type*} [Finite V] [DecidableEq V]
     [Fintype ι] [DecidableEq ι] (G : SimpleGraph V) (edgeCost : Sym2 V → ℝ) (source : ι → V)
     (sink : V) (hc : ∀ e, 0 ≤ edgeCost e) (hreach : ∀ i, G.Reachable (source i) sink) :

@@ -12,19 +12,13 @@ public import CslibFrontier.Computability.Probabilistic.Sampling.FisherYates
 public import CslibFrontier.Computability.Probabilistic.Sampling.SubsetUnranking
 public import CslibFrontier.Crypto.Protocols.McEliece.GF2LinAlg
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Retry
-import CslibFrontier.Crypto.Game.CloseTo.UntilBad
-import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Filter
 import CslibFrontier.Probability.PMF.NonsingularMatrix
-import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.UniformSubset
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -33,18 +27,15 @@ import CslibFrontier.Tactic.SuppCases
 
 Executable strict polynomial-time (`IsPPTOn`) samplers and exponential total-variation closeness
 bounds (`Cslib.Probability.CloseTo`) for the distributions required by word-level McEliece and
-Niederreiter PKE: `sampleGLBits` for invertible `k × k` matrices, `samplePermList` for
-permutations in `Equiv.Perm (Fin n)`, and `Cslib.Probability.sampleSubsetProgram` for uniform
-weight-`t` error words of length `n`.
+Niederreiter PKE: `sampleGLBits` for invertible `k × k` matrices, `Cslib.Probability.samplePermList`
+for permutations in `Equiv.Perm (Fin n)` (defined in `FisherYates.lean`), and
+`Cslib.Probability.sampleSubsetProgram` for uniform weight-`t` error words of length `n`.
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.McEliece.sampleGLBits`: strict-PPT uniform `GL_k(𝔽₂)` sampler returning
   `Option (List Bool)` (`some` `k × k` row-major bits, or `none` on retry exhaustion) via
   `OracleComp.retry` on `isFullRankBits k k`.
-* `Cslib.Crypto.Protocols.McEliece.samplePermList`: strict-PPT permutation-list sampler returning
-  `Option (List ℕ)` (`some` completed Fisher-Yates permutation, or `none` on incomplete
-  exhaustion) via iterating `fyBatch` for `fuel` batches.
 * `Cslib.Crypto.Protocols.McEliece.uniformWeightVecPMF`: uniform distribution over
   Hamming-weight-`t` vectors in `Fin n → ZMod 2`.
 
@@ -56,12 +47,6 @@ weight-`t` error words of length `n`.
   `Cslib.Crypto.Protocols.McEliece.closeTo_sampleGLBits_uniform`,
   `Cslib.Crypto.Protocols.McEliece.isPPTOn_sampleGLBits`: support, `(3 / 4) ^ fuel` failure and
   TV-distance bounds, exact zero-bias pointwise law, and `IsPPTOn` certificate for `sampleGLBits`.
-* `Cslib.Crypto.Protocols.McEliece.mem_support_samplePermList`,
-  `Cslib.Crypto.Protocols.McEliece.eval_samplePermList_none_le`,
-  `Cslib.Crypto.Protocols.McEliece.eval_samplePermList_some_le`,
-  `Cslib.Crypto.Protocols.McEliece.closeTo_samplePermList_uniform`,
-  `Cslib.Crypto.Protocols.McEliece.isPPTOn_samplePermList`: support, `(2⁻¹) ^ fuel` failure and
-  TV-distance bounds, `(n!)⁻¹` pointwise cap, and `IsPPTOn` certificate for `samplePermList`.
 * `Cslib.Crypto.Protocols.McEliece.hammingNorm_bitsToZMod_eq_count`,
   `Cslib.Crypto.Protocols.McEliece.mem_support_sampleSubsetProgram_bits`,
   `Cslib.Crypto.Protocols.McEliece.closeTo_sampleSubsetProgram_uniform`: Hamming-weight bitstring
@@ -268,176 +253,7 @@ theorem isPPTOn_sampleGLBits {α : Type} {input : α ↪ List Bool} {k fuel : α
 
 end GLBits
 
-/-! ### 2. Uniform `Sₙ` permutation list sampling (`samplePermList`) -/
-
-section PermBits
-
-/-- Decode a list of natural numbers as a permutation in `Equiv.Perm (Fin n)` via
-`permOfEquiv`, falling back to `1` if `l` is not a valid `permOfEquiv` image. -/
-private noncomputable def permFromList (n : ℕ) (l : List ℕ) : Equiv.Perm (Fin n) :=
-  letI := Classical.propDecidable
-  Function.extend (permOfEquiv (n := n)) id (fun _ => 1) l
-
-private theorem permFromList_permOfEquiv {n : ℕ} (π : Equiv.Perm (Fin n)) :
-    permFromList n (permOfEquiv π) = π := by
-  classical
-  exact (permOfEquiv_injective n).extend_apply id (fun _ => 1) π
-
-private noncomputable def fyLoopStep (n : ℕ) (st : ℕ × List ℕ) : ProbComp (ℕ × List ℕ) :=
-  if st.1 < n then fyBatch n st.1 st.2 else pure st
-
-private noncomputable def samplePermState (n fuel : ℕ) : ProbComp (ℕ × List ℕ) :=
-  OracleComp.iterate fuel (fyLoopStep n) (0, List.range n)
-
-/-- Strict-PPT uniform permutation-list sampler in `Option (List ℕ)`: iterates `fyBatch` for
-`fuel` batches and returns `some st.2` only when Fisher-Yates reaches step `n` (`st.1 == n`), or
-`none` on incomplete exhaustion (never falling back to `List.range n` or emitting a partial
-shuffle). -/
-noncomputable def samplePermList (n fuel : ℕ) : ProbComp (Option (List ℕ)) :=
-  (fun st => if st.1 == n then some st.2 else none) <$> samplePermState n fuel
-
-/-- For `n > 0` and zero retry fuel, `samplePermList n 0` deterministically returns `none` rather
-than falling back to the unshuffled identity list `List.range n`. -/
-theorem samplePermList_zero_of_pos {n : ℕ} (hn : 0 < n) :
-    ProbComp.eval (samplePermList n 0) = PMF.pure none := by
-  simp [samplePermList, samplePermState, Nat.ne_of_lt hn]
-
-private theorem fyLoopStep_support {n : ℕ} {i : ℕ} (hi : i ≤ n) (π : Equiv.Perm (Fin n)) :
-    ∀ st' ∈ (ProbComp.eval (fyLoopStep n (i, permOfEquiv π))).support,
-      ∃ (i' : ℕ) (π' : Equiv.Perm (Fin n)), i' ≤ n ∧ st' = (i', permOfEquiv π') := by
-  intro st' hst'
-  unfold fyLoopStep at hst'
-  split_ifs at hst'
-  · exact fyBatch_support hi π st' hst'
-  · exact ⟨i, π, hi, by simpa using hst'⟩
-
-private theorem samplePermState_support (n fuel : ℕ) :
-    ∀ st' ∈ (ProbComp.eval (samplePermState n fuel)).support,
-      ∃ (i' : ℕ) (π' : Equiv.Perm (Fin n)), i' ≤ n ∧ st' = (i', permOfEquiv π') :=
-  ProbComp.iterate_invariant fuel (fyLoopStep n) (0, List.range n)
-    (fun _ st => ∃ (i' : ℕ) (π' : Equiv.Perm (Fin n)), i' ≤ n ∧ st = (i', permOfEquiv π'))
-    ⟨0, 1, Nat.zero_le n, by rw [permOfEquiv_one]⟩
-    fun _ _ _ ⟨i, π, hi, hst⟩ next hnext => fyLoopStep_support hi π next (hst ▸ hnext)
-
-/-- Every accepted output `some perm` of `samplePermList n fuel` represents an
-`Equiv.Perm (Fin n)`. -/
-theorem mem_support_samplePermList {n fuel : ℕ} {perm : List ℕ}
-    (hp : some perm ∈ (ProbComp.eval (samplePermList n fuel)).support) :
-    ∃ π : Equiv.Perm (Fin n), perm = permOfEquiv π := by
-  obtain ⟨st, hst, hcond⟩ := (PMF.mem_support_map_iff ..).mp (ProbComp.eval_map .. ▸ hp)
-  obtain ⟨i, π, _, rfl⟩ := samplePermState_support n fuel st hst
-  split_ifs at hcond
-  cases hcond
-  exact ⟨π, rfl⟩
-
-private theorem toOuterMeasure_samplePermState_lt_le (n fuel : ℕ) :
-    (ProbComp.eval (samplePermState n fuel)).toOuterMeasure {p | p.1 < n} ≤
-      (2⁻¹ : ℝ≥0∞) ^ fuel := by
-  induction fuel with
-  | zero => simpa using Probability.PMF.toOuterMeasure_le_one _ _
-  | succ fuel ih =>
-    rw [samplePermState, OracleComp.iterate_succ, ProbComp.eval_bind, pow_succ]
-    refine Probability.PMF.toOuterMeasure_bind_le_mul_ennreal
-      (ProbComp.eval (samplePermState n fuel)) (fun st => ProbComp.eval (fyLoopStep n st))
-      {p | p.1 < n} {p | p.1 < n} ih
-      (fun st _ hlt => by
-        simpa [fyLoopStep, show st.1 < n from hlt] using fyBatch_retry_le_half n st.1 st.2)
-      (fun st _ hge => by
-        simp [fyLoopStep, show ¬ st.1 < n from hge, PMF.toOuterMeasure_pure_apply])
-
-private theorem samplePermState_bind_fisherYatesTarget (n fuel : ℕ) :
-    (ProbComp.eval (samplePermState n fuel)).bind
-        (fun st => fisherYatesTarget n st.1 (permFromList n st.2)) =
-      PMF.uniformOfFintype (Equiv.Perm (Fin n)) := by
-  induction fuel with
-  | zero => simp [samplePermState, ← permOfEquiv_one n, fisherYatesTarget_zero,
-      permFromList_permOfEquiv]
-  | succ fuel ih =>
-    rw [samplePermState, OracleComp.iterate_succ, ProbComp.eval_bind, PMF.bind_bind]
-    refine (Probability.PMF.bind_congr_on_support _ _ _ fun st hst => ?_).trans ih
-    obtain ⟨i, π, hi, rfl⟩ := samplePermState_support n fuel st hst
-    simp only [fyLoopStep]
-    split_ifs with hlt
-    · simpa [permFromList_permOfEquiv] using fyBatch_harmonic hi π _ fun _ _ _ => by
-        simp [permFromList_permOfEquiv]
-    · simp
-
-/-- **Exponential closeness of `samplePermList` to uniform `Sₙ`:** for every `n` and `fuel`,
-`samplePermList n fuel` is within statistical distance `(2⁻¹) ^ fuel` of `some`-embedded uniform
-`Equiv.Perm (Fin n)` encoded via `permOfEquiv`. -/
-theorem closeTo_samplePermList_uniform (n fuel : ℕ) :
-    CloseTo (ProbComp.eval (samplePermList n fuel))
-      ((PMF.uniformOfFintype (Equiv.Perm (Fin n))).map fun π => some (permOfEquiv π))
-      ((2⁻¹ : ℝ≥0∞) ^ fuel) := by
-  have huni := congrArg (PMF.map fun π => some (permOfEquiv π))
-    (samplePermState_bind_fisherYatesTarget n fuel)
-  rw [PMF.map_bind] at huni
-  rw [← huni, samplePermList, ProbComp.eval_map, ← PMF.bind_pure_comp]
-  refine (Cslib.Interactive.CloseTo.bind_of_eq_on _ _ _ {p | p.1 < n} fun st hst hge => ?_).mono
-    (toOuterMeasure_samplePermState_lt_le n fuel)
-  obtain ⟨i, π, hi, rfl⟩ := samplePermState_support n fuel st hst
-  obtain rfl : i = n := le_antisymm hi (not_lt.mp hge)
-  simp [permFromList_permOfEquiv, fisherYatesTarget_of_ge le_rfl]
-
-/-- Failure probability bound for `samplePermList`: incomplete exhaustion (`none`) occurs with
-probability at most `(2⁻¹) ^ fuel`. -/
-theorem eval_samplePermList_none_le (n fuel : ℕ) :
-    (ProbComp.eval (samplePermList n fuel) none).toNNReal ≤ (2⁻¹ : ℝ≥0) ^ fuel := by
-  rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ENNReal.coe_pow,
-    ENNReal.coe_inv (by norm_num : (2 : ℝ≥0) ≠ 0), ENNReal.coe_ofNat]
-  simpa [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply] using
-    closeTo_samplePermList_uniform n fuel {none}
-
-/-- Pointwise uniform cap for `samplePermList`: every permutation `π : Equiv.Perm (Fin n)`
-(including `List.range n = permOfEquiv 1`) is returned with probability at most `(n!)⁻¹`. -/
-theorem eval_samplePermList_some_le (n fuel : ℕ) (π : Equiv.Perm (Fin n)) :
-    (ProbComp.eval (samplePermList n fuel) (some (permOfEquiv π))).toNNReal ≤
-      (Fintype.card (Equiv.Perm (Fin n)) : ℝ≥0)⁻¹ := by
-  have hcard0 : (Fintype.card (Equiv.Perm (Fin n)) : ℝ≥0) ≠ 0 :=
-    Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
-    ENNReal.coe_inv hcard0, ENNReal.coe_natCast]
-  have hmap : ProbComp.eval (samplePermList n fuel) (some (permOfEquiv π)) =
-      ProbComp.eval (samplePermState n fuel) (n, permOfEquiv π) :=
-    ProbComp.eval_map .. ▸ Probability.PMF.map_apply_eq_of_unique _ (by simp) fun st _ h => by
-      split_ifs at h with h1
-      exact Prod.ext (beq_iff_eq.mp h1) (Option.some.inj h)
-  rw [hmap, ← PMF.uniformOfFintype_apply π, ← samplePermState_bind_fisherYatesTarget n fuel,
-    PMF.bind_apply]
-  refine le_trans ?_ (le_tsum (f := _) (n, permOfEquiv π))
-  simp [permFromList_permOfEquiv, fisherYatesTarget_of_ge le_rfl]
-
-/-- **Strict-PPT certificate for `samplePermList`:** for polynomial-time unary `(n, fuel)`,
-`samplePermList (n a) (fuel a)` is uniformly `IsPPTOn` with `encSilentOption encPermList`. -/
-@[fun_prop]
-theorem isPPTOn_samplePermList {α : Type} {input : α ↪ List Bool} {n fuel : α → ℕ}
-    (hn : ComputableInPolyTime n input encUnary)
-    (hfuel : ComputableInPolyTime fuel input encUnary) :
-    IsPPTOn input (encSilentOption encPermList) (fun a => samplePermList (n a) (fuel a)) := by
-  have := hn.polyBounded
-  have := isPPTOn_fyBatch
-  exact (IsPPTOn.iterateWith_spec (input := input)
-    (stateEncoding := encProd encUnary encPermList) (initial := fun a => (0, List.range (n a)))
-    (step := fun a => fyLoopStep (n a)) hfuel (by realize_ppt) (by realize_ppt [fyLoopStep])
-    (fun a _ st => ∃ (i : ℕ) (π : Equiv.Perm (Fin (n a))), i ≤ n a ∧ st = (i, permOfEquiv π))
-    (fun a => ⟨0, 1, Nat.zero_le _, by rw [permOfEquiv_one]⟩)
-    (fun a _ st _ ⟨i, π, hi, hst⟩ next hnext => fyLoopStep_support hi π next (hst ▸ hnext))
-    (size := fun a => 2 * n a + 2 + n a * (2 * n a + 1)) (by growth_poly)
-    (fun a _ st _ ⟨i, π, hi, hst⟩ => by
-      subst hst
-      have hlist : (encPermList (permOfEquiv π)).length ≤ n a * (2 * n a + 1) := by
-        rw [length_encList]
-        refine (List.sum_le_sum (g := fun _ => 2 * n a + 1) fun x hx => ?_).trans_eq (by simp)
-        rcases List.mem_ofFn.mp hx with ⟨u, rfl⟩
-        enc_len
-      have hprod : (encProd encUnary encPermList (i, permOfEquiv π)).length =
-          2 * i + 1 + (encPermList (permOfEquiv π)).length := by enc_len
-      omega)).1.map_with (f := fun a st => if st.1 == n a then some st.2 else none)
-    (by realize_ppt)
-
-end PermBits
-
-/-! ### 3. Weight-`t` error vector sampling (`sampleSubsetProgram`) -/
+/-! ### 2. Weight-`t` error vector sampling (`sampleSubsetProgram`) -/
 
 section WeightBits
 

@@ -15,6 +15,7 @@ public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Matrix.Permutation
 public import Mathlib.LinearAlgebra.Matrix.Rank
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.ZModLinAlg.Augmented
+import CslibFrontier.Foundations.Data.BitString.List.Transpose
 import CslibFrontier.Foundations.Data.Code.ParityCheck
 import CslibFrontier.Tactic.RealizePPT
 
@@ -155,24 +156,6 @@ theorem wordHash_eq {r c : ℕ} {Mbits vbits : List Bool} (hv : vbits.length = c
     bitsToZMod_replicate_false, Matrix.mulVec_zero,
     ← bitsToZMod_replicate_false, zmodToBits_bitsToZMod (List.length_replicate ..)]
 
-/-- Transpose an `r × c` row-major matrix word into a `c × r` row-major word. -/
-private def transposeBits (r c : ℕ) (Mbits : List Bool) : List Bool :=
-  (List.range c).flatMap fun j => (List.range r).map fun i => Mbits.getD (i * c + j) false
-
-@[simp] private theorem length_transposeBits (r c : ℕ) (Mbits : List Bool) :
-    (transposeBits r c Mbits).length = c * r := by
-  simp [transposeBits, List.length_flatMap, List.map_const', List.sum_replicate]
-
-private theorem getD_transposeBits {r c : ℕ} (Mbits : List Bool) {j i : ℕ} (hj : j < c)
-    (hi : i < r) :
-    (transposeBits r c Mbits).getD (j * r + i) false = Mbits.getD (i * c + j) false := by
-  rw [← getD_listRow hi, show listRow r j (transposeBits r c Mbits) =
-      (List.range r).map fun i => Mbits.getD (i * c + j) false by
-    simpa [transposeBits, hj] using listRow_flatMap_append (α := ℕ) (width := r)
-      (fun j => (List.range r).map fun i => Mbits.getD (i * c + j) false)
-      (List.range c) (fun _ _ => by simp) [] j (by simpa using hj)]
-  simp [List.getD_eq_getElem?_getD, hi]
-
 private theorem matFromBits_transposeBits (r c : ℕ) (Mbits : List Bool) :
     matFromBits c r (transposeBits r c Mbits) = (matFromBits r c Mbits).transpose := by
   ext j i
@@ -307,36 +290,6 @@ private theorem isPivotBasis_filter {p N : ℕ} {B : PivotBasis} (hB : IsPivotBa
     (pred : PivotRow → Bool) : IsPivotBasis p N (B.filter pred) :=
   ⟨fun pr hpr => hB.1 pr (List.mem_of_mem_filter hpr), hB.2.filter _⟩
 
-private theorem linearIndependent_pivotBasis {p N : ℕ} (hp : p.Prime) {B : PivotBasis}
-    (hB : IsPivotBasis p N B) :
-    LinearIndependent (ZMod p) (fun i : Fin B.length => toZModVec p N B[i.val].row) := by
-  have : Fact p.Prime := ⟨hp⟩
-  rw [Fintype.linearIndependent_iff]
-  intro c hc i
-  induction h : i.val using Nat.strong_induction_on generalizing i with
-  | _ k ih =>
-    subst h
-    have h0 := congrFun hc ⟨B[i.val].index, (hB.1 _ (List.getElem_mem i.isLt)).1⟩
-    rw [Finset.sum_apply, Finset.sum_eq_single i] at h0
-    · simpa only [Pi.smul_apply, smul_eq_mul, Pi.zero_apply, toZModVec_apply,
-        (hB.1 _ (List.getElem_mem i.isLt)).2.2.2, Nat.cast_one, mul_one] using h0
-    · intro j _ hji
-      rcases lt_or_gt_of_ne (Fin.val_ne_of_ne hji) with hlt | hgt
-      · simp [ih j.val hlt j rfl]
-      · simp only [Pi.smul_apply, smul_eq_mul, toZModVec_apply,
-          (List.pairwise_iff_getElem.mp hB.2 _ _ i.isLt j.isLt hgt).2, Nat.cast_zero, mul_zero]
-    · exact fun hi => (hi (Finset.mem_univ i)).elim
-
-private theorem finrank_spanOfBasis {p N : ℕ} (hp : p.Prime) {B : PivotBasis}
-    (hB : IsPivotBasis p N B) :
-    Module.finrank (ZMod p) (spanOfBasis p N B) = B.length := by
-  have : Fact p.Prime := ⟨hp⟩
-  rw [show spanOfBasis p N B =
-      Submodule.span (ZMod p) (Set.range fun i : Fin B.length => toZModVec p N B[i.val].row) from
-      congrArg (Submodule.span (ZMod p)) (Set.ext fun w => by
-        simp [List.mem_iff_getElem, Fin.exists_iff, eq_comm]),
-    finrank_span_eq_card (linearIndependent_pivotBasis hp hB), Fintype.card_fin]
-
 /-- `isFullRankBits r c Mbits` returns `true` if and only if `Mbits` has exact bit length `r * c`
 and `matFromBits r c Mbits` has full row rank `r`. -/
 theorem isFullRankBits_eq_true_iff (r c : ℕ) (Mbits : List Bool) :
@@ -364,7 +317,7 @@ theorem isFullRankBits_eq_true_iff (r c : ℕ) (Mbits : List Bool) :
       (Submodule.span (ZMod 2) (Set.range (matFromBits r c Mbits))) =
       (matFromBits r c Mbits).rank := Matrix.finrank_span_range_row (matFromBits r c Mbits)
   rw [isFullRankBits, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-    ← finrank_spanOfBasis Nat.prime_two hB, hspan, hfin]
+    ← finrank_spanOfBasis hB, hspan, hfin]
 
 /-- `isFullRankBits r c Mbits` rejects every bit list whose length differs from `r * c`. -/
 theorem isFullRankBits_eq_false_of_length_ne {r c : ℕ} {Mbits : List Bool}
@@ -441,7 +394,7 @@ private theorem isPivotBasis_colAugBasis (r c : ℕ) (Mbits : List Bool) :
 private theorem length_colAugBasis (r c : ℕ) (Mbits : List Bool) :
     (colAugBasis r c Mbits).length = c := by
   have : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
-  rw [← finrank_spanOfBasis Nat.prime_two (isPivotBasis_colAugBasis r c Mbits),
+  rw [← finrank_spanOfBasis (isPivotBasis_colAugBasis r c Mbits),
     spanOfBasis_colAugBasis, LinearMap.finrank_range_of_inj (augMap_injective _),
     Module.finrank_fintype_fun_eq_card, Fintype.card_fin]
 
@@ -499,8 +452,7 @@ private theorem split_colAug_basis_counts {r c : ℕ} {Mbits : List Bool}
   have hBk_le : Bk.length ≤ c - r := by
     have hfin := Submodule.finrank_mono (ker_spanOfBasis_colAug (Mbits := Mbits) (Bsub := Bk)
       fun pr hpr => ⟨(List.mem_filter.mp hpr).1, of_decide_eq_true (List.mem_filter.mp hpr).2⟩)
-    rw [finrank_spanOfBasis Nat.prime_two
-        (isPivotBasis_filter hB (fun pr => decide (r ≤ pr.index))),
+    rw [finrank_spanOfBasis (isPivotBasis_filter hB (fun pr => decide (r ≤ pr.index))),
       (Submodule.equivMapOfInjective _ (augMap_injective _) _).finrank_eq.symm] at hfin
     have hker := Cslib.Code.finrank_parityCheckCode_add_rank (matFromBits r c Mbits)
     rw [hrank, Fintype.card_fin] at hker
@@ -552,7 +504,7 @@ theorem dualMatrixBits_spec {r c : ℕ} {Mbits : List Bool}
   refine ⟨Matrix.ext fun p i => by
       simpa [Matrix.mul_apply, Matrix.mulVec, dotProduct] using congrFun (haug i).1 p,
     (LinearIndependent.rank_matrix (M := D) ?_).trans (Fintype.card_fin _)⟩
-  have hli := (linearIndependent_pivotBasis Nat.prime_two
+  have hli := (linearIndependent_pivotBasis
     (isPivotBasis_filter (isPivotBasis_colAugBasis r c Mbits)
       (fun pr => decide (r ≤ pr.index)))).comp
     (Fin.cast hcounts.symm) (Fin.cast_injective _)

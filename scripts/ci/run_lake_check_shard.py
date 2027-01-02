@@ -36,10 +36,13 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Sequence, TextIO
 
@@ -52,6 +55,7 @@ ALLOWED_AXIOMS: frozenset[str] = frozenset(
 MAX_ARGV_BYTES = 1_048_576
 BUILD_CHUNK_SIZE = 2000
 RESULTS_EMPTY_BATCH_SIZE = 200
+DEFAULT_MAX_EXPORT_MIB = 2800.0
 
 
 @dataclass(frozen=True)
@@ -110,8 +114,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="computability-complexity-classes",
         prefixes=("CslibFrontier.Computability.Complexity.Classes",),
         description="Complexity classes, hierarchies, and separations",
-        max_batch_modules=250,
-        paranoid_max_batch_modules=220,
+        max_batch_modules=105,
+        paranoid_max_batch_modules=85,
     ),
     ShardSpec(
         name="computability-complexity-other",
@@ -149,7 +153,8 @@ SHARDS: tuple[ShardSpec, ...] = (
             "Communication, PCP (excluding TwoProverGame), distributed, "
             "automata, and formal languages"
         ),
-        max_batch_modules=400,
+        max_batch_modules=130,
+        paranoid_max_batch_modules=100,
     ),
     ShardSpec(
         name="computability-other",
@@ -198,21 +203,22 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="crypto-protocols-uc",
         prefixes=("CslibFrontier.Crypto.Protocols.UC",),
         description="Universal composability protocols",
-        max_batch_modules=320,
-        paranoid_max_batch_modules=240,
+        max_batch_modules=120,
+        paranoid_max_batch_modules=95,
     ),
     ShardSpec(
         name="crypto-protocols-other",
         prefixes=("CslibFrontier.Crypto.Protocols",),
         description="Remaining cryptographic protocols (MPC, PIR, VOLE, KEM, etc.)",
-        max_batch_modules=320,
-        paranoid_max_batch_modules=240,
+        max_batch_modules=120,
+        paranoid_max_batch_modules=95,
     ),
     ShardSpec(
         name="crypto-other",
         prefixes=("CslibFrontier.Crypto",),
         description="Computational cryptography, primitives, and games",
-        max_batch_modules=600,
+        max_batch_modules=260,
+        paranoid_max_batch_modules=200,
     ),
     ShardSpec(
         name="algorithms",
@@ -224,8 +230,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="datastructure",
         prefixes=("CslibFrontier.DataStructure",),
         description="Data structures",
-        max_batch_modules=550,
-        paranoid_max_batch_modules=380,
+        max_batch_modules=130,
+        paranoid_max_batch_modules=100,
     ),
     ShardSpec(
         name="logics",
@@ -737,6 +743,73 @@ def build_shard_modules(
     return commands
 
 
+class _SplitBatchRequired(Exception):
+    """Internal signal requesting deterministic halving of a batch exceeding `--max-export-mib`."""
+
+
+class _ShutdownSignal(BaseException):
+    """Internal signal raised when the runner receives SIGTERM."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"received signal {signum}")
+        self.signum = signum
+
+
+_PANIC_OR_CRASH_RE = re.compile(
+    r"\b(?:PANIC|panic(?:ked)?|segmentation fault|segfault|sigsegv|sigabrt|sigbus|sigill|sigfpe|"
+    r"aborted|assertion(?:\s+\S+){0,4}\s+failed|internal error|core dumped|stack overflow)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_signal_exit(returncode: int) -> bool:
+    """Return whether `returncode` reflects POSIX signal termination (for diagnostic context only)."""
+    return returncode < 0 or returncode >= 128
+
+
+def _has_panic_or_crash_output(text: str) -> bool:
+    """Return whether stderr or stdout contains a panic, assertion, or crash marker."""
+    return "PANIC" in text or bool(_PANIC_OR_CRASH_RE.search(text))
+
+
+def _read_meminfo_summary(meminfo_path: Path = Path("/proc/meminfo")) -> str:
+    """Return a concise memory snapshot from `/proc/meminfo` when available."""
+    try:
+        raw = meminfo_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "unavailable"
+    fields: dict[str, int] = {}
+    for line in raw.splitlines():
+        if ":" not in line:
+            continue
+        key, rest = line.split(":", 1)
+        if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            parts = rest.strip().split()
+            if parts and parts[0].isdigit():
+                fields[key] = int(parts[0])
+    if not fields:
+        return "unavailable"
+    parts_out = [
+        f"{k}={fields[k] / 1024:.0f}MiB"
+        for k in ("MemAvailable", "MemTotal", "SwapFree")
+        if k in fields
+    ]
+    return ", ".join(parts_out) if parts_out else "unavailable"
+
+
+def _append_step_summary(markdown: str) -> None:
+    """Best-effort append of a diagnostic note to `$GITHUB_STEP_SUMMARY`."""
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary_path:
+        return
+    try:
+        with Path(summary_path).open("a", encoding="utf-8") as fh:
+            fh.write(markdown)
+            fh.flush()
+    except OSError:
+        pass
+
+
 def _emit_progress(stream: TextIO | None, message: str) -> None:
     """Write a flushed real-time progress line when `stream` is enabled."""
     if stream is not None:
@@ -757,7 +830,9 @@ def _run_single_batch(
     empty_constants: bool = False,
     batch_index: int = 1,
     batch_total: int = 1,
+    max_export_mib: float = DEFAULT_MAX_EXPORT_MIB,
     progress_stream: TextIO | None = None,
+    run_state: dict[str, object] | None = None,
 ) -> dict:
     """Export one batch directly via `leanexport` and verify via `lake check --from-export`."""
     export_cmd = build_leanexport_cmd(
@@ -775,6 +850,10 @@ def _run_single_batch(
     export_path: Path | None = None
     tmp_dir_obj: tempfile.TemporaryDirectory[str] | None = None
     started_batch = time.monotonic()
+    if run_state is not None:
+        run_state["active_batch"] = batch_label
+        run_state["active_modules"] = len(modules)
+        run_state["active_export_mib"] = None
     try:
         mod_word = "module" if len(modules) == 1 else "modules"
         empty_note = " (empty constants)" if empty_constants else ""
@@ -810,9 +889,14 @@ def _run_single_batch(
         export_seconds = time.monotonic() - t0
         export_stderr = export_proc.stderr.decode("utf-8", errors="replace")
         if export_proc.returncode != 0:
+            mem_note = (
+                f" [mem: {_read_meminfo_summary()}]"
+                if _is_signal_exit(export_proc.returncode)
+                else ""
+            )
             raise RuntimeError(
                 f"leanexport failed for {batch_label!r} "
-                f"(exit {export_proc.returncode}): {export_stderr.strip()}"
+                f"(exit {export_proc.returncode}){mem_note}: {export_stderr.strip()}"
             )
         if "PANIC" in export_stderr:
             raise RuntimeError(
@@ -821,6 +905,19 @@ def _run_single_batch(
             )
         export_bytes = validate_export_file(export_path)
         export_mib = export_bytes / (1024 * 1024)
+        if run_state is not None:
+            run_state["active_export_mib"] = round(export_mib, 2)
+        if max_export_mib > 0 and export_mib > max_export_mib:
+            if len(modules) > 1:
+                raise _SplitBatchRequired(
+                    f"export {export_mib:.2f} MiB exceeds --max-export-mib {max_export_mib:.2f}"
+                )
+            _emit_progress(
+                progress_stream,
+                f"[lake-check] batch {batch_index}/{batch_total} ({batch_label}): "
+                f"single-module export {export_mib:.2f} MiB exceeds "
+                f"--max-export-mib {max_export_mib:.2f}; continuing full kernel check...",
+            )
         mode_note = " --paranoid" if paranoid else ""
         _emit_progress(
             progress_stream,
@@ -845,26 +942,40 @@ def _run_single_batch(
         )
         check_seconds = time.monotonic() - t1
 
+        raw_stdout = check_proc.stdout.strip()
         parsed_report: object = None
         parse_error: str | None = None
-        if check_proc.stdout.strip():
+        if raw_stdout:
             try:
                 parsed_report = json.loads(check_proc.stdout)
             except json.JSONDecodeError as exc:
                 parse_error = f"failed to parse lake check JSON output: {exc}"
 
         if check_proc.returncode != 0:
-            detail = (
-                json.dumps(parsed_report)
-                if parsed_report is not None
-                else (check_proc.stderr.strip() or check_proc.stdout.strip())
+            if parsed_report is not None:
+                detail = json.dumps(parsed_report)
+            elif parse_error is not None:
+                detail = f"{parse_error}; stdout={raw_stdout[:200]!r}"
+                if check_proc.stderr.strip():
+                    detail += f"; stderr={check_proc.stderr.strip()}"
+            else:
+                detail = check_proc.stderr.strip() or raw_stdout
+            mem_note = (
+                f" [export={export_mib:.2f} MiB, mem: {_read_meminfo_summary()}]"
+                if _is_signal_exit(check_proc.returncode)
+                else ""
             )
             raise RuntimeError(
                 f"lake check failed for {batch_label!r} "
-                f"(exit {check_proc.returncode}): {detail}"
+                f"(exit {check_proc.returncode}){mem_note}: {detail}"
             )
         if parse_error is not None:
             raise RuntimeError(parse_error)
+        if _has_panic_or_crash_output(check_proc.stderr):
+            raise RuntimeError(
+                f"lake check reported panic/crash for {batch_label!r}: "
+                f"{check_proc.stderr.strip()}"
+            )
 
         verdict = validate_lake_check_report(
             parsed_report, paranoid=paranoid, no_sandbox=no_sandbox
@@ -898,6 +1009,95 @@ def _run_single_batch(
                 pass
         if tmp_dir_obj is not None:
             tmp_dir_obj.cleanup()
+
+
+def _run_batch_adaptive(
+    batch_label: str,
+    modules: Sequence[str],
+    *,
+    root: Path,
+    lean_path: str,
+    path_val: str,
+    leanexport_bin: str,
+    paranoid: bool,
+    export_dir: Path | None,
+    no_sandbox: bool,
+    empty_constants: bool = False,
+    batch_index: int = 1,
+    batch_total: int = 1,
+    max_export_mib: float = DEFAULT_MAX_EXPORT_MIB,
+    progress_stream: TextIO | None = None,
+    run_state: dict[str, object] | None = None,
+) -> list[dict]:
+    """Run one batch, deterministically halving it before `lake check` if its export exceeds `--max-export-mib`."""
+    try:
+        res = _run_single_batch(
+            batch_label,
+            modules,
+            root=root,
+            lean_path=lean_path,
+            path_val=path_val,
+            leanexport_bin=leanexport_bin,
+            paranoid=paranoid,
+            export_dir=export_dir,
+            no_sandbox=no_sandbox,
+            empty_constants=empty_constants,
+            batch_index=batch_index,
+            batch_total=batch_total,
+            max_export_mib=max_export_mib,
+            progress_stream=progress_stream,
+            run_state=run_state,
+        )
+        if run_state is not None:
+            run_state["completed_batches"] = int(run_state.get("completed_batches", 0)) + 1
+            run_state["completed_modules"] = int(run_state.get("completed_modules", 0)) + len(modules)
+        return [res]
+    except _SplitBatchRequired as exc:
+        if len(modules) <= 1:
+            raise RuntimeError(f"cannot split single-module batch {batch_label!r}: {exc}") from exc
+        mid = len(modules) // 2
+        left = list(modules[:mid])
+        right = list(modules[mid:])
+        _emit_progress(
+            progress_stream,
+            f"[lake-check] batch {batch_index}/{batch_total} ({batch_label}): {exc}; "
+            f"splitting {len(modules)} modules into {len(left)} + {len(right)} sub-batches...",
+        )
+        left_res = _run_batch_adaptive(
+            f"{batch_label}a",
+            left,
+            root=root,
+            lean_path=lean_path,
+            path_val=path_val,
+            leanexport_bin=leanexport_bin,
+            paranoid=paranoid,
+            export_dir=export_dir,
+            no_sandbox=no_sandbox,
+            empty_constants=empty_constants,
+            batch_index=batch_index,
+            batch_total=batch_total,
+            max_export_mib=max_export_mib,
+            progress_stream=progress_stream,
+            run_state=run_state,
+        )
+        right_res = _run_batch_adaptive(
+            f"{batch_label}b",
+            right,
+            root=root,
+            lean_path=lean_path,
+            path_val=path_val,
+            leanexport_bin=leanexport_bin,
+            paranoid=paranoid,
+            export_dir=export_dir,
+            no_sandbox=no_sandbox,
+            empty_constants=empty_constants,
+            batch_index=batch_index,
+            batch_total=batch_total,
+            max_export_mib=max_export_mib,
+            progress_stream=progress_stream,
+            run_state=run_state,
+        )
+        return left_res + right_res
 
 
 def plan_shard_batches(
@@ -984,11 +1184,14 @@ def run_shard_check(
     dry_run: bool = False,
     no_sandbox: bool = False,
     max_batch_modules: int | None = None,
+    max_export_mib: float = DEFAULT_MAX_EXPORT_MIB,
     progress_stream: TextIO | None = None,
 ) -> dict:
     """Export and kernel-check every batch of `modules` in `shard_name`."""
     if not modules:
         raise ValueError(f"shard {shard_name!r} has no modules to check")
+    if max_export_mib < 0:
+        raise ValueError(f"max_export_mib must be >= 0, got {max_export_mib}")
 
     if dry_run:
         batches = plan_shard_batches(
@@ -1063,27 +1266,66 @@ def run_shard_check(
     batch_results: list[dict] = []
     all_axioms: list[str] = []
     merged_kernels: dict[str, str] = {}
-    for batch_index, (label, batch_mods, empty_consts) in enumerate(batches, 1):
-        res = _run_single_batch(
-            label,
-            batch_mods,
-            root=root,
-            lean_path=lean_path,
-            path_val=path_val,
-            leanexport_bin=leanexport_bin,
-            paranoid=paranoid,
-            export_dir=export_dir,
-            no_sandbox=no_sandbox,
-            empty_constants=empty_consts,
-            batch_index=batch_index,
-            batch_total=batch_total,
-            progress_stream=stream,
+    run_state: dict[str, object] = {
+        "active_batch": None,
+        "active_modules": 0,
+        "active_export_mib": None,
+        "completed_batches": 0,
+        "completed_modules": 0,
+    }
+
+    prev_sigterm = None
+    installed_sigterm = False
+    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+        def _handle_sigterm(signum: int, _frame: object) -> None:
+            raise _ShutdownSignal(signum)
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+        installed_sigterm = True
+
+    try:
+        for batch_index, (label, batch_mods, empty_consts) in enumerate(batches, 1):
+            sub_results = _run_batch_adaptive(
+                label,
+                batch_mods,
+                root=root,
+                lean_path=lean_path,
+                path_val=path_val,
+                leanexport_bin=leanexport_bin,
+                paranoid=paranoid,
+                export_dir=export_dir,
+                no_sandbox=no_sandbox,
+                empty_constants=empty_consts,
+                batch_index=batch_index,
+                batch_total=batch_total,
+                max_export_mib=max_export_mib,
+                progress_stream=stream,
+                run_state=run_state,
+            )
+            for res in sub_results:
+                batch_results.append(res)
+                for ax in res["axioms"]:
+                    if ax not in all_axioms:
+                        all_axioms.append(ax)
+                merged_kernels.update(res["kernels"])
+    except _ShutdownSignal:
+        elapsed = time.monotonic() - started_total
+        mem_info = _read_meminfo_summary()
+        active_export = run_state.get("active_export_mib")
+        export_note = f", export={active_export} MiB" if active_export is not None else ""
+        diag = (
+            f"[lake-check] interrupted by SIGTERM on shard {shard_name!r} after {elapsed:.1f}s "
+            f"(completed {run_state['completed_batches']} batch(es) / "
+            f"{run_state['completed_modules']} of {len(modules)} modules; "
+            f"active batch={run_state['active_batch']!r} "
+            f"({run_state['active_modules']} modules{export_note}); mem: {mem_info})"
         )
-        batch_results.append(res)
-        for ax in res["axioms"]:
-            if ax not in all_axioms:
-                all_axioms.append(ax)
-        merged_kernels.update(res["kernels"])
+        _emit_progress(stream, diag)
+        _append_step_summary(f"\n### Sharded lake check interrupted (`{shard_name}`)\n\n{diag}\n")
+        raise
+    finally:
+        if installed_sigterm and prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
 
     total_seconds = time.monotonic() - started_total
     total_export_bytes = sum(r["export_bytes"] for r in batch_results)
@@ -1157,6 +1399,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="override the per-shard maximum modules per `leanexport` batch",
     )
     parser.add_argument(
+        "--max-export-mib",
+        type=float,
+        default=DEFAULT_MAX_EXPORT_MIB,
+        help=(
+            "maximum NDJSON export size in MiB before adaptively splitting a multi-module "
+            f"batch prior to `lake check` (0 disables; default: {DEFAULT_MAX_EXPORT_MIB:.0f})"
+        ),
+    )
+    parser.add_argument(
         "--paranoid",
         action="store_true",
         help="pass --paranoid to `lake check` to run all bundled external kernels",
@@ -1192,6 +1443,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.max_batch_modules is not None and args.max_batch_modules < 1:
         parser.error("--max-batch-modules must be at least 1")
+    if args.max_export_mib < 0:
+        parser.error("--max-export-mib must be >= 0")
 
     if args.list_shards:
         validate_shard_specs(SHARDS)
@@ -1333,7 +1586,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             dry_run=args.dry_run,
             no_sandbox=args.inadvisably_no_sandbox,
             max_batch_modules=args.max_batch_modules,
+            max_export_mib=args.max_export_mib,
         )
+    except _ShutdownSignal:
+        return 143
     except (RuntimeError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

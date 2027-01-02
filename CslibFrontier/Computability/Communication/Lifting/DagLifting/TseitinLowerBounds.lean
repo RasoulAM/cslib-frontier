@@ -19,13 +19,14 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Unconditional `2 ^ (N ^ Ω(1))` Lower Bounds on Expander Tseitin Formulas
+# Unconditional `2 ^ (N ^ Ω(1))` Lower Bounds on Lifted Expander Tseitin Formulas
 
 Instantiates the GGKS monotone Boolean circuit and unrestricted-weight Cutting Planes lifting
-theorems on the explicit expander Tseitin family (`Tseitin.exists_expander_tseitinFormula`),
-yielding unconditional `2 ^ (N ^ Ω(1))` size lower bounds for both monotone Boolean circuits
-(`exists_tseitinExpander_monotone_circuit_lb`) and arbitrary-weight semantic/syntactic Cutting
-Planes refutations (`exists_tseitinExpander_cuttingPlanes_lb`) [GargGoosKamathSokolov2020].
+theorems on the non-constructively obtained expander Tseitin family (with explicit constants;
+`Tseitin.exists_expander_tseitinFormula`), yielding unconditional `2 ^ (N ^ Ω(1))` size lower
+bounds for both monotone Boolean circuits (`exists_tseitinExpander_monotone_circuit_lb`) and
+arbitrary-weight semantic/syntactic Cutting Planes refutations
+(`exists_tseitinExpander_cuttingPlanes_lb`) [GargGoosKamathSokolov2020].
 
 ## Main results
 
@@ -43,6 +44,12 @@ The expander Tseitin witness from `Tseitin.exists_expander_tseitinFormula` is bu
 into `ExpanderTseitinData` together with its `CNF.DuplicatorStrategy` before specializing the
 lifted size bounds via elementary real-power estimates (`rpow_exp_lt_of_exp_lt`). Both public
 headline statements express the lifted parameters directly without `let` bindings in their types.
+The edge incidences `ends` and vertex charges `χ` are existentially quantified (obtained
+non-constructively via a counting argument in `Tseitin.exists_expander_tseitinFormula`, with no
+uniformity or `NP`/`mNP` membership proof and without exposing graph expansion in the
+conclusions), and `aliceEncode`, `bobEncode`, and `liftedMonoFn` index coordinates via
+`noncomputable` `Fintype.equivFin`. The lower bounds apply to the lifted formulas (`liftedMonoFn`
+and `liftedCNF`), not to unlifted Tseitin CNFs.
 
 ## References
 

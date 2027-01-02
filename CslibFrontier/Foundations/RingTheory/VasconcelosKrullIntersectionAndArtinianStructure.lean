@@ -143,7 +143,7 @@ theorem vasconcelos_surjective_endomorphism_bijective {R : Type u} {M : Type v} 
       obtain ⟨m', hm'⟩ := hf m
       have hx : (Polynomial.X : Polynomial R) • m' = m := by rw [hsmul, Polynomial.aeval_X, hm']
       rw [← hx]
-      exact Submodule.smul_mem_smul (Ideal.subset_span (Set.mem_singleton Polynomial.X))
+      exact Submodule.smul_mem_smul (Ideal.subset_span (Set.mem_singleton_self Polynomial.X))
         (Submodule.mem_top (R := Polynomial R) (x := m'))
     obtain ⟨p, hmon, _, hcoeff, haev⟩ :=
       LinearMap.exists_monic_and_natDegree_eq_and_coeff_mem_pow_and_aeval_eq_zero

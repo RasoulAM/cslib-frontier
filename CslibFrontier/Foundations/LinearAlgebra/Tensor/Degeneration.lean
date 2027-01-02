@@ -184,7 +184,7 @@ private theorem restrict_trans_degen [Fintype X'] [Fintype Y'] [Fintype Z'] [Fin
         ((Polynomial.X ^ (h + 1)) ^ (k + 1) : K[X]) • E'.map φ :=
     funext fun _ => funext fun _ => funext fun _ => by
       simp only [Tensor.map_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul, φ,
-        AlgHom.toRingHom_eq_coe, RingHom.coe_coe, map_add, map_mul, map_pow,
+        AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, map_add, map_mul, map_pow,
         Polynomial.expand_X, Polynomial.expand_C]
   rw [← restrict_restrict, ← hU, ← map_restrict, hE', hexp, restrict_add, restrict_smul,
     restrict_smul, hE]

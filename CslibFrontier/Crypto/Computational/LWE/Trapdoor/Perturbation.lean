@@ -956,7 +956,7 @@ theorem posDef_perturbationCov {mbar k : ℕ} {sSq sGSq : ℝ} (hsGSq : 0 ≤ sG
   rw [_root_.Matrix.posDef_iff_dotProduct_mulVec]
   refine ⟨?_, fun x hx => ?_⟩
   · unfold perturbationCov _root_.Matrix.IsHermitian
-    simp
+    simp [_root_.Matrix.conjTranspose_eq_transpose_of_trivial]
   · have hpos : 0 < x ⬝ᵥ x := by
       obtain ⟨i, hi⟩ : ∃ i, x i ≠ 0 := by
         by_contra h

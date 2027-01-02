@@ -69,6 +69,13 @@ example : True := by
   trivial
 end GenericNegative
 
+-- Project across different component universes, with an empty first codeword.
+example :
+    ComputableInDegree Prod.fst (encProd unitWord liftedWord) unitWord 1 1 ∧
+    ComputableInDegree Prod.snd (encProd unitWord liftedWord) liftedWord 1 1 := by
+  have h : PairEncoding unitWord liftedWord (encProd unitWord liftedWord) := inferInstance
+  exact ⟨h.fst, h.snd⟩
+
 -- Pair encoding allows zero-workspace callbacks with independent time/output charge,
 -- and malformed frames follow the total parser convention.
 example (enc : Empty ↪ List Bool) :

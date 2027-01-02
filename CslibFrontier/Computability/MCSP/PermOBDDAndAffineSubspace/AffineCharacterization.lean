@@ -118,7 +118,7 @@ theorem mem_sup_span_singleton_bool (δ v : BitString n) :
         BitString.add_self, add_zero] using hu)
   · rintro (hv | hvd)
     · exact ⟨v, hv, 0, Submodule.zero_mem _, add_zero v⟩
-    · exact ⟨v + δ, hvd, δ, Submodule.subset_span (Set.mem_singleton δ),
+    · exact ⟨v + δ, hvd, δ, Submodule.subset_span (Set.mem_singleton_self δ),
         by rw [add_assoc, BitString.add_self, add_zero]⟩
 
 theorem finrank_sup_span_singleton_of_notMem {δ : BitString n} (hδ : δ ∉ V) :

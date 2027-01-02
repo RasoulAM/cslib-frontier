@@ -20,6 +20,7 @@ public import Mathlib.RingTheory.MvPolynomial.Symmetric.Defs
 
 import CslibFrontier.Foundations.Combinatorics.SymmetricFunctions.JacobiTrudiAndMacMahon.DiagonalGridAndSecondJT
 import CslibFrontier.Foundations.Data.MvPolynomial.MonomialProd
+import CslibFrontier.Foundations.Data.Nat.Choose.Alternating
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.JacobiMinors
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.MvPolynomial.Eval
@@ -27,11 +28,12 @@ import Mathlib.Algebra.Polynomial.Basic
 import Mathlib.Algebra.Polynomial.Eval.Defs
 import Mathlib.Algebra.Ring.GeomSum
 import Mathlib.Data.Finset.Powerset
-import Mathlib.Data.Nat.Choose.Sum
+import Mathlib.Data.Nat.Choose.Basic
 import Mathlib.Data.Rat.Defs
 import Mathlib.GroupTheory.Perm.Sign
 import Mathlib.LinearAlgebra.Matrix.Block
 import Mathlib.LinearAlgebra.Vandermonde
+import Mathlib.Order.Interval.Finset.Nat
 import Mathlib.Tactic.Ring
 
 /-!
@@ -81,7 +83,7 @@ private theorem multiset_map_X_prod_eq_monomial (R : Type u) [CommRing R] {n : �
     (m.map (MvPolynomial.X : Fin n → MvPolynomial (Fin n) R)).prod =
       MvPolynomial.monomial (Finsupp.equivFunOnFinite.symm fun i => m.count i) (1 : R) := by
   induction m using Multiset.induction_on with
-  | empty =>
+  | zero =>
     simp only [Multiset.map_zero, Multiset.prod_zero, Multiset.count_zero]
     have h0 : (Finsupp.equivFunOnFinite.symm fun _ : Fin n => (0 : ℕ)) = 0 := by
       ext
@@ -201,19 +203,6 @@ private theorem coeff_sum_powersetCard_mul_hsymm (R : Type u) [CommRing R] {n : 
       fun ⟨hsub, hc⟩ => ⟨⟨hsub.trans (Finset.filter_subset _ _), hc⟩, hsub⟩⟩
   · simp [hsum]
 
-private theorem sum_range_neg_one_pow_mul_choose (R : Type u) [CommRing R] {s N : ℕ} (hs : s < N) :
-    ∑ r ∈ Finset.range N, (-1 : R) ^ r * (s.choose r : R) = if s = 0 then 1 else 0 := by
-  have htrunc : ∑ r ∈ Finset.range N, (-1 : R) ^ r * (s.choose r : R) =
-      ∑ r ∈ Finset.range (s + 1), (-1 : R) ^ r * (s.choose r : R) :=
-    (Finset.sum_subset (Finset.range_mono hs) fun r _ hnot => by
-      have hgt : s < r := Nat.lt_of_succ_le (not_lt.mp (by simpa [Finset.mem_range] using hnot))
-      rw [Nat.choose_eq_zero_of_lt hgt, Nat.cast_zero, mul_zero]).symm
-  have hcast := congrArg (Int.cast (R := R)) (Int.alternating_sum_range_choose (n := s))
-  rw [htrunc]
-  split_ifs at hcast ⊢ <;>
-    simpa only [Int.cast_sum, Int.cast_mul, Int.cast_pow, Int.cast_neg, Int.cast_one,
-      Int.cast_zero, Int.cast_natCast] using hcast
-
 private theorem coeff_sum_alt_powersetCard_mul_hsymm (R : Type u) [CommRing R] {n : ℕ}
     (U : Finset (Fin n)) (M N : ℕ) (hN : U.card < N ∨ M < N) (μ : Fin n →₀ ℕ) :
     (∑ r ∈ Finset.range N,
@@ -260,7 +249,11 @@ private theorem coeff_sum_alt_powersetCard_mul_hsymm (R : Type u) [CommRing R] {
       rcases hN with hU | hM
       · exact lt_of_le_of_lt (Finset.card_filter_le _ _) hU
       · exact lt_of_le_of_lt (hcard_le_M hsum) hM
-    rw [sum_range_neg_one_pow_mul_choose R hs_lt]
+    have h := Cslib.ForMathlib.sum_Icc_alternating_choose_mul_choose (R := R)
+      (Nat.le_sub_one_of_lt hs_lt) 0
+    simp only [← Nat.range_eq_Icc_zero_sub_one N (by omega), Nat.sub_zero, Nat.choose_zero_right,
+      Nat.cast_one, mul_one] at h
+    rw [h]
     have hiff : S_pos.card = 0 ↔ ∀ i ∈ U, μ i = 0 := by
       rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
       exact ⟨fun h i hi => Nat.eq_zero_of_not_pos (h hi),

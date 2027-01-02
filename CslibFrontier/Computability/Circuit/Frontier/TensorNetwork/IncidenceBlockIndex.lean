@@ -8,8 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceEntry
-import CslibFrontier.Foundations.Data.List.Lookup
-import Mathlib.Data.Fintype.EquivFin
 
 /-!
 # Wire assignments and incidence block indices
@@ -123,12 +121,9 @@ theorem blockIndices_colPorts_fin {J : ℕ} (sys : List (List (List ℕ))) (d : 
 theorem validIndices_map_iff {α : Type*} (xs : List α) (b : α → Block) (r : α → ℕ) :
     validIndices (xs.map b) (xs.map r) ↔
       ∀ i ∈ xs, r i < (b i).incidences.length.choose (b i).selected := by
-  induction xs with
-  | nil => simp [validIndices]
-  | cons i xs ih =>
-    change (decide (r i < (b i).incidences.length.choose (b i).selected) &&
-      validIndices (xs.map b) (xs.map r)) = true ↔ _
-    simp [ih]
+  simp only [validIndices, List.length_map, decide_true, Bool.true_and, List.all_eq_true,
+    decide_eq_true_eq, List.forall_mem_iff_getElem, List.length_zip, min_self, List.getElem_zip,
+    List.getElem_map]
 
 /-- The chosen incidences in a group are the union of the subsets named by its block ranks. -/
 theorem selected_map_toFinset {α : Type*} [DecidableEq α] (xs : List α) (b : α → Block)

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin
 public import CslibFrontier.Computability.Complexity.Classes.QMA.NP
+public import CslibFrontier.Computability.Complexity.Classes.QMA.QCMA
 public import CslibFrontier.Computability.Circuit.Quantum.HadamardLayer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
@@ -16,7 +17,7 @@ import CslibFrontier.Tactic.FinIndex
 import CslibFrontier.Tactic.SumRing
 
 /-!
-# `MA ⊆ QMA` and `BPP ⊆ BQP`
+# `MA ⊆ QCMA ⊆ QMA` and `BPP ⊆ BQP`
 
 A Merlin–Arthur verifier `V` (`Cslib.Complexity.MA`) reads Merlin's proof `y` of length `q(n)`
 and Arthur's random string `r` of length `p(n)`. Its quantum simulation
@@ -57,12 +58,14 @@ The containment is stated for decision problems only, since the library has no p
 * `Cslib.Quantum.UniformVerifierFamily.acceptProb_ofMA_zeroWitness`: with no proof, the uniform
   average over Arthur's coins.
 * `Cslib.Quantum.UniformVerifierFamily.acceptProb_ofMA_le`: soundness against every witness state.
+* `Cslib.Complexity.MA_subset_QCMA`: `MA ⊆ QCMA`.
 * `Cslib.Complexity.MA_subset_QMA`: `MA ⊆ QMA`.
 * `Cslib.Complexity.BPP_subset_BQP`: `BPP ⊆ BQP`.
 
 ## References
 
 * [J. Watrous, *Quantum computational complexity*][Watrous2008]
+* [D. Aharonov, T. Naveh, *Quantum NP – A Survey*][AharonovNaveh2002], §2, Claim 1, p. 3.
 -/
 
 @[expose] public section
@@ -259,19 +262,21 @@ private theorem div_le_one_third {m : ℕ} (g : (Fin m → Bool) → Bool)
     show (#(univ.filter fun r => g r = true) : ℝ) + #(univ.filter fun r => g r = false) = 2 ^ m
       from mod_cast hsum]
 
-/-- **`MA ⊆ QMA`**: Merlin's proof is read as a quantum witness and Arthur's coins are prepared
-with Hadamard gates. A basis state of a good proof is accepted with probability at least `2 / 3`;
-a witness state `∑_y ψ_y |y⟩` is accepted with the average of the acceptance probabilities of the
-proofs `y`, weighted by `|ψ_y|²`, which is at most `1 / 3` on a non-member. -/
-theorem MA_subset_QMA : MA enc ⊆ QMA enc := by
+/-- `MA ⊆ QCMA` (Aharonov–Naveh, Claim 1): on a basis proof, the quantum simulation
+accepts with the same probability as the classical verifier. -/
+theorem MA_subset_QCMA : MA enc ⊆ QCMA enc := by
   rintro A ⟨q, p, V, hV, hA⟩
   obtain ⟨F, hF⟩ := exists_uniformCircuitFamily hV
-  refine mem_QMA.mpr ⟨UniformVerifierFamily.ofMA F q p, fun a => ⟨fun ha => ?_, fun ha ψ hψ => ?_⟩⟩
+  refine ⟨UniformVerifierFamily.ofMA F q p, fun a => ⟨fun ha => ?_, fun ha y => ?_⟩⟩
   · obtain ⟨y, hy⟩ := (hA a).1 ha
-    exact ⟨ket y, norm_ket _, (two_thirds_le_div hy).trans_eq
+    exact ⟨y, (two_thirds_le_div hy).trans_eq
       (UniformVerifierFamily.acceptProb_ofMA_ket F q p (enc a) _ (fun w _ => hF (a, w)) y).symm⟩
-  · exact UniformVerifierFamily.acceptProb_ofMA_le F q p (enc a) _ (fun w _ => hF (a, w))
-      (fun y => div_le_one_third _ ((hA a).2 ha y)) ψ hψ
+  · have hy := UniformVerifierFamily.acceptProb_ofMA_ket F q p (enc a) _ (fun w _ => hF (a, w)) y
+    exact hy.trans_le (div_le_one_third _ ((hA a).2 ha y))
+
+/-- `MA ⊆ QMA` via quantum verification of classical witnesses. -/
+theorem MA_subset_QMA : MA enc ⊆ QMA enc :=
+  MA_subset_QCMA.trans QCMA_subset_QMA
 
 /-- **`BPP ⊆ BQP`**: the coins of a bounded-error verifier are prepared with Hadamard gates and the
 verifier runs as a reversible circuit; this is the Merlin–Arthur verifier with no proof. -/

@@ -32,7 +32,6 @@ import Mathlib.Data.Finset.Powerset
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Nat.Choose.Dvd
 import Mathlib.Data.Nat.Choose.Multinomial
-import Mathlib.Data.Nat.Digits.Lemmas
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.FieldTheory.Finite.Basic
 import Mathlib.LinearAlgebra.Dimension.Finrank
@@ -46,8 +45,8 @@ import Mathlib.Tactic.Ring
 
 Internal support module imported privately by `AxKatzAndMorenoMoreno.Divisibility`,
 `AxKatzAndMorenoMoreno.KatzExtremal`, and `AxKatzAndMorenoMoreno.MorenoMorenoExtremal` (not
-re-exported by the top-level `AxKatzAndMorenoMoreno` barrel). Provides base-`p` digit-sum
-block-splitting lemmas, the master Teichmüller-lift multinomial divisibility theorem, finite-set
+re-exported by the top-level `AxKatzAndMorenoMoreno` barrel). Provides a base-`p` digit-sum
+identity, the master Teichmüller-lift multinomial divisibility theorem, finite-set
 equivalence counting lemmas, and homogeneous finite-field norm forms strictly without `Real` or
 `p`-adic completions.
 
@@ -60,9 +59,7 @@ equivalence counting lemmas, and homogeneous finite-field norm forms strictly wi
 
 ## Main results
 
-* `Cslib.FieldTheory.Finite.sum_digits_add_mul_pow`,
-  `Cslib.FieldTheory.Finite.sum_digits_pow_sub_one`,
-  `Cslib.FieldTheory.Finite.sum_digits_pow_mul_pow_sub_one`: base-`p` digit-sum identities.
+* `Cslib.FieldTheory.Finite.sum_digits_pow_mul_pow_sub_one`: a base-`p` digit-sum identity.
 * `Cslib.FieldTheory.Finite.prod_sub_one_dvd`: `d ∣ a i - 1` for all `i ∈ s` implies
   `d ∣ (∏ i ∈ s, a i) - 1`.
 * `Cslib.FieldTheory.Finite.prime_pow_dvd_ncard_common_zeros_of_multinomial_bound`: master
@@ -87,39 +84,15 @@ open Finset MvPolynomial
 
 universe u
 
-/-! ### Base-`p` digit-sum block identities and elementary divisibility helpers -/
-
-/-- Base-`p` digit sum splits additively on `b + p ^ f * a` when `b < p ^ f`. -/
-theorem sum_digits_add_mul_pow {p : ℕ} (hp : 2 ≤ p) (f a b : ℕ) (hb : b < p ^ f) :
-    (Nat.digits p (b + p ^ f * a)).sum = (Nat.digits p b).sum + (Nat.digits p a).sum := by
-  rcases eq_or_ne a 0 with rfl | ha
-  · simp
-  · have hlen : (Nat.digits p b).length ≤ f :=
-      (Nat.digits_length_le_iff (by omega) b).mpr hb
-    have hdig := Nat.digits_append_zeroes_append_digits (b := p)
-      (k := f - (Nat.digits p b).length) (n := b) (by omega) (Nat.pos_of_ne_zero ha)
-    rw [Nat.add_sub_of_le hlen] at hdig
-    simpa using (congrArg List.sum hdig).symm
-
-/-- The base-`p` digit sum of `p ^ f - 1` equals `f * (p - 1)`. -/
-theorem sum_digits_pow_sub_one {p : ℕ} (hp : 2 ≤ p) :
-    ∀ f : ℕ, (Nat.digits p (p ^ f - 1)).sum = f * (p - 1)
-  | 0 => by simp
-  | f + 1 => by
-    have hrew : p ^ (f + 1) - 1 = (p - 1) + p ^ 1 * (p ^ f - 1) := by
-      rw [pow_succ', pow_one, Nat.mul_sub_left_distrib, mul_one]
-      have : p ≤ p * p ^ f := Nat.le_mul_of_pos_right p (Nat.one_le_pow f p (by omega))
-      omega
-    rw [hrew, sum_digits_add_mul_pow hp 1 (p ^ f - 1) (p - 1) (by rw [pow_one]; omega),
-      Nat.digits_of_lt p (p - 1) (by omega) (by omega), List.sum_singleton,
-      sum_digits_pow_sub_one hp f]
-    ring
+/-! ### A base-`p` digit-sum identity and elementary divisibility helpers -/
 
 /-- The base-`p` digit sum of `(p ^ f) ^ k * (p ^ f - 1)` equals `f * (p - 1)`. -/
-theorem sum_digits_pow_mul_pow_sub_one {p f k : ℕ} (hp : 2 ≤ p) :
+theorem sum_digits_pow_mul_pow_sub_one {p f k : ℕ} :
     (Nat.digits p ((p ^ f) ^ k * (p ^ f - 1))).sum = f * (p - 1) := by
-  rw [← pow_mul, mul_comm (p ^ (f * k)), Nat.sum_digits_mul_pow (by omega),
-    sum_digits_pow_sub_one hp f]
+  rcases Nat.eq_zero_or_pos p with rfl | hp
+  · cases f <;> simp
+  rw [← pow_mul, mul_comm (p ^ (f * k)), Nat.sum_digits_mul_pow hp,
+    ForMathlib.Nat.sum_digits_pow_sub_one]
 
 /-- If `d` divides `a i - 1` for every `i ∈ s`, then `d` divides `(∏ i ∈ s, a i) - 1`. -/
 theorem prod_sub_one_dvd {R : Type*} [CommRing R] {ι : Type*} (s : Finset ι)
@@ -342,9 +315,9 @@ private theorem commonZeros_dvd_of_character_sums {K : Type*} [CommSemiring K] [
         Finset.mul_sum, show I.card * (f * (p - 1)) = ∑ _i ∈ I, (f * (p - 1)) by simp,
         ← Finset.sum_add_distrib]
       refine Finset.sum_congr rfl fun i hi => ?_
-      rw [← sum_digits_pow_mul_pow_sub_one (k := s) hp_prime.two_le,
+      rw [← sum_digits_pow_mul_pow_sub_one (k := s),
         ← show ∑ m ∈ (P i).support, k_ext i m = (p ^ f) ^ s * (p ^ f - 1) from hk_sum i hi,
-        Nat.factorization_def _ hp_prime, ← Nat.padicValNat_def]
+        Nat.factorization_def _ hp_prime]
       exact Cslib.NumberTheory.SylvesterSchurAndKummer.kummer_multinomial_padicVal hp_prime
         (P i).support (k_ext i)
     rw [show (∏ x ∈ I.attach, (Nat.multinomial (P x.val).support (k x.val x.property) : R)) =

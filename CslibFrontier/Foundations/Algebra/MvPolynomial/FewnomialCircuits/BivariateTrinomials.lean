@@ -238,7 +238,7 @@ private lemma finite_ncard_fst_fibers_aux (W : Set (ℝ × ℝ)) (k : ℕ) :
       rcases Set.mem_insert_iff.mp hpfst with hpa | hpt
       · exact Or.inl ⟨hpW, hpa⟩
       · exact Or.inr ⟨hpW, hpt⟩
-    rcases hfib a (Set.mem_insert a t) with ⟨hfaf, hfac⟩
+    rcases hfib a (Set.mem_insert_self a t) with ⟨hfaf, hfac⟩
     rcases finite_ncard_of_injOn (s := {p ∈ W | p.fst = a}) Prod.snd
       (fun ⟨_, _⟩ ⟨hpW, h1⟩ => h1 ▸ hpW)
       (fun ⟨_, _⟩ ⟨_, h1⟩ ⟨_, _⟩ ⟨_, h2⟩ hτ => Prod.ext (h1.trans h2.symm) hτ)

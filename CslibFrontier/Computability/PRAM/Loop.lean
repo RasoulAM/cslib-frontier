@@ -47,6 +47,48 @@ namespace Program.FramedSpec
 variable {P M w : ℕ} {rule : WriteRule} {p : Program P}
   {before : Memory M w} {left : Set (Fin M)}
 
+/-- Index the cost by the remaining iteration bound. A step from `k+1` to `k` pays
+for the guard and `body k`, then leaves the remaining budget `cost k`. -/
+theorem whileWithin_of_le {condition : Expr} {Invariant : ℕ → Memory M w → Prop}
+    {guard : Usage} {body cost : ℕ → Usage}
+    (last : guard ≤ cost 0)
+    (charge : ∀ k, guard.thenDo ((body k).thenDo (cost k)) ≤ cost (k + 1))
+    (testRun : ∀ ⦃k mem⦄, Invariant k mem →
+      ∃ test, condition.eval mem = some test ∧ (guardUsage M test) ≤ guard ∧
+        (k = 0 → test.value.val = 0))
+    (step : ∀ ⦃k mem test⦄, Invariant (k + 1) mem → condition.eval mem = some test →
+      test.value.val ≠ 0 → p.FramedSpec rule mem left (body k) (Invariant k))
+    {k budget : ℕ} (enough : k ≤ budget) (start : Invariant k before) :
+    (p.whileWithin budget condition).FramedSpec rule before left (cost k)
+      (fun mem => (∃ j, Invariant j mem) ∧
+        ∃ test, condition.eval mem = some test ∧ test.value.val = 0) := by
+  induction k generalizing budget before with
+  | zero =>
+    obtain ⟨test, eval, bound, stop⟩ := testRun start
+    refine ⟨_, Program.run_while_stop eval (stop rfl), Modifies.refl _ _, bound.trans last,
+      ⟨0, start⟩, test, eval, stop rfl⟩
+  | succ k ih =>
+    obtain ⟨test, eval, bound, _⟩ := testRun start
+    by_cases stop : test.value.val = 0
+    · refine ⟨_, Program.run_while_stop eval stop, Modifies.refl _ _, bound.trans ?_,
+        ⟨_, start⟩, test, eval, stop⟩
+      exact le_trans ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, le_max_left _ _⟩ (charge k)
+    cases budget with
+    | zero => omega
+    | succ budget =>
+      obtain ⟨first, run, frame, used, next⟩ := step start eval stop
+      obtain ⟨last, rest, kept, total, post⟩ := ih (Nat.le_of_succ_le_succ enough) next
+      refine ⟨_, Program.run_while_step eval stop run rest, frame.trans kept,
+        (Usage.thenDo_mono bound (Usage.thenDo_mono used total)).trans (charge k), post⟩
+
+private theorem stop_cost (g b : Usage) : g ≤ g.loopLimit b 0 := by
+  simp [Usage.le_iff, Usage.loopLimit]
+
+private theorem step_cost (g b : Usage) (k : ℕ) :
+    g.thenDo (b.thenDo (g.loopLimit b k)) ≤ g.loopLimit b (k + 1) := by
+  simp [Usage.le_iff, Usage.loopLimit, Nat.succ_mul]
+  omega
+
 /-- The loop rule threads the same frame through every iteration and charges
 the final guard. Its natural index bounds the iterations still required. -/
 theorem whileWithin {condition : Expr} {Invariant : ℕ → Memory M w → Prop}
@@ -58,44 +100,26 @@ theorem whileWithin {condition : Expr} {Invariant : ℕ → Memory M w → Prop}
     {k budget : ℕ} (enough : k ≤ budget) (start : Invariant k before) :
     (p.whileWithin budget condition).FramedSpec rule before left (guard.loopLimit body k)
       (fun mem => (∃ j, Invariant j mem) ∧
-        ∃ test, condition.eval mem = some test ∧ test.value.val = 0) := by
-  induction k generalizing budget before with
-  | zero =>
-    obtain ⟨test, eval, bound, stop⟩ := testRun start
-    refine ⟨_, Program.run_while_stop eval (stop rfl), Modifies.refl _ _, bound.trans ?_,
-      ⟨0, start⟩, test, eval, stop rfl⟩
-    simp [Usage.le_iff, Usage.loopLimit]
-  | succ k ih =>
-    obtain ⟨test, eval, bound, _⟩ := testRun start
-    by_cases stop : test.value.val = 0
-    · refine ⟨_, Program.run_while_stop eval stop, Modifies.refl _ _, bound.trans ?_,
-        ⟨_, start⟩, test, eval, stop⟩
-      exact ⟨Nat.le_add_left _ _, Nat.le_add_left _ _, le_max_left _ _⟩
-    cases budget with
-    | zero => omega
-    | succ budget =>
-      obtain ⟨first, run, frame, cost, next⟩ := step start eval stop
-      obtain ⟨last, rest, kept, total, post⟩ := ih (Nat.le_of_succ_le_succ enough) next
-      refine ⟨_, Program.run_while_step eval stop run rest, frame.trans kept,
-        (Usage.thenDo_mono bound (Usage.thenDo_mono cost total)).trans ?_, post⟩
-      simp [Usage.le_iff, Usage.loopLimit, Nat.succ_mul]
-      omega
+        ∃ test, condition.eval mem = some test ∧ test.value.val = 0) :=
+  whileWithin_of_le (body := fun _ => body) (cost := guard.loopLimit body) (stop_cost ..)
+    (step_cost _ _) testRun step enough start
 
-/-- For a loop controlled by a shared word, it suffices to reason about its value
-in memory. Each guard costs one read and its address calculation, plus dispatch. -/
-theorem whileRead {Invariant : ℕ → Memory M w → Prop} {body : Usage}
+/-- A shared flag with a cost that can change from one iteration to the next. -/
+theorem whileRead_of_le {Invariant : ℕ → Memory M w → Prop} {body cost : ℕ → Usage}
+    (last : (⟨3, 3, M + 1⟩ : Usage) ≤ cost 0)
+    (charge : ∀ k, (⟨3, 3, M + 1⟩ : Usage).thenDo ((body k).thenDo (cost k)) ≤ cost (k + 1))
     (flag : Fin M) (fits : WordRAM.Fits w flag.val)
     (stop : ∀ ⦃mem⦄, Invariant 0 mem → (mem flag).val = 0)
     (step : ∀ ⦃k mem⦄, Invariant (k + 1) mem → (mem flag).val ≠ 0 →
-      p.FramedSpec rule mem left body (Invariant k))
+      p.FramedSpec rule mem left (body k) (Invariant k))
     {k budget : ℕ} (enough : k ≤ budget) (start : Invariant k before) :
     (p.whileWithin budget (.readAt flag)).FramedSpec rule before left
-      ((⟨3, 3, M + 1⟩ : Usage).loopLimit body k)
+      (cost k)
       (fun mem => ∃ j, Invariant j mem ∧ (mem flag).val = 0) := by
   have read (mem : Memory M w) := Expr.eval_readAt mem flag fits
-  refine (whileWithin (Invariant := Invariant) (condition := .readAt flag)
+  refine (whileWithin_of_le (Invariant := Invariant) (condition := .readAt flag)
     (guard := ⟨3, 3, M + 1⟩) (body := body) (p := p) (rule := rule) (left := left)
-    ?_ ?_ enough start).map ?_
+    last charge ?_ ?_ enough start).map ?_
   · intro i mem inv
     refine ⟨_, read mem, le_rfl, ?_⟩
     rintro rfl
@@ -108,6 +132,20 @@ theorem whileRead {Invariant : ℕ → Memory M w → Prop} {body : Usage}
     rw [read mem, Option.some.injEq] at h
     subst test
     exact ⟨i, inv, exit⟩
+
+/-- For a loop controlled by a shared word, it suffices to reason about its value
+in memory. Each guard costs one read and its address calculation, plus dispatch. -/
+theorem whileRead {Invariant : ℕ → Memory M w → Prop} {body : Usage}
+    (flag : Fin M) (fits : WordRAM.Fits w flag.val)
+    (stop : ∀ ⦃mem⦄, Invariant 0 mem → (mem flag).val = 0)
+    (step : ∀ ⦃k mem⦄, Invariant (k + 1) mem → (mem flag).val ≠ 0 →
+      p.FramedSpec rule mem left body (Invariant k))
+    {k budget : ℕ} (enough : k ≤ budget) (start : Invariant k before) :
+    (p.whileWithin budget (.readAt flag)).FramedSpec rule before left
+      ((⟨3, 3, M + 1⟩ : Usage).loopLimit body k)
+      (fun mem => ∃ j, Invariant j mem ∧ (mem flag).val = 0) :=
+  whileRead_of_le (body := fun _ => body) (cost := (⟨3, 3, M + 1⟩ : Usage).loopLimit body)
+    (stop_cost ..) (step_cost _ _) flag fits stop step enough start
 
 end Program.FramedSpec
 

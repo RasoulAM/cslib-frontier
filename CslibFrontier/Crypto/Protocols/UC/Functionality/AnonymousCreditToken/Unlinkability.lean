@@ -14,7 +14,7 @@ import CslibFrontier.Crypto.Game.ZeroError
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
 import CslibFrontier.Crypto.Protocols.UC.Functionality.ConcreteNorm
 import CslibFrontier.Crypto.Protocols.UC.Machine.Combinators
-import CslibFrontier.Foundations.Data.List.ZipIdxFind
+import CslibFrontier.Foundations.Data.List.GetElemSet
 
 /-!
 # Corrupt-Issuer Unlinkability and Sharp Separations for `fact`
@@ -69,6 +69,7 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Probability
+open Cslib.ForMathlib.List (getElem?_append_of_eq_some mem_set_of_ne)
 
 /-! ### 1. Public interface and shared helpers -/
 
@@ -157,26 +158,6 @@ variable {n : ℕ} {mc cb : ℕ → ℕ} {κ : ℕ} {C : Finset (Fin (n + 1))} {
 private def pendingNote : ACTSpendPhase → Option ℕ | .pending u _ _ => some u | _ => none
 private def pendAt (reqs : List (ACTSpendEntry n)) (k : ℕ) : Option ℕ :=
   reqs[k]?.bind fun e => pendingNote e.phase
-private theorem mem_set_of_ne {l : List (ACTNote n)} {idx : ℕ} {old new nt : ACTNote n}
-    (hget : l[idx]? = some old) (hmem : nt ∈ l) (hne : nt ≠ old) : nt ∈ l.set idx new := by
-  obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hmem
-  have hji : idx ≠ j := fun h =>
-    hne (Option.some.inj ((List.getElem?_eq_getElem hj).symm.trans (h ▸ hget)))
-  exact List.mem_iff_getElem.mpr ⟨j, by simpa using hj, by rw [List.getElem_set_ne hji]⟩
-private theorem exists_findNote {l : List (ACTNote n)} {nt : ACTNote n}
-    (hnd : (l.map ACTNote.id).Nodup) (hm : nt ∈ l) (hd : nt.delivered = true) :
-    ∃ idx, findACTNoteIdx l nt.id nt.owner nt.ctx = some (nt, idx) := by
-  obtain ⟨_, idx, hf, -⟩ := Cslib.List.exists_find?_zipIdx_of_any l
-    (fun a => a.delivered && a.id == nt.id && a.owner == nt.owner && a.ctx == nt.ctx)
-    (List.any_eq_true.mpr ⟨nt, hm, by simp [hd]⟩)
-  obtain ⟨hg, -, hid, -, -⟩ := findACTNoteIdx_eq_some_spec hf
-  exact ⟨idx, List.inj_on_of_nodup_map hnd (List.mem_of_getElem? hg) hm hid ▸ hf⟩
-private theorem noteOf_spec {s : ACTState n} {i : Fin (n + 1)} {u : ℕ} {ctx : List Bool}
-    {nt : ACTNote n} (h : s.noteOf i u ctx = some nt) : nt ∈ s.notes ∧ nt.delivered = true ∧
-      nt.id = u ∧ nt.owner = actOwnerOf s.corrupt i ∧ nt.ctx = ctx := by
-  obtain ⟨⟨_, _⟩, hf, rfl⟩ := Option.map_eq_some_iff.mp h
-  obtain ⟨hg, hd, hi, ho, hc⟩ := findACTNoteIdx_eq_some_spec hf
-  exact ⟨List.mem_of_getElem? hg, hd, hi, ho, hc⟩
 private def NoteGuard (u : ℕ) (s : ACTState n) : Prop :=
   (∀ r, u = 2 * r → ∃ e, s.issueReqs[r]? = some e ∧ ∃ m, e.phase = .finalized m) ∧
   (∀ sid, u = 2 * sid + 1 → ∃ e, s.spendReqs[sid]? = some e ∧ pendingNote e.phase = none) ∧
@@ -393,7 +374,7 @@ private theorem noteOf_none_of_corrupt_hid {s : ACTState n} (h : HiddenSafe mc C
   cases hn : s.noteOf i u c with
   | none => rfl
   | some nt =>
-    obtain ⟨hm, -, hid, ho, -⟩ := noteOf_spec hn
+    obtain ⟨hm, -, hid, ho, -⟩ := (s.noteOf_eq_some_iff h.inv.nodupIds).mp hn
     exact (h.hidOwn nt hm (hid.symm ▸ hu) (by simpa [actOwnerOf, h.cor, hi] using ho)).elim
 private theorem resolve_eq_self_of_ch {s : ACTState n} (h : HiddenSafe mc C u₁ u₂ S s)
     {sid u d : ℕ} {c : List Bool} {cl : Fin (n + 1)} (e₁ : ACTSpendEntry n) (hS : sid ∈ S)
@@ -625,12 +606,14 @@ private theorem eraseState_issuer {s : ACTState n} (h : HiddenSafe mc C u₁ u�
           simp only [hS, ↓reduceIte, Option.map_none, Option.map_some, erasePhase]
         · obtain ⟨hcl, hp⟩ := h.spCh sid hS _ hsid
           obtain ⟨hu, nt, hm, hd, rfl, ho, rfl, hcan⟩ := hp u c d rfl
-          obtain ⟨_, hf⟩ := exists_findNote h.inv.nodupIds hm hd
+          have hown : actOwnerOf s.corrupt cl = nt.owner := by
+            simp only [actOwnerOf, h.cor, hcl, ↓reduceIte, ho]
+          obtain ⟨⟨a, _⟩, hf, hEq⟩ := Option.map_eq_some_iff.mp
+            ((s.noteOf_eq_some_iff h.inv.nodupIds).mpr ⟨hm, hd, rfl, hown.symm, rfl⟩)
+          rw [show a = nt from hEq, hown] at hf
           have hmp := map_eraseNote_set_hid ⟨2 * sid + 1, nt.owner, nt.balance - d, r, nt.ctx,
             false⟩ (findACTNoteIdx_eq_some_spec hf).1 (hu.elim Or.inl (Or.inr ∘ Or.inl))
             (.inr (.inr ⟨sid, hS, rfl⟩))
-          have hown : actOwnerOf s.corrupt cl = nt.owner := by
-            simp only [actOwnerOf, h.cor, hcl, ↓reduceIte, ho]
           simp only [ACTState.acceptSpend, hown, hf, hcan, hr, decide_true, Bool.and_self,
             ↓reduceIte, resolve_eq_self_of_ch h ⟨.decided (some r) nt.ctx d, cl⟩ hS hsid rfl,
             eraseSpends_set, hS, erasePhase, hmp]
@@ -815,12 +798,12 @@ private theorem hiddenSafe_append {s₀ : ACTState n} {c₁ c₂ : Fin (n + 1)} 
     HiddenSafe mc C u₁ u₂ S { s₀ with spendReqs := s₀.spendReqs ++ ex } := by
   obtain ⟨_, _, nt₁, hn₁, hcan₁⟩ := ha₁
   obtain ⟨_, _, nt₂, hn₂, hcan₂⟩ := ha₂
-  obtain ⟨hm₁, hd₁, hi₁, ho₁, hx₁⟩ := noteOf_spec hn₁
-  obtain ⟨hm₂, hd₂, hi₂, ho₂, hx₂⟩ := noteOf_spec hn₂
+  obtain ⟨hm₁, hd₁, hi₁, ho₁, hx₁⟩ := (s₀.noteOf_eq_some_iff hI.nodupIds).mp hn₁
+  obtain ⟨hm₂, hd₂, hi₂, ho₂, hx₂⟩ := (s₀.noteOf_eq_some_iff hI.nodupIds).mp hn₂
   have hI' : ({ s₀ with spendReqs := s₀.spendReqs ++ ex } : ACTState n).Inv mc :=
     ⟨hI.conserves, hI.bounded, hI.nodupIds, hI.issuedFinalized, fun sid hs =>
       let ⟨e, he, hnp⟩ := hI.changeNotPending sid hs
-      ⟨e, by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp he).1], hnp⟩⟩
+      ⟨e, getElem?_append_of_eq_some he, hnp⟩⟩
   have hg₁ : NoteGuard u₁ { s₀ with spendReqs := s₀.spendReqs ++ ex } :=
     hi₁ ▸ noteGuard_of_mem hI' hm₁ hd₁ (by simp [ho₁, actOwnerOf, hC, hc₁])
   have hg₂ : NoteGuard u₂ { s₀ with spendReqs := s₀.spendReqs ++ ex } :=
@@ -870,7 +853,7 @@ theorem execMachine_fact_honestNote_preserved {α : Type} (κ : ℕ) {c : Fin (n
     (hrun : (a, stFin) ∈ (Machine.closeEval
       ((execMachine (fact n maxCredit ctxBound).toProtocol A κ C).runFrom prog st₀)).support) :
     stFin.2.noteOf c nid ctx = some nt := by
-  obtain ⟨hm, hd, hid, ho, hctx⟩ := noteOf_spec hnote
+  obtain ⟨hm, hd, hid, ho, hctx⟩ := (st₀.2.noteOf_eq_some_iff hInv.nodupIds).mp hnote
   have hown : nt.owner = some c := by simpa [actOwnerOf, hcor, hc] using ho
   have hg : NoteGuard nid st₀.2 := hid ▸ noteGuard_of_mem hInv hm hd (by simp [hown])
   have hne {u : ℕ} (hh : actIsHiddenNote nid nid ∅ u) : u = nid := by
@@ -914,8 +897,8 @@ theorem execMachine_fact_honestNote_preserved {α : Type} (κ : ℕ) {c : Fin (n
         rw [h]
         exact mem_set_of_ne hgC hs.2 fun he => Bool.noConfusion (hd.symm.trans (he ▸ hdC)))
     prog hprog hs₀ hrun
-  obtain ⟨_, hf⟩ := exists_findNote hFin.1.inv.nodupIds hFin.2 hd
-  simp [ACTState.noteOf, actOwnerOf, hFin.1.cor, hc, ← hid, ← hctx, ← hown, hf]
+  exact (stFin.2.noteOf_eq_some_iff hFin.1.inv.nodupIds).mpr
+    ⟨hFin.2, hd, hid, by simp [actOwnerOf, hFin.1.cor, hc, hown], hctx⟩
 
 variable {Resource : Type*} (s₀ : ACTState n) (p : ACTUnlinkPair n) (z : List Bool)
   (Within : ℕ → Resource →
@@ -982,8 +965,8 @@ theorem fact_spendSwap_indistinguishableWithin (hInv : s₀.Inv maxCredit) (hcor
   by_cases hnid : p.noteId₁ = p.noteId₂
   · obtain ⟨_, _, _, hn₁, _⟩ := hadm₁
     obtain ⟨_, _, _, hn₂, _⟩ := ha₂
-    obtain ⟨hm₁, -, hi₁, ho₁, -⟩ := noteOf_spec hn₁
-    obtain ⟨hm₂, -, hi₂, ho₂, -⟩ := noteOf_spec hn₂
+    obtain ⟨hm₁, -, hi₁, ho₁, -⟩ := (s₀.noteOf_eq_some_iff hInv.nodupIds).mp hn₁
+    obtain ⟨hm₂, -, hi₂, ho₂, -⟩ := (s₀.noteOf_eq_some_iff hInv.nodupIds).mp hn₂
     have hnt := List.inj_on_of_nodup_map hInv.nodupIds hm₁ hm₂ (hi₁.trans (hnid.trans hi₂.symm))
     have hcEq : p.client₁ = p.client₂ := by
       simpa [actOwnerOf, hcor, hc₁, hc₂] using

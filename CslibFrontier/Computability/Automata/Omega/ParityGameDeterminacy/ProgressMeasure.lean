@@ -22,12 +22,26 @@ import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Order.OrderIsoNat
 
 /-!
-# Jurdziński Small Parity Progress Measures and `NP ∩ coNP` Certificates
+# Jurdziński Small Parity Progress Measures and Combinatorial Certificate Verifiers
 
 Strictly zero-`Real` and zero-`Complex` (`assert_not_exists Real`, `assert_not_exists Complex`)
 formalization of Jurdziński small parity progress measures, reverse-lexicographic progress
-verification, finite-digraph no-odd-cycle measure construction, and computable polynomial-bit
-`NP ∩ coNP` certificates for finite parity games ([Jurdzinski1998], [Jurdzinski2000]).
+verification, finite-digraph no-odd-cycle measure construction, and computable Boolean
+progress-measure certificate checkers for finite parity games (a combinatorial step after
+[Jurdzinski1998], [Jurdzinski2000]).
+
+## Scope
+
+* **No complexity-class or machine-runtime proof:** `verifyEvenCert` and `verifyOddCert` are
+  computable Boolean checkers over `[DecidableRel G.adj]`. This module does **not** supply an
+  input encoding, a `WordRAM`/`MultiTapeTM` running-time theorem, or a `Cslib.Complexity.NP`/
+  `coNP` membership proof (it formalizes the combinatorial progress-measure certificate step
+  toward [Jurdzinski1998], [Jurdzinski2000]).
+* **Uncompressed priority parameter `h`:** `SmallMeasure V h` and `witness_certificate_dichotomy`
+  take an uncompressed priority bound `hPrio : ∀ u : V, G.prio u < 2 * h` without priority
+  compression to `≤ |V|`. Consequently, the `Nat.clog 2` cardinality ceiling
+  `clog_card_smallMeasure_le` is polynomial in `|V|` and the unary priority bound `h`, not in
+  `|V|` or binary-encoded `G.prio`.
 
 ## Main definitions
 
@@ -40,18 +54,23 @@ verification, finite-digraph no-odd-cycle measure construction, and computable p
   `Cslib.Automata.Omega.ParityGame.IsStrategyMeasure`: small progress measures and local
   strategy witnesses.
 * `Cslib.Automata.Omega.ParityGame.verifyEvenCert`,
-  `Cslib.Automata.Omega.ParityGame.verifyOddCert`: computable polynomial-bit certificate verifiers.
+  `Cslib.Automata.Omega.ParityGame.verifyOddCert`: computable Boolean progress-measure
+  certificate checkers (without machine runtime or `NP`/`coNP` membership proofs).
 
 ## Main results
 
 * `Cslib.Automata.Omega.progStepBool_eq_true_iff`: exact soundness/completeness of `progStepBool`.
+* `Cslib.Automata.Omega.clog_card_smallMeasure_le`: `Nat.clog 2` cardinality ceiling on
+  `SmallMeasure V h` in terms of `|V|` and the uncompressed priority bound `h`.
 * `Cslib.Automata.Omega.ParityGame.evenWinsPlay_of_bounded_progStep`: soundness of bounded
   progress-step sequences via reverse-lexicographic well-foundedness.
 * `Cslib.Automata.Omega.ParityGame.posWinsEvenFrom_iff_strategyMeasure`,
   `Cslib.Automata.Omega.ParityGame.mem_winEven_iff_smallProgressMeasure`: exact Jurdziński
   small progress measure characterizations.
-* `Cslib.Automata.Omega.ParityGame.witness_certificate_dichotomy`: `NP ∩ coNP` short-certificate
-  dichotomy with `|V| * (h * ⌈log₂(|V| + 1)⌉ + 1)` bit-length ceiling.
+* `Cslib.Automata.Omega.ParityGame.witness_certificate_dichotomy`: combinatorial certificate
+  dichotomy (a step toward [Jurdzinski1998], [Jurdzinski2000]) with `Nat.clog 2`
+  certificate-space ceilings for both `SmallMeasure V h` and `SmallMeasure V (h + 1)` in `|V|`
+  and uncompressed `h`.
 
 ## References
 
@@ -124,6 +143,18 @@ abbrev SmallMeasure (V : Type*) [Fintype V] (h : ℕ) : Type _ :=
 @[expose] def SmallMeasure.valAt {V : Type*} [Fintype V] {h : ℕ}
     (μ : SmallMeasure V h) (u : V) : Option (Fin h → ℕ) :=
   (μ u).map fun f i => (f i).val
+
+/-- `Nat.clog 2` cardinality ceiling on `SmallMeasure V h`, polynomial in `|V|` and the
+uncompressed priority bound `h` (unary priorities, without priority compression to `≤ |V|`). -/
+theorem clog_card_smallMeasure_le (V : Type*) [Fintype V] [DecidableEq V] (h : ℕ) :
+    Nat.clog 2 (Fintype.card (SmallMeasure V h)) ≤
+      Fintype.card V * (h * Nat.clog 2 (Fintype.card V + 1) + 1) := by
+  refine Nat.clog_le_of_le_pow ?_
+  have hcard_eq : Fintype.card (SmallMeasure V h) =
+      ((Fintype.card V + 1) ^ h + 1) ^ Fintype.card V := by
+    simp only [SmallMeasure, Fintype.card_fun, Fintype.card_option, Fintype.card_fin]
+  rw [hcard_eq]
+  nat_log
 
 /-- Monotonicity of `tupleLeAbove` in the priority threshold. -/
 theorem tupleLeAbove_mono {h : ℕ} {p q : ℕ} (hpq : p ≤ q) {x y : Fin h → ℕ}
@@ -469,7 +500,7 @@ private theorem exists_progress_measure_of_noOddCycle {V : Type*} [Fintype V] :
 
 namespace ParityGame
 
-/-! ### Progress measure soundness, completeness, and `NP ∩ coNP` certificates -/
+/-! ### Progress measure soundness, completeness, and combinatorial certificate checkers -/
 
 /-- `μ` is a valid Jurdziński small parity progress measure with sharp odd-priority caps
 ([Jurdzinski2000]). -/
@@ -772,7 +803,8 @@ theorem mem_winEven_iff_smallProgressMeasure {V : Type*} [Fintype V] (G : Parity
       exact ⟨w, hadj, by simp [SmallMeasure.valAt, hnone, ProgStep]⟩
   · simpa only [ite_eq_right ho] using hsu
 
-/-- Computable polynomial-step Boolean certificate verifier for `v ∈ G.winEven`. -/
+/-- Computable Boolean progress-measure certificate checker for `v ∈ G.winEven` (a combinatorial
+checker with no `WordRAM`/`MultiTapeTM` runtime bound or `Cslib.Complexity.NP` proof). -/
 @[expose] def verifyEvenCert {V : Type*} [Fintype V] (G : ParityGame V) [DecidableRel G.adj]
     (h : ℕ) (v : V) (μ : SmallMeasure V h) : Bool :=
   (μ v).isSome && decide (∀ u : V,
@@ -781,7 +813,9 @@ theorem mem_winEven_iff_smallProgressMeasure {V : Type*} [Fintype V] (G : Parity
     else
       ∀ w : V, G.adj u w → progStepBool (G.prio u) (μ.valAt u) (μ.valAt w) = true)
 
-/-- Computable polynomial-step Boolean certificate verifier for `v ∈ G.winOdd` (via `G.dual`). -/
+/-- Computable Boolean progress-measure certificate checker for `v ∈ G.winOdd` via `G.dual` (a
+combinatorial checker with no `WordRAM`/`MultiTapeTM` runtime bound or `Cslib.Complexity.coNP`
+proof). -/
 @[expose] def verifyOddCert {V : Type*} [Fintype V] (G : ParityGame V) [DecidableRel G.adj]
     (h : ℕ) (v : V) (μ : SmallMeasure V (h + 1)) : Bool :=
   G.dual.verifyEvenCert (h + 1) v μ
@@ -795,7 +829,12 @@ private theorem mem_winEven_iff_verifyEvenCert {V : Type*} [Fintype V] (G : Pari
       exact ⟨μ, hvs, hstep⟩,
     fun ⟨μ, hvs, hstep⟩ => G.winEven_of_progress_step hvs hstep⟩
 
-/-- Combinatorial `NP ∩ coNP` short-certificate dichotomy ([Jurdzinski1998], [Jurdzinski2000]). -/
+/-- Combinatorial progress-measure certificate dichotomy (a combinatorial step toward
+[Jurdzinski1998], [Jurdzinski2000]): falls short of a machine-level `NP ∩ coNP` membership
+theorem (no `WordRAM`/`MultiTapeTM` runtime bound or `Cslib.Complexity.NP`/`coNP` proof), and
+bounds the `Nat.clog 2` certificate-space cardinalities of `SmallMeasure V h` and
+`SmallMeasure V (h + 1)` in terms of `|V|` and the uncompressed priority bound `h` (unary
+priorities, without priority compression to `≤ |V|`). -/
 theorem witness_certificate_dichotomy {V : Type*} [Fintype V] [DecidableEq V]
     (G : ParityGame V) [DecidableRel G.adj] {h : ℕ} (hPrio : ∀ u : V, G.prio u < 2 * h)
     (v : V) :
@@ -803,7 +842,9 @@ theorem witness_certificate_dichotomy {V : Type*} [Fintype V] [DecidableEq V]
     (v ∈ G.winOdd ↔ ∃ μ : SmallMeasure V (h + 1), G.verifyOddCert h v μ = true) ∧
     ((∃ μ, G.verifyEvenCert h v μ = true) ↔ ¬ ∃ μ, G.verifyOddCert h v μ = true) ∧
     Nat.clog 2 (Fintype.card (SmallMeasure V h)) ≤
-      Fintype.card V * (h * Nat.clog 2 (Fintype.card V + 1) + 1) := by
+      Fintype.card V * (h * Nat.clog 2 (Fintype.card V + 1) + 1) ∧
+    Nat.clog 2 (Fintype.card (SmallMeasure V (h + 1))) ≤
+      Fintype.card V * ((h + 1) * Nat.clog 2 (Fintype.card V + 1) + 1) := by
   have hE := G.mem_winEven_iff_verifyEvenCert hPrio v
   have hO : v ∈ G.winOdd ↔ ∃ μ : SmallMeasure V (h + 1), G.verifyOddCert h v μ = true := by
     rw [← G.dual_winEven]
@@ -813,12 +854,7 @@ theorem witness_certificate_dichotomy {V : Type*} [Fintype V] [DecidableEq V]
     rw [← hE, ← hO]
     exact ⟨fun hvE hvO => Set.disjoint_left.mp hdisj hvE hvO,
       fun hnotO => (hunion.symm ▸ Set.mem_univ v : v ∈ G.winEven ∪ G.winOdd).resolve_right hnotO⟩
-  refine ⟨hE, hO, hdich, Nat.clog_le_of_le_pow ?_⟩
-  have hcard_eq : Fintype.card (SmallMeasure V h) =
-      ((Fintype.card V + 1) ^ h + 1) ^ Fintype.card V := by
-    simp only [SmallMeasure, Fintype.card_fun, Fintype.card_option, Fintype.card_fin]
-  rw [hcard_eq]
-  nat_log
+  exact ⟨hE, hO, hdich, clog_card_smallMeasure_le V h, clog_card_smallMeasure_le V (h + 1)⟩
 
 end ParityGame
 

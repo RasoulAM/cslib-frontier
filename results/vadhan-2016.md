@@ -7,20 +7,16 @@ Snapshot verified against `origin/main` commit `b65cefcf3d34f1482fe0b985a2bb5ff2
 
 ## Coverage summary by kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 14 | 0 | 0.0% | 14 | 4 | 0 | 3 | 0 | 7 | 28.6% | 28.6% |
-| Theorem | 56 | 0 | 0.0% | 56 | 15 | 2 | 5 | 0 | 34 | 30.4% | 30.4% |
-| Lemma | 12 | 1 | 8.3% | 11 | 5 | 0 | 3 | 0 | 3 | 45.5% | 41.7% |
-| Exercise | 19 | 19 | 100.0% | 0 | 0 | 0 | 0 | 0 | 0 | — | 0.0% |
-| **Total** | **101** | **20** | **19.8%** | **81** | **24** | **2** | **11** | **0** | **44** | **32.1%** | **25.7%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=vadhan-2016) · latest site build
 
 ### Rationale for `Not reusable` classifications
 
-Of the 101 numbered items across Sections 1–11, **20 (19.8%)** are classified as **Not reusable** and excluded from the 81-item formalizable denominator (the tutorial has no end-of-section exercise sets; numbered `Open Problem` entries are classified under `Exercise` and prose `Remark` entries under `Lemma`, matching [vadhan-2012.md](vadhan-2012.md)):
+Items marked **Not reusable** are excluded from the formalizable denominator. The tutorial has no
+end-of-section exercise sets. As in [Vadhan (2012)](vadhan-2012.md), numbered `Open Problem` entries
+count as `Exercise` and prose `Remark` entries as `Lemma`.
 
-1. **Unsolved Open Problems (19 items, classified under `Exercise`):** Open Problems 5.24–5.26, 6.9–6.11, 6.13, 7.4, 7.8–7.10, 8.10, 9.6–9.7, 10.3, 10.6–10.8, and 11.1 state open research questions and conjectures without proof and are not formalizable library theorem endpoints.
-2. **Editorial prose remark (1 item, classified under `Lemma`):** Remark 4.5 discusses rounding the Private Multiplicative Weights fractional hypothesis to an integral synthetic dataset and speeding up offline query batches via the exponential mechanism, without stating a formal theorem.
+1. **Unsolved Open Problems (classified under `Exercise`):** Open Problems 5.24–5.26, 6.9–6.11, 6.13, 7.4, 7.8–7.10, 8.10, 9.6–9.7, 10.3, 10.6–10.8, and 11.1 state open research questions and conjectures without proof and are not formalizable library theorem endpoints.
+2. **Editorial prose remark (classified under `Lemma`):** Remark 4.5 discusses rounding the Private Multiplicative Weights fractional hypothesis to an integral synthetic dataset and speeding up offline query batches via the exponential mechanism, without stating a formal theorem.
 
 ### Notable unnumbered material covered on `origin/main`
 

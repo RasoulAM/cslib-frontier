@@ -378,6 +378,32 @@ example :
         (fun x => MvPolynomial.aeval x fQ) = fQ := hrec
   exact ⟨hrec, by rw [hrec_aeval, hcA], by rw [hrec_aeval, hcOff]⟩
 
+/-- With just one candidate exponent, the first sample already determines its coefficient. -/
+example (ω : Fin 1 → ℚ) (m : Fin 1 →₀ ℕ) (a b : ℚ)
+    (h : MvPolynomial.eval (powerQueryPoint ω 0) (monomial m a) =
+      MvPolynomial.eval (powerQueryPoint ω 0) (monomial m b)) : a = b := by
+  simpa [MvPolynomial.eval_monomial, powerQueryPoint, Finsupp.prod] using h
+
+/-- At generator `1`, the terms of `X₀ - 1` cancel at every sample. The monic constant `1`
+annihilates the Hankel matrix but is not divisible by the locator. -/
+example :
+    let f : MvPolynomial (Fin 1) ℚ := X 0 - 1
+    let ω : Fin 1 → ℚ := fun _ => 1
+    (∀ k < f.support.card, ∑ j ∈ Finset.range (f.support.card + 1),
+      (1 : Polynomial ℚ).coeff j * MvPolynomial.eval (powerQueryPoint ω (k + j)) f = 0) ∧
+    ¬ pronyLocator ω f ∣ (1 : Polynomial ℚ) := by
+  intro f ω
+  constructor
+  · intro k _
+    simp [f, powerQueryPoint, ω]
+  · intro hdvd
+    have hdeg := Polynomial.natDegree_le_of_dvd hdvd one_ne_zero
+    rw [natDegree_pronyLocator, Polynomial.natDegree_one] at hdeg
+    have hf : f = 0 := MvPolynomial.support_eq_empty.mp
+      (Finset.card_eq_zero.mp (hdeg.antisymm (Nat.zero_le _)))
+    have he := congrArg (MvPolynomial.eval (fun _ : Fin 1 => (0 : ℚ))) hf
+    simp [f] at he
+
 /-- Concrete `2s - 1` tightness at `s = 1`, `pronyLocator` witness (`5 x₀` with `ω 0 = 3`,
 locator `X - 3`), and large-prime `ZMod 67` (`sparseInterpNodeBound 1 1 1 = 66 ≤ 67`) witness. -/
 example :

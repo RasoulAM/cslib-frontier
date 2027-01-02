@@ -52,6 +52,8 @@ results are original consequences of the register definition.
   after reading a list of any length from any starting state.
 * `Cslib.Code.SystematicCyclic.parity_eq_modByMonic`: started from zero, the register holds the
   remainder of `-X ^ r * u(X)`.
+* `Cslib.Code.SystematicCyclic.wordToPolyF_register_eq_modByMonic`: the same circuit with the signs
+  of the figure holds the remainder of `X ^ r * u(X)` after each tick.
 * `Cslib.Code.SystematicCyclic.wordToPolyF_encode`: the output is that remainder plus
   `X ^ r * u(X)`.
 * `Cslib.Code.SystematicCyclic.encode_mem_cyclicCodeOfGen`: every output is a multiple of `g`.
@@ -298,6 +300,44 @@ theorem parity_eq_modByMonic (hg : g.Monic) (hd : g.degree = r) (m : Fin k → F
     split <;> simp_all
   have h0 : wordToPolyF (0 : Fin r → F) = 0 := by simp [wordToPolyF]
   rw [parity, foldl_step_eq_modByMonic hg hd, List.reverse_reverse, hm, h0, zero_mul, zero_sub]
+
+/-- The circuit of [Roth2006, Figure 5.2] with its own signs, Problem 5.16: if the register starts
+at zero and each tick shifts it up and subtracts the sum of the incoming symbol and the top cell
+times the taps, then after `l` ticks it holds the remainder of `X ^ r` times the message read so
+far, highest coefficient first. -/
+theorem wordToPolyF_register_eq_modByMonic (hg : g.Monic) (hd : g.degree = r) {u : ℕ → F}
+    {s : ℕ → Fin r → F} (h0 : s 0 = 0)
+    (hs : ∀ l (i : Fin r), s (l + 1) i =
+      (if h : 0 < i.val then s l ⟨i.val - 1, by omega⟩ else 0) -
+        (u l + s l ⟨r - 1, by have := i.isLt; omega⟩) * g.coeff i) (l : ℕ) :
+    wordToPolyF (s l) = (X ^ r * ∑ j ∈ Finset.range l, C (u j) * X ^ (l - 1 - j)) %ₘ g := by
+  have hneg (w : Fin r → F) : wordToPolyF (-w) = -wordToPolyF w := by
+    ext i
+    simp only [coeff_neg, wordToPolyF_coeff, Pi.neg_apply]
+    split_ifs <;> simp
+  induction l with
+  | zero => simp [h0, wordToPolyF]
+  | succ l ih =>
+    have hstep : s (l + 1) = -step (fun i : Fin r => g.coeff i) (-s l) (u l) := by
+      ext i
+      rw [hs, Pi.neg_apply, step, Pi.neg_apply]
+      split_ifs with h
+      · simp only [Pi.neg_apply]; ring
+      · ring
+    have hsum : ∑ j ∈ Finset.range (l + 1), C (u j) * X ^ (l + 1 - 1 - j) =
+        (∑ j ∈ Finset.range l, C (u j) * X ^ (l - 1 - j)) * X + C (u l) := by
+      rw [Finset.sum_range_succ, Finset.sum_mul, Nat.add_sub_cancel, Nat.sub_self, pow_zero,
+        mul_one]
+      congr 1
+      refine Finset.sum_congr rfl fun j hj => ?_
+      rw [mul_assoc, ← pow_succ]
+      congr 2
+      have := Finset.mem_range.mp hj
+      omega
+    rw [hstep, hneg, step_eq_modByMonic hg hd, hneg, ← neg_modByMonic, hsum, ih]
+    refine modByMonic_eq_of_dvd_sub hg ?_
+    refine (dvd_mul_of_dvd_left (dvd_modByMonic_sub
+      (X ^ r * ∑ j ∈ Finset.range l, C (u j) * X ^ (l - 1 - j)) g) X).trans ⟨1, by ring⟩
 
 /-- The register encoder agrees with systematic polynomial encoding, including zero padding:
 the output is `X ^ r * u(X)` plus the remainder of `-X ^ r * u(X)` modulo `g`. -/

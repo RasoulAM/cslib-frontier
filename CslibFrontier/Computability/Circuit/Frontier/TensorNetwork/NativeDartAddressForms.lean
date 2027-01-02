@@ -24,7 +24,8 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] [AddMemClass σ (α → ℕ)]
+  {R : Subsemiring (α → ℕ)} {A : σ}
 
 open NativeChildDartTable
 
@@ -32,16 +33,17 @@ variable {base positions arcs : α → ℕ}
 
 /-- The rank and numbered dart arrays are adjacent. Both bases are
 expressible from the ranking workspace and the two row counts. -/
-theorem dartAddresses (hb : Word A base) (hp : Word A positions) (ha : Word A arcs) :
+theorem dartAddresses [WordModule R A] (hb : Word A base) (hp : Word A positions)
+    (ha : Word A arcs) :
     Word A (fun x => NativeChildRankProducer.rankBase (base x) (positions x) (arcs x)) ∧
       Word A (fun x => dartBase (base x) (positions x) (arcs x)) := by
-  have pair := (Word.literal 2).mul ha
+  have pair := (Word.literal 2).mul_left ha
   have ranks := ((((hb.add pair).add hp).add pair).add (Word.literal 1)).add pair
   exact ⟨ranks, ranks.add ha⟩
 
 /-- The last fourteen registers of the dart table producer depend on
 the dimensions and workspace, independently of the sorted contents. -/
-theorem dartNumberBank (out : ℕ) (mem : α → ℕ → ℕ) {r : α → ℕ}
+theorem dartNumberBank [WordModule R A] (out : ℕ) (mem : α → ℕ → ℕ) {r : α → ℕ}
     (hb : Word A base) (hp : Word A positions) (ha : Word A arcs)
     (span : Word A fun x => 2 ^ r x) :
     Columns A fun x => (NativeRankedAddresses.initial (arcs x) (base x)

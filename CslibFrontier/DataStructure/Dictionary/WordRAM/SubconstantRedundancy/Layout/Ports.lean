@@ -9,14 +9,10 @@ module
 
 public import CslibFrontier.Computability.WordRAM.AddressSpace.Pack
 public import CslibFrontier.Computability.WordRAM.Randomized.BoundedDist
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.PackFlat
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.ExecSteps
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.Realize
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.StoreTriple
-import CslibFrontier.Computability.WordRAM.AddressSpace.CodeMacro.Structured
-import CslibFrontier.Computability.WordRAM.AddressSpace.MapPort
-import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
-import CslibFrontier.Computability.WordRAM.AddressSpace.ToFlat
-import CslibFrontier.Computability.WordRAM.BoundedExecStore
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Regions
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
@@ -84,16 +80,14 @@ base offset `base` via `AddressSpace.packWithHeaderAt` and `AddressSpace.Code.to
   `packOffset_physPrefixLens`: configuration length (`95`), appended radix-sort scratch bases,
   per-port word counts, six-entry prefix-length vector, total packed word footprint including the
   `6`-word header, and definitional expansion of `packOffset (physPrefixLens h w) 6`.
-* `canonicalCfgWord`, `CfgRep`, `emitCfgWords`, `loadCfgWidthCode`, `loadCfgSlice`: canonical
-  `95`-word configuration table (at `base = 0` inside `core`, with `U - 1` and `V - 1` in slots
-  `0..1`), its port representation predicate, the `2 * m`-instruction `CorePort.cfg` gather emitter,
-  the `3`-instruction flat loader reading `w` from `cfg` slot `2` at `base + 8`, and the
-  non-exposed `Store.Prog coreSig` loader reading `m` contiguous `cfg` words from `off`.
+* `canonicalCfgWord`, `CfgRep`, `emitCfgWords`, `loadCfgSlice`: canonical `95`-word
+  configuration table (at `base = 0` inside `core`, with `U - 1` and `V - 1` in slots `0..1`),
+  its port representation predicate, the `2 * m`-instruction `CorePort.cfg` gather emitter, and
+  the `Store.Prog coreSig` loader reading `m` contiguous `cfg` words from `off`.
 * `decodePhysStore`, `decodePhysData`, `PhysFlatFrame`: slice projections from flat memory and
   flat machine data to `PhysPort`, and the shared flat exit-framing predicate.
-* `CoreFlatRegs`, `CoreFlatRegs.mkContiguous`, `compilePhysToFlat`: packed-to-flat register layout,
-  its canonical contiguous constructor, and computable lowering from `AddressSpace.Code physSig` to
-  flat `Cslib.WordRAM.Code`.
+* `compilePhysToFlat`: computable lowering from `AddressSpace.Code physSig` to flat
+  `Cslib.WordRAM.Code`.
 
 ## Main results
 
@@ -107,12 +101,12 @@ base offset `base` via `AddressSpace.packWithHeaderAt` and `AddressSpace.Code.to
 * `exists_pack_decodePhysStore`: packing round-trip for `decodePhysStore` at any runtime offset
   `base`, `w`-fitting prefix `pre : Fin base → ℕ`, trailing memory `rest`, and bounded
   width-`w` seven-port store with canonical frontiers `physPortWords h w`.
-* `emitCfgWords_not_readsWidth`, `emitCfgWords_exec`, `loadCfgWidth_not_readsWidth`,
-  `loadCfgWidth_exec`, `CoreFlatRegs.loadCfgWidth_core`, `coreSig_peak_eq`, `loadCfgSlice_run`,
-  `loadCfgSlice_triple`, `realizes_loadCfgSlice`: width-blindness and step-bounded soundness of
-  the shared `cfg` loaders, the shared `CoreFlatRegs` prologue and `CorePort` projection setup,
-  the pointwise `coreSig` `Store.peak` invariance lemma, and the run, `StoreTriple`, and
-  `Store.Realizes` (`work = 0`) contracts for `loadCfgSlice`.
+* `emitCfgWords_not_readsWidth`, `emitCfgWords_exec`, `loadCfgWidth_exec`,
+  `CoreFlatRegs.loadCfgWidth_core`, `coreSig_peak_eq`, `loadCfgSlice_run`, `loadCfgSlice_triple`,
+  `realizes_loadCfgSlice`: width-blindness and step-bounded soundness of `emitCfgWords`,
+  `CfgRep`-based `3`-step soundness of `loadCfgWidthCode`, the shared `CoreFlatRegs` prologue and
+  `CorePort` projection setup, the pointwise `coreSig` `Store.peak` invariance lemma, and the
+  run, `StoreTriple`, and `Store.Realizes` (`work = 0`) contracts for `loadCfgSlice`.
 * `compilePhysToFlat_not_readsWidth`, `compilePhysToFlat_execBounded`,
   `compilePhysToFlat_execDist`: CPU-width-blindness (`¬ReadsWidth`) preservation, deterministic
   `ExecBounded w L` soundness (`26 + 3 * T` steps), and distributional `ExecCodeDistBounded w L`
@@ -122,6 +116,13 @@ base offset `base` via `AddressSpace.packWithHeaderAt` and `AddressSpace.Code.to
   `CfgRep`-based `cfgWords` word-fit plus `loadCfgSlice` triple, `base = 0` `subtreeStepModSet`
   bound below `totalSpaceWords h w`, and shared `CorePort.core` `Store.onPort` lifter preserving
   `cfg`, width, frontier, and `[totalSpaceWords h w, (s .core).frontier)`.
+
+## Implementation notes
+
+* The shared register layout (`CoreFlatRegs`, `CoreFlatRegs.mkContiguous`), generic flat prologue
+  (`loadCfgWidthCode`, `loadCfgWidth_not_readsWidth`), configuration loaders (`emitCfgWordsAt`,
+  `loadCfgSliceAt`), and `k = 6` flat lowering (`decodeStoreOf`, `FlatFrame`,
+  `exists_pack_decodeStoreOf`, `compileToFlat`) live in `Layout.PackFlat`.
 
 ## References
 
@@ -134,15 +135,10 @@ public section
 namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout
 
 open Cslib.Probability (trinomialDeg trinomialStep)
-open Cslib.Probability.PMF (LoopStateInv RepInv mem_support_loopExit)
+open Cslib.Probability.PMF (RepInv)
 open Cslib.WordRAM
 open Cslib.WordRAM.AddressSpace
-  (CodeExecDist CodeExecPeak HasPackHeaderAt PackExitRelAt PackRegs codeExecPeak_fixed_eq
-    embedFlat embedFlat_regs_apply
-    embedFlat_regs_of_notMem embedPeak_apply_self hasPackHeader_packBank packBank packBank_frontier
-    packDecodeAt packOffset packWithHeaderAt packWithHeaderAt_execDist packWithHeaderAt_execPeak
-    packWithHeaderAt_not_readsWidth prependBank prependMem prependMem_add prependMem_lt
-    slice_packBank_prefix slice_packBank_tail)
+  (CodeExecDist CodeExecPeak HasPackHeaderAt packOffset)
 open Cslib.WordRAM.RegisterReduce (exactAdditive)
 open Cslib.DataStructure.Dictionary.SubconstantRedundancy
 open Cslib.DataStructure.Dictionary.WordRAM (RadixSortEnv)
@@ -220,22 +216,26 @@ theorem CorePort.toPhys_injective : Function.Injective CorePort.toPhys := by
 theorem coreSig_le_physSig (p : CorePort) : coreSig p ≤ physSig p.toPhys := by
   cases p <;> exact le_rfl
 
-private def physPrefixSig : AddressSpaceSig (Fin 6)
-  | ⟨0, _⟩ => .readOnly
-  | _ => .readWrite .fixed
-
-private def flatHostSig : AddressSpaceSig Unit := fun () => .readWrite .fixed
-
-private theorem physPrefixSig_le_fixed :
-    ∀ j : Fin 6, physPrefixSig j ≤ .readWrite .fixed := by decide
-
-private theorem physSig_le_packed (p : PhysPort) :
-    physSig p ≤ Sum.elim physPrefixSig flatHostSig p.toPack := by
-  cases p <;> exact le_rfl
+private theorem physSig_le_fixed (p : PhysPort) : physSig p ≤ .readWrite .fixed := by
+  cases p <;> decide
 
 private theorem physToPack_inj : Function.Injective PhysPort.toPack := by
   intro a b h
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+private def physPOf : Fin 6 → PhysPort
+  | ⟨0, _⟩ => .cfg | ⟨1, _⟩ => .core | ⟨2, _⟩ => .rootPref
+  | ⟨3, _⟩ => .bridgeSeed | ⟨4, _⟩ => .overflowCnt | ⟨5, _⟩ => .overflowSlots
+
+private def physPackSpec : PackSpec PhysPort where
+  pOf := physPOf
+  tail := .rKeys
+  toPack := PhysPort.toPack
+  toPack_pOf := fun j => by
+    match j with
+    | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ => rfl
+  toPack_tail := rfl
+  toPack_injective := physToPack_inj
 
 /-! ## Section 2: Port Sizes, Appended Radix Scratch, and Space Bounds -/
 
@@ -783,62 +783,32 @@ theorem canonicalCfgWord_fits {w : ℕ}
 
 /-- Emit `2 * m` instructions loading `m` constant-index words `slots 0, …, slots (m - 1)` from
 read-only `CorePort.cfg` into `dst 0, …, dst (m - 1)` with no extra scratch registers. -/
-def emitCfgWords {r : ℕ} : (m : ℕ) → (Fin m → ℕ) → (Fin m → Fin r) →
-    Cslib.WordRAM.AddressSpace.Code coreSig .exact r
-  | 0, _, _ => .skip
-  | m + 1, slots, dst =>
-    .seq (.op (.const (dst 0) (slots 0))) <|
-    .seq (.op (.load (dst 0) .cfg (dst 0)))
-      (emitCfgWords m (slots ∘ Fin.succ) (dst ∘ Fin.succ))
+abbrev emitCfgWords {r : ℕ} : (m : ℕ) → (Fin m → ℕ) → (Fin m → Fin r) →
+    Cslib.WordRAM.AddressSpace.Code coreSig .exact r :=
+  emitCfgWordsAt CorePort.cfg
 
 /-- `emitCfgWords` does not read the CPU word width. -/
-theorem emitCfgWords_not_readsWidth {r : ℕ} :
-    ∀ (m : ℕ) (slots : Fin m → ℕ) (dst : Fin m → Fin r),
-      ¬(emitCfgWords m slots dst).ReadsWidth
-  | 0, _, _ => Cslib.WordRAM.AddressSpace.Code.readsWidth_skip
-  | m + 1, slots, dst => by
-    dsimp only [emitCfgWords]
-    simp only [Cslib.WordRAM.AddressSpace.Code.readsWidth_seq,
-      Cslib.WordRAM.AddressSpace.Code.readsWidth_op, not_or]
-    exact ⟨id, id, emitCfgWords_not_readsWidth m (slots ∘ Fin.succ) (dst ∘ Fin.succ)⟩
+theorem emitCfgWords_not_readsWidth {r : ℕ}
+    (m : ℕ) (slots : Fin m → ℕ) (dst : Fin m → Fin r) :
+    ¬(emitCfgWords m slots dst).ReadsWidth :=
+  emitCfgWordsAt_not_readsWidth CorePort.cfg m slots dst
 
 /-- Soundness of `emitCfgWords`: executes in at most `2 * m` steps with unchanged address spaces and
 exact initial-frontier peaks, storing `cfg.mem (slots i)` into `dst i` and preserving every
 register outside `Set.range dst`. -/
-theorem emitCfgWords_exec {r w : ℕ} :
-    ∀ (m : ℕ) (slots : Fin m → ℕ) (dst : Fin m → Fin r)
-      (x : Cslib.WordRAM.AddressSpace.Data CorePort r),
-      Function.Injective dst →
-      (∀ i : Fin m, Fits w (slots i)) →
-      (∀ i : Fin m, slots i < (x.addressSpaces .cfg).frontier ∧
-        Fits w ((x.addressSpaces .cfg).mem (slots i))) →
-      ∃ y : Cslib.WordRAM.AddressSpace.Data CorePort r,
-        CodeExecPeak w (emitCfgWords m slots dst) x
-          (fun z pk => z = y ∧ ∀ t, pk t = (x.addressSpaces t).frontier) (2 * m) ∧
-        y.addressSpaces = x.addressSpaces ∧
-        (∀ i : Fin m, y.regs (dst i) = (x.addressSpaces .cfg).mem (slots i)) ∧
-        ∀ j, (∀ i, dst i ≠ j) → y.regs j = x.regs j
-  | 0, _, _, x, _, _, _ =>
-    ⟨x, CodeExecPeak.skip ⟨rfl, fun _ => rfl⟩, rfl, fun i => i.elim0, fun _ _ => rfl⟩
-  | m + 1, slots, dst, x, hdst, hfit, hok => by
-    obtain ⟨ha, hfv⟩ := hok 0
-    let x₁ := x.set (dst 0) (slots 0)
-    let x₂ := x₁.set (dst 0) ((x.addressSpaces .cfg).mem (slots 0))
-    have hx₁r : x₁.regs (dst 0) = slots 0 := Function.update_self _ _ _
-    have hx₁s : x₁.addressSpaces = x.addressSpaces := rfl
-    have hld := CodeExecPeak.load (σ := coreSig) (B := .exact) (w := w) (x := x₁)
-      (d := dst 0) (a := dst 0) (t := .cfg) (by rwa [hx₁r, hx₁s]) (by rwa [hx₁r, hx₁s])
-    rw [hx₁r, hx₁s] at hld
-    obtain ⟨y, hy, hys, hyout, hyfr⟩ :=
-      emitCfgWords_exec m (slots ∘ Fin.succ) (dst ∘ Fin.succ) x₂
-        (hdst.comp (Fin.succ_injective m)) (fun i => hfit i.succ) (fun i => hok i.succ)
-    refine ⟨y, ((CodeExecPeak.const (σ := coreSig) (B := .exact) (w := w) (x := x) (d := dst 0)
-        (v := slots 0) (hfit 0)).seq_eq_same
-        (fun _ => le_rfl) (hld.seq_eq_same (fun _ => le_rfl) hy)).mono_bound (by omega),
-      hys, Fin.cases ((hyfr (dst 0) fun i he => Fin.succ_ne_zero i (hdst he)).trans
-        (Function.update_self _ _ _)) hyout,
-      fun j hj => (hyfr j fun i => hj i.succ).trans
-        ((Function.update_of_ne (hj 0).symm _ _).trans (Function.update_of_ne (hj 0).symm _ _))⟩
+theorem emitCfgWords_exec {r w : ℕ}
+    (m : ℕ) (slots : Fin m → ℕ) (dst : Fin m → Fin r)
+    (x : Cslib.WordRAM.AddressSpace.Data CorePort r)
+    (hdst : Function.Injective dst) (hfit : ∀ i : Fin m, Fits w (slots i))
+    (hok : ∀ i : Fin m, slots i < (x.addressSpaces .cfg).frontier ∧
+      Fits w ((x.addressSpaces .cfg).mem (slots i))) :
+    ∃ y : Cslib.WordRAM.AddressSpace.Data CorePort r,
+      CodeExecPeak w (emitCfgWords m slots dst) x
+        (fun z pk => z = y ∧ ∀ t, pk t = (x.addressSpaces t).frontier) (2 * m) ∧
+      y.addressSpaces = x.addressSpaces ∧
+      (∀ i : Fin m, y.regs (dst i) = (x.addressSpaces .cfg).mem (slots i)) ∧
+      ∀ j, (∀ i, dst i ≠ j) → y.regs j = x.regs j :=
+  emitCfgWordsAt_exec CorePort.cfg m slots dst x hdst hfit hok
 
 /-! ## Section 4: Flat Decoding and `physSig`-to-Flat Compilation -/
 
@@ -849,23 +819,7 @@ suffix `[base + packOffset lp 6, L)`; when `base + packOffset lp 6 ≤ L < base 
 `rKeys` is truncated to frontier `L - (base + packOffset lp 6)` (and to `0` for smaller `L`). -/
 @[expose] def decodePhysStore (h : ValidRegime U V n R p_min q_min p_max q_max)
     (w base L : ℕ) (mem : ℕ → ℕ) : AddressSpaceStore PhysPort :=
-  let host := Cslib.WordRAM.AddressSpace.ofMem w L mem
-  let lp := physPrefixLens h w
-  fun p => match p.toPack with
-    | .inl j => host.slice (base + packOffset lp j.val) (lp j)
-    | .inr () => host.slice (base + packOffset lp 6) (L - (base + packOffset lp 6))
-
-private theorem slice_prependBank_add {r : ℕ} (pre : Fin r → ℕ)
-    (b : Cslib.WordRAM.AddressSpace) (off len : ℕ) :
-    (prependBank pre b).slice (r + off) len = b.slice off len :=
-  Cslib.WordRAM.AddressSpace.ext rfl (by
-    dsimp only [Cslib.WordRAM.AddressSpace.slice, prependBank]
-    omega) (funext fun i => by
-    dsimp only [Cslib.WordRAM.AddressSpace.slice, prependBank]
-    by_cases hi : i < len ∧ off + i < b.frontier
-    · rw [ite_eq_left ⟨hi.1, by omega⟩, ite_eq_left hi,
-        show r + off + i = off + i + r by omega, prependMem_add]
-    · rw [ite_eq_right (fun ⟨h1, h2⟩ => hi ⟨h1, by omega⟩), ite_eq_right hi])
+  decodeStoreOf PhysPort.toPack (physPrefixLens h w) w base L mem
 
 /-- Packing round-trip for `decodePhysStore`: for any runtime offset `base`, `w`-fitting prefix
 `pre : Fin base → ℕ`, trailing memory `rest`, and bounded seven-port store `st` whose ports have
@@ -888,101 +842,11 @@ theorem exists_pack_decodePhysStore {w base : ℕ}
       (∀ a, L ≤ a → mem a = rest a) ∧
       HasPackHeaderAt base (physPrefixLens h w)
         (Cslib.WordRAM.AddressSpace.ofMem w L mem) ∧
-      decodePhysStore h w base L mem = st := by
-  intro L
-  let pOf : Fin 6 → PhysPort
-    | ⟨0, _⟩ => .cfg | ⟨1, _⟩ => .core | ⟨2, _⟩ => .rootPref
-    | ⟨3, _⟩ => .bridgeSeed | ⟨4, _⟩ => .overflowCnt | ⟨5, _⟩ => .overflowSlots
-  let banks : Fin 6 → Cslib.WordRAM.AddressSpace := fun i => st (pOf i)
-  have hbanks_fr : (fun i => (banks i).frontier) = physPrefixLens h w := funext fun
-    | ⟨0, _⟩ => hfr .cfg | ⟨1, _⟩ => hfr .core | ⟨2, _⟩ => hfr .rootPref
-    | ⟨3, _⟩ => hfr .bridgeSeed | ⟨4, _⟩ => hfr .overflowCnt | ⟨5, _⟩ => hfr .overflowSlots
-  let host := prependBank pre (packBank banks (st .rKeys))
-  have htw : (st .rKeys).width = w := hw .rKeys
-  have hhost_fr : host.frontier = L := by
-    change (packBank banks (st .rKeys)).frontier + base =
-      base + (packOffset (physPrefixLens h w) 6 + physPortWords h w .rKeys)
-    rw [packBank_frontier, hbanks_fr, hfr .rKeys, Nat.add_comm _ base]
-  have hhost_bd : host.Bounded :=
-    ((hbd .rKeys).packBank (pre := banks)
-      (fun i a ha => Eq.mp (congrArg (Fits · ((banks i).mem a)) ((hw (pOf i)).trans htw.symm))
-        ((hbd (pOf i)).1 a ha))
-      (fun i => Eq.mpr (congrArg (Fits · (banks i).frontier) htw)
-        ((congrFun hbanks_fr i).le.trans_lt (hfit i)))
-    ).prependBank (fun j => Eq.mpr (congrArg (Fits · (pre j)) htw) (hpre j))
-  let mem : ℕ → ℕ := fun a => if a < L then host.mem a else rest a
-  have hof : Cslib.WordRAM.AddressSpace.ofMem w L mem = host :=
-    Cslib.WordRAM.AddressSpace.ext_of_zero_above
-      (fun a (ha : L ≤ a) => ite_eq_right (Nat.not_lt_of_ge ha)) hhost_bd.2
-      htw.symm hhost_fr.symm
-      (fun a (ha : a < L) =>
-        (show (if a < L then mem a else 0) = mem a from ite_eq_left ha).trans (ite_eq_left ha))
-  have hslice (j : Fin 6) : (Cslib.WordRAM.AddressSpace.ofMem w L mem).slice
-      (base + packOffset (physPrefixLens h w) j.val) (physPrefixLens h w j) = banks j := by
-    rw [hof, slice_prependBank_add, ← hbanks_fr]
-    exact slice_packBank_prefix banks j ((hw (pOf j)).trans htw.symm) (hbd (pOf j)).2
-  refine ⟨mem,
-    fun a ha => Eq.mpr (congrArg (Fits w) (show mem a = host.mem a from ite_eq_left ha))
-      (Eq.mp (congrArg (Fits · (host.mem a)) htw) (hhost_bd.mem_fits a)),
-    fun j => (show mem j.val = host.mem j.val from
-        ite_eq_left (j.isLt.trans_le (Nat.le_add_right base (fullSpaceWords h w)))).trans
-      (prependMem_lt pre (packBank banks (st .rKeys)).mem j),
-    fun a ha => ite_eq_right (Nat.not_lt_of_ge ha), ?_, ?_⟩
-  · rw [hof]
-    refine ⟨(Nat.add_le_add_left (Nat.le_add_right _ _) base).trans_eq hhost_fr.symm, fun i => ?_⟩
-    change prependMem pre (packBank banks (st .rKeys)).mem (base + i.val) = physPrefixLens h w i
-    rw [Nat.add_comm base i.val, prependMem_add]
-    exact ((hasPackHeader_packBank banks (st .rKeys)).2 i).trans (congrFun hbanks_fr i)
-  · exact funext fun p => match p with
-    | .cfg => hslice 0 | .core => hslice 1 | .rootPref => hslice 2
-    | .bridgeSeed => hslice 3 | .overflowCnt => hslice 4 | .overflowSlots => hslice 5
-    | .rKeys => by
-      dsimp only [decodePhysStore, PhysPort.toPack]
-      have htf : L - (base + packOffset (physPrefixLens h w) 6) = (st .rKeys).frontier :=
-        ((congrArg (· - _) (Nat.add_assoc base _ _).symm).trans
-          (Nat.add_sub_cancel_left _ _)).trans (hfr .rKeys).symm
-      rw [hof, slice_prependBank_add, htf, ← hbanks_fr]
-      exact slice_packBank_tail banks (tail := st .rKeys) (hbd .rKeys).2
+      decodePhysStore h w base L mem = st :=
+  exists_pack_decodeStoreOf physPackSpec (physPrefixLens h w) st pre rest hfit hpre hw hbd
+    fun p => (hfr p).trans (by cases p <;> rfl)
 
 end Layout
-
-/-- Register layout connecting an `r_c`-register `physSig` callee through `PackRegs 6 r_c r_p`
-(`r_c + 14` slots plus external `rBase0`) and `Code.toFlat` into an `r'`-register flat machine. -/
-structure CoreFlatRegs (r_c r_p r' : ℕ) where
-  /-- Packed `r_c + 14`-register layout for the six prefix ports and tail port. -/
-  pack : PackRegs 6 r_c r_p
-  /-- External register holding the runtime base offset `base`. -/
-  rBase0 : Fin r_p
-  /-- `rBase0` sits outside `pack.slot`. -/
-  rBase0_notMem : rBase0 ∉ Set.range pack.slot
-  /-- Embedding of the `r_p` packed-caller registers into the flat machine. -/
-  rm : Fin r_p → Fin r'
-  /-- `rm` is injective. -/
-  rm_inj : Function.Injective rm
-  /-- Flat register holding the host frontier `L`. -/
-  rLen : Fin r'
-  /-- `rLen` sits outside `Set.range rm`. -/
-  rLen_notMem : rLen ∉ Set.range rm
-  /-- Flat register supplying the stored cell width `w` when `Op.addressSpaceWidth` occurs. -/
-  rW : Fin r'
-  /-- `rW` sits outside `Set.range rm`. -/
-  rW_notMem : rW ∉ Set.range rm
-
-/-- Canonical contiguous `CoreFlatRegs` placing the `r_c + 14` packed slots in `[0, r_c + 14)`,
-`rBase0` at `r_c + 14`, `rLen` at `r_c + 15`, and `rW` at `r_c + 16`. -/
-@[expose] def CoreFlatRegs.mkContiguous (r_c : ℕ) :
-    CoreFlatRegs r_c (r_c + 2 * 6 + 2 + 1) (r_c + 2 * 6 + 2 + 1 + 2) where
-  pack := ⟨Fin.castSucc, Fin.castSucc_injective _⟩
-  rBase0 := Fin.last _
-  rBase0_notMem := fun ⟨i, hi⟩ => Fin.castSucc_ne_last i hi
-  rm := Fin.castAdd 2
-  rm_inj := Fin.castAdd_injective _ 2
-  rLen := ⟨r_c + 2 * 6 + 2 + 1, Nat.lt_succ_of_lt (Nat.lt_succ_self (r_c + 2 * 6 + 2 + 1))⟩
-  rLen_notMem := fun h => Exists.elim h fun i hi =>
-    Nat.ne_of_lt i.isLt (congrArg Fin.val hi)
-  rW := ⟨r_c + 2 * 6 + 2 + 1 + 1, Nat.lt_succ_self (r_c + 2 * 6 + 2 + 1 + 1)⟩
-  rW_notMem := fun h => Exists.elim h fun i hi =>
-    Nat.ne_of_lt (Nat.lt_succ_of_lt i.isLt) (congrArg Fin.val hi)
 
 /-- Decode a flat machine state into a seven-port `PhysPort` machine state along `rg` and
 `decodePhysStore`. -/
@@ -1011,17 +875,12 @@ structure PhysFlatFrame {U V n R p_min q_min p_max q_max r_c r_p r' : ℕ}
   /-- Every flat register outside `Set.range (rg.rm ∘ rg.pack.slot)` is unchanged from `x₀`. -/
   regs_out : ∀ j : Fin r', j ∉ Set.range (rg.rm ∘ rg.pack.slot) → z.regs j = x₀.regs j
 
-/-- Three-instruction flat `Basis.exact` prologue loading the stored word width `w` from `cfg` slot
-`2` (`base + 8`) into `rW` using `rBase`. -/
-def loadCfgWidthCode {r' : ℕ} (rBase rW : Fin r') : Cslib.WordRAM.Code .exact r' :=
-  .seq (.op (.const rW 8))
-    (.seq (.op (.exactBin .add rW rBase rW)) (.op (.load rW rW)))
-
-/-- `loadCfgWidthCode` does not read the CPU word width. -/
-theorem loadCfgWidth_not_readsWidth {r' : ℕ} (rBase rW : Fin r') :
-    ¬(loadCfgWidthCode rBase rW).ReadsWidth := by
-  simp only [loadCfgWidthCode, Code.ReadsWidth, Op.exactBin, Op.ReadsWidth, not_or]
-  exact ⟨False.elim, by decide, False.elim⟩
+private theorem physFlatFrame_of_flat {U V n R p_min q_min p_max q_max r_c r_p r' : ℕ}
+    {h : ValidRegime U V n R p_min q_min p_max q_max} {w base L : ℕ}
+    {rg : CoreFlatRegs r_c r_p r'} {x₀ z : Cslib.WordRAM.Data r'}
+    (hf : FlatFrame PhysPort.toPack physSig (physPrefixLens h w) w base L rg x₀ z) :
+    PhysFlatFrame h w base L rg x₀ z :=
+  ⟨hf.bounded, hf.modifies, hf.below_eq, hf.header, hf.ro_eq .cfg (by decide) rfl, hf.regs_out⟩
 
 /-- Soundness of `loadCfgWidthCode`: loads `w` from `cfg` slot `2` (`base + 8`) into `rW` in `3`
 steps inside `[0, L)` whenever `rBase ≠ rW` and `Fits w (base + 8)`. -/
@@ -1038,13 +897,7 @@ theorem loadCfgWidth_exec {U V n R p_min q_min p_max q_max r' w base L : ℕ}
       hcfg.2 2 (by decide)
     rw [ite_eq_left ⟨by decide, by omega⟩, ite_eq_left (by omega)] at hs
     exact hs
-  have hadd := execBounded_add_base (L := L) hne hb0 hfit8
-  have hx₂r : (x₀.set rW (base + 8)).regs rW = base + 8 := Function.update_self _ _ _
-  have hld := ExecBounded.load (B := .exact) (w := w) (L := L)
-    (d := rW) (a := rW) (x := x₀.set rW (base + 8)) (by omega)
-  rw [hx₂r, Cslib.WordRAM.Data.set_mem, h8, Cslib.WordRAM.Data.set_set] at hld
-  exact (ExecBounded.const (B := .exact) (L := L) (d := rW) (x := x₀)
-    ((Nat.le_add_left 8 base).trans_lt hfit8)).seq (hadd.seq hld)
+  exact loadCfgWidth_execMem hne hfit8 hb0 (by omega) h8
 
 /-- Shared `CoreFlatRegs` prologue setup for `coreSig` callers: runs `loadCfgWidthCode` in `3`
 steps (deriving `Fits w (base + 8)` from `hL` and `hx₀`), establishes boundedness and register
@@ -1082,147 +935,20 @@ theorem CoreFlatRegs.loadCfgWidth_core {U V n R p_min q_min p_max q_max r_c r_p 
       (fun ⟨q, hq⟩ => hq ▸ CorePort.toPhys_injective.extend_apply _ _ q)
       (Function.extend_apply' _ _ p)⟩
 
-private theorem codeExecDist_tighten_fixed {ι : Type*} [DecidableEq ι] {σ : AddressSpaceSig ι}
-    {B : Basis} {r w : ℕ} {c : AddressSpace.Code σ B r} {x : AddressSpace.Data ι r}
-    {peakBound : ι → ℕ} {T : ℝ≥0∞} {μ : PMF (AddressSpace.Data ι r)}
-    (hfix : ∀ t, (σ t).canGrow = false ∧ (σ t).canShrink = false)
-    (h : CodeExecDist w c x peakBound T μ) :
-    CodeExecDist w c x (fun t => (x.addressSpaces t).frontier) T μ ∧
-      ∀ y ∈ μ.support, ∀ t, (y.addressSpaces t).frontier = (x.addressSpaces t).frontier := by
-  have hbind {u : AddressSpace.Data ι r} {μ₁ : PMF (AddressSpace.Data ι r)}
-      {μ₂ : AddressSpace.Data ι r → PMF (AddressSpace.Data ι r)}
-      (h₁ : ∀ y ∈ μ₁.support, ∀ t, (y.addressSpaces t).frontier = (u.addressSpaces t).frontier)
-      (h₂ : ∀ y ∈ μ₁.support, ∀ z ∈ (μ₂ y).support,
-        ∀ t, (z.addressSpaces t).frontier = (y.addressSpaces t).frontier) :
-      ∀ z ∈ (μ₁.bind μ₂).support,
-        ∀ t, (z.addressSpaces t).frontier = (u.addressSpaces t).frontier := fun _ hz t => by
-    obtain ⟨y, hy, hzy⟩ := (PMF.mem_support_bind_iff ..).mp hz
-    exact (h₂ y hy _ hzy t).trans (h₁ y hy t)
-  induction h with
-  | of_codeExecPeak hd =>
-    obtain ⟨_, _, ⟨rfl, _⟩, hyfr, hpk, heq⟩ := codeExecPeak_fixed_eq hfix hd
-    exact ⟨.of_codeExecPeak (heq.mono (fun _ _ ⟨hz, hp⟩ =>
-        ⟨hz, fun t => ((congrFun hp t).trans (hpk t)).le⟩) le_rfl),
-      fun _ hz => (PMF.mem_support_pure_iff _ _).mp hz ▸ hyfr⟩
-  | rand _ hfit =>
-    refine ⟨.rand (fun _ => le_rfl) hfit, fun _ hz _ => ?_⟩
-    obtain ⟨_, _, rfl⟩ := (PMF.mem_support_map_iff ..).mp hz
-    rfl
-  | mono _ hT ih => exact ⟨ih.1.mono hT, ih.2⟩
-  | seq _ _ ih₁ ih₂ =>
-    exact ⟨ih₁.1.seq fun y hy => (ih₂ y hy).1.mono_peak fun t => (ih₁.2 y hy t).le,
-      hbind ih₁.2 fun y hy => (ih₂ y hy).2⟩
-  | branch_pos hc _ ih => exact ⟨.branch_pos hc ih.1, ih.2⟩
-  | branch_neg hc _ ih => exact ⟨.branch_neg hc ih.1, ih.2⟩
-  | loop_iter hc _ _ ih₁ ih₂ =>
-    exact ⟨.loop_iter hc ih₁.1 fun y hy => (ih₂ y hy).1.mono_peak fun t => (ih₁.2 y hy t).le,
-      hbind ih₁.2 fun y hy => (ih₂ y hy).2⟩
-  | loopUntil_iter hc _ _ ih₁ ih₂ =>
-    exact ⟨.loopUntil_iter hc ih₁.1 (fun y hy => (ih₂ y hy).1.mono_peak fun t => (ih₁.2 y hy t).le),
-      hbind ih₁.2 fun y hy => (ih₂ y hy).2⟩
-  | @loop_geometric cond _ _ I Q μ_body _ _ _ u hp _ hB hinv hpx _ hx ih =>
-    let g (v : AddressSpace.Data ι r) : Prop := cond.Holds ⟨v.regs, fun _ => 0⟩
-    let F (v : AddressSpace.Data ι r) : Prop :=
-      ∀ t, (v.addressSpaces t).frontier = (u.addressSpaces t).frontier
-    have hinv' : ∀ z, I z ∧ F z → g z → ∀ y ∈ (μ_body z).support,
-        LoopStateInv g (fun v => I v ∧ F v) (fun v => Q v ∧ F v) y := fun z ⟨hI, hF⟩ hc y hy =>
-      have hFy : F y := fun t => ((ih z hI hc).2 y hy t).trans (hF t)
-      Or.imp (fun ⟨a, b⟩ => ⟨a, b, hFy⟩) (fun ⟨a, b⟩ => ⟨a, b, hFy⟩) (hinv z hI hc y hy)
-    have hx' : LoopStateInv g (fun v => I v ∧ F v) (fun v => Q v ∧ F v) u :=
-      Or.imp (fun ⟨a, b⟩ => ⟨a, b, fun _ => rfl⟩) (fun ⟨a, b⟩ => ⟨a, b, fun _ => rfl⟩) hx
-    refine ⟨.loop_geometric (fun v => I v ∧ F v) (fun v => Q v ∧ F v) hp
-        (fun z ⟨hI, hF⟩ hc => (ih z hI hc).1.mono_peak fun t => (hF t).le)
-        (fun z hz => hB z hz.1) hinv' (fun z hz => hpx z hz.1) (fun _ _ => le_rfl) hx',
-      fun y hy => ?_⟩
-    obtain ⟨⟨_, _, hFy⟩, _⟩ := mem_support_loopExit hp hinv' (fun z hz => hpx z hz.1) hx' hy
-    exact hFy
-
-private theorem physFlat_entry {U V n R p_min q_min p_max q_max r_c r_p r' w base L : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max)
-    (rg : CoreFlatRegs r_c r_p r') {x₀ : Cslib.WordRAM.Data r'}
-    (hx₀ : x₀.Bounded w) (hLen : x₀.regs rg.rLen = L)
-    (hhdr : HasPackHeaderAt base (physPrefixLens h w) (AddressSpace.ofMem w L x₀.mem)) :
-    let lp := physPrefixLens h w
-    let x₁ := packDecodeAt () base lp rg.pack
-      ⟨x₀.regs ∘ rg.rm, fun () => AddressSpace.ofMem w L x₀.mem⟩
-    let x_p := decodePhysData h w base L rg x₀
-    x_p.embedPort PhysPort.toPack x₁.addressSpaces = x₁ ∧
-      base + packOffset lp 6 ≤ L ∧
-      Fits w (base + packOffset lp 6 + AddressSpace.embedPeak PhysPort.toPack x₁.addressSpaces
-        (fun p => (x_p.addressSpaces p).frontier) (.inr ())) := by
-  intro lp x₁ x_p
-  have h1 : base + packOffset lp 6 ≤ L := hhdr.1
-  have hfitL : Fits w L := hLen.symm.le.trans_lt (hx₀.1 rg.rLen)
-  refine ⟨AddressSpace.Data.ext rfl <| funext fun j =>
-      (Classical.em (j ∈ Set.range PhysPort.toPack)).elim
-        (fun ⟨p, hp⟩ => hp ▸ (physToPack_inj.extend_apply _ _ p).trans (by cases p <;> rfl))
-        (Function.extend_apply' _ _ j), h1, ?_⟩
-  rw [show (Sum.inr () : Fin 6 ⊕ Unit) = PhysPort.toPack .rKeys from rfl,
-    embedPeak_apply_self physToPack_inj]
-  exact (congrArg (base + packOffset lp 6 + ·)
-    (Nat.min_self (L - (base + packOffset lp 6)))).le.trans_lt
-    ((Nat.add_sub_cancel' h1).le.trans_lt hfitL)
-
-private theorem physFlat_exit {U V n R p_min q_min p_max q_max r_c r_p r' w base L : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max)
-    (rg : CoreFlatRegs r_c r_p r') {x₀ : Cslib.WordRAM.Data r'}
-    {y₁ : AddressSpace.Data (Fin 6 ⊕ Unit) r_c} {y₂ : AddressSpace.Data Unit r_p}
-    (hx₀ : x₀.Bounded w) (h1 : base + packOffset (physPrefixLens h w) 6 ≤ L)
-    (hyfr : (y₂.addressSpaces ()).frontier = L)
-    (hreg : ∀ c, y₂.regs (rg.pack.regMap c) = y₁.regs c)
-    (hout : ∀ r, r ∉ Set.range rg.pack.slot → y₂.regs r = x₀.regs (rg.rm r))
-    (hexit : PackExitRelAt () physPrefixSig base (physPrefixLens h w)
-      (fun () => AddressSpace.ofMem w L x₀.mem) y₁.addressSpaces y₂.addressSpaces)
-    (hzbd : (embedFlat rg.rm L x₀ y₂).Bounded w) :
-    decodePhysData h w base L rg (embedFlat rg.rm L x₀ y₂) =
-        ⟨y₁.regs, fun p => y₁.addressSpaces p.toPack⟩ ∧
-      PhysFlatFrame h w base L rg x₀ (embedFlat rg.rm L x₀ y₂) := by
-  let lp := physPrefixLens h w
-  have hybd := hexit.bounded () (AddressSpace.ofMem_bounded (fr := L) fun a _ => hx₀.2 a)
-  have hy_eq : AddressSpace.ofMem w L (embedFlat rg.rm L x₀ y₂).mem = y₂.addressSpaces () :=
-    AddressSpace.ext_of_zero_above (fun a (ha : L ≤ a) => ite_eq_right (Nat.not_lt_of_ge ha))
-      hybd.2 (hexit.width_eq ()).symm hyfr.symm
-      (fun a (ha : a < L) => (ite_eq_left ha).trans (ite_eq_left ha))
-  refine ⟨AddressSpace.Data.ext
-      (funext fun c => (embedFlat_regs_apply rg.rm_inj (rg.pack.regMap c)).trans (hreg c))
-      (funext fun p => ?_),
-    ⟨hzbd, fun _ ha => ite_eq_right (mt Finset.mem_range.mpr ha), fun a ha => ?_,
-      Eq.mpr (congrArg (HasPackHeaderAt base lp) hy_eq) hexit.header,
-      (congrArg (fun b => b.slice (base + packOffset lp (0 : Fin 6).val) (lp 0)) hy_eq).trans
-        (hexit.prefix_preserved 0 rfl),
-      fun j hj => (Classical.em (j ∈ Set.range rg.rm)).elim
-        (fun ⟨i, hi⟩ => hi ▸ (embedFlat_regs_apply rg.rm_inj i).trans
-          (hout i fun ⟨s, hs⟩ => hj ⟨s, (congrArg rg.rm hs).trans hi⟩))
-        embedFlat_regs_of_notMem⟩⟩
-  · dsimp only [decodePhysData, decodePhysStore]
-    rw [hy_eq]
-    cases p with
-    | cfg | core | rootPref | bridgeSeed | overflowCnt | overflowSlots =>
-      exact hexit.prefix_eq _
-    | rKeys =>
-      exact (congrArg (fun m => (y₂.addressSpaces ()).slice (base + packOffset lp 6)
-        (m - (base + packOffset lp 6))) hyfr.symm).trans hexit.tail_eq
-  · have haL : a < L := ha.trans_le ((Nat.le_add_right _ _).trans h1)
-    exact (ite_eq_left haL).trans ((hexit.below_eq a ha).trans (ite_eq_left haL))
-
 /-- Computably lower a seven-port `physSig` program into the `Sum.elim` signature via
 `Code.mapPort`, wrap it with `packWithHeaderAt` (`k = 6`), and lower to flat `Cslib.WordRAM.Code`
 via `Code.toFlat`. -/
 def compilePhysToFlat {B : Basis} {r_c r_p r' : ℕ}
     (φ : exactAdditive.Simulates B) (rg : CoreFlatRegs r_c r_p r')
     (code : Cslib.WordRAM.AddressSpace.Code physSig B r_c) : Cslib.WordRAM.Code B r' :=
-  (packWithHeaderAt (σ := flatHostSig) () physPrefixSig physPrefixSig_le_fixed
-    physPrefixSig_le_fixed φ rg.pack rg.rBase0
-    (code.mapPort PhysPort.toPack physSig_le_packed)).toFlat le_rfl rg.rm rg.rLen rg.rW
+  compileToFlat physPackSpec physSig_le_fixed φ rg code
 
 /-- `compilePhysToFlat` preserves `¬ReadsWidth`. -/
 theorem compilePhysToFlat_not_readsWidth {B : Basis} {r_c r_p r' : ℕ}
     (φ : exactAdditive.Simulates B) (rg : CoreFlatRegs r_c r_p r')
     {code : Cslib.WordRAM.AddressSpace.Code physSig B r_c} (hc : ¬code.ReadsWidth) :
     ¬(compilePhysToFlat φ rg code).ReadsWidth :=
-  mt (Cslib.WordRAM.AddressSpace.Code.readsWidth_toFlat ..).mp
-    (packWithHeaderAt_not_readsWidth () physPrefixSig _ _ φ rg.pack rg.rBase0
-      (mt (Cslib.WordRAM.AddressSpace.Code.readsWidth_mapPort ..).mp hc))
+  compileToFlat_not_readsWidth physPackSpec physSig_le_fixed φ rg hc
 
 /-- Deterministic flat soundness of `compilePhysToFlat`: runs in at most `26 + 3 * T` steps inside
 `[0, L)`, decodes back to a post-state `y_p` via `decodePhysData`, and satisfies `PhysFlatFrame`
@@ -1247,30 +973,10 @@ theorem compilePhysToFlat_execBounded {U V n R p_min q_min p_max q_max : ℕ}
       ExecBounded w L (compilePhysToFlat φ rg code) x₀ z (26 + 3 * T) ∧
       decodePhysData h w base L rg z = y_p ∧
       PhysFlatFrame h w base L rg x₀ z := by
-  let x₂ : AddressSpace.Data Unit r_p := ⟨x₀.regs ∘ rg.rm, fun () => AddressSpace.ofMem w L x₀.mem⟩
-  let x₁ := packDecodeAt () base (physPrefixLens h w) rg.pack x₂
-  obtain ⟨hemb, h1, hfit⟩ := physFlat_entry h rg hx₀ hLen hhdr
-  obtain ⟨y_p, pk, hpost, -, hpk_eq, heq⟩ :=
-    codeExecPeak_fixed_eq (fun p => by cases p <;> exact ⟨rfl, rfl⟩) hcode
-  have hmap := heq.mapPort PhysPort.toPack physToPack_inj physSig_le_packed x₁.addressSpaces
-  rw [show (decodePhysData h w base L rg x₀).embedPort PhysPort.toPack x₁.addressSpaces = x₁ from
-    hemb] at hmap
-  have hpk := packWithHeaderAt_execPeak (σ := flatHostSig) (x₂ := x₂) () physPrefixSig
-    physPrefixSig_le_fixed physPrefixSig_le_fixed φ rg.pack rg.rBase0_notMem hb0 hhdr hmap
-    (fun _ _ ⟨_, _, ⟨_, hpe₀⟩, _, hpe⟩ => by rwa [hpe, hpe₀, funext hpk_eq])
-  obtain ⟨y₂, _, ⟨_, _, ⟨_, _, ⟨hy_p, _⟩, hy₁, _⟩, hreg, hout, hexit, _⟩, hpk_eq₂⟩ :=
-    hpk.exists_eq_post
-  have hyfr : (y₂.addressSpaces ()).frontier = L :=
-    hpk_eq₂.frontier_eq (fun _ _ hp => hp.1) rfl rfl
-  obtain ⟨_, _, ⟨hy₂, _⟩, hex, _⟩ :=
-    AddressSpace.Code.toFlat_execBounded (L := L) (x := x₂) (x₀ := x₀) le_rfl rg.rm_inj
-      rg.rLen_notMem rg.rW_notMem rfl (fun _ => rfl) (fun _ ha => (ite_eq_left ha).symm)
-      (fun _ _ _ => hLen) (fun _ _ _ => hW) hpk_eq₂
-  rw [hy₂] at hex
-  obtain ⟨hdec, hfrm⟩ := physFlat_exit h rg hx₀ h1 hyfr hreg hout hexit (hex.bounded hx₀)
-  refine ⟨y_p, pk, embedFlat rg.rm L x₀ y₂, hpost, hex, hdec.trans ?_, hfrm⟩
-  rw [hy₁, hy_p]
-  exact AddressSpace.Data.ext rfl (funext fun p => physToPack_inj.extend_apply _ _ p)
+  obtain ⟨y_p, pk, z, hpost, hex, hdec, hfrm⟩ :=
+    compileToFlat_execBounded physPackSpec physSig_le_fixed (physPrefixLens h w) φ rg
+      hx₀ hb0 hLen hW hhdr hcode
+  exact ⟨y_p, pk, z, hpost, hex, hdec, physFlatFrame_of_flat hfrm⟩
 
 /-- Distributional flat soundness of `compilePhysToFlat`: runs in at most `26 + 3 * T` expected
 steps inside `[0, L)` and couples the flat exit distribution `ν` to `μ` along `decodePhysData` via
@@ -1293,35 +999,10 @@ theorem compilePhysToFlat_execDist {U V n R p_min q_min p_max q_max : ℕ}
     ∃ ν : PMF (Cslib.WordRAM.Data r'),
       ExecCodeDistBounded w L (compilePhysToFlat φ rg code) x₀ ν (26 + 3 * T) ∧
       RepInv ν μ (decodePhysData h w base L rg) (PhysFlatFrame h w base L rg x₀) := by
-  let x₂ : AddressSpace.Data Unit r_p := ⟨x₀.regs ∘ rg.rm, fun () => AddressSpace.ofMem w L x₀.mem⟩
-  let x₁ := packDecodeAt () base (physPrefixLens h w) rg.pack x₂
-  obtain ⟨hemb, h1, hfit⟩ := physFlat_entry h rg hx₀ hLen hhdr
-  have htight := (codeExecDist_tighten_fixed (fun p => by cases p <;> exact ⟨rfl, rfl⟩) hcode).1
-  have hmap := htight.mapPort PhysPort.toPack physToPack_inj physSig_le_packed x₁.addressSpaces
-  rw [show (decodePhysData h w base L rg x₀).embedPort PhysPort.toPack x₁.addressSpaces = x₁ from
-    hemb] at hmap
-  obtain ⟨μ₂, hpk, hrep⟩ := packWithHeaderAt_execDist (σ := flatHostSig) (x₂ := x₂) ()
-    physPrefixSig physPrefixSig_le_fixed physPrefixSig_le_fixed φ rg.pack rg.rBase0_notMem
-    hb0 hhdr hfit hmap
-  have hfr₂ := (codeExecDist_tighten_fixed (fun () => ⟨rfl, rfl⟩) hpk).2
-  have hflat := AddressSpace.Code.toFlat_execCodeDistBounded (L := L) (x := x₂) (x₀ := x₀)
-    le_rfl rg.rm_inj rg.rLen_notMem rg.rW_notMem rfl (fun _ => rfl)
-    (fun _ ha => (ite_eq_left ha).symm) (fun _ _ _ => hLen) (fun _ _ _ => hW) hpk
-  have hbd := hflat.toExecCodeDist.bounded hx₀
-  let proj : AddressSpace.Data (Fin 6 ⊕ Unit) r_c → AddressSpace.Data PhysPort r_c :=
-    fun d => ⟨d.regs, fun p => d.addressSpaces p.toPack⟩
-  have hrep' := hrep.map (g₁ := embedFlat rg.rm L x₀) (g₂ := proj)
-    (rep := decodePhysData h w base L rg) (inv := PhysFlatFrame h w base L rg x₀)
-    fun y₂ hy₂ ⟨hout, hexit⟩ => physFlat_exit h rg hx₀ h1 (hfr₂ y₂ hy₂ ()) (fun _ => rfl)
-      hout hexit (hbd _ ((PMF.mem_support_map_iff ..).mpr ⟨y₂, hy₂, rfl⟩))
-  have hproj : (μ.map (AddressSpace.Data.embedPort PhysPort.toPack x₁.addressSpaces)).map proj =
-      μ := by
-    rw [PMF.map_comp, show proj ∘ AddressSpace.Data.embedPort PhysPort.toPack x₁.addressSpaces =
-      id from funext fun _ => AddressSpace.Data.ext rfl
-        (funext fun p => physToPack_inj.extend_apply _ _ p), PMF.map_id]
-  exact ⟨μ₂.map (embedFlat rg.rm L x₀),
-    hflat.mono (le_of_eq (congrArg (· + 3 * T) (Nat.cast_ofNat : ((26 : ℕ) : ℝ≥0∞) = 26))),
-    ⟨hrep'.map_eq.trans hproj, hrep'.support_inv⟩⟩
+  obtain ⟨ν, hflat, hrep⟩ :=
+    compileToFlat_execDist physPackSpec physSig_le_fixed (physPrefixLens h w) φ rg
+      hx₀ hb0 hLen hW hhdr hcode
+  exact ⟨ν, hflat, ⟨hrep.map_eq, fun z hz => physFlatFrame_of_flat (hrep.support_inv z hz)⟩⟩
 
 section LoadCfgSlice
 
@@ -1330,18 +1011,8 @@ open Cslib.WordRAM.Realization
 
 /-- Non-exposed `Store.Prog coreSig` reading `m` contiguous words `[off, off + m)` from
 `CorePort.cfg` (`m` store operations, zero writes). -/
-def loadCfgSlice : (m : ℕ) → ℕ → Store.Prog coreSig (Fin m → ℕ)
-  | 0, _ => pure Fin.elim0
-  | m + 1, off => do
-    let v ← Store.read .cfg off
-    let rest ← loadCfgSlice m (off + 1)
-    pure (Fin.cons v rest)
-
-private theorem cons_cfg_eq (f : ℕ → ℕ) (m off : ℕ) :
-    Fin.cons (f off) (fun i : Fin m => f (off + 1 + i.val)) =
-      fun i : Fin (m + 1) => f (off + i.val) :=
-  funext (Fin.cases (by simp only [Fin.cons_zero, Fin.val_zero, Nat.add_zero]) fun i => by
-    simp only [Fin.cons_succ, Fin.val_succ, Nat.add_assoc, Nat.add_comm 1 i.val])
+abbrev loadCfgSlice : (m : ℕ) → ℕ → Store.Prog coreSig (Fin m → ℕ) :=
+  loadCfgSliceAt CorePort.cfg
 
 /-- Because `coreSig` marks `.cfg` read-only and `.core` fixed-size read-write, every
 `Store.Prog coreSig` keeps pointwise `Store.peak` equal to the initial port frontier. -/
@@ -1356,81 +1027,24 @@ theorem loadCfgSlice_run (m off : ℕ) (s : AddressSpaceStore CorePort) :
       (fun i : Fin m => (s .cfg).mem (off + i.val)) ∧
     (Store.spec coreSig 0).clientState s (loadCfgSlice m off) = s ∧
     Store.cost (loadCfgSlice m off) s = m ∧
-    ∀ t, Store.peak (loadCfgSlice m off) s t = (s t).frontier := by
-  induction m generalizing off with
-  | zero => exact ⟨funext fun i => i.elim0, rfl, rfl, fun _ => rfl⟩
-  | succ m ih =>
-    obtain ⟨hr, hs, hc, -⟩ := ih (off + 1)
-    let k : (Fin m → ℕ) → Store.Prog coreSig (Fin (m + 1) → ℕ) :=
-      fun rest => pure (Fin.cons ((s .cfg).mem off) rest)
-    refine ⟨?_, ?_, ?_, coreSig_peak_eq _ s⟩
-    · change (Store.spec coreSig 0).clientResult s (loadCfgSlice m (off + 1) >>= k) = _
-      rw [StateTransitionSpec.clientResult_bind, hr]
-      exact cons_cfg_eq (s .cfg).mem m off
-    · change (Store.spec coreSig 0).clientState s (loadCfgSlice m (off + 1) >>= k) = s
-      rw [StateTransitionSpec.clientState_bind, hs]
-      rfl
-    · change 1 + Store.cost ((loadCfgSlice m (off + 1)).bind k) s = m + 1
-      rw [Store.cost_bind, hc]
-      change 1 + (m + 0) = m + 1
-      omega
+    ∀ t, Store.peak (loadCfgSlice m off) s t = (s t).frontier :=
+  loadCfgSliceAt_run CorePort.cfg m off s
 
-/-- Read-only `Store.StoreTriple` (`cost = m`, empty footprint) for `loadCfgSlice m off`. -/
+/-- Read-only `Store.StoreTriple` (`cost ≤ m`, empty footprint) for `loadCfgSlice m off`. -/
 theorem loadCfgSlice_triple {w : ℕ} (m off : ℕ) (s : AddressSpaceStore CorePort)
     (hfr : off + m ≤ (s .cfg).frontier)
     (hfit : ∀ i < m, Fits w ((s .cfg).mem (off + i))) :
     Store.StoreTriple w s (loadCfgSlice m off) m (StoreFootprint.only ∅)
-      fun c s' => c = (fun i : Fin m => (s .cfg).mem (off + i.val)) ∧ s' = s := by
-  induction m generalizing off with
-  | zero => exact Store.StoreTriple.pure ⟨funext fun i => i.elim0, rfl⟩
-  | succ m ih =>
-    refine Store.StoreTriple.read_bind (by omega)
-      (by simpa only [Nat.add_zero] using hfit 0 (Nat.succ_pos m)) ?_
-    exact Store.StoreTriple.bind
-      (ih (off + 1) (by omega) fun i hi => by
-        simpa only [Nat.add_assoc, Nat.add_comm 1 i] using hfit (i + 1) (by omega))
-      (fun rest s' ⟨hrest, hs'⟩ =>
-        Store.StoreTriple.pure ⟨hrest ▸ cons_cfg_eq (s .cfg).mem m off, hs'⟩)
-      (fun _ => Set.Subset.rfl) Set.Subset.rfl
-      (fun _ => Set.Subset.rfl) Set.Subset.rfl (Nat.add_zero m).le
-
-private theorem loadCfgSlice_valid_of_history {w : ℕ} :
-    ∀ (m off : ℕ) (s : AddressSpaceStore CorePort),
-      (Store.spec coreSig w).ValidHistory s
-        ((Store.spec coreSig w).clientHistory s (loadCfgSlice m off)) →
-      ∀ i : Fin m, off + i.val < (s .cfg).frontier ∧ Fits w ((s .cfg).mem (off + i.val))
-  | 0, _, _, _, i => i.elim0
-  | m + 1, off, s, hv, i => by
-    obtain ⟨⟨ha, hfv⟩, hv_tail⟩ := hv
-    have hrec := loadCfgSlice_valid_of_history m (off + 1) s
-      ((Store.validHistory_bind w (loadCfgSlice m (off + 1)) _ s).mp hv_tail).1
-    refine Fin.cases ⟨ha, hfv⟩ (fun j => ?_) i
-    simpa only [Fin.val_succ, Nat.add_assoc, Nat.add_comm 1 j.val] using hrec j
-
-attribute [local irreducible] loadCfgSlice
+      fun c s' => c = (fun i : Fin m => (s .cfg).mem (off + i.val)) ∧ s' = s :=
+  loadCfgSliceAt_triple CorePort.cfg m off s hfr hfit
 
 /-- Uniform `Store.Realizes coreSig .exact` (`work = 0`, `0` extra scratch, `2` ops/word)
 certificate for `loadCfgSlice (m + 1) off` under `Fits w (off + m)`. -/
 theorem realizes_loadCfgSlice (m off : ℕ) :
     Store.Realizes coreSig .exact (fun _ : Unit => loadCfgSlice (m + 1) off)
       (WordEncoding.encode (α := Unit)) (Function.Embedding.refl (Fin (m + 1) → ℕ))
-      (fun w _ _ => Fits w (off + m)) (fun _ _ => 0) := by
-  refine ⟨0, 2, fun _ tmp =>
-      emitCfgWords (m + 1) (fun i => off + i.val) (tmp ∘ Fin.castAdd (0 + 1)),
-    fun _ tmp hi _ => ⟨emitCfgWords_not_readsWidth _ _ _,
-      fun w _ x _ _ (hfit : Fits w (off + m)) hv => ?_⟩⟩
-  obtain ⟨hr, hs, hc, hp⟩ := loadCfgSlice_run (m + 1) off x.addressSpaces
-  obtain ⟨y, hy, hys, hyout, hyfr⟩ := emitCfgWords_exec (w := w) (m + 1) (fun i => off + i.val)
-    (tmp ∘ Fin.castAdd (0 + 1)) x (hi.comp (Fin.castAdd_injective _ _))
-    (fun i => (show off + i.val ≤ off + m by omega).trans_lt hfit)
-    (loadCfgSlice_valid_of_history (m + 1) off x.addressSpaces hv)
-  exact ⟨y, CodeExecPeak.mono hy
-      (fun _ _ ⟨hz, hpk⟩ => And.intro hz fun t => ((hpk t).trans (hp t).symm).le)
-      (Nat.mul_le_mul_left 2 (hc.symm.le.trans (Nat.le_succ _))),
-    hys.trans (hs.symm.trans (Store.clientState_width w (loadCfgSlice (m + 1) off) _).symm),
-    fun i => (hyout i).trans (congrFun (hr.symm.trans
-      (Store.clientResult_width w (loadCfgSlice (m + 1) off) _).symm) i),
-    fun j hj => hyfr j fun i => hj (Fin.castAdd (0 + 1) i)⟩
+      (fun w _ _ => Fits w (off + m)) (fun _ _ => 0) :=
+  realizes_loadCfgSliceAt CorePort.cfg m off
 
 /-- Under `CfgRep h w (s .cfg)` with `U ≤ 2 ^ w` and `V ≤ 2 ^ w`, `cfgWords` fits in `w` bits and
 `loadCfgSlice m off` satisfies its read-only `Store.StoreTriple` whenever `off + m ≤ cfgWords`. -/

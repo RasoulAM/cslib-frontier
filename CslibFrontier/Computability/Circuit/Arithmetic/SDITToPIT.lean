@@ -15,6 +15,7 @@ public import CslibFrontier.Computability.Complexity.Reduction
 import CslibFrontier.Computability.Circuit.Arithmetic.BalancedSum
 import CslibFrontier.Computability.Circuit.Encoding.Combinators
 import CslibFrontier.Computability.Circuit.Encoding.Evaluation
+import CslibFrontier.Computability.Complexity.Problems.Graph.FinGraph
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
@@ -1109,15 +1110,8 @@ theorem computableInPolyTime_ofGraph :
     (encProd (encProd encGraph encUnary) encUnary) encGraphTermIn)
   polytime [ofGraph]
 
-private def inducedFinGraph (G : Graph) : SimpleGraph (Fin G.distinctVertices.length) :=
-  G.induced.comap G.vertexEquiv
-
-private instance instDecidableRelInducedFinGraphAdj (G : Graph) :
-    DecidableRel (inducedFinGraph G).Adj := fun u v =>
-  inferInstanceAs (Decidable (G.induced.Adj (G.vertexEquiv u) (G.vertexEquiv v)))
-
-private theorem ofGraph_eq_ofTutte_inducedFinGraph (G : Graph) :
-    ofGraph G = ofTutte (inducedFinGraph G) := by
+private theorem ofGraph_eq_ofTutte_finGraph (G : Graph) :
+    ofGraph G = ofTutte G.finGraph := by
   refine SymbolicLinearMatrix.ext rfl ?_
   dsimp only [ofGraph, ofTutte]
   rw [show List.range G.distinctVertices.length =
@@ -1128,12 +1122,12 @@ private theorem ofGraph_eq_ofTutte_inducedFinGraph (G : Graph) :
   refine List.map_congr_left fun v _ => ?_
   have hadj :
       (G.adjBool (G.distinctVertices.getD u.val 0) (G.distinctVertices.getD v.val 0) = true) ↔
-        (inducedFinGraph G).Adj u v := by
-    rw [Graph.adjBool_eq_true_iff, ← Graph.vertexEquiv_apply, ← Graph.vertexEquiv_apply]
-    rfl
+        G.finGraph.Adj u v := by
+    rw [Graph.adjBool_eq_true_iff, Graph.finGraph_adj, Graph.induced_adj,
+      Graph.vertexEquiv_apply, Graph.vertexEquiv_apply]
   dsimp only [Function.comp_apply]
   congr 1
-  by_cases h : (inducedFinGraph G).Adj u v
+  by_cases h : G.finGraph.Adj u v
   · rw [ite_eq_left (hadj.2 h), ite_eq_left h]
     rfl
   · rw [Bool.eq_false_iff.2 (h ∘ hadj.1), ite_eq_right Bool.false_ne_true, ite_eq_right h]
@@ -1159,10 +1153,10 @@ private theorem exists_isPerfectMatching_of_equiv {V W : Type*}
 (`G ∈ Graph.perfectMatchingProblem`). -/
 theorem ofGraph_mem_SDIT_iff (G : Graph) :
     ofGraph G ∈ SDIT ↔ G ∈ Graph.perfectMatchingProblem := by
-  rw [ofGraph_eq_ofTutte_inducedFinGraph G, ofTutte_mem_SDIT_iff]
+  rw [ofGraph_eq_ofTutte_finGraph G, ofTutte_mem_SDIT_iff]
   exact ⟨exists_isPerfectMatching_of_equiv G.vertexEquiv fun _ _ => Iff.rfl,
     exists_isPerfectMatching_of_equiv G.vertexEquiv.symm fun u v => by
-      simp [inducedFinGraph]⟩
+      simp [Graph.finGraph]⟩
 
 end SymbolicLinearMatrix
 

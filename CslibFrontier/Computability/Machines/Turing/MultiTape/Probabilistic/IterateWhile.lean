@@ -16,7 +16,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Support
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Support
-import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 import Mathlib.Tactic.Ring
 
 /-!
@@ -109,20 +109,20 @@ noncomputable def finish (mark : Bool) : MultiTapeTM (k + 1 + 2) Bool FinishStat
 
 /-- Preparing a round moves the next word `v` to the current tape, replacing `vp`. -/
 theorem transformsTapes_prepareRound (mark : Bool) (vp v : List Bool) :
-    TransformsTapes (prepareRound k mark) (fun _ ws => ws = words vp v)
+    TransformsInSpace (prepareRound k mark) (fun _ ws => ws = words vp v)
       (fun _ _ ws' e => ws' = words v [] ∧ e = [])
       (3 * vp.length + 6 * v.length + 16) (vp.length + 5 * v.length + 3 * (k + 1 + 2) + 17) :=
   Turing.MultiTapeTM.IterateWhile.transformsTapes_prepareRound mark vp v
 
 /-- Finishing outputs the current word `v` and leaves every tape blank. -/
 theorem transformsTapes_finish (mark : Bool) (v : List Bool) :
-    TransformsTapes (finish k mark) (fun _ ws => ws = words v [])
+    TransformsInSpace (finish k mark) (fun _ ws => ws = words v [])
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = v)
       (5 * v.length + 11) (3 * v.length + 2 * (k + 1 + 2) + 11) := by
   have hemit := (transformsTapes_emitWord (emitEmb k) mark v).imp
     (P' := fun _ ws => ws = words v []) (Q' := fun _ _ ws' e => ws' = words v [] ∧ e = v)
     (fun _ _ h => by subst h; simp) (fun _ _ _ _ h ⟨h', he⟩ => ⟨h'.trans h, he⟩) le_rfl le_rfl
-  have hclear := (transformsTapes_clearWork_tapeEmb (curTape k) v).imp
+  have hclear := (transformsInSpace_clearWork_tapeEmb (curTape k) v).imp
     (P' := fun _ ws => ws = words v []) (Q' := fun _ _ ws' e => ws' = (fun _ => []) ∧ e = [])
     (fun _ _ h => by rw [h, words_cur])
     (fun _ _ _ _ h ⟨h', he⟩ => ⟨by rw [h', h, update_words_cur, words_nil_nil], he⟩) le_rfl le_rfl

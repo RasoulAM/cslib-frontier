@@ -35,11 +35,14 @@ operation to a `Recipe.PostfixOp`, and evaluates the program with `Recipe.evalOp
 ## Main definitions
 
 * `Recipe.CompactReg`, `Recipe.runCompactRegs`: register instructions and capped programs.
+* `Recipe.runCompactRegsImpl`: array-backed compiler backend for `Recipe.runCompactRegs`.
 * `Recipe.CompactCatalog`, `Recipe.CompactOp`, `Recipe.CompactHead`: catalogs, operations, heads.
 * `Recipe.CompactOp.materialize`, `Recipe.decodeCompactRecipe`: materialization and decoding.
 
 ## Main results
 
+* `Recipe.runCompactRegs_eq_runCompactRegsImpl`: unconditional `@[csimp]` compiler refinement
+  replacing `Recipe.runCompactRegs` with `Recipe.runCompactRegsImpl`.
 * `Recipe.hidden_decodeCompactRecipe_le`: a decoded recipe has hidden width at most
   `root ^ 10` per operation of the head.
 * `Recipe.computableInPolyTime_runCompactRegs`: capped register programs are polynomial-time.
@@ -230,6 +233,89 @@ theorem computableInPolyTime_runCompactRegs :
         encNat_apply]
       rw [Nat.size_eq_bits_len]
       omega)
+
+private def evalWordArr (input : Array Bool) : List ℕ → ℕ → ℕ → ℕ
+  | [], acc, _ => acc
+  | p :: ps, acc, shift =>
+    let acc' := if input.getD p false then acc + (1 <<< shift) else acc
+    evalWordArr input ps acc' (shift + 1)
+
+private theorem evalWordArr_eq (input : Array Bool) :
+    ∀ (pos : List ℕ) (acc shift : ℕ),
+      evalWordArr input pos acc shift =
+        acc + 2 ^ shift * BitString.lsbValue (pos.map (input.toList.getD · false))
+  | [], acc, _ => by simp only [evalWordArr, List.map_nil, BitString.lsbValue, Nat.mul_zero,
+      Nat.add_zero]
+  | p :: ps, acc, shift => by
+    rw [evalWordArr, evalWordArr_eq input ps]
+    simp only [List.map_cons, BitString.lsbValue, Nat.shiftLeft_eq, Nat.one_mul,
+      Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD, Array.getElem?_toList, Nat.pow_succ]
+    cases input[p]?.getD false with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, Bool.toNat_false, Nat.zero_add, Nat.mul_assoc]
+    | true =>
+      simp only [↓reduceIte, Bool.toNat_true, Nat.mul_add, Nat.mul_one, Nat.add_assoc,
+        Nat.mul_assoc]
+
+private def evalRawArr (input : Array Bool) (regs : Array ℕ) : CompactReg → ℕ
+  | .word pos => evalWordArr input pos 0 0
+  | .const val => val
+  | .sum rs => rs.foldl (fun acc r => acc + regs.getD r 0) 0
+  | .balanced r parts idx =>
+    let v := regs.getD r 0
+    v / parts + if idx < v % parts then 1 else 0
+  | .gridCopies rs denom => rs.foldl (fun acc r => max acc (regs.getD r 0)) 0 / denom + 1
+  | .gridDir valReg copiesReg power =>
+    regs.getD valReg 0 / (regs.getD copiesReg 0 * power) + 1
+  | .linear mulReg coeff addReg =>
+    regs.getD mulReg 0 * coeff + regs.getD addReg 0
+  | .mul a b => regs.getD a 0 * regs.getD b 0
+  | .sub a b => regs.getD a 0 - regs.getD b 0
+
+private theorem evalRawArr_eq (input : Array Bool) (regs : Array ℕ) (g : CompactReg) :
+    evalRawArr input regs g = g.evalRaw input.toList regs.toList := by
+  have hget {α : Type} (a : Array α) (i : ℕ) (d : α) : a.getD i d = a.toList.getD i d := by
+    simp only [Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD, Array.getElem?_toList]
+  cases g with
+  | word pos =>
+    simpa only [evalRawArr, CompactReg.evalRaw, Nat.pow_zero, Nat.one_mul, Nat.zero_add] using
+      evalWordArr_eq input pos 0 0
+  | sum rs =>
+    simp only [evalRawArr, CompactReg.evalRaw, hget, List.sum_eq_foldl, List.foldl_map]
+  | gridCopies rs denom =>
+    simp only [evalRawArr, CompactReg.evalRaw, listMax, hget, ← List.foldl_eq_foldr, List.foldl_map]
+  | _ => simp only [evalRawArr, CompactReg.evalRaw, hget]
+
+/-- Array-backed compiler backend for `runCompactRegs`. Materializes `input` once as an
+`Array Bool`, pre-sizes the register `Array ℕ` to `prog.length`, evaluates each instruction with
+`O(1)` array reads (`Array.getD`), and pushes each capped register in place (`Array.push`),
+performing `O(|input| + s + |operands|)` array and list operations before arbitrary-precision
+`Nat` arithmetic cost. -/
+@[no_expose] def runCompactRegsImpl (bound : ℕ) (input : List Bool) (prog : List CompactReg) :
+    List ℕ :=
+  let inputArr := input.toArray
+  let regs := prog.foldl (fun rs g => rs.push (min bound (evalRawArr inputArr rs g)))
+    (Array.emptyWithCapacity prog.length)
+  regs.toList
+
+/-- Unconditional `@[csimp]` compiler refinement replacing `runCompactRegs` with
+`runCompactRegsImpl`. -/
+@[csimp] theorem runCompactRegs_eq_runCompactRegsImpl :
+    @runCompactRegs = @runCompactRegsImpl := by
+  funext bound input prog
+  have hfold : ∀ (ps : List CompactReg) (acc : Array ℕ),
+      (ps.foldl (fun rs g => rs.push (min bound (evalRawArr input.toArray rs g))) acc).toList =
+        ps.foldl (fun rs g => rs ++ [min bound (g.evalRaw input rs)]) acc.toList := by
+    intro ps
+    induction ps with
+    | nil =>
+      intro acc
+      rfl
+    | cons g ps ih =>
+      intro acc
+      rw [List.foldl_cons, List.foldl_cons, ih, Array.toList_push, evalRawArr_eq,
+        List.toList_toArray]
+  exact (hfold prog (Array.emptyWithCapacity prog.length)).symm
 
 /-! ### Fixed compressor catalog and compact stage specifications -/
 

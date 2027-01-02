@@ -15,8 +15,9 @@ public import CslibFrontier.Crypto.Protocols.VOLE.SilentVOLE.Reverse
 /-!
 # Silent-VOLE Instantiation for RS-OPPRF and VOLE Circuit-PSI
 
-Instantiates the generic `VOLERealization` correctness and corrupt-sender NPROM security lifts of
-two-stage Rindal–Schoppmann VOLE-OPPRF
+Instantiates the generic `SemiHonestVOLERealization` correctness and semi-honest corrupt-sender
+NPROM security lifts (with honest uniform `Δ ←$ F` on the corrupted-VOLE-receiver side) of two-stage
+Rindal-Schoppmann VOLE-OPPRF
 (`CslibFrontier.Crypto.Protocols.OPPRF.RindalSchoppmann.Realization`) and composed VOLE Circuit-PSI
 (`CslibFrontier.Crypto.Protocols.CircuitPSI.Realization`) with both concrete 3-layer Silent-VOLE
 constructions (`CslibFrontier.Crypto.Protocols.VOLE.SilentVOLE` and
@@ -36,7 +37,8 @@ constructions (`CslibFrontier.Crypto.Protocols.VOLE.SilentVOLE` and
   error (`rsOpprf_revSilentVole_correct_closeTo`, `circuitPSIVole_revSilentVole_correct_closeTo`).
 * **Non-compressive statistical (`CloseTo`) corrupt-sender NPROM step lemmas (arbitrary finite
   `[CommRing F]`):** composes `revSilentVoleRealization` and `revSilentVoleFsReceiverSim` with
-  the RS-OPPRF and Circuit-PSI realization lifts, discharging `fsVoleCorruptReceiverAdvantage` via
+  the RS-OPPRF and Circuit-PSI realization lifts, discharging
+  `fsVoleSemiHonestCorruptReceiverAdvantage` via
   `revSilentVole_fsVoleCorruptReceiverAdvantage_le_of_closeTo` under caller-supplied `CloseTo`
   (total-variation) bounds `εOT1`, `εOT2`, `εLPN`. These `_of_closeTo` step lemmas fall short of
   compressive Silent-VOLE security (`t ≪ mBase`), which requires `IsOraclePPT` composition against
@@ -58,9 +60,10 @@ claimed.
   `IsOraclePPT` PROM/NPROM composition as well as replacing the ideal `F_EQ` gate
   (`idealEqMuxDist`) are tracked under #5293 and #13167.
 * **Statistical `hLPN` non-compressive / high-entropy regime:** the corrupt-VOLE-receiver
-  (RS-OPPRF / Circuit-PSI sender) NPROM bounds discharge the all-distinguisher `VOLERealization`
-  premise via `revSilentVole_fsVoleCorruptReceiverAdvantage_le_of_closeTo` under statistical
-  (`CloseTo`) bounds `εOT1`, `εOT2`, `εLPN`. Statistical dual-LPN (`hLPN`) holds in the
+  (RS-OPPRF / Circuit-PSI sender) NPROM bounds discharge the all-distinguisher
+  `SemiHonestVOLERealization` premise via
+  `revSilentVole_fsVoleCorruptReceiverAdvantage_le_of_closeTo` under statistical (`CloseTo`)
+  bounds `εOT1`, `εOT2`, `εLPN`. Statistical dual-LPN (`hLPN`) holds in the
   non-compressive / high-entropy regime (e.g., `t ≥ mBase`), whereas compressive Silent-VOLE
   (`t ≪ mBase`) relies on computational dual-LPN
   (`RevSilentVOLEFamily.negligible_fsVoleCorruptRecv_of_sampledOTSenderInd_lpn`) and requires an

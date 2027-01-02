@@ -385,7 +385,8 @@ private theorem prop_identity_reflection_coeff (sa : Word μ) (sb : Word ν) (sc
     let _ : Invertible (x⁻¹ : F) := ⟨x, mul_inv_cancel₀ hx, inv_mul_cancel₀ hx⟩
     have hrev : ι P.reverse * (x⁻¹) ^ P.natDegree = eval₂RingHom (Int.castRingHom F) x⁻¹ P :=
       (Polynomial.ringHom_ext (f := ι) (g := eval₂RingHom (Int.castRingHom F) x)
-        (fun _ => by simp) (by simp [x])) ▸ eval₂_reverse_mul_pow (Int.castRingHom F) (x⁻¹ : F) P
+        (fun _ => by simp) (by simp [x])) ▸
+        eval₂_reverse_invOf_mul_pow (Int.castRingHom F) (x⁻¹ : F) P
     apply hι
     rw [map_mul, map_mul, map_pow, map_pow, hQ, map_psi,
       ← prop_identity_reflection (mul_inv_cancel₀ hx) hx1 sa sb sc sd ha hb hc hd,

@@ -24,8 +24,10 @@ import Mathlib.RingTheory.Localization.FractionRing
 General exterior-power linear algebra over arbitrary commutative rings `R` and fields `K`:
 
 1. Top-degree exterior-power basis expansion (`exteriorPower_top_eq_repr_smul_ιMulti`),
-   basis-determinant scaling (`ιMulti_eq_det_smul`), and nonzero pure wedges of linearly
-   independent tuples (`ιMulti_ne_zero_of_linearIndependent`).
+   basis-determinant scaling (`ιMulti_eq_det_smul`), linear-combination determinant scaling
+   (`ιMulti_linearCombination_eq_det_smul`), nonzero pure wedges of linearly independent tuples
+   (`ιMulti_ne_zero_of_linearIndependent`, `linearIndependent_iff_ιMulti_ne_zero`), and semilinear
+   extensionality (`semilinearMap_ext`).
 2. Functorial linear equivalences `exteriorPowerEquiv R k e : ⋀[R]^k M ≃ₗ[R] ⋀[R]^k N`.
 3. Exterior-power determinant identity `det_exteriorPower_map` over arbitrary `[CommRing R]` for
    finite free modules, proved via universal matrices over `MvPolynomial _ ℤ` and
@@ -53,8 +55,13 @@ primary-source attribution (Sylvester–Franke) and `CslibFrontierResults/` regi
   representation `x = ((b.exteriorPower k).repr x s₀) • ιMulti R k b`.
 * `Cslib.ForMathlib.ExteriorPower.ιMulti_eq_det_smul`: basis-determinant scaling
   `ιMulti R k w = b.det w • ιMulti R k b`.
-* `Cslib.ForMathlib.ExteriorPower.ιMulti_ne_zero_of_linearIndependent`: pure wedges of linearly
-  independent tuples over a field are nonzero.
+* `Cslib.ForMathlib.ExteriorPower.ιMulti_linearCombination_eq_det_smul`: matrix linear-combination
+  determinant scaling `ιMulti R d (fun j => ∑ i, C i j • ω i) = C.det • ιMulti R d ω`.
+* `Cslib.ForMathlib.ExteriorPower.ιMulti_ne_zero_of_linearIndependent` and
+  `Cslib.ForMathlib.ExteriorPower.linearIndependent_iff_ιMulti_ne_zero`: pure wedges of finite
+  tuples over a field are nonzero if and only if the tuple is linearly independent.
+* `Cslib.ForMathlib.ExteriorPower.semilinearMap_ext`: extensionality for semilinear maps out of
+  `⋀[R]^d M` by agreement on pure wedges `exteriorPower.ιMulti R d v`.
 * `Cslib.ForMathlib.ExteriorPower.det_exteriorPower_map`: exterior-power determinant formula over
   arbitrary `[CommRing R]`.
 -/
@@ -120,6 +127,57 @@ theorem ιMulti_ne_zero_of_linearIndependent {K : Type u} {V : Type v} [Field K]
   rwa [show Set.powersetCard.ofFinEmbEquiv.symm
       (⟨Finset.univ, by simp⟩ : Set.powersetCard (Fin k) k) = RelEmbedding.refl (· ≤ ·) from
     orderEmbOfFin_univ_eq_refl k] at hnz
+
+/-- Over a field `K`, a finite tuple `v : Fin k → V` is linearly independent if and only if its
+pure exterior product `exteriorPower.ιMulti K k v` is nonzero. -/
+theorem linearIndependent_iff_ιMulti_ne_zero {K : Type u} {V : Type v} [Field K]
+    [AddCommGroup V] [Module K V] {k : ℕ} (v : Fin k → V) :
+    LinearIndependent K v ↔ exteriorPower.ιMulti K k v ≠ 0 :=
+  ⟨ιMulti_ne_zero_of_linearIndependent,
+    fun hne => not_not.mp (mt ((exteriorPower.ιMulti K k).map_linearDependent v) hne)⟩
+
+/-- Applying a `d × d` matrix `C` of linear combinations to a `d`-tuple of vectors `ω` scales the
+pure exterior product `exteriorPower.ιMulti R d ω` by `C.det`. -/
+theorem ιMulti_linearCombination_eq_det_smul {E : Type v} [AddCommGroup E] [Module R E]
+    {d : ℕ} (ω : Fin d → E) (C : Matrix (Fin d) (Fin d) R) :
+    exteriorPower.ιMulti R d (fun j => ∑ i : Fin d, C i j • ω i) =
+      C.det • exteriorPower.ιMulti R d ω := by
+  let L : (Fin d → R) →ₗ[R] E := Fintype.linearCombination R ω
+  have hcol : (fun j : Fin d => ∑ i : Fin d, C i j • ω i) =
+      L ∘ (fun j i => C i j) := by
+    ext j
+    simp [L, Fintype.linearCombination_apply]
+  have hbasis : L ∘ Pi.basisFun R (Fin d) = ω := by
+    ext i
+    simp [L, Fintype.linearCombination_apply, Pi.basisFun_apply]
+  have hdet : (Pi.basisFun R (Fin d)).det (fun j i => C i j) = C.det := by
+    rw [Module.Basis.det_apply]
+    congr 1
+  calc
+    exteriorPower.ιMulti R d (fun j => ∑ i : Fin d, C i j • ω i)
+        = exteriorPower.map d L (exteriorPower.ιMulti R d (fun j i => C i j)) := by
+          rw [exteriorPower.map_apply_ιMulti, hcol]
+    _ = exteriorPower.map d L
+          ((Pi.basisFun R (Fin d)).det (fun j i => C i j) •
+            exteriorPower.ιMulti R d (Pi.basisFun R (Fin d))) := by
+          rw [ιMulti_eq_det_smul]
+    _ = C.det • exteriorPower.ιMulti R d ω := by
+          rw [map_smul, hdet, exteriorPower.map_apply_ιMulti, hbasis]
+
+/-- Extensionality for semilinear maps out of `⋀[R]^d E`: agreement on pure wedges
+`exteriorPower.ιMulti R d v` suffices. -/
+theorem semilinearMap_ext {E : Type v} [AddCommGroup E] [Module R E]
+    {S N : Type*} [Semiring S] [AddCommMonoid N] [Module S N] {σ : R →+* S} {d : ℕ}
+    {f g : ⋀[R]^d E →ₛₗ[σ] N}
+    (h : ∀ v : Fin d → E, f (exteriorPower.ιMulti R d v) = g (exteriorPower.ιMulti R d v)) :
+    f = g := by
+  refine LinearMap.ext fun x => ?_
+  have hx : x ∈ Submodule.span R (Set.range (exteriorPower.ιMulti R d (M := E))) :=
+    (exteriorPower.ιMulti_span R d E).symm ▸ Submodule.mem_top
+  refine Submodule.span_induction (fun _ hy => ?_) (by simp)
+    (fun _ _ _ _ hu hv => by simp [hu, hv]) (fun _ _ _ hu => by simp [hu]) hx
+  rcases hy with ⟨v, rfl⟩
+  exact h v
 
 /-- A linear equivalence `M ≃ₗ[R] N` induces a linear equivalence `⋀[R]^k M ≃ₗ[R] ⋀[R]^k N`. -/
 def exteriorPowerEquiv (R : Type u) {M N : Type*} [CommRing R] [AddCommGroup M] [Module R M]
@@ -324,13 +382,13 @@ theorem exteriorPowerSL_apply_ιMulti {M : Type v} [AddCommGroup M] [Module R M]
 /-- The group homomorphism `SL(n, R) →* SL(⋀^k (Fin n → R))` over any commutative ring `R`. -/
 def matrixSLToExteriorPower (R : Type u) [CommRing R] (n k : ℕ) :
     Matrix.SpecialLinearGroup (Fin n) R →* SpecialLinearGroup R (⋀[R]^k (Fin n → R)) :=
-  (exteriorPowerSL R (Fin n → R) k).comp Matrix.SpecialLinearGroup.toLin'_equiv.toMonoidHom
+  (exteriorPowerSL R (Fin n → R) k).comp Matrix.SpecialLinearGroup.toLin'Equiv.toMonoidHom
 
 /-- Unfolding `matrixSLToExteriorPower R n k g` as `exteriorPowerSL` applied to
-`Matrix.SpecialLinearGroup.toLin'_equiv g`. -/
+`Matrix.SpecialLinearGroup.toLin'Equiv g`. -/
 theorem matrixSLToExteriorPower_eq (n k : ℕ) (g : Matrix.SpecialLinearGroup (Fin n) R) :
     matrixSLToExteriorPower R n k g =
-      exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'_equiv g) := by
+      exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'Equiv g) := by
   unfold matrixSLToExteriorPower; rfl
 
 /-- Action of `matrixSLToExteriorPower R n k g` on pure wedges `ιMulti R k v`. -/
@@ -338,7 +396,7 @@ theorem matrixSLToExteriorPower_apply_ιMulti (n k : ℕ) (g : Matrix.SpecialLin
     (v : Fin k → Fin n → R) :
     matrixSLToExteriorPower R n k g (exteriorPower.ιMulti R k v) =
       exteriorPower.ιMulti R k (fun i => Matrix.mulVec g.val (v i)) := by
-  change exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'_equiv g)
+  change exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'Equiv g)
       (exteriorPower.ιMulti R k v) = _
   rw [exteriorPowerSL_apply_ιMulti]; rfl
 

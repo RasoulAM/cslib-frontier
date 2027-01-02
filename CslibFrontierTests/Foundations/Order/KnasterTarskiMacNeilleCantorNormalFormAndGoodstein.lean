@@ -101,9 +101,9 @@ example :
   have _ := hcomm_f
   have hlub : IsLUB ({false, true} : Set Bool) true :=
     ⟨fun b _ => Bool.le_true b,
-     fun _ hu => hu (Set.mem_insert_of_mem false (Set.mem_singleton true))⟩
+     fun _ hu => hu (Set.mem_insert_of_mem false (Set.mem_singleton_self true))⟩
   have hglb : IsGLB ({false, true} : Set Bool) false :=
-    ⟨fun b _ => Bool.false_le b, fun _ hl => hl (Set.mem_insert false {true})⟩
+    ⟨fun b _ => Bool.false_le b, fun _ hl => hl (Set.mem_insert_self false {true})⟩
   refine ⟨he, (isMacNeilleCompletion_iff_existsUnique_orderIso boolToSetUnit).mp he, ?_,
     macNeillePrincipal_sSup_of_isLUB hlub, macNeillePrincipal_sInf_of_isGLB hglb,
     macNeilleCut_eq_sSup_lower (macNeillePrincipal true),

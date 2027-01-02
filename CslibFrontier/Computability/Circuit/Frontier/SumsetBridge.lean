@@ -302,7 +302,7 @@ theorem rectangleBias_of_isSumsetExtractor {n m k : ℕ} {ε : ℝ}
       hcard R, NNRat.cast_div, NNRat.cast_natCast, NNRat.cast_natCast]
   rw [hpOut_true] at hdist
   have hR_pos : (0 : ℝ) < R.ncard := by exact_mod_cast hcard R ▸ Fintype.card_pos (α := R)
-  rwa [div_sub' hR_pos.ne', mul_one_div, abs_div, abs_of_pos hR_pos,
+  rwa [div_sub hR_pos.ne', mul_one_div, abs_div, abs_of_pos hR_pos,
     div_le_iff₀ hR_pos] at hdist
 
 private theorem isLittleO_log_two_pow {k : ℕ → ℕ}

@@ -9,17 +9,26 @@ import CslibFrontier.Foundations.Data.Code.BinaryBCH
 import CslibFrontier.Foundations.Data.Code.BinaryCyclicSyndrome
 import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.RoosBCHBounds
 import CslibFrontier.Foundations.Data.Code.CRC
+import CslibFrontier.Foundations.Data.Code.ConcatenatedBursts
 import CslibFrontier.Foundations.Data.Code.CyclicDecodingDistance
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
+import CslibFrontier.Foundations.Data.Code.DoubleErrorDecoding
 import CslibFrontier.Foundations.Data.Code.ErasureDistance
+import CslibFrontier.Foundations.Data.Code.ExtendedGRSSystematic
+import CslibFrontier.Foundations.Data.Code.GRSBinaryErrors
+import CslibFrontier.Foundations.Data.Code.GRSErrorErasureEuclid
+import CslibFrontier.Foundations.Data.Code.GeneratorMatrix
 import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Foundations.Data.Code.HammingCode
 import CslibFrontier.Foundations.Data.Code.HardDecision
 import CslibFrontier.Foundations.Data.Code.LinearConcatenation
+import CslibFrontier.Foundations.Data.Code.ParityCheckMinors
 import CslibFrontier.Foundations.Data.Code.ReedMuller
 import CslibFrontier.Foundations.Data.Code.ReedSolomonLayout.Transmission
+import CslibFrontier.Foundations.Data.Code.RothConcatenatedParameters
+import CslibFrontier.Foundations.Data.Code.RothLempel
 import CslibFrontier.Foundations.Data.Code.ShortenedReedSolomon
 import CslibFrontier.Foundations.Data.Code.Singleton
 import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.BinaryGolay
@@ -27,8 +36,12 @@ import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.Terna
 import CslibFrontier.Foundations.Data.Code.Trellis.ForwardBackward
 import CslibFrontier.Foundations.Data.Code.Trellis.Scoring
 import CslibFrontier.Foundations.Data.Code.WeightedChecks
+import CslibFrontier.Foundations.Data.Code.WelchBerlekamp
 import CslibFrontier.Foundations.Data.Code.Wozencraft
+import CslibFrontier.Foundations.FieldTheory.Finite.BinaryQuadratic
+import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusFixedField
 import Mathlib.FieldTheory.Finite.GaloisField
+import Mathlib.FieldTheory.IsAlgClosed.AlgebraicClosure
 
 /-!
 # Tests: algebraic codes
@@ -52,8 +65,14 @@ one erasure and one error over
 effect of shifting its first root; the distance of a Reed–Muller code over `ZMod 3`; and a
 shortened Berlekamp–Welch example over `ZMod 5`; a complete decoding over `ZMod 7`
 with two errors, the largest number it corrects
-at that length and dimension; and the bound of `16` words on a binary code of length `8` and
-minimum distance `4`, from the Hamming bound at length `7` through the parity extension.
+at that length and dimension; the bound of `16` words on a binary code of length `8` and
+minimum distance `4`, from the Hamming bound at length `7` through the parity extension; the
+decoder for two errors on a code of length `15`, its failure on three errors, and its need for
+distinct nonzero locators; a binary code of length `105`, dimension `44` and distance at least `15`
+by concatenation over `GF(16)`; the syndrome, locator and evaluator of two errors over `GF(16)`;
+an error and an erasure located by Euclid's algorithm over `ZMod 7`; a systematic row with
+infinity as its information locator; and an irreducible quadratic and the roots of
+`X ^ 2 ^ n - X` over `GF(2)`.
 -/
 
 namespace CslibFrontierTests.Code
@@ -315,6 +334,40 @@ example :
     have := congrFun (congrArg e h) 1
     simp [b] at this
 
+/-! ### Generator and parity-check matrices -/
+
+/-- The unit-minor test over a ring is not necessary: over `ZMod 6` this code has minimum distance
+three, so any two columns are independent, but no `2 × 2` submatrix in the last three columns has
+an invertible determinant. -/
+example :
+    let H : Matrix (Fin 3) (Fin 4) (ZMod 6) := !![1, 0, 3, 3; 1, 0, 2, 2; 0, 1, 1, 0]
+    minDist (parityCheckCode H : Set (Fin 4 → ZMod 6)) = 3 ∧
+      LinearIndepOn (ZMod 6) H.col (({2, 3} : Finset (Fin 4)) : Set (Fin 4)) ∧
+      ∀ (r : Fin 2 → Fin 3) (c : Fin 2 → Fin 4), (∀ j, c j ≠ 0) →
+        ¬ IsUnit (H.submatrix r c).det := by
+  intro H
+  have hlow : ((3 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (Fin 4 → ZMod 6)) := by
+    refine (le_minDist_iff_hammingNorm _).mpr fun x hx hx0 => Nat.cast_le.mpr ?_
+    revert x
+    simp only [mem_parityCheckCode]
+    decide +kernel
+  refine ⟨le_antisymm ?_ hlow, (le_minDist_parityCheckCode_iff_linearIndepOn H).mp hlow _
+    (by decide), ?_⟩
+  · exact (le_minDist_iff_hammingNorm (parityCheckCode H)).mp le_rfl ![0, 5, 1, 5]
+      (mem_parityCheckCode.mpr (by decide +kernel)) (by decide +kernel)
+  · simp only [Matrix.det_fin_two, Matrix.submatrix_apply]
+    decide +kernel
+
+/-- The matrix `[I | -1]` generates the parity code. -/
+example {F : Type*} [Field F] (n : ℕ) (x : Fin n ⊕ Fin 1 → F) :
+    x ∈ LinearMap.range (Matrix.fromCols (1 : Matrix (Fin n) (Fin n) F)
+      (-Matrix.replicateCol (Fin 1) (1 : Fin n → F))).vecMulLinear ↔ ∑ i, x i = 0 := by
+  rw [range_fromCols_one_eq_parityCheckCode, ← mem_parityCheckCode_replicateRow_one]
+  congr! 2
+  ext i (j | j)
+  · simp
+  · simp [Subsingleton.elim i j]
+
 /-! ### The binary Hamming code -/
 
 open Cslib.Code.SystematicBinary in
@@ -379,6 +432,55 @@ example : ∃ α : GaloisField 3 2, orderOf α = 4 ∧
   refine ⟨α, ho, ?_⟩
   rw [three_le_minDist_cyclicCodeOfGen_minpoly_iff (ZMod 3) (by decide) ho, ZMod.card]
   decide
+
+/-! ### Double-error correction and finite fields of characteristic two -/
+
+-- The nonzero elements of `GF(16)` give a code of length 15 and dimension at least 7 whose decoder
+-- finds all patterns of two errors.
+open Classical in
+example : ∃ α : Fin 15 → GaloisField 2 4,
+    7 ≤ Module.finrank (ZMod 2) (alternantCode (ZMod 2) α α 5) ∧
+      ∀ c ∈ alternantCode (ZMod 2) α α 5, ∀ e, hammingNorm e ≤ 2 →
+        doubleErrorDecode α (c + e) = some e := by
+  have : Fintype (GaloisField 2 4)ˣ := Fintype.ofFinite _
+  have hc : Fintype.card (GaloisField 2 4)ˣ = 15 := by
+    rw [Fintype.card_eq_nat_card, Nat.card_units, GaloisField.card 2 4 (by decide)]
+    decide
+  let u := (Fintype.equivFinOfCardEq hc).symm
+  refine ⟨fun i => u i, ?_, fun c hc e he => doubleErrorDecode_add
+    (Units.val_injective.comp u.injective) (fun i => (u i).ne_zero) hc he⟩
+  have h := sub_le_finrank_alternantCode_binary_narrow (fun i => (u i : GaloisField 2 4)) 5
+  rwa [GaloisField.finrank 2 (by decide), Fintype.card_fin] at h
+
+-- Three errors at the nonzero elements `1`, `ω` and `ω + 1` of `GF(4)` make the decoder fail.
+example {E : Type*} [Field E] [Algebra (ZMod 2) E] [DecidableEq E] {ω : E}
+    (h : ω ^ 2 + ω + 1 = 0) : doubleErrorDecode ![1, ω, ω + 1] 1 = none := by
+  have : CharP E 2 := charP_of_injective_algebraMap (algebraMap (ZMod 2) E).injective 2
+  have h3 : (1 : E) + ω ^ 3 + (ω + 1) ^ 3 = 1 := by linear_combination (2 * ω + 1) * h
+  refine doubleErrorDecode_eq_none ?_ ?_
+  · simp only [powerSyndrome, Fin.sum_univ_three, Pi.one_apply, map_one, one_mul, pow_one,
+      Matrix.cons_val]
+    linear_combination (ω + 1) * CharTwo.two_eq_zero (R := E)
+  · simp [powerSyndrome, Fin.sum_univ_three, h3]
+
+-- With a zero locator or a repeated locator, the decoder misses an error pattern.
+example : doubleErrorDecode (![0] : Fin 1 → ZMod 2) ![1] = some 0 ∧
+    doubleErrorDecode (![1, 1] : Fin 2 → ZMod 2) ![1, 1] = some 0 := by
+  decide
+
+-- With a repeated locator, the decoder can fail on a word at distance one from the zero codeword.
+example : doubleErrorDecode (![1, 1] : Fin 2 → ZMod 2) ![1, 0] = none := by
+  decide
+
+-- The trace test on the irreducible quadratic over `GF(2)`.
+example : Irreducible (X ^ 2 + C 1 * X + C 1 : (ZMod 2)[X]) :=
+  (Cslib.irreducible_X_sq_add_C_mul_X_add_C_iff_trace 1 1).mpr (by simp)
+
+-- In an algebraic closure of `GF(2)`, the roots of `X ^ 2 ^ n - X` form a field of degree `n`.
+example {n : ℕ} (hn : n ≠ 0) : ∃ K : IntermediateField (ZMod 2) (AlgebraicClosure (ZMod 2)),
+    Module.finrank (ZMod 2) K = n :=
+  (Cslib.exists_intermediateField_mem_iff_pow_card_pow_eq hn (IsAlgClosed.splits _)).imp
+    fun _ h => h.2
 
 /-! ### Reed–Solomon codes over `ZMod 5` -/
 
@@ -542,9 +644,10 @@ example :
     intro j hj
     interval_cases j <;> decide +kernel
   have hd : hammingDist w loc = 3 := by decide +kernel
-  exact ⟨hd, (bchSyndromePrefix_eq_zero_iff hn hi hc hd.le).not.mpr (by decide +kernel),
+  exact ⟨hd, (bchSyndromePrefix_eq_zero_iff (fun i _ => .inl (hn i)) hi.injOn hc hd.le).not.mpr
+      (by decide +kernel),
     by decide +kernel,
-    by rw [(bchSyndromePrefix_eq_zero_iff hn hi hc (w := loc) (by simp)).mpr rfl]
+    by rw [(bchSyndromePrefix_eq_zero_iff (w := loc) (by simp) hi.injOn hc (by simp)).mpr rfl]
        simp [bchSyndromePrefix]⟩
 
 section BinaryRoots
@@ -860,6 +963,21 @@ example :
   ⟨BerlekampWelch.exists_isSolution degree_lt hammingDist_received,
     berlekampWelch_eq_some points7_injective (by simp) degree_lt hammingDist_received⟩
 
+/-! ### The Welch–Berlekamp equations at three points over `ZMod 5` -/
+
+/-- The zero word is sent and `0, 0, 1` is received. The last position is not a check position, so
+re-encoding gives the constant word `1`. The error locator is `X - 2` and its partner is `1`. -/
+example : WelchBerlekamp.IsFeasible (F := ZMod 5) ![0, 1, 2]
+    (fun j => ![0, 0, 1] j - (1 : (ZMod 5)[X]).eval (![0, 1, 2] j)) {0, 1} (X - C 2) 1 := by
+  refine ((WelchBerlekamp.minimal_feasible_iff (u := 0) (by decide) ?_ ?_ ?_).mpr ⟨?_, ?_⟩).1
+  · intro j hj
+    fin_cases j <;> simp_all
+  · simp [show ({0, 1}ᶜ : Finset (Fin 3)) = {2} by decide]
+  · simp only [eval_zero]
+    decide
+  · simp [show ({j | (0 : ZMod 5) ≠ ![0, 0, 1] j} : Finset (Fin 3)) = {2} by decide, Lagrange.nodal]
+  · simp [show ({0, 1}ᶜ : Finset (Fin 3)) = {2} by decide, Lagrange.nodal]
+
 /-! ### Odd and even minimum distance -/
 
 /-- No binary code of length `8` and minimum distance at least `4` has `17` words: deleting a
@@ -1027,5 +1145,173 @@ example :
   · rintro ⟨_, _, htk, _⟩; omega
 
 end SteinerSystem
+
+section RothChapterFive
+
+-- Over GF(7) with locators 0, 1, 2 and two-element sums 1, 2, 3, the parameter 0 gives an MDS
+-- code with the infinity column appended, and the parameter 3 = 1 + 2 lowers the distance.
+example :
+    let α : Fin 3 → ZMod 7 := ![0, 1, 2]
+    (Module.finrank (ZMod 7) (parityCheckCode (rothLempelInfinityChecks 1 α 0)) = 2 ∧
+      minDist (parityCheckCode (rothLempelInfinityChecks 1 α 0) :
+        Set (Option (Option (Fin 3)) → ZMod 7)) = 4) ∧
+      minDist (parityCheckCode (rothLempelChecks 1 α 3) : Set (Option (Fin 3) → ZMod 7)) = 3 := by
+  intro α
+  have hα : Function.Injective α := by decide
+  refine ⟨(rothLempelInfinity_parameters_iff hα (by decide) 0).mpr fun g => ?_,
+    minDist_rothLempelChecks_of_eq_sum hα ⟨![1, 2], by decide⟩ (by decide)⟩
+  have h : ∀ i j : Fin 3, i ≠ j → (0 : ZMod 7) ≠ α i + α j := by decide
+  rw [Fin.sum_univ_two]
+  exact h _ _ (g.injective.ne (by decide))
+
+-- Two errors in each of two sub-blocks: inner decoding of a repetition code goes wrong in both,
+-- and the altered blocks reveal where the errors are.
+example (dec : (Fin 3 → ZMod 5) → ZMod 5)
+    (hDec : Cslib.BitString.IsNearestDecoder (fun a _ => a) dec) :
+    let y : Fin 4 × Fin 3 → ZMod 5 := fun p => if p.1 ≤ 1 ∧ p.2 ≤ 1 then 1 else 0
+    ∀ l, (fun _ => dec fun k => y (l, k)) ≠ (fun k => y (l, k)) ↔ l = 0 ∨ l = 1 := by
+  intro y
+  exact (outer_eq_of_two_blocks_hammingDist_eq_two (loc := ![0, 1, 2, 3]) (by decide)
+    hDec (Submodule.zero_mem _) (by decide) (by decide) (by decide) (by decide)).1
+
+-- The hypotheses of the length-45 construction hold for the cubic extension of GF(4).
+example : ∃ α : FiniteField.Extension (GaloisField 2 2) 2 3, orderOf α = 9 := by
+  have := Fintype.ofFinite (GaloisField 2 2)
+  exact exists_orderOf_eq_nine_of_finrank_eq_three (F := GaloisField 2 2)
+    (by rw [← Nat.card_eq_fintype_card]; exact GaloisField.card 2 2 (by decide))
+    (FiniteField.finrank_extension _ 2 3)
+
+/-- Fifteen elements of `GF(16)` and the `[7, 4, 3]` inner code give a binary code of length `105`,
+dimension `44` and distance at least `15`. -/
+example : ∃ C : Submodule (ZMod 2) (Fin 15 × Fin 7 → ZMod 2),
+    Module.finrank (ZMod 2) C = 44 ∧ (15 : ℕ∞) ≤ minDist (C : Set (Fin 15 × Fin 7 → ZMod 2)) := by
+  have := Fintype.ofFinite (GaloisField 2 4)
+  have hcard : Fintype.card (GaloisField 2 4) = 16 := by
+    rw [← Nat.card_eq_fintype_card, GaloisField.card 2 4 (by decide)]; norm_num
+  obtain ⟨α⟩ := Function.Embedding.nonempty_of_card_le (α := Fin 15) (β := GaloisField 2 4)
+    (by rw [hcard, Fintype.card_fin]; omega)
+  have hE : Module.finrank (ZMod 2) (GaloisField 2 4) = 4 := GaloisField.finrank 2 (by decide)
+  obtain ⟨enc, hinj, hd⟩ := exists_burst_inner_encoder hE (b := 7) (d := 3)
+    (Or.inr (Or.inl ⟨rfl, rfl⟩))
+  obtain ⟨hdim, hdist, -⟩ := concatenated_burst_code_parameters (width := 11) hE α.injective
+    (v := 1) (fun _ => one_ne_zero) (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)) hinj hd
+  exact ⟨_, hdim, hdist⟩
+
+/-- A systematic row whose information position has the locator infinity is an extended Cauchy
+row. -/
+example : ∃ (x : Fin 1 → ZMod 5) (y : Fin 0 → ZMod 5) (s : Fin 1 → ZMod 5) (t : Fin 0 → ZMod 5)
+    (u : ZMod 5), u ≠ 0 ∧ (fun _ _ => 1 : Matrix (Fin 1) (Option (Fin 1 ⊕ Fin 0)) (ZMod 5)) =
+      extendedCauchySystematic x y s t u := by
+  let loc : Option (Fin 1 ⊕ Fin 0) → Option (ZMod 5) := fun j => if j = none then some 0 else none
+  have hG : (fun _ _ => 1 : Matrix (Fin 1) (Option (Fin 1 ⊕ Fin 0)) (ZMod 5)) =
+      grsProjectiveParityCheck loc 1 1 := by
+    ext i j
+    fin_cases i
+    rcases j with _ | j <;> simp [grsProjectiveParityCheck, loc]
+  obtain ⟨x, y, s, t, u, -, -, -, -, -, hu, h⟩ :=
+    exists_extendedCauchy_of_projectiveGRS_systematic (k := 1) (r := 0) (loc := loc) (by decide)
+      (v := 1) (fun _ => one_ne_zero) (fun _ _ => 1) (by decide) (by rw [hG])
+  exact ⟨x, y, s, t, u, hu, h⟩
+
+end RothChapterFive
+
+section RothChapterSix
+
+open Polynomial Finset BerlekampMasseyBCHForney
+
+/-- Roth, Problem 6.2, with `a` a root of `X ^ 4 + X + 1`. The received word `y` and the word `e` of
+weight two have the same four syndrome entries, so `e` is the error, and its locator and evaluator
+are as shown. -/
+example {F : Type*} [Field F] [DecidableEq F] [CharP F 2] {a : F} (ha : a ^ 4 = 1 + a) :
+    let x : Fin 15 → F := fun i => a ^ (i : ℕ)
+    let y : Fin 15 → F := ![a, a, a ^ 2, a ^ 2, a ^ 4, a ^ 5, a ^ 6, a ^ 7, a ^ 8, a ^ 9, a ^ 10,
+      a ^ 11, a ^ 12, a ^ 13, a ^ 14]
+    let e : Fin 15 → F := Pi.single 0 (1 + a) + Pi.single 3 (a ^ 2 + a ^ 3)
+    let S : Fin 4 → F := ![1 + a + a ^ 2 + a ^ 3, 1 + a ^ 3, a ^ 2 + a ^ 3, a]
+    (∀ j : Fin 4, ∑ i, y i * x i ^ (j : ℕ) = S j ∧ ∑ i, e i * x i ^ (j : ℕ) = S j) ∧
+      grsErrorPair x 1 e =
+        ⟨1 + C (1 + a ^ 3) * X + C (a ^ 3) * X ^ 2,
+          C (1 + a + a ^ 2 + a ^ 3) + C (1 + a + a ^ 2) * X⟩ := by
+  intro x y e S
+  have h2 : (2 : F) = 0 := CharTwo.two_eq_zero
+  have h5 : a ^ 5 = a + a ^ 2 := by linear_combination a * ha
+  have h6 : a ^ 6 = a ^ 2 + a ^ 3 := by linear_combination a ^ 2 * ha
+  have h7 : a ^ 7 = 1 + a + a ^ 3 := by linear_combination (a ^ 3 + 1) * ha
+  have h8 : a ^ 8 = 1 + a ^ 2 := by linear_combination a * h7 + ha + a * h2
+  have h9 : a ^ 9 = a + a ^ 3 := by linear_combination a * h8
+  have h10 : a ^ 10 = 1 + a + a ^ 2 := by linear_combination a * h9 + ha
+  have h11 : a ^ 11 = a + a ^ 2 + a ^ 3 := by linear_combination a * h10
+  have h12 : a ^ 12 = 1 + a + a ^ 2 + a ^ 3 := by linear_combination a * h11 + ha
+  have h13 : a ^ 13 = 1 + a ^ 2 + a ^ 3 := by linear_combination a * h12 + ha + a * h2
+  have h14 : a ^ 14 = 1 + a ^ 3 := by linear_combination a * h13 + ha + a * h2
+  have h15 : a ^ 15 = 1 := by linear_combination a * h14 + ha + a * h2
+  have hm (n : ℕ) (h : 15 ≤ n) : a ^ n = a ^ (n - 15) := by
+    rw [← Nat.sub_add_cancel h, pow_add, h15, mul_one, Nat.add_sub_cancel]
+  refine ⟨fun j => ⟨?_, ?_⟩, ?_⟩
+  · fin_cases j <;> simp [y, x, S, Fin.sum_univ_succ, ← pow_mul, ← pow_add] <;>
+      simp (disch := decide) only [hm, Nat.reduceSub, pow_zero, pow_one, ha, h5, h6, h7, h8, h9,
+        h10, h11, h12, h13, h14]
+    · linear_combination (3 + 4 * a + 4 * a ^ 2 + 3 * a ^ 3) * h2
+    · linear_combination (3 + 5 * a + 4 * a ^ 2 + 3 * a ^ 3) * h2
+    · linear_combination (3 + 3 * a + 3 * a ^ 2 + 5 * a ^ 3) * h2
+    · linear_combination (3 + 4 * a + 4 * a ^ 2 + 4 * a ^ 3) * h2 + ha
+  · have he : ∑ i, e i * x i ^ (j : ℕ) = (1 + a) + (a ^ 2 + a ^ 3) * (a ^ 3) ^ (j : ℕ) := by
+      simp [e, x, add_mul, sum_add_distrib, Pi.single_apply]
+    rw [he]
+    fin_cases j <;> simp [S]
+    · ring
+    · linear_combination h5 + h6 + (a + a ^ 2) * h2
+    · linear_combination h8 + h9 + (1 + a) * h2
+    · linear_combination h11 + h12 + (1 + a + a ^ 2 + a ^ 3) * h2
+  · have h0 : a ≠ 0 := fun h => by simp [h] at h15
+    have e0 : e 0 = 1 + a := by simp [e]
+    have e3 : e 3 = a ^ 2 + a ^ 3 := by simp [e]
+    have h1 : 1 + a ≠ 0 := ha ▸ pow_ne_zero 4 h0
+    have h3 : a ^ 2 + a ^ 3 ≠ 0 := h6 ▸ pow_ne_zero 6 h0
+    have hs : (univ.filter fun i => e i ≠ 0) = {0, 3} := by
+      ext i
+      fin_cases i <;> simp [e, h1, h3]
+    simp only [grsErrorPair, bchErrorLocator, bchErrorEvaluator, mul_one, hs, bchEvaluatorOn,
+      bchLocatorOn, RecurrencePair.mk.injEq]
+    have x3 : x 3 = a ^ 3 := rfl
+    have x0 : x 0 = 1 := pow_zero a
+    constructor
+    · rw [prod_pair (by decide), x0, x3]
+      simp only [map_add, map_one, CharTwo.sub_eq_add]
+      ring
+    · rw [sum_pair (by decide), show ({0, 3} : Finset (Fin 15)).erase 0 = {3} by decide,
+        show ({0, 3} : Finset (Fin 15)).erase 3 = {0} by decide, prod_singleton, prod_singleton,
+        e0, e3, x0, x3]
+      have hC := congrArg C h6
+      have hC4 := congrArg C ha
+      have h2C : (2 : F[X]) = 0 := CharTwo.two_eq_zero
+      simp only [map_add, map_one, map_pow, pow_zero, mul_one, CharTwo.sub_eq_add] at hC hC4 ⊢
+      linear_combination X * hC4 + (C a ^ 3 * X) * h2C
+
+-- One error at position 0 and an erasure at position 1 that carries the correct value: Euclid's
+-- algorithm finds the locator of the error from three checks.
+example :
+    let loc : Fin 4 → ZMod 7 := ![1, 2, 3, 4]
+    let S := (bchLocatorOn loc {1} * bchSyndromePrefix loc 0 3 ![5, 0, 0, 0]) %ₘ (X ^ 3)
+    let z := Cslib.PolynomialEuclid.row (X ^ 3) S
+      (Cslib.PolynomialEuclid.stopIndex (X ^ 3) S 2 + 1)
+    ∃ a : ZMod 7, a ≠ 0 ∧ 1 - X = C a * z.t := by
+  intro loc S z
+  obtain ⟨-, a, ha, h, -⟩ := grs_errorErasure_euclid (loc := loc) (v := 1) (c := 0)
+    (e := ![5, 0, 0, 0]) (r := 3) (J := {0}) (K := {1})
+    (Function.Injective.injOn (by decide))
+    (Submodule.zero_mem _) (by decide) (by decide) (by decide) (by decide) (by decide)
+  refine ⟨a, ha, ?_⟩
+  simpa [loc, bchLocatorOn, S, z] using h
+
+-- The modified syndrome detects an error at a zero locator, whatever positions are erased.
+example (K : Finset (Fin 3)) :
+    (bchLocatorOn ![0, 1, 2] K *
+      bchSyndromePrefix ![0, 1, 2] 0 1 ((0 + ![3, 0, 0]) * 1)) %ₘ (X ^ 1) ≠ (0 : (ZMod 7)[X]) :=
+  fun h => absurd ((grs_modifiedSyndrome_eq_zero_iff
+    (Function.Injective.injOn (by decide)) (by simp)
+    (Submodule.zero_mem _) K (by decide)).mp h) (by decide)
+
+end RothChapterSix
 
 end CslibFrontierTests.Code

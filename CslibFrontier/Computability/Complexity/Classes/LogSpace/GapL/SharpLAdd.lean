@@ -439,7 +439,7 @@ private theorem runsInSpace_alternative
               rw [hidx0, runPath_zero]
               rfl
         _ = k := by simp
-    exact hsp.trans (h₀.numTapes_le.trans (le_max_left _ _))
+    exact hsp.trans (h₀.le.trans (le_max_left _ _))
   | succ m =>
     have hst0 : (M₀.alternative M₁).toNTM.Step (p.toRunPath 0) (p.toRunPath ⟨1, by omega⟩) :=
       p.toRunPath.step ⟨0, by omega⟩

@@ -20,17 +20,16 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.Eras
 import CslibFrontier.Crypto.Protocols.UC.PPT.AdaptiveHybridSim
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Replacing an adaptive secure channel with `bhOTPChannelSampled` under an erasing outer protocol
 
 Original results in the library's single-session, pull-only snapshot erasing adaptive UC word model
-(background context: `#8377`, `#10559`, `#10521`; not Canetti's ITM UC model [Canetti2020] and not
-write-once non-erasing storage). Mirrors `UCAdaptiveOTPChannel.ErasingComposition` for the
-fair-coin sampled protocol `bhOTPChannelSampled` and simulator `bhOTPSimSampled`, and closes the
-composed-simulator strict-PPT gap noted in `ErasingComposition`.
+(not Canetti's ITM UC model [Canetti2020] and not write-once non-erasing storage). Mirrors
+`UCAdaptiveOTPChannel.ErasingComposition` for the fair-coin sampled protocol `bhOTPChannelSampled`
+and simulator `bhOTPSimSampled`, and closes the composed-simulator strict-PPT gap noted in
+`ErasingComposition`.
 
 * **Pointwise DDH reduction (`+ 5 / 2 ^ κ`):**
   `bhOTPSimSampled` answers a repeated `.corrupt i` from its own state without querying
@@ -56,6 +55,8 @@ composed-simulator strict-PPT gap noted in `ErasingComposition`.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.eval_adaptiveExec_compose_fsmt_bhOTPSimSampled`:
+  exact ideal-world regrouping of the composed execution for view-stable outer protocols.
 * `Cslib.Crypto.Protocols.UC.advantage_composeAdaptive_bhOTPChannelSampled_fsmt_le_ddh`:
   pointwise `DDH + 5 / 2 ^ κ` reduction with no call-bound or efficiency hypotheses.
 * `Cslib.Crypto.Protocols.UC.close_composeAdaptive_bhOTPChannelSampled_fsmt_of_ddh`:
@@ -92,7 +93,11 @@ variable {In Out NetQ NetR View AdvQ AdvR : Type}
 
 /-! ### Exact regrouping -/
 
-private theorem eval_adaptiveExec_compose_fsmt_bhOTPSimSampled
+/-- Exact ideal-world regrouping: for a view-stable outer hybrid protocol `ρ`, running
+`composeAdaptive ρ (fsmtGroupAdaptive F d)` against the lifted `bhOTPSimSampled` has the same output
+law as running `fsmtGroupAdaptive F d` against `bhOTPSimSampled` with `ρ` absorbed into the
+environment. No `AdaptiveAdversary.CorruptSync` or call-bound hypothesis is needed. -/
+theorem eval_adaptiveExec_compose_fsmt_bhOTPSimSampled
     (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc) (C₀ : ℕ → Finset (Fin 2))
     (hview : ρ.ViewStableOnCorrupt)
     (E : AdaptiveEnvironment 2 In Out
@@ -214,96 +219,6 @@ theorem close_composeAdaptive_bhOTPChannelSampled_fsmt_of_ddh
 
 /-! ### Strict-PPT and reply-boundedness certification of the composed simulator -/
 
-private noncomputable def bhStdNetPort :
-    WordPort (AdaptiveNetQ 2 SmtInput BHNetQ) (AdaptiveNetR (List Bool) BHNetR BHView) :=
-  WordPort.adaptiveNet smtParty bhNetPort bhViewDecoder
-
-private theorem bhStdNetPort_reply (r : AdaptiveNetR (List Bool) BHNetR BHView) :
-    bhStdNetPort.reply r = bhAdaptiveNetPort.reply r := by
-  rcases r with _ | (_ | _) | _ <;> rfl
-
-private noncomputable def bhStdToFinQuery (w : List Bool) : List Bool :=
-  if w.headD false && !w.tail.headD false then
-    true :: false :: encFinEnum (Fin 2) ((Decoder.finite (Fin 2)).decode w.tail.tail)
-  else w
-
-private theorem bhStdToFinQuery_decode (w : List Bool) :
-    bhAdaptiveNetPort.queryDecoder.decode (bhStdToFinQuery w) =
-      bhStdNetPort.queryDecoder.decode w := by
-  have hcorrupt (u : List Bool) : bhAdaptiveNetPort.queryDecoder.decode
-      (true :: false :: encFinEnum (Fin 2) ((Decoder.finite (Fin 2)).decode u)) =
-      .corrupt ((Decoder.finite (Fin 2)).decode u) :=
-    congrArg AdaptiveNetQ.corrupt ((WordPort.finDecoder 2).decode_enc _)
-  rcases w with _ | ⟨_ | _, _ | ⟨_ | _, u⟩⟩
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · exact hcorrupt []
-  · exact hcorrupt u
-  · rfl
-
-private theorem computable_bhStdToFinQuery :
-    ComputableInPolyTime bhStdToFinQuery encBits encBits := by
-  have _ := (Decoder.finite (Fin 2)).computableInPolyTime
-  have _ : ComputableInPolyTime (encFinEnum (Fin 2)) (encFinite (Fin 2)) encBits := .of_finite _
-  realize_ppt [bhStdToFinQuery]
-
-private theorem bhOTPSimSampled_isReplyBounded_std (F : DecodablePrimeOrderGroupFamily)
-    {d : ℕ → F.Desc} (C₀ : ℕ → Finset (Fin 2))
-    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ)) :
-    Machine.IsReplyBounded (n := 0) (fun κ _ => (bhOTPSimSampled F d C₀).machine κ)
-      (WordInterface.net fsmtAdaptiveNetPort) (WordInterface.net bhStdNetPort) := by
-  obtain ⟨b, hb, hle⟩ := bhOTPSimSampled_isReplyBounded F C₀ hB
-  exact ⟨b, hb, fun p q s x hx =>
-    (congrArg List.length (bhStdNetPort_reply x.1)).trans_le (hle p q s x hx)⟩
-
-private theorem exists_bhOTPSimSampled_cert_boundedState_std (F : DecodablePrimeOrderGroupFamily)
-    {d : ℕ → F.Desc} {C₀ : ℕ → Finset (Fin 2)}
-    (hd : ComputableInPolyTime d encUnary F.encDesc)
-    (hC₀ : ComputableInPolyTime C₀ encUnary (encFinite (Finset (Fin 2)))) :
-    ∃ (cert : PPTCertificate (n := 0) (fun κ _ => (bhOTPSimSampled F d C₀).machine κ)
-        (WordInterface.net (WordPort.adaptiveNet smtParty smtBack (Decoder.option Decoder.bits)))
-        (WordInterface.net bhStdNetPort))
-      (B : PPTParam 0 → ℕ),
-      PolyBounded (fun p => (encPPTParam 0 p).length) B ∧
-      ∀ (p : PPTParam 0) q s
-        (y : AdaptiveNetR (List Bool) BHNetR BHView ×
-          ((bhOTPSimSampled F d C₀).machine p.secParam).State),
-        y ∈ OracleComp.support (ProbOracleComp.lowerWith
-          (WordInterface.net (WordPort.adaptiveNet smtParty smtBack (Decoder.option Decoder.bits)))
-          p.replyBound ((((bhOTPSimSampled F d C₀).machine p.secParam).handle q).run s)) →
-        ((cert.codec p.secParam p.corrupted).enc y.2).length ≤
-          max (B p) ((cert.codec p.secParam p.corrupted).enc s).length := by
-  obtain ⟨cert, B, hB, hstate⟩ := exists_bhOTPSimSampled_cert_boundedState F hd hC₀
-  have _ := computable_bhStdToFinQuery
-  let Call := PPTParam 0 × ((WordInterface.net bhStdNetPort).Channel × List Bool) × List Bool
-  have hprep : ComputableInPolyTime (fun ((p, (_, w), st) : Call) =>
-        (p, ((), bhStdToFinQuery w), st))
-      (encHandlerCall (encPPTParam 0) (encFinite (WordInterface.net bhStdNetPort).Channel) encBits)
-      (encHandlerCall (encPPTParam 0)
-        (encFinite (WordInterface.net bhAdaptiveNetPort).Channel) encBits) := by
-    realize_ppt [encHandlerCall]
-  refine ⟨{
-    codec := cert.codec
-    init := cert.init
-    normalize := cert.normalize
-    handle := (cert.handle.preprocess hprep).of_eq fun z => by
-      dsimp only [wordHandle, WordInterface.net, fsmtAdaptiveNetPort]
-      rw [bhStdToFinQuery_decode]
-      exact congrArg (fun f => f <$> _) (funext fun r => Prod.ext (bhStdNetPort_reply r.1).symm rfl)
-    growth := fun p w => cert.growth p (bhStdToFinQuery w)
-    growth_poly := cert.growth_poly.comp
-      ((ComputableInPolyTime.fst (encPPTParam 0) encBits).prod
-        (computable_bhStdToFinQuery.comp
-          (ComputableInPolyTime.snd (encPPTParam 0) encBits))).polyBounded_length
-    preserve := fun p req s res hres =>
-      cert.preserve p ((), bhStdToFinQuery req.2) s res (by
-        dsimp only [wordHandle, WordInterface.net, fsmtAdaptiveNetPort] at hres ⊢
-        rw [bhStdToFinQuery_decode]
-        simpa [bhStdNetPort_reply] using hres)
-  }, B, hB, hstate⟩
-
 /-- Global reply-length bound for `adaptiveHybridSim .adaptive C₀ (bhOTPSimSampled F d C₀)` over
 the composed adaptive routed network ports, requiring only
 `PolynomiallyBounded fun κ => F.elemLenBound (d κ)` (no computability hypothesis on `d` or `C₀`). -/
@@ -322,7 +237,7 @@ theorem adaptiveHybridSim_bhOTPSimSampled_isReplyBounded
         (WordPort.sum raw (WordPort.sum smtParty bhNetPort))
         (adaptiveHybridViewDecoder dView bhViewDecoder))) :=
   Machine.IsReplyBounded.adaptiveHybridSim .adaptive party raw C₀
-    (bhOTPSimSampled_isReplyBounded_std F C₀ hB)
+    (bhOTPSimSampled_isReplyBounded_adaptiveNet F C₀ hB)
 
 /-- Uniform strict-PPT certificate for `adaptiveHybridSim .adaptive C₀ (bhOTPSimSampled F d C₀)`
 whenever `d` and `C₀` are computable in polynomial time from unary `κ`. -/
@@ -338,7 +253,7 @@ theorem adaptiveHybridSim_bhOTPSimSampled_isPPT
         (adaptiveHybridViewDecoder dView (Decoder.option Decoder.bits)))
       (WordPort.adaptiveNet party (WordPort.sum raw (WordPort.sum smtParty bhNetPort))
         (adaptiveHybridViewDecoder dView bhViewDecoder)) := by
-  obtain ⟨certS, B, hB, hstate⟩ := exists_bhOTPSimSampled_cert_boundedState_std F hd hC₀
+  obtain ⟨certS, B, hB, hstate⟩ := exists_bhOTPSimSampled_cert_boundedState_adaptiveNet F hd hC₀
   obtain ⟨cert', -, -, -⟩ :=
     exists_adaptiveHybridSim_cert_boundedState .adaptive party raw hC₀ certS B hB hstate
   exact ⟨cert'⟩
@@ -360,7 +275,7 @@ theorem isPPT_compAdaptiveSim_adaptiveHybridSim_bhOTPSimSampled
       (adaptiveHybridSim .adaptive A.initial (bhOTPSimSampled F d A.initial)) A).IsPPT
       (WordPort.adaptiveNet party (WordPort.sum raw (WordPort.sum smtParty smtBack))
         (adaptiveHybridViewDecoder dView (Decoder.option Decoder.bits))) control := by
-  obtain ⟨certS, B, hB, hstate⟩ := exists_bhOTPSimSampled_cert_boundedState_std F hd hC₀
+  obtain ⟨certS, B, hB, hstate⟩ := exists_bhOTPSimSampled_cert_boundedState_adaptiveNet F hd hC₀
   obtain ⟨cert', B', hB', hstate'⟩ :=
     exists_adaptiveHybridSim_cert_boundedState .adaptive party raw hC₀ certS B hB hstate
   have hrb := adaptiveHybridSim_bhOTPSimSampled_isReplyBounded F A.initial

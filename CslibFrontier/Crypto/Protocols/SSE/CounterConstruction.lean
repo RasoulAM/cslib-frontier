@@ -38,8 +38,9 @@ without Sophos's `O(1)` trapdoor-permutation compression, in two models:
   `(UpdateKind, Id)` payloads into a finite additive mask group.
 * `Cslib.Crypto.Protocols.SSE.CounterEntry`, `CounterToken`, `CounterServerState`,
   `CounterIdealClientState`, `CounterPRFClientState`: encrypted table and client state structures.
-* `Cslib.Crypto.Protocols.SSE.counterIdealSSE`, `counterForwardLeakage`, `counterSSESimulator`:
-  idealized uniform-tag/one-time-pad forward-private dynamic SSE and its explicit simulator.
+* `Cslib.Crypto.Protocols.SSE.counterIdealSSE`, `counterForwardLeakage`, `counterSSESimulator`,
+  `counterDetEval`, `counterDetEvalImpl`: idealized uniform-tag/one-time-pad forward-private
+  dynamic SSE, its explicit simulator, and its verified incremental deterministic evaluator.
 * `Cslib.Crypto.Protocols.SSE.counterPRFSSE`, `counterSSEPRFReduction`, `counterPRFEvalOps`,
   `counterPRFCorrectnessAdv`: PRF-derived dynamic SSE and its explicit finite-PRF distinguishers
   for forward privacy and correctness.
@@ -49,7 +50,8 @@ without Sophos's `O(1)` trapdoor-permutation compression, in two models:
 * `Cslib.Crypto.Protocols.SSE.counterIdealSSE_advantage_eq_zero`,
   `Cslib.Crypto.Protocols.SSE.counterIdealSSE_forwardPrivate`: exact `Game.advantage = 0`
   adaptive forward privacy in the uniform-tag/OTP model for arbitrary initial databases.
-* `Cslib.Crypto.Protocols.SSE.counterDetEval_eq_evalResults_of_inj`,
+* `Cslib.Crypto.Protocols.SSE.counterDetEval_eq_counterDetEvalImpl`,
+  `Cslib.Crypto.Protocols.SSE.counterDetEval_eq_evalResults_of_inj`,
   `Cslib.Crypto.Protocols.SSE.counterIdealSSE_evalOps_eq_counterDetEval`,
   `Cslib.Crypto.Protocols.SSE.counterIdealSSE_correctness_failure_le`,
   `Cslib.Crypto.Protocols.SSE.counterIdealSSE_correct_of_size_add_numUpdates_le_one`: deterministic
@@ -481,6 +483,424 @@ private lemma evalCounterSearch_of_nodup {Id Tag Mask : Type} [DecidableEq Id] [
       beq_false_of_ne (Ne.symm (hmem tok List.mem_cons_self))
     simp only [List.foldl_cons, applyCounterToken, List.find?_cons, hne]
     exact ih _ fun t ht => hmem t (List.mem_cons_of_mem _ ht)
+
+private structure CounterKwState (Id Tag Mask : Type) where
+  initTokens : List (CounterToken Tag Mask)
+  revAdded : List (CounterToken Tag Mask)
+  cachedDocs : Option (Finset Id)
+
+private def CounterKwState.allTokens {Id Tag Mask : Type} (ks : CounterKwState Id Tag Mask) :
+    List (CounterToken Tag Mask) :=
+  ks.initTokens ++ ks.revAdded.reverse
+
+private structure CounterStepState (W Id Tag Mask : Type) where
+  table : List (CounterEntry Tag Mask)
+  seenTags : Array Tag
+  kwArr : Array (W × CounterKwState Id Tag Mask)
+
+private def applyUpdateDoc {Id : Type} [DecidableEq Id] (kind : UpdateKind) (ind : Id)
+    (acc : Finset Id) : Finset Id :=
+  match kind with
+  | .add => insert ind acc
+  | .del => acc.erase ind
+
+private def pushTokenTags {Tag Mask : Type} (arr : Array Tag) :
+    List (CounterToken Tag Mask) → Array Tag
+  | [] => arr
+  | t :: rest => pushTokenTags (arr.push t.tag) rest
+
+private lemma mem_pushTokenTags {Tag Mask : Type} (arr : Array Tag)
+    (toks : List (CounterToken Tag Mask)) (x : Tag) :
+    x ∈ (pushTokenTags arr toks).toList ↔ x ∈ arr.toList ∨ ∃ t ∈ toks, t.tag = x := by
+  induction toks generalizing arr with
+  | nil => simp [pushTokenTags]
+  | cons t rest ih =>
+    simp only [pushTokenTags, ih, Array.toList_push, List.mem_append, List.mem_cons,
+      List.not_mem_nil, or_false]
+    constructor
+    · rintro ((hx | rfl) | ⟨t', ht', rfl⟩)
+      · exact Or.inl hx
+      · exact Or.inr ⟨t, Or.inl rfl, rfl⟩
+      · exact Or.inr ⟨t', Or.inr ht', rfl⟩
+    · rintro (hx | ⟨t', rfl | ht', rfl⟩)
+      · exact Or.inl (Or.inl hx)
+      · exact Or.inl (Or.inr rfl)
+      · exact Or.inr ⟨t', ht', rfl⟩
+
+private lemma applyCounterToken_head {Id Tag Mask : Type} [DecidableEq Id] [DecidableEq Tag]
+    [AddCommGroup Mask] (codec : PayloadCodec Id Mask) (table : List (CounterEntry Tag Mask))
+    (kind : UpdateKind) (ind : Id) (p : Tag × Mask) (acc : Finset Id) :
+    applyCounterToken codec (⟨p.1, p.2 + codec.encode kind ind⟩ :: table) acc ⟨p.1, p.2⟩ =
+      applyUpdateDoc kind ind acc := by
+  cases kind <;> simp [applyCounterToken, applyUpdateDoc, codec.decode_encode]
+
+private def counterSearchStep {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    (cSt₀ : CounterIdealClientState W Tag Mask) (st : CounterStepState W Id Tag Mask) (w : W) :
+    Finset Id × CounterStepState W Id Tag Mask :=
+  match st.kwArr.findFinIdx? fun q => decide (q.1 = w) with
+  | some idx =>
+    let ks := st.kwArr[idx.val].2
+    match ks.cachedDocs with
+    | some d => (d, st)
+    | none =>
+      let d := evalCounterSearch codec st.table ks.allTokens
+      (d, { st with
+        kwArr := st.kwArr.set idx.val (w, { ks with cachedDocs := some d }) idx.isLt })
+  | none =>
+    let initToks := cSt₀.entries w
+    let d := evalCounterSearch codec st.table initToks
+    (d, { st with
+      seenTags := pushTokenTags st.seenTags initToks
+      kwArr := st.kwArr.push (w, ⟨initToks, [], some d⟩) })
+
+private def counterUpdateArr {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    (cSt₀ : CounterIdealClientState W Tag Mask) (st₁ : CounterStepState W Id Tag Mask)
+    (kind : UpdateKind) (w : W) (ind : Id) (p : Tag × Mask) :
+    CounterStepState W Id Tag Mask :=
+  let tok : CounterToken Tag Mask := ⟨p.1, p.2⟩
+  match st₁.kwArr.findFinIdx? fun q => decide (q.1 = w) with
+  | some idx =>
+    let ks := st₁.kwArr[idx.val].2
+    let ks' : CounterKwState Id Tag Mask :=
+      { ks with
+        revAdded := tok :: ks.revAdded
+        cachedDocs := ks.cachedDocs.map (applyUpdateDoc kind ind) }
+    { st₁ with kwArr := st₁.kwArr.set idx.val (w, ks') idx.isLt }
+  | none =>
+    let initToks := cSt₀.entries w
+    let cached := if initToks.isEmpty then some (applyUpdateDoc kind ind ∅) else none
+    ⟨st₁.table, pushTokenTags st₁.seenTags initToks, st₁.kwArr.push (w, ⟨initToks, [tok], cached⟩)⟩
+
+private def counterUpdateStep {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    (cSt₀ : CounterIdealClientState W Tag Mask) (st : CounterStepState W Id Tag Mask)
+    (kind : UpdateKind) (w : W) (ind : Id) (p : Tag × Mask) :
+    CounterStepState W Id Tag Mask :=
+  let entry : CounterEntry Tag Mask := ⟨p.1, p.2 + codec.encode kind ind⟩
+  let collided := st.seenTags.any fun t => decide (t = p.1)
+  let seenTags₁ := if collided then st.seenTags else st.seenTags.push p.1
+  let kwArr₁ :=
+    if collided then st.kwArr.map fun q => (q.1, { q.2 with cachedDocs := none })
+    else st.kwArr
+  counterUpdateArr cSt₀ ⟨entry :: st.table, seenTags₁, kwArr₁⟩ kind w ind p
+
+private def counterDetEvalGo {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    {total : ℕ} (draws : Fin total → Tag × Mask) (cSt₀ : CounterIdealClientState W Tag Mask) :
+    (ops : List (SSEOp W Id)) → (idx : ℕ) → (idx + numUpdates ops = total) →
+      CounterStepState W Id Tag Mask → List (Option (Finset Id)) → List (Option (Finset Id))
+  | [], _, _, _, acc => acc.reverse
+  | .search w :: rest, idx, hidx, st, acc =>
+    let (res, st') := counterSearchStep codec cSt₀ st w
+    counterDetEvalGo codec draws cSt₀ rest idx hidx st' (some res :: acc)
+  | .update kind w ind :: rest, idx, hidx, st, acc =>
+    have hlt : idx < total := by
+      simp only [numUpdates] at hidx
+      omega
+    have hidx' : idx + 1 + numUpdates rest = total := by
+      simp only [numUpdates] at hidx
+      omega
+    let st' := counterUpdateStep codec cSt₀ st kind w ind (draws ⟨idx, hlt⟩)
+    counterDetEvalGo codec draws cSt₀ rest (idx + 1) hidx' st' (none :: acc)
+
+private structure CounterEvalInv {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    (cSt₀ cSt : CounterIdealClientState W Tag Mask) (st : CounterStepState W Id Tag Mask) : Prop
+    where
+  nodup : ∀ (i j : ℕ) (hi : i < st.kwArr.size) (hj : j < st.kwArr.size),
+    st.kwArr[i].1 = st.kwArr[j].1 → i = j
+  entries_hit : ∀ (i : ℕ) (hi : i < st.kwArr.size),
+    cSt.entries st.kwArr[i].1 = st.kwArr[i].2.allTokens
+  entries_miss : ∀ w, (∀ (i : ℕ) (hi : i < st.kwArr.size), st.kwArr[i].1 ≠ w) →
+    cSt.entries w = cSt₀.entries w
+  seen_kw : ∀ (i : ℕ) (hi : i < st.kwArr.size), ∀ t ∈ st.kwArr[i].2.allTokens,
+    t.tag ∈ st.seenTags.toList
+  cache_ok : ∀ (i : ℕ) (hi : i < st.kwArr.size), ∀ d, st.kwArr[i].2.cachedDocs = some d →
+    d = evalCounterSearch codec st.table st.kwArr[i].2.allTokens
+
+private lemma counterEvalInv_set {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] {codec : PayloadCodec Id Mask}
+    {cSt₀ cSt cSt' : CounterIdealClientState W Tag Mask} {st : CounterStepState W Id Tag Mask}
+    {idx : Fin st.kwArr.size} {w : W} {ks' : CounterKwState Id Tag Mask}
+    (hinv : CounterEvalInv codec cSt₀ cSt st) (hidx : st.kwArr[idx.val].1 = w)
+    (hother : ∀ w', w' ≠ w → cSt'.entries w' = cSt.entries w')
+    (hent : cSt'.entries w = ks'.allTokens)
+    (hseen : ∀ t ∈ ks'.allTokens, t.tag ∈ st.seenTags.toList)
+    (hcache : ∀ d, ks'.cachedDocs = some d → d = evalCounterSearch codec st.table ks'.allTokens) :
+    CounterEvalInv codec cSt₀ cSt' { st with kwArr := st.kwArr.set idx.val (w, ks') idx.isLt } := by
+  have hkey : ∀ (i : ℕ) (hi : i < st.kwArr.size),
+      ((st.kwArr.set idx.val (w, ks') idx.isLt)[i]'(by simp [hi])).1 = st.kwArr[i].1 :=
+    fun i hi => by
+      by_cases heq : i = idx.val
+      · subst heq
+        simp [hidx]
+      · simp [Array.getElem_set, Ne.symm heq]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro i j hi hj hij
+    simp only [Array.size_set] at hi hj
+    exact hinv.nodup i j hi hj (by rwa [hkey i hi, hkey j hj] at hij)
+  · intro i hi
+    simp only [Array.size_set] at hi
+    by_cases heq : i = idx.val
+    · subst heq
+      simpa using hent
+    · have hne : st.kwArr[i].1 ≠ w := fun hw =>
+        heq (hinv.nodup i idx.val hi idx.isLt (hw.trans hidx.symm))
+      simpa [Array.getElem_set, Ne.symm heq, hother _ hne] using hinv.entries_hit i hi
+  · intro w' hw'
+    have hne : w' ≠ w := fun hw => by
+      have h0 := hw' idx.val (by simp [idx.isLt])
+      simp [hw] at h0
+    rw [hother w' hne]
+    exact hinv.entries_miss w' fun i hi => by
+      have h0 := hw' i (by simp [hi])
+      rwa [hkey i hi] at h0
+  · intro i hi t ht
+    simp only [Array.size_set] at hi
+    by_cases heq : i = idx.val
+    · subst heq
+      exact hseen t (by simpa using ht)
+    · exact hinv.seen_kw i hi t (by simpa [Array.getElem_set, Ne.symm heq] using ht)
+  · intro i hi d hd
+    simp only [Array.size_set] at hi
+    by_cases heq : i = idx.val
+    · subst heq
+      simpa using hcache d (by simpa using hd)
+    · simpa [Array.getElem_set, Ne.symm heq] using
+        hinv.cache_ok i hi d (by simpa [Array.getElem_set, Ne.symm heq] using hd)
+
+private lemma CounterEvalInv.findFinIdx?_some {W Id Tag Mask : Type} [DecidableEq W]
+    [DecidableEq Id] [DecidableEq Tag] [AddCommGroup Mask] {codec : PayloadCodec Id Mask}
+    {cSt₀ cSt : CounterIdealClientState W Tag Mask} {st : CounterStepState W Id Tag Mask}
+    {w : W} {idx : Fin st.kwArr.size}
+    (hinv : CounterEvalInv codec cSt₀ cSt st)
+    (hf : (st.kwArr.findFinIdx? fun q => decide (q.1 = w)) = some idx) :
+    st.kwArr[idx.val].1 = w ∧ cSt.entries w = st.kwArr[idx.val].2.allTokens := by
+  have hidx : st.kwArr[idx.val].1 = w :=
+    of_decide_eq_true (Array.findFinIdx?_eq_some_iff.mp hf).1
+  exact ⟨hidx, hidx ▸ hinv.entries_hit idx.val idx.isLt⟩
+
+private lemma CounterEvalInv.findFinIdx?_none {W Id Tag Mask : Type} [DecidableEq W]
+    [DecidableEq Id] [DecidableEq Tag] [AddCommGroup Mask] {codec : PayloadCodec Id Mask}
+    {cSt₀ cSt : CounterIdealClientState W Tag Mask} {st : CounterStepState W Id Tag Mask}
+    {w : W} (hinv : CounterEvalInv codec cSt₀ cSt st)
+    (hf : (st.kwArr.findFinIdx? fun q => decide (q.1 = w)) = none) :
+    (∀ (i : ℕ) (hi : i < st.kwArr.size), st.kwArr[i].1 ≠ w) ∧
+      cSt.entries w = cSt₀.entries w := by
+  have hne : ∀ (i : ℕ) (hi : i < st.kwArr.size), st.kwArr[i].1 ≠ w := fun i hi h =>
+    (Array.findFinIdx?_eq_none_iff.mp hf) st.kwArr[i] (Array.getElem_mem hi) (decide_eq_true h)
+  exact ⟨hne, hinv.entries_miss w hne⟩
+
+private lemma counterEvalInv_push {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] {codec : PayloadCodec Id Mask}
+    {cSt₀ cSt cSt' : CounterIdealClientState W Tag Mask} {st : CounterStepState W Id Tag Mask}
+    {w : W} {initToks revAdded : List (CounterToken Tag Mask)} {cached : Option (Finset Id)}
+    (hinv : CounterEvalInv codec cSt₀ cSt st)
+    (hne : ∀ (i : ℕ) (hi : i < st.kwArr.size), st.kwArr[i].1 ≠ w)
+    (hother : ∀ w', w' ≠ w → cSt'.entries w' = cSt.entries w')
+    (hent : cSt'.entries w = initToks ++ revAdded.reverse)
+    (hadded : ∀ t ∈ revAdded, t.tag ∈ st.seenTags.toList)
+    (hcache : ∀ d, cached = some d →
+      d = evalCounterSearch codec st.table (initToks ++ revAdded.reverse)) :
+    CounterEvalInv codec cSt₀ cSt'
+      ⟨st.table, pushTokenTags st.seenTags initToks,
+        st.kwArr.push (w, ⟨initToks, revAdded, cached⟩)⟩ := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro i j hi hj hij
+    simp only [Array.size_push] at hi hj
+    by_cases hil : i < st.kwArr.size <;> by_cases hjl : j < st.kwArr.size
+    · exact hinv.nodup i j hil hjl (by
+        simpa [Array.getElem_push_lt hil, Array.getElem_push_lt hjl] using hij)
+    · exact absurd (by simpa [Array.getElem_push_lt hil, show j = st.kwArr.size by omega] using hij)
+        (hne i hil)
+    · exact absurd (by
+        simpa [Array.getElem_push_lt hjl, show i = st.kwArr.size by omega] using hij.symm)
+        (hne j hjl)
+    · omega
+  · intro i hi
+    simp only [Array.size_push] at hi
+    by_cases hil : i < st.kwArr.size
+    · simpa [Array.getElem_push_lt hil, hother _ (hne i hil)] using hinv.entries_hit i hil
+    · simpa [show i = st.kwArr.size by omega, CounterKwState.allTokens] using hent
+  · intro w' hw'
+    have hwne : w' ≠ w := fun hw => by
+      have hlast := hw' st.kwArr.size (by simp)
+      simp [hw] at hlast
+    rw [hother w' hwne]
+    exact hinv.entries_miss w' fun i hi => by
+      simpa [Array.getElem_push_lt hi] using
+        hw' i (by simpa [Array.size_push] using Nat.lt_succ_of_lt hi)
+  · intro i hi t ht
+    simp only [Array.size_push] at hi
+    by_cases hil : i < st.kwArr.size
+    · exact (mem_pushTokenTags _ _ _).mpr
+        (Or.inl (hinv.seen_kw i hil t (by simpa [Array.getElem_push_lt hil] using ht)))
+    · simp only [show i = st.kwArr.size by omega, Array.getElem_push_eq,
+        CounterKwState.allTokens, List.mem_append, List.mem_reverse] at ht
+      exact ht.elim (fun h => (mem_pushTokenTags _ _ _).mpr (Or.inr ⟨t, h, rfl⟩))
+        fun h => (mem_pushTokenTags _ _ _).mpr (Or.inl (hadded t h))
+  · intro i hi d hd
+    simp only [Array.size_push] at hi
+    by_cases hil : i < st.kwArr.size
+    · simpa [Array.getElem_push_lt hil] using
+        hinv.cache_ok i hil d (by simpa [Array.getElem_push_lt hil] using hd)
+    · simpa [show i = st.kwArr.size by omega, CounterKwState.allTokens] using
+        hcache d (by simpa [show i = st.kwArr.size by omega] using hd)
+
+private lemma counterSearchStep_spec {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    {cSt₀ cSt : CounterIdealClientState W Tag Mask} {st : CounterStepState W Id Tag Mask}
+    (hinv : CounterEvalInv codec cSt₀ cSt st) (w : W) :
+    (counterSearchStep codec cSt₀ st w).1 = evalCounterSearch codec st.table (cSt.entries w) ∧
+    (counterSearchStep codec cSt₀ st w).2.table = st.table ∧
+    CounterEvalInv codec cSt₀ cSt (counterSearchStep codec cSt₀ st w).2 := by
+  simp only [counterSearchStep]
+  cases hf : st.kwArr.findFinIdx? fun q => decide (q.1 = w) with
+  | some idx =>
+    dsimp only
+    obtain ⟨hidx, hent⟩ := hinv.findFinIdx?_some hf
+    cases hc : st.kwArr[idx.val].2.cachedDocs with
+    | some d => exact ⟨by rw [hent, hinv.cache_ok idx.val idx.isLt d hc], rfl, hinv⟩
+    | none =>
+      dsimp only
+      refine ⟨by rw [hent], rfl, counterEvalInv_set hinv hidx (fun _ _ => rfl) hent
+        (hinv.seen_kw idx.val idx.isLt) fun d hd => (Option.some.inj hd).symm⟩
+  | none =>
+    dsimp only
+    obtain ⟨hne, hent⟩ := hinv.findFinIdx?_none hf
+    refine ⟨by rw [hent], rfl, counterEvalInv_push hinv hne (fun _ _ => rfl)
+      (by simp [hent]) (by simp) fun d hd => by simp_all⟩
+
+private lemma counterEvalInv_preUpdate {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    {cSt₀ cSt : CounterIdealClientState W Tag Mask} {st : CounterStepState W Id Tag Mask}
+    (hinv : CounterEvalInv codec cSt₀ cSt st) (kind : UpdateKind) (ind : Id) (p : Tag × Mask) :
+    let entry : CounterEntry Tag Mask := ⟨p.1, p.2 + codec.encode kind ind⟩
+    let collided := st.seenTags.any fun t => decide (t = p.1)
+    let seenTags₁ := if collided then st.seenTags else st.seenTags.push p.1
+    let kwArr₁ :=
+      if collided then st.kwArr.map fun q => (q.1, { q.2 with cachedDocs := none })
+      else st.kwArr
+    p.1 ∈ seenTags₁.toList ∧
+      CounterEvalInv codec cSt₀ cSt ⟨entry :: st.table, seenTags₁, kwArr₁⟩ := by
+  dsimp only
+  by_cases hcol : (st.seenTags.any fun t => decide (t = p.1)) = true
+  · obtain ⟨k, hk, htk⟩ := Array.any_eq_true.mp hcol
+    simp only [hcol, ↓reduceIte]
+    refine ⟨(of_decide_eq_true htk) ▸ Array.getElem_mem_toList hk,
+      ⟨fun i j hi hj hij => by
+          simpa using hinv.nodup i j (by simpa using hi) (by simpa using hj) (by simpa using hij),
+        fun i hi => by
+          simpa [CounterKwState.allTokens] using hinv.entries_hit i (by simpa using hi),
+        fun w' hw' => hinv.entries_miss w' fun i hi => by
+          have h0 := hw' i (by simpa using hi)
+          simpa using h0,
+        fun i hi t ht => hinv.seen_kw i (by simpa using hi) t
+          (by simpa [CounterKwState.allTokens] using ht),
+        fun _ _ _ hd => by simp at hd⟩⟩
+  · have hcolF : (st.seenTags.any fun t => decide (t = p.1)) = false := Bool.eq_false_iff.mpr hcol
+    have hpNotMem : p.1 ∉ st.seenTags.toList := fun hm => by
+      obtain ⟨k, hk, heq⟩ := List.mem_iff_getElem.mp hm
+      exact hcol (Array.any_eq_true.mpr ⟨k, by simpa using hk, decide_eq_true (by simpa using heq)⟩)
+    simp only [hcolF, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨by simp, ⟨hinv.nodup, hinv.entries_hit, hinv.entries_miss,
+      fun i hi t ht => by simp [hinv.seen_kw i hi t ht], fun i hi d hd => ?_⟩⟩
+    rw [evalCounterSearch, evalCounterSearch_of_nodup codec st.table _ ∅
+      ⟨p.1, p.2 + codec.encode kind ind⟩ fun t ht heq =>
+        hpNotMem (by simpa [heq] using hinv.seen_kw i hi t ht)]
+    exact hinv.cache_ok i hi d hd
+
+private lemma counterUpdateArr_spec {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    {cSt₀ cSt : CounterIdealClientState W Tag Mask} {st₁ : CounterStepState W Id Tag Mask}
+    {table : List (CounterEntry Tag Mask)} (kind : UpdateKind) (w : W) (ind : Id) (p : Tag × Mask)
+    (htab : st₁.table = ⟨p.1, p.2 + codec.encode kind ind⟩ :: table)
+    (hpMem : p.1 ∈ st₁.seenTags.toList)
+    (hpre : CounterEvalInv codec cSt₀ cSt st₁) :
+    let st' := counterUpdateArr cSt₀ st₁ kind w ind p
+    st'.table = ⟨p.1, p.2 + codec.encode kind ind⟩ :: table ∧
+    CounterEvalInv codec cSt₀ ⟨Function.update cSt.entries w (cSt.entries w ++ [⟨p.1, p.2⟩])⟩
+      st' := by
+  set tok : CounterToken Tag Mask := ⟨p.1, p.2⟩
+  dsimp only [counterUpdateArr]
+  cases hf : st₁.kwArr.findFinIdx? fun q => decide (q.1 = w) with
+  | some idx =>
+    dsimp only
+    obtain ⟨hidx, hent⟩ := hpre.findFinIdx?_some hf
+    refine ⟨htab, counterEvalInv_set hpre hidx (fun _ hne => Function.update_of_ne hne _ _)
+      (by simp [CounterKwState.allTokens, hent, tok]) (fun t ht => ?_) (fun d hd => ?_)⟩
+    · simp only [CounterKwState.allTokens, List.reverse_cons, ← List.append_assoc,
+        List.mem_append, List.mem_singleton] at ht
+      exact ht.elim (fun h => hpre.seen_kw idx.val idx.isLt t (List.mem_append.mpr h))
+        (· ▸ hpMem)
+    · rcases Option.map_eq_some_iff.mp hd with ⟨d₀, hd₀, rfl⟩
+      simp only [CounterKwState.allTokens, List.reverse_cons, ← List.append_assoc,
+        evalCounterSearch, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      rw [← List.foldl_append]
+      change applyUpdateDoc kind ind d₀ = applyCounterToken codec st₁.table
+        (evalCounterSearch codec st₁.table st₁.kwArr[idx.val].2.allTokens) tok
+      rw [← hpre.cache_ok idx.val idx.isLt d₀ hd₀, htab, applyCounterToken_head]
+  | none =>
+    dsimp only
+    obtain ⟨hne, hent⟩ := hpre.findFinIdx?_none hf
+    refine ⟨htab, counterEvalInv_push hpre hne (fun _ h => Function.update_of_ne h _ _)
+      (by simp [hent, tok]) (by simpa [tok] using hpMem) fun d hd => ?_⟩
+    split_ifs at hd with hemp
+    rw [← Option.some.inj hd]
+    simp [List.isEmpty_iff.mp hemp, evalCounterSearch, htab, applyCounterToken_head]
+
+private lemma counterDetEvalGo_eq {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    {total : ℕ} (draws : Fin total → Tag × Mask) (cSt₀ : CounterIdealClientState W Tag Mask)
+    (ops : List (SSEOp W Id)) (idx : ℕ) (hidx : idx + numUpdates ops = total)
+    (cSt : CounterIdealClientState W Tag Mask) (st : CounterStepState W Id Tag Mask)
+    (acc : List (Option (Finset Id))) (hinv : CounterEvalInv codec cSt₀ cSt st) :
+    counterDetEvalGo codec draws cSt₀ ops idx hidx st acc =
+      acc.reverse ++ counterDetEval codec ops
+        (fun i => draws ⟨idx + i.val, by omega⟩) cSt ⟨st.table⟩ := by
+  induction ops generalizing idx cSt st acc with
+  | nil => simp [counterDetEvalGo, counterDetEval]
+  | cons op rest ih =>
+    cases op with
+    | search w =>
+      obtain ⟨hres, htab, hinv'⟩ := counterSearchStep_spec codec hinv w
+      simp only [counterDetEvalGo, counterDetEval, hres]
+      rw [ih idx hidx cSt (counterSearchStep codec cSt₀ st w).2 _ hinv', htab]
+      simp [List.append_assoc]
+    | update kind w ind =>
+      simp only [numUpdates] at hidx
+      obtain ⟨hpMem, hpre⟩ := counterEvalInv_preUpdate codec hinv kind ind (draws ⟨idx, by omega⟩)
+      obtain ⟨htab, hinv'⟩ :=
+        counterUpdateArr_spec codec kind w ind (draws ⟨idx, by omega⟩) rfl hpMem hpre
+      simp only [counterDetEvalGo, counterUpdateStep, counterDetEval]
+      rw [ih (idx + 1) (by omega) _ _ (none :: acc) hinv', htab]
+      have hshift : (fun i : Fin (numUpdates rest) => draws ⟨idx + 1 + i.val, by omega⟩) =
+          (fun i : Fin (numUpdates rest) => draws ⟨idx + i.succ.val, by omega⟩) :=
+        funext fun i => congrArg draws
+          (Fin.ext ((Nat.add_right_comm idx 1 i.val).trans (Nat.add_assoc idx i.val 1)))
+      simp [hshift, List.append_assoc]
+
+/-- Tail-recursive incremental implementation of `counterDetEval` eliminating `entries ++ [tok]`
+list snocs, chained `draws` closures, and repeated full-table search scans on collision-free
+prefixes. -/
+def counterDetEvalImpl {W Id Tag Mask : Type} [DecidableEq W] [DecidableEq Id]
+    [DecidableEq Tag] [AddCommGroup Mask] (codec : PayloadCodec Id Mask)
+    (ops : List (SSEOp W Id)) (draws : Fin (numUpdates ops) → Tag × Mask)
+    (cSt : CounterIdealClientState W Tag Mask) (sSt : CounterServerState Tag Mask) :
+    List (Option (Finset Id)) :=
+  counterDetEvalGo codec draws cSt ops 0 (Nat.zero_add _) ⟨sSt.table, #[], #[]⟩ []
+
+/-- Compiler replacement for `counterDetEval` using `counterDetEvalImpl`. -/
+@[csimp] theorem counterDetEval_eq_counterDetEvalImpl :
+    @counterDetEval = @counterDetEvalImpl := by
+  funext W Id Tag Mask _ _ _ _ codec ops draws cSt sSt
+  have hinv : CounterEvalInv codec cSt cSt ⟨sSt.table, #[], #[]⟩ :=
+    ⟨fun _ _ hi => by simp at hi, fun _ hi => by simp at hi, fun _ _ => rfl,
+      fun _ hi => by simp at hi, fun _ hi => by simp at hi⟩
+  simpa [counterDetEvalImpl] using
+    (counterDetEvalGo_eq codec draws cSt ops 0 (Nat.zero_add _) cSt ⟨sSt.table, #[], #[]⟩ []
+      hinv).symm
 
 /-- **Deterministic collision-free correctness**: whenever the update tags drawn for `ops` are
 pairwise distinct and disjoint from all tags already in `sSt.table`, `counterDetEval` returns the

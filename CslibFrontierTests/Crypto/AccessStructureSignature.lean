@@ -147,6 +147,26 @@ example :
         linearShare (testMsp (ZMod 11)) (k₀ - 7 • Fin.tail v₀) 0 1 (row₀ _ 1) := by
   decide
 
+-- Distribution-level simulation (Theorem 22.14(b) / Lemma 22.15) on unauthorized `{0}` under the
+-- uniform sharing key distribution, contrasted with authorized `{0, 1}` where no kernel vector
+-- with `v 0 = 1` exists.
+example :
+    (Cslib.Probability.PMF.uniformOfFintype (LinearKey (testMsp (ZMod 11)))).map
+        (realView (G := ZMod 11) (testMsp (ZMod 11)) {0} (7 : ZMod 11) (5 : ZMod 11)) =
+      (Cslib.Probability.PMF.uniformOfFintype (LinearKey (testMsp (ZMod 11)))).map
+        (simView (testMsp (ZMod 11)) {0} v₀ (5 : ZMod 11) ((7 : ZMod 11) • (5 : ZMod 11))
+          fun h : ZMod 11 => (7 : ZMod 11) • h) ∧
+    ∀ v : Fin 2 → ZMod 11,
+      ¬ (v 0 = 1 ∧ ∀ i ∈ ({0, 1} : Finset (Fin 3)),
+        Matrix.mulVec ((testMsp (ZMod 11)).matrix i) v = 0) := by
+  refine ⟨map_realView_eq_map_simView (G := ZMod 11) (G' := ZMod 11) (testMsp (ZMod 11))
+      (v := v₀) rfl (fun (i : Fin 3) hi => ?_)
+      (SourceClass.uniformOfFintype_mem_translationInvariant _) (7 : ZMod 11) (5 : ZMod 11),
+    fun v ⟨hv0, hker⟩ =>
+      (testMsp (ZMod 11)).not_accepts_of_exists_nullVector v hv0 hker testMsp_accepts_01⟩
+  rw [Finset.mem_singleton.mp hi]
+  decide
+
 /-! ### Pairing-level boundary over every pairing group family -/
 
 variable (PG : PairingGroupFamily) (d : PG.G₀.Desc) {M : Type} (H : M → PG.G₀.Carrier d)

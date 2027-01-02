@@ -563,7 +563,7 @@ open scoped NNReal
 
 -- Pointwise call bounds, two-regime concrete witnesses, and `ucCompSimBound` composition.
 private theorem stringOT_concrete_and_compose_bounds :
-    ((stringOTProtocol (fun _ => 2) 1 ∅).IsBounded 25) ∧
+    ((stringOTProtocol (fun _ => 2) 1 ∅).IsBounded 2) ∧
     ((stringOTSim (fun _ => 2) 1 {0}).IsBounded 8) ∧
     Computational.ConcreteEmulates
       (Q := RoutedNetQ 2 (OTInput (List Bool)) StringOTCompNetQ)
@@ -581,7 +581,7 @@ private theorem stringOT_concrete_and_compose_bounds :
       (Computational.ConcreteProfile.ofCalls (fun _ => ucCompSimBound 8 1))
       (stringOTProtocol (fun _ => 2)) (fotFixedLen (fun _ => 2)).toProtocol
       (fun _ qZ => qZ) (fun κ _ => (2 : ℝ≥0)⁻¹ ^ (κ + 1)) :=
-  ⟨by simpa using isBounded_stringOTProtocol (fun _ => 2) 1 ∅,
+  ⟨isBounded_stringOTProtocol (fun _ => 2) 1 ∅,
     isBounded_stringOTSim (fun _ => 2) 1 {0},
     stringOT_exact_concreteEmulates (fun _ => 2) (fun _ => 1) fun _ h => h,
     stringOT_concreteEmulates (fun _ => 2) (fun _ => 1)⟩

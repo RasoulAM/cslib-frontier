@@ -261,7 +261,7 @@ example :
   | some s' =>
     exfalso
     have hsing := (robustShamirReconstructUnique_eq_some_iff _ _ _ _).mp hrec
-    rcases (hsing ▸ Set.mem_singleton s' : s' ∈ candidateSecrets _ _ σ) with ⟨B, hB, hdec⟩
+    rcases (hsing ▸ Set.mem_singleton_self s' : s' ∈ candidateSecrets _ _ σ) with ⟨B, hB, hdec⟩
     obtain rfl : B = Finset.univ :=
       Finset.eq_univ_of_card B
         (by simpa [zmod5TwoPartyParams] using (Finset.mem_powersetCard.mp hB).2)

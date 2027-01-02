@@ -40,8 +40,10 @@ This module unifies four components built on `Cslib.Crypto.Protocols.MPC.Malicio
      `UnanimousAbort (m - 1) ((2 : ℝ≥0) / q)` (not the full active SPDZ theorem of
      [DamgardPastroSmartZakarias2012], Fig. 1 or [DamgardKellerLarraiaPastroSchollSmart2013],
      Fig. 10).
-   * Original standalone trusted-dealer per-party MAC output-opening gadget with a realizable
-     `(v, t)` rushing opening adversary and purely public blame check achieving
+   * Original standalone online-trusted-dealer per-party MAC output-opening gadget with a
+     randomized two-stage rushing adversary (input substitution/refusal, explicit `none` abort,
+     preserved adversary state and corrupt shares/tags in `AdvOut`), unconditional online-dealer
+     revelation of `(α, β)`, and purely public blame check achieving
      `IdentifiableAbort k ((1 : ℝ≥0) / q)` (not an arithmetic-circuit MPC protocol).
 4. **Intermediate idealized `(F_CT, F_Com, F_ZK^Ω)`-hybrid / Rabin-OT Malicious GMW unanimous-abort
    bridge** (this module, `#1212`, `#5293`):
@@ -71,19 +73,21 @@ section MaliciousGMWUnanimousBridge
 
 private theorem execSteps_isUnanimous {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule m spec}
     {In Coins Extra State Out : Fin m → Type} {C : Finset (Fin m)} {AdvOut StA : Type}
-    (verify : MaliciousGMW.StepVerify In Coins Extra) (steps : Steps State Out sc)
+    (allowGlobalAbort : Bool) (verify : MaliciousGMW.StepVerify In Coins Extra)
+    (steps : Steps State Out sc)
     (W : MultiOracleWorld spec) (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
     (recon : (i : Fin m) → In i → Coins i → State i)
     (strat : MaliciousGMW.ActiveStrategy Extra C AdvOut sc StA) (stA : StA)
     {o : ExecutionOutcome (Fin m) Out C AdvOut}
-    (ho : o ∈ (MaliciousGMW.execSteps verify steps W comX comR recon strat stA).support) :
+    (ho : o ∈ (MaliciousGMW.execSteps allowGlobalAbort verify steps W comX comR recon strat
+      stA).support) :
     o.IsUnanimous := by
   induction steps generalizing StA with
   | done output =>
     cases strat with
     | done finish =>
       supp_cases ho [MaliciousGMW.execSteps_done] with ⟨⟨finOk, a⟩, -, rfl⟩
-      by_cases hok : MaliciousGMW.allCorruptTrue C finOk = true
+      by_cases hok : (!allowGlobalAbort || MaliciousGMW.allCorruptTrue C finOk) = true
       · exact Or.inl fun _ _ => by simp [hok]
       · exact Or.inr fun _ _ => by simp [hok]
   | message send next ih =>
@@ -112,7 +116,7 @@ theorem realHybridExec_isUnanimous {m : ℕ} {spec : MultiOracleSpec} {sc : Sche
     o.IsUnanimous := by
   supp_cases ho [MaliciousGMW.realHybridExec_eq] with ⟨⟨comC, st1⟩, -, ho⟩
   rcases ho with ⟨_, comR, -, ⟨_, st2⟩, -, ⟨_, ho⟩ | ⟨_, _, -, rfl⟩⟩ | ⟨_, _, -, rfl⟩
-  · exact execSteps_isUnanimous _ proto.steps W _ comR _ A.phase3 st2 ho
+  · exact execSteps_isUnanimous true _ proto.steps W _ comR _ A.phase3 st2 ho
   · exact Or.inr fun _ _ => rfl
   · exact Or.inr fun _ _ => rfl
 
@@ -185,9 +189,11 @@ dishonest-majority corruption threshold `k` with `(m + 1) / 2 ≤ k ≤ m - 1`, 
 2. (*Intermediate static-shift single-batch SPDZ unanimous abort*, `#5293`) Over any prime field
    `ZMod q`, `spdzStaticShiftSingleBatchRealModel C owner` achieves
    `UnanimousAbort k ((2 : ℝ≥0) / q)` for any arithmetic circuit `C`.
-3. (*Original standalone per-party MAC output-opening gadget*) Over any prime field `ZMod q`,
-   `perPartyMacOpeningRealModel fOut` (with realizable `(v, t)` rushing adversary and purely public
-   `publicPerPartyMacBlame`) achieves `IdentifiableAbort k ((1 : ℝ≥0) / q)`.
+3. (*Original standalone online-trusted-dealer per-party MAC output-opening gadget*) Over any prime
+   field `ZMod q`, `perPartyMacOpeningRealModel fOut` (with randomized two-stage rushing adversary,
+   preserved adversary state and corrupt shares/tags in `AdvOut`, unconditional online-dealer
+   revelation of `(α, β)`, and purely public `publicPerPartyMacBlame`) achieves
+   `IdentifiableAbort k ((1 : ℝ≥0) / q)`.
 4. (*Original `F_Com`-hybrid coin-flip identifiable abort*) `(fComPublicBlameLayer m).upgrade`
    achieves exact `IdentifiableAbort k 0` (contrasting with the Cleve fairness barrier).
 5. (*Intermediate idealized `(F_RabinOT, F_CT, F_Com, F_ZK^Ω)`-hybrid Malicious GMW*, `#1212`,

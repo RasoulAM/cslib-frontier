@@ -115,7 +115,7 @@ def coboundary2 (ρ : G →* AddMonoid.End A) (c : G → A) (hc : c 1 = 0) : Two
   map_one_left g := by simp [hc]
   map_one_right g := by simp [hc]
   cocycle_eq g h k := by
-    simp only [map_add, map_sub, map_mul, AddMonoid.End.coe_mul, Function.comp_apply, mul_assoc]
+    simp only [map_add, map_sub, map_mul, FunLike.coe_mul_eq_comp, Function.comp_apply, mul_assoc]
     abel
 
 /-- `2`-coboundary predicate `f ∈ B^2(G, A)`. -/
@@ -193,7 +193,7 @@ instance instGroupSchreierExt (ρ : G →* AddMonoid.End A) (f : TwoCocycle ρ) 
         ρ (x.base * y.base) z.coeff + f.toFun (x.base * y.base) z.base =
       x.coeff + ρ x.base (y.coeff + ρ y.base z.coeff + f.toFun y.base z.base) +
         f.toFun x.base (y.base * z.base)
-    simp only [map_add, map_mul, AddMonoid.End.coe_mul, Function.comp_apply,
+    simp only [map_add, map_mul, FunLike.coe_mul_eq_comp, Function.comp_apply,
       eq_sub_of_add_eq (f.cocycle_eq x.base y.base z.base).symm]
     abel) (mul_assoc x.base y.base z.base)
   one_mul x := SchreierExt.ext (by
@@ -270,8 +270,8 @@ theorem schreierExt_conj_inl (ρ : G →* AddMonoid.End A) (f : TwoCocycle ρ) (
     change 0 + ρ g a + f.toFun g 1 +
         ρ (g * 1) (-ρ g⁻¹ (0 + f.toFun g g⁻¹)) + f.toFun (g * 1) g⁻¹ = ρ g a
     have hinv : ρ g (ρ g⁻¹ (f.toFun g g⁻¹)) = f.toFun g g⁻¹ := by
-      rw [← Function.comp_apply (f := ρ g), ← AddMonoid.End.coe_mul, ← map_mul, mul_inv_cancel,
-        map_one, AddMonoid.End.coe_one, id_eq]
+      rw [← Function.comp_apply (f := ρ g), ← FunLike.coe_mul_eq_comp, ← map_mul, mul_inv_cancel,
+        map_one, FunLike.coe_one_eq_id, id_eq]
     rw [mul_one, f.map_one_right, zero_add, add_zero, zero_add, map_neg, hinv]
     abel) (by
     change g * 1 * g⁻¹ = 1

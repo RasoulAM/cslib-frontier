@@ -375,7 +375,7 @@ private theorem head_mem_frontier_union {t : ℕ}
   · exact .inl fun h => hv_not (hsrc ▸ h.mpr htgt)
   · refine .inr ?_
     rw [Multigraph.frontier, π.initial_succ ht]
-    exact fun h => (mem_insert_iff.mp (h.mp (hsrc ▸ mem_insert _ _))).elim
+    exact fun h => (mem_insert_iff.mp (h.mp (hsrc ▸ mem_insert_self _ _))).elim
       (hsrc ▸ (Compiler.loopless (Compiler.head w₀)).symm) htgt
 
 /-- The extra message at time `t` takes at most `min (|U| ^ k) |M| * |M|` values, where `k` is the

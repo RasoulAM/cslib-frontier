@@ -714,7 +714,7 @@ private theorem sum_calls_poly_mul_mass_le (cfg : Config V E) (o : {ι : Type} �
           mul_nonneg hb (sq_nonneg (cfg.γ : ℝ))]
       exact h1.trans (mul_assoc C K _ ▸ mul_le_mul_of_nonneg_left (hK d) (by positivity)))
     (by positivity) (Instance.root X ends S)
-  simp only [Instance.root_level, PNat.one_coe, pow_one, Instance.root_edges,
+  simp only [Instance.root_level, PNat.val_one, pow_one, Instance.root_edges,
     Instance.root_vertices] at h
   exact h.trans_eq (by ring)
 
@@ -742,7 +742,7 @@ private theorem sum_calls_div_levelT_le (cfg : Config V E) (o : {ι : Type} → 
       nlinarith [mul_nonneg (mul_nonneg ha (by positivity : (0 : ℝ) ≤ cfg.γ * (d + 1)))
         (by positivity : (0 : ℝ) ≤ cfg.γ * d)])
     (Instance.root X ends S)
-  simp only [Instance.root_level, PNat.one_coe, Nat.cast_one, mul_one, Instance.root_edges] at h
+  simp only [Instance.root_level, PNat.val_one, Nat.cast_one, mul_one, Instance.root_edges] at h
   exact h.trans_eq (by ring)
 
 /-! ### Lemma 3.1 -/

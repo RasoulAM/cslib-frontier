@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Abdulrahman Diaa
+Authors: Abdulrahman Diaa, Samuel Schlesinger
 -/
 
 module
@@ -18,21 +18,28 @@ import Mathlib.Tactic.Ring
 /-!
 # Exterior Left Multiplication and Interior-Product Contraction
 
-Coordinate-free left exterior multiplication `wedgeLeft` and vector-valued exterior contraction
-`contractVec : ⋀[R]^r (Module.Dual R M) →ₗ[R] ⋀[R]^(r + 1) M →ₗ[R] M` over arbitrary commutative
-rings `R` (built via `AlternatingMap.alternatizeUncurryFinLM`), together with the duality bridge
-`dual_contractVec_eq_pairingDual`, cofactor expansion `pairingDual_ιMulti_wedgeLeft`, and Laplace
-expansion `pairingDual_wedge_two_two` on `⋀[R]^2 M ∧ ⋀[R]^2 M`.
+Coordinate-free left exterior multiplication `wedgeLeft`, vector-valued exterior contraction
+`contractVec : ⋀[R]^r (Module.Dual R M) →ₗ[R] ⋀[R]^(r + 1) M →ₗ[R] M`, and interior contraction
+by a dual functional `contractDual : ⋀[R]^(k + 1) M →ₗ[R] ⋀[R]^k M` over arbitrary commutative
+rings `R` (built via `AlternatingMap.alternatizeUncurryFinLM` and
+`AlternatingMap.alternatizeUncurryFin`), together with the duality bridge
+`dual_contractVec_eq_pairingDual`, cofactor expansion `pairingDual_ιMulti_wedgeLeft`, Laplace
+expansion `pairingDual_wedge_two_two` on `⋀[R]^2 M ∧ ⋀[R]^2 M`, the rank-one projection identity
+`exteriorPower_map_id_sub_smulRight`, and the kernel-factorization theorem
+`mem_range_wedgeLeft_of_exteriorPower_map_eq_zero`.
 
 All proofs are `Real`-free and `Complex`-free (`assert_not_exists Real`,
 `assert_not_exists Complex`), supporting Grassmannian Plücker relations tracked in
-https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948).
+https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948) and logarithmic
+Kähler differential forms.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.ExteriorPower.wedgeLeft`: left exterior multiplication `v ↦ (x ↦ v ∧ x)`.
 * `Cslib.ForMathlib.ExteriorPower.contractVec`: vector-valued exterior contraction
   `⋀[R]^r (Module.Dual R M) →ₗ[R] ⋀[R]^(r + 1) M →ₗ[R] M`.
+* `Cslib.ForMathlib.ExteriorPower.contractDual`: interior contraction
+  `⋀[R]^(k + 1) M →ₗ[R] ⋀[R]^k M` by a linear functional `φ : Module.Dual R M`.
 
 ## Main results
 
@@ -44,15 +51,25 @@ https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948).
   `pairingDual` against `wedgeLeft`.
 * `Cslib.ForMathlib.ExteriorPower.pairingDual_wedge_two_two`: Laplace expansion for `pairingDual`
   on `⋀[R]^2 M ∧ ⋀[R]^2 M`.
+* `Cslib.ForMathlib.ExteriorPower.exteriorPower_map_id_sub_smulRight`: exterior power of
+  `id - φ.smulRight v₀` equals `id - wedgeLeft R M k v₀ ∘ contractDual R M k φ`.
+* `Cslib.ForMathlib.ExteriorPower.mem_range_wedgeLeft_of_exteriorPower_map_eq_zero`: over a field
+  `K`, if `ker π = span K {v₀}` then
+  `ker (exteriorPower.map (k + 1) π) ≤ range (wedgeLeft K V k v₀)`.
 
 ## Computation rules
 
 * `Cslib.ForMathlib.ExteriorPower.wedgeLeft_coe`, `wedgeLeft_apply_ιMulti`,
-  `wedgeLeft_self_wedgeLeft`: `@[simp]` computation rules for left wedge multiplication.
+  `wedgeLeft_self_wedgeLeft`, `wedgeLeft_wedgeLeft_comm`: computation and anti-commutativity rules
+  for left wedge multiplication.
+* `Cslib.ForMathlib.ExteriorPower.wedge_ιMulti`: general `(k, l)` wedge rule appending pure
+  tuples via `Fin.append`.
 * `Cslib.ForMathlib.ExteriorPower.wedge_ιMulti_oneEquiv_symm`: right-wedge rule appending a vector
   via `Fin.snoc`.
 * `Cslib.ForMathlib.ExteriorPower.contractVec_ιMulti_ιMulti`: cofactor formula for `contractVec` on
   pure wedges.
+* `Cslib.ForMathlib.ExteriorPower.contractDual_ιMulti`, `contractDual_wedgeLeft_zero`,
+  `contractDual_wedgeLeft_succ`: evaluation and graded Leibniz rules for `contractDual`.
 -/
 
 assert_not_exists Real
@@ -113,6 +130,14 @@ theorem wedgeLeft_self_wedgeLeft (k : ℕ) (v : M) (ω : ⋀[R]^k M) :
   rw [wedgeLeft_coe, wedgeLeft_coe, ← mul_assoc, ExteriorAlgebra.ι_sq_zero, zero_mul]
   rfl
 
+/-- Anti-commutativity of successive `wedgeLeft` multiplications over any commutative ring. -/
+theorem wedgeLeft_wedgeLeft_comm (k : ℕ) (x y : M) (ω : ⋀[R]^k M) :
+    wedgeLeft R M (k + 1) x (wedgeLeft R M k y ω) =
+      -wedgeLeft R M (k + 1) y (wedgeLeft R M k x ω) := Subtype.ext <| by
+  rw [Submodule.coe_neg, wedgeLeft_coe, wedgeLeft_coe, wedgeLeft_coe, wedgeLeft_coe,
+    ← mul_assoc, ← mul_assoc,
+    eq_neg_of_add_eq_zero_left (ExteriorAlgebra.ι_add_mul_swap x y), neg_mul]
+
 /-- Any vector `u` in `Submodule.span R (Set.range v)` annihilates `ιMulti R k v` under
 `wedgeLeft`. -/
 theorem wedgeLeft_ιMulti_eq_zero_of_mem_span {k : ℕ} {v : Fin k → M} {u : M}
@@ -125,6 +150,17 @@ theorem wedgeLeft_ιMulti_eq_zero_of_mem_span {k : ℕ} {v : Fin k → M} {u : M
   exact (exteriorPower.ιMulti R (k + 1)).map_eq_zero_of_eq _
     (by simp : Fin.cons (α := fun _ => M) (v i) v 0 = Fin.cons (α := fun _ => M) (v i) v i.succ)
     (Fin.succ_ne_zero i).symm
+
+/-- Wedging two pure `ιMulti` elements appends their underlying vector tuples via
+`Fin.append`. -/
+@[scoped grind =]
+theorem wedge_ιMulti {k l : ℕ} (u : Fin k → M) (v : Fin l → M) :
+    exteriorPower.wedge R M k l (exteriorPower.ιMulti R k u) (exteriorPower.ιMulti R l v) =
+      exteriorPower.ιMulti R (k + l) (Fin.append u v) := by
+  apply Subtype.ext
+  rw [DirectSum.gMulLHom_apply_apply, SetLike.coe_gMul, exteriorPower.ιMulti_apply_coe,
+    exteriorPower.ιMulti_apply_coe, exteriorPower.ιMulti_apply_coe,
+    ExteriorAlgebra.ιMulti_mul_ιMulti]
 
 /-- Wedging `ιMulti R r f` on the right with `(exteriorPower.oneEquiv R M).symm g` appends `g`
 via `Fin.snoc`. -/
@@ -271,5 +307,160 @@ theorem pairingDual_wedge_two_two (g : Fin 4 → Module.Dual R M) (ω₁ ω₂ :
   simp [Matrix.det_fin_three, Matrix.submatrix_apply, Matrix.of_apply, Fin.succAbove]; ring
 
 end Contraction
+
+section DualContraction
+
+variable {R : Type u} [CommRing R] {M : Type v} [AddCommGroup M] [Module R M]
+
+private def dualSmulιMulti (R : Type u) (M : Type v) [CommRing R] [AddCommGroup M] [Module R M]
+    (k : ℕ) (φ : Module.Dual R M) :
+    M →ₗ[R] (M [⋀^Fin k]→ₗ[R] ⋀[R]^k M) where
+  toFun m := φ m • exteriorPower.ιMulti R k
+  map_add' x y := by rw [map_add, add_smul]
+  map_smul' a x := by rw [map_smul, RingHom.id_apply, smul_assoc]
+
+/-- Interior contraction `ι_φ : ⋀[R]^(k + 1) M →ₗ[R] ⋀[R]^k M` by a linear functional
+`φ : Module.Dual R M`, sending `v₀ ∧ ⋯ ∧ v_k` to
+`∑ i, (-1)^i • φ(v_i) • (v₀ ∧ ⋯ ∧ v̂_i ∧ ⋯ ∧ v_k)`. -/
+def contractDual (R : Type u) (M : Type v) [CommRing R] [AddCommGroup M] [Module R M]
+    (k : ℕ) (φ : Module.Dual R M) : ⋀[R]^(k + 1) M →ₗ[R] ⋀[R]^k M :=
+  exteriorPower.alternatingMapLinearEquiv
+    (AlternatingMap.alternatizeUncurryFin (dualSmulιMulti R M k φ))
+
+/-- Evaluation of `contractDual R M k φ` on a pure exterior product `ιMulti R (k + 1) v`. -/
+@[simp, scoped grind =]
+theorem contractDual_ιMulti (k : ℕ) (φ : Module.Dual R M) (v : Fin (k + 1) → M) :
+    contractDual R M k φ (exteriorPower.ιMulti R (k + 1) v) =
+      ∑ i : Fin (k + 1),
+        ((-1 : ℤ) ^ (i : ℕ)) • (φ (v i) • exteriorPower.ιMulti R k (v ∘ i.succAbove)) := by
+  unfold contractDual
+  rw [exteriorPower.alternatingMapLinearEquiv_apply_ιMulti,
+    AlternatingMap.alternatizeUncurryFin_apply]
+  rfl
+
+/-- Contraction on degree `1`: `contractDual R M 0 φ (v ∧ ω) = φ v • ω`. -/
+@[simp, scoped grind =]
+theorem contractDual_wedgeLeft_zero (φ : Module.Dual R M) (v : M) (ω : ⋀[R]^0 M) :
+    contractDual R M 0 φ (wedgeLeft R M 0 v ω) = φ v • ω := by
+  let L₁ := (contractDual R M 0 φ).comp (wedgeLeft R M 0 v)
+  have h : L₁ = φ v • LinearMap.id :=
+    exteriorPower.linearMap_ext <| AlternatingMap.ext fun w => by
+      change contractDual R M 0 φ (wedgeLeft R M 0 v (exteriorPower.ιMulti R 0 w)) =
+        φ v • exteriorPower.ιMulti R 0 w
+      rw [wedgeLeft_apply_ιMulti, contractDual_ιMulti, Fin.sum_univ_one]
+      simp only [Fin.val_zero, pow_zero, one_zsmul, Fin.cons_zero]
+      congr 2
+  exact LinearMap.congr_fun h ω
+
+/-- Graded Leibniz rule for `contractDual` against left exterior multiplication `wedgeLeft`. -/
+theorem contractDual_wedgeLeft_succ (k : ℕ) (φ : Module.Dual R M) (v : M) (ω : ⋀[R]^(k + 1) M) :
+    contractDual R M (k + 1) φ (wedgeLeft R M (k + 1) v ω) =
+      φ v • ω - wedgeLeft R M k v (contractDual R M k φ ω) := by
+  let L₁ := (contractDual R M (k + 1) φ).comp (wedgeLeft R M (k + 1) v)
+  let L₂ := φ v • LinearMap.id - (wedgeLeft R M k v).comp (contractDual R M k φ)
+  have h : L₁ = L₂ :=
+    exteriorPower.linearMap_ext <| AlternatingMap.ext fun w => by
+      change contractDual R M (k + 1) φ
+          (wedgeLeft R M (k + 1) v (exteriorPower.ιMulti R (k + 1) w)) =
+        φ v • exteriorPower.ιMulti R (k + 1) w -
+          wedgeLeft R M k v (contractDual R M k φ (exteriorPower.ιMulti R (k + 1) w))
+      rw [wedgeLeft_apply_ιMulti, contractDual_ιMulti, contractDual_ιMulti, Fin.sum_univ_succ,
+        map_sum, sub_eq_add_neg, ← Finset.sum_neg_distrib]
+      simp only [Fin.val_zero, pow_zero, one_zsmul, Fin.cons_zero]
+      rw [show Fin.cons (α := fun _ => M) v w ∘ (0 : Fin (k + 2)).succAbove = w from
+        funext fun i => by simp]
+      refine congrArg _ (Finset.sum_congr rfl fun j _ => ?_)
+      rw [Fin.val_succ, pow_succ, mul_neg_one, neg_zsmul, map_zsmul, map_smul,
+        wedgeLeft_apply_ιMulti, Fin.cons_succ]
+      congr 4
+      funext i
+      cases i using Fin.cases with
+      | zero =>
+        simp [Fin.succAbove_of_castSucc_lt _ _ (Fin.castSucc_lt_succ_iff.mpr (Fin.zero_le j))]
+      | succ r => simp [Fin.succ_succAbove_succ]
+  exact LinearMap.congr_fun h ω
+
+/-- Exterior power of `id - φ.smulRight v₀` equals `id - wedgeLeft k v₀ ∘ contractDual k φ`. -/
+theorem exteriorPower_map_id_sub_smulRight (φ : Module.Dual R M) (v₀ : M) (k : ℕ) :
+    exteriorPower.map (k + 1) (LinearMap.id - φ.smulRight v₀) =
+      LinearMap.id - (wedgeLeft R M k v₀).comp (contractDual R M k φ) := by
+  let p : M →ₗ[R] M := LinearMap.id - φ.smulRight v₀
+  induction k with
+  | zero =>
+    refine exteriorPower.linearMap_ext <| AlternatingMap.ext fun w => ?_
+    have h1 (g : Fin 1 → M) : exteriorPower.ιMulti R 1 g =
+        wedgeLeft R M 0 (g 0) (exteriorPower.ιMulti R 0 Fin.elim0) := by
+      rw [wedgeLeft_apply_ιMulti]
+      exact congrArg (exteriorPower.ιMulti R 1) (funext fun i => by simp [Fin.eq_zero i])
+    have hsucc : w ∘ (0 : Fin 1).succAbove = Fin.elim0 := funext fun i => Fin.elim0 i
+    simp only [LinearMap.compAlternatingMap_apply, LinearMap.sub_apply, LinearMap.id_apply,
+      LinearMap.comp_apply, exteriorPower.map_apply_ιMulti, contractDual_ιMulti, Fin.sum_univ_succ,
+      Finset.univ_eq_empty, Finset.sum_empty, add_zero, Fin.val_zero, pow_zero, one_zsmul,
+      hsucc, map_smul]
+    rw [h1 (p ∘ w), h1 w, Function.comp_apply]
+    simp only [p, LinearMap.sub_apply, LinearMap.id_apply, LinearMap.smulRight_apply,
+      map_sub, map_smul, LinearMap.smul_apply]
+  | succ r ih =>
+    refine exteriorPower.linearMap_ext <| AlternatingMap.ext fun w => ?_
+    let η : ⋀[R]^(r + 1) M := exteriorPower.ιMulti R (r + 1) (w ∘ Fin.succ)
+    have hcons : exteriorPower.ιMulti R (r + 2) w = wedgeLeft R M (r + 1) (w 0) η := by
+      rw [wedgeLeft_apply_ιMulti]
+      exact congrArg _ (funext fun i => by cases i using Fin.cases <;> rfl)
+    have hmap_wedge : exteriorPower.map (r + 2) p (wedgeLeft R M (r + 1) (w 0) η) =
+        wedgeLeft R M (r + 1) (p (w 0)) (exteriorPower.map (r + 1) p η) := by
+      rw [← hcons, exteriorPower.map_apply_ιMulti, exteriorPower.map_apply_ιMulti,
+        wedgeLeft_apply_ιMulti]
+      exact congrArg _ (funext fun i => by cases i using Fin.cases <;> rfl)
+    simp only [LinearMap.compAlternatingMap_apply]
+    rw [hcons, hmap_wedge, ih]
+    simp only [LinearMap.sub_apply, LinearMap.id_apply, LinearMap.comp_apply, p,
+      LinearMap.smulRight_apply, map_sub, map_smul, LinearMap.smul_apply,
+      contractDual_wedgeLeft_succ, wedgeLeft_self_wedgeLeft, smul_zero]
+    rw [wedgeLeft_wedgeLeft_comm r (w 0) v₀]
+    abel
+
+/-- For a linear map `π : V →ₗ[K] W` over a field `K` whose kernel is spanned by a single vector
+`v₀`, any `(k + 1)`-form annihilated by `exteriorPower.map (k + 1) π` lies in the range of
+`wedgeLeft K V k v₀`. -/
+theorem mem_range_wedgeLeft_of_exteriorPower_map_eq_zero {K V W : Type*} [Field K]
+    [AddCommGroup V] [Module K V] [AddCommGroup W] [Module K W]
+    (π : V →ₗ[K] W) {v₀ : V} (hker : LinearMap.ker π = Submodule.span K {v₀})
+    (k : ℕ) (x : ⋀[K]^(k + 1) V) (hx : exteriorPower.map (k + 1) π x = 0) :
+    x ∈ LinearMap.range (wedgeLeft K V k v₀) := by
+  by_cases hv₀ : v₀ = 0
+  · obtain ⟨s, hs⟩ :=
+      π.exists_leftInverse_of_injective (by rw [hker, hv₀, Submodule.span_zero_singleton])
+    have hcomp : (exteriorPower.map (k + 1) s).comp (exteriorPower.map (k + 1) π) = LinearMap.id :=
+      by rw [← exteriorPower.map_comp, hs, exteriorPower.map_id]
+    have hx0 : x = 0 := by simpa [hx] using (LinearMap.congr_fun hcomp x).symm
+    exact hx0.symm ▸ zero_mem _
+  · obtain ⟨φ, hφ⟩ := Module.Projective.exists_dual_eq_one K hv₀
+    let p : V →ₗ[K] V := LinearMap.id - φ.smulRight v₀
+    have hπp : π.comp p = π := LinearMap.ext fun v => by
+      have h0 : π (v - p v) = 0 := LinearMap.mem_ker.mp <| hker.symm ▸ by
+        simpa [p] using
+          Submodule.smul_mem _ (φ v) (Submodule.subset_span (Set.mem_singleton_self v₀))
+      exact (sub_eq_zero.mp (map_sub π v (p v) ▸ h0)).symm
+    have hπ_inj : LinearMap.ker (π.domRestrict (LinearMap.range p)) = ⊥ := by
+      rw [Submodule.eq_bot_iff]
+      rintro ⟨v, ⟨y, rfl⟩⟩ hv
+      obtain ⟨c, hc⟩ := Submodule.mem_span_singleton.mp (hker ▸ hv : p y ∈ Submodule.span K {v₀})
+      have hφp : φ (p y) = 0 := by simp [p, hφ]
+      rw [← hc, map_smul, hφ, smul_eq_mul, mul_one] at hφp
+      exact Subtype.ext (show p y = 0 by rw [← hc, hφp, zero_smul])
+    obtain ⟨s, hs⟩ := (π.domRestrict (LinearMap.range p)).exists_leftInverse_of_injective hπ_inj
+    have hsp : ((LinearMap.range p).subtype.comp s).comp π = p := LinearMap.ext fun v => by
+      have h1 := LinearMap.congr_fun hs ⟨p v, ⟨v, rfl⟩⟩
+      have h2 : (π.domRestrict (LinearMap.range p)) ⟨p v, ⟨v, rfl⟩⟩ = π v :=
+        LinearMap.congr_fun hπp v
+      rw [LinearMap.comp_apply, LinearMap.comp_apply, ← h2, Submodule.coe_subtype]
+      exact congrArg Subtype.val h1
+    have hpx0 : exteriorPower.map (k + 1) p x = 0 := by
+      rw [← hsp, exteriorPower.map_comp, LinearMap.comp_apply, hx, map_zero]
+    have hid := LinearMap.congr_fun (exteriorPower_map_id_sub_smulRight φ v₀ k) x
+    simp only [p, hpx0, LinearMap.sub_apply, LinearMap.id_apply, LinearMap.comp_apply] at hid
+    exact ⟨contractDual K V k φ x, (sub_eq_zero.mp hid.symm).symm⟩
+
+end DualContraction
 
 end Cslib.ForMathlib.ExteriorPower

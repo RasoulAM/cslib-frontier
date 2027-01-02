@@ -471,4 +471,65 @@ theorem macwilliams_weightCount_krawtchouk {F : Type u} [Field F] [Fintype F] [D
   rw [mul_assoc, Polynomial.coeff_C_mul, ← map_sub, mul_comm ((1 + _) ^ _),
     coeff_pow_mul_pow_eq_krawtchoukInt _ (Nat.lt_succ_iff.mp (mem_range.mp hw))]
 
+private theorem coeff_linear_pow_int (a b : ℤ) (m j : ℕ) :
+    ((Polynomial.C a + Polynomial.C b * Polynomial.X) ^ m).coeff j =
+      (m.choose j : ℤ) * a ^ (m - j) * b ^ j := by
+  rw [show (Polynomial.C a + Polynomial.C b * Polynomial.X : Polynomial ℤ) ^ m =
+      ((Polynomial.X + Polynomial.C a) ^ m).comp (Polynomial.C b * Polynomial.X) by
+        rw [Polynomial.pow_comp, Polynomial.add_comp, Polynomial.X_comp,
+          Polynomial.C_comp, add_comm],
+    Polynomial.comp_C_mul_X_coeff, Polynomial.coeff_X_add_C_pow]
+  ring
+
+/-- Roth's alternative binomial-moment identity [Roth2006], Problem 4.17, p. 124.
+The formula is written with integer coefficients, with the dual code cardinality
+multiplying the left-hand side and the factor `q^(n-r)` on the right. -/
+theorem macwilliams_weightCount_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
+    {n : ℕ} (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
+    [DecidablePred (· ∈ orthogonal C)] {r : ℕ} (hr : r ≤ n) :
+    (Fintype.card F : ℤ) ^ Module.finrank F (orthogonal C) *
+      (∑ i ∈ range (n + 1), (i.choose r : ℤ) * weightCount C i) =
+    (Fintype.card F : ℤ) ^ (n - r) *
+      ∑ i ∈ range (n + 1), ((n - i).choose (n - r) : ℤ) *
+        ((Fintype.card F : ℤ) - 1) ^ (r - i) * (-1 : ℤ) ^ i *
+        weightCount (orthogonal C) i := by
+  classical
+  let q : ℤ := Fintype.card F
+  have hmac := macwilliams_homWeightEnum (orthogonal C)
+  rw [homWeightEnum_congr (Cslib.BitString.orthogonal_orthogonal C)] at hmac
+  have hm := congrArg (fun P => (MvPolynomial.eval₂ (Int.castRingHom (Polynomial ℤ))
+    ![1, (1 + Polynomial.X : Polynomial ℤ)] P).coeff r) hmac
+  simp only [MvPolynomial.eval₂_mul, MvPolynomial.eval₂_C, Int.coe_castRingHom,
+    ← Polynomial.C_eq_intCast, homWeightEnum, map_sum, MvPolynomial.eval₂_sum,
+    MvPolynomial.eval₂_X, MvPolynomial.eval₂_pow, MvPolynomial.eval₂_add, MvPolynomial.eval₂_sub,
+    MvPolynomial.aeval_C, MvPolynomial.aeval_X, map_mul, map_pow, map_sub, Matrix.cons_val_zero,
+    Matrix.cons_val_one, one_pow, mul_one, Polynomial.finsetSum_coeff,
+    MvPolynomial.algebraMap_eq, Int.cast_id, Nat.cast_pow] at hm
+  rw [← map_pow, Polynomial.coeff_C_mul, Polynomial.finsetSum_coeff] at hm
+  simp only [Polynomial.coeff_C_mul, Polynomial.coeff_one_add_X_pow] at hm
+  rw [show (∑ i ∈ range (n + 1), (i.choose r : ℤ) * weightCount C i) =
+      ∑ i ∈ range (n + 1), (weightCount C i : ℤ) * (i.choose r : ℤ) from
+      sum_congr rfl fun _ _ => mul_comm _ _, hm, mul_sum]
+  refine sum_congr rfl fun i hi => ?_
+  have hin : i ≤ n := Nat.le_of_lt_succ (mem_range.mp hi)
+  have hbase : (1 + (Polynomial.C q - Polynomial.C 1) * (1 + Polynomial.X) : Polynomial ℤ) =
+      Polynomial.C q + Polynomial.C (q - 1) * Polynomial.X := by
+    rw [map_sub, map_one]
+    ring
+  change (Polynomial.C (weightCount (orthogonal C) i : ℤ) *
+      (1 + (Polynomial.C q - Polynomial.C 1) * (1 + Polynomial.X)) ^ (n - i) *
+      (1 - (1 + Polynomial.X)) ^ i).coeff r = _
+  rw [hbase, show (1 - (1 + Polynomial.X) : Polynomial ℤ) = Polynomial.C (-1) * Polynomial.X by
+    simp, mul_pow, ← map_pow, ← mul_assoc, Polynomial.coeff_mul_X_pow']
+  by_cases hir : i ≤ r
+  · rw [ite_eq_left hir, mul_right_comm, ← map_mul, Polynomial.coeff_C_mul,
+      coeff_linear_pow_int, show n - i - (r - i) = n - r by omega,
+      show (n - i).choose (r - i) = (n - i).choose (n - r) by
+        rw [← Nat.choose_symm (by omega : r - i ≤ n - i)]
+        congr 1
+        omega]
+    ring
+  · simp only [ite_eq_right hir, Nat.choose_eq_zero_of_lt (by omega : n - i < n - r),
+      Nat.cast_zero, zero_mul, mul_zero]
+
 end Cslib.Code.MacWilliamsGleason

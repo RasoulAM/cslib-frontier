@@ -25,11 +25,11 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {P : Subsemiring (α → ℕ)} {A : σ}
 
 /-- Extend a scan bank by the counting sort arguments, the repeated frontier
 and zero scratch. Only the two lengths and the record base are needed. -/
-theorem sortBank (k : ℕ) {R : ℕ} {src dst base : α → ℕ} {start : α → Data R}
+theorem sortBank [WordModule P A] (k : ℕ) {R : ℕ} {src dst base : α → ℕ} {start : α → Data R}
     (hs : Word A src) (hd : Word A dst) (hb : Word A base)
     (args : Columns A fun x => (start x).regs) :
     Columns A fun x => (NativeKeySort.initial k (src x) (dst x) (base x) (start x)).regs := by

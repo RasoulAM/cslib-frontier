@@ -195,7 +195,7 @@ private theorem condCoordPMF_zero {n : ℕ} {δ : Fin (n + 1) → Type*}
     rw [PMF.pure_bind, PMF.map_comp, PMF.map_comp]
     exact congrArg P.map (funext fun u => Prod.ext (funext fun j => j.elim0) rfl)
   rw [condCoordPMF, hpair,
-    conditionalSnd_bind_pair _ _ pref (PMF.support_pure pref ▸ Set.mem_singleton pref)]
+    conditionalSnd_bind_pair _ _ pref (PMF.support_pure pref ▸ Set.mem_singleton_self pref)]
 
 private theorem map_eq_bind_splitFinSucc {n : ℕ} {δ : Fin (n + 1) → Type*} {β : Type*}
     (P : PMF (∀ i : Fin (n + 1), δ i)) (f : (∀ i : Fin (n + 1), δ i) → β) :

@@ -34,10 +34,11 @@ Consolidates concrete witnesses for `Paillier`, `Paillier.Finite`, `Paillier.Mod
 3. Statistical homomorphism bound (`5 / 8` at `N = 143, n = 4`) and a concrete negative witness
    showing exact fixed-ciphertext rerandomization fails at `N = 35, n = 0` (`23 / 64` vs `1 / 32`).
 4. Concrete finite-control IND-CPA non-vacuous native regime (`n ≥ 12`), exact `advantage = 1`
-   break and `¬ INDCPAOptOn` falsification witness on fixed `d143` (and exact `advantage = 0`
-   abort on `nativeKeyGen` for `n < 3`), `factorToDCR` `WithinDCRControl` break, and
-   hoisted-overhead (`1 ≤ c ∧ 1 ≤ d`) parameter-independent and capped-budget positive and
-   negative witnesses.
+   break and `¬ INDCPAOptOn` falsification witness on fixed `d143`, anti-collapse `¬ INDCPAOptOn`
+   witnesses for `fun _ => pure none` and a live `2 ^ (-n)`-support cleartext key generator
+   `sparseKeyGen` (alongside exact `advantage = 0` abort on `nativeKeyGen` for `n < 3`),
+   `factorToDCR` `WithinDCRControl` break, and hoisted-overhead (`1 ≤ c ∧ 1 ≤ d`)
+   parameter-independent and capped-budget positive and negative witnesses.
 5. Canonical unit ciphertext and secret-key framing validation (`validCiphertext`, `decryptNat`,
    `decrypt`, and `addCiphertexts` positive round-trip and negative non-unit, out-of-range,
    non-canonical padding, and malformed-key rejection witnesses).
@@ -333,12 +334,98 @@ example :
     simp only [orEmptyKeyGen, keyGen, ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure,
       PMF.pure_map, PMF.pure_bind, Option.getD_some]
   refine ⟨hadv, fun hind => not_negligible_const (c := 1) one_ne_zero ?_⟩
-  have hneg := hind (totientCPAAdv d143.p d143.q) (isPPT_totientCPAAdv d143.p d143.q)
+  have hneg := hind.2 (totientCPAAdv d143.p d143.q) (isPPT_totientCPAAdv d143.p d143.q)
   simpa only [show ∀ n, Game.advantage
     (ProbComp.eval (optGameOn validMessages (fun k => some <$> keyGen (fun _ => pure d143) k)
       encrypt (totientCPAAdv d143.p d143.q) false n))
     (ProbComp.eval (optGameOn validMessages (fun k => some <$> keyGen (fun _ => pure d143) k)
       encrypt (totientCPAAdv d143.p d143.q) true n)) = (1 : ℝ≥0) from hadv] using hneg
+
+-- Anti-collapse regression witness for `INDCPAOptOn` (`fun _ => pure none`): even though every
+-- adversary achieves exact `0` `optGameOn` advantage for every `encrypt`, the always-`none`
+-- generator fails `INDCPAOptOn` because its key-generation failure mass is identically `1`.
+example {Msg : Type} (valid : ℕ → List Bool → Msg → Msg → Bool) (encMsg : Msg ↪ List Bool)
+    (encrypt : ℕ → List Bool → Msg → ProbComp (List Bool)) :
+    (∀ (adv : AdversaryOf Msg) (n : ℕ),
+      Encryption.advantage (optGameOn valid (fun _ => pure none) encrypt adv) n = 0) ∧
+    ¬ INDCPAOptOn valid encMsg (fun _ => pure none) encrypt := by
+  refine ⟨fun adv n => ?_, fun hind => not_negligible_const (c := 1) one_ne_zero ?_⟩
+  · simp only [Encryption.advantage, optGameOn, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.pure_bind, Game.advantage_self]
+  · simpa only [ProbComp.eval_pure, PMF.pure_apply_self, ENNReal.toNNReal_one] using hind.1
+
+-- Live `2 ^ (-n)`-support fallible key generator emitting `some ([true], [true])` only on the
+-- all-zero `n`-bit draw `r = 0` from `ProbComp.sampleBinaryNat n`.
+private noncomputable def sparseKeyGen (n : ℕ) : ProbComp (Option (List Bool × List Bool)) :=
+  (fun r => if r = 0 then some ([true], [true]) else none) <$> ProbComp.sampleBinaryNat n
+
+-- Anti-collapse regression witness for `INDCPAOptOn` (`sparseKeyGen`): even though
+-- `some ([true], [true])` lies in the support at every `n` with probability `2 ^ (-n)` and every
+-- adversary's `optGameOn` advantage against cleartext encryption is at most `2 ^ (-n)`, the
+-- generator fails `INDCPAOptOn` because its `none` mass is `1 - 2 ^ (-n) ≥ 1 / 2` for all `n ≥ 1`.
+example (valid : ℕ → List Bool → Bool → Bool → Bool) :
+    (∀ n : ℕ, some ([true], [true]) ∈ (ProbComp.eval (sparseKeyGen n)).support ∧
+      (ProbComp.eval (sparseKeyGen n)) (some ([true], [true])) = ((2 : ℝ≥0∞) ^ n)⁻¹) ∧
+    (∀ (adv : AdversaryOf Bool) (n : ℕ),
+      Encryption.advantage (optGameOn valid sparseKeyGen (fun _ _ m => pure (encBool m)) adv) n ≤
+        ((2 : ℝ≥0) ^ n)⁻¹) ∧
+    ¬ INDCPAOptOn valid encBool sparseKeyGen (fun _ _ m => pure (encBool m)) := by
+  have h2 : (2 : ℝ≥0∞).toNNReal = (2 : ℝ≥0) := rfl
+  have heval (n : ℕ) : ProbComp.eval (sparseKeyGen n) =
+      (PMF.uniformOfFintype (Fin (2 ^ n))).map
+        (fun r : Fin (2 ^ n) => if r.val = 0 then some ([true], [true]) else none) := by
+    simp only [sparseKeyGen, ProbComp.eval_map, ProbComp.eval_sampleBinaryNat, PMF.map_comp,
+      Function.comp_def]
+  have hsome (n : ℕ) :
+      (ProbComp.eval (sparseKeyGen n)) (some ([true], [true])) = ((2 : ℝ≥0∞) ^ n)⁻¹ := by
+    rw [heval n, PMF.map_apply, tsum_eq_single (⟨0, Nat.two_pow_pos n⟩ : Fin (2 ^ n))]
+    · simp [PMF.uniformOfFintype_apply, Fintype.card_fin]
+    · intro r hr
+      simp [show r.val ≠ 0 from fun h => hr (Fin.ext h)]
+  have hsupp {n : ℕ} {x : Option (List Bool × List Bool)} (h1 : x ≠ none)
+      (h2' : x ≠ some ([true], [true])) : (ProbComp.eval (sparseKeyGen n)) x = 0 := by
+    rw [PMF.apply_eq_zero_iff, heval n, PMF.mem_support_map_iff]
+    rintro ⟨r, -, hr⟩
+    split_ifs at hr
+    · exact h2' hr.symm
+    · exact h1 hr.symm
+  refine ⟨fun n => ⟨?_, hsome n⟩, fun adv n => ?_, fun hind => ?_⟩
+  · rw [PMF.mem_support_iff, hsome n]
+    exact ENNReal.inv_ne_zero.mpr (ENNReal.pow_ne_top ENNReal.ofNat_ne_top)
+  · have hsucc (bit : Bool) : Game.succProbability
+        (ProbComp.eval (optGameOn valid sparseKeyGen (fun _ _ m => pure (encBool m)) adv bit n)) ≤
+        ((2 : ℝ≥0) ^ n)⁻¹ := by
+      refine (ENNReal.toNNReal_mono (b := ((2 : ℝ≥0∞) ^ n)⁻¹)
+        (ENNReal.inv_ne_top.mpr (pow_ne_zero n (by simp))) ?_).trans_eq (by simp [h2])
+      rw [optGameOn, ProbComp.eval_bind, PMF.bind_apply, tsum_eq_single (some ([true], [true]))]
+      · rw [hsome n]
+        exact mul_le_of_le_one_right' (PMF.coe_le_one _ true)
+      · intro x hx
+        cases x with
+        | none => simp
+        | some keys => rw [hsupp (Option.some_ne_none _) hx, zero_mul]
+    rw [Encryption.advantage, Game.advantage, NNReal.nnDist_eq]
+    exact max_le (tsub_le_self.trans (hsucc false)) (tsub_le_self.trans (hsucc true))
+  · have hle : (1 / 2 : ℝ≥0) ≤ 0 := ge_of_tendsto (by simpa using hind.1 0)
+      (Filter.eventually_atTop.mpr ⟨1, fun n hn => by
+        have hsum : (ProbComp.eval (sparseKeyGen n)) none +
+            (ProbComp.eval (sparseKeyGen n)) (some ([true], [true])) = 1 := by
+          rw [← (ProbComp.eval (sparseKeyGen n)).tsum_coe,
+            tsum_eq_sum (s := ({none, some ([true], [true])} : Finset _))]
+          · rw [Finset.sum_pair (by decide)]
+          · intro x hx
+            simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hx
+            exact hsupp hx.1 hx.2
+        have hadd := congrArg ENNReal.toNNReal hsum
+        rw [ENNReal.toNNReal_add (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _), hsome n,
+          ENNReal.toNNReal_inv, ENNReal.toNNReal_pow, ENNReal.toNNReal_one, h2] at hadd
+        have hinv : ((2 : ℝ≥0) ^ n)⁻¹ ≤ 1 / 2 := by
+          simpa only [one_div, pow_one] using
+            inv_anti₀ (by norm_num) (pow_le_pow_right₀ (by norm_num : (1 : ℝ≥0) ≤ 2) hn)
+        exact le_of_add_le_add_right (a := ((2 : ℝ≥0) ^ n)⁻¹)
+          ((add_le_add_right hinv (1 / 2)).trans_eq
+            ((by norm_num : (1 / 2 : ℝ≥0) + 1 / 2 = 1).trans hadd.symm))⟩)
+    norm_num at hle
 
 example :
     ∃ b : Probability.ControlTime.ControlProfile, PolynomiallyBounded b.profile ∧

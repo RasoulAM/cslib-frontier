@@ -87,7 +87,7 @@ private theorem energy_insert
     (h : HasSupportEnergy k (Set.range (fun x => row S x (f x)))) :
     HasSupportEnergy k (Set.range (eval (insert f S))) := by
   let ρ : Option S → ↥(insert f S : Set (X → Bool))
-    | none => ⟨f, Set.mem_insert _ _⟩
+    | none => ⟨f, Set.mem_insert_self _ _⟩
     | some w => ⟨w.val, Set.mem_insert_of_mem _ w.property⟩
   have hs : Function.Surjective ρ := by
     rintro ⟨w, hw⟩

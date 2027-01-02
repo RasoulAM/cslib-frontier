@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 public import CslibFrontier.Init
 
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
 import CslibFrontier.Foundations.Data.Fin.FoldSum
 
 /-!
@@ -163,34 +164,27 @@ private structure MKCiphertextVec (k d q : ℕ) where
   body : Vector (ZMod q) d
 
 private def mkCtToVec {k d q : ℕ} (ct : MKCiphertext k d q) : MKCiphertextVec k d q :=
-  { masks := Vector.ofFn fun j => Vector.ofFn (ct.masks j).coeffs
-    body := Vector.ofFn ct.body.coeffs }
+  { masks := Vector.ofFn fun j => polyToVec (ct.masks j)
+    body := polyToVec ct.body }
 
 private def vecToMKCt {k d q : ℕ} (ct : MKCiphertextVec k d q) : MKCiphertext k d q :=
-  { masks := fun j => Negacyclic.ofCoeffs fun r => ct.masks[j.val][r.val]
-    body := Negacyclic.ofCoeffs fun r => ct.body[r.val] }
+  { masks := fun j => vecToPoly ct.masks[j.val]
+    body := vecToPoly ct.body }
 
 private theorem vecToMKCt_mkCtToVec {k d q : ℕ} (ct : MKCiphertext k d q) :
     vecToMKCt (mkCtToVec ct) = ct := by
   apply MKCiphertext.ext
   · funext j
-    simp only [vecToMKCt, mkCtToVec, Vector.getElem_ofFn, Fin.eta, Negacyclic.ofCoeffs_coeffs]
-  · exact materializePoly_eq ct.body
+    simp only [vecToMKCt, mkCtToVec, Vector.getElem_ofFn, Fin.eta, vecToPoly_polyToVec]
+  · exact vecToPoly_polyToVec ct.body
 
 private def polyDecompVec {d q : ℕ} (b ℓ : ℕ) (a : Vector (ZMod q) d) :
     Vector (Vector (ZMod q) d) ℓ :=
-  let maskB := 2 ^ b - 1
-  Vector.ofFn fun t : Fin ℓ =>
-    let shift := t.val * b
-    Vector.ofFn fun r : Fin d => (((a[r.val].val >>> shift) &&& maskB : ℕ) : ZMod q)
+  Vector.ofFn fun t : Fin ℓ => polyDigitVec b (t.val * b) a
 
 private theorem ofCoeffs_polyDecompVec {d q : ℕ} (b ℓ : ℕ) (a : Vector (ZMod q) d) (t : Fin ℓ) :
-    Negacyclic.ofCoeffs (fun r : Fin d => (polyDecompVec b ℓ a)[t.val][r.val]) =
-      castPoly (polyDecomp b ℓ (Negacyclic.ofCoeffs fun r => a[r.val]) t) := by
-  ext r
-  simp only [polyDecompVec, castPoly, coeffs_mapPoly, coeffs_polyDecomp, Vector.getElem_ofFn,
-    Int.coe_castRingHom, Int.cast_natCast, Nat.shiftRight_eq_div_pow,
-    Nat.and_two_pow_sub_one_eq_mod]
+    vecToPoly (polyDecompVec b ℓ a)[t.val] = castPoly (polyDecomp b ℓ (vecToPoly a) t) := by
+  simp only [polyDecompVec, Vector.getElem_ofFn, vecToPoly_polyDigitVec]
 
 private def gadgetDotCoeff {d q ℓ : ℕ} (u ks : Vector (Vector (ZMod q) d) ℓ)
     (i : Fin d) (init : ZMod q) : ZMod q :=
@@ -204,19 +198,17 @@ private def gadgetDotCoeff {d q ℓ : ℕ} (u ks : Vector (Vector (ZMod q) d) �
 private theorem gadgetDotCoeff_eq {d q ℓ : ℕ} (u ks : Vector (Vector (ZMod q) d) ℓ)
     (i : Fin d) (init : ZMod q) :
     gadgetDotCoeff u ks i init =
-      init + ∑ t : Fin ℓ,
-        (Negacyclic.ofCoeffs (fun r => u[t.val][r.val]) *
-          Negacyclic.ofCoeffs (fun r => ks[t.val][r.val])).coeffs i := by
-  simp only [gadgetDotCoeff, Cslib.ForMathlib.Fin.foldl_add, Negacyclic.coeffs_mul, negacyclicMul,
-    Matrix.mulVec, dotProduct, rotMatrix, Matrix.of_apply]
+      init + ∑ t : Fin ℓ, (vecToPoly u[t.val] * vecToPoly ks[t.val]).coeffs i := by
+  simp only [gadgetDotCoeff, vecToPoly, vecGetFn_apply, Cslib.ForMathlib.Fin.foldl_add,
+    Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, rotMatrix, Matrix.of_apply]
 
 private def mkExtProdVec {k d q ℓ : ℕ} (b : ℕ)
     (aTbl a'Tbl : Vector (Vector (ZMod q) d) ℓ)
     (pkTbl : Vector (Vector (Vector (ZMod q) d) ℓ) k)
     (i : Fin k) (u : MKUniEnc d q ℓ)
     (ct : MKCiphertextVec k d q) : MKCiphertextVec k d q :=
-  let dVecTbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => Vector.ofFn (u.dVec t).coeffs
-  let fVecTbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => Vector.ofFn (u.fVec t).coeffs
+  let dVecTbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => polyToVec (u.dVec t)
+  let fVecTbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => polyToVec (u.fVec t)
   let v_t : Vector (Vector (Vector (ZMod q) d) ℓ) k :=
     Vector.ofFn fun j => polyDecompVec b ℓ ct.masks[j.val]
   let v_b : Vector (Vector (ZMod q) d) ℓ := polyDecompVec b ℓ ct.body
@@ -234,35 +226,38 @@ private theorem vecToMKCt_mkExtProdVec {k d q ℓ : ℕ} (b : ℕ)
     (a a' : Fin ℓ → Negacyclic (ZMod q) d) (pk : Fin k → Fin ℓ → Negacyclic (ZMod q) d)
     (i : Fin k) (u : MKUniEnc d q ℓ) (ct : MKCiphertextVec k d q) :
     vecToMKCt (mkExtProdVec b
-        (Vector.ofFn fun t => Vector.ofFn (a t).coeffs)
-        (Vector.ofFn fun t => Vector.ofFn (a' t).coeffs)
-        (Vector.ofFn fun j => Vector.ofFn fun t => Vector.ofFn (pk j t).coeffs)
+        (Vector.ofFn fun t => polyToVec (a t))
+        (Vector.ofFn fun t => polyToVec (a' t))
+        (Vector.ofFn fun j => Vector.ofFn fun t => polyToVec (pk j t))
         i u ct) =
       mkExtProd b a a' pk i u (vecToMKCt ct) := by
-  have hw : Negacyclic.ofCoeffs (fun r : Fin d =>
+  have hcoeff (v : Vector (ZMod q) d) (r : Fin d) : (vecToPoly v).coeffs r = v[r.val] := rfl
+  have hw : vecToPoly (Vector.ofFn fun r : Fin d =>
       (∑ j : Fin k, ∑ t : Fin ℓ,
         (castPoly (polyDecomp b ℓ ((vecToMKCt ct).masks j) t) * pk j t).coeffs r) -
       ∑ t : Fin ℓ, (castPoly (polyDecomp b ℓ (vecToMKCt ct).body t) * a t).coeffs r) =
       (∑ j : Fin k, ∑ t : Fin ℓ, castPoly (polyDecomp b ℓ ((vecToMKCt ct).masks j) t) * pk j t) -
       ∑ t : Fin ℓ, castPoly (polyDecomp b ℓ (vecToMKCt ct).body t) * a t := by
     ext r
-    simp only [Negacyclic.coeffs_sub, Negacyclic.coeffs_sum, Pi.sub_apply, Finset.sum_apply]
+    simp only [hcoeff, Vector.getElem_ofFn, Negacyclic.coeffs_sub, Negacyclic.coeffs_sum,
+      Pi.sub_apply, Finset.sum_apply]
   dsimp only [vecToMKCt] at hw
   apply MKCiphertext.ext
   · funext j
     ext r
-    simp only [mkExtProdVec, mkExtProd, vecToMKCt, Vector.getElem_ofFn, Fin.eta]
+    simp only [mkExtProdVec, mkExtProd, vecToMKCt, hcoeff, Vector.getElem_ofFn, Fin.eta]
     split_ifs
     · simp only [gadgetDotCoeff_eq, Cslib.ForMathlib.Fin.foldl_add, zero_add, Vector.getElem_ofFn,
-        Fin.eta, ofCoeffs_polyDecompVec, Negacyclic.ofCoeffs_coeffs, Negacyclic.coeffs_add,
+        Fin.eta, ofCoeffs_polyDecompVec, vecToPoly_polyToVec, Negacyclic.coeffs_add,
         Negacyclic.coeffs_sum, Pi.add_apply, Finset.sum_apply, hw]
     · simp only [gadgetDotCoeff_eq, zero_add, Vector.getElem_ofFn, Fin.eta, ofCoeffs_polyDecompVec,
-        Negacyclic.ofCoeffs_coeffs, Negacyclic.coeffs_add, Negacyclic.coeffs_sum,
+        vecToPoly_polyToVec, Negacyclic.coeffs_add, Negacyclic.coeffs_sum,
         Negacyclic.coeffs_zero, Pi.add_apply, Finset.sum_apply, Pi.zero_apply]
   · ext r
-    simp only [mkExtProdVec, mkExtProd, vecToMKCt, Vector.getElem_ofFn, Fin.eta, gadgetDotCoeff_eq,
-      Cslib.ForMathlib.Fin.foldl_add, zero_add, ofCoeffs_polyDecompVec, Negacyclic.ofCoeffs_coeffs,
-      Negacyclic.coeffs_add, Negacyclic.coeffs_sum, Pi.add_apply, Finset.sum_apply, hw]
+    simp only [mkExtProdVec, mkExtProd, vecToMKCt, hcoeff, Vector.getElem_ofFn, Fin.eta,
+      gadgetDotCoeff_eq, Cslib.ForMathlib.Fin.foldl_add, zero_add, ofCoeffs_polyDecompVec,
+      vecToPoly_polyToVec, Negacyclic.coeffs_add, Negacyclic.coeffs_sum, Pi.add_apply,
+      Finset.sum_apply, hw]
 
 /-- Materialized `Vector`-backed compiler implementation of `mkExtProd`, tabulating the CRS
 vectors, public keys, uni-encryption polynomials, base-`2^b` gadget decompositions `v_t`, `v_b`,
@@ -272,9 +267,9 @@ def mkExtProdImpl {k d q ℓ : ℕ} (b : ℕ) (a a' : Fin ℓ → Negacyclic (ZM
     (pk : Fin k → Fin ℓ → Negacyclic (ZMod q) d) (i : Fin k) (u : MKUniEnc d q ℓ)
     (ct : MKCiphertext k d q) : MKCiphertext k d q :=
   vecToMKCt (mkExtProdVec b
-    (Vector.ofFn fun t => Vector.ofFn (a t).coeffs)
-    (Vector.ofFn fun t => Vector.ofFn (a' t).coeffs)
-    (Vector.ofFn fun j => Vector.ofFn fun t => Vector.ofFn (pk j t).coeffs)
+    (Vector.ofFn fun t => polyToVec (a t))
+    (Vector.ofFn fun t => polyToVec (a' t))
+    (Vector.ofFn fun j => Vector.ofFn fun t => polyToVec (pk j t))
     i u (mkCtToVec ct))
 
 /-- Compiled code replaces `mkExtProd` with `mkExtProdImpl`, preventing redundant polynomial and
@@ -390,9 +385,9 @@ private theorem vecToMKCt_mkCMuxVec {k d q ℓ : ℕ} (b : ℕ)
     (a a' : Fin ℓ → Negacyclic (ZMod q) d) (pk : Fin k → Fin ℓ → Negacyclic (ZMod q) d)
     (i : Fin k) (u : MKUniEnc d q ℓ) (ct₀ ct₁ : MKCiphertextVec k d q) :
     vecToMKCt (mkCMuxVec b
-        (Vector.ofFn fun t => Vector.ofFn (a t).coeffs)
-        (Vector.ofFn fun t => Vector.ofFn (a' t).coeffs)
-        (Vector.ofFn fun j => Vector.ofFn fun t => Vector.ofFn (pk j t).coeffs)
+        (Vector.ofFn fun t => polyToVec (a t))
+        (Vector.ofFn fun t => polyToVec (a' t))
+        (Vector.ofFn fun j => Vector.ofFn fun t => polyToVec (pk j t))
         i u ct₀ ct₁) =
       mkCMux b a a' pk i u (vecToMKCt ct₀) (vecToMKCt ct₁) := by
   let diff : MKCiphertextVec k d q :=
@@ -404,20 +399,24 @@ private theorem vecToMKCt_mkCMuxVec {k d q ℓ : ℕ} (b : ℕ)
         body := (vecToMKCt ct₁).body - (vecToMKCt ct₀).body } :=
     MKCiphertext.ext
       (funext fun j => Negacyclic.ext (funext fun r => by
-        simp only [diff, vecToMKCt, Negacyclic.coeffs_sub, Pi.sub_apply, Vector.getElem_ofFn]))
+        simp only [diff, vecToMKCt, vecToPoly, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+          Negacyclic.coeffs_sub, Pi.sub_apply, Vector.getElem_ofFn]))
       (Negacyclic.ext (funext fun r => by
-        simp only [diff, vecToMKCt, Negacyclic.coeffs_sub, Pi.sub_apply, Vector.getElem_ofFn]))
+        simp only [diff, vecToMKCt, vecToPoly, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+          Negacyclic.coeffs_sub, Pi.sub_apply, Vector.getElem_ofFn]))
   have hext := vecToMKCt_mkExtProdVec b a a' pk i u diff
   rw [hdiff] at hext
   apply MKCiphertext.ext
   · funext j
     ext r
     have hm := congrArg (fun c => (c.masks j).coeffs r) hext
-    simpa only [mkCMuxVec, mkCMux, MKCiphertext.add, vecToMKCt, diff, Negacyclic.coeffs_add,
+    simpa only [mkCMuxVec, mkCMux, MKCiphertext.add, vecToMKCt, vecToPoly,
+      Negacyclic.coeffs_ofCoeffs, vecGetFn_apply, diff, Negacyclic.coeffs_add,
       Pi.add_apply, Vector.getElem_ofFn] using congrArg (ct₀.masks[j.val][r.val] + ·) hm
   · ext r
     have hb := congrArg (fun c => c.body.coeffs r) hext
-    simpa only [mkCMuxVec, mkCMux, MKCiphertext.add, vecToMKCt, diff, Negacyclic.coeffs_add,
+    simpa only [mkCMuxVec, mkCMux, MKCiphertext.add, vecToMKCt, vecToPoly,
+      Negacyclic.coeffs_ofCoeffs, vecGetFn_apply, diff, Negacyclic.coeffs_add,
       Pi.add_apply, Vector.getElem_ofFn] using congrArg (ct₀.body[r.val] + ·) hb
 
 /-- Materialized `Vector`-backed compiler implementation of `mkCMux`, tabulating input, difference,
@@ -426,9 +425,9 @@ def mkCMuxImpl {k d q ℓ : ℕ} (b : ℕ) (a a' : Fin ℓ → Negacyclic (ZMod 
     (pk : Fin k → Fin ℓ → Negacyclic (ZMod q) d) (i : Fin k) (u : MKUniEnc d q ℓ)
     (ct₀ ct₁ : MKCiphertext k d q) : MKCiphertext k d q :=
   vecToMKCt (mkCMuxVec b
-    (Vector.ofFn fun t => Vector.ofFn (a t).coeffs)
-    (Vector.ofFn fun t => Vector.ofFn (a' t).coeffs)
-    (Vector.ofFn fun j => Vector.ofFn fun t => Vector.ofFn (pk j t).coeffs)
+    (Vector.ofFn fun t => polyToVec (a t))
+    (Vector.ofFn fun t => polyToVec (a' t))
+    (Vector.ofFn fun j => Vector.ofFn fun t => polyToVec (pk j t))
     i u (mkCtToVec ct₀) (mkCtToVec ct₁))
 
 /-- Compiled code replaces `mkCMux` with `mkCMuxImpl`, materializing difference and output
@@ -480,37 +479,6 @@ theorem phase_mkCMux_bool {k d q ℓ b B_s B_r B_b B_d B_f : ℕ} [NeZero q]
       mkCMux b a a' pk i (bk i j) acc' (acc'.mulConst (negacyclicMonomial (a_lwe i j).val))) acc)
     ⟨0, negacyclicMonomial (2 * d - b_lwe.val) * tv⟩
 
-private def mulMonomialVec {d q : ℕ} (e : ℕ) (v : Vector (ZMod q) d) : Vector (ZMod q) d :=
-  if hd : d = 0 then v
-  else
-    let s := e % d
-    let flip := (e / d) % 2 == 1
-    Vector.ofFn fun r : Fin d =>
-      if h : s ≤ r.val then
-        let c := v[r.val - s]'(by omega)
-        if flip then -c else c
-      else
-        let c := v[d + r.val - s]'(by
-          have := Nat.mod_lt e (Nat.pos_of_ne_zero hd)
-          omega)
-        if flip then c else -c
-
-private theorem ofCoeffs_mulMonomialVec {d q : ℕ} (e : ℕ) (v : Vector (ZMod q) d) :
-    Negacyclic.ofCoeffs (fun r : Fin d => (mulMonomialVec e v)[r.val]) =
-      negacyclicMonomial e * Negacyclic.ofCoeffs fun r => v[r.val] := by
-  ext r
-  have hd : d ≠ 0 := (Nat.zero_lt_of_lt r.isLt).ne'
-  rw [coeffs_negacyclicMonomial_mul]
-  rcases Nat.mod_two_eq_zero_or_one (e / d) with h2 | h2
-  · have hev : Even (e / d) := Nat.even_iff.mpr h2
-    simp only [mulMonomialVec, hd, ↓reduceDIte, Vector.getElem_ofFn, beq_iff_eq, h2,
-      Nat.zero_ne_one, ↓reduceIte]
-    split_ifs <;> simp only [add_zero, hev.neg_one_pow, pow_add, pow_one, one_mul, neg_one_mul]
-  · have hodd : Odd (e / d) := Nat.odd_iff.mpr h2
-    simp only [mulMonomialVec, hd, ↓reduceDIte, Vector.getElem_ofFn, beq_iff_eq, h2, ↓reduceIte]
-    split_ifs <;> simp only [add_zero, hodd.neg_one_pow, pow_add, pow_one, neg_mul_neg, one_mul,
-      neg_one_mul]
-
 private theorem foldl_vecToMKCt {k d q m : ℕ}
     (f : MKCiphertextVec k d q → Fin m → MKCiphertextVec k d q)
     (g : MKCiphertext k d q → Fin m → MKCiphertext k d q)
@@ -531,19 +499,19 @@ def mkBlindRotateImpl {k d q ℓ n : ℕ} (b : ℕ) (a a' : Fin ℓ → Negacycl
     (pk : Fin k → Fin ℓ → Negacyclic (ZMod q) d) (bk : Fin k → Fin n → MKUniEnc d q ℓ)
     (a_lwe : Fin k → Fin n → ZMod (2 * d)) (b_lwe : ZMod (2 * d))
     (tv : Negacyclic (ZMod q) d) : MKCiphertext k d q :=
-  let aTbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => Vector.ofFn (a t).coeffs
-  let a'Tbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => Vector.ofFn (a' t).coeffs
+  let aTbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => polyToVec (a t)
+  let a'Tbl : Vector (Vector (ZMod q) d) ℓ := Vector.ofFn fun t => polyToVec (a' t)
   let pkTbl : Vector (Vector (Vector (ZMod q) d) ℓ) k :=
-    Vector.ofFn fun j => Vector.ofFn fun t => Vector.ofFn (pk j t).coeffs
+    Vector.ofFn fun j => Vector.ofFn fun t => polyToVec (pk j t)
   let init : MKCiphertextVec k d q :=
     { masks := Vector.replicate k (Vector.replicate d 0)
-      body := mulMonomialVec (2 * d - b_lwe.val) (Vector.ofFn tv.coeffs) }
+      body := negacyclicMulMonomialVec (2 * d - b_lwe.val) (polyToVec tv) }
   vecToMKCt <| Fin.foldl k (fun acc i =>
     Fin.foldl n (fun acc' j =>
       let shift := (a_lwe i j).val
       let rot : MKCiphertextVec k d q :=
-        { masks := Vector.ofFn fun m => mulMonomialVec shift acc'.masks[m.val]
-          body := mulMonomialVec shift acc'.body }
+        { masks := Vector.ofFn fun m => negacyclicMulMonomialVec shift acc'.masks[m.val]
+          body := negacyclicMulMonomialVec shift acc'.body }
       mkCMuxVec b aTbl a'Tbl pkTbl i (bk i j) acc' rot) acc) init
 
 /-- Compiled code replaces `mkBlindRotate` with `mkBlindRotateImpl`, preventing superexponential
@@ -557,18 +525,17 @@ closure blowup across the `k * n` nested CMux steps. -/
   · congr 1
     apply MKCiphertext.ext
     · funext j
-      ext r
-      simp only [vecToMKCt, Vector.getElem_replicate, Pi.zero_apply, Negacyclic.coeffs_zero]
-    · simp only [vecToMKCt, ofCoeffs_mulMonomialVec]
-      exact congrArg (negacyclicMonomial (2 * d - b_lwe.val) * ·) (materializePoly_eq tv)
+      simp only [vecToMKCt, Vector.getElem_replicate, vecToPoly_replicate_zero, Pi.zero_apply]
+    · simp only [vecToMKCt, vecToPoly_negacyclicMulMonomialVec, vecToPoly_polyToVec]
   · intro acc i
     exact foldl_vecToMKCt _ _ (fun acc' j => by
       rw [vecToMKCt_mkCMuxVec]
       congr 1
       apply MKCiphertext.ext
       · funext m
-        simp only [vecToMKCt, MKCiphertext.mulConst, Vector.getElem_ofFn, ofCoeffs_mulMonomialVec]
-      · simp only [vecToMKCt, MKCiphertext.mulConst, ofCoeffs_mulMonomialVec]) acc
+        simp only [vecToMKCt, MKCiphertext.mulConst, Vector.getElem_ofFn,
+          vecToPoly_negacyclicMulMonomialVec]
+      · simp only [vecToMKCt, MKCiphertext.mulConst, vecToPoly_negacyclicMulMonomialVec]) acc
 
 /-- Multi-key PBS accumulator: switches each LWE mask entry and body from `q` to `2 * d` via
 `ZMod.modulusSwitch` and blind-rotates `TFHE.testPoly f`. -/

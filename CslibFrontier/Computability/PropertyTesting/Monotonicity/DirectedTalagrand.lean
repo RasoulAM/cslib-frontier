@@ -91,33 +91,20 @@ section SortList
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 
-/-- Iterated sorting `sortAlong` from left to right along a list of coordinates. -/
-private def sortList (L : List ι) (h : (ι → Bool) → Bool) : (ι → Bool) → Bool :=
-  L.foldl (fun g i => sortAlong i g) h
-
-omit [Fintype ι] in
-private theorem sortList_nil (h : (ι → Bool) → Bool) : sortList [] h = h := rfl
-
-omit [Fintype ι] in
-private theorem sortList_cons (i : ι) (L : List ι) (h : (ι → Bool) → Bool) :
-    sortList (i :: L) h = sortList L (sortAlong i h) := rfl
-
-omit [Fintype ι] in
-private theorem sortList_append (L₁ L₂ : List ι) (h : (ι → Bool) → Bool) :
-    sortList (L₁ ++ L₂) h = sortList L₂ (sortList L₁ h) :=
-  List.foldl_append
-
 private theorem card_violatedEdges_sortList_le (L : List ι) (j : ι) (h : (ι → Bool) → Bool) :
     #(violatedEdges (sortList L h) j) ≤ #(violatedEdges h j) := by
   induction L generalizing h with
-  | nil => exact le_rfl
-  | cons i L ih => exact (ih (sortAlong i h)).trans (card_violatedEdges_sortAlong_le h i j)
+  | nil => simp
+  | cons i L ih =>
+    rw [sortList_cons]
+    exact (ih (sortAlong i h)).trans (card_violatedEdges_sortAlong_le h i j)
 
 private theorem violatedEdges_sortList_eq_empty_of_mem {L : List ι} {j : ι} (hj : j ∈ L)
     (h : (ι → Bool) → Bool) : violatedEdges (sortList L h) j = ∅ := by
   induction L generalizing h with
   | nil => cases hj
   | cons i L ih =>
+    rw [sortList_cons]
     rcases List.mem_cons.mp hj with rfl | hjL
     · have hle := card_violatedEdges_sortList_le L j (sortAlong j h)
       rw [violatedEdges_sortAlong_self, card_empty, Nat.le_zero, card_eq_zero] at hle
@@ -127,8 +114,10 @@ private theorem violatedEdges_sortList_eq_empty_of_mem {L : List ι} {j : ι} (h
 private theorem hammingDist_sortList_le (L : List ι) (g₁ g₂ : (ι → Bool) → Bool) :
     hammingDist (sortList L g₁) (sortList L g₂) ≤ hammingDist g₁ g₂ := by
   induction L generalizing g₁ g₂ with
-  | nil => exact le_rfl
-  | cons i L ih => exact (ih _ _).trans (hammingDist_sortAlong_le i g₁ g₂)
+  | nil => simp
+  | cons i L ih =>
+    rw [sortList_cons, sortList_cons]
+    exact (ih _ _).trans (hammingDist_sortAlong_le i g₁ g₂)
 
 private theorem sortAlong_eq_self_of_violatedEdges_empty {i : ι} {g : (ι → Bool) → Bool}
     (h : violatedEdges g i = ∅) : sortAlong i g = g := by
@@ -145,7 +134,7 @@ private theorem sortList_idem [Finite ι] (L : List ι) (h : (ι → Bool) → B
     this L fun _ hi => violatedEdges_sortList_eq_empty_of_mem hi h
   intro M
   induction M with
-  | nil => intro _; rfl
+  | nil => intro _; exact sortList_nil _
   | cons i M ih =>
     intro hM
     rw [sortList_cons, sortAlong_eq_self_of_violatedEdges_empty (hM i List.mem_cons_self)]
@@ -604,7 +593,7 @@ private theorem splitList_eval {L : List ι} (hnd : L.Nodup) (f : (ι → Bool) 
     (x y : ι → Bool) :
     splitList L f (Sum.elim x y) = sortList (L.filter fun k => bne (x k) (y k)) f x := by
   induction L using List.reverseRecOn generalizing x y with
-  | nil => rfl
+  | nil => simp [splitList]
   | append_singleton L i ih =>
     rw [List.nodup_append] at hnd
     have hi_not : i ∉ L := fun hm => hnd.2.2 i hm i (List.mem_singleton.mpr rfl) rfl
@@ -991,7 +980,7 @@ private theorem sortList_subcubeMerge {n k : ℕ} (J : Finset (Fin n)) (eJ : Fin
     sortList (M.map fun r => (eJ r).val) f (subcubeMerge J (fun j => z (eJ.symm j)) u) =
       sortList M (fun z' => f (subcubeMerge J (fun j => z' (eJ.symm j)) u)) z := by
   induction M generalizing f with
-  | nil => rfl
+  | nil => simp
   | cons r M ih =>
     have hfn : (fun z' => sortAlong (eJ r).val f (subcubeMerge J (fun j => z' (eJ.symm j)) u)) =
         sortAlong r (fun z' => f (subcubeMerge J (fun j => z' (eJ.symm j)) u)) :=

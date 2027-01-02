@@ -1971,7 +1971,7 @@ private theorem not_steady_cfEchoAdv {NQ NR : Type} (subNet : WordPort NQ NR) :
           (.inl ((0 : Fin 2), .query)) (.inl (some (.output (List.ofFn f)))) cap
           (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     have hp := cert.preserve ⟨0, cap, ∅⟩ req0 s0 (encBits [], (cert.codec 0 ∅).enc (replyOf f))
       hmem
     have hg := hsteady ⟨0, 0, ∅⟩ cap []

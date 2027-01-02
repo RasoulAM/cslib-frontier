@@ -132,7 +132,7 @@ theorem eval_rename {R : Type v} [CommSemiring R] {τ : Type w} (f : σ → τ)
     (A : LayeredVarABP σ) :
     MvPolynomial.rename f (A.eval (R := R)) = (A.rename f).eval (R := R) := by
   rw [eval_eq_evalAt, eval_eq_evalAt, evalAt_rename]
-  simpa only [AlgHom.toRingHom_eq_coe, RingHom.coe_coe, Function.comp_def,
+  simpa only [AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, Function.comp_def,
     MvPolynomial.rename_X] using
     A.map_evalAt (MvPolynomial.rename f (R := R)).toRingHom (MvPolynomial.X (R := R))
 

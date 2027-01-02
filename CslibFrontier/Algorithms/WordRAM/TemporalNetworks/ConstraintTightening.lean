@@ -31,6 +31,7 @@ change. All addresses that it reads or writes are at most linear in the size of 
   words.
 * `Instance.output`, `Instance.outputWords`: the result of `tighten`, and its code.
 * `Instance.touched`: the vertex `a` and the ends of the entries that change.
+* `Instance.encodeImpl`: single-pass CSR counting-sort implementation of `Instance.encode`.
 
 ## Main results
 
@@ -39,6 +40,8 @@ change. All addresses that it reads or writes are at most linear in the size of 
   edges.
 * `exists_tighten_program_min`: the time is at most a constant times the number of edges, and at
   most a constant times the number of touched vertices times the greatest degree.
+* `Instance.encode_eq_encodeImpl`: `@[csimp]` equivalence between `Instance.encode` and
+  `Instance.encodeImpl`.
 
 ## The algorithm
 
@@ -433,6 +436,102 @@ private theorem n_le_of_connected (h : I.graph.Connected) : I.n ≤ I.m + 1 := b
   rw [Nat.card_eq_fintype_card, Fintype.card_fin, Nat.card_eq_fintype_card,
     ← SimpleGraph.edgeFinset_card] at h₂
   omega
+
+/-- Prepends vertex offsets `0, ..., v` onto `acc`, given `pos = offset v` and per-vertex arc
+buckets `buckets`. -/
+private def prependOffsets (buckets : Array (List ℕ)) : ℕ → ℕ → List ℕ → List ℕ
+  | 0, _, acc => 0 :: acc
+  | v + 1, pos, acc =>
+    prependOffsets buckets v (pos - (buckets.getD v []).length) (pos :: acc)
+
+/-- Single-pass CSR counting-sort implementation of `Instance.encode`. Evaluates `I.tail` once per
+arc (`2 * I.m` calls), buckets arc indices by tail in descending index order, and assembles offsets,
+flattened arc lists, tails, bound, arc index, and encoded entries in `O(n + m)` array and list
+operations (excluding caller-supplied `I.tail`/`I.net` and `Int`/`Nat` word-size growth). -/
+def encodeImpl : List ℕ :=
+  let tails : Array (Fin I.n) := Array.ofFn I.tail
+  have htails : tails.size = 2 * I.m := Array.size_ofFn
+  let buckets : Array (List ℕ) :=
+    Fin.foldr (2 * I.m)
+      (fun j bs => bs.modify (tails[j.val]'(htails.symm ▸ j.isLt)).val (j.val :: ·))
+      (Array.replicate I.n [])
+  let entryWords : List ℕ :=
+    Fin.foldr (2 * I.m)
+      (fun j acc =>
+        encodeDist (I.net (tails[j.val]'(htails.symm ▸ j.isLt))
+          (tails[(back j).val]'(htails.symm ▸ (back j).isLt))) :: acc)
+      []
+  let afterArcs : List ℕ :=
+    Fin.foldr (2 * I.m)
+      (fun j acc => (tails[j.val]'(htails.symm ▸ j.isLt)).val :: acc)
+      (encodeDist I.bound :: I.arc.val :: entryWords)
+  let afterOffsets : List ℕ :=
+    Fin.foldr I.n (fun v acc => buckets.getD v.val [] ++ acc) afterArcs
+  I.n :: I.m :: prependOffsets buckets I.n (2 * I.m) afterOffsets
+
+private theorem bucketFold_spec (l : List (Fin (2 * I.m))) (bs : Array (List ℕ))
+    (hbs : bs.size = I.n) :
+    let res := l.foldr (fun j a => a.modify (I.tail j).val (j.val :: ·)) bs
+    res.size = I.n ∧
+      ∀ v : Fin I.n, res.getD v.val [] =
+        (l.filter fun j => I.tail j = v).map Fin.val ++ bs.getD v.val [] := by
+  induction l with
+  | nil => exact ⟨hbs, fun _ => rfl⟩
+  | cons j js ih =>
+    obtain ⟨hsz, hget⟩ := ih
+    refine ⟨by simpa only [List.foldr_cons, Array.size_modify] using hsz, fun v => ?_⟩
+    simp only [List.foldr_cons, Array.getD_eq_getD_getElem?, Array.getElem?_modify,
+      List.filter_cons]
+    by_cases h : I.tail j = v
+    · have hlt : v.val < (js.foldr (fun j a => a.modify (I.tail j).val (j.val :: ·)) bs).size :=
+        hsz.symm ▸ v.isLt
+      have hv := hget v
+      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some] at hv
+      simp only [h, decide_true, List.map_cons, List.cons_append, ↓reduceIte,
+        Array.getElem?_eq_getElem hlt, Option.map_some, Option.getD_some, hv]
+    · have hval : (I.tail j).val ≠ v.val := fun e => h (Fin.ext e)
+      simp only [h, decide_false, Bool.false_eq_true, hval, ↓reduceIte]
+      simpa only [Array.getD_eq_getD_getElem?] using hget v
+
+private theorem prependOffsets_spec (buckets : Array (List ℕ))
+    (hb : ∀ v : Fin I.n, buckets.getD v.val [] = (I.out v).map Fin.val) :
+    ∀ (v : ℕ), v ≤ I.n → ∀ (acc : List ℕ),
+      prependOffsets buckets v (I.offset v) acc =
+        (List.range (v + 1)).map I.offset ++ acc
+  | 0, _, acc => by
+    simp only [prependOffsets, Nat.zero_add, List.range_one, List.map_cons, List.map_nil, offset,
+      List.take_zero, List.flatMap_nil, List.length_nil, List.cons_append, List.nil_append]
+  | v + 1, hv, acc => by
+    have hu : v < I.n := Nat.lt_of_succ_le hv
+    have hlen : (buckets.getD v []).length = (I.out ⟨v, hu⟩).length := by
+      rw [hb ⟨v, hu⟩, List.length_map]
+    have hsub : I.offset (v + 1) - (buckets.getD v []).length = I.offset v := by
+      rw [I.offset_succ ⟨v, hu⟩, hlen, Nat.add_sub_cancel]
+    rw [prependOffsets, hsub, prependOffsets_spec buckets hb v (Nat.le_of_lt hu),
+      List.range_succ (n := v + 1), List.map_append, List.map_singleton, List.append_assoc,
+      List.singleton_append]
+
+/-- `@[csimp]` replacement computing `Instance.encode` via single-pass CSR counting sort. -/
+@[csimp] theorem encode_eq_encodeImpl : @Instance.encode = @Instance.encodeImpl := by
+  funext I
+  unfold encodeImpl
+  simp only [Array.getElem_ofFn, Fin.eta, Fin.foldr_eq_finRange_foldr]
+  have hb := (I.bucketFold_spec (List.finRange (2 * I.m)) (Array.replicate I.n [])
+    Array.size_replicate).2
+  have hb' : ∀ v : Fin I.n,
+      ((List.finRange (2 * I.m)).foldr (fun j a => a.modify (I.tail j).val (j.val :: ·))
+        (Array.replicate I.n [])).getD v.val [] = (I.out v).map Fin.val := by
+    intro v
+    rw [hb v, Array.getD_eq_getD_getElem?, Array.getElem?_replicate]
+    simp only [v.isLt, ↓reduceIte, Option.getD_some, List.append_nil]
+    rfl
+  have hoff : I.offset I.n = 2 * I.m := by
+    rw [offset, List.take_of_length_le (by rw [List.length_finRange]), I.length_arcs]
+  have hpre := I.prependOffsets_spec _ hb' I.n (Nat.le_refl I.n)
+  rw [hoff] at hpre
+  rw [List.foldr_cons_eq_append, List.foldr_cons_eq_append, List.foldr_append_eq_append, hpre]
+  simp only [encode, hb', ← List.flatMap_def, List.map_flatMap, List.append_nil,
+    List.cons_append, List.nil_append]
 
 end Instance
 

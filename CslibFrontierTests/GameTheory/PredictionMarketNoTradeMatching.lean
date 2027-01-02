@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.GameTheory.PredictionMarket.BayesianNetworkMarket
 import CslibFrontier.GameTheory.PredictionMarket.DynamicParimutuel
 import CslibFrontier.GameTheory.PredictionMarket.NoTrade
 import CslibFrontier.GameTheory.PredictionMarket.OrderMatching
@@ -22,10 +23,18 @@ Ordinary `module` client exercising `NoTrade.lean`, `OrderMatching.lean`, and Ex
 
 * **Aumann's Agreement Theorem** (`aumann_agreement`, `aumann_agreement_at`) on a 4-state
   product partition model (`Ω = Fin 4`, uniform prior).
-* **Fully Revealing REE** (`isFullyRevealingPrice_of_injective`,
-  `IsREE.price_eq_of_condExp_eq`, `isREE_commonValue_iff_omniscient_of_isFullyRevealing`) on
-  `Fin 4`, plus boundary witnesses for `[Nonempty ι]` (unanimity fails on `Empty`) and state-blind
+* **Abstract Pointwise-Clearing REE** (`isFullyRevealingPrice_of_injective`,
+  `IsAbstractClearingREE.unanimous`, `IsAbstractClearingREE.price_eq_of_condExp_eq`,
+  `isAbstractClearingREE_iff_omniscient_of_isFullyRevealing`) on `Fin 4` and on
+  uninformative partitions `combinedPartition = ⊤`, plus negative boundary witnesses for
+  `[Nonempty ι]`, out-of-range clearing prices (`Pstar = 1000` on `[0, 1]` valuations), clairvoyant
+  prices separating unobserved states (`Pstar = ![0, 1]` when `π = fun _ => ⊤`), and state-blind
   clearing (no non-constant sunspot REE price under state-independent valuations).
+* **Compact Bayesian-Network CARA Market Equilibrium** (`bnCondEqPrice`, `bnFamilyEqPrice`,
+  `IsCARAMarketEquilibrium`, `cara_bnFamily_operationallyComplete`,
+  `cara_bnCond_operationallyComplete_of_isMoral`) on a 1-node 2-trader moral BN: positive
+  self-financing replication at `price* = 1 / 2` and negative non-attainability / non-equilibrium
+  at arbitrage price `price = 0` without free cash.
 * **Risk-neutral zero-sum Milgrom–Stokey No-Trade** (`milgrom_stokey_no_trade`) on `Fin 4`, plus
   sharpness counterexamples for heterogeneous priors (`exists_strict_zeroSum_trade_of_ne_prior` and
   an explicit bet), a subsidized market maker (`∑ i, t i ω > 0`), and strictly concave risk-averse
@@ -198,14 +207,14 @@ example :
 example : commonKnowledgePartition twoAgentParts = ⊤ :=
   commonKnowledgePartition_twoAgentParts
 
-/-- Fully revealing REE witness on `Fin 4`: injective price `Pstar ω = ω.1` is fully revealing,
-forms an REE for `f ω = ω.1` under state-blind average clearing, and equals every agent's posterior.
--/
+/-- Fully revealing abstract-clearing REE witness on `Fin 4`: injective price `Pstar ω = ω.1` is
+fully revealing, forms an `IsAbstractClearingREE` for `f ω = ω.1` under state-blind average
+clearing, and equals every agent's posterior. -/
 example :
     let Pstar : Fin 4 → ℝ := fun ω => (ω.val : ℝ)
     let clearAvg : (Fin 2 → ℝ) → ℝ := fun x => (x 0 + x 1) / 2
     IsFullyRevealingPrice twoAgentParts Pstar ∧
-      IsREE unif4 twoAgentParts (fun _ => Pstar) clearAvg Pstar := by
+      IsAbstractClearingREE unif4 twoAgentParts (fun _ => Pstar) clearAvg Pstar := by
   intro Pstar clearAvg
   have hinj : Function.Injective Pstar := fun a b h => by
     have : a.val = b.val := Nat.cast_injective h
@@ -213,9 +222,13 @@ example :
   have hfr : IsFullyRevealingPrice twoAgentParts Pstar :=
     isFullyRevealingPrice_of_injective combinedPartition_twoAgentParts hinj
   refine ⟨hfr, ?_⟩
-  rw [isREE_commonValue_iff_omniscient_of_isFullyRevealing
-    (isMixedStrategy_iff.mpr ⟨unif4_nonneg, by norm_num [unif4]⟩) unif4_pos
-    (fun x c hc => by simp [clearAvg, hc 0, hc 1]) hfr]
+  have hint : ∀ (x : Fin 2 → ℝ) (a b : ℝ),
+      (∀ i, a ≤ x i ∧ x i ≤ b) → a ≤ clearAvg x ∧ clearAvg x ≤ b := by
+    intro x a b h
+    dsimp only [clearAvg]
+    exact ⟨by linarith [(h 0).1, (h 1).1], by linarith [(h 0).2, (h 1).2]⟩
+  rw [isAbstractClearingREE_iff_omniscient_of_isFullyRevealing
+    (isMixedStrategy_iff.mpr ⟨unif4_nonneg, by norm_num [unif4]⟩) unif4_pos hint hfr]
   intro ω
   have hcell : infoCell (combinedPartition twoAgentParts) ω = {ω} := by
     rw [combinedPartition_twoAgentParts]
@@ -225,23 +238,99 @@ example :
   rw [hcell, condExp_apply, eventProb_apply, Finset.sum_singleton, Finset.sum_singleton,
     mul_div_cancel_left₀ _ (unif4_pos ω).ne']
 
-/-- Boundary witness for `[Nonempty ι]` in `IsREE`: on an empty trader set `ι = Empty`, the
-unanimity axiom forces `clearPrice Empty.elim = 0` and `= 1`, so no unanimous clearing operator
+/-- Positive witness with uninformative pooled partition (`combinedPartition = ⊤`): when no trader
+observes `ω : Fin 2` and both value `f = ![0, 1]` under uniform prior, the constant price
+`Pstar = fun _ => 1 / 2` satisfies `IsAbstractClearingREE` under `clearAvg` and confirms unanimity
+`IsAbstractClearingREE.unanimous`. -/
+example :
+    let P : Fin 2 → ℝ := fun _ => 1 / 2
+    let π : Fin 2 → Setoid (Fin 2) := fun _ => ⊤
+    let clearAvg : (Fin 2 → ℝ) → ℝ := fun x => (x 0 + x 1) / 2
+    IsAbstractClearingREE P π (fun _ => ![0, 1]) clearAvg (fun _ => 1 / 2) ∧
+      ∀ c : ℝ, clearAvg (fun _ => c) = c := by
+  intro P π clearAvg
+  have hfr : IsFullyRevealingPrice π (fun _ : Fin 2 => (1 / 2 : ℝ)) := by
+    ext ω₁ ω₂
+    simp [combinedPartition_rel, π]
+  have hint : ∀ (x : Fin 2 → ℝ) (a b : ℝ),
+      (∀ i, a ≤ x i ∧ x i ≤ b) → a ≤ clearAvg x ∧ clearAvg x ≤ b := by
+    intro x a b h
+    dsimp only [clearAvg]
+    exact ⟨by linarith [(h 0).1, (h 1).1], by linarith [(h 0).2, (h 1).2]⟩
+  have hree : IsAbstractClearingREE P π (fun _ => ![0, 1]) clearAvg (fun _ => 1 / 2) := by
+    rw [isAbstractClearingREE_iff_omniscient_of_isFullyRevealing
+      (isMixedStrategy_iff.mpr ⟨fun _ => by norm_num [P], by norm_num [P, Fin.sum_univ_two]⟩)
+      (fun _ => by norm_num [P]) hint hfr]
+    intro ω
+    have hcell : infoCell (combinedPartition π) ω = Finset.univ := by
+      ext ω'
+      simp [combinedPartition_rel, π]
+    rw [hcell, condExp_apply, eventProb_apply, Fin.sum_univ_two, Fin.sum_univ_two]
+    norm_num [P]
+  exact ⟨hree, fun c => hree.unanimous (fun _ => c) c fun _ => rfl⟩
+
+/-- Negative witness rejecting out-of-range prices via `IsAbstractClearingREE.internal`: on a
+`[0, 1]`-valued common-value security `v = fun _ => ![0, 1]` with `π = ![⊥, ⊤]`, no clearing
+operator (in particular `fun x => if x 0 = x 1 then x 0 else 1000`) can sustain the out-of-range
+price `Pstar = fun _ => 1000`. -/
+example (clearPrice : (Fin 2 → ℝ) → ℝ) :
+    ¬ IsAbstractClearingREE (fun _ : Fin 2 => (1 / 2 : ℝ)) ![⊥, ⊤]
+      (fun _ => ![0, 1]) clearPrice (fun _ => 1000) := by
+  intro hree
+  have hcell0 : infoCell (infoWithPrice ![⊥, ⊤] (fun _ : Fin 2 => (1000 : ℝ)) 0) 0 = {0} := by
+    ext ω
+    simp [infoWithPrice, pricePartition, eq_comm]
+  have hcell1 :
+      infoCell (infoWithPrice ![⊥, ⊤] (fun _ : Fin 2 => (1000 : ℝ)) 1) 0 = Finset.univ := by
+    ext ω
+    simp [infoWithPrice, pricePartition]
+  have hle1 : ∀ i : Fin 2, 0 ≤ condExp (fun _ : Fin 2 => (1 / 2 : ℝ))
+      (infoCell (infoWithPrice ![⊥, ⊤] (fun _ : Fin 2 => (1000 : ℝ)) i) 0) ![0, 1] ∧
+      condExp (fun _ : Fin 2 => (1 / 2 : ℝ))
+        (infoCell (infoWithPrice ![⊥, ⊤] (fun _ : Fin 2 => (1000 : ℝ)) i) 0) ![0, 1] ≤ 1 := by
+    intro i
+    fin_cases i
+    · rw [Fin.zero_eta, hcell0, condExp_apply, eventProb_apply, Finset.sum_singleton,
+        Finset.sum_singleton]
+      norm_num
+    · rw [Fin.mk_one, hcell1, condExp_apply, eventProb_apply, Fin.sum_univ_two, Fin.sum_univ_two]
+      norm_num
+  have hbound := (hree.internal _ 0 1 hle1).2
+  rw [hree.fixed 0] at hbound
+  norm_num at hbound
+
+/-- Negative witness rejecting clairvoyant unobservable-state-separating prices via
+`IsAbstractClearingREE.measurable`: when `π = fun _ => ⊤` (so `combinedPartition π = ⊤`, no trader
+observes `ω`), `Pstar = ![0, 1]` cannot be an `IsAbstractClearingREE` even under state-blind
+average clearing `clearAvg`. -/
+example :
+    let clearAvg : (Fin 2 → ℝ) → ℝ := fun x => (x 0 + x 1) / 2
+    ¬ IsAbstractClearingREE (fun _ : Fin 2 => (1 / 2 : ℝ)) (fun _ => ⊤)
+      (fun _ => ![0, 1]) clearAvg ![0, 1] := by
+  intro clearAvg hree
+  have hrel : combinedPartition (fun _ : Fin 2 => (⊤ : Setoid (Fin 2))) 0 1 :=
+    combinedPartition_rel.mpr fun _ => trivial
+  have h01 : (![0, 1] : Fin 2 → ℝ) 0 = (![0, 1] : Fin 2 → ℝ) 1 := hree.measurable hrel
+  norm_num at h01
+
+/-- Boundary witness for `[Nonempty ι]` in `IsAbstractClearingREE`: on an empty trader set
+`ι = Empty`, internality forces `1 ≤ clearPrice Empty.elim ≤ 0`, so no internal clearing operator
 exists. -/
 example :
     ¬ ∃ clearPrice : (Empty → ℝ) → ℝ,
-      ∀ (x : Empty → ℝ) (c : ℝ), (∀ i, x i = c) → clearPrice x = c := by
-  rintro ⟨clearPrice, hunan⟩
-  have h0 : clearPrice Empty.elim = 0 := hunan Empty.elim 0 fun i => i.elim
-  have h1 : clearPrice Empty.elim = 1 := hunan Empty.elim 1 fun i => i.elim
+      ∀ (x : Empty → ℝ) (a b : ℝ),
+        (∀ i, a ≤ x i ∧ x i ≤ b) → a ≤ clearPrice x ∧ clearPrice x ≤ b := by
+  rintro ⟨clearPrice, hint⟩
+  have h := hint Empty.elim 1 0 fun i => i.elim
   linarith
 
-/-- State-blindness / measurability witness (`IsREE.price_eq_of_condExp_eq`): when two traders hold
+/-- State-blindness witness (`IsAbstractClearingREE.price_eq_of_condExp_eq`): when two traders hold
 state-independent (disagreeing) valuations `v 0 = 0` and `v 1 = 1` across `Ω = Fin 2`, no
 state-blind clearing operator `clearPrice : (Fin 2 → ℝ) → ℝ` can sustain a non-constant sunspot
-price `Pstar = ![0, 1]` as an `IsREE`. -/
+price `Pstar = ![0, 1]` as an `IsAbstractClearingREE`. -/
 example (π : Fin 2 → Setoid (Fin 2)) (clearPrice : (Fin 2 → ℝ) → ℝ) :
-    ¬ IsREE (fun _ : Fin 2 => (1 / 2 : ℝ)) π ![fun _ => 0, fun _ => 1] clearPrice ![0, 1] := by
+    ¬ IsAbstractClearingREE (fun _ : Fin 2 => (1 / 2 : ℝ)) π ![fun _ => 0, fun _ => 1]
+      clearPrice ![0, 1] := by
   intro hree
   have hpost : ∀ i : Fin 2,
       condExp (fun _ : Fin 2 => (1 / 2 : ℝ))
@@ -700,6 +789,200 @@ example :
   exact ⟨integral_lmsrCondPrice_eq_sub_lmsrCondCost hb φ hψ q 1,
     by simpa [ψ] using lmsrTraderPayoff_lmsrCondUpdate hb φ hψ q 1 2,
     lmsrPrice_lmsrCondUpdate_of_notMem hb φ hψ q 1 (by decide)⟩
+
+/-! ### 4. Compact Bayesian-network CARA market equilibrium (§26.3.2, p. 662) -/
+
+/-- One-node Bayesian network DAG (`m = 1`, `parents 0 = ∅`, trivially moral). -/
+def singleNodeDAG : BayesNetDAG 1 where
+  parents _ := ∅
+  acyclic _ _ h := False.elim (Finset.notMem_empty _ h)
+
+/-- Two CARA traders on `singleNodeDAG` with beliefs `3/4` and `1/4` for `X_0 = true`. -/
+noncomputable def twoTraderCPTs : Fin 2 → BNCPT singleNodeDAG
+  | 0 => ⟨fun _ _ => 3 / 4⟩
+  | 1 => ⟨fun _ _ => 1 / 4⟩
+
+private theorem twoTraderCPTs_isPos (i : Fin 2) : (twoTraderCPTs i).IsPos := by
+  fin_cases i <;> intro k d <;> norm_num [twoTraderCPTs]
+
+private theorem twoTraderStatePrice_eq (ω : BNState 1) :
+    caraEqStatePrice (fun i => (twoTraderCPTs i).jointProb) (fun _ => (1 : ℝ)) ω = 1 / 2 := by
+  have hT : ∑ _j : Fin 2, (1 : ℝ) = 2 := by norm_num
+  have hprod (ω' : BNState 1) :
+      ∏ i : Fin 2, ((twoTraderCPTs i).jointProb ω') ^ ((1 : ℝ) / ∑ _j : Fin 2, (1 : ℝ)) =
+        (3 / 4 : ℝ) ^ ((1 : ℝ) / 2) * (1 / 4 : ℝ) ^ ((1 : ℝ) / 2) := by
+    rw [hT, Fin.prod_univ_two]
+    simp only [BNCPT.jointProb, Fin.prod_univ_one, BNCPT.factorProb, twoTraderCPTs]
+    cases ω' 0
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      ring_nf
+    · simp only [↓reduceIte]
+  have hcard : (Finset.univ : Finset (BNState 1)).card = 2 := by simp
+  have hpos : 0 < (3 / 4 : ℝ) ^ ((1 : ℝ) / 2) * (1 / 4 : ℝ) ^ ((1 : ℝ) / 2) := by positivity
+  rw [caraEqStatePrice_apply, hprod ω, Finset.sum_congr rfl fun ω' _ => hprod ω',
+    Finset.sum_const, hcard, nsmul_eq_mul]
+  field_simp [hpos.ne']
+  norm_num
+
+private theorem twoTraderCondPrice_eq (s : BNCondSecurity singleNodeDAG) :
+    bnCondEqPrice singleNodeDAG
+      (caraEqStatePrice (fun i => (twoTraderCPTs i).jointProb) (fun _ => (1 : ℝ))) s = 1 / 2 := by
+  rcases s with ⟨k, d⟩
+  have hk : k = 0 := Subsingleton.elim k 0
+  subst hk
+  have hd : ∀ ω : BNState 1, restrictParents singleNodeDAG 0 ω = d := fun ω =>
+    funext fun j => False.elim (Finset.notMem_empty _ j.property)
+  have hnum : (Finset.univ.filter fun ω : BNState 1 =>
+      restrictParents singleNodeDAG 0 ω = d ∧ ω 0 = true) = {fun _ => true} := by
+    ext ω
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, hd, Finset.mem_singleton]
+    refine ⟨fun h => funext fun j => ?_, fun h => by simp [h]⟩
+    fin_cases j
+    exact h
+  have hden : (Finset.univ.filter fun ω : BNState 1 =>
+      restrictParents singleNodeDAG 0 ω = d) = Finset.univ := by
+    ext ω
+    simp [hd]
+  rw [bnCondEqPrice_apply, hnum, hden, Finset.sum_singleton,
+    Finset.sum_congr rfl fun ω _ => twoTraderStatePrice_eq ω, twoTraderStatePrice_eq,
+    Finset.sum_const, show (Finset.univ : Finset (BNState 1)).card = 2 by simp,
+    nsmul_eq_mul]
+  norm_num
+
+/-- Positive `module`-client witness for `cara_bnCond_operationallyComplete_of_isMoral` on the
+1-node 2-trader moral BN (`P_0(true) = 3/4`, `P_1(true) = 1/4`, `τ = 1`, `w₀ = 0`): at the
+`π`-fair conditional equilibrium price `price* = 1 / 2`, a self-financing portfolio profile clears
+the security, forms an `IsCARAMarketEquilibrium`, and replicates `caraEqAllocation` without free
+cash. -/
+example :
+    let P : Fin 2 → BNState 1 → ℝ := fun i => (twoTraderCPTs i).jointProb
+    let π := caraEqStatePrice P (fun _ => (1 : ℝ))
+    let pStar := bnCondEqPrice singleNodeDAG π
+    (∀ s, pStar s = 1 / 2) ∧
+    (∃ φ : Fin 2 → BNCondSecurity singleNodeDAG → ℝ,
+      IsCARAMarketEquilibrium P (fun _ => (1 : ℝ)) (fun _ => 0)
+        (bnCondSecurityPayoff singleNodeDAG pStar) φ ∧
+      (∀ i ω, (0 : ℝ) + ∑ s, φ i s * bnCondSecurityPayoff singleNodeDAG pStar s ω =
+        caraEqAllocation P (fun _ => (1 : ℝ)) (fun _ => 0) i ω)) := by
+  intro P π pStar
+  have hmoral : singleNodeDAG.IsMoral :=
+    BayesNetDAG.isMoral_of_card_parents_le_one fun _ => by simp [singleNodeDAG]
+  have hoc := cara_bnCond_operationallyComplete_of_isMoral hmoral twoTraderCPTs_isPos
+    (fun _ : Fin 2 => (one_pos : (0 : ℝ) < 1)) (fun _ : Fin 2 => (0 : ℝ))
+  exact ⟨twoTraderCondPrice_eq, hoc.1⟩
+
+/-- Negative `module`-client witness at arbitrage price `price = 0` on the 1-node 2-trader moral
+BN: no self-financing portfolio can replicate trader 1's `caraEqAllocation` without free cash
+(every self-financing portfolio pays `0` at `ω = false`, whereas
+`w*_1(false) = (1 / 2) * log 3 > 0`), and no `IsCARAMarketEquilibrium` exists. -/
+example :
+    let P : Fin 2 → BNState 1 → ℝ := fun i => (twoTraderCPTs i).jointProb
+    (¬ ∃ φ₁ : BNCondSecurity singleNodeDAG → ℝ,
+      ∀ ω, (0 : ℝ) + ∑ s, φ₁ s * bnCondSecurityPayoff singleNodeDAG (fun _ => 0) s ω =
+        caraEqAllocation P (fun _ => (1 : ℝ)) (fun _ => 0) 1 ω) ∧
+    (¬ ∃ φ : Fin 2 → BNCondSecurity singleNodeDAG → ℝ,
+      IsCARAMarketEquilibrium P (fun _ => (1 : ℝ)) (fun _ => 0)
+        (bnCondSecurityPayoff singleNodeDAG (fun _ => 0)) φ) := by
+  intro P
+  have hmoral : singleNodeDAG.IsMoral :=
+    BayesNetDAG.isMoral_of_card_parents_le_one fun _ => by simp [singleNodeDAG]
+  have hoc := cara_bnCond_operationallyComplete_of_isMoral hmoral twoTraderCPTs_isPos
+    (fun _ : Fin 2 => (one_pos : (0 : ℝ) < 1)) (fun _ : Fin 2 => (0 : ℝ))
+  constructor
+  · rintro ⟨φ₁, hrep⟩
+    have hfalse := hrep (fun _ => false)
+    have hlhs : (0 : ℝ) + ∑ s, φ₁ s *
+        bnCondSecurityPayoff singleNodeDAG (fun _ => 0) s (fun _ => false) = 0 := by
+      rw [zero_add, Finset.sum_eq_zero]
+      rintro ⟨k, d⟩ _
+      simp [bnCondSecurityPayoff_apply]
+    have hF_eval : P 1 (fun _ => false) = 3 / 4 := by
+      simp only [P, BNCPT.jointProb, Fin.prod_univ_one, BNCPT.factorProb, twoTraderCPTs]
+      norm_num
+    have hT_eval : P 1 (fun _ => true) = 1 / 4 := by
+      simp [P, BNCPT.jointProb, BNCPT.factorProb, twoTraderCPTs]
+    have huniv : (Finset.univ : Finset (BNState 1)) = {fun _ => true, fun _ => false} := by
+      ext ω
+      simp only [Finset.mem_univ, Finset.mem_insert, Finset.mem_singleton, true_iff]
+      cases h : ω 0
+      · refine Or.inr (funext fun j => ?_)
+        fin_cases j
+        exact h
+      · refine Or.inl (funext fun j => ?_)
+        fin_cases j
+        exact h
+    have hne : (fun _ : Fin 1 => true) ≠ (fun _ : Fin 1 => false) := fun h => by
+      have h0 := congrFun h 0
+      simp at h0
+    have hrhs : caraEqAllocation P (fun _ => (1 : ℝ)) (fun _ => 0) 1 (fun _ => false) =
+        (1 / 2 : ℝ) * Real.log 3 := by
+      rw [caraEqAllocation_apply, zero_add, one_mul, one_mul, twoTraderStatePrice_eq, hF_eval,
+        huniv, Finset.sum_pair hne, twoTraderStatePrice_eq, twoTraderStatePrice_eq,
+        hT_eval, hF_eval]
+      have hlog32 : Real.log ((3 / 4 : ℝ) / (1 / 2)) = Real.log 3 - Real.log 2 := by
+        rw [show (3 / 4 : ℝ) / (1 / 2) = 3 / 2 by norm_num,
+          Real.log_div (by norm_num) (by norm_num)]
+      have hlog12 : Real.log ((1 / 4 : ℝ) / (1 / 2)) = -Real.log 2 := by
+        rw [show (1 / 4 : ℝ) / (1 / 2) = 2⁻¹ by norm_num, Real.log_inv]
+      rw [hlog32, hlog12]
+      ring
+    have hpos : 0 < (1 / 2 : ℝ) * Real.log 3 := mul_pos (by norm_num) (Real.log_pos (by norm_num))
+    linarith
+  · rintro ⟨φ, heq⟩
+    have hp := (hoc.2 (fun _ => 0) φ heq).1
+    have hd0 : ParentConfig singleNodeDAG 0 :=
+      fun j => False.elim (Finset.notMem_empty _ j.property)
+    have h0 := congrFun hp ⟨0, hd0⟩
+    rw [twoTraderCondPrice_eq] at h0
+    norm_num at h0
+
+private theorem twoTraderFamilyPrice_eq (s : BNFamilySecurity singleNodeDAG) :
+    bnFamilyEqPrice singleNodeDAG
+      (caraEqStatePrice (fun i => (twoTraderCPTs i).jointProb) (fun _ => (1 : ℝ))) s = 1 / 2 := by
+  rcases s with ⟨k, d, b⟩
+  have hk : k = 0 := Subsingleton.elim k 0
+  subst hk
+  have hd : ∀ ω : BNState 1, restrictParents singleNodeDAG 0 ω = d := fun ω =>
+    funext fun j => False.elim (Finset.notMem_empty _ j.property)
+  rw [bnFamilyEqPrice_apply, Finset.sum_eq_single (fun _ : Fin 1 => b)]
+  · simp [twoTraderStatePrice_eq, bnFamilyIndicator_apply, hd]
+  · intro ω _ hne
+    have hω : ω 0 ≠ b := fun h => hne (funext fun j => by
+      fin_cases j
+      exact h)
+    simp [bnFamilyIndicator_apply, hω]
+  · intro hnot
+    exact absurd (Finset.mem_univ _) hnot
+
+/-- Positive and negative `module`-client witness for `bnFamilyEqPrice` and
+`cara_bnFamily_operationallyComplete` on the 1-node 2-trader BN: at `q* = 1 / 2`, a
+self-financing family-clique portfolio forms an `IsCARAMarketEquilibrium` replicating
+`caraEqAllocation` without free cash, whereas at arbitrage price `q = 0` no
+`IsCARAMarketEquilibrium` exists. -/
+example :
+    let P : Fin 2 → BNState 1 → ℝ := fun i => (twoTraderCPTs i).jointProb
+    let π := caraEqStatePrice P (fun _ => (1 : ℝ))
+    let qStar := bnFamilyEqPrice singleNodeDAG π
+    (∀ s, qStar s = 1 / 2) ∧
+    (∃ θ : Fin 2 → BNFamilySecurity singleNodeDAG → ℝ,
+      IsCARAMarketEquilibrium P (fun _ => (1 : ℝ)) (fun _ => 0)
+        (bnFamilyNetPayoff singleNodeDAG qStar) θ ∧
+      (∀ i ω, (0 : ℝ) + ∑ s, θ i s * bnFamilyNetPayoff singleNodeDAG qStar s ω =
+        caraEqAllocation P (fun _ => (1 : ℝ)) (fun _ => 0) i ω)) ∧
+    (¬ ∃ θ : Fin 2 → BNFamilySecurity singleNodeDAG → ℝ,
+      IsCARAMarketEquilibrium P (fun _ => (1 : ℝ)) (fun _ => 0)
+        (bnFamilyNetPayoff singleNodeDAG (fun _ => 0)) θ) := by
+  intro P π qStar
+  have hoc := cara_bnFamily_operationallyComplete twoTraderCPTs_isPos
+    (fun _ : Fin 2 => (one_pos : (0 : ℝ) < 1)) (fun _ : Fin 2 => (0 : ℝ))
+  refine ⟨twoTraderFamilyPrice_eq, hoc.1, ?_⟩
+  rintro ⟨θ, heq⟩
+  have hq := (hoc.2 (fun _ => 0) θ heq).1
+  have hd0 : ParentConfig singleNodeDAG 0 :=
+    fun j => False.elim (Finset.notMem_empty _ j.property)
+  have h0 := congrFun hq ⟨0, hd0, true⟩
+  rw [twoTraderFamilyPrice_eq] at h0
+  norm_num at h0
 
 end CslibFrontierTests.GameTheory.PredictionMarketNoTradeMatching
 

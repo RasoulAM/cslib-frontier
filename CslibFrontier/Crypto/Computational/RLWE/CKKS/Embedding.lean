@@ -22,10 +22,11 @@ the Cheon–Kim–Kim–Song (CKKS) homomorphic encryption scheme [CheonKimKimSo
 power-of-two negacyclic ring `R = ℝ[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`), built on the Galois
 automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
 
-1. **Slot-ordered primitive `2d`-th roots (`root`, `canonicalEmbed`)**: the `d / 2` roots
-   `ζ_j = exp(i * π * 5^j / d)` satisfy `ζ_j ^ d = -1`, are pairwise distinct and never mutually
-   conjugate (`root_injective`, `root_ne_star`), and induce a ring homomorphism
-   `canonicalEmbed d hd : Negacyclic ℂ d →+* (Fin (d / 2) → ℂ)`.
+1. **Slot-ordered `2d`-th roots (`root`, `canonicalEmbed`)**: for every `d ≠ 0`, the `d / 2`
+   roots `ζ_j = exp(i * π * 5^j / d)` satisfy `ζ_j ^ d = -1` and induce a ring homomorphism
+   `canonicalEmbed d hd : Negacyclic ℂ d →+* (Fin (d / 2) → ℂ)`. Specifically when `d = 2^m`
+   (`1 ≤ m`), they are pairwise distinct, non-conjugate primitive `2d`-th roots
+   (`root_injective`, `root_ne_star`), giving the faithful CKKS canonical embedding.
 2. **Galois slot actions (`canonicalEmbed_automorph_five`, `canonicalEmbed_automorph_five_pow`,
    `canonicalEmbed_automorph_neg_one`)**: the Galois automorphism `τ_5` cyclically rotates the
    `d / 2` slots by `+1 mod (d / 2)` (`τ_{5^r}` rotates by `+r`), while `τ_{2d - 1}` performs
@@ -72,6 +73,17 @@ automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
   made.
 * `encode` uses deterministic coefficientwise rounding `round (Δ * (σ⁻¹ z)_k)` rather than the
   coordinate-wise random rounding in `σ(R)` described in `[CheonKimKimSong2017]`.
+* **Power-of-two faithfulness of `root`, `canonicalEmbed`, `canonicalEmbedReal`, `embedInt`, and
+  `decode`:** these definitions accept arbitrary `d ≠ 0` so that the ring-homomorphism and norm
+  identities (which depend only on `(root d j) ^ d = -1`) remain reusable across callers.
+  However, `5^j` generates `(ℤ / 2dℤ)ˣ / {±1}` and yields pairwise distinct, non-conjugate
+  primitive `2d`-th roots (with `d / 2 ≥ 1` non-empty slots and an injective canonical embedding)
+  only when `d = 2 ^ m` with `1 ≤ m` (as enforced by `root_injective`, `root_ne_star`, `parseval`,
+  `canonicalEmbedRealEquiv`, and `encode`). Outside `d = 2 ^ m` (`1 ≤ m`), `5 ∣ d` produces
+  non-primitive roots (e.g., `root 5 1 = -1` of order `2`), non-power-of-two `d ≥ 6` can duplicate
+  slots and annihilate nonzero polynomials (e.g., `root 6 2 = root 6 0` and `X^4 - X^2 + 1 ≠ 0`
+  lies in the kernel of `embedInt` and `decode`), and `d = 1` gives `Fin (1 / 2) = Fin 0`,
+  collapsing slotwise properties vacuously.
 
 ## References
 
@@ -85,15 +97,17 @@ namespace Cslib.Crypto.RLWE.CKKS
 
 open Cslib Cslib.Negacyclic Cslib.Crypto Cslib.Crypto.RLWE
 
-/-! ### Slot-Ordered Primitive `2d`-th Roots and Canonical Embedding -/
+/-! ### Slot-Ordered `2d`-th Roots and Canonical Embedding -/
 
 /-- For `1 ≤ m`, `2 * (2 ^ m / 2) = 2 ^ m`. -/
 private theorem two_mul_halfDim {m : ℕ} (hm : 1 ≤ m) : 2 * (2 ^ m / 2) = 2 ^ m := by
   obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
   rw [pow_succ', Nat.mul_div_right _ (by decide)]
 
-/-- The `j`-th CKKS slot-ordered primitive `2d`-th root of unity
-`ζ_j = exp(i * π * 5^j / d)`. -/
+/-- The `j`-th CKKS slot-ordered `2d`-th root `ζ_j = exp(i * π * 5^j / d)`. Satisfies
+`ζ_j ^ d = -1` for every `d ≠ 0`; yields pairwise distinct, non-conjugate primitive `2d`-th
+roots of unity specifically when `d = 2 ^ m` with `1 ≤ m` (outside this regime, `5 ∣ d` yields
+non-primitive roots and non-power-of-two `d ≥ 6` can duplicate slots). -/
 noncomputable def root (d : ℕ) (j : Fin (d / 2)) : ℂ :=
   Complex.exp (Complex.I * Real.pi * ((5 ^ (j : ℕ) : ℕ) : ℂ) / d)
 
@@ -199,9 +213,12 @@ private theorem rootLift_negacyclicEquiv {d : ℕ} (hd : d ≠ 0) (j : Fin (d / 
   congr 1
   exact AdjoinRoot.lift_of _
 
-/-- CKKS slot-ordered canonical embedding: evaluates `p ∈ Negacyclic ℂ d` at the `d / 2`
-slot-ordered primitive `2d`-th roots `root d j`, forming a ring homomorphism via
-`Cslib.Crypto.negacyclicEquiv` and `(root d j) ^ d = -1`. -/
+/-- CKKS slot-ordered canonical embedding: evaluates `p ∈ Negacyclic ℂ d` at the `d / 2` roots
+`root d j`, forming a ring homomorphism for every `d ≠ 0` via `Cslib.Crypto.negacyclicEquiv` and
+`(root d j) ^ d = -1`. Restricts to the faithful, injective CKKS canonical embedding at distinct
+primitive `2d`-th conjugate-pair roots specifically when `d = 2 ^ m` (`1 ≤ m`); collapses to `0`
+slots when `d = 1` and may duplicate slots or annihilate nonzero polynomials when `d` is not a
+power of two. -/
 noncomputable def canonicalEmbed (d : ℕ) (hd : d ≠ 0) :
     Negacyclic ℂ d →+* (Fin (d / 2) → ℂ) where
   toFun p j := ∑ k : Fin d, p.coeffs k * (root d j) ^ (k : ℕ)
@@ -309,7 +326,8 @@ theorem norm_canonicalEmbed_le (d : ℕ) (hd : d ≠ 0) (p : Negacyclic ℂ d) {
     _ ≤ ∑ _k : Fin d, B := Finset.sum_le_sum fun k _ => hp k
     _ = (d : ℝ) * B := by simp
 
-/-- The `ℝ`-linear restriction of `canonicalEmbed` to real polynomials `Negacyclic ℝ d`. -/
+/-- The `ℝ`-linear restriction of `canonicalEmbed` to real polynomials `Negacyclic ℝ d`;
+an `ℝ`-linear equivalence (`canonicalEmbedRealEquiv`) specifically when `d = 2 ^ m` (`1 ≤ m`). -/
 noncomputable def canonicalEmbedReal (d : ℕ) (hd : d ≠ 0) :
     Negacyclic ℝ d →ₗ[ℝ] (Fin (d / 2) → ℂ) where
   toFun p := canonicalEmbed d hd (mapPoly Complex.ofRealHom p)
@@ -377,11 +395,12 @@ theorem root_ne_star {m : ℕ} (hm : 1 ≤ m) (j₁ j₂ : Fin (2 ^ m / 2)) :
 
 /-! ### Parseval Scaling Isometry and Real Linear Equivalence -/
 
-/-- The `r`-th odd primitive `2d`-th root `exp(i * π * (2 * r + 1) / d)`. -/
+/-- The `r`-th odd-exponent `2d`-th root `exp(i * π * (2 * r + 1) / d)` (satisfies `ζ^d = -1` for
+all `d ≠ 0`; primitive for every `r` when `d = 2 ^ m`). -/
 noncomputable def oddRoot (d : ℕ) (r : Fin d) : ℂ :=
   Complex.exp (Complex.I * Real.pi * ((2 * r.val + 1 : ℕ) : ℂ) / d)
 
-/-- Discrete orthogonality of the `d` odd primitive `2d`-th roots of unity:
+/-- Discrete orthogonality of the `d` odd-exponent `2d`-th roots of unity:
 `∑ r, (oddRoot d r)^k₁ * star ((oddRoot d r)^k₂) = if k₁ = k₂ then d else 0`. -/
 theorem oddRoot_orthog {d : ℕ} (hd : d ≠ 0) (k₁ k₂ : Fin d) :
     (∑ r : Fin d, (oddRoot d r) ^ k₁.val * star ((oddRoot d r) ^ k₂.val)) =
@@ -433,7 +452,7 @@ theorem oddRoot_orthog {d : ℕ} (hd : d ≠ 0) (k₁ k₂ : Fin d) :
     rw [Fin.sum_univ_eq_sum_range (fun n => ζ ^ n), geom_sum_eq hζ_ne, hζ_pow, sub_self,
       zero_div, mul_zero]
 
-/-- Negacyclic DFT Parseval identity over all `d` odd primitive `2d`-th roots (valid for every
+/-- Negacyclic DFT Parseval identity over all `d` odd-exponent `2d`-th roots (valid for every
 `d ≠ 0`): `d * ∑ k, (p.coeffs k)^2 = ∑ r, ‖∑ k, (p.coeffs k : ℂ) * oddRoot d r ^ k‖^2`. -/
 theorem sum_oddRoot_eval_norm_sq {d : ℕ} (hd : d ≠ 0) (p : Negacyclic ℝ d) :
     (d : ℝ) * ∑ k : Fin d, (p.coeffs k) ^ 2 =
@@ -631,7 +650,9 @@ theorem canonicalEmbedReal_coeff_eq {m : ℕ} (hm : 1 ≤ m) (a : Negacyclic ℝ
 
 /-! ### CKKS Approximate Encoding and Decoding -/
 
-/-- Ring homomorphism embedding integer negacyclic polynomials into `d / 2` complex slots. -/
+/-- Ring homomorphism embedding integer negacyclic polynomials into `d / 2` complex slots via
+`canonicalEmbed d hd`; injective at distinct primitive `2d`-th roots specifically when `d = 2 ^ m`
+(`1 ≤ m`), and potentially non-injective or `0`-slot outside that power-of-two regime. -/
 noncomputable def embedInt {d : ℕ} (hd : d ≠ 0) :
     Negacyclic ℤ d →+* (Fin (d / 2) → ℂ) :=
   (canonicalEmbed d hd).comp (mapPoly (Int.castRingHom ℂ))
@@ -686,7 +707,10 @@ noncomputable def encode {m : ℕ} (hm : 1 ≤ m) (Δ : ℝ)
     (k : Fin (2 ^ m)) :
     (encode hm Δ z).coeffs k = round (Δ * ((canonicalEmbedRealEquiv hm).symm z).coeffs k) := by rfl
 
-/-- CKKS approximate decoding: evaluates `p` via `canonicalEmbed` and scales by `Δ⁻¹`. -/
+/-- CKKS approximate decoding: evaluates `p` via `canonicalEmbed d hd` and scales by `Δ⁻¹`.
+Yields faithful `d / 2`-slot decoding at distinct primitive `2d`-th conjugate-pair roots
+specifically when `d = 2 ^ m` (`1 ≤ m`); collapses to `0` slots when `d = 1` and duplicates slots
+or annihilates nonzero polynomials for non-power-of-two `d ≥ 6`. -/
 noncomputable def decode {d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
     (p : Negacyclic ℤ d) : Fin (d / 2) → ℂ :=
   fun j => ((Δ : ℂ)⁻¹) * canonicalEmbed d hd (mapPoly (Int.castRingHom ℂ) p) j
@@ -854,5 +878,113 @@ theorem norm_embedInt_rescale_sub_le {d q q' : ℕ} (hd : d ≠ 0) {Δ E_in B_rs
   refine (norm_add_le _ _).trans (add_le_add ?_ he_rs)
   simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
     mul_le_mul_of_nonneg_left hE (by positivity : 0 ≤ r)
+
+/-! ### Power-of-Two Faithfulness and Non-Power-of-Two Degeneracy Witnesses -/
+
+-- Positive witness at `m = 2` (`d = 4`, `2` slots): `root 4 0` and `root 4 1` are distinct,
+-- non-conjugate primitive `8`-th roots (`(root 4 j) ^ k ≠ 1` for `0 < k < 8`) and
+-- `canonicalEmbedReal` is injective.
+private example :
+    root 4 ⟨0, by decide⟩ ≠ root 4 ⟨1, by decide⟩ ∧
+      root 4 ⟨0, by decide⟩ ≠ star (root 4 ⟨1, by decide⟩) ∧
+      (∀ j : Fin (2 ^ 2 / 2), (root 4 j) ^ 8 = 1 ∧
+        ∀ k : ℕ, 0 < k → k < 8 → (root 4 j) ^ k ≠ 1) ∧
+      Function.Injective (canonicalEmbedReal (2 ^ 2) (pow_ne_zero 2 two_ne_zero)) := by
+  refine ⟨fun h => absurd (root_injective (m := 2) (by decide) h) (by decide),
+    root_ne_star (m := 2) (by decide) ⟨0, by decide⟩ ⟨1, by decide⟩, fun j =>
+      ⟨root_pow_two_mul_d (by decide) j, fun k hk0 hk8 hpow => ?_⟩,
+    canonicalEmbedReal_injective (by decide)⟩
+  rw [root, ← Complex.exp_natCast_mul, Complex.exp_eq_one_iff] at hpow
+  obtain ⟨n, hn⟩ := hpow
+  have hpi : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
+  have hmul := congrArg (fun z : ℂ => z * 4 / (Complex.I * Real.pi)) hn
+  have h1 : (k : ℂ) * (Complex.I * Real.pi * ((5 ^ j.val : ℕ) : ℂ) / (4 : ℕ)) * 4 /
+      (Complex.I * Real.pi) = ((k * 5 ^ j.val : ℕ) : ℂ) := by
+    push_cast
+    field_simp [Complex.I_ne_zero, hpi]
+  have h2 : (n : ℂ) * (2 * Real.pi * Complex.I) * 4 / (Complex.I * Real.pi) =
+      ((8 * n : ℤ) : ℂ) := by
+    push_cast
+    field_simp [Complex.I_ne_zero, hpi]
+    ring
+  rw [h1, h2] at hmul
+  have hint : ((k * 5 ^ j.val : ℕ) : ℤ) = 8 * n := by exact_mod_cast hmul
+  have hdvd : 8 ∣ k * 5 ^ j.val := Int.natCast_dvd_natCast.mp ⟨n, hint⟩
+  have hk_dvd : 8 ∣ k :=
+    ((Nat.coprime_two_left.mpr odd_five).pow_left 3 |>.pow_right j.val).dvd_of_dvd_mul_right hdvd
+  omega
+
+-- Negative witnesses outside `d = 2 ^ m` (`1 ≤ m`):
+-- (1) at `d = 5`, `root 5 1 = -1` has order `2 ≠ 10` (non-primitive when `5 ∣ d`);
+-- (2) at `d = 6`, `root 6 2 = root 6 0` duplicates slots across `decode`, and `X^4 - X^2 + 1 ≠ 0`
+--     lies in `ker (embedInt)` and `ker (decode)`;
+-- (3) at `d = 1`, `Fin (1 / 2)` is empty, collapsing `decode` to `0` slots.
+private example :
+    let p : Negacyclic ℤ 6 := Negacyclic.ofCoeffs ![1, 0, -1, 0, 1, 0]
+    (root 5 ⟨1, by decide⟩ = -1 ∧ (root 5 ⟨1, by decide⟩) ^ 2 = 1) ∧
+      (root 6 ⟨2, by decide⟩ = root 6 ⟨0, by decide⟩ ∧
+        ∀ (Δ : ℝ) (r : Negacyclic ℤ 6),
+          decode (by decide : (6 : ℕ) ≠ 0) Δ r ⟨2, by decide⟩ =
+            decode (by decide : (6 : ℕ) ≠ 0) Δ r ⟨0, by decide⟩) ∧
+      (p ≠ 0 ∧ embedInt (by decide : (6 : ℕ) ≠ 0) p = 0 ∧
+        ∀ Δ : ℝ, decode (by decide : (6 : ℕ) ≠ 0) Δ p = 0) ∧
+      IsEmpty (Fin (1 / 2)) := by
+  have hr5 : root 5 ⟨1, by decide⟩ = -1 := by
+    rw [root, show Complex.I * Real.pi * ((5 ^ (1 : ℕ) : ℕ) : ℂ) / (5 : ℕ) =
+        Real.pi * Complex.I by
+      push_cast
+      ring, Complex.exp_pi_mul_I]
+  have hr6 : root 6 ⟨2, by decide⟩ = root 6 ⟨0, by decide⟩ := by
+    simpa only [root, Int.cast_natCast] using
+      exp_eq_of_int_modEq (d := 6) (a := (5 ^ (2 : ℕ) : ℕ)) (b := (5 ^ (0 : ℕ) : ℕ))
+        (by decide) (by decide)
+  have hker : ∀ j : Fin (6 / 2),
+      embedInt (by decide : (6 : ℕ) ≠ 0) (Negacyclic.ofCoeffs ![1, 0, -1, 0, 1, 0]) j = 0 := by
+    intro j
+    have hsq_ne : (root 6 j) ^ 2 + 1 ≠ 0 := by
+      intro h0
+      have heq : (root 6 j) ^ 2 = Complex.exp (Real.pi * Complex.I) := by
+        rw [Complex.exp_pi_mul_I]
+        linear_combination h0
+      rw [root, ← Complex.exp_natCast_mul, Complex.exp_eq_exp_iff_exists_int] at heq
+      obtain ⟨n, hn⟩ := heq
+      have hpi : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
+      have hmul := congrArg (fun z : ℂ => z * 3 / (Complex.I * Real.pi)) hn
+      have h1 : ((2 : ℕ) : ℂ) * (Complex.I * Real.pi * ((5 ^ j.val : ℕ) : ℂ) / (6 : ℕ)) * 3 /
+          (Complex.I * Real.pi) = ((5 ^ j.val : ℕ) : ℂ) := by
+        push_cast
+        field_simp [Complex.I_ne_zero, hpi]
+        ring
+      have h2 : (Real.pi * Complex.I + (n : ℂ) * (2 * Real.pi * Complex.I)) * 3 /
+          (Complex.I * Real.pi) = ((3 * (2 * n + 1) : ℤ) : ℂ) := by
+        push_cast
+        field_simp [Complex.I_ne_zero, hpi]
+        ring
+      rw [h1, h2] at hmul
+      have hint : ((5 ^ j.val : ℕ) : ℤ) = 3 * (2 * n + 1) := by exact_mod_cast hmul
+      have h3 : (3 : ℤ) ∣ ((5 ^ j.val : ℕ) : ℤ) := ⟨2 * n + 1, hint⟩
+      fin_cases j <;> norm_num at h3
+    have hfac : ((root 6 j) ^ 2 + 1) * ((root 6 j) ^ 4 - (root 6 j) ^ 2 + 1) = 0 := by
+      have h6 : (root 6 j) ^ 6 = -1 := root_pow_d (by decide) j
+      linear_combination h6
+    have hpoly : (root 6 j) ^ 4 - (root 6 j) ^ 2 + 1 = 0 :=
+      (mul_eq_zero.mp hfac).resolve_left hsq_ne
+    simp only [embedInt_apply, canonicalEmbed_apply, coeffs_mapPoly, Fin.sum_univ_six,
+      eq_intCast, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val,
+      Int.cast_one, Int.cast_zero, Int.cast_neg]
+    dsimp only [Fin.val_zero, Fin.val_one, Fin.val_two]
+    rw [show (4 : Fin 6).val = 4 from rfl]
+    linear_combination hpoly
+  refine ⟨⟨hr5, by
+      rw [hr5]
+      norm_num⟩,
+    ⟨hr6, fun Δ p => by simp only [decode_apply, canonicalEmbed_apply, hr6]⟩,
+    ⟨fun h => by
+        have h0 := congrArg (fun x : Negacyclic ℤ 6 => x.coeffs 0) h
+        revert h0
+        decide,
+      funext hker, fun Δ => funext fun j => by
+        simp only [decode_apply, ← embedInt_apply, hker j, mul_zero, Pi.zero_apply]⟩,
+    ⟨fun j => Nat.not_lt_zero j.val j.isLt⟩⟩
 
 end Cslib.Crypto.RLWE.CKKS

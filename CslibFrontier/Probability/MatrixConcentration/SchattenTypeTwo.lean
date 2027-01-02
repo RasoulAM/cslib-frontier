@@ -1055,7 +1055,7 @@ private lemma exists_pow_two_type_two_factor {d : ℕ} (hd : 2 ≤ d) :
       have h1 := Real.log_le_sub_one_of_pos (Real.sqrt_pos.mpr hx_pos)
       rw [Real.log_sqrt hx_pos.le] at h1
       have halg : 1 / x + (Real.sqrt x - 1) ≤ 1 := by
-        rw [div_add' _ _ _ hx_pos.ne', div_le_iff₀ hx_pos]
+        rw [div_add _ _ _ hx_pos.ne', div_le_iff₀ hx_pos]
         have hsq_ge1 : 1 ≤ Real.sqrt x := Real.sqrt_one ▸ Real.sqrt_le_sqrt hx_ge1
         nlinarith [Real.mul_self_sqrt hx_pos.le,
           mul_nonpos_of_nonneg_of_nonpos (show 0 ≤ Real.sqrt x - 1 by linarith)

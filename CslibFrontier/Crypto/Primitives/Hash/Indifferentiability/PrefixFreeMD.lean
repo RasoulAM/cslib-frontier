@@ -408,9 +408,9 @@ theorem indiffAdvantage_prefixFreeMD_stopBitEncode_le {n : ℕ} {H : Type}
     (D : IndiffDistinguisher {m : List (BitString n) // m ≠ []} H
       (H × BitString (n + 1)) H)
     (qH L qF : ℕ)
-    (hH : D.CostBounded mdIndiffCountH qH)
+    (hH : D.CostBounded indiffCountH qH)
     (hLen : ProbOracleComp.QueriesSatisfy (mdIndiffPayloadLenLe L) D)
-    (hF : D.CostBounded mdIndiffCountP qF) :
+    (hF : D.CostBounded indiffCountP qF) :
     indiffAdvantage
       (prefixFreeMDConstruction iv
         (fun m : {m : List (BitString n) // m ≠ []} => stopBitEncode m.val))
@@ -423,12 +423,12 @@ theorem indiffAdvantage_prefixFreeMD_stopBitEncode_le {n : ℕ} {H : Type}
            | .inr _ => 0) (qH * L) :=
     hH.mul_of_le_of_queriesSatisfy hLen fun
       | .inl _, _ | .inr (.inr _), _ => Nat.zero_le _
-      | .inr (.inl m), hlen => by simpa [mdIndiffPayloadLenLe, mdIndiffCountH] using hlen
+      | .inr (.inl m), hlen => by simpa [mdIndiffPayloadLenLe, indiffCountH] using hlen
   have hQ : D.CostBounded
       (mdIndiffCost (fun m : {m : List (BitString n) // m ≠ []} => stopBitEncode m.val))
       (qH * L + qF) :=
     (hcostH.add hF).of_le fun q => by
-      rcases q with _ | (_ | _) <;> simp [mdIndiffCost, mdIndiffCountP]
+      rcases q with _ | (_ | _) <;> simp [mdIndiffCost, indiffCountP]
   exact indiffAdvantage_prefixFreeMD_le iv _ (isPrefixFreeEncoding_stopBitEncode n)
     stopBitDecode stopBitDecode_eq_some_iff D (qH * L + qF) hQ
 

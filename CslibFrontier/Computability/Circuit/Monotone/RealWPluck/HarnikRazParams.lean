@@ -27,8 +27,8 @@ injectivity `m_k(ℓ) < q_k(ℓ)`, product Bernoulli NO-soundness `(P2)`, and st
 bounds `n_k(ℓ) < n_k(ℓ + 1) < 4 n_k(ℓ)` (`prop_hr_parameters_sound`).
 
 Also proves monotonicity of `hrN`, the specification of `hrEll`, and coordinate embedding
-properties of `padToN`. Assembling these parameter bounds with prefix approximation into the final
-superpolynomial lower bound is tracked in issue #12099.
+properties of `padToN`; `HarnikRazLowerBound`, `HarnikRazAsymptotics`, and `HarnikRazTriangleDAG`
+assemble these bounds with prefix approximation into the superpolynomial lower bounds.
 
 ## Main results
 
@@ -185,7 +185,8 @@ theorem hrCol_lt_hrQ {k ℓ : ℕ} (hk : 2 ≤ k) (hℓ : max 10 k ≤ ℓ) :
 @[simp]
 theorem hrGraph_card (k ℓ : ℕ) (P : Fin (hrD k ℓ) → Fin (hrQ k ℓ)) :
     (hrGraph k ℓ P).card = hrCol k ℓ := by
-  rw [hrGraph, Finset.card_image_of_injective _ fun _ _ hij => (Prod.mk.inj hij).left,
+  dsimp only [hrGraph]
+  rw [Finset.card_image_of_injective _ fun _ _ hij => (Prod.mk.inj hij).left,
     Finset.card_univ, Fintype.card_fin]
 
 /-- NO-soundness `(P2)`: a `Ber(1/4)` grid contains some polynomial graph with probability

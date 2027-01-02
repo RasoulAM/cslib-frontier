@@ -94,7 +94,7 @@ instance instAddCommGroupCrossedHom1 (ρ : G →* AddMonoid.End A) : AddCommGrou
 @[expose] def principalDeriv1 (ρ : G →* AddMonoid.End A) (a : A) : CrossedHom1 ρ where
   toFun g := ρ g a - a
   map_mul' g h := by
-    simp only [map_sub, map_mul, AddMonoid.End.coe_mul, Function.comp_apply]
+    simp only [map_sub, map_mul, FunLike.coe_mul_eq_comp, Function.comp_apply]
     abel
 
 /-- `1`-coboundary predicate `d ∈ B^1(G, A)`. -/

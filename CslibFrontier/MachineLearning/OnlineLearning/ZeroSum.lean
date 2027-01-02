@@ -229,7 +229,7 @@ theorem sum_averageProb_mul_le_sum_empirical_mul_add [DecidableEq J]
   set p := prob (mwFactor (ε / 2)) (fun s i => M i (col s)) with hpdef
   have hreg := game_regret (col := col) hM hε hε' hT i
   rw [sum_empirical_mul]
-  rw [sum_averageProb_mul, div_add' _ _ _ hT'.ne', div_le_div_iff_of_pos_right hT']
+  rw [sum_averageProb_mul, div_add _ _ _ hT'.ne', div_le_div_iff_of_pos_right hT']
   calc ∑ t ∈ range T, ∑ k, p t k * M k j ≤ ∑ t ∈ range T, ∑ k, p t k * M k (col t) :=
         sum_le_sum fun t ht => hbr t (mem_range.mp ht) j
     _ ≤ _ := hreg

@@ -36,9 +36,11 @@ timestamp recovery.
 * `Cslib.Crypto.Protocols.SSE.IsForwardPrivateLeakage`, `ForwardPrivate`, `LeakageRefines`:
   forward-private update leakage and deterministic leakage refinement.
 * `Cslib.Crypto.Protocols.SSE.UpdateRecord`, `histUpdateRecords`, `TimeDBEntry`, `DelPair`,
-  `timeDB`, `updatesOn`, `updateCountOn`, `delHist`, `BPLeakageI`, `BPLeakageII`, `BPLeakageIII`,
-  `StepLeakage`, `LeakageProfile.evalStream`, `bpILeakage`, `bpIILeakage`, `bpIIILeakage`: Type I,
-  Type II, and Type III backward-privacy leakage profiles ([BostMinaudOhrimenko2017]).
+  `trackHistory`, `trackHistoryImpl`, `timeDB`, `updatesOn`, `updateCountOn`, `delHist`,
+  `BPLeakageI`, `BPLeakageII`, `BPLeakageIII`, `StepLeakage`, `LeakageProfile.evalStream`,
+  `LeakageProfile.evalStreamAuxImpl`, `bpEvalSteps`, `bpILeakage`, `bpIILeakage`, `bpIIILeakage`:
+  Type I, Type II, and Type III backward-privacy leakage profiles ([BostMinaudOhrimenko2017])
+  together with their verified linear-pass and incremental stream compiler implementations.
 
 ## Main results
 
@@ -47,6 +49,10 @@ timestamp recovery.
 * `Cslib.Crypto.Protocols.SSE.LAdaptiveSecure.of_refines`,
   `Cslib.Crypto.Protocols.SSE.LAdaptiveSecureWithError.of_refines`: deterministic leakage
   refinement preserves `L`-adaptive security via simulator pushforward.
+* `Cslib.Crypto.Protocols.SSE.trackHistory_eq_trackHistoryImpl`,
+  `Cslib.Crypto.Protocols.SSE.LeakageProfile.evalStreamAux_eq_evalStreamAuxImpl`,
+  `Cslib.Crypto.Protocols.SSE.bpEvalSteps_eq`: `@[csimp]` and incremental stream equivalences
+  replacing repeated history replay and list snocs with reverse-accumulated and cached evaluation.
 * `Cslib.Crypto.Protocols.SSE.toFinset_timeDB_eq_docs_evalDatabase`: document identifiers in
   `timeDB hist w` coincide with the plaintext inverted-index lookup `(empty.evalDatabase hist).docs
   w`.
@@ -404,8 +410,17 @@ structure SSEAdversary (W Id SetupMsg UpdateMsg SearchMsg : Type) where
   /-- Randomized Boolean distinguisher applied to the full server transcript. -/
   distinguish : SSETranscript SetupMsg UpdateMsg SearchMsg → ProbComp Bool
 
+/-- Step-level leakage record emitted during a query execution. -/
+inductive StepLeakage (LUpdate LSearch : Type) where
+  /-- Leakage emitted on an update step. -/
+  | update (leak : LUpdate)
+  /-- Leakage emitted on a search step. -/
+  | search (leak : LSearch)
+  deriving DecidableEq, Repr
+
 /-- Leakage profile `(L_setup, L_search, L_update)` specifying the information revealed to the
-server during setup, search, and update ([CurtmolaGarayKamaraOstrovsky2006], [Bost2016]). -/
+server during setup, search, and update ([CurtmolaGarayKamaraOstrovsky2006], [Bost2016]), together
+with an optional verified stream evaluator `evalSteps`. -/
 structure LeakageProfile (W Id LSetup LSearch LUpdate : Type) where
   /-- Information leaked during setup on initial database `db₀`. -/
   lSetup : Database W Id → LSetup
@@ -415,6 +430,13 @@ structure LeakageProfile (W Id LSetup LSearch LUpdate : Type) where
   /-- Information leaked during `update kind kw ind` given initial database `db₀` and chronological
   prior history `hist`. -/
   lUpdate : Database W Id → List (SSEOp W Id) → UpdateKind → W → Id → LUpdate
+  /-- Optional verified stream evaluator agreeing with prefix-indexed `(lUpdate, lSearch)` replay
+  from an empty initial history. -/
+  evalSteps : Option { f : Database W Id → List (SSEOp W Id) → List (StepLeakage LUpdate LSearch) //
+    ∀ db₀ ops, f db₀ ops = ops.mapIdx fun i op =>
+      match op with
+      | .update kind w ind => .update (lUpdate db₀ (ops.take i) kind w ind)
+      | .search w => .search (lSearch db₀ (ops.take i) w) } := none
 
 /-- Output of `SSESimulator.simSetup`: initial simulator state and simulated setup view. -/
 structure SimSetupOut (SimState SetupMsg : Type) where
@@ -877,6 +899,93 @@ structure HistoryTrack (Id : Type) where
     (hist : List (SSEOp W Id)) (w : W) : HistoryTrack Id :=
   (histUpdateRecords hist w).foldl HistoryTrack.step ⟨[], []⟩
 
+private def partitionRevActive {Id : Type} [DecidableEq Id] (delTs : ℕ) (doc : Id) :
+    List (TimeDBEntry Id) → List (TimeDBEntry Id) → List DelPair →
+      List (TimeDBEntry Id) × List DelPair
+  | [], remAcc, delAcc => (remAcc.reverse, delAcc)
+  | e :: rest, remAcc, delAcc =>
+    if e.docId = doc then
+      partitionRevActive delTs doc rest remAcc (⟨e.timestamp, delTs⟩ :: delAcc)
+    else
+      partitionRevActive delTs doc rest (e :: remAcc) delAcc
+
+private lemma partitionRevActive_eq {Id : Type} [DecidableEq Id] (delTs : ℕ) (doc : Id)
+    (xs remAcc : List (TimeDBEntry Id)) (delAcc : List DelPair) :
+    partitionRevActive delTs doc xs remAcc delAcc =
+      (remAcc.reverse ++ xs.filter fun e => !(e.docId == doc),
+       (xs.filter fun e => e.docId == doc).reverse.map (fun e => DelPair.mk e.timestamp delTs) ++
+         delAcc) := by
+  induction xs generalizing remAcc delAcc with
+  | nil => simp [partitionRevActive]
+  | cons e rest ih =>
+    simp only [partitionRevActive, List.filter_cons]
+    by_cases h : e.docId = doc
+    · simp only [h, ↓reduceIte, beq_self_eq_true, Bool.not_true, List.reverse_cons,
+        List.map_append, List.map_singleton, List.append_assoc, List.singleton_append]
+      exact ih remAcc (⟨e.timestamp, delTs⟩ :: delAcc)
+    · simp only [h, ↓reduceIte, beq_false_of_ne h, Bool.not_false]
+      simpa [List.reverse_cons, List.append_assoc] using ih (e :: remAcc) delAcc
+
+private def trackHistoryGo {W Id : Type} [DecidableEq W] [DecidableEq Id] (w : W) :
+    ℕ → List (SSEOp W Id) → List (TimeDBEntry Id) → List DelPair → HistoryTrack Id
+  | _, [], revAct, revDel => ⟨revAct.reverse, revDel.reverse⟩
+  | t, .search _ :: rest, revAct, revDel =>
+    trackHistoryGo w (t + 1) rest revAct revDel
+  | t, .update kind w' ind :: rest, revAct, revDel =>
+    if w' = w then
+      match kind with
+      | .add => trackHistoryGo w (t + 1) rest (⟨t, ind⟩ :: revAct) revDel
+      | .del =>
+        let (rem, cdel) := partitionRevActive t ind revAct [] []
+        trackHistoryGo w (t + 1) rest rem (cdel.reverseAux revDel)
+    else
+      trackHistoryGo w (t + 1) rest revAct revDel
+
+private lemma trackHistoryGo_eq {W Id : Type} [DecidableEq W] [DecidableEq Id] (w : W)
+    (t : ℕ) (ops : List (SSEOp W Id)) (act : List (TimeDBEntry Id)) (del : List DelPair) :
+    trackHistoryGo w t ops act.reverse del.reverse =
+      (histUpdateRecordsAux w t ops).foldl HistoryTrack.step ⟨act, del⟩ := by
+  induction ops generalizing t act del with
+  | nil => simp [trackHistoryGo, histUpdateRecordsAux]
+  | cons op rest ih =>
+    cases op with
+    | search _ => exact ih (t + 1) act del
+    | update kind w' ind =>
+      simp only [trackHistoryGo, histUpdateRecordsAux]
+      split_ifs with hw
+      · cases kind with
+        | add =>
+          have hrev : (act ++ [TimeDBEntry.mk t ind]).reverse = ⟨t, ind⟩ :: act.reverse := by
+            simp
+          rw [← hrev]
+          exact ih (t + 1) (act ++ [⟨t, ind⟩]) del
+        | del =>
+          simp only [partitionRevActive_eq, List.reverse_nil, List.nil_append, List.append_nil,
+            List.filter_reverse, List.reverse_reverse, List.reverseAux_eq, List.foldl_cons,
+            HistoryTrack.step]
+          have hrev :
+              (del ++ (act.filter fun e => e.docId == ind).map fun e =>
+                DelPair.mk e.timestamp t).reverse =
+              ((act.filter fun e => e.docId == ind).map fun e =>
+                DelPair.mk e.timestamp t).reverse ++ del.reverse := by
+            simp
+          rw [← hrev]
+          exact ih (t + 1) (act.filter fun e => !(e.docId == ind))
+            (del ++ (act.filter fun e => e.docId == ind).map fun e => DelPair.mk e.timestamp t)
+      · exact ih (t + 1) act del
+
+/-- Tail-recursive reverse-accumulator implementation of `trackHistory` avoiding quadratic list
+appends and double filtering on deletion. -/
+def trackHistoryImpl {W Id : Type} [DecidableEq W] [DecidableEq Id]
+    (hist : List (SSEOp W Id)) (w : W) : HistoryTrack Id :=
+  trackHistoryGo w 0 hist [] []
+
+/-- Compiler replacement for `trackHistory` using `trackHistoryImpl`. -/
+@[csimp] theorem trackHistory_eq_trackHistoryImpl :
+    @trackHistory = @trackHistoryImpl := by
+  funext W Id _ _ hist w
+  exact (trackHistoryGo_eq w 0 hist [] []).symm
+
 /-- `TimeDB(w)`: chronological list of currently matching `(timestamp, docId)` entries. -/
 @[expose] def timeDB {W Id : Type} [DecidableEq W] [DecidableEq Id]
     (hist : List (SSEOp W Id)) (w : W) : List (TimeDBEntry Id) :=
@@ -976,14 +1085,6 @@ structure BPLeakageIII (Id : Type) where
   delHist : List DelPair
   deriving DecidableEq, Repr
 
-/-- Step-level leakage record emitted during a query execution. -/
-inductive StepLeakage (LUpdate LSearch : Type) where
-  /-- Leakage emitted on an update step. -/
-  | update (leak : LUpdate)
-  /-- Leakage emitted on a search step. -/
-  | search (leak : LSearch)
-  deriving DecidableEq, Repr
-
 /-- Helper computing the step-by-step leakage list produced by `L` from initial database `db₀`,
 accumulated operation history `hist`, and remaining operations `ops`. -/
 @[expose] def LeakageProfile.evalStreamAux {W Id LSetup LSearch LUpdate : Type}
@@ -997,12 +1098,350 @@ accumulated operation history `hist`, and remaining operations `ops`. -/
     .search (L.lSearch db₀ hist w) ::
       L.evalStreamAux db₀ (hist ++ [.search w]) rest
 
+private def evalStreamRevGo {W Id LSetup LSearch LUpdate : Type}
+    (L : LeakageProfile W Id LSetup LSearch LUpdate) (db₀ : Database W Id) :
+    List (SSEOp W Id) → List (SSEOp W Id) → List (StepLeakage LUpdate LSearch) →
+      List (StepLeakage LUpdate LSearch)
+  | _, [], acc => acc.reverse
+  | revHist, .update kind w ind :: rest, acc =>
+    evalStreamRevGo L db₀ (.update kind w ind :: revHist) rest
+      (.update (L.lUpdate db₀ revHist.reverse kind w ind) :: acc)
+  | revHist, .search w :: rest, acc =>
+    evalStreamRevGo L db₀ (.search w :: revHist) rest
+      (.search (L.lSearch db₀ revHist.reverse w) :: acc)
+
+private lemma evalStreamRevGo_eq {W Id LSetup LSearch LUpdate : Type}
+    (L : LeakageProfile W Id LSetup LSearch LUpdate) (db₀ : Database W Id)
+    (hist ops : List (SSEOp W Id)) (acc : List (StepLeakage LUpdate LSearch)) :
+    evalStreamRevGo L db₀ hist.reverse ops acc =
+      acc.reverse ++ L.evalStreamAux db₀ hist ops := by
+  induction ops generalizing hist acc with
+  | nil => simp [evalStreamRevGo, LeakageProfile.evalStreamAux]
+  | cons op rest ih =>
+    cases op with
+    | update kind w ind =>
+      have hrev :
+          (hist ++ [SSEOp.update kind w ind]).reverse =
+            SSEOp.update kind w ind :: hist.reverse := by
+        simp
+      simp only [evalStreamRevGo, List.reverse_reverse, LeakageProfile.evalStreamAux]
+      rw [← hrev, ih (hist ++ [SSEOp.update kind w ind])
+        (.update (L.lUpdate db₀ hist kind w ind) :: acc)]
+      simp [List.append_assoc]
+    | search w =>
+      have hrev : (hist ++ [SSEOp.search w]).reverse = SSEOp.search w :: hist.reverse := by
+        simp
+      simp only [evalStreamRevGo, List.reverse_reverse, LeakageProfile.evalStreamAux]
+      rw [← hrev, ih (hist ++ [SSEOp.search w]) (.search (L.lSearch db₀ hist w) :: acc)]
+      simp [List.append_assoc]
+
+private lemma evalStreamAux_eq_mapIdx {W Id LSetup LSearch LUpdate : Type}
+    (L : LeakageProfile W Id LSetup LSearch LUpdate) (db₀ : Database W Id)
+    (hist ops : List (SSEOp W Id)) :
+    L.evalStreamAux db₀ hist ops = ops.mapIdx fun i op =>
+      match op with
+      | .update kind w ind => .update (L.lUpdate db₀ (hist ++ ops.take i) kind w ind)
+      | .search w => .search (L.lSearch db₀ (hist ++ ops.take i) w) := by
+  induction ops generalizing hist with
+  | nil => rfl
+  | cons op rest ih =>
+    cases op with
+    | update kind w ind =>
+      simp only [LeakageProfile.evalStreamAux, List.mapIdx_cons, List.take_zero, List.append_nil,
+        List.take_succ_cons, ih (hist ++ [.update kind w ind]), List.append_assoc,
+        List.singleton_append]
+    | search w =>
+      simp only [LeakageProfile.evalStreamAux, List.mapIdx_cons, List.take_zero, List.append_nil,
+        List.take_succ_cons, ih (hist ++ [.search w]), List.append_assoc, List.singleton_append]
+
+/-- Compiler implementation of `LeakageProfile.evalStreamAux` dispatching to `L.evalSteps` on
+empty initial history when present, and falling back to a tail-recursive reverse-accumulated loop
+without `hist ++ [op]` snocs otherwise. -/
+def LeakageProfile.evalStreamAuxImpl {W Id LSetup LSearch LUpdate : Type}
+    (L : LeakageProfile W Id LSetup LSearch LUpdate) (db₀ : Database W Id)
+    (hist ops : List (SSEOp W Id)) : List (StepLeakage LUpdate LSearch) :=
+  match hist, L.evalSteps with
+  | [], some f => f.val db₀ ops
+  | _, _ => evalStreamRevGo L db₀ hist.reverse ops []
+
+/-- Compiler replacement for `LeakageProfile.evalStreamAux` using
+`LeakageProfile.evalStreamAuxImpl`. -/
+@[csimp] theorem LeakageProfile.evalStreamAux_eq_evalStreamAuxImpl :
+    @LeakageProfile.evalStreamAux = @LeakageProfile.evalStreamAuxImpl := by
+  funext W Id LSetup LSearch LUpdate L db₀ hist ops
+  cases hist with
+  | nil =>
+    cases hf : L.evalSteps with
+    | none =>
+      simpa [LeakageProfile.evalStreamAuxImpl, hf] using
+        (evalStreamRevGo_eq L db₀ [] ops []).symm
+    | some f =>
+      simp only [LeakageProfile.evalStreamAuxImpl, hf, f.property db₀ ops,
+        evalStreamAux_eq_mapIdx, List.nil_append]
+      rfl
+  | cons op rest =>
+    simpa [LeakageProfile.evalStreamAuxImpl] using
+      (evalStreamRevGo_eq L db₀ (op :: rest) ops []).symm
+
 /-- Full stateful leakage stream `(lSetup db₀, stepLeakages)` produced by `L` on initial database
 `db₀` and operation sequence `ops`. -/
 @[expose] def LeakageProfile.evalStream {W Id LSetup LSearch LUpdate : Type}
     (L : LeakageProfile W Id LSetup LSearch LUpdate) (db₀ : Database W Id)
     (ops : List (SSEOp W Id)) : LSetup × List (StepLeakage LUpdate LSearch) :=
   (L.lSetup db₀, L.evalStreamAux db₀ [] ops)
+
+private structure BPKeywordState (Id : Type) where
+  revActive : List (TimeDBEntry Id)
+  revUpdates : List ℕ
+  updateCount : ℕ
+  revDeletions : List DelPair
+  cached : Option (BPLeakageIII Id)
+
+private def bpStepUpdate {Id : Type} [DecidableEq Id] (st : BPKeywordState Id)
+    (t : ℕ) (kind : UpdateKind) (ind : Id) : BPKeywordState Id :=
+  match kind with
+  | .add =>
+    { revActive := ⟨t, ind⟩ :: st.revActive
+      revUpdates := t :: st.revUpdates
+      updateCount := st.updateCount + 1
+      revDeletions := st.revDeletions
+      cached := none }
+  | .del =>
+    let (rem, cdel) := partitionRevActive t ind st.revActive [] []
+    { revActive := rem
+      revUpdates := t :: st.revUpdates
+      updateCount := st.updateCount + 1
+      revDeletions := cdel.reverseAux st.revDeletions
+      cached := none }
+
+private def bpEvalStepsGo {W Id LSearch : Type} [DecidableEq W] [DecidableEq Id]
+    (proj : BPLeakageIII Id → ℕ → LSearch) :
+    ℕ → Array (W × BPKeywordState Id) → List (SSEOp W Id) →
+      List (StepLeakage UpdateKind LSearch) → List (StepLeakage UpdateKind LSearch)
+  | _, _, [], acc => acc.reverse
+  | t, stArr, .update kind w ind :: rest, acc =>
+    let stArr' :=
+      match stArr.findFinIdx? fun p => decide (p.1 = w) with
+      | some idx =>
+        stArr.set idx.val (w, bpStepUpdate stArr[idx.val].2 t kind ind) idx.isLt
+      | none =>
+        stArr.push (w, bpStepUpdate ⟨[], [], 0, [], some ⟨[], [], []⟩⟩ t kind ind)
+    bpEvalStepsGo proj (t + 1) stArr' rest (.update kind :: acc)
+  | t, stArr, .search w :: rest, acc =>
+    let (out, stArr') :=
+      match stArr.findFinIdx? fun p => decide (p.1 = w) with
+      | none => (proj ⟨[], [], []⟩ 0, stArr)
+      | some idx =>
+        let cur := stArr[idx.val].2
+        match cur.cached with
+        | some s => (proj s cur.updateCount, stArr)
+        | none =>
+          let s : BPLeakageIII Id :=
+            ⟨cur.revActive.reverse, cur.revUpdates.reverse, cur.revDeletions.reverse⟩
+          (proj s cur.updateCount, stArr.set idx.val (w, { cur with cached := some s }) idx.isLt)
+    bpEvalStepsGo proj (t + 1) stArr' rest (.search out :: acc)
+
+private def BPStateMatches {W Id : Type} [DecidableEq W] [DecidableEq Id]
+    (hist : List (SSEOp W Id)) (w : W) (st : BPKeywordState Id) : Prop :=
+  st.revActive = (timeDB hist w).reverse ∧
+  st.revUpdates = (updatesOn hist w).reverse ∧
+  st.updateCount = updateCountOn hist w ∧
+  st.revDeletions = (delHist hist w).reverse ∧
+  ∀ s, st.cached = some s → s = ⟨timeDB hist w, updatesOn hist w, delHist hist w⟩
+
+private def BPTableInv {W Id : Type} [DecidableEq W] [DecidableEq Id]
+    (hist : List (SSEOp W Id)) (stArr : Array (W × BPKeywordState Id)) : Prop :=
+  (∀ (i j : ℕ) (hi : i < stArr.size) (hj : j < stArr.size),
+    stArr[i].1 = stArr[j].1 → i = j) ∧
+  (∀ (i : ℕ) (hi : i < stArr.size), BPStateMatches hist stArr[i].1 stArr[i].2) ∧
+  (∀ w, (∀ (i : ℕ) (hi : i < stArr.size), stArr[i].1 ≠ w) → histUpdateRecords hist w = [])
+
+private lemma bpStateMatches_stepUpdate {W Id : Type} [DecidableEq W] [DecidableEq Id]
+    {hist : List (SSEOp W Id)} {w : W} {st : BPKeywordState Id}
+    (hst : BPStateMatches hist w st) (kind : UpdateKind) (ind : Id) :
+    BPStateMatches (hist ++ [.update kind w ind]) w (bpStepUpdate st hist.length kind ind) := by
+  rcases hst with ⟨hact, hupd, hcnt, hdel, _⟩
+  have hrecs : histUpdateRecords (hist ++ [.update kind w ind]) w =
+      histUpdateRecords hist w ++ [⟨hist.length, kind, ind⟩] := by
+    simp [histUpdateRecords_append_update]
+  cases kind with
+  | add =>
+    refine ⟨?_, ?_, ?_, ?_, fun _ h => by cases h⟩
+    · simp [bpStepUpdate, timeDB, trackHistory, hrecs, HistoryTrack.step, hact, List.reverse_append]
+    · simp [bpStepUpdate, updatesOn, hrecs, hupd, List.reverse_append]
+    · simp [bpStepUpdate, updateCountOn, updatesOn, hrecs, hcnt]
+    · simp [bpStepUpdate, delHist, trackHistory, hrecs, HistoryTrack.step, hdel]
+  | del =>
+    refine ⟨?_, ?_, ?_, ?_, fun _ h => by cases h⟩
+    · simp [bpStepUpdate, partitionRevActive_eq, timeDB, trackHistory, hrecs, HistoryTrack.step,
+        hact, List.filter_reverse]
+    · simp [bpStepUpdate, updatesOn, hrecs, hupd, List.reverse_append]
+    · simp [bpStepUpdate, updateCountOn, updatesOn, hrecs, hcnt]
+    · simp [bpStepUpdate, partitionRevActive_eq, delHist, timeDB, trackHistory, hrecs,
+        HistoryTrack.step, hact, hdel, List.filter_reverse, List.reverseAux_eq, List.reverse_append]
+
+private lemma bpTableInv_set {W Id : Type} [DecidableEq W] [DecidableEq Id]
+    {hist hist' : List (SSEOp W Id)} {stArr : Array (W × BPKeywordState Id)}
+    {idx : Fin stArr.size} {w : W} {st' : BPKeywordState Id}
+    (hinv : BPTableInv hist stArr) (hidx : stArr[idx.val].1 = w)
+    (hnew : BPStateMatches hist' w st')
+    (hrec : ∀ w', w' ≠ w → histUpdateRecords hist' w' = histUpdateRecords hist w') :
+    BPTableInv hist' (stArr.set idx.val (w, st') idx.isLt) := by
+  rcases hinv with ⟨hinj, hmatch, hmiss⟩
+  have hkey : ∀ (i : ℕ) (hi : i < stArr.size),
+      ((stArr.set idx.val (w, st') idx.isLt)[i]'(by simp [hi])).1 = stArr[i].1 := fun i hi => by
+    by_cases heq : i = idx.val
+    · subst heq
+      simp [hidx]
+    · simp [Array.getElem_set, Ne.symm heq]
+  refine ⟨fun i j hi hj hij => ?_, fun i hi => ?_, fun w' hw' => ?_⟩
+  · simp only [Array.size_set] at hi hj
+    exact hinj i j hi hj (by rwa [hkey i hi, hkey j hj] at hij)
+  · simp only [Array.size_set] at hi
+    by_cases heq : i = idx.val
+    · subst heq
+      simpa using hnew
+    · have hne : stArr[i].1 ≠ w := fun hw => heq (hinj i idx.val hi idx.isLt (hw.trans hidx.symm))
+      simpa [Array.getElem_set, Ne.symm heq, BPStateMatches, timeDB, updatesOn, updateCountOn,
+        delHist, trackHistory, hrec _ hne] using hmatch i hi
+  · have hwne : w' ≠ w := fun hw => by
+      have h0 := hw' idx.val (by simp [idx.isLt])
+      simp [hw] at h0
+    rw [hrec w' hwne]
+    exact hmiss w' fun i hi => by
+      have h0 := hw' i (by simp [hi])
+      rwa [hkey i hi] at h0
+
+private lemma bpTableInv_update {W Id : Type} [DecidableEq W] [DecidableEq Id]
+    {hist : List (SSEOp W Id)} {stArr : Array (W × BPKeywordState Id)}
+    (hinv : BPTableInv hist stArr) (kind : UpdateKind) (w : W) (ind : Id) :
+    BPTableInv (hist ++ [.update kind w ind])
+      (match stArr.findFinIdx? fun p => decide (p.1 = w) with
+      | some idx => stArr.set idx.val (w, bpStepUpdate stArr[idx.val].2 hist.length kind ind)
+          idx.isLt
+      | none =>
+        stArr.push (w, bpStepUpdate ⟨[], [], 0, [], some ⟨[], [], []⟩⟩ hist.length kind ind)) := by
+  have hrec : ∀ w', w' ≠ w →
+      histUpdateRecords (hist ++ [.update kind w ind]) w' = histUpdateRecords hist w' :=
+    fun w' hne => by simp [histUpdateRecords_append_update, Ne.symm hne]
+  cases hf : stArr.findFinIdx? fun p => decide (p.1 = w) with
+  | some idx =>
+    have hidx : stArr[idx.val].1 = w :=
+      of_decide_eq_true (Array.findFinIdx?_eq_some_iff.mp hf).1
+    exact bpTableInv_set hinv hidx
+      (bpStateMatches_stepUpdate (hidx ▸ hinv.2.1 idx.val idx.isLt) kind ind) hrec
+  | none =>
+    have hneAll : ∀ (i : ℕ) (hi : i < stArr.size), stArr[i].1 ≠ w := fun i hi h =>
+      (Array.findFinIdx?_eq_none_iff.mp hf) stArr[i] (Array.getElem_mem hi) (decide_eq_true h)
+    have hEmpty : BPStateMatches hist w ⟨[], [], 0, [], some ⟨[], [], []⟩⟩ := by
+      simp [BPStateMatches, timeDB, updatesOn, updateCountOn, delHist, trackHistory,
+        hinv.2.2 w hneAll]
+    refine ⟨fun i j hi hj hij => ?_, fun i hi => ?_, fun w' hw' => ?_⟩
+    · simp only [Array.size_push] at hi hj
+      by_cases hil : i < stArr.size <;> by_cases hjl : j < stArr.size
+      · exact hinv.1 i j hil hjl (by
+          simpa [Array.getElem_push_lt hil, Array.getElem_push_lt hjl] using hij)
+      · exact absurd (by simpa [Array.getElem_push_lt hil, show j = stArr.size by omega] using hij)
+          (hneAll i hil)
+      · exact absurd (by
+          simpa [Array.getElem_push_lt hjl, show i = stArr.size by omega] using hij.symm)
+          (hneAll j hjl)
+      · omega
+    · simp only [Array.size_push] at hi
+      by_cases hil : i < stArr.size
+      · simpa [Array.getElem_push_lt hil, BPStateMatches, timeDB, updatesOn, updateCountOn,
+          delHist, trackHistory, hrec _ (hneAll i hil)] using hinv.2.1 i hil
+      · simpa [show i = stArr.size by omega] using bpStateMatches_stepUpdate hEmpty kind ind
+    · have hwne : w' ≠ w := fun hw => by
+        have hlast := hw' stArr.size (by simp)
+        simp [hw] at hlast
+      rw [hrec w' hwne]
+      exact hinv.2.2 w' fun i hi => by
+        simpa [Array.getElem_push_lt hi] using
+          hw' i (by simpa [Array.size_push] using Nat.lt_succ_of_lt hi)
+
+private lemma bpEvalStepsGo_eq {W Id LSearch : Type} [DecidableEq W] [DecidableEq Id]
+    (proj : BPLeakageIII Id → ℕ → LSearch) (hist : List (SSEOp W Id))
+    (stArr : Array (W × BPKeywordState Id)) (ops : List (SSEOp W Id))
+    (acc : List (StepLeakage UpdateKind LSearch)) (hinv : BPTableInv hist stArr) :
+    bpEvalStepsGo proj hist.length stArr ops acc =
+      acc.reverse ++ ops.mapIdx fun i op =>
+        match op with
+        | .update kind _ _ => .update kind
+        | .search w =>
+          let h := hist ++ ops.take i
+          .search (proj ⟨timeDB h w, updatesOn h w, delHist h w⟩ (updateCountOn h w)) := by
+  induction ops generalizing hist stArr acc with
+  | nil => simp [bpEvalStepsGo]
+  | cons op rest ih =>
+    cases op with
+    | update kind w ind =>
+      simp only [bpEvalStepsGo, List.mapIdx_cons, List.take_succ_cons]
+      have hlen : (hist ++ [SSEOp.update kind w ind]).length = hist.length + 1 := by simp
+      rw [← hlen, ih (hist ++ [SSEOp.update kind w ind]) _ (.update kind :: acc)
+        (bpTableInv_update hinv kind w ind)]
+      simp [List.append_assoc]
+    | search w =>
+      simp only [bpEvalStepsGo, List.mapIdx_cons, List.take_zero, List.append_nil,
+        List.take_succ_cons]
+      have hlen : (hist ++ [SSEOp.search w]).length = hist.length + 1 := by simp
+      have hSearchInv : ∀ stArr', BPTableInv hist stArr' →
+          BPTableInv (hist ++ [SSEOp.search w]) stArr' := fun stArr' h => by
+        simpa [BPTableInv, BPStateMatches, timeDB, updatesOn, updateCountOn, delHist,
+          trackHistory, histUpdateRecords_append_search] using h
+      cases hf : stArr.findFinIdx? fun p => decide (p.1 = w) with
+      | none =>
+        have hrec := hinv.2.2 w fun i hi h =>
+          (Array.findFinIdx?_eq_none_iff.mp hf) stArr[i] (Array.getElem_mem hi) (decide_eq_true h)
+        rw [← hlen, ih (hist ++ [SSEOp.search w]) stArr _ (hSearchInv stArr hinv)]
+        simp [timeDB, updatesOn, updateCountOn, delHist, trackHistory, hrec, List.append_assoc]
+      | some idx =>
+        dsimp only
+        have hidx : stArr[idx.val].1 = w :=
+          of_decide_eq_true (Array.findFinIdx?_eq_some_iff.mp hf).1
+        have hmw := hidx ▸ hinv.2.1 idx.val idx.isLt
+        cases hc : stArr[idx.val].2.cached with
+        | some s =>
+          dsimp only
+          rw [← hlen, ih (hist ++ [SSEOp.search w]) stArr _ (hSearchInv stArr hinv)]
+          simp [hmw.2.2.2.2 s hc, hmw.2.2.1, List.append_assoc]
+        | none =>
+          dsimp only
+          have hnew : BPStateMatches hist w { stArr[idx.val].2 with
+              cached := some ⟨stArr[idx.val].2.revActive.reverse,
+                stArr[idx.val].2.revUpdates.reverse, stArr[idx.val].2.revDeletions.reverse⟩ } :=
+            ⟨hmw.1, hmw.2.1, hmw.2.2.1, hmw.2.2.2.1, fun s hs => by
+              cases hs
+              simp [hmw.1, hmw.2.1, hmw.2.2.2.1]⟩
+          have hstArr' := bpTableInv_set hinv hidx hnew (fun _ _ => rfl)
+          rw [← hlen, ih (hist ++ [SSEOp.search w]) _ _ (hSearchInv _ hstArr')]
+          simp [hmw.1, hmw.2.1, hmw.2.2.1, hmw.2.2.2.1, List.append_assoc]
+
+/-- Incremental per-keyword stream evaluator shared by `bpILeakage`, `bpIILeakage`, and
+`bpIIILeakage`, projecting each materialized `(TimeDB, Updates, DelHist)` snapshot and update count
+via `proj`. -/
+def bpEvalSteps {W Id LSearch : Type} [DecidableEq W] [DecidableEq Id]
+    (proj : BPLeakageIII Id → ℕ → LSearch) (ops : List (SSEOp W Id)) :
+    List (StepLeakage UpdateKind LSearch) :=
+  bpEvalStepsGo proj 0 #[] ops []
+
+/-- `bpEvalSteps` coincides exactly with prefix-indexed `(TimeDB, Updates, DelHist, a_w)` replay
+across all operations in `ops`. -/
+theorem bpEvalSteps_eq {W Id LSearch : Type} [DecidableEq W] [DecidableEq Id]
+    (proj : BPLeakageIII Id → ℕ → LSearch) (ops : List (SSEOp W Id)) :
+    bpEvalSteps proj ops =
+      ops.mapIdx fun i op =>
+        match op with
+        | .update kind _ _ => .update kind
+        | .search w =>
+          let h := ops.take i
+          .search (proj ⟨timeDB h w, updatesOn h w, delHist h w⟩ (updateCountOn h w)) := by
+  have hinv : BPTableInv ([] : List (SSEOp W Id)) (#[] : Array (W × BPKeywordState Id)) :=
+    ⟨fun _ _ hi => by simp at hi, fun _ hi => by simp at hi, fun _ _ => rfl⟩
+  rw [bpEvalSteps, show (0 : ℕ) = ([] : List (SSEOp W Id)).length from rfl,
+    bpEvalStepsGo_eq proj [] #[] ops [] hinv]
+  simp only [List.reverse_nil, List.nil_append]
+  rfl
 
 /-- Type I backward-private (and forward-private) leakage profile in [BostMinaudOhrimenko2017]'s
 empty-setup convention (`db₀ = Database.empty`; omits search-pattern `sp(w)`): updates leak only
@@ -1012,6 +1451,8 @@ empty-setup convention (`db₀ = Database.empty`; omits search-pattern `sp(w)`):
   lSetup db := db.size
   lSearch _ hist w := ⟨timeDB hist w, updateCountOn hist w⟩
   lUpdate _ _ kind _ _ := kind
+  evalSteps := some ⟨fun _ ops => bpEvalSteps (fun s n => BPLeakageI.mk s.timeDB n) ops,
+    fun _ ops => bpEvalSteps_eq (fun s n => BPLeakageI.mk s.timeDB n) ops⟩
 
 /-- Type II backward-private (and forward-private) leakage profile in [BostMinaudOhrimenko2017]'s
 empty-setup convention (`db₀ = Database.empty`; omits search-pattern `sp(w)`): updates leak only
@@ -1021,6 +1462,8 @@ empty-setup convention (`db₀ = Database.empty`; omits search-pattern `sp(w)`):
   lSetup db := db.size
   lSearch _ hist w := ⟨timeDB hist w, updatesOn hist w⟩
   lUpdate _ _ kind _ _ := kind
+  evalSteps := some ⟨fun _ ops => bpEvalSteps (fun s _ => BPLeakageII.mk s.timeDB s.updates) ops,
+    fun _ ops => bpEvalSteps_eq (fun s _ => BPLeakageII.mk s.timeDB s.updates) ops⟩
 
 /-- Type III backward-private (and forward-private) leakage profile in [BostMinaudOhrimenko2017]'s
 empty-setup convention (`db₀ = Database.empty`; omits search-pattern `sp(w)`): updates leak only
@@ -1030,6 +1473,8 @@ empty-setup convention (`db₀ = Database.empty`; omits search-pattern `sp(w)`):
   lSetup db := db.size
   lSearch _ hist w := ⟨timeDB hist w, updatesOn hist w, delHist hist w⟩
   lUpdate _ _ kind _ _ := kind
+  evalSteps := some ⟨fun _ ops => bpEvalSteps (fun s _ => s) ops,
+    fun _ ops => bpEvalSteps_eq (fun s _ => s) ops⟩
 
 /-- `bpILeakage` is forward-private. -/
 theorem isForwardPrivate_bpI (W Id : Type) [DecidableEq W] [DecidableEq Id] :
@@ -1082,7 +1527,7 @@ theorem bpI_stream_eq_bpII_ne {W Id : Type} [DecidableEq W] [DecidableEq Id]
         [.add w₁ ind₀, .add w₀ ind₀, .del w₀ ind₀, .search w₀] := by
   constructor
   · simp [LeakageProfile.evalStream, LeakageProfile.evalStreamAux, bpILeakage, timeDB,
-      trackHistory, updateCountOn, updatesOn, histUpdateRecords, histUpdateRecordsAux,
+      trackHistory, updatesOn, histUpdateRecords, histUpdateRecordsAux,
       HistoryTrack.step, hw.symm]
   · simp [LeakageProfile.evalStream, LeakageProfile.evalStreamAux, bpIILeakage, updatesOn,
       histUpdateRecords, histUpdateRecordsAux, hw.symm]
@@ -1098,7 +1543,7 @@ theorem not_bpII_refines_bpI {W Id : Type} [DecidableEq W] [DecidableEq Id]
   let h₂ : List (SSEOp W Id) := [.add w₁ ind₀, .add w₀ ind₀, .del w₀ ind₀]
   have hbp1 : (bpILeakage W Id).lSearch Database.empty h₁ w₀ =
       (bpILeakage W Id).lSearch Database.empty h₂ w₀ := by
-    simp [bpILeakage, timeDB, trackHistory, updateCountOn, updatesOn, histUpdateRecords,
+    simp [bpILeakage, timeDB, trackHistory, updatesOn, histUpdateRecords,
       histUpdateRecordsAux, HistoryTrack.step, hw.symm, h₁, h₂]
   have hbp2 : (bpIILeakage W Id).lSearch Database.empty h₁ w₀ =
       (bpIILeakage W Id).lSearch Database.empty h₂ w₀ := by

@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Foundations.Combinatorics.WeightedCut
 public import Mathlib.Algebra.Order.Monoid.Defs
 public import Mathlib.Data.ENat.Lattice
-import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -76,22 +75,8 @@ This holds for directed weights as well. -/
 theorem cutWeight_union_add_cutWeight_inter_le_of_nonneg (W : V → V → M)
     (hW : ∀ u v, u ≠ v → 0 ≤ W u v) (A B : Finset V) :
     cutWeight W (A ∪ B) + cutWeight W (A ∩ B) ≤ cutWeight W A + cutWeight W B := by
-  have key : ∀ C : Finset V, cutWeight W C =
-      ∑ u, ∑ v, if u ∈ C ∧ v ∉ C then W u v else 0 := by
-    intro C
-    unfold cutWeight
-    calc ∑ u ∈ C, ∑ v ∈ Finset.univ \ C, W u v
-        = ∑ u ∈ C, ∑ v, if v ∉ C then W u v else 0 := by
-          refine Finset.sum_congr rfl fun u _ => ?_
-          rw [Finset.sdiff_eq_filter, Finset.sum_filter]
-      _ = ∑ u, if u ∈ C then ∑ v, (if v ∉ C then W u v else 0) else 0 := by
-          rw [Finset.sum_ite_mem, Finset.univ_inter]
-      _ = _ := by
-          refine Finset.sum_congr rfl fun u _ => ?_
-          by_cases hu : u ∈ C
-          · simp only [hu, ite_true, true_and]
-          · simp only [hu, ite_false, false_and, Finset.sum_const_zero]
-  rw [key, key, key, key, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+  simp only [cutWeight_eq_sum_ite]
+  rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun u _ => ?_
   rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun v _ => ?_

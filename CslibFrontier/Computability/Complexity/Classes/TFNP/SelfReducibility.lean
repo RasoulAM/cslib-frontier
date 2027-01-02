@@ -12,12 +12,9 @@ public import CslibFrontier.Computability.Complexity.Classes.TFNP.SearchToDecisi
 public import CslibFrontier.Computability.Complexity.Reduction.Turing
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 import CslibFrontier.Computability.Complexity.Classes.NP.Image
-import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
 import CslibFrontier.Computability.Complexity.Problems.Primes
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 
 /-!
@@ -122,7 +119,7 @@ theorem mem_FPSearch_of_polyTimeTuringReducible_prefixSearch (hR : R ∈ FNP enc
     (h : PolyTimeTuringReducible (encProd enc encBits) enc (searchDomain (prefixSearch R))
       (searchDomain R))
     (hS : enc '' searchDomain R ∈ P encBits) : R ∈ FPSearch enc :=
-  mem_FPSearch_of_prefixSearch_mem_P hR (PWithOracle_eq_P hS _ ▸ h)
+  mem_FPSearch_of_prefixSearch_mem_P hR (PWithOracle_eq_P hS _ ▸ h.mem_PWithOracle_image)
 
 /-! ### Exercise 2.14(1) -/
 

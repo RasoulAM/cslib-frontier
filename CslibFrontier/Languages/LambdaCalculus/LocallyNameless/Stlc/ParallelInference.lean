@@ -27,7 +27,8 @@ The kernels certify labeling and descriptor publication under the same write rul
 * `InferenceLayout.program_spec` characterizes acceptance by finite principal
   depth. For *n* source rows, `d = 3 * n` always suffices. On success any
   upper bound *d* on the joint principal depth suffices. The resource bound
-  `InferenceLayout.limit` uses at most `d + 1` rounds and `d + 1` peeling waves.
+  `InferenceLayout.limit` uses at most *d* strict rounds, one terminal round and
+  `d + 1` peeling waves.
 * `InferenceResult.principal` characterizes the source typings by substitution.
   `InferenceResult.joint_readback` characterizes simultaneous typings of all
   occurrences and binders by one substitution into the returned descriptor table.
@@ -80,10 +81,9 @@ def InferenceLayout.program (layout : InferenceLayout n M) {rule : WriteRule}
 @[expose] def InferenceLayout.limit (layout : InferenceLayout n M) {rule : WriteRule}
     (kernels : layout.finish.round.Kernels rule P w) (rounds waves : ℕ) : Usage :=
   (setupLimit n M kernels.labeling.limit).thenDo
-    (((⟨3, 3, M + 1⟩ : Usage).loopLimit
-      (layout.finish.round.limit kernels.publisher.limit kernels.labeling.limit)
-      (rounds + 1)).thenDo
-      (layout.finish.limit kernels.publisher.limit waves))
+    ((layout.finish.round.saturationLimit kernels.publisher.limit kernels.labeling.limit
+      rounds).thenDo
+      (layout.finish.limit waves))
 
 /-- The output retains the least flat partition and its ordered descriptors.
 The root and all reported ports are located through the same label column. -/
@@ -267,10 +267,10 @@ theorem InferenceLayout.binary_spec (layout : InferenceLayout n M)
     (Set.Subset.trans Set.inter_subset_right Set.subset_union_right))
   refine ⟨_, Program.run_seq setup solved, frame,
     (Usage.thenDo_mono cost solveCost).trans ?_, waves, result⟩
-  unfold InferenceLayout.limit FinishLayout.limit
+  simp only [InferenceLayout.limit, RoundLayout.saturationLimit, FinishLayout.limit]
   have hw := wavesLe result
   gcongr
-  · exact min_le_left _ _
+  · exact min_le_left d (3 * n)
   · exact ⟨Nat.add_le_add_left (Nat.mul_le_mul_right _ hw) _,
       Nat.add_le_add_left (Nat.mul_le_mul_right _ hw) _, le_rfl⟩
 

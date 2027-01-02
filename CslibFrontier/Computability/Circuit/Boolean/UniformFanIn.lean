@@ -11,12 +11,10 @@ public import CslibFrontier.Computability.Circuit.Boolean.UniformDepth
 import CslibFrontier.Computability.Circuit.Simps
 import CslibFrontier.Computability.Circuit.SimulationDepth
 import CslibFrontier.Computability.Circuit.Encoding.Combinators
-import CslibFrontier.Computability.Circuit.Encoding.Simulation
+import CslibFrontier.Computability.Circuit.Encoding.SimulationLogSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.MapRange
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Tabulation
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import CslibFrontier.Foundations.Data.List.Lookup
-import Mathlib.Data.List.GetD
+import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 import CslibFrontier.Tactic.LogSpace
 
@@ -408,15 +406,12 @@ private theorem blockLength_fl {α : Type} {enc : α ↪ List Bool} {k : α → 
     ComputableInLogSpace (fun x => blockLength (k x)) enc encUnary := by
   logspace [blockLength]
 
-private def mapInputs {G : Type} (w : ℕ → ℕ) (r : G × List ℕ) := (r.1, r.2.map w)
-
 private theorem emittedRow_fl {α : Type} {enc : α ↪ List Bool} {k i : α → ℕ} {op : α → Op}
-    {wire : α × ℕ → ℕ} (hk : ComputableInLogSpace k enc encUnary)
+    (hk : ComputableInLogSpace k enc encUnary)
     (hi : ComputableInLogSpace i enc encUnary) (hop : ComputableInLogSpace op enc encOp)
-    (ha : ComputableInLogSpace (fun x => (op x).arity) enc encUnary)
-    (hw : ComputableInLogSpace wire (encProd enc encUnary) encNat) :
-    ComputableInLogSpace (fun x => mapInputs (fun w => wire (x, w)) (emittedRow (k x) (op x) (i x)))
-      enc (Circuit.encGate Boolean.encOp) := by
+    (ha : ComputableInLogSpace (fun x => (op x).arity) enc encUnary) :
+    ComputableInLogSpace (fun x => emittedRow (k x) (op x) (i x))
+      enc (Circuit.encBlockGate Boolean.encOp) := by
   have hnum : ComputableInLogSpace (fun x => (op x).toNat) enc encUnary :=
     (ComputableInLogSpace.of_eq (encIn := encOp) (encMid := encUnary) fun _ => rfl).comp' hop
   have hand : ComputableInLogSpace (fun x => isAnd (op x)) enc encBool :=
@@ -426,161 +421,57 @@ private theorem emittedRow_fl {α : Type} {enc : α ↪ List Bool} {k i : α →
     (by fun_prop : ComputableInLogSpace
       (fun x => decide ((op x).toNat = 0) || isAnd (op x)) enc encBool).congr_fun
       fun x => by cases op x <;> simp [negatesInput, isAnd, Op.toNat]
-  simp only [emittedRow, blockRow, leafRow, finalRow, orRow, apply_ite (mapInputs _)]
-  simp only [mapInputs, List.map_nil, List.map_cons, Nat.succ_eq_add_one]
+  simp only [emittedRow, blockRow, leafRow, finalRow, orRow, Nat.succ_eq_add_one]
   logspace
 
-private def sourceLine {n : ℕ} (c : Circuit signature n 1) (i : ℕ) : Op × List ℕ :=
-  c.program.code.getD i (.and 0, [])
+private theorem arity_fl : ComputableInLogSpace Op.arity encOp encUnary := by
+  -- NOT has code zero; the two gates of arity `m` have codes `2m + 1` and `2m + 2`.
+  have num : ComputableInLogSpace Op.toNat encOp encUnary := .of_eq fun _ => rfl
+  have h : ComputableInLogSpace
+      (fun op : Op => if op.toNat = 0 then 1 else (op.toNat - 1) / 2) encOp encUnary := by
+    logspace
+  refine h.congr_fun fun op => ?_
+  cases op <;> simp [Op.toNat, Op.arity]
+  omega
 
-private theorem sourceLine_spec {n : ℕ} (c : Circuit signature n 1) (i : ℕ) :
-    let g := sourceLine c i
-    g.2.length = g.1.arity ∧ ∀ j ∈ g.2, j < n + c.size := by
-  by_cases hi : i < c.size
-  · have he := c.program.getD_code ⟨i, hi⟩ (.and 0, [])
-    unfold sourceLine
-    rw [he]
-    exact ⟨Line.length_code_snd _, by simp [Line.code, Wire.toNat_lt]⟩
-  · have hlen : c.program.code.length ≤ i := (Program.length_code c.program).le.trans (by omega)
-    unfold sourceLine
-    rw [List.getD_eq_default _ _ hlen]
-    simp [Op.arity]
-
-@[local fun_prop]
-private theorem code_fl {α : Type} {enc : α ↪ List Bool}
-    {C : (n : ℕ) → Circuit signature n 1} (hC : Circuit.IsLogspaceUniform encOp C)
-    {n : α → ℕ} (hn : ComputableInLogSpace n enc encUnary) :
-    ComputableInLogSpace (fun x => (C (n x)).code) enc (Circuit.encCode encOp) :=
-  (((ComputableInLogSpace.of_eq (encIn := encCircuit 1)
-    (encMid := encProd encUnary (Circuit.encCode encOp))
-    (f := fun t => (t.1, t.2.code)) fun _ => rfl).comp' hC).snd').comp' hn
-
-private theorem polyBounded_wire {α : Type} {enc : α ↪ List Bool}
-    {C : (n : ℕ) → Circuit signature n 1} (hC : Circuit.IsLogspaceUniform encOp C)
-    {n f : α → ℕ} (hn : ComputableInLogSpace n enc encUnary)
-    (hf : ∀ x, f x ≤ n x + (C (n x)).size) : PolyBounded (fun x => (enc x).length) f := by
-  have h₁ : PolyBounded (fun x => (enc x).length) n := by simpa using hn.polyBounded_length
-  have h₂ : PolyBounded (fun x => (enc x).length) (fun x => encodedLength (C (n x))) := by
-    simpa using (encodedLength_fl hC hn).polyBounded_length
-  exact (h₁.add h₂).mono fun x => (hf x).trans <|
-    Nat.add_le_add_left (Circuit.size_le_length_encCircuit (σ := signature) encOp ⟨n x, C (n x)⟩) _
-
-private theorem wire_getD_le {n : ℕ} (c : Circuit signature n 1) (i j : ℕ) :
-    (sourceLine c i).2.getD j 0 ≤ n + c.size := by
-  by_cases hj : j < (sourceLine c i).2.length
-  · rw [List.getD_eq_getElem _ _ hj]
-    exact ((sourceLine_spec c i).2 _ (List.getElem_mem hj)).le
-  · rw [List.getD_eq_default _ _ (Nat.le_of_not_gt hj)]
-    omega
-
-private def blockWire {n : ℕ} (c : Circuit signature n 1) (i w : ℕ) :=
-  let g := sourceLine c i
-  let B := blockLength (encodedLength c)
-  if w < g.1.arity then Circuit.simulateWireNumber n B (g.2.getD w 0)
-  else n + i * B + (w - g.1.arity)
-
-private def gateEntry {n : ℕ} (c : Circuit signature n 1) (i j : ℕ) :=
-  mapInputs (blockWire c i) (emittedRow (encodedLength c) (sourceLine c i).1 j)
-
-@[local fun_prop]
-private theorem simulateWireNumber_fl {α : Type} {enc : α ↪ List Bool} {n B w : α → ℕ}
-    (hn : ComputableInLogSpace n enc encUnary) (hB : ComputableInLogSpace B enc encUnary)
-    (hw : ComputableInLogSpace w enc encUnary) :
-    ComputableInLogSpace (fun x => Circuit.simulateWireNumber (n x) (B x) (w x)) enc encUnary := by
-  logspace [Circuit.simulateWireNumber]
-
-private theorem gateEntry_fl {α : Type} {enc : α ↪ List Bool}
-    {C : (n : ℕ) → Circuit signature n 1} (hC : Circuit.IsLogspaceUniform encOp C)
-    {n i j : α → ℕ} (hn : ComputableInLogSpace n enc encUnary)
-    (hi : ComputableInLogSpace i enc encUnary) (hj : ComputableInLogSpace j enc encUnary) :
-    ComputableInLogSpace (fun x => gateEntry (C (n x)) (i x) (j x)) enc
-      (Circuit.encGate Boolean.encOp) := by
-  have hrow : ComputableInLogSpace (fun x => sourceLine (C (n x)) (i x)) enc
-      (Circuit.encGate encOp) :=
-    ((ComputableInLogSpace.optionGetD _).comp'
-      (ComputableInLogSpace.getElem?' (code_fl hC hn).fst' hi)).congr_fun
-        fun _ => (List.getD_eq_getElem?_getD ..).symm
-  have ha : ComputableInLogSpace (fun x => (sourceLine (C (n x)) (i x)).1.arity) enc encUnary :=
-    (ComputableInLogSpace.listLength.comp' hrow.snd').congr_fun fun _ => (sourceLine_spec ..).1.symm
-  apply emittedRow_fl (wire := fun p => blockWire (C (n p.1)) (i p.1) p.2)
-    (by fun_prop) hj hrow.fst' ha
-  have hwire : ComputableInLogSpace (fun p : α × ℕ => (sourceLine (C (n p.1)) (i p.1)).2.getD p.2 0)
-      (encProd enc encUnary) encUnary :=
-    (((ComputableInLogSpace.optionGetD 0).comp'
-      (ComputableInLogSpace.getElem?' (hrow.snd'.comp' (by fun_prop)) (by fun_prop))).congr_fun
-        fun _ => (List.getD_eq_getElem?_getD ..).symm).toUnary_of_polyBounded
-          (polyBounded_wire hC (by fun_prop) fun p => wire_getD_le ..)
-  have ha' : ComputableInLogSpace (fun p : α × ℕ => (sourceLine (C (n p.1)) (i p.1)).1.arity)
-      (encProd enc encUnary) encUnary := ha.comp' (by fun_prop)
-  apply ComputableInLogSpace.unaryToBinary
-  logspace [blockWire]
-
-private theorem outWire_fl {C : (n : ℕ) → Circuit signature n 1}
+/-- Generate just the local template. The shared simulation writer connects its ports
+and relocates its internal wires, even when the block size varies with `n`. -/
+private theorem blockCode_fl {C : (n : ℕ) → Circuit signature n 1}
     (hC : Circuit.IsLogspaceUniform encOp C) :
-    ComputableInLogSpace (fun n => Circuit.simulateWireNumber n (blockLength (encodedLength (C n)))
-      ((C n).outputs 0).toNat) encUnary encNat := by
-  have ho : ComputableInLogSpace (fun n => ((C n).outputs 0).toNat) encUnary encNat :=
-    ((ComputableInLogSpace.listHeadD 0).comp' (code_fl hC .id).snd').congr_fun fun n => by
-      simp [Circuit.code, List.ofFn_succ]
-  have := ho.toUnary_of_polyBounded (polyBounded_wire hC .id fun n => (Wire.toNat_lt _).le)
-  exact ComputableInLogSpace.unaryToBinary (by fun_prop)
+    ComputableInLogSpace (fun p : ℕ × Op => (fanInBlock (encodedLength (C p.1)) p.2).program.code)
+      (encProd encUnary encOp) (encList (Circuit.encBlockGate Boolean.encOp)) := by
+  have op := ComputableInLogSpace.snd encUnary encOp
+  have arity := arity_fl.comp' op
+  have k := ComputableInLogSpace.unaryMax
+    (encodedLength_fl hC (ComputableInLogSpace.fst encUnary encOp)) arity
+  have input := ComputableInLogSpace.fst (encProd encUnary encOp) encUnary
+  have row := emittedRow_fl (k.comp' input) (ComputableInLogSpace.snd _ encUnary)
+    (op.comp' input) (arity.comp' input)
+  exact ((blockLength_fl k).map_range row).congr_fun fun p =>
+    congrArg Prod.fst (code_fanInBlock (encodedLength (C p.1)) p.2)
 
-private theorem code_simulate_fanInBlock {n : ℕ} (c : Circuit signature n 1) :
-    let k := encodedLength c
-    let B := blockLength k
-    (c.simulate (fanInBlock k)).code =
-      ((List.range c.size).flatMap (fun i => (List.range B).map (gateEntry c i)),
-        [Circuit.simulateWireNumber n B (c.outputs 0).toNat]) := by
-  let k := encodedLength c
-  let B := blockLength k
-  have hB : 0 < B := Nat.zero_lt_succ _
-  have hmax (i : Fin c.size) : max k (c.program.lines i).op.arity = k :=
-    max_eq_left (arity_le_encodedLength c i)
-  have hb (i : Fin c.size) := code_fanInBlock k (c.program.lines i).op
-  simp only [hmax] at hb
-  change (c.simulate (fanInBlock k)).code = _
-  rw [Circuit.code_simulate_uniform _ _ hB]
-  · apply Prod.ext
-    · simp only [← List.map_coe_finRange_eq_range (n := c.size), List.flatMap_map]
-      apply List.flatMap_congr
-      intro i _
-      have hline : sourceLine c i = (c.program.lines i).code := c.program.getD_code i _
-      have hrows := congrArg Prod.fst (hb i)
-      change (fanInBlock k (c.program.lines i).op).program.code = _ at hrows
-      rw [hrows, List.map_map]
-      apply List.map_congr_left
-      intro j _
-      unfold gateEntry mapInputs blockWire
-      simp only [Function.comp_apply, hline, Line.code_fst]
-      rfl
-    · simp [Circuit.code, List.ofFn_succ, B, k]
-  · intro i
-    refine ⟨?_, ?_⟩
-    · rw [size_fanInBlock, hmax, Nat.mul_comm (k + 1)]
-      rfl
-    · have hout := congrArg Prod.snd (hb i)
-      simp only [Circuit.code, List.ofFn_succ, List.ofFn_zero, List.cons.injEq,
-        and_true] at hout
-      change _ = (c.program.lines i).op.arity + B - 1
-      change _ = (c.program.lines i).op.arity + (B - 1) at hout
-      omega
+private theorem fanInBlock_layout {k : ℕ} (op : Op) (h : op.arity ≤ k) :
+    (fanInBlock k op).size = blockLength k ∧
+      ((fanInBlock k op).outputs 0).toNat = op.arity + blockLength k - 1 := by
+  constructor
+  · rw [size_fanInBlock, max_eq_left h, Nat.mul_comm (k + 1)]
+    rfl
+  · have hout := congrArg Prod.snd (code_fanInBlock k op)
+    simp only [Circuit.code, List.ofFn_succ, List.ofFn_zero, List.cons.injEq,
+      and_true, max_eq_left h] at hout
+    have : 0 < blockLength k := Nat.zero_lt_succ _
+    omega
 
 /-- A deterministic logspace generator for the native circuit also generates its fan-in-two
 compilation. The new generator enumerates gate blocks and writes their binary wire numbers. -/
 theorem isLogspaceUniform_toFanInTwo {C : (n : ℕ) → Circuit signature n 1}
     (hC : Circuit.IsLogspaceUniform encOp C) :
     Circuit.IsLogspaceUniform Boolean.encOp (fun n => toFanInTwo (C n)) := by
-  have hsize : ComputableInLogSpace (fun n => (C n).size) encUnary encUnary :=
-    (ComputableInLogSpace.listLength.comp' (code_fl hC .id).fst').congr_fun
-      fun n => (Circuit.length_code_fst _).symm
-  have hblock := ComputableInLogSpace.map_range (e := encProd encUnary encUnary)
-    (r := fun p : ℕ × ℕ => blockLength (encodedLength (C p.1))) (by fun_prop)
-    (gateEntry_fl hC (n := fun p : (ℕ × ℕ) × ℕ => p.1.1) (i := fun p => p.1.2) (j := fun p => p.2)
-      (by fun_prop) (by fun_prop) (by fun_prop))
-  have hg := hsize.flatMap_range_of_logSpace hblock
-  refine (ComputableInLogSpace.pair (ComputableInLogSpace.id (encIn := encUnary))
-    (.pair hg (ComputableInLogSpace.listSingleton.comp' (outWire_fl hC)))).congr fun n => ?_
-  simp only [Circuit.encCircuit_apply, toFanInTwo, code_simulate_fanInBlock]
+  refine Circuit.computableInLogSpace_simulate_of_blocks (σ := signature) (τ := Boolean.signature)
+    (c := fun n => ⟨n, C n⟩) (src := encOp) (dst := Boolean.encOp)
+    (fun n => fanInBlock (encodedLength (C n))) hC (blockCode_fl hC) ?_
+  exact fun n => ⟨blockLength (encodedLength (C n)), Nat.zero_lt_succ _,
+    fun i => fanInBlock_layout _ (arity_le_encodedLength (C n) i)⟩
 
 end Unbounded
 

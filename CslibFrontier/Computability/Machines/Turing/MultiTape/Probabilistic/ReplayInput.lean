@@ -102,7 +102,7 @@ private def finish (machine : MultiTapePTM k Bool State) (coins input outer : Li
 
 private theorem runFrom_compile (machine : MultiTapePTM k Bool State)
     (prepare : MultiTapeTM (r + 2) Bool PrepareState) (coins input outer : List Bool) (t s : ℕ)
-    (h : TransformsTapes prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
+    (h : TransformsInSpace prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
       (fun _ _ ws' emitted =>
         ws' = Fin.append (fun _ : Fin r => []) ![coins, input] ∧ emitted = []) t s) :
     (compile machine prepare).runFrom ((compile machine prepare).initCfg outer)

@@ -63,23 +63,21 @@ register_result "cakepb-subgraph-iso-of-check" where
     Cslib.Logic.PL.VeriPB.Graph.isContained_iff_of_checkSubgraphIsoGraph,
     Cslib.Logic.PL.VeriPB.Graph.isContained_iff_of_checkSubgraphIso
   ]
-  review := .externalAgentReviewed
-  reviewNote := "reviewer-codex-edemaine. Outside-fleet source check: \
-    https://github.com/cslib-community/cslib-frontier/pull/7944#pullrequestreview-6024571013 \
-    Audit baseline commit d68ccd1c3fb6."
+  review := .recorded
   scope := "Pure functional statements: if the Lean VeriPB checker accepts a proof text against \
     the printed OPB encoding of P and T (or of the graphs read from two LAD texts by parseLAD) \
     with the conclusion SAT, the result true, or UNSAT, the result false, then P.IsContained T \
     holds exactly when the result is true. This is check_unsat_3_sem, not CakePB's \
     main_semantics, a theorem about the compiled x64 machine code, its file and command-line \
-    I/O and its output strings, none of which is covered. The LAD reader accepts exactly the \
-    texts CakePB's parse_lad and check_good_graph accept, except that it rejects a loop, which \
-    CakePB accepts; on an accepted text it gives the same adjacency relation as CakePB, though \
-    it keeps the neighbour lists as written (a repeated neighbour included) where CakePB stores \
-    sets, and the simple graph of a graph it reads has exactly the edges listed \
-    (adj_iff_of_parseLAD, in Graph/Lad.lean). The encoding is printed with CakePB's variable \
-    names xa_u and constraint order, so kernel proofs for cake_pb_iso's encoding (such as the \
-    Glasgow Subgraph Solver's, elaborated by VeriPB) are read unchanged. No theorem relates the \
+    I/O and its output strings, none of which is covered. The LAD reader accepts the \
+    loop-free, duplicate-free texts that CakePB's parse_lad and check_good_graph accept, \
+    rejecting loops and repeated neighbours in an adjacency list (which CakePB accepts via \
+    list_to_num_set); on an accepted text it gives the same adjacency relation as CakePB, \
+    with duplicate-free neighbour lists (nodup_nbrs_of_parseLAD) and simple-graph adjacency \
+    matching the lists (adj_iff_of_parseLAD, in Graph/Lad.lean). The encoding is printed with \
+    CakePB's variable names xa_u and constraint order, so kernel proofs for cake_pb_iso's \
+    encoding (such as the Glasgow Subgraph Solver's, elaborated by VeriPB) are read unchanged. \
+    No theorem relates the \
     Lean checker to CakePB's; acceptance of the same proofs by cake_pb_iso was checked only on \
     the test fixtures: five written by hand, two of which have trivial empty at-most-one rows \
     (degree 0 here, -1 in CakePB), the empty-target one's UNSAT proof using its empty \

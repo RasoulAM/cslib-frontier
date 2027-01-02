@@ -429,17 +429,19 @@ private theorem buildBulkCounts_spec (x : SymAndThrInstance)
 
 /-! #### Stage 3: Boundary candidate pass, histogram counting, and full assembly -/
 
-/-- Check whether `betaVec[r] ≤ bktVec[r]` for all `r < r₀`. -/
+/-- Check whether `bktVec` and `betaVec` both have length at least `r₀` and
+`betaVec[r] ≤ bktVec[r]` for all `r < r₀`. -/
 @[expose] def checkPrefixGe (r₀ : ℕ) (bktVec betaVec : List ℕ) : Bool :=
-  ((bktVec.zip betaVec).take r₀).all fun q => decide (q.2 ≤ q.1)
+  decide (r₀ ≤ bktVec.length) && decide (r₀ ≤ betaVec.length) &&
+    ((bktVec.zip betaVec).take r₀).all fun q => decide (q.2 ≤ q.1)
 
 private theorem checkPrefixGe_eq_true_iff {k r₀ : ℕ} {bktVec betaVec : List ℕ}
     (h1 : bktVec.length = k) (h2 : betaVec.length = k) (hr₀ : r₀ ≤ k) :
     checkPrefixGe r₀ bktVec betaVec = true ↔
       ∀ r (hr : r < r₀), betaVec[r]'(by omega) ≤ bktVec[r]'(by omega) := by
   have hlen : ((bktVec.zip betaVec).take r₀).length = r₀ := by simp [h1, h2, hr₀]
-  simp only [checkPrefixGe, List.all_eq_true, decide_eq_true_eq, List.forall_mem_iff_getElem,
-    hlen, List.getElem_take, List.getElem_zip]
+  simp only [checkPrefixGe, h1, h2, hr₀, decide_true, Bool.true_and, List.all_eq_true,
+    decide_eq_true_eq, List.forall_mem_iff_getElem, hlen, List.getElem_take, List.getElem_zip]
 
 /-- Pre-gathered boundary candidate tuple ready for single-pass filtering. -/
 structure BndCand where
@@ -958,6 +960,17 @@ private example :
       [[⟨[2, -1, 3], 2⟩, ⟨[-2, 2, -1], -1⟩],
        [⟨[1, 1, -2], 0⟩, ⟨[-1, 3, 1], 1⟩]]⟩ = [0, 0, 1, 1, 1, 0, 1, 2] := by
   rw [fastEval_eq_countList _ (by decide)]
+  decide
+
+/-- Regression guard for `checkPrefixGe` length bounds on short and empty vectors. -/
+private example :
+    checkPrefixGe 2 [5] [1, 99] = false ∧
+    checkPrefixGe 1 [] [5] = false ∧
+    checkPrefixGe 1 [5] [] = false ∧
+    checkPrefixGe 2 [5, 1] [1] = false ∧
+    checkPrefixGe 2 [5, 10] [1, 10] = true ∧
+    checkPrefixGe 2 [5, 9] [1, 10] = false ∧
+    checkPrefixGe 0 [] [] = true := by
   decide
 
 /-! #### Brute-force streaming fallback (`bruteEval`) -/

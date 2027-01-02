@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Algorithms.Lean.Query.ShortestPaths.FredmanMinPlus
+meta import CslibFrontier.Algorithms.Lean.Query.ShortestPaths.FredmanMinPlus
 import Mathlib.Data.Fin.VecNotation
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
@@ -125,5 +126,76 @@ theorem countQueries_subcubic_65536
     norm_num
   rw [hpow]
   nlinarith
+
+-- Compiled runtime `#guard` checks executing `minVecQImpl` and `fredmanMinPlusImpl` against
+-- explicit expected values and query counts under `leOracle` and a non-honest `revOracle`
+-- exercising both `true` and `false` outcomes on `WithTop ℤ`.
+private def revOracle : {ι : Type} → LEQuery (WithTop ℤ) ι → ι
+  | _, .le (a : ℤ) (b : ℤ) => decide (b ≤ a)
+  | _, .le _ ⊤ => true
+  | _, .le ⊤ (_ : ℤ) => false
+
+private def v₅ : Fin 5 → MinTropical (WithTop ℤ) :=
+  ![w 3, 0, w (-2), w 4, w (-2)]
+
+private def W₀ : Matrix (Fin 0) (Fin 0) (MinTropical (WithTop ℤ)) :=
+  Matrix.of fun i _ => i.elim0
+
+private def A₁ : Matrix (Fin 1) (Fin 1) (MinTropical (WithTop ℤ)) := Matrix.of ![![w (-3)]]
+private def B₁ : Matrix (Fin 1) (Fin 1) (MinTropical (WithTop ℤ)) := Matrix.of ![![w 5]]
+
+private def A₂₈ : Matrix (Fin 28) (Fin 28) (MinTropical (WithTop ℤ)) :=
+  Matrix.of fun i k =>
+    if k.val = 0 then w (i.val : ℤ) else if k.val = 1 then w (27 - (i.val : ℤ)) else 0
+
+private def B₂₈ : Matrix (Fin 28) (Fin 28) (MinTropical (WithTop ℤ)) :=
+  Matrix.of fun k j =>
+    if k.val = 0 then w (j.val : ℤ) else if k.val = 1 then w (27 - (j.val : ℤ)) else 0
+
+section
+set_option linter.hashCommand false
+
+#guard (minVecQImpl v₅).eval leOracle = w (-2)
+#guard (minVecQImpl v₅).countQueries leOracle = 5
+#guard (minVecQImpl v₅).eval revOracle = w 4
+#guard (minVecQImpl v₅).countQueries revOracle = 5
+#guard (minVecQImpl (Fin.elim0 : Fin 0 → MinTropical (WithTop ℤ))).eval leOracle = 0
+#guard (minVecQImpl (Fin.elim0 : Fin 0 → MinTropical (WithTop ℤ))).countQueries leOracle = 0
+
+#guard (fredmanMinPlusImpl 3 A₃ B₃).eval leOracle =
+  Matrix.of ![![w 3, w 1, 0], ![w 1, w 3, w 7], ![0, 0, 0]]
+#guard (fredmanMinPlusImpl 3 A₃ B₃).eval leOracle = A₃ * B₃
+#guard (fredmanMinPlusImpl 3 A₃ B₃).countQueries leOracle = 45
+#guard (fredmanMinPlusImpl 3 A₃ B₃).eval revOracle =
+  Matrix.of ![![w 3, w 7, 0], ![w 7, w 5, w 7], ![0, 0, 0]]
+#guard (fredmanMinPlusImpl 3 A₃ B₃).countQueries revOracle = 45
+
+#guard (fredmanMinPlusImpl 0 W₀ W₀).eval leOracle = W₀ * W₀
+#guard (fredmanMinPlusImpl 0 W₀ W₀).countQueries leOracle = 0
+
+#guard (fredmanMinPlusImpl 1 A₁ B₁).eval leOracle = Matrix.of ![![w 2]]
+#guard (fredmanMinPlusImpl 1 A₁ B₁).countQueries leOracle = 3
+
+#guard fredmanBlockSize 28 = 2
+#guard (fredmanMinPlusImpl 28 A₂₈ B₂₈).eval leOracle =
+  Matrix.of fun i j => w (min ((i.val : ℤ) + j.val) (54 - i.val - j.val))
+#guard (fredmanMinPlusImpl 28 A₂₈ B₂₈).countQueries leOracle = 12735
+#guard (fredmanMinPlusImpl 28 A₂₈ B₂₈).eval revOracle =
+  Matrix.of fun i j => w (max ((i.val : ℤ) + j.val) (54 - i.val - j.val))
+#guard (fredmanMinPlusImpl 28 A₂₈ B₂₈).countQueries revOracle = 12735
+
+end
+
+/--
+info: 'Cslib.Query.minVecQ_eq_minVecQImpl' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Cslib.Query.minVecQ_eq_minVecQImpl
+
+/--
+info: 'Cslib.Query.fredmanMinPlus_eq_fredmanMinPlusImpl' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Cslib.Query.fredmanMinPlus_eq_fredmanMinPlusImpl
 
 end CslibFrontierTests.Algorithms.Lean.Query.ShortestPaths.FredmanMinPlus

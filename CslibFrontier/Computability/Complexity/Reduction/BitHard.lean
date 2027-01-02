@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Complexity.Classes.TFNP
 public import CslibFrontier.Computability.Complexity.Reduction
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Basic
 import Cslib.Foundations.Data.Polynomial.Monotone
+import CslibFrontier.Computability.Complexity.Classes.NP.Image
 
 /-!
 # Bit-string hardness and completeness for semantic complexity classes
@@ -25,19 +26,24 @@ Quantifying hardness over arbitrary encodings `enc : α ↪ List Bool`, as in
 promises into the class and collapsing completeness (for example, collapsing `DisjointNP` to `NP`,
 `TFNP` to `FNP`, and `UP` to `PromiseUP`) [Razborov1994], [Pudlak2017], [Goldreich2006].
 
-Accordingly, `Cslib.Complexity.BitHardUnder` and `Cslib.Complexity.BitCompleteUnder` quantify
-hardness over bit-string problems (`𝒞 encBits`), and concrete specializations cover language
-classes (`Cslib.Complexity.BitPolyTimeHard`, `Cslib.Complexity.BitPolyTimeComplete`),
-promise-problem classes (`Cslib.Complexity.BitPromiseHard`, `Cslib.Complexity.BitPromiseComplete`),
-and search classes (`Cslib.Complexity.BitSearchHard`, `Cslib.Complexity.BitSearchComplete`). For
-each specialization, a dedicated `*_of_decoder` theorem transfers hardness to any instance type `α`
-equipped with a polynomial-time `Turing.MultiTapeTM.Decoder` by pulling problems back along
-`D.decode`.
+Accordingly, `Cslib.Complexity.BitHardUnder` quantifies hardness over bit-string problems
+(`𝒞 encBits`), and `Cslib.Complexity.BitCompleteUnder` additionally guards the target encoding
+`encB` with a validity predicate `ValidEnc encB`. Concrete specializations cover language classes
+(`Cslib.Complexity.BitPolyTimeHard`, `Cslib.Complexity.BitPolyTimeComplete`), promise-problem
+classes (`Cslib.Complexity.BitPromiseHard`, `Cslib.Complexity.BitPromiseComplete`), and search
+classes (`Cslib.Complexity.BitSearchHard`, `Cslib.Complexity.BitSearchComplete`), each instantiating
+`ValidEnc` with `Set.range encB ∈ P encBits` (satisfied automatically by `encBits` and by every
+encoding with a polynomial-time `Turing.MultiTapeTM.Decoder`, via
+`Turing.MultiTapeTM.Decoder.range_mem_P`). This prevents uncheckable promise subtypes from being
+smuggled into either the hardness source or the completeness target. For each specialization, a
+dedicated `*_of_decoder` theorem transfers hardness to any instance type `α` equipped with a
+polynomial-time `Turing.MultiTapeTM.Decoder` by pulling problems back along `D.decode`, and
+`*.preimage_decode` transfers completeness back to `encBits`.
 
 ## Main definitions
 
 * `Cslib.Complexity.BitHardUnder`, `Cslib.Complexity.BitCompleteUnder`: bit-string hardness and
-  completeness for a class under an encoding-indexed reducibility.
+  target-encoding-guarded completeness for a class under an encoding-indexed reducibility.
 * `Cslib.Complexity.BitPolyTimeHard`, `Cslib.Complexity.BitPolyTimeComplete`: bit-string hardness
   and completeness for language classes under `PolyTimeReducible`.
 * `Cslib.Complexity.PromiseProblem.preimage`, `Cslib.Complexity.BitPromiseHard`,
@@ -51,12 +57,15 @@ equipped with a polynomial-time `Turing.MultiTapeTM.Decoder` by pulling problems
 * `Cslib.Complexity.polyTimeReducible_image`: every encoded problem reduces to its bit-string
   image along its encoding.
 * `Cslib.Complexity.polyTimeReducible_preimage_decode`,
-  `Cslib.Complexity.BitPolyTimeHard.polyTimeReducible_of_decoder`: decoder-pullback transfer for
+  `Cslib.Complexity.BitPolyTimeHard.polyTimeReducible_of_decoder`,
+  `Cslib.Complexity.BitPolyTimeComplete.preimage_decode`: decoder-pullback transfer for
   language classes.
-* `Cslib.Complexity.BitPromiseHard.polyTimeReducible_of_decoder`: decoder-pullback transfer for
+* `Cslib.Complexity.BitPromiseHard.polyTimeReducible_of_decoder`,
+  `Cslib.Complexity.BitPromiseComplete.preimage_decode`: decoder-pullback transfer for
   promise classes.
 * `Cslib.Complexity.preimage_mem_TFNP`,
   `Cslib.Complexity.BitSearchHard.searchReducible_of_decoder`,
+  `Cslib.Complexity.BitSearchComplete.preimage_decode`,
   `Cslib.Complexity.BitSearchComplete.TFNP_subset_FPSearch_iff`: pullback closure of `TFNP`,
   decoder-pullback transfer for search classes, and the `TFNP ⊆ FPSearch` characterization for a
   bit-string `TFNP`-complete problem on a `Decoder`-equipped encoding.
@@ -94,11 +103,17 @@ transfer hardness to any instance type with a polynomial-time `Decoder`. -/
     (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (P α)) (B : Q) : Prop :=
   ∀ A ∈ 𝒞 encBits, R encBits A B
 
-/-- `B` is **bit-string complete** for the class `𝒞` under the reducibility `R`: it belongs to
-`𝒞 encB` and is bit-string hard for `𝒞` under `R`. -/
+/-- `B` is **bit-string complete** for the class `𝒞` under the reducibility `R` and target-encoding
+guard `ValidEnc`: it belongs to `𝒞 encB`, is bit-string hard for `𝒞` under `R`, and `encB`
+satisfies `ValidEnc`.
+
+Guarding `encB` prevents semantic classes (`UP`, `TFNP`, `DisjointNP`, `DisjointCoNP`, `BPP`) from
+admitting artificial complete problems supported on an uncheckable promise subtype
+`β = {x // Promise x}`. -/
 @[expose] def BitCompleteUnder {β : Type} (R : ∀ {α : Type}, (α ↪ List Bool) → P α → P β → Prop)
-    (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (P α)) (encB : β ↪ List Bool) (B : P β) : Prop :=
-  B ∈ 𝒞 encB ∧ BitHardUnder @R @𝒞 B
+    (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (P α))
+    (ValidEnc : (β ↪ List Bool) → Prop) (encB : β ↪ List Bool) (B : P β) : Prop :=
+  B ∈ 𝒞 encB ∧ BitHardUnder @R @𝒞 B ∧ ValidEnc encB
 
 /-- **Bit-string hardness transfers along a reduction** `S B C` that composes with `R`-reductions
 to `B` into `R'`-reductions to `C`. -/
@@ -125,10 +140,13 @@ reductions: every bit-string language in `𝒞 encBits` reduces in polynomial ti
   BitHardUnder (fun enc => PolyTimeReducible enc encB) @𝒞 B
 
 /-- `B` is **bit-string complete** for the language class `𝒞` under polynomial-time many-one
-reductions: it belongs to `𝒞 encB` and is bit-string hard for `𝒞`. -/
+reductions: it belongs to `𝒞 encB`, is bit-string hard for `𝒞`, and `Set.range encB ∈ P encBits`
+(ruling out uncheckable promise-subtype targets; satisfied by `encBits` and by every encoding with
+a polynomial-time `Decoder` via `Decoder.range_mem_P`). -/
 @[expose] def BitPolyTimeComplete (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (Set α))
     (encB : β ↪ List Bool) (B : Set β) : Prop :=
-  BitCompleteUnder (fun enc => PolyTimeReducible enc encB) @𝒞 encB B
+  BitCompleteUnder (fun enc => PolyTimeReducible enc encB) @𝒞
+    (fun enc => Set.range enc ∈ P encBits) encB B
 
 /-- Bit-string hardness for a language class transfers along a polynomial-time reduction. -/
 theorem BitPolyTimeHard.trans {𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (Set α)}
@@ -161,6 +179,17 @@ theorem BitPolyTimeHard.polyTimeReducible_of_decoder
     PolyTimeReducible encA encB A B :=
   (polyTimeReducible_to_preimage_decode D A).trans (hB (D.decode ⁻¹' A) hpull)
 
+/-- Pulling a `BitPolyTimeComplete` language back along a total polynomial-time decoder yields a
+`BitPolyTimeComplete` bit-string language whenever the pullback stays in `𝒞 encBits`. -/
+theorem BitPolyTimeComplete.preimage_decode
+    {𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (Set α)}
+    {encB : β ↪ List Bool} {B : Set β}
+    (hB : BitPolyTimeComplete 𝒞 encB B) (D : Decoder encB)
+    (hpull : D.decode ⁻¹' B ∈ 𝒞 encBits) :
+    BitPolyTimeComplete 𝒞 encBits (D.decode ⁻¹' B) :=
+  ⟨hpull, BitPolyTimeHard.trans hB.2.1 (polyTimeReducible_to_preimage_decode D B),
+    Decoder.bits.range_mem_P⟩
+
 end Language
 
 /-! ### Promise classes under `PromiseProblem.PolyTimeReducible` -/
@@ -184,10 +213,13 @@ polynomial time to `Y`. -/
   BitHardUnder (fun enc => PromiseProblem.PolyTimeReducible enc encB) @𝒞 Y
 
 /-- `Y` is **bit-string complete** for the promise-problem class `𝒞` under
-`PromiseProblem.PolyTimeReducible`: it belongs to `𝒞 encB` and is bit-string hard for `𝒞`. -/
+`PromiseProblem.PolyTimeReducible`: it belongs to `𝒞 encB`, is bit-string hard for `𝒞`, and
+`Set.range encB ∈ P encBits` (ruling out uncheckable promise-subtype targets; satisfied by
+`encBits` and by every encoding with a polynomial-time `Decoder` via `Decoder.range_mem_P`). -/
 @[expose] def BitPromiseComplete (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (PromiseProblem α))
     (encB : β ↪ List Bool) (Y : PromiseProblem β) : Prop :=
-  BitCompleteUnder (fun enc => PromiseProblem.PolyTimeReducible enc encB) @𝒞 encB Y
+  BitCompleteUnder (fun enc => PromiseProblem.PolyTimeReducible enc encB) @𝒞
+    (fun enc => Set.range enc ∈ P encBits) encB Y
 
 /-- Bit-string hardness for a promise-problem class transfers along a promise reduction. -/
 theorem BitPromiseHard.trans {𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (PromiseProblem α)}
@@ -215,6 +247,17 @@ theorem BitPromiseHard.polyTimeReducible_of_decoder
     PromiseProblem.PolyTimeReducible encA encB X Y :=
   (PromiseProblem.polyTimeReducible_to_preimage_decode D X).trans (hY (X.preimage D.decode) hpull)
 
+/-- Pulling a `BitPromiseComplete` problem back along a total polynomial-time decoder yields a
+`BitPromiseComplete` bit-string problem whenever the pullback stays in `𝒞 encBits`. -/
+theorem BitPromiseComplete.preimage_decode
+    {𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (PromiseProblem α)}
+    {encB : β ↪ List Bool} {Y : PromiseProblem β}
+    (hY : BitPromiseComplete 𝒞 encB Y) (D : Decoder encB)
+    (hpull : Y.preimage D.decode ∈ 𝒞 encBits) :
+    BitPromiseComplete 𝒞 encBits (Y.preimage D.decode) :=
+  ⟨hpull, BitPromiseHard.trans hY.2.1 (PromiseProblem.polyTimeReducible_to_preimage_decode D Y),
+    Decoder.bits.range_mem_P⟩
+
 end Promise
 
 /-! ### Search classes under `SearchReducible` -/
@@ -230,14 +273,16 @@ reductions: every bit-string search problem in `𝒞 encBits` reduces to `T`. -/
   BitHardUnder (fun enc => SearchReducible enc encB) @𝒞 T
 
 /-- `T` is **bit-string complete** for the search-problem class `𝒞` under polynomial-time search
-reductions: it belongs to `𝒞 encB` and is bit-string hard for `𝒞`.
+reductions: it belongs to `𝒞 encB`, is bit-string hard for `𝒞`, and `Set.range encB ∈ P encBits`.
 
-For semantic classes such as `TFNP`, classical membership also requires `encB = encBits`, a
-polynomial-time `Decoder encB`, or `Set.range encB ∈ P encBits`, so that totality is not hidden
-inside an uncheckable promise subtype `encB` (see `BitSearchComplete.TFNP_subset_FPSearch_iff`). -/
+Requiring `Set.range encB ∈ P encBits` (satisfied by `encBits` and by every encoding with a
+polynomial-time `Decoder` via `Decoder.range_mem_P`) ensures that totality for semantic classes
+such as `TFNP` is not hidden inside an uncheckable promise subtype `encB` (see
+`BitSearchComplete.TFNP_subset_FPSearch_iff`). -/
 @[expose] def BitSearchComplete (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (α → List Bool → Prop))
     (encB : β ↪ List Bool) (T : β → List Bool → Prop) : Prop :=
-  BitCompleteUnder (fun enc => SearchReducible enc encB) @𝒞 encB T
+  BitCompleteUnder (fun enc => SearchReducible enc encB) @𝒞
+    (fun enc => Set.range enc ∈ P encBits) encB T
 
 /-- Bit-string hardness for a search-problem class transfers along a search reduction. -/
 theorem BitSearchHard.trans {𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (α → List Bool → Prop)}
@@ -284,16 +329,53 @@ theorem BitSearchHard.searchReducible_of_decoder
     SearchReducible encA encB S T :=
   (searchReducible_to_preimage_decode D S).trans (hT (fun u w => S (D.decode u) w) hpull)
 
+/-- Pulling a `BitSearchComplete` problem back along a total polynomial-time decoder yields a
+`BitSearchComplete` bit-string problem whenever the pullback stays in `𝒞 encBits`. -/
+theorem BitSearchComplete.preimage_decode
+    {𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (α → List Bool → Prop)}
+    {encB : β ↪ List Bool} {T : β → List Bool → Prop}
+    (hT : BitSearchComplete 𝒞 encB T) (D : Decoder encB)
+    (hpull : (fun u w => T (D.decode u) w) ∈ 𝒞 encBits) :
+    BitSearchComplete 𝒞 encBits (fun u w => T (D.decode u) w) :=
+  ⟨hpull, BitSearchHard.trans hT.2.1 (searchReducible_to_preimage_decode D T),
+    Decoder.bits.range_mem_P⟩
+
 /-- A bit-string `TFNP`-complete problem on a `Decoder`-equipped encoding is in `FPSearch`
-exactly when all of `TFNP encBits` is. Requiring a `Decoder encB` rules out promise-subtype
-encodings whose totality is hidden in an uncheckable range. -/
+exactly when all of `TFNP encBits` is. `BitSearchComplete` already rules out uncheckable
+promise-subtype targets via `Set.range encB ∈ P encBits`, and `D : Decoder encB` supplies the
+polynomial-time pullback of `T` to `encBits`. -/
 theorem BitSearchComplete.TFNP_subset_FPSearch_iff {β : Type} {encB : β ↪ List Bool}
     {T : β → List Bool → Prop} (hT : BitSearchComplete @TFNP encB T) (D : Decoder encB) :
     T ∈ FPSearch encB ↔ TFNP encBits ⊆ FPSearch encBits :=
-  ⟨fun hTFP _ hR => (hT.2 _ hR).mem_FPSearch hR.1 hTFP,
+  ⟨fun hTFP _ hR => (hT.2.1 _ hR).mem_FPSearch hR.1 hTFP,
     fun hsub => (searchReducible_to_preimage_decode D T).mem_FPSearch hT.1.1
       (hsub (preimage_mem_TFNP D.computableInPolyTime hT.1))⟩
 
 end Search
+
+/-- **Negative subtype witness:** no problem encoded on a promise subtype `{w // w ∈ L}` with
+`L ∉ P encBits` can satisfy `BitPolyTimeComplete`, `BitPromiseComplete`, or `BitSearchComplete`. -/
+private example {L : Set (List Bool)} (hL : L ∉ P encBits)
+    (𝒞L : ∀ {α : Type}, (α ↪ List Bool) → Set (Set α))
+    (𝒞P : ∀ {α : Type}, (α ↪ List Bool) → Set (PromiseProblem α))
+    (𝒞S : ∀ {α : Type}, (α ↪ List Bool) → Set (α → List Bool → Prop))
+    (B : Set {w : List Bool // w ∈ L}) (Y : PromiseProblem {w : List Bool // w ∈ L})
+    (T : {w : List Bool // w ∈ L} → List Bool → Prop) :
+    ¬ BitPolyTimeComplete 𝒞L ⟨Subtype.val, Subtype.val_injective⟩ B ∧
+      ¬ BitPromiseComplete 𝒞P ⟨Subtype.val, Subtype.val_injective⟩ Y ∧
+      ¬ BitSearchComplete 𝒞S ⟨Subtype.val, Subtype.val_injective⟩ T :=
+  ⟨fun h => hL (by simpa [Subtype.range_coe_subtype] using h.2.2),
+    fun h => hL (by simpa [Subtype.range_coe_subtype] using h.2.2),
+    fun h => hL (by simpa [Subtype.range_coe_subtype] using h.2.2)⟩
+
+/-- **Positive decoder-transfer witness:** `{true}` on `encBool` is `BitPolyTimeComplete` for `P`,
+and `BitPolyTimeComplete.preimage_decode` transfers completeness back to `encBits`. -/
+private example : BitPolyTimeComplete @P encBits (Decoder.bool.decode ⁻¹' {true}) := by
+  have hmem : ({true} : Set Bool) ∈ P encBool := ⟨id, id', fun b => by cases b <;> simp⟩
+  have hhard : BitPolyTimeHard @P encBool {true} := fun A ⟨f, hf, hAf⟩ =>
+    ⟨f, hf, fun w => by simpa using hAf w⟩
+  have hcomp : BitPolyTimeComplete @P encBool {true} := ⟨hmem, hhard, Decoder.bool.range_mem_P⟩
+  exact hcomp.preimage_decode Decoder.bool
+    ((polyTimeReducible_preimage_decode Decoder.bool {true}).mem_P hmem)
 
 end Cslib.Complexity

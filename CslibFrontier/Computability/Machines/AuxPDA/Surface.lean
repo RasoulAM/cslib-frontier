@@ -14,6 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.OutputSummar
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial
 import CslibFrontier.Foundations.Data.Nat.Log
 import Mathlib.Tactic.FinCases
+import CslibFrontier.Foundations.Order.RelSeries
 
 /-!
 # Surface configurations and realizable pairs for auxiliary pushdown automata
@@ -341,7 +342,8 @@ theorem Realizable.exists_sameHeightRun {M : AuxPDA k Bool StackSym State}
       by rw [RelSeries.last_smash, hp₂Stack, hp₁Stack], by simp [p, hp₁Len, hp₂Len],
       by rw [RelSeries.last_smash, RelSeries.head_smash, hp₁Head, hp₂Stack, hp₁Stack], fun i => ?_⟩
     rw [RelSeries.head_smash, hp₁Head]
-    rcases RelSeries.mem_or_mem_of_mem_smash (⟨i, rfl⟩ : p i ∈ p) with ⟨j, hj⟩ | ⟨j, hj⟩
+    rcases Cslib.ForMathlib.RelSeries.mem_or_mem_of_mem_smash (⟨i, rfl⟩ : p i ∈ p) with
+      ⟨j, hj⟩ | ⟨j, hj⟩
     · exact hj ▸ hp₁Head ▸ hp₁Ge j
     · exact hj ▸ hp₁Stack ▸ hp₂Head ▸ hp₂Ge j
 

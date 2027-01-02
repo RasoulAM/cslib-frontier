@@ -19,11 +19,12 @@ import Mathlib.Algebra.Field.ZMod -- shake: keep
 import Mathlib.Tactic.NormNum.Prime -- shake: keep
 
 /-!
-# Generic `VOLERealization` and `F_sVOLE` Composition for VOLE Circuit-PSI
+# Generic `SemiHonestVOLERealization` and `F_sVOLE` Composition for VOLE Circuit-PSI
 
 Composes `(F_VOLE, PROM, F_EQ)`-hybrid Circuit-PSI
 (`CslibFrontier.Crypto.Protocols.CircuitPSI.VOLE`, [RindalSchoppmann2021];
-[GarimellaPinkasRosulekTrieuYanai2021]) with any `VOLERealization` and the `F_sVOLE` dealers from
+[GarimellaPinkasRosulekTrieuYanai2021]) with any passive `SemiHonestVOLERealization` and the
+semi-honest `F_sVOLE` dealers (honest uniform `Δ ←$ F` on the corrupted-receiver side) from
 `CslibFrontier.Crypto.Protocols.VOLE.Realization` ([BoyleCouteauGilboaIshaiKohlScholl2019];
 [BoyleCGIKS2019]), black-box over
 `CslibFrontier.Crypto.Protocols.OPPRF.RindalSchoppmann.Realization`. This is an original
@@ -32,9 +33,9 @@ correspondence to a numbered theorem of the cited papers is claimed.
 
 Party-role alignment (`w i = u i * Δ + v i`):
 * **Circuit-PSI sender (party 0) = VOLE receiver** (`(Δ, w)`, `TrR`): full joint corrupt-sender
-  NPROM security composes against `fsVoleCorruptReceiverIdeal` over `[CommRing F]`.
+  NPROM security composes against `fsVoleSemiHonestCorruptReceiverIdeal` over `[CommRing F]`.
 * **Circuit-PSI receiver (party 1) = VOLE sender** (`(u, v)`, `TrS`): full joint corrupt-receiver
-  PROM security composes against `fsVoleCorruptSenderIdeal` over `[Field F]`, with **zero
+  PROM security composes against `fsVoleSemiHonestCorruptSenderIdeal` over `[Field F]`, with **zero
   marginal-`v` uniformity penalty**.
 
 For any `V` with validity failure probability `badProb`, TV output correctness holds within
@@ -42,11 +43,11 @@ For any `V` with validity failure probability `badProb`, TV output correctness h
 
 ## Scope and limitations
 
-* **Statistical `VOLERealization` premise (`hV`):** `circuitPSIVole_of_vole_sender_nprom_bound` and
-  `circuitPSIVole_of_vole_receiver_prom_bound` quantify over arbitrary `ProbComp Bool`
-  distinguishers `D'`, so statistical realizations discharge `hV` directly; computationally secure
-  PPT VOLE requires an `IsOraclePPT` random-oracle distinguisher layer and reduction certificates
-  (tracked under #5293 and #13167).
+* **Statistical `SemiHonestVOLERealization` premise (`hV`):**
+  `circuitPSIVole_of_vole_sender_nprom_bound` and `circuitPSIVole_of_vole_receiver_prom_bound`
+  quantify over arbitrary `ProbComp Bool` distinguishers `D'`, so statistical realizations
+  discharge `hV` directly; computationally secure PPT VOLE requires an `IsOraclePPT` random-oracle
+  distinguisher layer and reduction certificates (tracked under #5293 and #13167).
 * **Ideal `F_EQ` and algebraic requirements:** `idealEqMuxDist` remains an ideal `PMF` gate
   (#13167). Correctness and corrupt-sender NPROM hold over `[CommRing F]`; corrupt-receiver PROM
   requires `[Field F]`. No new computational hardness assumptions are introduced.
@@ -68,7 +69,7 @@ For any `V` with validity failure probability `badProb`, TV output correctness h
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVoleRealReceiverOfVole`,
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVoleFsReceiverDealerRealSender`,
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVoleFsSenderDealerRealReceiver`: fixed-VOLE core,
-  concrete `VOLERealization`, and `F_sVOLE`-dealer executions.
+  concrete `SemiHonestVOLERealization`, and `F_sVOLE`-dealer executions.
 * `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVoleFullSimSender`,
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVoleFullSimReceiver`: transcript-preserving NPROM
   and PROM simulators.
@@ -83,7 +84,7 @@ For any `V` with validity failure probability `badProb`, TV output correctness h
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVole_fsVoleSender_receiver_prom_bound`,
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVole_of_vole_sender_nprom_bound`,
   `Cslib.Crypto.Protocols.CircuitPSI.circuitPSIVole_of_vole_receiver_prom_bound`: exact
-  `F_sVOLE`-dealer bounds and generic statistical `VOLERealization` composition lifts.
+  `F_sVOLE`-dealer bounds and generic statistical `SemiHonestVOLERealization` composition lifts.
 
 ## References
 
@@ -171,10 +172,10 @@ variable {ID F CSeed SeedBase SeedProg : Type} [CommRing F] [Fintype F] [Decidab
 
 section RealizationDefs
 
-variable {TrS TrR : Type} (V : VOLERealization F mBase TrS TrR)
+variable {TrS TrR : Type} (V : SemiHonestVOLERealization F mBase TrS TrR)
   (senderIn : List (ID × (Fin C' → F))) (recvIn : List ID)
 
-/-- Joint real execution of composed VOLE Circuit-PSI over an arbitrary `VOLERealization V`. -/
+/-- Joint real execution of composed VOLE Circuit-PSI over any `SemiHonestVOLERealization V`. -/
 @[expose] noncomputable def circuitPSIVoleRealJointOfVole :
     PMF (CircuitPSIVoleRealizationExec ID F CSeed SeedBase SeedProg TrS TrR p C' mBase mProg ×
       List (OPPRF.RsOpprfQuery F F × F)) :=
@@ -184,8 +185,8 @@ variable {TrS TrR : Type} (V : VOLERealization F mBase TrS TrR)
       (⟨exec, out.senderTranscript, out.receiverTranscript⟩, cache)
 
 /-- Real joint outcome distribution `⟨out₀, out₁, senderView.seed, receiverView.seed⟩` over a
-concrete `VOLERealization V`, retaining both parties' observed Cuckoo seeds alongside their output
-shares. -/
+concrete `SemiHonestVOLERealization V`, retaining both parties' observed Cuckoo seeds alongside
+their output shares. -/
 @[expose] noncomputable def circuitPSIVoleRealOutputsOfVole :
     PMF (MPC.TwoPartyOutcome (Fin p.numBins → Bool × (Fin C' → F))
       (Fin p.numBins → Bool × (Fin C' → F)) CSeed CSeed) :=
@@ -212,25 +213,27 @@ shares. -/
 
 end RealizationDefs
 
-/-- Hybrid corrupt-sender (party 0) joint distribution using `fsVoleCorruptReceiverIdeal`. -/
+/-- Hybrid corrupt-sender (party 0) joint distribution using
+`fsVoleSemiHonestCorruptReceiverIdeal`. -/
 @[expose] noncomputable def circuitPSIVoleFsReceiverDealerRealSender {TrR : Type}
-    (simR : F → ProbComp (VOLEReceiverSimOut F mBase TrR))
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F mBase TrR))
     (senderIn : List (ID × (Fin C' → F))) (recvIn : List ID) :
     PMF ((CircuitPSIVoleFullSenderView ID F CSeed SeedBase SeedProg TrR p C' mBase mProg ×
         ((Fin p.numBins → Bool × (Fin C' → F)) × (Fin p.numBins → Bool × (Fin C' → F)))) ×
       List (OPPRF.RsOpprfQuery F F × F)) :=
-  (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).bind fun ⟨c, trR⟩ =>
+  (ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR)).bind fun ⟨c, trR⟩ =>
     (circuitPSIVoleOfVoleCore S deriveQueryKey nS C' baseOkvs progOkvs senderIn recvIn c).map
       fun ⟨exec, cache⟩ => ((⟨exec.senderView, trR⟩, (exec.out₀, exec.out₁)), cache)
 
-/-- Hybrid corrupt-receiver (party 1) joint distribution using `fsVoleCorruptSenderIdeal`. -/
+/-- Hybrid corrupt-receiver (party 1) joint distribution using
+`fsVoleSemiHonestCorruptSenderIdeal`. -/
 @[expose] noncomputable def circuitPSIVoleFsSenderDealerRealReceiver {TrS : Type}
-    (simS : ProbComp (VOLESenderSimOut F mBase TrS))
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F mBase TrS))
     (senderIn : List (ID × (Fin C' → F))) (recvIn : List ID) :
     PMF ((CircuitPSIVoleFullReceiverView ID F CSeed SeedBase SeedProg TrS p C' mBase mProg ×
         ((Fin p.numBins → Bool × (Fin C' → F)) × (Fin p.numBins → Bool × (Fin C' → F)))) ×
       List (OPPRF.RsOpprfQuery F F × F)) :=
-  (ProbComp.eval (fsVoleCorruptSenderIdeal F simS)).bind fun ⟨c, trS⟩ =>
+  (ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal F simS)).bind fun ⟨c, trS⟩ =>
     (circuitPSIVoleOfVoleCore S deriveQueryKey nS C' baseOkvs progOkvs senderIn recvIn c).map
       fun ⟨exec, cache⟩ => ((⟨exec.receiverView, trS⟩, (exec.out₀, exec.out₁)), cache)
 
@@ -241,7 +244,7 @@ section Simulators
 /-- Explicit 0-query transcript-preserving NPROM joint simulator for corrupt sender (party 0). -/
 @[expose] noncomputable def circuitPSIVoleFullSimSender {ID F CSeed SeedBase SeedProg TrR : Type}
     [Fintype F] [Nonempty F] (p : CuckooParams) (C' mBase mProg : ℕ)
-    (simR : F → ProbComp (VOLEReceiverSimOut F mBase TrR))
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F mBase TrR))
     (baseSeedComp : ProbComp SeedBase) (progSeedComp : ProbComp SeedProg) :
     MPC.NPROMSimulator (List (ID × (Fin C' → F))) (Fin p.numBins → Bool × (Fin C' → F)) CSeed
       (CircuitPSIVoleFullSenderView ID F CSeed SeedBase SeedProg TrR p C' mBase mProg)
@@ -262,7 +265,7 @@ section Simulators
 (party 1), composing uniform `(dummies, opprfAns)` and `simS` with `OPPRF.rsOpprfReceiverPatch`. -/
 @[expose] noncomputable def circuitPSIVoleFullSimReceiver
     {ID F CSeed SeedBase SeedProg TrS : Type} [Ring F] [Fintype F] {p : CuckooParams} {mBase : ℕ}
-    (simS : ProbComp (VOLESenderSimOut F mBase TrS)) (S : CuckooScheme ID CSeed p)
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F mBase TrS)) (S : CuckooScheme ID CSeed p)
     (deriveQueryKey : CSeed → Fin p.numHashes → ID → F) (nS C' : ℕ) {mProg : ℕ}
     (baseOkvs : SeededLinearOKVS F F SeedBase p.numBins mBase)
     (progOkvs : SeededLinearOKVS F F SeedProg (nS * p.numHashes) mProg)
@@ -379,12 +382,12 @@ theorem circuitPSIVoleOfVoleCore_correct_closeTo
     ac_rfl
 
 /-- **Statistical TV joint outcome correctness for an arbitrary VOLE realization:** for any
-`V : VOLERealization F mBase TrS TrR` with correlation-validity failure probability `badProb`,
-`circuitPSIVoleRealOutputsOfVole` (`⟨out₀, out₁, senderView.seed, receiverView.seed⟩`) is
+`V : SemiHonestVOLERealization F mBase TrS TrR` with correlation-validity failure probability
+`badProb`, `circuitPSIVoleRealOutputsOfVole` (`⟨out₀, out₁, senderView.seed, receiverView.seed⟩`) is
 `(badProb + circuitPSIVoleCorrectBound ...)`-close in total variation to `circuitPSIFunctionality`
 over any finite commutative ring `F`. -/
 theorem circuitPSIVole_correct_closeTo_of_vole {TrS TrR : Type}
-    (V : VOLERealization F mBase TrS TrR)
+    (V : SemiHonestVOLERealization F mBase TrS TrR)
     (senderIn : List (ID × (Fin C' → F))) (recvIn : List ID)
     (hValid : CircuitPSIVoleValid S nS senderIn recvIn) {keyCollErr : ℝ≥0∞}
     (hColl : S.seedDist.toOuterMeasure
@@ -430,9 +433,10 @@ private noncomputable def fullSenderPost (seed : CSeed) (rTag : Fin p.numBins �
         exec.vole.receiverView, exec.seedBase, exec.seedProg, exec.maskedBase, exec.cosetMask⟩,
         trR⟩, (out₀, out₁))) cache).map Prod.fst
 
-private noncomputable def fullSenderRealGame (simR : F → ProbComp (VOLEReceiverSimOut F mBase TrR))
+private noncomputable def fullSenderRealGame
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F mBase TrR))
     (recvIn : List ID) (seed : CSeed) (dummies : Fin p.numBins → F) : Game :=
-  (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).bind fun ⟨c, trR⟩ =>
+  (ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR)).bind fun ⟨c, trR⟩ =>
     (PMF.uniformOfFintype (Fin p.numBins → F)).bind fun rTag =>
       (PMF.uniformOfFintype (Fin p.numBins → Fin C' → F)).bind fun rPay =>
         (OPPRF.rsOpprfOfVoleCore (C' + 1) baseOkvs progOkvs
@@ -457,7 +461,7 @@ private noncomputable def fullSenderGame (recvIn : List ID)
             (out₀, idealOut1Fn S seed senderIn recvIn out₀))
 
 private noncomputable def fullSenderIdealGame
-    (simR : F → ProbComp (VOLEReceiverSimOut F mBase TrR))
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F mBase TrR))
     (baseSeedComp : ProbComp SeedBase) (progSeedComp : ProbComp SeedProg)
     (recvIn : List ID) (seed : CSeed) (dummies : Fin p.numBins → F) : Game :=
   fullSenderGame S senderIn D recvIn (fun s _ rTag rPay =>
@@ -474,7 +478,7 @@ over any finite commutative ring `F`, for every distinguisher (regardless of que
 `circuitPSIVoleFullSimSender` simulates `circuitPSIVoleFsReceiverDealerRealSender` within
 `circuitPSIVoleSenderBound`. -/
 theorem circuitPSIVole_fsVoleReceiver_sender_nprom_bound {TrR : Type}
-    (simR : F → ProbComp (VOLEReceiverSimOut F mBase TrR))
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F mBase TrR))
     (cseedComp : ProbComp CSeed) (baseSeedComp : ProbComp SeedBase)
     (progSeedComp : ProbComp SeedProg) (hcseed : ProbComp.eval cseedComp = S.seedDist)
     (hbaseSeed : ProbComp.eval baseSeedComp = baseOkvs.seedDist)
@@ -510,7 +514,7 @@ theorem circuitPSIVole_fsVoleReceiver_sender_nprom_bound {TrR : Type}
       OPPRF.rsOpprfCorrectBound (C' + 1) baseOkvs progOkvs) + baseOkvs.failBound)
     fun seed table hPlace hInj dummies hDum hrBinInj => by
       refine CloseTo.trans (ν := h1G seed dummies) ?_ ?_
-      · convert CloseTo.bind_right (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR))
+      · convert CloseTo.bind_right (ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR))
           (fun ct hc =>
             circuitPSIVole_eqMux_closeTo_idealOut1_of_opprf S deriveQueryKey senderIn recvIn hRNd
               hSLen seed table hPlace hInj dummies hDum
@@ -520,7 +524,7 @@ theorem circuitPSIVole_fsVoleReceiver_sender_nprom_bound {TrR : Type}
               (fun ⟨exec, _⟩ => exec.outR)
               (fun rTag rPay => rsOpprfOfVoleCore_outR_closeTo S deriveQueryKey baseOkvs progOkvs
                 senderIn recvIn hSNd hSLen seed table hPlace hInj dummies hrBinInj rTag rPay
-                (valid_of_mem_support_fsVoleCorruptReceiverIdeal hc))
+                (valid_of_mem_support_fsVoleSemiHonestCorruptReceiverIdeal hc))
               fun rTag rPay ⟨exec, cache⟩ out₀ out₁ =>
                 fullSenderPost (nS := nS) S deriveQueryKey senderIn D seed rTag rPay exec cache
                   (Prod.snd ct) out₀ out₁) using 1
@@ -568,7 +572,7 @@ variable {ID F CSeed SeedBase SeedProg : Type} [DecidableEq ID] [Field F] [Finty
 
 section ReceiverHelpers
 
-variable {TrS : Type} (simS : ProbComp (VOLESenderSimOut F mBase TrS))
+variable {TrS : Type} (simS : ProbComp (SemiHonestVOLESenderSimOut F mBase TrS))
   (baseSeedComp : ProbComp SeedBase) (progSeedComp : ProbComp SeedProg) (recvIn : List ID)
   (D : CircuitPSIVoleFullReceiverView ID F CSeed SeedBase SeedProg TrS p C' mBase mProg ×
     ((Fin p.numBins → Bool × (Fin C' → F)) × (Fin p.numBins → Bool × (Fin C' → F))) →
@@ -628,7 +632,7 @@ over any finite field `F`, against any `qD`-query distinguisher, `circuitPSIVole
 simulates `circuitPSIVoleFsSenderDealerRealReceiver` within `circuitPSIVoleReceiverBound` (with
 zero marginal-`v` uniformity penalty). -/
 theorem circuitPSIVole_fsVoleSender_receiver_prom_bound {TrS : Type}
-    (simS : ProbComp (VOLESenderSimOut F mBase TrS))
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F mBase TrS))
     (cseedComp : ProbComp CSeed) (baseSeedComp : ProbComp SeedBase)
     (progSeedComp : ProbComp SeedProg) (hcseed : ProbComp.eval cseedComp = S.seedDist)
     (hbaseSeed : ProbComp.eval baseSeedComp = baseOkvs.seedDist)
@@ -709,7 +713,7 @@ theorem circuitPSIVole_fsVoleSender_receiver_prom_bound {TrS : Type}
 
 end FieldTheorems
 
-/-! ### 4. Generic statistical `VOLERealization` composition lifts -/
+/-! ### 4. Generic statistical `SemiHonestVOLERealization` composition lifts -/
 
 section VoleRealizationLifts
 
@@ -773,14 +777,15 @@ private theorem eval_circuitPSIVoleDistTail {α : Type}
 
 end TailHelpers
 
-/-- **Statistical (all-distinguisher) corrupt-sender full joint NPROM composition for any
-`VOLERealization`:** over `[CommRing F]`, composing `V` (`fsVoleCorruptReceiverAdvantage ≤ εV` for
-all `ProbComp Bool` distinguishers) with `simR` gives NPROM bound `εV + circuitPSIVoleSenderBound`.
--/
+/-- **Statistical (all-distinguisher) semi-honest corrupt-sender full joint NPROM composition for
+any `SemiHonestVOLERealization`:** over `[CommRing F]`, composing `V`
+(`fsVoleSemiHonestCorruptReceiverAdvantage ≤ εV` for all `ProbComp Bool` distinguishers, with honest
+uniform `Δ ←$ F`) with `simR` gives NPROM bound `εV + circuitPSIVoleSenderBound`. -/
 theorem circuitPSIVole_of_vole_sender_nprom_bound [DecidableEq ID] {TrS TrR : Type}
-    {nS C' mBase mProg : ℕ} (V : VOLERealization F mBase TrS TrR)
-    (simR : F → ProbComp (VOLEReceiverSimOut F mBase TrR)) {εV : ℝ≥0}
-    (hV : ∀ D', fsVoleCorruptReceiverAdvantage V simR D' ≤ εV) (S : CuckooScheme ID CSeed p)
+    {nS C' mBase mProg : ℕ} (V : SemiHonestVOLERealization F mBase TrS TrR)
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F mBase TrR)) {εV : ℝ≥0}
+    (hV : ∀ D', fsVoleSemiHonestCorruptReceiverAdvantage V simR D' ≤ εV)
+    (S : CuckooScheme ID CSeed p)
     (deriveQueryKey : CSeed → Fin p.numHashes → ID → F)
     (baseOkvs : SeededLinearOKVS F F SeedBase p.numBins mBase)
     (progOkvs : SeededLinearOKVS F F SeedProg (nS * p.numHashes) mProg)
@@ -815,11 +820,11 @@ theorem circuitPSIVole_of_vole_sender_nprom_bound [DecidableEq ID] {TrS TrR : Ty
       (fun o => (o.corr, o.receiverTranscript)),
     circuitPSIVoleRealSenderOfVole, circuitPSIVoleRealJointOfVole, PMF.map_bind, PMF.map_comp,
     Function.comp_def, proj] using
-    (fsVoleHybrid_corruptReceiver_le V simR exp _).trans (add_le_add (hV exp) (by
-      rw [show (fsVoleCorruptReceiverIdeal F simR >>= exp).eval = _ from
+    (fsVoleSemiHonestHybrid_corruptReceiver_le V simR exp _).trans (add_le_add (hV exp) (by
+      rw [show (fsVoleSemiHonestCorruptReceiverIdeal F simR >>= exp).eval = _ from
           eval_circuitPSIVoleDistTail S deriveQueryKey nS C' baseOkvs progOkvs cseedComp
             baseSeedComp progSeedComp senderIn recvIn proj D hcseed hbaseSeed hprogSeed
-            (fsVoleCorruptReceiverIdeal F simR) id,
+            (fsVoleSemiHonestCorruptReceiverIdeal F simR) id,
         Game.advantage_comm]
       exact circuitPSIVole_fsVoleReceiver_sender_nprom_bound S deriveQueryKey baseOkvs progOkvs
         simR cseedComp baseSeedComp progSeedComp hcseed hbaseSeed hprogSeed keyCollErr hColl
@@ -829,15 +834,15 @@ end VoleRealizationLifts
 
 section VoleRealizationFieldLift
 
-/-- **Statistical (all-distinguisher) corrupt-receiver full joint PROM composition for any
-`VOLERealization`:** over `[Field F]`, composing `V` (`fsVoleCorruptSenderAdvantage ≤ εV` for all
-`ProbComp Bool` distinguishers) with `simS` gives PROM bound `εV + circuitPSIVoleReceiverBound`
-(zero marginal-`v` penalty). -/
+/-- **Statistical (all-distinguisher) semi-honest corrupt-receiver full joint PROM composition for
+any `SemiHonestVOLERealization`:** over `[Field F]`, composing `V`
+(`fsVoleSemiHonestCorruptSenderAdvantage ≤ εV` for all `ProbComp Bool` distinguishers) with `simS`
+gives PROM bound `εV + circuitPSIVoleReceiverBound` (zero marginal-`v` penalty). -/
 theorem circuitPSIVole_of_vole_receiver_prom_bound {ID F CSeed SeedBase SeedProg TrS TrR : Type}
     [DecidableEq ID] [Field F] [Fintype F] [DecidableEq F] {p : CuckooParams}
-    {nS C' mBase mProg : ℕ} (V : VOLERealization F mBase TrS TrR)
-    (simS : ProbComp (VOLESenderSimOut F mBase TrS)) {εV : ℝ≥0}
-    (hV : ∀ D', fsVoleCorruptSenderAdvantage V simS D' ≤ εV) (S : CuckooScheme ID CSeed p)
+    {nS C' mBase mProg : ℕ} (V : SemiHonestVOLERealization F mBase TrS TrR)
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F mBase TrS)) {εV : ℝ≥0}
+    (hV : ∀ D', fsVoleSemiHonestCorruptSenderAdvantage V simS D' ≤ εV) (S : CuckooScheme ID CSeed p)
     (deriveQueryKey : CSeed → Fin p.numHashes → ID → F)
     (baseOkvs : SeededLinearOKVS F F SeedBase p.numBins mBase)
     (progOkvs : SeededLinearOKVS F F SeedProg (nS * p.numHashes) mProg)
@@ -872,11 +877,11 @@ theorem circuitPSIVole_of_vole_receiver_prom_bound {ID F CSeed SeedBase SeedProg
       (fun o => (o.corr, o.senderTranscript)),
     circuitPSIVoleRealReceiverOfVole, circuitPSIVoleRealJointOfVole, PMF.map_bind, PMF.map_comp,
     Function.comp_def, proj] using
-    (fsVoleHybrid_corruptSender_le V simS exp _).trans (add_le_add (hV exp) (by
-      rw [show (fsVoleCorruptSenderIdeal F simS >>= exp).eval = _ from
+    (fsVoleSemiHonestHybrid_corruptSender_le V simS exp _).trans (add_le_add (hV exp) (by
+      rw [show (fsVoleSemiHonestCorruptSenderIdeal F simS >>= exp).eval = _ from
           eval_circuitPSIVoleDistTail S deriveQueryKey nS C' baseOkvs progOkvs cseedComp
             baseSeedComp progSeedComp senderIn recvIn proj D hcseed hbaseSeed hprogSeed
-            (fsVoleCorruptSenderIdeal F simS) id,
+            (fsVoleSemiHonestCorruptSenderIdeal F simS) id,
         Game.advantage_comm]
       exact circuitPSIVole_fsVoleSender_receiver_prom_bound S deriveQueryKey baseOkvs progOkvs simS
         cseedComp baseSeedComp progSeedComp hcseed hbaseSeed hprogSeed keyCollErr hColl senderIn
@@ -974,11 +979,11 @@ private theorem witness199_bounds :
 sender NPROM `295 / 398 < 1`, receiver PROM `305 / 398 < 1` at `qD = 1`. -/
 private example :
     letI : Fact (Nat.Prime 199) := ⟨by norm_num⟩
-    let V : VOLERealization (ZMod 199) (2 + 2) PUnit PUnit :=
+    let V : SemiHonestVOLERealization (ZMod 199) (2 + 2) PUnit PUnit :=
       ⟨voleIdealComp (ZMod 199) (2 + 2) >>= fun c => pure ⟨c, PUnit.unit, PUnit.unit⟩⟩
-    let simR : ZMod 199 → ProbComp (VOLEReceiverSimOut (ZMod 199) (2 + 2) PUnit) :=
+    let simR : ZMod 199 → ProbComp (SemiHonestVOLEReceiverSimOut (ZMod 199) (2 + 2) PUnit) :=
       fun _ => ProbComp.uniform (Fin (2 + 2) → ZMod 199) >>= fun w => pure ⟨w, PUnit.unit⟩
-    let simS : ProbComp (VOLESenderSimOut (ZMod 199) (2 + 2) PUnit) :=
+    let simS : ProbComp (SemiHonestVOLESenderSimOut (ZMod 199) (2 + 2) PUnit) :=
       ProbComp.uniform (Fin (2 + 2) → ZMod 199) >>= fun u =>
         ProbComp.uniform (Fin (2 + 2) → ZMod 199) >>= fun v => pure ⟨u, v, PUnit.unit⟩
     let k0 := witness199KColl witness199SenderIn witness199RecvIn
@@ -1021,19 +1026,19 @@ private example :
       (h : ¬ out.corr.Valid) => by
         supp_cases hmem [V, eval_voleIdealComp] with ⟨c, hc, rfl⟩
         exact h (valid_of_mem_support_voleIdealDist hc)
-  have hV_R : ∀ D', fsVoleCorruptReceiverAdvantage V simR D' ≤ 0 := fun D' => by
-    rw [fsVoleCorruptReceiverAdvantage, show ProbComp.eval (V.exec >>= fun out =>
+  have hV_R : ∀ D', fsVoleSemiHonestCorruptReceiverAdvantage V simR D' ≤ 0 := fun D' => by
+    rw [fsVoleSemiHonestCorruptReceiverAdvantage, show ProbComp.eval (V.exec >>= fun out =>
         D' (out.corr, out.receiverTranscript)) =
-        ProbComp.eval (fsVoleCorruptReceiverIdeal (ZMod 199) simR >>= D') by
-      simp only [V, simR, fsVoleCorruptReceiverIdeal, eval_voleIdealComp, ProbComp.eval_uniform,
-        pmf_norm]
+        ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal (ZMod 199) simR >>= D') by
+      simp only [V, simR, fsVoleSemiHonestCorruptReceiverIdeal, eval_voleIdealComp,
+        ProbComp.eval_uniform, pmf_norm]
       rw [voleIdealDist_receiver_indep_u (ZMod 199) (2 + 2)]
       simp only [pmf_norm], Game.advantage_self]
-  have hV_S : ∀ D', fsVoleCorruptSenderAdvantage V simS D' ≤ 0 := fun D' => by
-    rw [fsVoleCorruptSenderAdvantage, show ProbComp.eval (V.exec >>= fun out =>
+  have hV_S : ∀ D', fsVoleSemiHonestCorruptSenderAdvantage V simS D' ≤ 0 := fun D' => by
+    rw [fsVoleSemiHonestCorruptSenderAdvantage, show ProbComp.eval (V.exec >>= fun out =>
         D' (out.corr, out.senderTranscript)) =
-        ProbComp.eval (fsVoleCorruptSenderIdeal (ZMod 199) simS >>= D') by
-      simp only [V, simS, fsVoleCorruptSenderIdeal, eval_voleIdealComp, voleIdealDist,
+        ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal (ZMod 199) simS >>= D') by
+      simp only [V, simS, fsVoleSemiHonestCorruptSenderIdeal, eval_voleIdealComp, voleIdealDist,
         ProbComp.eval_uniform, pmf_norm], Game.advantage_self]
   have hcs : ProbComp.eval (ProbComp.uniform (Fin 2 × Fin 3 → ZMod 199)) =
       witness199Scheme.seedDist := by
@@ -1057,12 +1062,13 @@ private example :
       (by simp [witness199ProgOkvs, SeededLinearOKVS.ofVandermonde, SeededLinearOKVS.ofFailBound])
       witness199KColl (fun s r _ => witness199_hColl s r)⟩
 
-/-- Concrete `C' = 1` (`C = 2`) witness on a `1 / 16`-failing `VOLERealization` over `ZMod 199`:
-`0 < badProb ≤ 1 / 16` and TV correctness bound `1 / 16 + 295 / 398 = 2559 / 3184 < 1`. -/
+/-- Concrete `C' = 1` (`C = 2`) witness on a `1 / 16`-failing `SemiHonestVOLERealization` over
+`ZMod 199`: `0 < badProb ≤ 1 / 16` and TV correctness bound `1 / 16 + 295 / 398 = 2559 / 3184 < 1`.
+-/
 private example :
     let corruptCorr : VOLECorrelation (ZMod 199) (2 + 2) → VOLECorrelation (ZMod 199) (2 + 2) :=
       fun c => { c with w := fun i => if i = 0 then c.w 0 + 1 else c.w i }
-    let V : VOLERealization (ZMod 199) (2 + 2) PUnit PUnit :=
+    let V : SemiHonestVOLERealization (ZMod 199) (2 + 2) PUnit PUnit :=
       ⟨voleIdealComp (ZMod 199) (2 + 2) >>= fun c => ProbComp.uniform (Fin 16) >>= fun r =>
         pure ⟨if r = 0 then corruptCorr c else c, PUnit.unit, PUnit.unit⟩⟩
     let badProb := (ProbComp.eval V.exec).toOuterMeasure {out | ¬ out.corr.Valid}

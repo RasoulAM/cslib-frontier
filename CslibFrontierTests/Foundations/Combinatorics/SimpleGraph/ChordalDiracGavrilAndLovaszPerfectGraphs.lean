@@ -217,7 +217,7 @@ theorem path3_helly_three_subtrees :
   refine helly_subtrees_of_isTree path3Graph_isTree U ?_ ?_
   · intro i
     fin_cases i
-    · refine ⟨by decide, fun x hx y hy => ?_⟩
+    · refine ⟨by decide, fun x hx y hy => ?_, path3Graph_isTree.isAcyclic.induce _⟩
       fin_cases x <;> fin_cases y
       · exact ⟨SimpleGraph.Walk.nil, fun z hz => by simp_all [U]⟩
       · exact ⟨SimpleGraph.Walk.cons (by decide) SimpleGraph.Walk.nil,
@@ -232,7 +232,7 @@ theorem path3_helly_three_subtrees :
       · exact absurd hx (by decide)
       · exact absurd hx (by decide)
       · exact absurd hx (by decide)
-    · refine ⟨by decide, fun x hx y hy => ?_⟩
+    · refine ⟨by decide, fun x hx y hy => ?_, path3Graph_isTree.isAcyclic.induce _⟩
       fin_cases x <;> fin_cases y
       · exact absurd hx (by decide)
       · exact absurd hx (by decide)
@@ -247,13 +247,36 @@ theorem path3_helly_three_subtrees :
             List.mem_cons, List.not_mem_nil, or_false] at hz
           rcases hz with rfl | rfl <;> decide⟩
       · exact ⟨SimpleGraph.Walk.nil, fun z hz => by simp_all [U]⟩
-    · refine ⟨by decide, fun x _ y _ => ?_⟩
+    · refine ⟨by decide, fun x _ y _ => ?_, path3Graph_isTree.isAcyclic.induce _⟩
       obtain ⟨p⟩ := path3Graph_isTree.connected x y
       exact ⟨p, fun z _ => by fin_cases z <;> decide⟩
   · intro i j
     refine ⟨1, Finset.mem_inter.2 ⟨?_, ?_⟩⟩
     · fin_cases i <;> decide
     · fin_cases j <;> decide
+
+/-- `Finset.univ` is a subtree of the 3-vertex path tree `path3Graph`. -/
+theorem path3_isSubtreeFinset_univ : IsSubtreeFinset path3Graph Finset.univ :=
+  ⟨by decide, fun x _ y _ => (path3Graph_isTree.connected x y).elim fun p =>
+    ⟨p, fun _ _ => Finset.mem_univ _⟩, path3Graph_isTree.isAcyclic.induce _⟩
+
+/-- `Finset.univ` is not a subtree of `K_3`, because the induced graph contains a 3-cycle. -/
+theorem not_isSubtreeFinset_top_fin3 :
+    ¬ IsSubtreeFinset (⊤ : SimpleGraph (Fin 3)) Finset.univ := by
+  intro hsub
+  let S : Set (Fin 3) := (Finset.univ : Finset (Fin 3))
+  let G := (⊤ : SimpleGraph (Fin 3)).induce S
+  let v0 : S := ⟨0, Finset.mem_univ 0⟩
+  let v1 : S := ⟨1, Finset.mem_univ 1⟩
+  let v2 : S := ⟨2, Finset.mem_univ 2⟩
+  have h01 : G.Adj v0 v1 := show (0 : Fin 3) ≠ 1 by decide
+  have h12 : G.Adj v1 v2 := show (1 : Fin 3) ≠ 2 by decide
+  have h20 : G.Adj v2 v0 := show (2 : Fin 3) ≠ 0 by decide
+  let c : G.Walk v0 v0 := .cons h01 (.cons h12 (.cons h20 .nil))
+  have hc : c.IsCycle := by
+    rw [SimpleGraph.Walk.isCycle_def]
+    refine ⟨⟨by simp [c, v0, v1, v2]⟩, by simp [c], by simp [c, v0, v1, v2]⟩
+  exact hsub.2.2 c hc
 
 /-! ### 3. Lovász Replication & Perfect Graph Theorem -/
 

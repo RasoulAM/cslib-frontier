@@ -18,6 +18,19 @@ import CslibFrontier.Tactic.WramOmega
 What the parts of the program do to the abstract state, and what they cost: comparing with the
 vertices on the list (`compare_triple`), passing distances on (`pass_triple`), a visit
 (`visit_triple`) and a round (`round_triple`).
+
+## Main definitions
+
+* `St.low`, `St.changed`, `St.compare`, `St.pass`, `St.compared`, `St.visit`, `St.pop`,
+  `St.round`, `St.run`: abstract state transitions for local constraint tightening.
+* `visitCost`, `roundCost`, `runCost`: memory-operation cost functions for visits and rounds.
+* `Small`, `PassOk`, `VisitOk`, `RoundOk`, `Arrays.Simple`: invariants for step correctness.
+* `St.runImpl`: materialized flat-array and overlay-`HashMap` implementation of `St.run`.
+
+## Main results
+
+* `visit_triple`, `run_triple`: Word-RAM correctness and cost triples for visits and rounds.
+* `St.run_eq_runImpl`: unconditional `@[csimp]` equivalence between `St.run` and `St.runImpl`.
 -/
 
 @[expose] public section
@@ -523,3 +536,292 @@ theorem run_triple {c : WithTop ℤ} (hw : Room w M) (I : St n m × ℕ → Prop
     · exact ⟨trivial, .pure h⟩
 
 end Cslib.Algorithms.WordRAM.ConstraintTightening
+
+end
+
+public section
+namespace Cslib.Algorithms.WordRAM.ConstraintTightening
+open Cslib.ForMathlib.Nat renaming pairSwapFin → back, pairSwapFin_ne → back_ne
+
+variable {n m : ℕ}
+
+/-- Mutable-style materialized state for `St.runImpl`, replacing stacked `Function.update`
+closures with flat `Vector` storage and a `Std.HashMap` overlay for modified stack buckets. -/
+private structure RunState (n m : ℕ) where
+  weight : Vector (WithTop ℤ) (2 * m)
+  mark : Vector Bool n
+  cnt : Vector ℕ n
+  toA : Vector (WithTop ℤ) n
+  fromB : Vector (WithTop ℤ) n
+  lst : Vector (List (Fin (2 * m))) n
+  stk : Std.HashMap ℕ (List (Fin (2 * m)))
+  top : ℕ
+
+/-- Result of running up to `k` comparison steps in `compareLoop`: updated arc weights, remaining
+list tail, and change flag. -/
+private structure CompareRes (m : ℕ) where
+  weight : Vector (WithTop ℤ) (2 * m)
+  lst : List (Fin (2 * m))
+  ch : ℕ
+
+/-- Looks up stack bucket `k` in the `HashMap` overlay, falling back lazily to `origStk k` only on
+a miss. -/
+private def readStk (origStk : ℕ → List (Fin (2 * m)))
+    (stk : Std.HashMap ℕ (List (Fin (2 * m)))) (k : ℕ) : List (Fin (2 * m)) :=
+  match stk[k]? with
+  | some L => L
+  | none => origStk k
+
+/-- Reconstructs the abstract functional `St n m` from a materialized `RunState`. -/
+private def RunState.toSt (origStk : ℕ → List (Fin (2 * m))) (st : RunState n m) : St n m :=
+  let ⟨weight, mark, cnt, toA, fromB, lst, stk, _⟩ := st
+  { weight := fun j => weight[j.val]
+    mark := fun v => mark[v.val]
+    cnt := fun v => cnt[v.val]
+    toA := fun v => toA[v.val]
+    fromB := fun v => fromB[v.val]
+    lst := fun v => lst[v.val]
+    stk := fun k => readStk origStk stk k }
+
+/-- Pairs the reconstructed abstract state with the current stack bound `top`. -/
+private def RunState.toPair (origStk : ℕ → List (Fin (2 * m))) (st : RunState n m) :
+    St n m × ℕ :=
+  (st.toSt origStk, st.top)
+
+/-- Tail-recursive flat-array comparison loop matching `(St.compare g c v)^[k]`. -/
+private def compareLoop (tails : Vector (Fin n) (2 * m)) (c : WithTop ℤ)
+    (toA fromB : Vector (WithTop ℤ) n) (toAv fromBv : WithTop ℤ)
+    (w : Vector (WithTop ℤ) (2 * m)) :
+    ℕ → List (Fin (2 * m)) → ℕ → CompareRes m
+  | 0, L, ch => ⟨w, L, ch⟩
+  | _, [], ch => ⟨w, [], ch⟩
+  | k + 1, j :: L, ch =>
+    let t := tails[j.val]
+    let x := toA[t.val] + c + fromBv
+    let y := toAv + c + fromB[t.val]
+    let wj := w[j.val]
+    let ch₁ := if wj ≤ x then ch else 1
+    let w₁ := w.set j.val (wj ⊓ x)
+    let bj := back j
+    let wb := w₁[bj.val]
+    let ch₂ := if wb ≤ y then ch₁ else 1
+    let w₂ := w₁.set bj.val (wb ⊓ y)
+    compareLoop tails c toA fromB toAv fromBv w₂ k L ch₂
+
+/-- Flat-array + overlay-`HashMap` step matching `St.pass`. -/
+private def passImpl (tails : Vector (Fin n) (2 * m))
+    (origStk : ℕ → List (Fin (2 * m))) (x y : WithTop ℤ)
+    (st : RunState n m) (j : Fin (2 * m)) : RunState n m :=
+  let bj := back j
+  let u := tails[bj.val]
+  if st.mark[u.val] then st else
+    let ⟨weight, mark, cnt, toA, fromB, lst, stk, top⟩ := st
+    let toA' := toA.set u.val (toA[u.val] ⊓ (weight[bj.val] + x))
+    let fromB' := fromB.set u.val (fromB[u.val] ⊓ (y + weight[j.val]))
+    let lst' := lst.set u.val (j :: lst[u.val])
+    let k := cnt[u.val] + 1
+    let cnt' := cnt.set u.val k
+    let stk' := stk.insert k (j :: readStk origStk stk k)
+    ⟨weight, mark, cnt', toA', fromB', lst', stk', max top k⟩
+
+/-- Materialized visit matching `St.visit g c v 0`. -/
+private def visitImpl (g : Arrays n m) (tails : Vector (Fin n) (2 * m)) (c : WithTop ℤ)
+    (origStk : ℕ → List (Fin (2 * m))) (v : Fin n) (st : RunState n m) : RunState n m :=
+  let ⟨weight, mark, cnt, toA, fromB, lst, stk, top⟩ := st
+  let toAv := toA[v.val]
+  let fromBv := fromB[v.val]
+  let k := cnt[v.val]
+  let lv := lst[v.val]
+  let mark' := mark.set v.val true
+  let res := compareLoop tails c toA fromB toAv fromBv weight k lv 0
+  let lst' := lst.set v.val res.lst
+  let st₁ : RunState n m := ⟨res.weight, mark', cnt, toA, fromB, lst', stk, top⟩
+  if res.ch = 1 then
+    (g.out v).foldl (passImpl tails origStk toAv fromBv) st₁
+  else st₁
+
+/-- Materialized single round matching `St.round`. -/
+private def roundImpl (g : Arrays n m) (tails : Vector (Fin n) (2 * m)) (c : WithTop ℤ)
+    (origStk : ℕ → List (Fin (2 * m))) (st : RunState n m) : RunState n m :=
+  let top := st.top
+  match readStk origStk st.stk top with
+  | [] => { st with top := top - 1 }
+  | j :: L =>
+    let ⟨weight, mark, cnt, toA, fromB, lst, stk, top⟩ := st
+    let stk' := stk.insert top L
+    let u := tails[(back j).val]
+    let marked := mark[u.val]
+    let st' : RunState n m := ⟨weight, mark, cnt, toA, fromB, lst, stk', top⟩
+    if marked then st' else visitImpl g tails c origStk u st'
+
+/-- Tail-recursive round loop matching `St.run`. -/
+private def runLoop (g : Arrays n m) (tails : Vector (Fin n) (2 * m)) (c : WithTop ℤ)
+    (origStk : ℕ → List (Fin (2 * m))) : ℕ → RunState n m → RunState n m
+  | 0, st => st
+  | N + 1, st =>
+    if 1 < st.top then
+      runLoop g tails c origStk N (roundImpl g tails c origStk st)
+    else st
+
+/-- Materialized flat-array and overlay-`HashMap` implementation of `St.run`. Returns `p`
+immediately in `O(1)` when `N = 0` or `¬(1 < p.2)`. Otherwise materializes `g.tail` and the six
+finite fields of `p.1` into flat `Vector`s once at entry, stores stack updates in a `Std.HashMap`
+overlay with lazy fallback to `p.1.stk` on misses, executes rounds tail-recursively in expected
+`O(n + m + visited_work)` array, list, and hash operations (under `Std.HashMap` hashing, with
+worst-case quadratic behavior on adversarial hash collisions, excluding arbitrary-precision
+`Int`/`Nat` bit-length growth and caller-supplied `g`/`p.1` evaluation costs), and reconstructs
+the resulting `St n m` once at exit. -/
+def St.runImpl (g : Arrays n m) (c : WithTop ℤ) (N : ℕ) (p : St n m × ℕ) : St n m × ℕ :=
+  match N with
+  | 0 => p
+  | N' + 1 =>
+    if 1 < p.2 then
+      let tails : Vector (Fin n) (2 * m) := Vector.ofFn g.tail
+      let init : RunState n m :=
+        { weight := Vector.ofFn p.1.weight
+          mark := Vector.ofFn p.1.mark
+          cnt := Vector.ofFn p.1.cnt
+          toA := Vector.ofFn p.1.toA
+          fromB := Vector.ofFn p.1.fromB
+          lst := Vector.ofFn p.1.lst
+          stk := ∅
+          top := p.2 }
+      (runLoop g tails c p.1.stk (N' + 1) init).toPair p.1.stk
+    else p
+
+private theorem readStk_insert (origStk : ℕ → List (Fin (2 * m)))
+    (stk : Std.HashMap ℕ (List (Fin (2 * m)))) (k : ℕ) (L : List (Fin (2 * m))) :
+    readStk origStk (stk.insert k L) = Function.update (readStk origStk stk) k L := by
+  funext r
+  by_cases h : r = k
+  · subst h
+    simp [readStk]
+  · have hne : (k == r) = false := beq_false_of_ne (Ne.symm h)
+    simp [readStk, h, Std.HashMap.getElem?_insert, hne]
+
+private theorem compareLoop_eq (g : Arrays n m) (tails : Vector (Fin n) (2 * m))
+    (ht : ∀ j : Fin (2 * m), tails[j.val] = g.tail j)
+    (c : WithTop ℤ) (origStk : ℕ → List (Fin (2 * m)))
+    (v : Fin n) (st : RunState n m) :
+    ∀ (k : ℕ) (w : Vector (WithTop ℤ) (2 * m)) (L : List (Fin (2 * m))) (ch : ℕ),
+      let res := compareLoop tails c st.toA st.fromB st.toA[v.val] st.fromB[v.val] w k L ch
+      let st' : RunState n m := { st with weight := res.weight, lst := st.lst.set v.val res.lst }
+      (st'.toSt origStk, res.ch) =
+        (St.compare g c v)^[k]
+          (({ st with weight := w, lst := st.lst.set v.val L }).toSt origStk, ch)
+  | 0, _, _, _ => rfl
+  | k + 1, w, [], ch => by
+    have hfix :
+        St.compare g c v (({ st with weight := w, lst := st.lst.set v.val [] }).toSt origStk, ch) =
+          (({ st with weight := w, lst := st.lst.set v.val [] }).toSt origStk, ch) := by
+      simp [St.compare, RunState.toSt]
+    exact (Function.iterate_fixed hfix (k + 1)).symm
+  | k + 1, w, j :: L, ch => by
+    rw [Function.iterate_succ_apply]
+    refine (compareLoop_eq g tails ht c origStk v st k _ L _).trans ?_
+    congr 1
+    have hne : j.val ≠ (back j).val := (Fin.val_ne_of_ne (back_ne j)).symm
+    simp only [St.compare, RunState.toSt, St.low, St.changed, ht, Prod.mk.injEq, St.mk.injEq,
+      funext_iff, Function.update_apply, Vector.getElem_set, Fin.ext_iff,
+      hne, hne.symm, ↓reduceIte, true_and, and_true]
+    exact ⟨fun i => by grind, fun u => by grind⟩
+
+private theorem passImpl_toPair (g : Arrays n m) (tails : Vector (Fin n) (2 * m))
+    (ht : ∀ j : Fin (2 * m), tails[j.val] = g.tail j)
+    (origStk : ℕ → List (Fin (2 * m))) (x y : WithTop ℤ)
+    (st : RunState n m) (j : Fin (2 * m)) :
+    (passImpl tails origStk x y st j).toPair origStk =
+      St.pass g x y (st.toPair origStk) j := by
+  have hu : tails[(back j).val] = g.head j := ht (back j)
+  unfold passImpl St.pass RunState.toPair RunState.toSt
+  simp only [hu]
+  split_ifs
+  · rfl
+  · simp only [Prod.mk.injEq, St.mk.injEq, readStk_insert, funext_iff, Function.update_apply,
+      Vector.getElem_set, Fin.ext_iff, true_and, and_true]
+    grind
+
+private theorem visitImpl_toPair (g : Arrays n m) (tails : Vector (Fin n) (2 * m))
+    (ht : ∀ j : Fin (2 * m), tails[j.val] = g.tail j)
+    (c : WithTop ℤ) (origStk : ℕ → List (Fin (2 * m)))
+    (v : Fin n) (st : RunState n m) :
+    (visitImpl g tails c origStk v st).toPair origStk =
+      St.visit g c v 0 (st.toPair origStk) := by
+  cases st with
+  | mk weight mark cnt toA fromB lst stk top =>
+    let st₀ : RunState n m := ⟨weight, mark.set v.val true, cnt, toA, fromB, lst, stk, top⟩
+    have hcmp := compareLoop_eq g tails ht c origStk v st₀ cnt[v.val] weight lst[v.val] 0
+    simp only [Vector.set_getElem_self, st₀] at hcmp
+    let res :=
+      compareLoop tails c toA fromB toA[v.val] fromB[v.val] weight cnt[v.val] lst[v.val] 0
+    let st₁ : RunState n m :=
+      ⟨res.weight, mark.set v.val true, cnt, toA, fromB, lst.set v.val res.lst, stk, top⟩
+    have hmark : (fun u : Fin n => (mark.set v.val true)[u.val]) =
+        Function.update (fun u : Fin n => mark[u.val]) v true := by
+      funext u
+      grind
+    have hcmp' : (st₁.toSt origStk, res.ch) =
+        St.compared g c v 0
+          (RunState.toSt origStk ⟨weight, mark, cnt, toA, fromB, lst, stk, top⟩) := by
+      simpa only [St.compared, RunState.toSt, hmark, st₁, res] using hcmp
+    unfold visitImpl St.visit RunState.toPair
+    dsimp only
+    rw [← hcmp']
+    split_ifs
+    · exact (List.foldl_hom (RunState.toPair origStk)
+        (fun s j => (passImpl_toPair g tails ht origStk _ _ s j).symm)).symm
+    · rfl
+
+private theorem roundImpl_toPair (g : Arrays n m) (tails : Vector (Fin n) (2 * m))
+    (ht : ∀ j : Fin (2 * m), tails[j.val] = g.tail j)
+    (c : WithTop ℤ) (origStk : ℕ → List (Fin (2 * m))) (st : RunState n m) :
+    (roundImpl g tails c origStk st).toPair origStk =
+      St.round g c (st.toPair origStk) := by
+  cases st with
+  | mk weight mark cnt toA fromB lst stk top =>
+    unfold roundImpl St.round RunState.toPair RunState.toSt
+    dsimp only
+    cases h : readStk origStk stk top with
+    | nil => rfl
+    | cons j L =>
+      have hu : tails[(back j).val] = g.head j := ht (back j)
+      simp only [hu]
+      split_ifs
+      · simp only [readStk_insert]
+      · simpa only [RunState.toPair, RunState.toSt, readStk_insert] using
+          visitImpl_toPair g tails ht c origStk (g.head j)
+            ⟨weight, mark, cnt, toA, fromB, lst, stk.insert top L, top⟩
+
+private theorem runLoop_toPair (g : Arrays n m) (tails : Vector (Fin n) (2 * m))
+    (ht : ∀ j : Fin (2 * m), tails[j.val] = g.tail j)
+    (c : WithTop ℤ) (origStk : ℕ → List (Fin (2 * m))) :
+    ∀ (N : ℕ) (st : RunState n m),
+      (runLoop g tails c origStk N st).toPair origStk =
+        St.run g c N (st.toPair origStk)
+  | 0, _ => rfl
+  | N + 1, st => by
+    by_cases hlt : 1 < st.top
+    · simp only [runLoop, St.run, RunState.toPair, hlt, ↓reduceIte]
+      exact (runLoop_toPair g tails ht c origStk N _).trans
+        (congrArg (St.run g c N) (roundImpl_toPair g tails ht c origStk st))
+    · simp only [runLoop, St.run, RunState.toPair, hlt, ↓reduceIte]
+
+/-- Unconditional `@[csimp]` equivalence replacing `St.run` with `St.runImpl`. -/
+@[csimp] theorem St.run_eq_runImpl : @St.run = @St.runImpl := by
+  funext n m g c N p
+  cases N with
+  | zero => rfl
+  | succ N' =>
+    unfold St.runImpl
+    dsimp only
+    split_ifs with hlt
+    · rw [runLoop_toPair g _ (fun j => Vector.getElem_ofFn ..) c p.1.stk (N' + 1)]
+      congr 1
+      cases p with
+      | mk σ top =>
+        cases σ
+        simp [RunState.toPair, RunState.toSt, readStk]
+    · simp [St.run, hlt]
+
+end Cslib.Algorithms.WordRAM.ConstraintTightening
+end

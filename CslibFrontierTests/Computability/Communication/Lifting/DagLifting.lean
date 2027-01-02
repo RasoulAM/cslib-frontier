@@ -15,8 +15,8 @@ import Mathlib.Tactic.NormNum
 
 Concrete instantiations of `RectangleDag`, `TriangleDag`, `DagProtocol.Solves.exists_triangleDag`,
 monotone CSP encodings `liftedMonoFn`, `liftedCNF` unsatisfiability, syntactic Cutting Planes
-refutations, and non-vacuity witnesses for the expander Tseitin monotone circuit and Cutting Planes
-lower bounds in `CslibFrontier.Computability.Communication.Lifting.DagLifting`.
+refutations, and non-vacuity witnesses for the lifted expander Tseitin monotone circuit and Cutting
+Planes lower bounds in `CslibFrontier.Computability.Communication.Lifting.DagLifting`.
 -/
 
 -- This test module exports no API; its anonymous examples are intentionally private.
@@ -178,11 +178,12 @@ example :
   have p₆ := p₅.add (I := D₀) (J := D₁) (by simp [D₀]) (by simp [D₁])
   exact ⟨_, p₆, by simp [hsum], by simp⟩
 
-/-! ### Non-vacuity guards for expander Tseitin lower bounds -/
+/-! ### Non-vacuity guards for lifted expander Tseitin lower bounds -/
 
 /-- Non-vacuity guard ruling out constant-`m` witnesses in
 `exists_tseitinExpander_monotone_circuit_lb`: at `n = 25_000_000`, the existential witness
-forces `1250 ≤ m`, `1250 ^ 1000 ≤ N`, and `2 ^ 1242 < C.size` for every separating circuit. -/
+forces `1250 ≤ m`, `1250 ^ 1000 ≤ N`, and both `2 ^ 1242 < C.size` and the `2 ^ (N ^ Ω(1))`
+real-power bound for every separating monotone circuit. -/
 example : ∃ m : ℕ, 1250 ≤ m ∧ m ≤ 120 * 25000000 ∧
     ∃ (ends : Fin m → Sym2 (Fin 25000000)) (χ : Fin 25000000 → Bool),
       let φ := CNF.tseitinFormula ends χ
@@ -192,19 +193,21 @@ example : ∃ m : ℕ, 1250 ≤ m ∧ m ≤ 120 * 25000000 ∧
       ∀ C : Circuit Monotone.signature N 1,
         (∀ x, C.eval Monotone.interpretation (aliceEncode φ (2 ^ b) x) 0 = true) →
         (∀ y, C.eval Monotone.interpretation (bobEncode φ (2 ^ b) y) 0 = false) →
-        2 ^ 1242 < C.size := by
+        2 ^ 1242 < C.size ∧
+        (2 : ℝ) ^ ((N : ℝ) ^ (1 / 120001 : ℝ) / 20000000) < (C.size : ℝ) := by
   obtain ⟨m, hm_le, ends, χ, hm_ge, _, hN_ge, _, _, _, _, hC⟩ :=
     exists_tseitinExpander_monotone_circuit_lb 25000000 le_rfl
   have hdiv : 25000000 / 20000 = 1250 := by decide
   have hsub : 1250 - 8 = 1242 := by decide
   rw [hdiv] at hm_ge hN_ge hC
   rw [hsub] at hC
-  exact ⟨m, hm_ge, hm_le, ends, χ, hN_ge, fun C hU hV => (hC C hU hV).1⟩
+  exact ⟨m, hm_ge, hm_le, ends, χ, hN_ge, fun C hU hV => hC C hU hV⟩
 
 /-- Non-vacuity guard ruling out constant-`m` witnesses in
 `exists_tseitinExpander_cuttingPlanes_lb`: at `n = 25_000_000`, the existential witness
-forces `1250 ≤ m`, `1250 ^ 1001 ≤ |liftedVar m b|`, `1250 ^ 1000 ≤ F.length`, and
-`2 ^ 1250 < s` for every semantic or syntactic Cutting Planes refutation. -/
+forces `1250 ≤ m`, `1250 ^ 1001 ≤ |liftedVar m b|`, `1250 ^ 1000 ≤ F.length`, and both
+`2 ^ 1250 < s` and the `2 ^ (|V| ^ Ω(1))` / `2 ^ (F.length ^ Ω(1))` real-power bounds for every
+semantic or syntactic Cutting Planes refutation. -/
 example : ∃ m : ℕ, 1250 ≤ m ∧ m ≤ 120 * 25000000 ∧
     ∃ (ends : Fin m → Sym2 (Fin 25000000)) (χ : Fin 25000000 → Bool),
       let φ := CNF.tseitinFormula ends χ
@@ -215,13 +218,17 @@ example : ∃ m : ℕ, 1250 ≤ m ∧ m ≤ 120 * 25000000 ∧
       (∀ {k : ℕ} {D : Fin k → Set (liftedVar m b → Bool)} {I : Fin k → Ineq (liftedVar m b)},
         IsSemanticRefutation ((fun J : Ineq _ => {σ | J.Holds σ}) '' F.toIneqs) D →
         (∀ j, D j = {σ | (I j).Holds σ}) →
-        2 ^ 1250 < k) ∧
-      ∀ {s : ℕ}, CuttingPlanes.RefutableInSize F.toIneqs s → 2 ^ 1250 < s := by
+        2 ^ 1250 < k ∧
+        (2 : ℝ) ^ ((Fintype.card (liftedVar m b) : ℝ) ^ (1 / 1001 : ℝ) / 5000000) < k ∧
+        (2 : ℝ) ^ ((F.length : ℝ) ^ (1 / 120001 : ℝ) / 20000000) < k) ∧
+      ∀ {s : ℕ}, CuttingPlanes.RefutableInSize F.toIneqs s →
+        2 ^ 1250 < s ∧
+        (2 : ℝ) ^ ((Fintype.card (liftedVar m b) : ℝ) ^ (1 / 1001 : ℝ) / 5000000) < s ∧
+        (2 : ℝ) ^ ((F.length : ℝ) ^ (1 / 120001 : ℝ) / 20000000) < s := by
   obtain ⟨m, hm_le, ends, χ, hm_ge, _, hV_ge, _, hF_ge, _, hsem, hcp⟩ :=
     exists_tseitinExpander_cuttingPlanes_lb 25000000 le_rfl
   have hdiv : 25000000 / 20000 = 1250 := by decide
   rw [hdiv] at hm_ge hV_ge hF_ge hsem hcp
-  exact ⟨m, hm_ge, hm_le, ends, χ, hV_ge, hF_ge, fun hD hI => (hsem hD hI).1,
-    fun href => (hcp href).1⟩
+  exact ⟨m, hm_ge, hm_le, ends, χ, hV_ge, hF_ge, fun hD hI => hsem hD hI, fun href => hcp href⟩
 
 end DagLiftingTests

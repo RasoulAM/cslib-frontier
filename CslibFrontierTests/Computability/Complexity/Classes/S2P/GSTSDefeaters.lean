@@ -10,8 +10,6 @@ module
 import CslibFrontier.Computability.Complexity.Classes.S2P.GSTSDefeaters
 import CslibFrontier.Computability.Complexity.Problems.SAT.Units
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import Mathlib.Tactic.IntervalCases
 
 /-!
@@ -129,6 +127,29 @@ example :
     pinCNF ψ [true] ∈ SAT ↔
       pinCNF ψ [true, false] ∈ SAT ∨ pinCNF ψ [true, true] ∈ SAT :=
   pinCNF_mem_SAT_iff_or _ [true]
+
+/-- Interval-length boundary witness: extending a non-full pinning prefix strictly increases
+`encCNF` length, so branching self-reduction triples `(pinCNF ψ α, pinCNF ψ (α ++ [false]),
+pinCNF ψ (α ++ [true]))` do not share a single common encoded length. -/
+example :
+    let ψ : CNF ℕ :=
+      [[(2, true), (5, false)], [(5, true), (9, true)], [(2, false), (9, false)]]
+    (encCNF (pinCNF ψ [true])).length < (encCNF (pinCNF ψ [true, false])).length ∧
+    (encCNF (pinCNF ψ [true])).length < (encCNF (pinCNF ψ [true, true])).length := by
+  intro ψ
+  have hdv : ψ.distinctVars = [2, 5, 9] := by decide
+  have h1 : pinCNF ψ [true] = [(2, true)] :: ψ := by simp [pinCNF, hdv]
+  have hf : pinCNF ψ [true, false] = [(2, true)] :: [(5, false)] :: ψ := by simp [pinCNF, hdv]
+  have ht : pinCNF ψ [true, true] = [(2, true)] :: [(5, true)] :: ψ := by simp [pinCNF, hdv]
+  have hcf : 0 < (encCNF [[(5, false)]]).length := by decide
+  have hct : 0 < (encCNF [[(5, true)]]).length := by decide
+  rw [h1, hf, ht,
+    show [(2, true)] :: ψ = [[(2, true)]] ++ ψ from rfl,
+    show [(2, true)] :: [(5, false)] :: ψ = [[(2, true)]] ++ ([[(5, false)]] ++ ψ) from rfl,
+    show [(2, true)] :: [(5, true)] :: ψ = [[(2, true)]] ++ ([[(5, true)]] ++ ψ) from rfl,
+    SAT.length_encCNF_append, SAT.length_encCNF_append, SAT.length_encCNF_append,
+    SAT.length_encCNF_append, SAT.length_encCNF_append]
+  omega
 
 /-! ### 3. Concrete `PSAT` positive and negative boundary witnesses -/
 

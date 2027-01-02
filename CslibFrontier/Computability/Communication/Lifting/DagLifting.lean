@@ -43,8 +43,8 @@ and unrestricted-weight Cutting Planes refutations.
   (`two_pow_lt_of_cuttingPlanes_refutableInSize_liftedCNF`).
 * `CslibFrontier.Computability.Communication.Lifting.DagLifting.TseitinLowerBounds`: unconditional
   `2 ^ (N ^ Ω(1))` monotone Boolean circuit and semantic/syntactic Cutting Planes lower bounds on
-  lifted expander Tseitin formulas (`exists_tseitinExpander_monotone_circuit_lb`,
-  `exists_tseitinExpander_cuttingPlanes_lb`).
+  non-constructively obtained lifted expander Tseitin formulas
+  (`exists_tseitinExpander_monotone_circuit_lb`, `exists_tseitinExpander_cuttingPlanes_lb`).
 
 ## Implementation notes
 

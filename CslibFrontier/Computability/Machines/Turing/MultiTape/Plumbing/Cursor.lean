@@ -16,19 +16,20 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Equi
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.ExtendTapes
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.TransformsTapes
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Tape transformations with the input head anywhere
 
-A `Turing.MultiTapeTM.TransformsTapes` specification starts and ends with the input head on the
+A `Turing.MultiTapeTM.TransformsInSpace` specification starts and ends with the input head on the
 first symbol of the input. A machine that reads its input once, from left to right, keeps a
 *cursor* there instead: its input head stays where the last round left it.
 `TransformsTapesAt` is the same specification format with the position of the input head as part
 of the precondition and the postcondition.
 
 A machine that never needs the input is run with its input head frozen (`freezeInput`): then every
-`TransformsTapes` specification of it holds at any position of the input head
-(`Turing.MultiTapeTM.TransformsTapes.freezeInput`).
+`TransformsInSpace` specification of it holds at any position of the input head
+(`Turing.MultiTapeTM.TransformsInSpace.freezeInput`).
 
 ## Main definitions
 
@@ -44,7 +45,7 @@ A machine that never needs the input is run with its input head frozen (`freezeI
 * `Turing.MultiTapeTM.transformsTapesAt_seq`: sequential composition.
 * `Turing.MultiTapeTM.TransformsTapesAt.seq_eq`: composition with normalized cursor, tape and
   emitted-word equalities.
-* `Turing.MultiTapeTM.TransformsTapes.freezeInput`: a specification of `tm` gives one of
+* `Turing.MultiTapeTM.TransformsInSpace.freezeInput`: a specification of `tm` gives one of
   `tm.freezeInput` at any position of the input head, which it keeps.
 * `Turing.MultiTapeTM.transformsTapesAt_rewindInput`,
   `Turing.MultiTapeMachine.transformsTapesAt_rewindInputOn`: rewinding the input head while
@@ -112,20 +113,20 @@ theorem imp (h : TransformsTapesAt tm P Q t s) (hP : ∀ input p ws, P' input p 
 
 end TransformsTapesAt
 
-/-- A `TransformsTapes` specification is a `TransformsTapesAt` specification with the input head at
+/-- A `TransformsInSpace` bound gives a `TransformsTapesAt` specification with the input head at
 the start before and after. -/
-theorem TransformsTapes.transformsTapesAt {tm : MultiTapeTM k Symbol State}
+theorem TransformsInSpace.transformsTapesAt {tm : MultiTapeTM k Symbol State}
     {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
     {Q : (input : List Symbol) → (Fin k → List Symbol) → (Fin k → List Symbol) →
-      List Symbol → Prop} {t s : ℕ} (h : TransformsTapes tm P Q t s) :
+      List Symbol → Prop} {t s : ℕ} (h : TransformsInSpace tm P Q t s) :
     TransformsTapesAt tm (fun input p ws => p = 1 ∧ P input ws)
       (fun input _ ws p' ws' e => p' = 1 ∧ Q input ws ws' e) t s := by
   rintro input _ ws out ⟨rfl, hP⟩
-  -- vendored: `TransformsTapes` is stated with run paths since cslib #1117
+  -- vendored: cslib #1117 put the original `TransformsTapes` on run paths
   obtain ⟨ws', e, hrun, hQ, hsp⟩ := transformsTapes_iff_runFrom.mp h input ws out hP
   exact ⟨1, ws', e, hrun, ⟨rfl, hQ⟩, hsp⟩
 
-/-- A `TransformsTapesAt` specification from and to the start of the input is a `TransformsTapes`
+/-- A `TransformsTapesAt` specification from and to the start of the input is a `TransformsInSpace`
 specification. -/
 theorem TransformsTapesAt.transformsTapes {tm : MultiTapeTM k Symbol State}
     {P : (input : List Symbol) → Fin (input.length + 2) → (Fin k → List Symbol) → Prop}
@@ -133,9 +134,9 @@ theorem TransformsTapesAt.transformsTapes {tm : MultiTapeTM k Symbol State}
       Fin (input.length + 2) → (Fin k → List Symbol) → List Symbol → Prop} {t s : ℕ}
     (h : TransformsTapesAt tm P Q t s)
     (hQ : ∀ input p ws p' ws' e, Q input p ws p' ws' e → p' = 1) :
-    TransformsTapes tm (fun input ws => P input 1 ws) (fun input ws ws' e => Q input 1 ws 1 ws' e)
+    TransformsInSpace tm (fun input ws => P input 1 ws) (fun input ws ws' e => Q input 1 ws 1 ws' e)
       t s := by
-  -- vendored: `TransformsTapes` is stated with run paths since cslib #1117
+  -- vendored: cslib #1117 put the original `TransformsTapes` on run paths
   refine transformsTapes_iff_runFrom.mpr fun input ws out hP => ?_
   obtain ⟨p', ws', e, hrun, hQ', hsp⟩ := h input 1 ws out hP
   obtain rfl := hQ _ _ _ _ _ _ hQ'
@@ -187,9 +188,9 @@ theorem TransformsTapesAt.seq_eq {tm₀ : MultiTapeTM k Symbol State₀}
         exact ⟨hR, hp, hws, rfl⟩) le_rfl le_rfl
 
 /-- A fixed-input tape transformation, with its cursor equalities normalized. -/
-theorem TransformsTapes.transformsTapesAt_eq {tm : MultiTapeTM k Symbol State}
+theorem TransformsInSpace.transformsTapesAt_eq {tm : MultiTapeTM k Symbol State}
     {x e : List Symbol} {ws₀ ws₁ : Fin k → List Symbol} {t s : ℕ}
-    (h : TransformsTapes tm (fun input ws => input = x ∧ ws = ws₀)
+    (h : TransformsInSpace tm (fun input ws => input = x ∧ ws = ws₀)
       (fun _ _ ws' e' => ws' = ws₁ ∧ e' = e) t s) :
     TransformsTapesAt tm (fun input p ws => input = x ∧ p.val = 1 ∧ ws = ws₀)
       (fun input _ _ p' ws' e' => input = x ∧ p'.val = 1 ∧ ws' = ws₁ ∧ e' = e) t s :=
@@ -258,14 +259,14 @@ end FreezeInput
 open FreezeInput in
 /-- A specification of `tm` on the empty input is a specification of `tm.freezeInput` at any
 position of the input head, which it keeps. -/
-theorem TransformsTapes.freezeInput {tm : MultiTapeTM k Symbol State}
+theorem TransformsInSpace.freezeInput {tm : MultiTapeTM k Symbol State}
     {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
     {Q : (input : List Symbol) → (Fin k → List Symbol) → (Fin k → List Symbol) →
-      List Symbol → Prop} {t s : ℕ} (h : TransformsTapes tm P Q t s) :
+      List Symbol → Prop} {t s : ℕ} (h : TransformsInSpace tm P Q t s) :
     TransformsTapesAt tm.freezeInput (fun _ _ ws => P [] ws)
       (fun _ p ws p' ws' e => p' = p ∧ Q [] ws ws' e) t s := by
   intro input p ws out hP
-  -- vendored: `TransformsTapes` is stated with run paths since cslib #1117
+  -- vendored: cslib #1117 put the original `TransformsTapes` on run paths
   obtain ⟨ws', e, hrun, hQ, hsp⟩ := transformsTapes_iff_runFrom.mp h [] ws out hP
   have hstart : wordsCfgAt input p (some tm.freezeInput.q₀) ws out =
       atPos p (wordsCfg [] (some tm.q₀) ws out) := rfl
@@ -278,9 +279,9 @@ theorem TransformsTapes.freezeInput {tm : MultiTapeTM k Symbol State}
 
 -- upstream: candidate
 /-- A fixed tape transformation at an unchanged cursor, with normalized equalities. -/
-theorem TransformsTapes.freezeInput_eq {tm : MultiTapeTM k Symbol State}
+theorem TransformsInSpace.freezeInput_eq {tm : MultiTapeTM k Symbol State}
     {ws₀ ws₁ : Fin k → List Symbol} {e : List Symbol} {t s : ℕ}
-    (h : TransformsTapes tm (fun _ ws => ws = ws₀) (fun _ _ ws' e' => ws' = ws₁ ∧ e' = e) t s)
+    (h : TransformsInSpace tm (fun _ ws => ws = ws₀) (fun _ _ ws' e' => ws' = ws₁ ∧ e' = e) t s)
     (x : List Symbol) (p : ℕ) :
     TransformsTapesAt tm.freezeInput (fun input p' ws => input = x ∧ p'.val = p ∧ ws = ws₀)
       (fun input _ _ p' ws' e' => input = x ∧ p'.val = p ∧ ws' = ws₁ ∧ e' = e) t s :=
@@ -391,7 +392,7 @@ theorem TransformsWords.freezeInput {tm : MultiTapeTM k Symbol State}
     {ws ws' : Fin k → List Symbol} {e : List Symbol} {t s : ℕ}
     (h : TransformsWords tm ws ws' e t s) (x : List Symbol) (p : ℕ) :
     TransformsWordsAt tm.freezeInput x p p ws ws' e t s :=
-  (TransformsTapes.freezeInput h).wordsAt (fun _ _ => rfl)
+  (TransformsInSpace.freezeInput h).wordsAt (fun _ _ => rfl)
     fun _ _ _ _ hq ⟨hq', h⟩ => ⟨by rw [hq', hq], h⟩
 
 namespace TransformsWordsAt

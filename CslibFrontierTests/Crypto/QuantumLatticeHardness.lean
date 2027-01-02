@@ -9,10 +9,13 @@ module
 
 public import CslibFrontier.Crypto.Computational.Lattice.QuantumLatticeHardness
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Prime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
+import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.QuantumCompiler
 import CslibFrontier.Crypto.Computational.Lattice.LLLPolyTime
 import CslibFrontier.Crypto.Computational.Lattice.RegevDecisionLWE
+import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumDecisionLWE
 import CslibFrontier.Foundations.Data.Nat.Asymptotics
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealizePPT
@@ -21,8 +24,9 @@ import CslibFrontier.Tactic.RealizePPT
 # Tests for Quantum Lattice Hardness and Regev Decision-LWE
 
 External `module` client verifying non-vacuity and boundary behavior of
-`Cslib.Crypto.WorstCaseQuantumSIVPHard`, `Cslib.Crypto.GapSVP.WorstCaseQuantumHard`, and
-`CslibFrontier.Crypto.Computational.Lattice.RegevDecisionLWE`:
+`Cslib.Crypto.WorstCaseQuantumSIVPHard`, `Cslib.Crypto.GapSVP.WorstCaseQuantumHard`,
+`CslibFrontier.Crypto.Computational.Lattice.RegevDecisionLWE`, and
+`CslibFrontier.Crypto.Computational.Lattice.RegevQuantumDecisionLWE`:
 
 * **Subunit-factor refutations:** both `WorstCaseQuantumSIVPHard` and
   `GapSVP.WorstCaseQuantumHard` fail at `γ = 1 / 2`.
@@ -38,8 +42,13 @@ External `module` client verifying non-vacuity and boundary behavior of
 * **Concrete polynomial-modulus prime schedule instantiation:** end-to-end instantiation of
   `primeDecisionLWE_of_worstCaseQuantumSIVPHard`,
   `primeDecisionLWE_of_gapSVP_worstCaseQuantumHard`,
-  `primeSearchLWE_of_worstCaseQuantumSIVPHard`, and
-  `primeSearchLWE_of_gapSVP_worstCaseQuantumHard` at `q κ = Cslib.bertrandPrime (2 * (κ + 2)^2)`.
+  `primeSearchLWE_of_worstCaseQuantumSIVPHard`,
+  `primeSearchLWE_of_gapSVP_worstCaseQuantumHard`,
+  `quantumPrimeDecisionLWE_of_worstCaseQuantumSIVPHard`, and
+  `quantumPrimeDecisionLWE_of_gapSVP_worstCaseQuantumHard` in the computational regime
+  `m κ = 4 * (κ + 2)`, `alphaSq κ = 1 / (κ + 2)^2`,
+  `q κ = Cslib.bertrandPrime (2 * (κ + 2)^2)`, together with concrete mid-circuit channel
+  distinguisher bridges and zero-coin solver compilation checks.
 -/
 
 public section
@@ -215,7 +224,7 @@ example {n : ℕ → ℕ} (h : GapSVP.WorstCaseQuantumHard n fun κ => ((κ + 1 
         le_self_pow₀ (by exact_mod_cast Nat.succ_pos κ |>.nat_succ_le) two_ne_zero)
   exact ⟨h'.worstCaseHard, h'.eventually_disjoint⟩
 
-/-! ### 4. End-to-End Instantiation of `RegevDecisionLWE` on a Concrete Prime Schedule -/
+/-! ### 4. Concrete Prime Schedule, Channel Bridge, and Zero-Coin Compiler Witnesses -/
 
 private def testPrimeQ (κ : ℕ) : ℕ :=
   Cslib.bertrandPrime (2 * ((κ + 2) * (κ + 2)))
@@ -223,9 +232,70 @@ private def testPrimeQ (κ : ℕ) : ℕ :=
 private instance (κ : ℕ) : Fact (Nat.Prime (testPrimeQ κ)) :=
   ⟨(Cslib.bertrandPrime_spec (B := 2 * ((κ + 2) * (κ + 2))) (by positivity)).1⟩
 
-/-- Concrete instantiation of all four `PrimeDecisionLWE` and `PrimeSearchLWE` contrapositive
-hardness theorems at `n κ = κ`, `m κ = 4 * (κ + 2)`, `q κ = testPrimeQ κ ≤ 4 * (κ + 2)^2`, and
-`alphaSq κ = 1 / (κ + 2)^2`. -/
+/-- Concrete 2-qubit+ `UniformChannelCircuitFamily` executing Hadamard, mid-circuit `.measure`,
+classically controlled `.condGate`, and `.reset` on wire `1`. -/
+private def testChannelDist : UniformChannelCircuitFamily where
+  width w := max w 2
+  ops _ :=
+    [ .unitary ⟨false, ⟨true, 0, []⟩⟩,
+      .measure 0,
+      .condGate 0 ⟨false, ⟨false, 1, []⟩⟩,
+      .reset 1 ]
+  computableInPolyTime_width := unary_max' id' (const 2)
+  computableInPolyTime_ops := const _
+  le_width w := le_max_left w 2
+  width_pos w := lt_of_lt_of_le (by decide : 0 < 2) (le_max_right w 2)
+  wellFormed w op hop := by
+    have hw : 2 ≤ max w 2 := le_max_right w 2
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl | rfl | rfl
+    · simp only [ChannelOpCode.WellFormed, PhaseGateCode.WellFormed, GateCode.WellFormed]
+      exact ⟨by omega, trivial⟩
+    · simp only [ChannelOpCode.WellFormed]; omega
+    · simp only [ChannelOpCode.WellFormed, PhaseGateCode.WellFormed, GateCode.WellFormed,
+        PhaseGateCode.qubits, GateCode.qubits]
+      exact ⟨by omega, ⟨by decide, by decide, fun i hi => by simp at hi; omega⟩, by decide⟩
+    · simp only [ChannelOpCode.WellFormed]; omega
+
+/-- Concrete zero-coin `QuantumLWESolverCircuit` for `n = 1, q = 2, g = 0, m = 1`, exercising
+`exists_uniformCircuitFamily_of_zeroCoin_quantumLWESolver`. -/
+private def trivialZeroCoinSolver :
+    QuantumLWESolverCircuit encUnary (fun _ => 1) (fun _ => 2) (fun _ => 0) (fun _ => 1) where
+  coinLen _ := 0
+  width _ := 2
+  outOff _ := 0
+  gates _ := [⟨true, 0, []⟩]
+  hcoinLen := const 0
+  hwidth := const 2
+  houtOff := const 0
+  hgates := const _
+  hin_le _ _ := by decide
+  hout_le _ _ := by decide
+  hwellFormed _ g hg := by
+    simp only [List.mem_singleton] at hg
+    subst hg
+    simp [GateCode.WellFormed]
+
+/-- Exact fixed-width `UniformCircuitFamily` compilation witness for `trivialZeroCoinSolver` and
+decision-law agreement for `testChannelDist`. -/
+private theorem witness_channel_bridge_and_zeroCoin_compiler :
+    NativeQuantum.test
+        (UniformOracleCircuitFamily.ofCircuitFamily testChannelDist.toCircuitFamily)
+        1 [true, false] =
+      PrimeLWE.channelDistinguisherLaw testChannelDist 1 [true, false] ∧
+    ∃ F : UniformCircuitFamily,
+      quantumTorusLWESolverPMF F 2 1 2 0 1 [([1], 0)] =
+        trivialZeroCoinSolver.evalPMF 2 [([1], 0)] := by
+  obtain ⟨F, hF⟩ := PrimeLWE.exists_uniformCircuitFamily_of_zeroCoin_quantumLWESolver
+    (const 1) (const 2) (const 1) trivialZeroCoinSolver (fun _ => rfl)
+  exact ⟨by rw [PrimeLWE.nativeQuantum_test_ofCircuitFamily,
+      PrimeLWE.channelDistinguisherLaw_eq_toCircuitFamily], ⟨F, hF 2 [([1], 0)]⟩⟩
+
+/-- Concrete instantiation of all six classical and post-quantum `PrimeDecisionLWE`,
+`PrimeSearchLWE`, and `QuantumPrimeDecisionLWE` contrapositive hardness theorems in the
+computational regime `n κ = κ`, `m κ = 4 * (κ + 2)`, `q κ = testPrimeQ κ ≤ 4 * (κ + 2)^2`, and
+`alphaSq κ = 1 / (κ + 2)^2`, together with `negligible_uniformCircuitFamily` and
+`negligible_channelCircuitFamily` on `testChannelDist`. -/
 private theorem test_regevDecisionLWE_concrete_schedule
     (hSIVP : WorstCaseQuantumSIVPHard id
       fun κ => (κ : ℝ) * ((κ : ℝ) + 2) * Real.log ((κ : ℝ) + 2))
@@ -235,7 +305,18 @@ private theorem test_regevDecisionLWE_concrete_schedule
     let noise : (κ : ℕ) → PMF (ZMod (testPrimeQ κ)) :=
       fun κ => roundedGaussian (testPrimeQ κ) √(alphaSq κ : ℝ)
     PrimeLWE.PrimeDecisionLWE id m testPrimeQ noise ∧
-    PrimeLWE.PrimeSearchLWE id m testPrimeQ noise := by
+    PrimeLWE.PrimeSearchLWE id m testPrimeQ noise ∧
+    PrimeLWE.QuantumPrimeDecisionLWE id m testPrimeQ noise ∧
+    Negligible (fun κ => Game.advantage
+      ((PrimeLWE.realEnsemble id m testPrimeQ noise κ).bind
+        (PrimeLWE.quantumDistinguisherLaw testChannelDist.toCircuitFamily κ))
+      ((PrimeLWE.uniformEnsemble id m testPrimeQ κ).bind
+        (PrimeLWE.quantumDistinguisherLaw testChannelDist.toCircuitFamily κ))) ∧
+    Negligible (fun κ => Game.advantage
+      ((PrimeLWE.realEnsemble id m testPrimeQ noise κ).bind
+        (PrimeLWE.channelDistinguisherLaw testChannelDist κ))
+      ((PrimeLWE.uniformEnsemble id m testPrimeQ κ).bind
+        (PrimeLWE.channelDistinguisherLaw testChannelDist κ))) := by
   intro m alphaSq noise
   have hk2 : ComputableInPolyTime (fun κ => κ + 2) encUnary encUnary := by realize_ppt
   have _ : ComputableInPolyTime (fun κ => ((κ + 2 : ℕ) : ℚ)) encUnary encRat :=
@@ -248,11 +329,7 @@ private theorem test_regevDecisionLWE_concrete_schedule
     (Nat.eventually_add_mul_log_add_le 0 c 1 Nat.one_lt_two).mono fun _ h => by
       simpa only [zero_add, id_eq] using h
   have hsqrt (κ : ℕ) : √((alphaSq κ : ℚ) : ℝ) = 1 / ((κ : ℝ) + 2) := by
-    have heq : ((alphaSq κ : ℚ) : ℝ) = 1 / ((κ : ℝ) + 2) ^ 2 := by
-      dsimp [alphaSq]
-      push_cast
-      rfl
-    rw [heq, Real.sqrt_div zero_le_one, Real.sqrt_one, Real.sqrt_sq (by positivity)]
+    simp [alphaSq, Real.sqrt_sq (by positivity : (0 : ℝ) ≤ (κ : ℝ) + 2)]
   have hα : ∀ᶠ κ in atTop, alphaSq κ ≤ 1 := Eventually.of_forall fun κ =>
     div_le_one_of_le₀ (by
       have h2 : (2 : ℚ) ≤ ((κ + 2 : ℕ) : ℚ) := by exact_mod_cast (by omega : 2 ≤ κ + 2)
@@ -288,9 +365,16 @@ private theorem test_regevDecisionLWE_concrete_schedule
     hγ_gap hGap
   have _ := primeSearchLWE_of_worstCaseQuantumSIVPHard id' (unary_to_binary.comp' hq_pt) hm_pt
     hα_pt hn_grow hα hαq hγ_sivp hSIVP
+  have hQGap := quantumPrimeDecisionLWE_of_gapSVP_worstCaseQuantumHard id' hq_pt hm_pt hα_pt hn_grow
+    hα hαq hγ_gap hGap
+  have hQSIVP := quantumPrimeDecisionLWE_of_worstCaseQuantumSIVPHard id' hq_pt hm_pt hα_pt hn_grow
+    hα hαq hγ_sivp hSIVP
   exact ⟨primeDecisionLWE_of_worstCaseQuantumSIVPHard id' hq_pt hm_pt hα_pt hn_grow hα hαq
       hγ_sivp hSIVP,
     primeSearchLWE_of_gapSVP_worstCaseQuantumHard id' (unary_to_binary.comp' hq_pt) hm_pt hα_pt
-      hn_grow hα hαq hγ_gap hGap⟩
+      hn_grow hα hαq hγ_gap hGap,
+    hQSIVP,
+    hQGap.negligible_uniformCircuitFamily testChannelDist.toCircuitFamily,
+    hQSIVP.negligible_channelCircuitFamily testChannelDist⟩
 
 end CslibFrontierTests.Crypto.QuantumLatticeHardness

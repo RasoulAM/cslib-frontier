@@ -1199,7 +1199,7 @@ private theorem globalReduction_comp_init_mem_support
   refine OracleComp.mem_supportWith_bind_iff.mpr
     ⟨_, (OracleComp.mem_supportWith_pi_iff (fun _ => Set.univ) _ _).mpr fun j => ?_,
       OracleComp.mem_supportWith_bind_iff.mpr
-        ⟨u, by cases u; exact Set.mem_singleton _, Set.mem_singleton _⟩⟩
+        ⟨u, by cases u; exact Set.mem_singleton_self _, Set.mem_singleton_self _⟩⟩
   by_cases hj : j = j₀
   · subst hj; simpa using ht'
   · rcases OracleComp.mem_supportWith_map_iff.mp (by simpa [hj] using hr'' j) with ⟨s, hs, hseq⟩

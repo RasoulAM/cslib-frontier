@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.IndependentSetCliqueGap
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
@@ -29,6 +30,9 @@ The Independent Set search bound uses the existing vertex-mask verifier to check
 subset and tests its cardinality against a rational fraction of the decision target. Graph
 complementation then transfers the search bound to Clique without changing the vertex mask.
 
+The perfect-completeness Max-E3SAT gap gives soundness arbitrarily close to `7/8` with a
+gap-dependent range of positive powers.
+
 ## Main definitions
 
 * `Cslib.Complexity.ApproximatesIndependentSetInPowerExpTime`: the bound for returning a mask
@@ -43,10 +47,18 @@ complementation then transfers the search bound to Clique without changing the v
 * `Cslib.Complexity.independentSet_approximation_power_lower_bounds`: the Independent Set search
   bounds with the same size parameter.
 * `Cslib.Complexity.clique_approximation_power_lower_bounds`: the corresponding Clique bounds.
+* `Cslib.Complexity.exists_gapIndependentSet_power_lower_bounds` and
+  `Cslib.Complexity.exists_gapClique_power_lower_bounds`: stronger decision bounds approaching
+  soundness `7/8`.
+* `Cslib.Complexity.exists_independentSet_approximation_power_lower_bounds` and
+  `Cslib.Complexity.exists_clique_approximation_power_lower_bounds`: the corresponding search
+  bounds for retaining any fraction greater than `7/8`.
 
 ## References
 
 * [R. M. Karp, *Reducibility among combinatorial problems*][Karp1972], p. 97, for the formula graph.
+* [J. Håstad, *Some optimal inapproximability results*][Hastad2001], Theorem 6.5, for the
+  perfect-completeness Max-E3SAT gap.
 * [MIT Hardness Group, *ETH is Dead, Long Live SH*][MITHardnessGroup2026SH], v2, Corollary 5.1
   and Theorem 7.1(b), for the Max-3SAT gap and its randomized transfer framework.
 -/
@@ -57,21 +69,32 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM
 
-private theorem exists_linear_vertex_reduction_to_gapIndependentSet {s : ℝ} (hs : s < 1) :
-    ∃ f : CNF ℕ → IndependentSetInstance,
-      ComputableInPolyTime f encCNF encIndependentSetInstance ∧
-      Set.MapsTo f (GapThreeSAT s).yes (GapIndependentSet s).yes ∧
-      Set.MapsTo f (GapThreeSAT s).no (GapIndependentSet s).no ∧
-      ∀ φ, (f φ).graph.vertices.length ≤ 3 * φ.length := by
+private theorem gapIndependentSet_bounds_of_gap {Q : PromiseProblem (CNF ℕ)} {s p : ℝ}
+    (hs : s < 1) (hp : 0 ≤ p) (hyes : Q.yes ⊆ (GapThreeSAT s).yes)
+    (hno : Q.no ⊆ (GapThreeSAT s).no)
+    (hsource : (SH → ¬SolvesWithErrorInPowerExpTime Q encCNF ErrorModel.deterministic
+        List.length p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime Q encCNF ErrorModel.bounded List.length p)) :
+    (SH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance
+      ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance
+      ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
   obtain ⟨f, hf, hwidth, hlen⟩ := SAT.exists_widthThree_toIndependentSet
   obtain ⟨hy, hn⟩ := SAT.mapsTo_toIndependentSet_gap hs
-  refine ⟨f, hf, ?_, ?_, hlen⟩
-  · intro φ hφ
-    rw [hwidth φ (yes_GapThreeSAT (s := s) ▸ hφ).1]
-    exact hy hφ
-  · intro φ hφ
-    rw [hwidth φ ((mem_no_GapThreeSAT hs).mp hφ).1]
-    exact hn hφ
+  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime (GapIndependentSet s)
+      encIndependentSetInstance E (fun x => x.graph.vertices.length) p) :
+      SolvesWithErrorInPowerExpTime Q encCNF E List.length p := by
+    refine h.of_polyTime_linear_promiseReduction hf ?_ ?_ (K := 3)
+      (fun φ => (hlen φ).trans (Nat.le_add_right _ _)) hp
+    · intro φ hφ
+      have hφ' := hyes hφ
+      rw [hwidth φ (yes_GapThreeSAT (s := s) ▸ hφ').1]
+      exact hy hφ'
+    · intro φ hφ
+      have hφ' := hno hφ
+      rw [hwidth φ ((mem_no_GapThreeSAT hs).mp hφ').1]
+      exact hn hφ'
+  exact ⟨fun hSH h => hsource.1 hSH (pullback h), fun hrSH h => hsource.2 hrSH (pullback h)⟩
 
 /-- Under SH or randomized SH, gap Independent Set at the wrapped de Bruijn soundness has no
 deterministic or bounded-error solver, respectively, at any positive power below one in the
@@ -80,24 +103,65 @@ theorem gapIndependentSet_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1
     (SH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet (1 - 1 / (3 * 2 ^ 77)))
       encIndependentSetInstance ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet (1 - 1 / (3 * 2 ^ 77)))
-      encIndependentSetInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
-  obtain ⟨f, hf, hy, hn, hlen⟩ := exists_linear_vertex_reduction_to_gapIndependentSet
-    (show (1 - 1 / (3 * 2 ^ 77) : ℝ) < 1 by norm_num)
-  exact gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3) hf hy hn
-    (fun φ => (hlen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))) hp hp'
+      encIndependentSetInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) :=
+  gapIndependentSet_bounds_of_gap (by norm_num) hp.le (Set.Subset.rfl) (Set.Subset.rfl)
+    (gapThreeSAT_power_lower_bounds hp hp')
+
+/-- For each `ε ∈ (0, 1/8)`, gap Independent Set at soundness `7/8 + ε` has deterministic
+and bounded-error bounds under SH and randomized SH, respectively. One positive integer `d`
+works for every power `0 < p < 1/d` of the declared vertex count. -/
+theorem exists_gapIndependentSet_power_lower_bounds {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet (7 / 8 + ε))
+        encIndependentSetInstance ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet (7 / 8 + ε))
+        encIndependentSetInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
+  have hs : (7 / 8 + ε : ℝ) < 1 := by linarith
+  obtain ⟨d, hd, hlower⟩ := exists_gapExactThreeSAT_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => gapIndependentSet_bounds_of_gap
+    (Q := GapExactThreeSAT (7 / 8 + ε)) hs hp.le
+    (fun _ h => h.1) (fun _ h => h.1) (hlower p hp hdp)⟩
+
+private theorem gapClique_bounds_of_independentSet {s p : ℝ} (hp : 0 ≤ p)
+    (hsource :
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance
+        ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance
+        ErrorModel.bounded (fun x => x.graph.vertices.length) p)) :
+    (SH → ¬SolvesWithErrorInPowerExpTime (GapClique s) encCliqueInstance ErrorModel.deterministic
+      (fun x => x.graph.vertices.length) p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime (GapClique s) encCliqueInstance ErrorModel.bounded
+      (fun x => x.graph.vertices.length) p) := by
+  obtain ⟨hy, hn⟩ := mapsTo_independentSetToClique_gap (s := s)
+  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime (GapClique s)
+      encCliqueInstance E (fun x => x.graph.vertices.length) p) :
+      SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance E
+        (fun x => x.graph.vertices.length) p :=
+    h.of_polyTime_linear_promiseReduction computableInPolyTime_independentSetToClique hy hn
+      (K := 1) (fun x => by
+        change x.graph.vertices.length ≤ 1 * x.graph.vertices.length + 1
+        rw [one_mul]
+        exact Nat.le_add_right _ 1) hp
+  exact ⟨fun hSH h => hsource.1 hSH (pullback h), fun hrSH h => hsource.2 hrSH (pullback h)⟩
 
 /-- The same vertex-count bounds hold for gap Clique, using the complement of the formula graph. -/
 theorem gapClique_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬SolvesWithErrorInPowerExpTime (GapClique (1 - 1 / (3 * 2 ^ 77)))
       encCliqueInstance ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (GapClique (1 - 1 / (3 * 2 ^ 77)))
-      encCliqueInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
-  obtain ⟨f, hf, hy, hn, hlen⟩ := exists_linear_vertex_reduction_to_gapIndependentSet
-    (show (1 - 1 / (3 * 2 ^ 77) : ℝ) < 1 by norm_num)
-  obtain ⟨hcy, hcn⟩ := mapsTo_independentSetToClique_gap (s := 1 - 1 / (3 * 2 ^ 77))
-  exact gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3)
-    (computableInPolyTime_independentSetToClique.comp hf) (hcy.comp hy) (hcn.comp hn)
-    (fun φ => (hlen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))) hp hp'
+      encCliqueInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) :=
+  gapClique_bounds_of_independentSet hp.le (gapIndependentSet_power_lower_bounds hp hp')
+
+/-- Graph complementation transfers the sharp Independent Set gap to Clique with the same
+soundness, vertex count, and range of exponent powers. -/
+theorem exists_gapClique_power_lower_bounds {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapClique (7 / 8 + ε)) encCliqueInstance
+        ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapClique (7 / 8 + ε)) encCliqueInstance
+        ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
+  obtain ⟨d, hd, hlower⟩ := exists_gapIndependentSet_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => gapClique_bounds_of_independentSet hp.le (hlower p hp hdp)⟩
 
 /-- Given a graph, return a vertex mask selecting an independent set of at least fraction `ρ`
 of the maximum size. The clock measures declared vertex entries, includes seed preparation,
@@ -174,16 +238,44 @@ private theorem ApproximatesIndependentSetInPowerExpTime.solves_gap {s ρ p : �
     exact (not_le_of_gt (mul_lt_mul_of_pos_right hlow hm))
       (((hscore _ _).1 (of_decide_eq_true htest)).trans ((Nat.cast_le.mpr hv).trans hval))
 
+private theorem independentSet_approximation_bounds_of_gap {s ρ p : ℝ} (hs : 0 ≤ s)
+    (hgap : s < ρ)
+    (hsource :
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance
+        ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance
+        ErrorModel.bounded (fun x => x.graph.vertices.length) p)) :
+    (SH → ¬ApproximatesIndependentSetInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesIndependentSetInPowerExpTime ρ (1 / 3) p) :=
+  ⟨fun hSH h => hsource.1 hSH (h.solves_gap hs hgap),
+    fun hrSH h => hsource.2 hrSH (h.solves_gap hs hgap)⟩
+
 /-- Under SH or randomized SH, deterministic or bounded-error algorithms, respectively, cannot
 return an independent set retaining a fraction `ρ > 1 - 1 / (3 * 2 ^ 77)` of the optimum at any
 fixed positive exponent power below one in the number of declared vertex entries. -/
 theorem independentSet_approximation_power_lower_bounds {ρ p : ℝ}
     (hρ : 1 - 1 / (3 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬ApproximatesIndependentSetInPowerExpTime ρ 0 p) ∧
-    (rSH → ¬ApproximatesIndependentSetInPowerExpTime ρ (1 / 3) p) := by
-  obtain ⟨hdet, hrand⟩ := gapIndependentSet_power_lower_bounds hp hp'
-  exact ⟨fun hSH h => hdet hSH (h.solves_gap (by norm_num) hρ),
-    fun hSH h => hrand hSH (h.solves_gap (by norm_num) hρ)⟩
+    (rSH → ¬ApproximatesIndependentSetInPowerExpTime ρ (1 / 3) p) :=
+  independentSet_approximation_bounds_of_gap (by norm_num) hρ
+    (gapIndependentSet_power_lower_bounds hp hp')
+
+/-- For each retained fraction `ρ > 7/8`, some positive integer `d` gives deterministic and
+bounded-error lower bounds under SH and randomized SH for returning a `ρ`-approximate
+independent set at every power `0 < p < 1/d` of the declared vertex count. -/
+theorem exists_independentSet_approximation_power_lower_bounds {ρ : ℝ} (hρ : 7 / 8 < ρ) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesIndependentSetInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesIndependentSetInPowerExpTime ρ (1 / 3) p) := by
+  let ε := min (1 / 16 : ℝ) ((ρ - 7 / 8) / 2)
+  have hε : 0 < ε := lt_min (by norm_num) (div_pos (sub_pos.mpr hρ) (by norm_num))
+  have hε1 : ε < 1 / 8 := (min_le_left _ _).trans_lt (by norm_num)
+  have hgap : 7 / 8 + ε < ρ := by
+    have hεle : ε ≤ (ρ - 7 / 8) / 2 := min_le_right _ _
+    linarith
+  obtain ⟨d, hd, hlower⟩ := exists_gapIndependentSet_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => independentSet_approximation_bounds_of_gap
+    (by positivity) hgap (hlower p hp hdp)⟩
 
 /-- Given a graph, return a vertex mask selecting a clique of at least fraction `ρ` of the
 maximum size. The clock measures declared vertex entries, includes seed preparation and allows
@@ -218,15 +310,31 @@ private theorem ApproximatesCliqueInPowerExpTime.approximatesIndependentSet {ρ 
   simpa only [ApproximatesIndependentSetInPowerExpTime, Set.preimage_univ, cliqueVerifier_compl_iff,
     Graph.cliqueNum_compl] using hsearch
 
+private theorem clique_approximation_bounds_of_independentSet {ρ p : ℝ}
+    (hsource : (SH → ¬ApproximatesIndependentSetInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesIndependentSetInPowerExpTime ρ (1 / 3) p)) :
+    (SH → ¬ApproximatesCliqueInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesCliqueInPowerExpTime ρ (1 / 3) p) :=
+  ⟨fun hSH h => hsource.1 hSH h.approximatesIndependentSet,
+    fun hrSH h => hsource.2 hrSH h.approximatesIndependentSet⟩
+
 /-- Under SH or randomized SH, deterministic or bounded-error algorithms, respectively, cannot
 return a clique retaining a fraction `ρ > 1 - 1 / (3 * 2 ^ 77)` of the optimum at any fixed
 positive exponent power below one in the number of declared vertex entries. -/
 theorem clique_approximation_power_lower_bounds {ρ p : ℝ}
     (hρ : 1 - 1 / (3 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬ApproximatesCliqueInPowerExpTime ρ 0 p) ∧
-    (rSH → ¬ApproximatesCliqueInPowerExpTime ρ (1 / 3) p) := by
-  obtain ⟨hdet, hrand⟩ := independentSet_approximation_power_lower_bounds hρ hp hp'
-  exact ⟨fun hSH h => hdet hSH h.approximatesIndependentSet,
-    fun hSH h => hrand hSH h.approximatesIndependentSet⟩
+    (rSH → ¬ApproximatesCliqueInPowerExpTime ρ (1 / 3) p) :=
+  clique_approximation_bounds_of_independentSet (independentSet_approximation_power_lower_bounds
+    hρ hp hp')
+
+/-- The sharp Independent Set search bounds transfer to Clique through graph complementation,
+with the same retained fraction `ρ > 7/8` and gap-dependent range of powers. -/
+theorem exists_clique_approximation_power_lower_bounds {ρ : ℝ} (hρ : 7 / 8 < ρ) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesCliqueInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesCliqueInPowerExpTime ρ (1 / 3) p) := by
+  obtain ⟨d, hd, hlower⟩ := exists_independentSet_approximation_power_lower_bounds hρ
+  exact ⟨d, hd, fun p hp hdp => clique_approximation_bounds_of_independentSet (hlower p hp hdp)⟩
 
 end Cslib.Complexity

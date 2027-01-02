@@ -330,16 +330,17 @@ private theorem advantage_bind_sampleExpBits_pair_le (n : ℕ) (d : F.Desc)
   return ⟨aBits, r₀Bits, s₀Bits, r₁Bits, s₁Bits⟩
 
 /-- Replacing the five projected `ZMod (F.order d)` residues of `sampleDDHOTSenderBitCoins n d`
-with five exact uniform draws (`sampleDDHOTSenderCoins`) changes `Game.advantage` by at most
-`5 / 2 ^ n`. -/
+with five exact uniform draws (`sampleDDHOTSenderCoinsWith (ProbComp.uniform (ZMod (F.order d)))`)
+changes `Game.advantage` by at most `5 / 2 ^ n`. -/
 theorem advantage_bind_sampleDDHOTSenderBitCoins_le (n : ℕ) (d : F.Desc)
     (k : DDHOTSenderCoins (F.order d) → Game) :
     Game.advantage
       ((ProbComp.eval (F.sampleDDHOTSenderBitCoins n d)).bind fun raw₀ =>
         k (raw₀.toSenderCoins (F.order d)))
-      ((ProbComp.eval (sampleDDHOTSenderCoins (F.order d))).bind k) ≤ 5 / 2 ^ n := by
+      ((ProbComp.eval (sampleDDHOTSenderCoinsWith (ProbComp.uniform (ZMod (F.order d))))).bind k) ≤
+      5 / 2 ^ n := by
   have h := F.advantage_bind_iid_sampleExpBits_le n d 5 fun v => k ⟨v 0, v 1, v 2, v 3, v 4⟩
-  simp only [sampleDDHOTSenderBitCoins, DDHOTSenderBitCoins.toSenderCoins, sampleDDHOTSenderCoins,
+  simp only [sampleDDHOTSenderBitCoins, DDHOTSenderBitCoins.toSenderCoins,
     sampleDDHOTSenderCoinsWith, PMF.iid, ProbComp.eval_uniform, pmf_norm, Nat.cast_ofNat] at h ⊢
   exact h
 

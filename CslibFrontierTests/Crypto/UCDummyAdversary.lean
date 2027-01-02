@@ -884,7 +884,7 @@ private theorem not_steady_replyRetainAdv {NetQ NetR CQ CR : Type}
       · exact (WordInterface.net net).mem_support_lowerWith_query q₀ (rawOf k) rcap
           (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, rcap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ rcap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>

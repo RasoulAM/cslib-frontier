@@ -13,8 +13,8 @@ public import Mathlib.Algebra.MvPolynomial.Equiv
 public import Mathlib.Algebra.MvPolynomial.PDeriv
 public import Mathlib.Algebra.Polynomial.AlgebraMap
 public import Mathlib.Algebra.Polynomial.BigOperators
+import CslibFrontier.Foundations.Data.MvPolynomial.Derivation
 import CslibFrontier.Tactic.NatDegree
-import CslibFrontier.Tactic.SumRing
 import CslibFrontier.Tactic.TotalDegree
 
 /-!
@@ -191,16 +191,7 @@ theorem eval_polynomial_aeval (g : τ → Polynomial R) (P : MvPolynomial τ R) 
 /-- **Chain rule** for formal partial derivatives under polynomial substitution. -/
 theorem pderiv_aeval [Fintype τ] (L : τ → MvPolynomial σ R) (p : MvPolynomial τ R) (i : σ) :
     pderiv i (aeval L p) = ∑ k, aeval L (pderiv k p) * pderiv i (L k) := by
-  classical
-  induction p using MvPolynomial.induction_on with
-  | C a => simp
-  | add p q hp hq =>
-    simp only [map_add, hp, hq, add_mul, Finset.sum_add_distrib]
-  | mul_X p k hp =>
-    have hk : ∑ l, aeval L (pderiv l (X k : MvPolynomial τ R)) * pderiv i (L l) =
-        pderiv i (L k) := by
-      simp [pderiv_X, Pi.single_apply]
-    rw [map_mul, aeval_X, pderiv_mul, hp, ← hk]
-    sum_ring [pderiv_mul, map_add, map_mul, aeval_X]
+  simpa only [smul_eq_mul] using
+    derivation_aeval_eq_sum (pderiv i) L Finset.univ p (Finset.subset_univ _)
 
 end Cslib.ForMathlib.MvPolynomial

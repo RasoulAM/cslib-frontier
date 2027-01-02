@@ -254,17 +254,13 @@ theorem isVectorRelation_of_blindOrBase (d : F.Desc) {k : ℕ}
   have hlen : w.length = 2 * 2 ^ k + 2 := by
     rw [List.length_append, hlenab, show tail.length = 2 by cases isBase <;> rfl]
   have hget1 (i : Fin (2 ^ k)) : w.getD i.val 0 = (dec.a i).val := by
-    rw [show w = dec.toWord.a ++ (dec.toWord.b ++ tail) from List.append_assoc ..,
-      List.getD_eq_getElem?_getD,
-      List.getElem?_append_left (by simp [IPABasisDecomp.toWord, i.isLt])]
-    simp [IPABasisDecomp.toWord, i.isLt]
+    simp [w, ab, List.append_assoc, List.getD_eq_getElem?_getD,
+      List.getElem?_append_left, IPABasisDecomp.toWord, i.isLt]
   have hget2 (i : Fin (2 ^ k)) : w.getD (2 ^ k + i.val) 0 = (dec.b i).val := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by simp [ab, IPABasisDecomp.toWord]),
-      List.getElem?_append_right (by simp [IPABasisDecomp.toWord])]
-    simp [IPABasisDecomp.toWord, i.isLt]
+    simp [w, ab, List.getD_eq_getElem?_getD, List.getElem?_append_left,
+      List.getElem?_append_right, IPABasisDecomp.toWord, i.isLt]
   have h0 : w.getD (2 * 2 ^ k) 0 = tail.getD 0 0 := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_append_right hlenab.le, hlenab, Nat.sub_self,
-      ← List.getD_eq_getElem?_getD]
+    simp [w, List.getD_eq_getElem?_getD, List.getElem?_append_right hlenab.le, hlenab]
   have h1 : w.getD (2 * 2 ^ k + 1) 0 = tail.getD 1 0 := by
     rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega), hlenab,
       Nat.add_sub_cancel_left, ← List.getD_eq_getElem?_getD]
@@ -274,19 +270,23 @@ theorem isVectorRelation_of_blindOrBase (d : F.Desc) {k : ℕ}
       simpa only [ne_eq, IPABasisDecomp.mk.injEq, not_and_or] using hne
     rcases hne' with ha | hb | hz
     · obtain ⟨i, hi⟩ := Function.ne_iff.mp ha
-      exact ⟨⟨i.val, by omega⟩, by
-        simpa only [hget1 i, ZMod.natCast_zmod_val, Pi.zero_apply] using hi⟩
+      exact ⟨⟨i.val, by omega⟩, (hget1 i).symm ▸ ZMod.natCast_zmod_val (dec.a i) ▸ hi⟩
     · obtain ⟨i, hi⟩ := Function.ne_iff.mp hb
-      exact ⟨⟨2 ^ k + i.val, by omega⟩, by
-        simpa only [hget2 i, ZMod.natCast_zmod_val, Pi.zero_apply] using hi⟩
+      exact ⟨⟨2 ^ k + i.val, by omega⟩, (hget2 i).symm ▸ ZMod.natCast_zmod_val (dec.b i) ▸ hi⟩
     · cases isBase
-      · exact ⟨⟨2 * 2 ^ k, by omega⟩, by
-          simpa only [h0, tail, Bool.false_eq_true, ↓reduceIte, List.getD_cons_zero,
-            IPABasisDecomp.toWord, ZMod.natCast_zmod_val] using hz⟩
-      · exact ⟨⟨2 * 2 ^ k + 1, by omega⟩, by
-          simpa only [h1, tail, ↓reduceIte, List.getD_cons_succ, List.getD_cons_zero,
-            IPABasisDecomp.toWord, ZMod.natCast_zmod_val] using hz⟩
-  refine ⟨hlen, Or.inr hnontriv, ?_⟩
+      · exact ⟨⟨2 * 2 ^ k, by omega⟩, by simpa only [h0, tail, Bool.false_eq_true, ↓reduceIte,
+          List.getD_cons_zero, IPABasisDecomp.toWord, ZMod.natCast_zmod_val] using hz⟩
+      · exact ⟨⟨2 * 2 ^ k + 1, by omega⟩, by simpa only [h1, tail, ↓reduceIte, List.getD_cons_succ,
+          List.getD_cons_zero, IPABasisDecomp.toWord, ZMod.natCast_zmod_val] using hz⟩
+  have hbound : ∀ c ∈ w, c < F.order d := fun c hc => by
+    simp only [w, ab, List.mem_append] at hc
+    rcases hc with (ha | hb) | ht
+    · exact (List.mem_ofFn.mp ha).choose_spec ▸ ZMod.val_lt _
+    · exact (List.mem_ofFn.mp hb).choose_spec ▸ ZMod.val_lt _
+    · cases isBase <;> simp only [tail, Bool.false_eq_true, ↓reduceIte, List.mem_cons,
+        List.not_mem_nil, or_false] at ht <;>
+        rcases ht with rfl | rfl <;> first | exact ZMod.val_lt _ | exact (F.prime_order d).pos
+  refine ⟨hlen, (F.prime_order d).pos, hbound, Or.inr hnontriv, ?_⟩
   rw [Fin.sum_univ_castSucc, Fin.sum_univ_castSucc]
   simp only [Nat.cast_zero, zero_smul, zero_add, Fin.val_castSucc, Fin.val_last]
   have hsplit : ∑ i : Fin (2 * 2 ^ k),
@@ -330,7 +330,15 @@ theorem isVectorRelation_of_collision (d : F.Desc) {k : ℕ}
     · have hγ : γ₀ - γ₁ ≠ 0 := sub_ne_zero.mpr fun h => hne (Prod.ext hv h)
       exact Or.inr ⟨⟨2 * 2 ^ k, by omega⟩, by simpa only [hg1, ZMod.natCast_zmod_val] using hγ⟩
     · exact Or.inl (by simpa only [ZMod.natCast_zmod_val] using sub_ne_zero.mpr hv)
-  refine ⟨hlen, hnz, ?_⟩
+  have hbound : ∀ c ∈ List.replicate (2 * 2 ^ k) 0 ++ [(γ₀ - γ₁).val, 0], c < F.order d := by
+    intro c hc
+    simp only [List.mem_append, List.mem_replicate, List.mem_cons, List.not_mem_nil,
+      or_false] at hc
+    rcases hc with ⟨_, rfl⟩ | rfl | rfl
+    · exact (F.prime_order d).pos
+    · exact ZMod.val_lt _
+    · exact (F.prime_order d).pos
+  refine ⟨hlen, ZMod.val_lt _, hbound, hnz, ?_⟩
   rw [ZMod.natCast_zmod_val, Fin.sum_univ_castSucc, Fin.sum_univ_castSucc]
   simp only [Fin.val_castSucc, Fin.val_last]
   have hzero : ∑ i : Fin (2 * 2 ^ k),

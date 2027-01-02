@@ -1,0 +1,9 @@
+#!/bin/sh
+# Use the checkout's pinned Lean, including when invoked from another directory.
+set -eu
+cd "$(dirname "$0")"
+if ! command -v lean >/dev/null 2>&1; then
+  echo 'Install Lean with elan from https://lean-lang.org/install/ or start in README.md.' >&2
+  exit 1
+fi
+exec lean --run scripts/Frontier.lean "$@"

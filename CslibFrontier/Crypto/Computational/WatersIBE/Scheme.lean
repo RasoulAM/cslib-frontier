@@ -8,8 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.DiffieHellman
+public import CslibFrontier.Crypto.Computational.DiscreteLog.CanonicalMembership
 public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
-public import CslibFrontier.Crypto.Computational.Pairing
+public import CslibFrontier.Crypto.Computational.Pairing.Decodable
 public import CslibFrontier.Crypto.Encoding
 public import CslibFrontier.Languages.Probabilistic.Repeat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
@@ -59,9 +60,11 @@ with master public key `(α • g₁, β • g₀, u'_0, u₀, u'_1, u₁)` and 
 
 * `Cslib.Crypto.WatersIBE.watersTypedIBE_correct`: unconditional `IBE.Correct` for
   `watersTypedIBE`.
-* `Cslib.Crypto.WatersIBE.watersDecryptEncoded_encode`,
-  `Cslib.Crypto.WatersIBE.watersDecryptEncoded_eq_none_of_isEmpty`: canonical refinement and empty-
-  input rejection for `watersDecryptEncoded`.
+* `Cslib.Crypto.WatersIBE.watersDecryptEncoded_eq_some_iff`,
+  `Cslib.Crypto.WatersIBE.watersDecryptEncoded_encode`,
+  `Cslib.Crypto.WatersIBE.watersDecryptEncoded_eq_none_of_isEmpty`,
+  `Cslib.Crypto.WatersIBE.watersDecryptWord_eq_some_iff`: canonical subgroup/framing
+  characterizations, canonical refinement, and empty-input rejection for word-level decryption.
 * `Cslib.Crypto.WatersIBE.decrypt_watersEncryptEncoded`,
   `Cslib.Crypto.WatersIBE.decrypt_watersEncryptBit`,
   `Cslib.Crypto.WatersIBE.decrypt_watersEncryptWord`: in-domain word-level decryption correctness.
@@ -87,10 +90,14 @@ with master public key `(α • g₁, β • g₀, u'_0, u₀, u'_1, u₁)` and 
 * **Approximate exponent sampling:** setup, key extraction, and encryption draw exponents via
   `P.G₀.sampleExp n d`, which is within `1 / 2 ^ n` statistical distance of uniform on `ZMod q`
   (including `0 mod q`), rather than exact uniform sampling.
-* **Fixed-length bitstring identities and message encoding:** identities are length-`ℓ n`
-  bitstrings (wrong-length identities are rejected with `[]` / `none`), `watersEncodedIBE` checks
-  messages via an explicit `isElemT` predicate, and `watersWordIBE` encrypts arbitrary `List Bool`
-  messages bitwise via `0` vs `P.GT.generator`.
+* **Fixed-length bitstring identities, message encoding, and decrypt validation:** identities are
+  length-`ℓ n` bitstrings (wrong-length identities are rejected with `[]` / `none`),
+  `watersEncodedIBE` checks challenge messages via an explicit `isElemT` predicate, `watersWordIBE`
+  encrypts arbitrary `List Bool` messages bitwise via `0` vs `P.GT.generator`, and the word-level
+  decryptors (`watersDecryptEncoded`, `watersDecryptBit`, `watersDecryptWord`) take a
+  `BiDecodablePairingGroupFamily` and a `CanonicalElemMembership P.GT.toFamily` to enforce
+  canonical `packSK` / `packCT` / `encList` framing together with `G₀`, `G₁`, and `G_T` subgroup
+  membership.
 
 ## References
 
@@ -397,6 +404,7 @@ def mskSecretWord (msk : List Bool) : List Bool := undelimit msk
 def mskUZero (msk : List Bool) : List (List Bool) := frames (dropDelimited msk)
 
 /-- Pack a Waters identity secret key `(d1, d2)` into a non-empty bit word. -/
+@[expose]
 def packSK (d1 d2 : List Bool) : List Bool := encProd encBits encBits (d1, d2)
 
 private def skD1Word (sk : List Bool) : List Bool := undelimit sk
@@ -585,24 +593,121 @@ noncomputable def watersEncryptEncoded (P : PairingGroupFamily) (d : ℕ → P.G
   else
     return []
 
-/-- Deterministic word-level Waters decryption for target-group-encoded messages: rejects empty
-(wrong-length-identity) keys or ciphertexts and otherwise returns `some (c₀ - e(d₁, c₁) + e(d₂,
-c₂))` using `PrimeOrderGroupFamily.wordSub`. -/
-def watersDecryptEncoded (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
+/-- Deterministic word-level Waters decryption for target-group-encoded messages over a
+`BiDecodablePairingGroupFamily` `P` and canonical target-group membership predicate `cm`:
+validates canonical `packSK` framing and `G₀` subgroup membership on `sk = (d₁, d₂)`, canonical
+`packCT` framing, canonical `G_T` membership on `c₀`, and `G₁` subgroup membership on `(c₁, c₂)`,
+returning `some (c₀ - e(d₁, c₁) + e(d₂, c₂))` via `PrimeOrderGroupFamily.wordSub` and failing
+closed (`none`) on any malformed or non-subgroup input. -/
+def watersDecryptEncoded (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
     (sk ct : List Bool) : Option (List Bool) :=
-  if sk.isEmpty || ct.isEmpty then
-    none
+  let dn := d n
+  let d1 := skD1Word sk
+  let d2 := skD2Word sk
+  let c0 := ctC0Word ct
+  let c1 := ctC1Word ct
+  let c2 := ctC2Word ct
+  if (packSK d1 d2 == sk) && P.isElem₀ (dn, d1) && P.isElem₀ (dn, d2) &&
+      (packCT c0 c1 c2 == ct) && cm.isElem dn c0 &&
+      P.isElem₁ (dn, c1) && P.isElem₁ (dn, c2) then
+    let e1 := P.pairEncoded (dn, d1, c1)
+    let e2 := P.pairEncoded (dn, d2, c2)
+    some (P.GT.add (dn, P.GT.toFamily.wordSub dn c0 e1, e2))
   else
-    let dn := d n
-    let e1 := P.pairEncoded (dn, skD1Word sk, ctC1Word ct)
-    let e2 := P.pairEncoded (dn, skD2Word sk, ctC2Word ct)
-    some (P.GT.add (dn, P.GT.toFamily.wordSub dn (ctC0Word ct) e1, e2))
+    none
+
+private theorem validWatersSK_iff (P : DecodablePairingGroupFamily) (dn : P.G₀.Desc)
+    (sk : List Bool) :
+    ((packSK (undelimit sk) (dropDelimited sk) == sk) &&
+        P.isElem₀ (dn, undelimit sk) && P.isElem₀ (dn, dropDelimited sk)) = true ↔
+      ∃ skT : TypedSK P.toPairingGroupFamily dn, sk = skT.encode := by
+  have h1 := P.toDecodableG₀.isElem_eq_true_iff dn (undelimit sk)
+  have h2 := P.toDecodableG₀.isElem_eq_true_iff dn (dropDelimited sk)
+  simp only [Bool.and_eq_true, beq_iff_eq]
+  constructor
+  · rintro ⟨⟨hfr, he1⟩, he2⟩
+    obtain ⟨d1, hd1⟩ := Set.mem_range.mp (h1.mp he1)
+    obtain ⟨d2, hd2⟩ := Set.mem_range.mp (h2.mp he2)
+    refine ⟨⟨d1, d2⟩, ?_⟩
+    rw [← hfr, ← hd1, ← hd2]
+    rfl
+  · rintro ⟨⟨d1, d2⟩, rfl⟩
+    have hu : undelimit (TypedSK.encode (P := P.toPairingGroupFamily) ⟨d1, d2⟩) =
+        P.G₀.encode dn d1 := by
+      simp only [TypedSK.encode, packSK, undelimit_encProd_encBits]
+    have hd : dropDelimited (TypedSK.encode (P := P.toPairingGroupFamily) ⟨d1, d2⟩) =
+        P.G₀.encode dn d2 := by
+      simp only [TypedSK.encode, packSK, dropDelimited_encProd_encBits]
+    refine ⟨⟨?_, h1.mpr (hu ▸ ⟨d1, rfl⟩)⟩, h2.mpr (hd ▸ ⟨d2, rfl⟩)⟩
+    rw [hu, hd, TypedSK.encode]
+
+/-- Exact acceptance and evaluation characterization of `watersDecryptEncoded`: decryption returns
+`some out` if and only if `sk` canonically encodes a `TypedSK` and `ct` canonically encodes a
+`TypedCiphertext`, in which case `out` is the canonical `G_T` encoding of
+`c₀ - e(d₁, c₁) + e(d₂, c₂)`. -/
+theorem watersDecryptEncoded_eq_some_iff (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
+    (sk ct out : List Bool) :
+    watersDecryptEncoded P cm d n sk ct = some out ↔
+      ∃ (skT : TypedSK P.toPairingGroupFamily (d n))
+        (ctT : TypedCiphertext P.toPairingGroupFamily (d n)),
+        sk = skT.encode ∧ ct = ctT.encode ∧
+          out = P.GT.encode (d n)
+            (ctT.c0 - P.pair (d n) skT.d1 ctT.c1 + P.pair (d n) skT.d2 ctT.c2) := by
+  have hsk_iff := validWatersSK_iff P.toDecodablePairingGroupFamily (d n) sk
+  constructor
+  · intro h
+    dsimp only [watersDecryptEncoded] at h
+    split_ifs at h with hcond
+    simp only [Option.some.injEq] at h
+    simp only [skD1Word, skD2Word, Bool.and_eq_true] at hcond
+    rcases hcond with ⟨⟨⟨⟨hsk, hctFr⟩, hc0⟩, hc1⟩, hc2⟩
+    have hsk' : ((packSK (undelimit sk) (dropDelimited sk) == sk) &&
+        P.isElem₀ (d n, undelimit sk) && P.isElem₀ (d n, dropDelimited sk)) = true := by
+      simp only [Bool.and_eq_true]
+      exact hsk
+    obtain ⟨skT, rfl⟩ := hsk_iff.mp hsk'
+    obtain ⟨c0, hc0Eq⟩ := (cm.isElem_iff (d n) (ctC0Word ct)).mp hc0
+    obtain ⟨c1, hc1Eq⟩ := Set.mem_range.mp ((P.G₁Dec.isElem_eq_true_iff (d n) (ctC1Word ct)).mp hc1)
+    obtain ⟨c2, hc2Eq⟩ := Set.mem_range.mp ((P.G₁Dec.isElem_eq_true_iff (d n) (ctC2Word ct)).mp hc2)
+    have hct : ∃ ctT : TypedCiphertext P.toPairingGroupFamily (d n), ct = ctT.encode := by
+      refine ⟨⟨c0, c1, c2⟩, ?_⟩
+      rw [← beq_iff_eq.mp hctFr, hc0Eq, ← hc1Eq, ← hc2Eq]
+      rfl
+    obtain ⟨ctT, rfl⟩ := hct
+    refine ⟨skT, ctT, rfl, rfl, ?_⟩
+    rw [← h]
+    simp only [TypedSK.encode, TypedCiphertext.encode, skD1Word_packSK, skD2Word_packSK,
+      ctC0Word_packCT, ctC1Word_packCT, ctC2Word_packCT, P.pairEncoded_encode,
+      P.GT.toFamily.wordSub_encode, P.GT.add_encode]
+  · rintro ⟨skT, ctT, rfl, rfl, rfl⟩
+    have hsk := hsk_iff.mpr ⟨skT, rfl⟩
+    have hc1 : P.isElem₁ (d n, P.G₁.encode (d n) ctT.c1) = true :=
+      P.G₁Dec.isElem_encode (d n) ctT.c1
+    have hc2 : P.isElem₁ (d n, P.G₁.encode (d n) ctT.c2) = true :=
+      P.G₁Dec.isElem_encode (d n) ctT.c2
+    dsimp only [watersDecryptEncoded]
+    split_ifs with hcond
+    · simp only [TypedSK.encode, TypedCiphertext.encode, skD1Word_packSK, skD2Word_packSK,
+        ctC0Word_packCT, ctC1Word_packCT, ctC2Word_packCT, P.pairEncoded_encode,
+        P.GT.toFamily.wordSub_encode, P.GT.add_encode]
+    · exfalso
+      apply hcond
+      simp only [skD1Word, skD2Word, hsk, TypedCiphertext.encode, ctC0Word_packCT, ctC1Word_packCT,
+        ctC2Word_packCT, beq_self_eq_true, cm.isElem_encode, hc1, hc2, Bool.and_self]
 
 /-- `watersDecryptEncoded` rejects empty secret keys and empty ciphertexts. -/
-theorem watersDecryptEncoded_eq_none_of_isEmpty (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc)
+theorem watersDecryptEncoded_eq_none_of_isEmpty (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc)
     (n : ℕ) {sk ct : List Bool} (h : (sk.isEmpty || ct.isEmpty) = true) :
-    watersDecryptEncoded P d n sk ct = none := by
-  simp only [watersDecryptEncoded, h, ↓reduceIte]
+    watersDecryptEncoded P cm d n sk ct = none := by
+  rw [Option.eq_none_iff_forall_ne_some]
+  intro out hout
+  obtain ⟨skT, ctT, rfl, rfl, _⟩ := (watersDecryptEncoded_eq_some_iff P cm d n _ _ _).mp hout
+  rcases Bool.or_eq_true_iff.mp h with hsk | hct
+  · exact packSK_ne_nil _ _ (List.isEmpty_iff.mp hsk)
+  · exact packCT_ne_nil _ _ _ (List.isEmpty_iff.mp hct)
 
 /-- Challenge-admissibility predicate for target-group-encoded Waters IBE: both identities have
 length `ℓ n` and both messages pass the group membership test `isElemT (d n, ·)`. -/
@@ -616,12 +721,13 @@ def watersValidEncoded (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (ℓ :
 
 /-- Word-level Waters IBE family encrypting encoded target-group words. -/
 @[expose]
-noncomputable def watersEncodedIBE (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) :
+noncomputable def watersEncodedIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) :
     WordIBE (List Bool) := fun n =>
-  { setup := watersSetup P d ℓ n
-    keyGen := watersKeyGen P d ℓ n
-    encrypt := watersEncryptEncoded P d ℓ n
-    decrypt := watersDecryptEncoded P d n }
+  { setup := watersSetup P.toPairingGroupFamily d ℓ n
+    keyGen := watersKeyGen P.toPairingGroupFamily d ℓ n
+    encrypt := watersEncryptEncoded P.toPairingGroupFamily d ℓ n
+    decrypt := watersDecryptEncoded P cm d n }
 
 /-- Canonical target-group embedding of a bit `b : Bool` (`false ↦ 0`, `true ↦ P.GT.generator`).
 -/
@@ -629,15 +735,17 @@ noncomputable def watersEncodedIBE (P : PairingGroupFamily) (d : ℕ → P.G₀.
 def bitToGTWord (P : PairingGroupFamily) (d : P.G₀.Desc) (b : Bool) : List Bool :=
   if b then P.GT.encode d (P.GT.generator d) else P.GT.encode d 0
 
-/-- Bit decryption for Waters IBE, matching the canonical `0` and `P.GT.generator` words. -/
+/-- Bit decryption for Waters IBE, matching the canonical `0` and `P.GT.generator` words after full
+subgroup and framing validation via `watersDecryptEncoded`. -/
 @[expose]
-def watersDecryptBit (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
+def watersDecryptBit (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
     (sk ct : List Bool) : Option Bool :=
-  match watersDecryptEncoded P d n sk ct with
+  match watersDecryptEncoded P cm d n sk ct with
   | none => none
   | some msgWord =>
-    if msgWord == bitToGTWord P (d n) false then some false
-    else if msgWord == bitToGTWord P (d n) true then some true
+    if msgWord == bitToGTWord P.toPairingGroupFamily (d n) false then some false
+    else if msgWord == bitToGTWord P.toPairingGroupFamily (d n) true then some true
     else none
 
 /-- Challenge-admissibility predicate requiring identity length `ℓ n` for single-bit messages. -/
@@ -648,12 +756,15 @@ def watersValid (ℓ : ℕ → ℕ) :
 
 /-- Word-level single-bit Waters IBE family. -/
 @[expose]
-noncomputable def watersBitIBE (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) :
+noncomputable def watersBitIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) :
     WordIBE Bool := fun n =>
-  { setup := watersSetup P d ℓ n
-    keyGen := watersKeyGen P d ℓ n
-    encrypt := fun mpk ident b => watersEncryptEncoded P d ℓ n mpk ident (bitToGTWord P (d n) b)
-    decrypt := watersDecryptBit P d n }
+  { setup := watersSetup P.toPairingGroupFamily d ℓ n
+    keyGen := watersKeyGen P.toPairingGroupFamily d ℓ n
+    encrypt := fun mpk ident b =>
+      watersEncryptEncoded P.toPairingGroupFamily d ℓ n mpk ident
+        (bitToGTWord P.toPairingGroupFamily (d n) b)
+    decrypt := watersDecryptBit P cm d n }
 
 /-- Bitwise multi-bit Waters encryption: encrypts each message bit independently when
 `ident.length == ℓ n` and prepends a `true` validity bit so even `[]` ciphertexts are non-empty. -/
@@ -666,20 +777,82 @@ noncomputable def watersEncryptWord (P : PairingGroupFamily) (d : ℕ → P.G₀
   else
     return []
 
-/-- Deterministic bitwise multi-bit Waters decryption. -/
+/-- Deterministic bitwise multi-bit Waters decryption: validates canonical `packSK` framing and
+`G₀` subgroup membership on `sk`, canonical `true :: encList encBits cts` list framing on `ct`,
+and per-bit decryption via `watersDecryptBit`, failing closed (`none`) on any malformed or
+non-subgroup input. -/
 @[expose]
-def watersDecryptWord (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
+def watersDecryptWord (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
     (sk ct : List Bool) : Option (List Bool) :=
   match ct with
   | true :: rest =>
-    if sk.isEmpty then none
+    let dn := d n
+    let d1 := undelimit sk
+    let d2 := dropDelimited sk
+    let cts := frames rest
+    if (packSK d1 d2 == sk) && P.isElem₀ (dn, d1) && P.isElem₀ (dn, d2) &&
+        (encList encBits cts == rest) &&
+        (cts.all fun c => (watersDecryptBit P cm d n sk c).isSome) then
+      some (cts.map fun c => (watersDecryptBit P cm d n sk c).getD false)
     else
-      let cts := frames rest
-      if cts.all fun c => (watersDecryptBit P d n sk c).isSome then
-        some (cts.map fun c => (watersDecryptBit P d n sk c).getD false)
-      else
-        none
+      none
   | _ => none
+
+/-- Exact acceptance and evaluation characterization of `watersDecryptWord`: decryption returns
+`some msg` if and only if `sk` canonically encodes a `TypedSK`, `ct` has canonical
+`true :: encList encBits cts` framing, and each framed component decrypts via `watersDecryptBit`
+to the corresponding bit of `msg`. -/
+theorem watersDecryptWord_eq_some_iff (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
+    (sk ct msg : List Bool) :
+    watersDecryptWord P cm d n sk ct = some msg ↔
+      (∃ skT : TypedSK P.toPairingGroupFamily (d n), sk = skT.encode) ∧
+        ∃ cts : List (List Bool), ct = true :: encList encBits cts ∧
+          List.Forall₂ (fun c b => watersDecryptBit P cm d n sk c = some b) cts msg := by
+  have hall_iff (cts : List (List Bool)) (bs : List Bool) :
+      ((cts.all fun c => (watersDecryptBit P cm d n sk c).isSome) = true ∧
+          cts.map (fun c => (watersDecryptBit P cm d n sk c).getD false) = bs) ↔
+        List.Forall₂ (fun c b => watersDecryptBit P cm d n sk c = some b) cts bs := by
+    induction cts generalizing bs with
+    | nil => simp [eq_comm]
+    | cons c cs ih =>
+      cases bs with
+      | nil => simp
+      | cons b bs =>
+        cases hbit : watersDecryptBit P cm d n sk c with
+        | none => simp [hbit]
+        | some b' =>
+          simp only [List.all_cons, List.map_cons, hbit, Option.isSome_some, Bool.true_and,
+            Option.getD_some, List.cons.injEq, List.forall₂_cons, Option.some.injEq]
+          rw [← ih bs, and_left_comm]
+  constructor
+  · intro h
+    cases ct with
+    | nil => simp [watersDecryptWord] at h
+    | cons tag rest =>
+      cases tag with
+      | false => simp [watersDecryptWord] at h
+      | true =>
+        dsimp only [watersDecryptWord] at h
+        split_ifs at h with hcond
+        simp only [Option.some.injEq] at h
+        simp only [Bool.and_eq_true] at hcond
+        rcases hcond with ⟨⟨hsk, hfr⟩, hall⟩
+        have hsk' : ((packSK (undelimit sk) (dropDelimited sk) == sk) &&
+            P.isElem₀ (d n, undelimit sk) && P.isElem₀ (d n, dropDelimited sk)) = true := by
+          simp only [Bool.and_eq_true]
+          exact hsk
+        exact ⟨(validWatersSK_iff P.toDecodablePairingGroupFamily (d n) sk).mp hsk', frames rest,
+          congrArg (true :: ·) (beq_iff_eq.mp hfr).symm, (hall_iff _ _).mp ⟨hall, h⟩⟩
+  · rintro ⟨hsk, cts, rfl, hfa⟩
+    have hskB := (validWatersSK_iff P.toDecodablePairingGroupFamily (d n) sk).mpr hsk
+    obtain ⟨hall, hmap⟩ := (hall_iff cts msg).mpr hfa
+    have hframes : frames (encList encBits cts) = cts := by
+      rw [frames_encList]
+      exact List.map_id cts
+    simp only [watersDecryptWord, hframes, beq_self_eq_true, Bool.and_true, hskB, hall, hmap,
+      ↓reduceIte]
 
 /-- Challenge-admissibility predicate requiring identity length `ℓ n` and equal plaintext
 lengths. -/
@@ -690,12 +863,13 @@ def watersValidWord (ℓ : ℕ → ℕ) :
 
 /-- Word-level arbitrary-length message Waters IBE family. -/
 @[expose]
-noncomputable def watersWordIBE (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) :
+noncomputable def watersWordIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) :
     WordIBE (List Bool) := fun n =>
-  { setup := watersSetup P d ℓ n
-    keyGen := watersKeyGen P d ℓ n
-    encrypt := watersEncryptWord P d ℓ n
-    decrypt := watersDecryptWord P d n }
+  { setup := watersSetup P.toPairingGroupFamily d ℓ n
+    keyGen := watersKeyGen P.toPairingGroupFamily d ℓ n
+    encrypt := watersEncryptWord P.toPairingGroupFamily d ℓ n
+    decrypt := watersDecryptWord P cm d n }
 
 /-! ### Efficiency Certificates (`IsPPTOn` and `ComputableInPolyTime`) -/
 
@@ -726,10 +900,11 @@ theorem isPPTOn_watersEncryptEncoded (P : PairingGroupFamily) {d : ℕ → P.G�
 
 /-- `watersDecryptEncoded` is computable in polynomial time. -/
 @[fun_prop]
-theorem computableInPolyTime_watersDecryptEncoded (P : PairingGroupFamily) {d : ℕ → P.G₀.Desc}
+theorem computableInPolyTime_watersDecryptEncoded (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) {d : ℕ → P.G₀.Desc}
     (hd : ComputableInPolyTime d encUnary P.G₀.encDesc) :
     ComputableInPolyTime
-      (fun x : ℕ × List Bool × List Bool => watersDecryptEncoded P d x.1 x.2.1 x.2.2)
+      (fun x : ℕ × List Bool × List Bool => watersDecryptEncoded P cm d x.1 x.2.1 x.2.2)
       (encKeyedInput encBits) (encSilentOption encBits) := by
   realize_ppt [watersDecryptEncoded, skD1Word, skD2Word, ctC0Word, ctC1Word, ctC2Word]
 
@@ -746,10 +921,11 @@ theorem computableInPolyTime_bitToGTWord (P : PairingGroupFamily) :
 
 /-- `watersDecryptBit` is computable in polynomial time. -/
 @[fun_prop]
-theorem computableInPolyTime_watersDecryptBit (P : PairingGroupFamily) {d : ℕ → P.G₀.Desc}
+theorem computableInPolyTime_watersDecryptBit (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) {d : ℕ → P.G₀.Desc}
     (hd : ComputableInPolyTime d encUnary P.G₀.encDesc) :
     ComputableInPolyTime
-      (fun x : ℕ × List Bool × List Bool => watersDecryptBit P d x.1 x.2.1 x.2.2)
+      (fun x : ℕ × List Bool × List Bool => watersDecryptBit P cm d x.1 x.2.1 x.2.2)
       (encKeyedInput encBits) (encSilentOption encBool) := by
   realize_ppt [watersDecryptBit]
 
@@ -775,24 +951,50 @@ theorem isPPTOn_watersEncryptWord (P : PairingGroupFamily) {d : ℕ → P.G₀.D
 
 /-- `watersDecryptWord` is computable in polynomial time. -/
 @[fun_prop]
-theorem computableInPolyTime_watersDecryptWord (P : PairingGroupFamily) {d : ℕ → P.G₀.Desc}
+theorem computableInPolyTime_watersDecryptWord (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) {d : ℕ → P.G₀.Desc}
     (hd : ComputableInPolyTime d encUnary P.G₀.encDesc) :
     ComputableInPolyTime
-      (fun x : ℕ × List Bool × List Bool => watersDecryptWord P d x.1 x.2.1 x.2.2)
+      (fun x : ℕ × List Bool × List Bool => watersDecryptWord P cm d x.1 x.2.1 x.2.2)
       (encKeyedInput encBits) (encSilentOption encBits) := by
-  have _ := computableInPolyTime_watersDecryptBit P hd
+  have _ := computableInPolyTime_watersDecryptBit P cm hd
+  let E := encKeyedInput encBits
+  have hskValid : ComputableInPolyTime
+      (fun x : ℕ × List Bool × List Bool =>
+        (packSK (undelimit x.2.1) (dropDelimited x.2.1) == x.2.1) &&
+          P.isElem₀ (d x.1, undelimit x.2.1) && P.isElem₀ (d x.1, dropDelimited x.2.1))
+      E encBool := by
+    realize_ppt
+  have hlistValid : ComputableInPolyTime
+      (fun x : ℕ × List Bool × List Bool => encList encBits (frames x.2.2.tail) == x.2.2.tail)
+      E encBool :=
+    (ComputableInPolyTime.encoding_comp (output := encList encBits) (by realize_ppt)).beq
+      (by realize_ppt)
+  have hallValid : ComputableInPolyTime
+      (fun x : ℕ × List Bool × List Bool =>
+        (frames x.2.2.tail).all fun c => (watersDecryptBit P cm d x.1 x.2.1 c).isSome)
+      E encBool := by
+    realize_ppt
+  have hbody : ComputableInPolyTime
+      (fun x : ℕ × List Bool × List Bool =>
+        some ((frames x.2.2.tail).map fun c => (watersDecryptBit P cm d x.1 x.2.1 c).getD false))
+      E (encSilentOption encBits) := by
+    realize_ppt
   have hrew : ComputableInPolyTime
       (fun x : ℕ × List Bool × List Bool =>
         if !x.2.2.isEmpty && x.2.2.headD false then
-          if x.2.1.isEmpty then none
-          else
-            let cts := frames x.2.2.tail
-            if cts.all fun c => (watersDecryptBit P d x.1 x.2.1 c).isSome then
-              some (cts.map fun c => (watersDecryptBit P d x.1 x.2.1 c).getD false)
-            else none
+          if ((packSK (undelimit x.2.1) (dropDelimited x.2.1) == x.2.1) &&
+                P.isElem₀ (d x.1, undelimit x.2.1) && P.isElem₀ (d x.1, dropDelimited x.2.1)) &&
+              (encList encBits (frames x.2.2.tail) == x.2.2.tail) &&
+              ((frames x.2.2.tail).all fun c => (watersDecryptBit P cm d x.1 x.2.1 c).isSome) then
+            some ((frames x.2.2.tail).map fun c => (watersDecryptBit P cm d x.1 x.2.1 c).getD false)
+          else none
         else none)
-      (encKeyedInput encBits) (encSilentOption encBits) := by
-    realize_ppt
+      E (encSilentOption encBits) :=
+    ComputableInPolyTime.ite (by realize_ppt)
+      (((hskValid.bool_and' hlistValid).bool_and' hallValid).ite
+        hbody (ComputableInPolyTime.const none))
+      (ComputableInPolyTime.const none)
   refine hrew.of_enc_eq fun x => ?_
   rcases x with ⟨n, sk, _ | ⟨_ | _, rest⟩⟩ <;> simp [watersDecryptWord]
 
@@ -870,61 +1072,63 @@ private theorem eval_watersEncryptEncoded_encode (P : PairingGroupFamily) (d : �
 
 /-- Word-level `watersDecryptEncoded` on `sk.encode` and `ct.encode` agrees with `typedDecrypt`
 followed by `P.GT.encode`. -/
-theorem watersDecryptEncoded_encode (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
-    (sk : TypedSK P (d n)) (ct : TypedCiphertext P (d n)) :
-    watersDecryptEncoded P d n sk.encode ct.encode =
-      (typedDecrypt P (d n) sk ct).map (P.GT.encode (d n)) := by
-  have hsk : sk.encode.isEmpty = false := by
-    simp only [TypedSK.encode]
-    exact List.isEmpty_eq_false_iff.mpr (packSK_ne_nil _ _)
-  have hct : ct.encode.isEmpty = false := by
-    simp only [TypedCiphertext.encode]
-    exact List.isEmpty_eq_false_iff.mpr (packCT_ne_nil _ _ _)
-  rw [watersDecryptEncoded, hsk, hct]
-  simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte, TypedSK.encode, TypedCiphertext.encode,
-    skD1Word_packSK, skD2Word_packSK, ctC0Word_packCT, ctC1Word_packCT, ctC2Word_packCT,
-    P.pairEncoded_encode, P.GT.toFamily.wordSub_encode, P.GT.add_encode, typedDecrypt,
-    Option.map_some]
+theorem watersDecryptEncoded_encode (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ)
+    (sk : TypedSK P.toPairingGroupFamily (d n))
+    (ct : TypedCiphertext P.toPairingGroupFamily (d n)) :
+    watersDecryptEncoded P cm d n sk.encode ct.encode =
+      (typedDecrypt P.toPairingGroupFamily (d n) sk ct).map (P.GT.encode (d n)) :=
+  (watersDecryptEncoded_eq_some_iff P cm d n sk.encode ct.encode _).mpr ⟨sk, ct, rfl, rfl, rfl⟩
 
 /-- **Word-level correctness of `watersEncodedIBE`** for every canonical identity word of length
 `ℓ n` and every target-group element `m : P.GT.Carrier (d n)`, derived directly from
 `watersTypedIBE_correct`. -/
-theorem decrypt_watersEncryptEncoded (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc)
+theorem decrypt_watersEncryptEncoded (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc)
     (ℓ : ℕ → ℕ) (n : ℕ) {keys : List Bool × List Bool}
-    (hkeys : keys ∈ (ProbComp.eval (watersSetup P d ℓ n)).support)
+    (hkeys : keys ∈ (ProbComp.eval (watersSetup P.toPairingGroupFamily d ℓ n)).support)
     {ident : List Bool} (hlen : ident.length = ℓ n) (m : P.GT.Carrier (d n))
-    {sk : List Bool} (hsk : sk ∈ (ProbComp.eval (watersKeyGen P d ℓ n keys.2 ident)).support)
+    {sk : List Bool}
+    (hsk : sk ∈ (ProbComp.eval (watersKeyGen P.toPairingGroupFamily d ℓ n keys.2 ident)).support)
     {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval
-      (watersEncryptEncoded P d ℓ n keys.1 ident (P.GT.encode (d n) m))).support) :
-    watersDecryptEncoded P d n sk ct = some (P.GT.encode (d n) m) := by
+      (watersEncryptEncoded P.toPairingGroupFamily d ℓ n keys.1 ident
+        (P.GT.encode (d n) m))).support) :
+    watersDecryptEncoded P cm d n sk ct = some (P.GT.encode (d n) m) := by
   let idSub : { w : List Bool // w.length = ℓ n } := ⟨ident, hlen⟩
   rw [eval_watersSetup_eq_map, PMF.mem_support_map_iff] at hkeys
   obtain ⟨⟨mpk, msk⟩, hkm, rfl⟩ := hkeys
-  rw [eval_watersKeyGen_encode P d ℓ n msk idSub, PMF.mem_support_map_iff] at hsk
+  rw [eval_watersKeyGen_encode P.toPairingGroupFamily d ℓ n msk idSub,
+    PMF.mem_support_map_iff] at hsk
   obtain ⟨skT, hskT, rfl⟩ := hsk
-  rw [eval_watersEncryptEncoded_encode P d ℓ n mpk idSub m, PMF.mem_support_map_iff] at hct
+  rw [eval_watersEncryptEncoded_encode P.toPairingGroupFamily d ℓ n mpk idSub m,
+    PMF.mem_support_map_iff] at hct
   obtain ⟨ctT, hctT, rfl⟩ := hct
-  have hcorr := watersTypedIBE_correct P d ℓ n
+  have hcorr := watersTypedIBE_correct P.toPairingGroupFamily d ℓ n
   dsimp only [IBE.Correct, watersTypedIBE] at hcorr
   have hdec := hcorr (mpk, msk) hkm idSub m skT hskT ctT hctT
   rw [watersDecryptEncoded_encode, hdec, Option.map_some]
 
 /-- **Word-level correctness of `watersBitIBE`** for every identity of length `ℓ n` and every bit
 `b : Bool`. -/
-theorem decrypt_watersEncryptBit (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ)
+theorem decrypt_watersEncryptBit (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ)
     (n : ℕ) {keys : List Bool × List Bool}
-    (hkeys : keys ∈ (ProbComp.eval (watersSetup P d ℓ n)).support)
+    (hkeys : keys ∈ (ProbComp.eval (watersSetup P.toPairingGroupFamily d ℓ n)).support)
     {ident : List Bool} (hlen : ident.length = ℓ n) (b : Bool)
-    {sk : List Bool} (hsk : sk ∈ (ProbComp.eval (watersKeyGen P d ℓ n keys.2 ident)).support)
+    {sk : List Bool}
+    (hsk : sk ∈ (ProbComp.eval (watersKeyGen P.toPairingGroupFamily d ℓ n keys.2 ident)).support)
     {ct : List Bool}
-    (hct : ct ∈ (ProbComp.eval ((watersBitIBE P d ℓ n).encrypt keys.1 ident b)).support) :
-    (watersBitIBE P d ℓ n).decrypt sk ct = some b := by
-  have henc : watersDecryptEncoded P d n sk ct = some (bitToGTWord P (d n) b) := by
+    (hct : ct ∈ (ProbComp.eval ((watersBitIBE P cm d ℓ n).encrypt keys.1 ident b)).support) :
+    (watersBitIBE P cm d ℓ n).decrypt sk ct = some b := by
+  have henc : watersDecryptEncoded P cm d n sk ct =
+      some (bitToGTWord P.toPairingGroupFamily (d n) b) := by
     cases b with
-    | false => exact decrypt_watersEncryptEncoded P d ℓ n hkeys hlen 0 hsk hct
-    | true => exact decrypt_watersEncryptEncoded P d ℓ n hkeys hlen (P.GT.generator (d n)) hsk hct
-  have hne : bitToGTWord P (d n) true ≠ bitToGTWord P (d n) false := by
+    | false => exact decrypt_watersEncryptEncoded P cm d ℓ n hkeys hlen 0 hsk hct
+    | true =>
+      exact decrypt_watersEncryptEncoded P cm d ℓ n hkeys hlen (P.GT.generator (d n)) hsk hct
+  have hne : bitToGTWord P.toPairingGroupFamily (d n) true ≠
+      bitToGTWord P.toPairingGroupFamily (d n) false := by
     simp only [bitToGTWord, ↓reduceIte, Bool.false_eq_true, ne_eq,
       (P.GT.encode_injective (d n)).eq_iff]
     exact P.GT.generator_ne_zero (d n)
@@ -935,44 +1139,46 @@ theorem decrypt_watersEncryptBit (P : PairingGroupFamily) (d : ℕ → P.G₀.De
 
 /-- **Word-level correctness of `watersWordIBE`** for every identity of length `ℓ n` and every
 message word `m : List Bool`. -/
-theorem decrypt_watersEncryptWord (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ)
+theorem decrypt_watersEncryptWord (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ)
     (n : ℕ) {keys : List Bool × List Bool}
-    (hkeys : keys ∈ (ProbComp.eval (watersSetup P d ℓ n)).support)
+    (hkeys : keys ∈ (ProbComp.eval (watersSetup P.toPairingGroupFamily d ℓ n)).support)
     {ident : List Bool} (hlen : ident.length = ℓ n) (m : List Bool)
-    {sk : List Bool} (hsk : sk ∈ (ProbComp.eval (watersKeyGen P d ℓ n keys.2 ident)).support)
+    {sk : List Bool}
+    (hsk : sk ∈ (ProbComp.eval (watersKeyGen P.toPairingGroupFamily d ℓ n keys.2 ident)).support)
     {ct : List Bool}
-    (hct : ct ∈ (ProbComp.eval (watersEncryptWord P d ℓ n keys.1 ident m)).support) :
-    watersDecryptWord P d n sk ct = some m := by
+    (hct : ct ∈ (ProbComp.eval
+      (watersEncryptWord P.toPairingGroupFamily d ℓ n keys.1 ident m)).support) :
+    watersDecryptWord P cm d n sk ct = some m := by
   simp only [watersEncryptWord, hlen, beq_self_eq_true, ↓reduceIte, ProbComp.eval_bind,
     ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
   rcases hct with ⟨cts, hcts, rfl⟩
-  have hskEmpty : sk.isEmpty = false := by
-    simp only [watersKeyGen, hlen, beq_self_eq_true, ↓reduceIte, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hsk
-    rcases hsk with ⟨_, _, rfl⟩
-    exact List.isEmpty_eq_false_iff.mpr (packSK_ne_nil _ _)
+  have hskEnc : ∃ skT : TypedSK P.toPairingGroupFamily (d n), sk = skT.encode := by
+    have hk := hkeys
+    rw [eval_watersSetup_eq_map, PMF.mem_support_map_iff] at hk
+    obtain ⟨⟨mpk, msk⟩, _, hkm⟩ := hk
+    have hs := hsk
+    rw [← hkm, eval_watersKeyGen_encode P.toPairingGroupFamily d ℓ n msk ⟨ident, hlen⟩,
+      PMF.mem_support_map_iff] at hs
+    obtain ⟨skT, _, rfl⟩ := hs
+    exact ⟨skT, rfl⟩
   have hall : ∀ (ms : List Bool) (cs : List (List Bool)),
       cs ∈ (ProbComp.eval (ms.mapM fun b =>
-        watersEncryptEncoded P d ℓ n keys.1 ident (bitToGTWord P (d n) b))).support →
-      (cs.all fun c => (watersDecryptBit P d n sk c).isSome) = true ∧
-        cs.map (fun c => (watersDecryptBit P d n sk c).getD false) = ms := by
+        watersEncryptEncoded P.toPairingGroupFamily d ℓ n keys.1 ident
+          (bitToGTWord P.toPairingGroupFamily (d n) b))).support →
+      List.Forall₂ (fun c b => watersDecryptBit P cm d n sk c = some b) cs ms := by
     intro ms cs hcs
     induction ms generalizing cs with
     | nil =>
       rcases (PMF.mem_support_pure_iff _ _).mp hcs with rfl
-      exact ⟨rfl, rfl⟩
+      exact List.Forall₂.nil
     | cons b ms ih =>
       simp only [List.mapM_cons, ProbComp.eval_bind, ProbComp.eval_pure,
         PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hcs
       rcases hcs with ⟨c, hc, cs', hcs', rfl⟩
-      have hbit : watersDecryptBit P d n sk c = some b :=
-        decrypt_watersEncryptBit P d ℓ n hkeys hlen b hsk hc
-      obtain ⟨hrest, hmap⟩ := ih cs' hcs'
-      simp only [List.all_cons, List.map_cons, hbit, Option.isSome_some, Bool.true_and,
-        Option.getD_some, hrest, hmap, and_self]
-  obtain ⟨h1, h2⟩ := hall m cts hcts
-  simp only [watersDecryptWord, hskEmpty, Bool.false_eq_true, ↓reduceIte, frames_encList,
-    show List.map (⇑encBits) cts = cts from List.map_id cts, h1, h2]
+      exact List.Forall₂.cons (decrypt_watersEncryptBit P cm d ℓ n hkeys hlen b hsk hc)
+        (ih cs' hcs')
+  exact (watersDecryptWord_eq_some_iff P cm d n sk _ m).mpr ⟨hskEnc, cts, rfl, hall m cts hcts⟩
 
 end WatersIBE
 

@@ -28,13 +28,23 @@ An ordinary `module` client of `CslibFrontier.Crypto.Computational.BGWBroadcastE
    (matching the concrete encoded `ZMod 7` element).
 2. **Positive security instantiation:** certifies a non-constant `StaticAdversary P` (`choose`
    depends on `n`) and instantiates `DecisionBDHEHard.staticIndCpa` for `ℓ := fun n => n + 2`.
-3. **Nonvacuity witness:** proves `not_decisionBDHEHard_const`, showing `DecisionBDHEHard` fails
-   under every constant setup law `fun _ => PMF.pure d` for any pairing group family `P`, and checks
-   its concrete `d7` distinguishing advantage `0 < (6 / 49 : ℝ≥0) < 1`.
-4. **Concrete finite-control bounds, two-stage overheads, and refutations:** exercises
+3. **Nonzero keygen/encapsulation support and decapsulation validation regressions:** checks
+   `mem_support_bgwKeyGen` and `mem_support_bgwEncap_ne_zero` (universal over any
+   `PairingGroupFamily` and concrete on `d7`), positive `bgwDecap_bgwEncap` /
+   `bgwDecap_eq_decKeyWith` correctness on both `biDecodablePrimePairing` and
+   `cofactor2PairingFamily`, and negative `bgwDecap_eq_none_of_invalid` / `bgwDecap_ne_some_zero`
+   rejection of torsion, coset-shifted, non-canonical, identity, revoked, out-of-range,
+   oversized-mask, malformed-table, and key-cancelling inputs.
+4. **Nonvacuity witnesses:** proves `not_decisionBDHEHard_const`, showing `DecisionBDHEHard` fails
+   under every constant setup law `fun _ => PMF.pure d` for any pairing group family `P`, checks
+   its concrete `d7` distinguishing advantage `0 < (6 / 49 : ℝ≥0) < 1`, and proves
+   `not_decisionBDHEHard_primePairing`, showing `primePairing` breaks both `DecisionBDHEHard` and
+   `StaticINDCPA` under every `setup`.
+5. **Concrete finite-control bounds, two-stage overheads, and refutations:** exercises
    `bgwConcreteSlack_lt_one` (`n = 4`), `StaticAdversary.IsPPT.exists_withinStaticControl`,
    `WithinStaticControl`, `bgwReductionControlProfile`, `polynomiallyBounded_bgwReductionSteps`,
-   `exists_withinBDHEControl_bdheAdversary`, `bgw_indistinguishableWithin_of_control` (including a
+   `exists_withinBDHEControl_bdheAdversary`, `exists_withinBDHEControl_bdheSignedAdversary`,
+   `bgw_indistinguishableWithin_of_control` (over an abstract `P : PairingGroupFamily`, plus a
    hoisted `(kGlue, sGlue, c, d)` witness across tape-thresholded `ε_K` at `n = 4` and its
    `K ≤ W.tapes` / `n = 3` boundary),
    `decisionBDHEHard_of_controlWithin`, `staticIndCpa_of_controlWithin`, `bgwDLogAdversary`
@@ -241,26 +251,39 @@ example : bgwConcreteSlack 4 < 1 ∧
         PolynomiallyBounded (bgwReductionControlProfile kGlue sGlue c d B).profile ∧
         ∀ n, WithinStaticControl primePairing n B (zeroStaticAdversary primePairing) ∧
           WithinBDHEControl primePairing n (bgwReductionControlProfile kGlue sGlue c d B)
-            (bdheAdversary primePairing (zeroStaticAdversary primePairing))) := by
+            (bdheAdversary primePairing (zeroStaticAdversary primePairing))) ∧
+    (∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
+      ∃ B : Encryption.StageControlProfile,
+        PolynomiallyBounded (bgwReductionControlProfile kGlue sGlue c d B).profile ∧
+        ∀ flip n, WithinStaticControl primePairing n B (zeroStaticAdversary primePairing) ∧
+          WithinBDHEControl primePairing n (bgwReductionControlProfile kGlue sGlue c d B)
+            (bdheSignedAdversary primePairing (zeroStaticAdversary primePairing) flip)) := by
   obtain ⟨kGlue, sGlue, c, d, hc, hd, hctrl⟩ := exists_withinBDHEControl_bdheAdversary primePairing
+  obtain ⟨kS, sS, cS, dS, hcS, hdS, hctrlS⟩ :=
+    exists_withinBDHEControl_bdheSignedAdversary primePairing
   obtain ⟨B, hBc, hBg, hB⟩ := (isPPT_zeroStaticAdversary primePairing).exists_withinStaticControl
   exact ⟨bgwConcreteSlack_lt_one (by norm_num),
     ⟨kGlue, sGlue, c, d, hc, hd, B, polynomiallyBounded_bgwReductionSteps c d hBc hBg,
-      fun n => ⟨hB n, hctrl n B (zeroStaticAdversary primePairing) (hB n)⟩⟩⟩
+      fun n => ⟨hB n, hctrl n B (zeroStaticAdversary primePairing) (hB n)⟩⟩,
+    ⟨kS, sS, cS, dS, hcS, hdS, B, polynomiallyBounded_bgwReductionSteps cS dS hBc hBg,
+      fun flip n => ⟨hB n, hctrlS flip n B (zeroStaticAdversary primePairing) (hB n)⟩⟩⟩
 
-example (setup : ℕ → PMF primePairing.G₀.Desc)
+-- Universal finite-control transfer instantiation over an arbitrary `PairingGroupFamily P`
+-- (not fixed to `primePairing`, whose discrete-log decoder refutes `DecisionBDHEHard` for every
+-- `setup`, as witnessed by `not_decisionBDHEHard_primePairing` below).
+example (P : PairingGroupFamily) (setup : ℕ → PMF P.G₀.Desc)
     (ε : (ℕ → ℕ) → ℕ → ControlTime.ControlProfile → ℝ≥0)
     (hBDHE : ∀ ℓ : ℕ → ℕ, PolynomiallyBounded ℓ → (∀ n, 1 ≤ ℓ n) →
-      Game.IndistinguishableWithin (bdheRealGame primePairing ℓ setup)
-        (bdheRandomGame primePairing ℓ setup) (WithinBDHEControl primePairing) (ε ℓ))
+      Game.IndistinguishableWithin (bdheRealGame P ℓ setup)
+        (bdheRandomGame P ℓ setup) (WithinBDHEControl P) (ε ℓ))
     (hneg : ∀ ℓ : ℕ → ℕ, PolynomiallyBounded ℓ → (∀ n, 1 ≤ ℓ n) →
       ∀ B : ControlTime.ControlProfile, PolynomiallyBounded B.profile →
         Negligible fun n => ε ℓ n B) :
-    DecisionBDHEHard primePairing setup ∧ StaticINDCPA primePairing (fun m => m + 2) setup ∧
+    DecisionBDHEHard P setup ∧ StaticINDCPA P (fun m => m + 2) setup ∧
       ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
-        Game.IndistinguishableWithin (bgwRealGame primePairing (fun m => m + 2) setup)
-          (bgwRandomGame primePairing (fun m => m + 2) setup)
-          (WithinStaticControl primePairing)
+        Game.IndistinguishableWithin (bgwRealGame P (fun m => m + 2) setup)
+          (bgwRandomGame P (fun m => m + 2) setup)
+          (WithinStaticControl P)
           (fun n B => ε (fun m => m + 2) n (bgwReductionControlProfile kGlue sGlue c d B) +
             bgwConcreteSlack n) :=
   let hℓ : ∀ m, 1 ≤ m + 2 := fun m => by omega
@@ -268,8 +291,23 @@ example (setup : ℕ → PMF primePairing.G₀.Desc)
   ⟨decisionBDHEHard_of_controlWithin hBDHE hneg,
     staticIndCpa_of_controlWithin hℓ (hBDHE _ hpoly hℓ) (hneg _ hpoly hℓ),
     let ⟨kGlue, sGlue, c, d, hc, hd, hconc⟩ :=
-      bgw_indistinguishableWithin_of_control primePairing
+      bgw_indistinguishableWithin_of_control P
     ⟨kGlue, sGlue, c, d, hc, hd, hconc hℓ (hBDHE _ hpoly hℓ)⟩⟩
+
+/-- Nonvacuity witness for `primePairing`: because `decodePrimeG1` extracts `G₁` discrete
+logarithms in polynomial time on every prime descriptor, both `DecisionBDHEHard` and
+`StaticINDCPA` fail on `primePairing` under every setup distribution `setup`. -/
+private theorem not_decisionBDHEHard_primePairing (setup : ℕ → PMF primePairing.G₀.Desc) :
+    ¬ DecisionBDHEHard primePairing setup ∧
+      ¬ StaticINDCPA primePairing (fun m => m + 2) setup :=
+  ⟨not_decisionBDHEHard_of_dLog primePairing computableInPolyTime_decodePrimeG1 setup
+      (fun _ d _ s => decodePrimeG1_spec d s),
+    not_staticINDCPA_of_dLog primePairing computableInPolyTime_decodePrimeG1 (fun m => m + 2)
+      (fun m => by omega) setup (fun _ d _ s => decodePrimeG1_spec d s)⟩
+
+example : ¬ DecisionBDHEHard primePairing (fun _ => PMF.pure d7) ∧
+    ¬ StaticINDCPA primePairing (fun m => m + 2) (fun _ => PMF.pure d7) :=
+  not_decisionBDHEHard_primePairing (fun _ => PMF.pure d7)
 
 -- Positive hoisted-quantifier witness: `bgw_indistinguishableWithin_of_control P` fixes a single
 -- `P`-only `(kGlue, sGlue, c, d)` before `ℓ`, `setup`, `B`, `K`, and `δ` are chosen, reusing one
@@ -458,5 +496,226 @@ example :
     href 5 (le_refl 1) (fun _ _ => (1 / 64 : ℝ≥0)) hlt,
     href n₀ (le_refl 1) εDep hεlt,
     not_staticINDCPA_const primePairing d7 fun m => by omega⟩
+
+/-! ### Nonzero keygen/encapsulation support and decapsulation validation regressions -/
+
+-- Universal nonzero keygen and encapsulation support check: no key pair in `bgwKeyGen` support
+-- has `αNat = 0`, `γNat = 0`, identity `vWord`, identity `pk₁[1]`, or identity user key, and no
+-- encapsulation under it produces identity `c₀Word` or identity `key`.
+example (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) {ℓ : ℕ} (hℓ : 1 ≤ ℓ)
+    (S : List Bool) {pk : PublicKey P} {sk : SecretKey P}
+    (hk : (pk, sk) ∈ (ProbComp.eval (bgwKeyGen P n d ℓ)).support)
+    {hdr : HeaderWord} {key : List Bool}
+    (he : (hdr, key) ∈ (ProbComp.eval (bgwEncap P n pk S)).support) :
+    sk.αNat ≠ 0 ∧ sk.γNat ≠ 0 ∧
+      pk.vWord ≠ P.G₁.encode d 0 ∧
+      pk.pk₁.getD 1 [] ≠ P.G₀.encode d 0 ∧
+      bgwExtract P sk 0 ≠ P.G₀.encode d 0 ∧
+      hdr.c₀Word ≠ P.G₁.encode d 0 ∧
+      key ≠ P.GT.encode d 0 := by
+  obtain ⟨_, _, hα, hγ, _, _, hv, hpk₁, hextr⟩ := mem_support_bgwKeyGen P n d ℓ hk
+  obtain ⟨hc₀, hkey⟩ := mem_support_bgwEncap_ne_zero P n d hℓ S hk he
+  exact ⟨by omega, by omega, hv, hpk₁ 1 (by omega) (by omega), hextr 0, hc₀, hkey⟩
+
+-- Concrete `d7` witness excluding zero exponents and identity encodings from `bgwKeyGen`/`bgwEncap`
+-- support, plus positive round-trip decapsulation via `bgwDecap_bgwEncap`.
+example (n : ℕ) {pk : PublicKey biDecodablePrimePairing.toPairingGroupFamily}
+    {sk : SecretKey biDecodablePrimePairing.toPairingGroupFamily}
+    (hk : (pk, sk) ∈
+      (ProbComp.eval (bgwKeyGen biDecodablePrimePairing.toPairingGroupFamily n d7 2)).support)
+    {hdr : HeaderWord} {key : List Bool}
+    (he : (hdr, key) ∈
+      (ProbComp.eval (bgwEncap biDecodablePrimePairing.toPairingGroupFamily n pk
+        [true, false])).support)
+    (hc₁ : hdr.c₁Word ≠ biDecodablePrimePairing.G₁.encode d7 0) :
+    1 ≤ sk.αNat ∧ sk.αNat < 7 ∧ 1 ≤ sk.γNat ∧ sk.γNat < 7 ∧
+      hdr.c₀Word ≠ [] ∧ key ≠ [] ∧
+      bgwDecap biDecodablePrimePairing pk [true, false] 0
+        (bgwExtract biDecodablePrimePairing.toPairingGroupFamily sk 0) hdr = some key := by
+  obtain ⟨_, _, hα, hγ, _, _, _, _, _⟩ :=
+    mem_support_bgwKeyGen biDecodablePrimePairing.toPairingGroupFamily n d7 2 hk
+  obtain ⟨hc₀, hkey⟩ := mem_support_bgwEncap_ne_zero biDecodablePrimePairing.toPairingGroupFamily
+    n d7 (by norm_num) [true, false] hk he
+  exact ⟨hα.1, hα.2, hγ.1, hγ.2, hc₀, hkey,
+    bgwDecap_bgwEncap biDecodablePrimePairing n d7 [true, false] (by decide) (by norm_num) rfl
+      hk he hc₁⟩
+
+-- Concrete `biDecodablePrimePairing` (`d7`) positive `bgwDecap` check and key-cancelling rejection:
+-- valid header decapsulates to the expected nonzero key `(2 * 3 ^ 3 : ZMod 7) = 5`, while a forged
+-- header whose pairing difference cancels to `0` in `GT` returns `none` (never `some (encode 0)`).
+example :
+    let P := biDecodablePrimePairing
+    let pk₁ := bdheG₁Powers P.toPairingGroupFamily d7 2 (3 : ZMod 7)
+    let pk : PublicKey P.toPairingGroupFamily :=
+      ⟨d7, 2, pk₁, P.G₁.toFamily.powerTable d7 2 (3 : ZMod 7),
+        P.G₁.encode d7 ((4 : ZMod 7) • P.G₁.generator d7)⟩
+    let d₀ := P.G₀.encode d7 ((4 * 3 : ZMod 7) • P.G₀.generator d7)
+    let hdrOk : HeaderWord :=
+      ⟨P.G₁.encode d7 ((2 : ZMod 7) • P.G₁.generator d7),
+       P.G₁.encode d7 ((2 * (4 + 3 ^ 2) : ZMod 7) • P.G₁.generator d7)⟩
+    let hdrCancel : HeaderWord :=
+      ⟨P.G₁.encode d7 ((1 : ZMod 7) • P.G₁.generator d7),
+       P.G₁.encode d7 ((4 : ZMod 7) • P.G₁.generator d7)⟩
+    bgwDecap P pk [true, false] 0 d₀ hdrOk =
+      some (P.GT.encode d7 ((2 * 3 ^ 3 : ZMod 7) • P.GT.generator d7)) ∧
+    bgwDecap P pk [true, false] 0 d₀ hdrCancel = none ∧
+    bgwDecap P pk [true, false] 0 d₀ hdrCancel ≠ some (P.GT.encode d7 0) := by
+  dsimp only
+  have hdec : decKeyWith (biDecodablePrimePairing.pair d7)
+        (fun k _ => pkPow (biDecodablePrimePairing.G₀.generator d7) (3 : ZMod 7) k)
+        ((4 * 3 : ZMod 7) • biDecodablePrimePairing.G₀.generator d7)
+        (Finset.univ.filter fun j : Fin 2 => [true, false].getD j.val false = true) ⟨0, by omega⟩
+        ⟨(2 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7,
+          (2 * (4 + 3 ^ 2) : ZMod 7) • biDecodablePrimePairing.G₁.generator d7⟩ =
+      (2 * 3 ^ 3 : ZMod 7) • biDecodablePrimePairing.GT.generator d7 := by
+    simp only [decKeyWith, pkPow]
+    decide
+  have hok := bgwDecap_eq_decKeyWith biDecodablePrimePairing d7 2
+    (α := (3 : ZMod 7)) (by decide) [true, false] (by decide) (i := 0) (by norm_num) rfl
+    (biDecodablePrimePairing.G₁.toFamily.powerTable d7 2 (3 : ZMod 7))
+    (biDecodablePrimePairing.G₁.encode d7 ((4 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7))
+    (d_i := (4 * 3 : ZMod 7) • biDecodablePrimePairing.G₀.generator d7) (by decide)
+    ⟨(2 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7,
+      (2 * (4 + 3 ^ 2) : ZMod 7) • biDecodablePrimePairing.G₁.generator d7⟩
+    (by decide) (by decide)
+  simp only [hdec, ite_eq_right
+    (show ((2 * 3 ^ 3 : ZMod 7) • biDecodablePrimePairing.GT.generator d7) ≠ 0 by decide)] at hok
+  have hdecCancel : decKeyWith (biDecodablePrimePairing.pair d7)
+        (fun k _ => pkPow (biDecodablePrimePairing.G₀.generator d7) (3 : ZMod 7) k)
+        ((4 * 3 : ZMod 7) • biDecodablePrimePairing.G₀.generator d7)
+        (Finset.univ.filter fun j : Fin 2 => [true, false].getD j.val false = true) ⟨0, by omega⟩
+        ⟨(1 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7,
+          (4 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7⟩ = 0 := by
+    simp only [decKeyWith, pkPow]
+    decide
+  have hcancel := bgwDecap_eq_decKeyWith biDecodablePrimePairing d7 2
+    (α := (3 : ZMod 7)) (by decide) [true, false] (by decide) (i := 0) (by norm_num) rfl
+    (biDecodablePrimePairing.G₁.toFamily.powerTable d7 2 (3 : ZMod 7))
+    (biDecodablePrimePairing.G₁.encode d7 ((4 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7))
+    (d_i := (4 * 3 : ZMod 7) • biDecodablePrimePairing.G₀.generator d7) (by decide)
+    ⟨(1 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7,
+      (4 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7⟩
+    (by decide) (by decide)
+  simp only [hdecCancel, ↓reduceIte] at hcancel
+  exact ⟨hok, hcancel, bgwDecap_ne_some_zero _ _ _ _ _ _⟩
+
+-- Concrete `biDecodablePrimePairing` (`d7`) negative `bgwDecap` boundary checks: identity and
+-- non-canonical headers, revoked/out-of-range users, oversized masks, wrong-length `pk₁`,
+-- identity/non-canonical `d_iWord`, and corrupted `pk₁` entries are all rejected (`none`).
+example :
+    let P := biDecodablePrimePairing
+    let pk₁ := bdheG₁Powers P.toPairingGroupFamily d7 2 (3 : ZMod 7)
+    let pk : PublicKey P.toPairingGroupFamily :=
+      ⟨d7, 2, pk₁, P.G₁.toFamily.powerTable d7 2 (3 : ZMod 7),
+        P.G₁.encode d7 ((4 : ZMod 7) • P.G₁.generator d7)⟩
+    let d₀ := P.G₀.encode d7 ((4 * 3 : ZMod 7) • P.G₀.generator d7)
+    let hdrOk : HeaderWord :=
+      ⟨P.G₁.encode d7 ((2 : ZMod 7) • P.G₁.generator d7),
+       P.G₁.encode d7 ((2 * (4 + 3 ^ 2) : ZMod 7) • P.G₁.generator d7)⟩
+    bgwDecap P pk [true, false] 0 d₀ ⟨P.G₁.encode d7 0, hdrOk.c₁Word⟩ = none ∧
+    bgwDecap P pk [true, false] 0 d₀ ⟨hdrOk.c₀Word, P.G₁.encode d7 0⟩ = none ∧
+    bgwDecap P pk [true, false] 0 d₀ ⟨[false], hdrOk.c₁Word⟩ = none ∧
+    bgwDecap P pk [true, false] 0 d₀ ⟨hdrOk.c₀Word, [true, true, true]⟩ = none ∧
+    bgwDecap P pk [false, true] 0 d₀ hdrOk = none ∧
+    bgwDecap P pk [true, false] 2 d₀ hdrOk = none ∧
+    bgwDecap P pk [true, false, true] 0 d₀ hdrOk = none ∧
+    bgwDecap P { pk with pk₁ := [] } [true, false] 0 d₀ hdrOk = none ∧
+    bgwDecap P pk [true, false] 0 (P.G₀.encode d7 0) hdrOk = none ∧
+    bgwDecap P pk [true, false] 0 [false] hdrOk = none ∧
+    bgwDecap P { pk with pk₁ := pk₁.set 1 (P.G₀.encode d7 0) } [true, false] 0 d₀ hdrOk = none ∧
+    bgwDecap P { pk with pk₁ := pk₁.set 2 (P.G₀.encode d7 0) } [true, true] 0 d₀ hdrOk = none :=
+  ⟨bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inl (by decide))))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by decide))))))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inl rfl))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inl (by norm_num))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inl (by decide)),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inl (by decide))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inl rfl)))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inl (by decide)))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inl (by decide))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inl ⟨1, by norm_num, rfl, by omega, Or.inr (by decide)⟩)))))))))⟩
+
+-- Universal cofactor-2 subgroup-validation regression over every odd prime `d : Cofactor2OddPrime`:
+-- an honest prime-order subgroup header decapsulates to `some (GT.encode d (4 : ZMod d.val))`,
+-- while order-2 torsion and coset-shifted non-subgroup inputs in `c₀Word`, `c₁Word`, or `d_iWord`
+-- are rejected (`none`).
+example (d : Cofactor2OddPrime) :
+    let P := cofactor2PairingFamily
+    let pk : PublicKey P.toPairingGroupFamily :=
+      ⟨d, 1, bdheG₁Powers P.toPairingGroupFamily d 1 (1 : ZMod d.val),
+        P.G₁.toFamily.powerTable d 1 (1 : ZMod d.val),
+        P.G₁.encode d ((1 : ZMod d.val) • P.G₁.generator d)⟩
+    let d₀ := P.G₀.encode d ((1 : ZMod d.val) • P.G₀.generator d)
+    let hdrOk : HeaderWord :=
+      ⟨P.G₁.encode d ((1 : ZMod d.val) • P.G₁.generator d),
+       P.G₁.encode d ((2 : ZMod d.val) • P.G₁.generator d)⟩
+    bgwDecap P pk [true] 0 d₀ hdrOk = some (P.GT.encode d (P.GT.generator d)) ∧
+    bgwDecap P pk [true] 0 d₀ ⟨cofactor2TorsionWord d, hdrOk.c₁Word⟩ = none ∧
+    bgwDecap P pk [true] 0 d₀ ⟨hdrOk.c₀Word, cofactor2TorsionWord d⟩ = none ∧
+    bgwDecap P pk [true] 0 d₀ ⟨cofactor2ShiftedWord d 1, hdrOk.c₁Word⟩ = none ∧
+    bgwDecap P pk [true] 0 d₀ ⟨hdrOk.c₀Word, cofactor2ShiftedWord d 1⟩ = none ∧
+    bgwDecap P pk [true] 0 (cofactor2TorsionWord d) hdrOk = none ∧
+    bgwDecap P pk [true] 0 (cofactor2ShiftedWord d 1) hdrOk = none := by
+  have : Fact d.val.Prime := ⟨d.property.1⟩
+  have h2ne : (2 : ZMod d.val) ≠ 0 := by
+    intro h
+    have hval : ((2 : ℕ) : ZMod d.val).val = 0 := by simpa using congrArg ZMod.val h
+    rw [ZMod.val_natCast, Nat.mod_eq_of_lt d.property.2] at hval
+    omega
+  have hS : (Finset.univ.filter fun j : Fin 1 => [true].getD j.val false = true) =
+      {⟨0, by omega⟩} := by
+    ext j
+    fin_cases j
+    simp
+  have hdec : decKeyWith (cofactor2PairingFamily.pair d)
+        (fun k _ => pkPow (cofactor2PairingFamily.G₀.generator d) (1 : ZMod d.val) k)
+        ((1 : ZMod d.val) • cofactor2PairingFamily.G₀.generator d)
+        (Finset.univ.filter fun j : Fin 1 => [true].getD j.val false = true) ⟨0, by omega⟩
+        ⟨(1 : ZMod d.val) • cofactor2PairingFamily.G₁.generator d,
+          (2 : ZMod d.val) • cofactor2PairingFamily.G₁.generator d⟩ =
+      cofactor2PairingFamily.GT.generator d := by
+    rw [decKeyWith, hS, Finset.erase_singleton, Finset.sum_empty, add_zero]
+    simp only [pkPow, one_pow, one_smul]
+    change (cofactor2PairingFamily.pair d (cofactor2PairingFamily.G₀.generator d)
+        ((2 : ZMod d.val) • cofactor2PairingFamily.G₁.generator d) -
+      cofactor2PairingFamily.pair d (cofactor2PairingFamily.G₀.generator d)
+        (cofactor2PairingFamily.G₁.generator d)) = cofactor2PairingFamily.GT.generator d
+    rw [map_smul, cofactor2PairingFamily.pair_generator, two_smul, add_sub_cancel_right]
+  have hok := bgwDecap_eq_decKeyWith cofactor2PairingFamily d 1 (α := (1 : ZMod d.val)) one_ne_zero
+    [true] (by decide) (i := 0) (by omega) rfl
+    (cofactor2PairingFamily.G₁.toFamily.powerTable d 1 (1 : ZMod d.val))
+    (cofactor2PairingFamily.G₁.encode d ((1 : ZMod d.val) • cofactor2PairingFamily.G₁.generator d))
+    (d_i := (1 : ZMod d.val) • cofactor2PairingFamily.G₀.generator d)
+    (smul_ne_zero one_ne_zero (cofactor2PairingFamily.G₀.generator_ne_zero d))
+    ⟨(1 : ZMod d.val) • cofactor2PairingFamily.G₁.generator d,
+      (2 : ZMod d.val) • cofactor2PairingFamily.G₁.generator d⟩
+    (smul_ne_zero one_ne_zero (cofactor2PairingFamily.G₁.generator_ne_zero d))
+    (smul_ne_zero h2ne (cofactor2PairingFamily.G₁.generator_ne_zero d))
+  simp only [hdec, ite_eq_right (cofactor2PairingFamily.GT.generator_ne_zero d)] at hok
+  have ht := (cofactor2TorsionWord_spec d).2
+  have hs := (cofactor2ShiftedWord_spec d 1).2
+  exact ⟨hok,
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inl ht)))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ht)))))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inl hs)))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hs)))))))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inl ht))))))),
+    bgwDecap_eq_none_of_invalid _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inl hs)))))))⟩
 
 end CslibFrontierTests.Crypto.BGWBroadcastEncSecurity

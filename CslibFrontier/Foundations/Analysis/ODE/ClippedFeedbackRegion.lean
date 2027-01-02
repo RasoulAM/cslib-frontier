@@ -328,7 +328,7 @@ private theorem exists_hasDerivWithinAt (h : IsRegionStorage A B C P H r d q t �
         (q k)).const_mul 2), fun hle => ?_⟩
   have hsym : (A *ᵥ z + B *ᵥ w) ⬝ᵥ P *ᵥ z = z ⬝ᵥ P *ᵥ (A *ᵥ z + B *ᵥ w) := by
     rw [dotProduct_mulVec, ← mulVec_transpose, dotProduct_comm,
-      show Pᵀ = P by simpa using h.posDef.isHermitian.eq]
+      h.posDef.isHermitian.isSymm.eq]
   have hsector k : t k * (w k * (r k * w k - (H *ᵥ z) k)) ≤ 0 :=
     mul_nonpos_of_nonneg_of_nonpos (h.t_nonneg k) ((hg k).mul_sub_nonpos (hd k).1 (hd k).2 (by
       rw [show -(C *ᵥ z) k - (H *ᵥ z) k = -((C *ᵥ z) k + (H *ᵥ z) k) by ring, abs_neg]

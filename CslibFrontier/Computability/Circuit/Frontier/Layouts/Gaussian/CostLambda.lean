@@ -393,8 +393,8 @@ private theorem exists_outer_incident_pair (h3 : ∀ v, (G.incidenceSet v).ncard
     have := h3 w
     omega
   obtain ⟨e₁, e₂, -, heq⟩ := ncard_eq_two.mp hw2
-  exact ⟨e₁, e₂, heq, (heq ▸ mem_insert e₁ {e₂}).1,
-    (heq ▸ mem_insert_of_mem e₁ (mem_singleton e₂)).1⟩
+  exact ⟨e₁, e₂, heq, (heq ▸ mem_insert_self e₁ {e₂}).1,
+    (heq ▸ mem_insert_of_mem e₁ (mem_singleton_self e₂)).1⟩
 
 /-- At any matched edge `e ∈ M` in a loopless cubic multigraph, `pairAny + pairBoth` is bounded in
 expectation by the sum of the two endpoint `straddleEvent` probabilities. -/

@@ -9,14 +9,14 @@ module
 
 public import CslibFrontier.Languages.Layout.GdsFlatten
 public import CslibFrontier.Languages.Digital.CellNetlist
-import Mathlib.Data.List.Basic
 
 /-!
 # Cell netlists extracted from a layout, checked
 
 The last step of a layout extraction: from the flattened shapes of a layout, the placements of
-library cells in its top structure, and the pin shapes of each library cell, produce a cell
-netlist (`Cslib.Digital.CellNetlist`) whose cells are wired by the nets of the layout.
+library cells in its top structure, the pin shapes of each library cell, and the trusted top-level
+input port shapes `inPorts`, produce a cell netlist (`Cslib.Digital.CellNetlist`) whose cells are
+wired by the nets of the layout.
 
 An untrusted extractor proposes a certificate (`Cslib.Layout.Extraction`): a net label for every
 flattened shape, the net of every pin of every placed cell, the nets of the primary inputs, and
@@ -25,10 +25,11 @@ an order of the combinational cells. The checker `Cslib.Layout.extract`
 * flattens the top structure (`Cslib.Layout.Gds.flatten`) and requires the labelled shapes to be
   exactly the flattened shapes;
 * places the pin shapes of each cell instance by the instance's transformation and labels them
-  with the certificate's pin nets;
-* checks the labels of shapes and pins together with the two checks of
-  `Cslib.Layout.label_eq_iff_connected` (no short over any contact, no open over conducting
-  contacts) for a layer stack `join`;
+  with the certificate's pin nets, and labels the trusted top-level input port shapes (`inPorts`,
+  each required non-empty and proper) with the certificate's primary-input nets (`x.inputs`);
+* checks the labels of shapes, pins, and input ports together with no-short over any contact and
+  order-independent no-open over conducting contacts
+  (`Cslib.Layout.label_eq_iff_connected_of_allNetsConnected`) for a layer stack `join`;
 * numbers the nets driven by inputs, flip-flop outputs and cell outputs (each net driven once,
   every pin read is driven), and outputs the cell netlist, which must be well formed (its cells
   in topological order).
@@ -38,10 +39,12 @@ Its soundness is in terms of the geometry. For an accepted certificate
 
 * the labelled shapes are the denotation of the top structure
   (`Cslib.Layout.Extraction.labels_eq_denote`);
-* two labelled shapes, layout shapes or placed pin shapes, carry the same net exactly when
-  they are connected (`Cslib.Layout.Extraction.label_eq_iff_connected`), and, for shapes on
-  driven nets, exactly when they have the same signal number
+* two labelled shapes, layout shapes, placed pin shapes, or input port shapes, carry the same net
+  exactly when they are connected (`Cslib.Layout.Extraction.label_eq_iff_connected`), and, for
+  shapes on driven nets, exactly when they have the same signal number
   (`Cslib.Layout.Extraction.signal_eq_iff`);
+* every primary input has a proper shape from `inPorts` labelled with its input net
+  (`Cslib.Layout.Extraction.exists_input_shape`);
 * every pin used by a placed cell's function has a placed, labelled shape
   (`Cslib.Layout.Extraction.exists_pin_shape`) on a driven net
   (`Cslib.Layout.Extraction.net_mem_driven`);
@@ -64,9 +67,10 @@ example) contributes shapes but no pins.
 ## Main results
 
 * `Cslib.Layout.Extraction.labels_eq_denote`, `Cslib.Layout.Extraction.label_eq_iff_connected`,
-  `Cslib.Layout.Extraction.signal_eq_iff`, `Cslib.Layout.Extraction.exists_pin_shape`,
-  `Cslib.Layout.Extraction.net_mem_driven`, `Cslib.Layout.Extraction.signal_input`,
-  `Cslib.Layout.Extraction.signal_dff`, `Cslib.Layout.Extraction.signal_comb`.
+  `Cslib.Layout.Extraction.signal_eq_iff`, `Cslib.Layout.Extraction.exists_input_shape`,
+  `Cslib.Layout.Extraction.exists_pin_shape`, `Cslib.Layout.Extraction.net_mem_driven`,
+  `Cslib.Layout.Extraction.signal_input`, `Cslib.Layout.Extraction.signal_dff`,
+  `Cslib.Layout.Extraction.signal_comb`.
 
 ## Implementation notes
 
@@ -143,14 +147,21 @@ def pinLabels (pins : List (List (List LayerRect))) (nets : List (List Nat)) :
   (List.zipWith (fun ps ns => (List.zipWith (fun ss n => ss.map (·, n)) ps ns).flatten)
     pins nets).flatten
 
+/-- Top-level input port shapes labelled with their primary-input nets. -/
+def inputLabels (ports : List (List LayerRect)) (nets : List Nat) :
+    List (LayerRect × Nat) :=
+  (List.zipWith (fun ss n => ss.map (·, n)) ports nets).flatten
+
 namespace Extraction
 
 variable (join : Nat → Nat → Bool) (lib : List LibCell) (cells : List Gds.Cell)
-  (top : List UInt8) (x : Extraction)
+  (top : List UInt8) (inPorts : List (List LayerRect)) (x : Extraction)
 
-/-- All labelled shapes: the flattened shapes, then the placed pin shapes. -/
+/-- All labelled shapes: the flattened shapes, the placed pin shapes, and the trusted input port
+shapes. -/
 def labelled : List (LayerRect × Nat) :=
-  x.labels ++ pinLabels (placedPins lib (topRefs cells top)) x.pinNets
+  x.labels ++ pinLabels (placedPins lib (topRefs cells top)) x.pinNets ++
+    inputLabels inPorts x.inputs
 
 /-- The net on pin `k` of reference `i`. -/
 def net (i k : Nat) : Nat := (x.pinNets.getD i []).getD k 0
@@ -229,14 +240,21 @@ def orderOk : Bool :=
   decide x.order.Nodup && x.order.all isComb &&
     (List.range (topRefs cells top).length).all fun i => !isComb i || x.order.contains i
 
+/-- The primary-input nets match the trusted input ports: one net per port, and each port has at
+least one proper shape. -/
+def inPortsOk : Bool :=
+  inPorts.length == x.inputs.length &&
+    inPorts.all fun ss => !ss.isEmpty && ss.all fun s => decide (Gds.Proper s)
+
 /-- The first check that fails, given the flattened shapes `flat`. -/
 def problem (flat : List LayerRect) : Option String :=
   if x.labels.map (·.1) ≠ flat then some "the labelled shapes are not the flattened shapes"
   else if !x.pinNetsOk lib cells top then some "the pin nets do not match the pins"
   else if !pinsOk lib cells top then some "a cell function uses a pin without shapes"
-  else if ¬NoShort (LayerRect.contact join) (x.labelled lib cells top) then
+  else if !x.inPortsOk inPorts then some "the input nets do not match the input ports"
+  else if ¬NoShort (LayerRect.contact join) (x.labelled lib cells top inPorts) then
     some "a short: shapes of two nets touch"
-  else if !connCheck (LayerRect.link join) [] (x.labelled lib cells top) then
+  else if !allNetsConnected (LayerRect.link join) (x.labelled lib cells top inPorts) then
     some "an open: a net is not connected"
   else if !x.orderOk lib cells top then
     some "the order does not list each combinational cell once"
@@ -249,13 +267,15 @@ def problem (flat : List LayerRect) : Option String :=
 
 end Extraction
 
-/-- **The checker**: the extracted cell netlist, if the certificate checks. -/
+/-- **The checker**: the extracted cell netlist, if the certificate checks against the layout and
+trusted top-level input port shapes `inPorts`. -/
 def extract (join : Nat → Nat → Bool) (lib : List LibCell) (cells : List Gds.Cell)
-    (top : List UInt8) (x : Extraction) : Except String CellNetlist :=
+    (top : List UInt8) (inPorts : List (List LayerRect)) (x : Extraction) :
+    Except String CellNetlist :=
   match Gds.flatten cells top with
   | .error e => .error e
   | .ok flat =>
-    match x.problem join lib cells top flat with
+    match x.problem join lib cells top inPorts flat with
     | some m => .error m
     | none => .ok (x.netlist lib cells top)
 
@@ -263,17 +283,19 @@ namespace Extraction
 
 /-- What an accepted certificate satisfies: every check of `Cslib.Layout.extract`. -/
 structure Checked (join : Nat → Nat → Bool) (lib : List LibCell) (cells : List Gds.Cell)
-    (top : List UInt8) (x : Extraction) : Prop where
+    (top : List UInt8) (inPorts : List (List LayerRect)) (x : Extraction) : Prop where
   /-- The labelled shapes are the flattened shapes. -/
   flat : Gds.flatten cells top = .ok (x.labels.map (·.1))
   /-- One net per pin. -/
   pinNets : x.pinNetsOk lib cells top = true
   /-- Used pins exist and have shapes. -/
   pins : pinsOk lib cells top = true
+  /-- One net per non-empty, proper input port. -/
+  ports : x.inPortsOk inPorts = true
   /-- No short. -/
-  noShort : NoShort (LayerRect.contact join) (x.labelled lib cells top)
-  /-- No open. -/
-  connected : connCheck (LayerRect.link join) [] (x.labelled lib cells top) = true
+  noShort : NoShort (LayerRect.contact join) (x.labelled lib cells top inPorts)
+  /-- No open (order-independent net connectivity). -/
+  connected : allNetsConnected (LayerRect.link join) (x.labelled lib cells top inPorts) = true
   /-- The order lists the combinational cells. -/
   order : x.orderOk lib cells top = true
   /-- Each driven net has one driver. -/
@@ -284,11 +306,11 @@ structure Checked (join : Nat → Nat → Bool) (lib : List LibCell) (cells : Li
   wellFormed : (x.netlist lib cells top).WellFormed = true
 
 variable {join : Nat → Nat → Bool} {lib : List LibCell} {cells : List Gds.Cell}
-  {top : List UInt8} {x : Extraction} {C : CellNetlist}
+  {top : List UInt8} {inPorts : List (List LayerRect)} {x : Extraction} {C : CellNetlist}
 
 /-- An accepted certificate passed every check, and the netlist is the extracted one. -/
-theorem checked_of_extract (h : extract join lib cells top x = .ok C) :
-    Checked join lib cells top x ∧ C = x.netlist lib cells top := by
+theorem checked_of_extract (h : extract join lib cells top inPorts x = .ok C) :
+    Checked join lib cells top inPorts x ∧ C = x.netlist lib cells top := by
   unfold extract at h
   split at h
   · cases h
@@ -298,35 +320,37 @@ theorem checked_of_extract (h : extract join lib cells top x = .ok C) :
     · rename_i hp
       simp only [Except.ok.injEq] at h
       unfold problem at hp
-      split_ifs at hp with h1 h2 h3 h4 h5 h6 h7 h8 h9
+      split_ifs at hp with h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
       simp only [ne_eq, Decidable.not_not, Bool.not_eq_true', Bool.not_eq_false,
-        List.all_eq_true, List.contains_iff_mem] at h1 h2 h3 h4 h5 h6 h7 h8 h9
-      exact ⟨⟨h1 ▸ hf, h2, h3, h4, h5, h6, h7, h8, h9⟩, h.symm⟩
+        List.all_eq_true, List.contains_iff_mem] at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
+      exact ⟨⟨h1 ▸ hf, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩, h.symm⟩
 
 /-- **The labelled shapes are the layout**: for every fuel at least the number of structures,
 they are the denotation of the top structure (`Cslib.Layout.Gds.denote`). -/
-theorem labels_eq_denote (h : extract join lib cells top x = .ok C) {fuel : Nat}
+theorem labels_eq_denote (h : extract join lib cells top inPorts x = .ok C) {fuel : Nat}
     (hf : cells.length ≤ fuel) : x.labels.map (·.1) = Gds.denote cells fuel top .id := by
   rw [Gds.denote_of_flatten (checked_of_extract h).1.flat hf .id]
   simp [Trans.shape_id]
 
-/-- **Labels are the connected components**: two labelled shapes (layout shapes or placed pin
-shapes) carry the same net exactly when a chain of conducting contacts joins them. -/
-theorem label_eq_iff_connected (h : extract join lib cells top x = .ok C)
-    {p q : LayerRect × Nat} (hp : p ∈ x.labelled lib cells top)
-    (hq : q ∈ x.labelled lib cells top) :
+/-- **Labels are the connected components**: two labelled shapes (layout shapes, placed pin shapes,
+or input port shapes) carry the same net exactly when a chain of conducting contacts joins them. -/
+theorem label_eq_iff_connected (h : extract join lib cells top inPorts x = .ok C)
+    {p q : LayerRect × Nat} (hp : p ∈ x.labelled lib cells top inPorts)
+    (hq : q ∈ x.labelled lib cells top inPorts) :
     p.2 = q.2 ↔
-      Relation.ReflTransGen (Linked (LayerRect.link join) (x.labelled lib cells top)) p q :=
-  Cslib.Layout.label_eq_iff_connected (fun _ _ => LayerRect.contact_of_link)
+      Relation.ReflTransGen (Linked (LayerRect.link join) (x.labelled lib cells top inPorts))
+        p q :=
+  Cslib.Layout.label_eq_iff_connected_of_allNetsConnected (fun _ _ => LayerRect.contact_of_link)
     (checked_of_extract h).1.noShort (checked_of_extract h).1.connected hp hq
 
 /-- **Same signal exactly when connected**: for a labelled shape on a driven net, another
 labelled shape has the same signal number exactly when the two are connected. -/
-theorem signal_eq_iff (h : extract join lib cells top x = .ok C) {p q : LayerRect × Nat}
-    (hp : p ∈ x.labelled lib cells top) (hq : q ∈ x.labelled lib cells top)
+theorem signal_eq_iff (h : extract join lib cells top inPorts x = .ok C) {p q : LayerRect × Nat}
+    (hp : p ∈ x.labelled lib cells top inPorts) (hq : q ∈ x.labelled lib cells top inPorts)
     (hpd : p.2 ∈ x.driven lib cells top) :
     x.signal lib cells top p.2 = x.signal lib cells top q.2 ↔
-      Relation.ReflTransGen (Linked (LayerRect.link join) (x.labelled lib cells top)) p q := by
+      Relation.ReflTransGen (Linked (LayerRect.link join) (x.labelled lib cells top inPorts))
+        p q := by
   rw [signal, signal, List.idxOf_inj hpd]
   exact label_eq_iff_connected h hp hq
 
@@ -362,9 +386,34 @@ private theorem fnAt_eq {i : Nat} (hi : i < (topRefs cells top).length) {c : Lib
     (hc : libFind lib (topRefs cells top)[i].name = some c) : fnAt lib cells top i = c.fn := by
   simp [fnAt, hi, hc]
 
+private theorem mem_inputLabels {ports : List (List LayerRect)} {nets : List Nat}
+    {m : Nat} (hm : m < ports.length) (hm' : m < nets.length) {s : LayerRect}
+    (hs : s ∈ ports[m]) :
+    (s, nets[m]) ∈ inputLabels ports nets := by
+  unfold inputLabels
+  rw [List.mem_flatten]
+  refine ⟨_, List.getElem_mem (l := List.zipWith (fun ss n => ss.map (·, n)) ports nets)
+    (n := m) (by simp [hm, hm']), ?_⟩
+  rw [List.getElem_zipWith, List.mem_map]
+  exact ⟨s, hs, rfl⟩
+
+/-- **Every primary input is on the layout**: primary input `m` has a proper shape from
+`inPorts[m]`, labelled with `x.inputs[m]` in `inputLabels` (and hence in `labelled`). -/
+theorem exists_input_shape (h : extract join lib cells top inPorts x = .ok C) {m : Nat}
+    (hm : m < x.inputs.length) :
+    ∃ s ∈ inPorts.getD m [], Gds.Proper s ∧ (s, x.inputs[m]) ∈ inputLabels inPorts x.inputs := by
+  have hip := (checked_of_extract h).1.ports
+  simp only [inPortsOk, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+    Bool.not_eq_true', List.isEmpty_eq_false_iff, ne_eq, decide_eq_true_eq] at hip
+  have hmp : m < inPorts.length := hip.1.symm ▸ hm
+  obtain ⟨hne, hprop⟩ := hip.2 _ (List.getElem_mem hmp)
+  obtain ⟨s, hs⟩ := List.exists_mem_of_ne_nil _ hne
+  exact ⟨s, by simp [List.getD_eq_getElem?_getD, hmp, hs], hprop s hs,
+    mem_inputLabels hmp hm hs⟩
+
 /-- **Every used pin is on the layout**: each pin that the function of a placed library cell
 uses has a shape, placed by the cell's reference and labelled with the pin's net. -/
-theorem exists_pin_shape (h : extract join lib cells top x = .ok C) {i : Nat}
+theorem exists_pin_shape (h : extract join lib cells top inPorts x = .ok C) {i : Nat}
     (hi : i < (topRefs cells top).length) {c : LibCell}
     (hc : libFind lib (topRefs cells top)[i].name = some c) {k : Nat} (hk : k ∈ c.fn.pins) :
     ∃ s ∈ c.pins.getD k [], ((topRefs cells top)[i].trans.shape s, x.net i k) ∈
@@ -395,7 +444,7 @@ theorem exists_pin_shape (h : extract join lib cells top x = .ok C) {i : Nat}
 
 /-- **Every used pin is on a driven net**: inputs are read nets (checked to be driven), outputs
 are driven by their cell. -/
-theorem net_mem_driven (h : extract join lib cells top x = .ok C) {i : Nat}
+theorem net_mem_driven (h : extract join lib cells top inPorts x = .ok C) {i : Nat}
     (hi : i < (topRefs cells top).length) {c : LibCell}
     (hc : libFind lib (topRefs cells top)[i].name = some c) {k : Nat} (hk : k ∈ c.fn.pins) :
     x.net i k ∈ x.driven lib cells top := by
@@ -458,14 +507,14 @@ private theorem idxOf_right {A B D : List Nat} (hn : (A ++ B ++ D).Nodup) {j : N
   simpa using this
 
 /-- **Inputs**: primary input `m` is signal `m`. -/
-theorem signal_input (h : extract join lib cells top x = .ok C) {m : Nat}
+theorem signal_input (h : extract join lib cells top inPorts x = .ok C) {m : Nat}
     (hm : m < x.inputs.length) : x.signal lib cells top x.inputs[m] = m :=
   idxOf_left (checked_of_extract h).1.nodup hm
 
 /-- **Flip-flops**: the `r`-th flip-flop, at reference `(dffs lib cells top)[r]`, drives signal
 `C.inputs + r` on its output net, and its next state reads the signal of its data net, a signal
 of `C`. -/
-theorem signal_dff (h : extract join lib cells top x = .ok C) {r : Nat}
+theorem signal_dff (h : extract join lib cells top inPorts x = .ok C) {r : Nat}
     (hr : r < (dffs lib cells top).length) {d q : Nat}
     (hf : fnAt lib cells top (dffs lib cells top)[r] = .dff d q) :
     x.signal lib cells top (x.net (dffs lib cells top)[r] q) = C.inputs + r ∧
@@ -492,7 +541,7 @@ theorem signal_dff (h : extract join lib cells top x = .ok C) {r : Nat}
 
 /-- **Cells**: the `j`-th cell of `x.order`, at reference `x.order[j]`, is cell `j` of `C`: its
 output net is signal `C.stable + j`, and its pins read the signals of its input nets. -/
-theorem signal_comb (h : extract join lib cells top x = .ok C) {j : Nat}
+theorem signal_comb (h : extract join lib cells top inPorts x = .ok C) {j : Nat}
     (hj : j < x.order.length) {f : BoolExpr} {ins : List Nat} {o : Nat}
     (hf : fnAt lib cells top x.order[j] = .comb f ins o) :
     x.signal lib cells top (x.net x.order[j] o) = C.stable + j ∧
@@ -509,7 +558,7 @@ theorem signal_comb (h : extract join lib cells top x = .ok C) {j : Nat}
 
 /-- **Each combinational cell is in the netlist once**: it appears in `x.order`, which has no
 repetition. -/
-theorem mem_order_of_comb (h : extract join lib cells top x = .ok C) {i : Nat}
+theorem mem_order_of_comb (h : extract join lib cells top inPorts x = .ok C) {i : Nat}
     {f : BoolExpr} {ins : List Nat} {o : Nat}
     (hf : fnAt lib cells top i = .comb f ins o) : i ∈ x.order ∧ x.order.Nodup := by
   have hi : i < (topRefs cells top).length := by
@@ -602,17 +651,21 @@ private def cert : Extraction where
 /-- The two inverters in a chain: signal `0` is the input, `1` and `2` the inverter outputs. -/
 private def invChain : CellNetlist := ⟨1, [], [(.not (.var 0), [0]), (.not (.var 0), [1])]⟩
 
+/-- The trusted top-level primary-input port pad at the left end of the input wire. -/
+private def invInPorts : List (List LayerRect) := [[m1 (-10) 0 (-8) 2]]
+
 /-- **End to end**: the bytes read as records, decode to a library, and the certificate checks
-against its top structure, giving the hand-written netlist. -/
+against its top structure and trusted input port, giving the hand-written netlist. -/
 private example :
     ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
-        (extract join lib l.cells [0x54, 0x4F, 0x50] cert).toOption) = some invChain := by
+        (extract join lib l.cells [0x54, 0x4F, 0x50] invInPorts cert).toOption) =
+      some invChain := by
   decide +kernel
 
 /-- Labelling the middle wire with the output net is rejected (it touches shapes of net `1`). -/
 private example :
     ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
-        (extract join lib l.cells [0x54, 0x4F, 0x50]
+        (extract join lib l.cells [0x54, 0x4F, 0x50] invInPorts
           { cert with labels := cert.labels.set 1 (m1 10 0 30 2, 2) }).toOption) = none := by
   decide +kernel
 
@@ -620,7 +673,7 @@ private example :
 second flip-flop reads the output of the first. -/
 private example :
     ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
-        (extract join [{ invCell with fn := .dff 0 1 }] l.cells [0x54, 0x4F, 0x50]
+        (extract join [{ invCell with fn := .dff 0 1 }] l.cells [0x54, 0x4F, 0x50] invInPorts
           { cert with order := [] }).toOption) = some ⟨1, [0, 1], []⟩ := by
   decide +kernel
 
@@ -629,10 +682,60 @@ without shapes. -/
 private example :
     ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
         (extract join [{ invCell with fn := .comb (.not (.var 0)) [0] 5 }] l.cells
-          [0x54, 0x4F, 0x50] cert).toOption) = none ∧
+          [0x54, 0x4F, 0x50] invInPorts cert).toOption) = none ∧
     ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
         (extract join [{ invCell with pins := [[⟨Gds.layerKey 1 0, ⟨0, 0, 2, 2⟩⟩], []] }] l.cells
-          [0x54, 0x4F, 0x50] cert).toOption) = none := by
+          [0x54, 0x4F, 0x50] invInPorts cert).toOption) = none := by
+  decide +kernel
+
+/-- Order-independent connectivity: a subcell via flattened after top-level `m1`/`m2` wires,
+layer-grouped `[W1, W2, V]`, and two top-level wires bridged by a placed library-cell pin all
+succeed, while removing the bridge is rejected. -/
+private example :
+    let w1 : LayerRect := m1 0 0 10 2
+    let w2 : LayerRect := ⟨Gds.layerKey 3 0, ⟨8, 0, 10, 10⟩⟩
+    let v : LayerRect := ⟨Gds.layerKey 2 0, ⟨8, 0, 10, 2⟩⟩
+    let viaCell : Gds.Cell := ⟨[0x56], [v], []⟩
+    let topSub : Gds.Cell := ⟨[0x54], [w1, w2], [⟨[0x56], .id⟩]⟩
+    let topGrouped : Gds.Cell := ⟨[0x54], [w1, w2, v], []⟩
+    let topOpen : Gds.Cell := ⟨[0x54], [w1, w2], []⟩
+    let certSub : Extraction := ⟨[(w1, 0), (w2, 0), (v, 0)], [[]], [0], []⟩
+    let certGrouped : Extraction := ⟨[(w1, 0), (w2, 0), (v, 0)], [], [0], []⟩
+    let certOpen : Extraction := ⟨[(w1, 0), (w2, 0)], [], [0], []⟩
+    let bridgeLib : List LibCell := [⟨[0x42], [[m1 4 0 8 2]], .passive⟩]
+    let topPin : Gds.Cell := ⟨[0x54], [m1 0 0 4 2, m1 8 0 12 2], [⟨[0x42], .id⟩]⟩
+    let bridgeCell : Gds.Cell := ⟨[0x42], [], []⟩
+    let certPin : Extraction := ⟨[(m1 0 0 4 2, 0), (m1 8 0 12 2, 0)], [[0]], [0], []⟩
+    (extract join [] [viaCell, topSub] [0x54] [[m1 0 0 2 2]] certSub).toOption =
+        some ⟨1, [], []⟩ ∧
+      (extract join [] [topGrouped] [0x54] [[m1 0 0 2 2]] certGrouped).toOption =
+        some ⟨1, [], []⟩ ∧
+      (extract join bridgeLib [bridgeCell, topPin] [0x54] [[m1 0 0 2 2]] certPin).toOption =
+        some ⟨1, [], []⟩ ∧
+      (extract join [] [topOpen] [0x54] [[m1 0 0 2 2]] certOpen).toOption = none := by
+  decide +kernel
+
+/-- Input boundary validation rejects a disconnected input pad (whether relabelled to a floating
+net or kept on net `0`), phantom inputs (`inputs := [0, 999]`), empty ports, and degenerate
+ports. -/
+private example :
+    let invGds : Gds.Cell := ⟨[0x49, 0x4E, 0x56], [m1 0 0 2 2, m1 8 0 10 2], []⟩
+    let topShort : Gds.Cell :=
+      ⟨[0x54, 0x4F, 0x50],
+        [m1 (-10) 0 (-2) 2, m1 10 0 30 2, m1 40 0 50 2,
+          ⟨Gds.layerKey 2 0, ⟨46, 0, 48, 2⟩⟩, ⟨Gds.layerKey 3 0, ⟨46, 0, 48, 10⟩⟩],
+        [⟨[0x49, 0x4E, 0x56], .id⟩, ⟨[0x49, 0x4E, 0x56], ⟨true, 0, (30, 2)⟩⟩]⟩
+    (extract join lib [invGds, topShort] [0x54, 0x4F, 0x50] invInPorts
+        { cert with labels := cert.labels.set 0 (m1 (-10) 0 (-2) 2, 99) }).toOption = none ∧
+      (extract join lib [invGds, topShort] [0x54, 0x4F, 0x50] invInPorts
+        { cert with labels := cert.labels.set 0 (m1 (-10) 0 (-2) 2, 0) }).toOption = none ∧
+      ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
+        (extract join lib l.cells [0x54, 0x4F, 0x50] invInPorts
+          { cert with inputs := [0, 999] }).toOption) = none ∧
+      ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
+        (extract join lib l.cells [0x54, 0x4F, 0x50] [[]] cert).toOption) = none ∧
+      ((Gds.read invBytes).bind fun rs => (Gds.decode rs).toOption.bind fun l =>
+        (extract join lib l.cells [0x54, 0x4F, 0x50] [[m1 2 0 0 2]] cert).toOption) = none := by
   decide +kernel
 
 end Example

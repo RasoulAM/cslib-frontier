@@ -29,9 +29,12 @@ max-parity games across three focused submodules:
 * `ParityGameDeterminacy.ProgressMeasure`: reverse-lexicographic progress order (`tupleEqAbove`,
   `tupleLtAbove`, `tupleLeAbove`, `ProgStep`, `progStepBool`), small parity progress measures
   (`SmallMeasure`, `IsSmallProgressMeasure`, `IsStrategyMeasure`), exact characterizations
-  (`posWinsEvenFrom_iff_strategyMeasure`, `mem_winEven_iff_smallProgressMeasure`), and computable
-  polynomial-bit `NP ∩ coNP` verifiers (`verifyEvenCert`, `verifyOddCert`,
-  `witness_certificate_dichotomy`) ([Jurdzinski1998], [Jurdzinski2000]).
+  (`posWinsEvenFrom_iff_strategyMeasure`, `mem_winEven_iff_smallProgressMeasure`), computable
+  Boolean certificate checkers (`verifyEvenCert`, `verifyOddCert`), the `SmallMeasure` bit-ceiling
+  (`clog_card_smallMeasure_le`), and the combinatorial certificate dichotomy
+  (`witness_certificate_dichotomy`) (a combinatorial step after [Jurdzinski1998], [Jurdzinski2000],
+  parameterized by the uncompressed priority bound `h` with no `WordRAM`/`MultiTapeTM` runtime
+  bound or `Cslib.Complexity.NP`/`coNP` membership proof).
 
 ## References
 

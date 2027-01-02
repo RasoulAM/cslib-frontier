@@ -8,21 +8,17 @@ Every cited Lean declaration was checked directly in source; model differences (
 
 ## Summary by Kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 71 | 3 | 4.2% | 68 | 13 | 0 | 19 | 0 | 36 | 19.1% | 18.3% |
-| Theorem | 86 | 2 | 2.3% | 84 | 17 | 3 | 6 | 0 | 58 | 23.8% | 23.3% |
-| Lemma | 38 | 16 | 42.1% | 22 | 6 | 0 | 5 | 0 | 11 | 27.3% | 15.8% |
-| Exercise | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | — | — |
-| **Total** | **195** | **21** | **10.8%** | **174** | **36** | **3** | **30** | **0** | **105** | **22.4%** | **20.0%** |
+The [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=dwork-roth) computes
+coverage by kind from the item rows below. Update the rows here. The published totals reflect
+the latest site build.
 
 ### Rationale for `Not reusable` classifications
 
-Of the 195 numbered items in the monograph, 21 (10.8%) are classified as **Not reusable** and excluded from the 174-item formalizable denominator (note that Dwork & Roth contains no end-of-chapter exercise sets, so `Exercise` has 0 items and narrative Examples are bucketed under `Lemma`):
+Items marked **Not reusable** are excluded from the formalizable denominator. The monograph has no end-of-chapter exercises. Narrative examples are grouped under `Lemma`.
 
-- **Motivating narrative examples (9 items: Examples 3.3–3.7, 4.1, 7.1–7.3):** Concrete pedagogical anecdotes (census first names, four-bidder pumpkin pricing, Bob's lifetime privacy budget, LASSO feature selection, and trusted-analyst policy scenarios) that motivate general definitions or instantiate a theorem on fixed numbers without introducing reusable abstractions or theorems. Concrete sanity checks like Example 3.6 and Example 3.7 belong in `CslibFrontierTests/`, where they are already checked.
-- **Informal prose remarks and restatements (7 items: Remarks 2.1, 3.1, 5.1, 5.2, 11.1, 12.1, and Claim 8.6):** Floating-point engineering caveats, folklore pointers without proof (Gumbel Max Trick), cross-chapter analogies, and Claim 8.6 (explicitly titled *Informal Restatement of Corollary 8.5*).
-- **Verbatim cross-chapter duplicate restatements (5 items: Theorem 6.9 = Theorem 6.1; Definitions 12.4, 12.5, 12.7 = Definitions 11.4, 11.5, 11.3; Theorem A.1 = Theorem 3.22):** The monograph reprints earlier definitions and theorem statements verbatim for local self-containment; each is tracked once at its first appearance and marked `Not reusable` at its duplicate to prevent double-counting.
+- **Motivating narrative examples (Examples 3.3–3.7, 4.1, 7.1–7.3):** Concrete pedagogical anecdotes (census first names, four-bidder pumpkin pricing, Bob's lifetime privacy budget, LASSO feature selection, and trusted-analyst policy scenarios) that motivate general definitions or instantiate a theorem on fixed numbers without introducing reusable abstractions or theorems. Concrete sanity checks like Example 3.6 and Example 3.7 belong in `CslibFrontierTests/`, where they are already checked.
+- **Informal prose remarks and restatements (Remarks 2.1, 3.1, 5.1, 5.2, 11.1, 12.1, and Claim 8.6):** Floating-point engineering caveats, folklore pointers without proof (Gumbel Max Trick), cross-chapter analogies, and Claim 8.6 (explicitly titled *Informal Restatement of Corollary 8.5*).
+- **Verbatim cross-chapter duplicate restatements (Theorem 6.9 = Theorem 6.1; Definitions 12.4, 12.5, 12.7 = Definitions 11.4, 11.5, 11.3; Theorem A.1 = Theorem 3.22):** The monograph reprints earlier definitions and theorem statements verbatim for local self-containment; each is tracked once at its first appearance and marked `Not reusable` at its duplicate to prevent double-counting.
 
 ## Chapter 1: The Promise of Differential Privacy
 

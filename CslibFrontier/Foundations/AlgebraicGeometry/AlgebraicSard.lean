@@ -16,6 +16,7 @@ public import Mathlib.Analysis.Normed.Group.Real
 public import Mathlib.Analysis.Normed.Module.Basic
 public import Mathlib.Data.Finset.Basic
 public import Mathlib.Data.Matrix.Mul
+import CslibFrontier.Foundations.Data.MvPolynomial.Derivation
 import Mathlib.Analysis.Calculus.FDeriv.Add
 import Mathlib.Analysis.Calculus.FDeriv.Basic
 import Mathlib.Analysis.Calculus.FDeriv.Const
@@ -118,32 +119,8 @@ private theorem derivation_mvPolynomial_eq_sum {n : ℕ} {K : Type*} [CommRing K
     [Algebra (MvPolynomial (Fin n) R) K] (D : Derivation R (MvPolynomial (Fin n) R) K)
     (p : MvPolynomial (Fin n) R) :
     D p = ∑ l : Fin n, algebraMap (MvPolynomial (Fin n) R) K (pderiv l p) * D (X l) := by
-  induction p using MvPolynomial.induction_on with
-  | C a =>
-    have hC : C a = algebraMap R (MvPolynomial (Fin n) R) a := rfl
-    rw [hC, D.map_algebraMap]
-    simp only [← hC, pderiv_C, map_zero, zero_mul, Finset.sum_const_zero]
-  | add p q hp hq =>
-    rw [map_add, hp, hq, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun _ _ => by rw [map_add, map_add, add_mul]
-  | mul_X p i hp =>
-    rw [D.leibniz, hp, Algebra.smul_def, Algebra.smul_def, Finset.mul_sum]
-    have hX : algebraMap (MvPolynomial (Fin n) R) K p * D (X i) =
-        ∑ l : Fin n,
-          (if l = i then algebraMap (MvPolynomial (Fin n) R) K p else 0) * D (X l) := by
-      rw [Finset.sum_eq_single i]
-      · simp
-      · intro l _ hli; simp [hli]
-      · simp
-    rw [hX, ← Finset.sum_add_distrib]
-    refine Finset.sum_congr rfl fun l _ => ?_
-    rw [pderiv_mul, map_add, map_mul, map_mul, pderiv_X]
-    by_cases hli : l = i
-    · subst hli
-      simp only [ite_true, Pi.single_eq_same, map_one, mul_one]
-      ring
-    · simp only [hli, ite_false, Pi.single_eq_of_ne (Ne.symm hli), map_zero, mul_zero, add_zero]
-      ring
+  simpa only [aeval_X_left_apply, Algebra.smul_def] using
+    derivation_aeval_eq_sum D X Finset.univ p (Finset.subset_univ _)
 
 /-- Lift an `R`-derivation `d : Derivation R A A` across a formally étale `R`-algebra extension
 `A → B` using the base-change isomorphism `B ⊗[A] Ω[A⁄R] ≃ₗ[B] Ω[B⁄R]`. -/
@@ -319,8 +296,8 @@ private theorem exists_nonzero_poly_mem_prime_of_jacobianMinorsIdeal_le {n k : �
     obtain ⟨H, hHmem, hHne⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hker
     have hcomp : φ.comp (aeval f) = aeval (R := R) g := algHom_ext fun j => by simp [g]
     have h0 : φ (aeval f H) = 0 := by
-      simpa only [AlgHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.mem_ker,
-        RingHom.coe_coe] using
+      simpa only [AlgHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.mem_ker,
+        RingHom.coe_ofClass] using
         (congrArg (fun ψ : MvPolynomial (Fin k) R →ₐ[R] K => ψ H) hcomp).trans hHmem
     exact ⟨H, hHne, Ideal.Quotient.eq_zero_iff_mem.mp
       (IsFractionRing.injective A K (by rwa [map_zero]))⟩
@@ -518,7 +495,7 @@ theorem exists_eval_ne_zero_in_box : ∀ {m : ℕ} (H : MvPolynomial (Fin m) ℝ
     obtain ⟨t, htbox, htne⟩ :=
       ((Set.Ioo_infinite (hab 0)).sdiff (Polynomial.finite_setOfPred_isRoot hu)).nonempty
     refine ⟨Fin.cons t x', Fin.cases htbox hx'box, fun h0 => htne ?_⟩
-    rw [eval_eq_eval_mv_eval' x' t H] at h0
+    rw [eval_eq_eval_mv_eval x' t H] at h0
     simpa only [Set.mem_ofPred_eq, Polynomial.IsRoot, u, Q, e, Polynomial.eval_map] using h0
 
 /-- **Sard's theorem for real polynomial maps (empty interior)**: the Fréchet critical values of

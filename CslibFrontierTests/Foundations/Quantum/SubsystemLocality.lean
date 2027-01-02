@@ -105,7 +105,7 @@ private lemma mem_sympOrth_span_iff {n : ℕ} (G : Finset (PauliVec n)) (p : Pau
     p ∈ sympOrth (Submodule.span (ZMod 2) (G : Set (PauliVec n))) ↔
       ∀ g ∈ G, pauliSymp p g = 0 := by
   refine ⟨fun hp g hg => hp g (Submodule.subset_span hg), fun h q hq => ?_⟩
-  refine Submodule.span_induction (p := fun q _ => pauliSymp p q = 0) ?_ ?_ ?_ ?_ hq
+  refine Submodule.span_induction (motive := fun q _ => pauliSymp p q = 0) ?_ ?_ ?_ ?_ hq
   · exact fun g hg => h g hg
   · exact pauliSymp_zero_right p
   · exact fun _ _ _ _ hu hw => by

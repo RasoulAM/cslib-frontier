@@ -25,6 +25,10 @@ toward positive infinity, as in Mathlib's `round`.
 
 ## Main results
 
+* `Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one`: `modulusSwitch` collapses to `0`
+  whenever `q ≤ 1 ∨ p ≤ 1`.
+* `Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one`: `modulusSwitchResidue` collapses
+  to `0` whenever `q ≤ 1 ∨ p ≤ 1`.
 * `ZMod.modulusSwitch_intCast`: for nonzero source modulus, any integer representative gives
   the same converted residue, including negative representatives and half-integer ties.
 * `ZMod.modulusSwitchResidue_eq_val`: integer division realizes the canonical conversion.
@@ -151,6 +155,37 @@ theorem modulusSwitch_halfStep_ne_zero {p B : ℕ} (hp : 1 < p) (hB : 0 < B) :
 end ZMod
 
 namespace Cslib.ForMathlib.ZMod
+
+/-- `ZMod.modulusSwitch p x` collapses to `0` whenever `q ≤ 1` or `p ≤ 1`. -/
+theorem modulusSwitch_eq_zero_of_le_one {q p : ℕ} (h : q ≤ 1 ∨ p ≤ 1) (x : ZMod q) :
+    _root_.ZMod.modulusSwitch p x = 0 := by
+  rcases h with hq | hp
+  · match q, hq, x with
+    | 0, _, _ => simp [_root_.ZMod.modulusSwitch]
+    | 1, _, x => simp [Subsingleton.elim x 0, _root_.ZMod.modulusSwitch]
+  · match p, hp with
+    | 0, _ => simp [_root_.ZMod.modulusSwitch]
+    | 1, _ => exact Subsingleton.elim _ 0
+
+/-- `ZMod.modulusSwitchResidue q p x` collapses to `0` whenever `q ≤ 1` or `p ≤ 1`. -/
+theorem modulusSwitchResidue_eq_zero_of_le_one {q p : ℕ} (h : q ≤ 1 ∨ p ≤ 1) (x : ℤ) :
+    _root_.ZMod.modulusSwitchResidue q p x = 0 := by
+  rcases h with hq | hp
+  · match q, hq with
+    | 0, _ => simp [_root_.ZMod.modulusSwitchResidue]
+    | 1, _ =>
+      have hd : (2 * (p : ℤ) * x + 1) / 2 = (p : ℤ) * x := by
+        rw [mul_assoc]
+        omega
+      simp [_root_.ZMod.modulusSwitchResidue, hd]
+  · match p, hp with
+    | 0, _ =>
+      have hd : (q : ℤ) / (2 * (q : ℤ)) = 0 := by
+        cases q with
+        | zero => simp
+        | succ q => exact Int.ediv_eq_zero_of_lt (by omega) (by omega)
+      simp [_root_.ZMod.modulusSwitchResidue, hd]
+    | 1, _ => simp [_root_.ZMod.modulusSwitchResidue]
 
 /-- Canonical-residue form of `ZMod.modulusSwitchResidue_eq_val` for all moduli `q, p : ℕ`
 (including `q = 0` and `p = 0`). -/

@@ -20,12 +20,12 @@ zero `sorry`) conformance test suite instantiating the canonical IETF Key Transp
 
 ## Vector provenance
 
-IETF Key Transparency (`draft-ietf-keytrans-protocol`, locator not verified) does not publish a
+IETF Key Transparency (`draft-ietf-keytrans-protocol-06`, Sections 3.2-3.4) does not publish a
 standalone test-vector table for this clean-core `0x10`/`0x11`/`0x12` prefix-tree framing. All
 32-byte SHA-256 empty-subtree hashes, prefix-tree roots, sibling paths, RFC 9162 ([RFC9162],
-Section 2.1.3) epoch-log roots, lookup receipts, tamper rejections, and equivocation witnesses
-below are **spec-derived real SHA-256 test vectors**, independently cross-checked byte-for-byte
-in Python hashlib SHA-256 before kernel verification in Lean.
+Section 2.1.3) epoch-log roots, lookup receipts, tamper rejections, wrong-width digest rejections,
+and equivocation witnesses below are **spec-derived real SHA-256 test vectors**, independently
+cross-checked byte-for-byte in Python hashlib SHA-256 before kernel verification in Lean.
 
 ## Relationship to existing tests on `main`
 
@@ -286,9 +286,10 @@ private theorem ptFold4 (H : List UInt8 → List UInt8) (b0 b1 b2 b3 : Bool)
 
 private theorem verifyPrefix_of_fold {d : ℕ} {idx : List Bool} {res : Option (List UInt8)}
     {sibs : List (List UInt8)} {root : List UInt8} (h1 : idx.length = d) (h2 : sibs.length = d)
+    (hw : sibs.all (fun s => s.length == root.length) = true)
     (h3 : ptFoldProof sha256UInt8 id idx (sha256UInt8 (ptLeafPreimage res)) sibs = root) :
     verifyPrefixProof sha256UInt8 id d idx res sibs root = true := by
-  simp only [verifyPrefixProof, h1, h2, h3, beq_self_eq_true, Bool.and_self]
+  simp only [verifyPrefixProof, id_eq, h1, h2, hw, h3, beq_self_eq_true, Bool.and_self]
 
 private theorem verifyPrefix_false_of_fold {d : ℕ} {idx : List Bool} {res : Option (List UInt8)}
     {sibs : List (List UInt8)} {root got : List UInt8}
@@ -406,16 +407,16 @@ theorem kt_sha256_depth3_tree_and_proofs :
       List.nil_append, List.cons_append]
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hroot1, hroot2, by decide,
     hpfA1, hpfB1, hpfA2, hpfAbs, ?_, ?_, ?_, ?_⟩
-  · refine verifyPrefix_of_fold rfl rfl ?_
+  · refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold3]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_h3A1, h_n3_01_v1, h_n3_0_v1, h_r3_v1]
-  · refine verifyPrefix_of_fold rfl rfl ?_
+  · refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold3]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_h3B, h_n3_01_v1, h_n3_0_v1, h_r3_v1]
-  · refine verifyPrefix_of_fold rfl rfl ?_
+  · refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold3]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_h3A2, h_n3_01_v2, h_n3_0_v2, h_r3_v2]
-  · refine verifyPrefix_of_fold rfl rfl ?_
+  · refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold3]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_ptEmpty0, h_ptEmpty1, h_n3_1, h_r3_v2]
 
@@ -613,21 +614,21 @@ private theorem vrfVerify_grace :
 private theorem prefixOk_daveEp2 :
     verifyPrefixProof sha256UInt8 id 4 idxDave (some keyDaveV2)
       [hFrank1, ptEmpty1Exp, ptEmpty2Exp, n4_1_ep2] ep2RootExp = true := by
-  refine verifyPrefix_of_fold rfl rfl ?_
+  refine verifyPrefix_of_fold rfl rfl (by decide) ?_
   rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
     h_hDave2, h_n4_000_ep2, h_n4_00_ep2, h_n4_0_ep2, h_ep2Root]
 
 private theorem prefixOk_frankEp2 :
     verifyPrefixProof sha256UInt8 id 4 idxFrank (some keyFrankV1)
       [hDave2, ptEmpty1Exp, ptEmpty2Exp, n4_1_ep2] ep2RootExp = true := by
-  refine verifyPrefix_of_fold rfl rfl ?_
+  refine verifyPrefix_of_fold rfl rfl (by decide) ?_
   rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
     h_hFrank1, h_n4_000_ep2, h_n4_00_ep2, h_n4_0_ep2, h_ep2Root]
 
 private theorem prefixOk_graceEp2 :
     verifyPrefixProof sha256UInt8 id 4 idxGrace none
       [ptEmpty0Exp, ptEmpty1Exp, n4_11, n4_0_ep2] ep2RootExp = true := by
-  refine verifyPrefix_of_fold rfl rfl ?_
+  refine verifyPrefix_of_fold rfl rfl (by decide) ?_
   rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
     h_ptEmpty0, h_ptEmpty1, h_ptEmpty2, h_n4_1_ep2, h_ep2Root]
 
@@ -703,33 +704,41 @@ theorem kt_sha256_verify_receipts :
       (some keyFrankV2) rcptFrankEp3 = true ∧
     ktVerifyLookup sha256UInt8 id 4 (sha256VRFVerify 4) ktVrfPK labelGrace 3 4 logRoot4Exp
       none rcptGraceEp3Abs = true := by
+  have hw0 : (ep0RootExp.length == logRoot4Exp.length) = true := by decide
+  have hw1 : (ep1RootExp.length == logRoot4Exp.length) = true := by decide
+  have hw2 : (ep2RootExp.length == logRoot4Exp.length) = true := by decide
+  have hw3 : (ep3RootExp.length == logRoot4Exp.length) = true := by decide
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp only [ktVerifyLookup, rcptDaveEp0, id_eq, vrfVerify_dave, verifyInc_ep0, Bool.true_and]
-    refine verifyPrefix_of_fold rfl rfl ?_
+  · simp only [ktVerifyLookup, rcptDaveEp0, id_eq, vrfVerify_dave, hw0, verifyInc_ep0,
+      Bool.true_and]
+    refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_hDave1, h_n4_000_ep0, h_n4_00_ep0, h_n4_0_ep0, h_ep0Root]
-  · simp only [ktVerifyLookup, rcptFrankEp0Abs, id_eq, vrfVerify_frank, verifyInc_ep0,
+  · simp only [ktVerifyLookup, rcptFrankEp0Abs, id_eq, vrfVerify_frank, hw0, verifyInc_ep0,
       Bool.true_and]
-    refine verifyPrefix_of_fold rfl rfl ?_
+    refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_ptEmpty0, h_n4_000_ep0, h_n4_00_ep0, h_n4_0_ep0, h_ep0Root]
-  · simp only [ktVerifyLookup, rcptFrankEp1, id_eq, vrfVerify_frank, verifyInc_ep1, Bool.true_and]
-    refine verifyPrefix_of_fold rfl rfl ?_
+  · simp only [ktVerifyLookup, rcptFrankEp1, id_eq, vrfVerify_frank, hw1, verifyInc_ep1,
+      Bool.true_and]
+    refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_hFrank1, h_n4_000_ep1, h_n4_00_ep1, h_n4_0_ep1, h_ep1Root]
-  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, verifyInc_ep2, Bool.true_and,
-      prefixOk_daveEp2]
-  · simp only [ktVerifyLookup, rcptErinEp2, id_eq, vrfVerify_erin, verifyInc_ep2, Bool.true_and]
-    refine verifyPrefix_of_fold rfl rfl ?_
+  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, hw2, verifyInc_ep2,
+      Bool.true_and, prefixOk_daveEp2]
+  · simp only [ktVerifyLookup, rcptErinEp2, id_eq, vrfVerify_erin, hw2, verifyInc_ep2,
+      Bool.true_and]
+    refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_hErin1, h_n4_110, h_n4_11, h_n4_1_ep2, h_ep2Root]
-  · simp only [ktVerifyLookup, rcptFrankEp3, id_eq, vrfVerify_frank, verifyInc_ep3, Bool.true_and]
-    refine verifyPrefix_of_fold rfl rfl ?_
+  · simp only [ktVerifyLookup, rcptFrankEp3, id_eq, vrfVerify_frank, hw3, verifyInc_ep3,
+      Bool.true_and]
+    refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_hFrank2, h_n4_000_ep3, h_n4_00_ep3, h_n4_0_ep3, h_ep3Root]
-  · simp only [ktVerifyLookup, rcptGraceEp3Abs, id_eq, vrfVerify_grace, verifyInc_ep3,
+  · simp only [ktVerifyLookup, rcptGraceEp3Abs, id_eq, vrfVerify_grace, hw3, verifyInc_ep3,
       Bool.true_and]
-    refine verifyPrefix_of_fold rfl rfl ?_
+    refine verifyPrefix_of_fold rfl rfl (by decide) ?_
     rw [ptFold4]; simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_ptEmpty0, h_ptEmpty1, h_ptEmpty2, h_n4_1_ep2, h_ep3Root]
 
@@ -758,29 +767,33 @@ theorem kt_sha256_lookup_tamper_rejections :
       (some keyDaveV2) rcptDaveEp2 = false ∧
     ktVerifyLookup sha256UInt8 id 4 (sha256VRFVerify 4) ktVrfPK labelGrace 3 4 logRoot4Exp
       (some keyDaveV2) rcptGraceEp3Abs = false := by
+  have hw2 : (ep2RootExp.length == logRoot4Exp.length) = true := by decide
+  have hw3 : (ep3RootExp.length == logRoot4Exp.length) = true := by decide
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, Bool.true_and, prefixOk_daveEp2,
-      Bool.and_true]
+  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, hw2, Bool.true_and,
+      prefixOk_daveEp2, Bool.and_true]
     decide +kernel
-  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, verifyInc_ep2, Bool.true_and]
+  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, hw2, verifyInc_ep2,
+      Bool.true_and]
     rw [verifyPrefixProof, ptFold4]
     simp only [ptLeafPreimage, Bool.false_eq_true, ↓reduceIte,
       h_hDave1, h_n4_000_ep1, h_n4_00_ep1, h_n4_0_ep1]
     decide +kernel
-  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, Bool.true_and, prefixOk_daveEp2,
-      Bool.and_true]
+  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, hw2, Bool.true_and,
+      prefixOk_daveEp2, Bool.and_true]
     decide +kernel
-  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, verifyInc_ep2, Bool.true_and]
+  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, hw2, verifyInc_ep2,
+      Bool.true_and]
     decide +kernel
   · simp only [ktVerifyLookup, rcptDaveEp2, sha256VRFVerify, h_pfDave]
     decide
   · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, Bool.true_and, prefixOk_daveEp2,
       Bool.and_true]
     decide +kernel
-  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, Bool.true_and, prefixOk_daveEp2,
-      Bool.and_true]
+  · simp only [ktVerifyLookup, rcptDaveEp2, id_eq, vrfVerify_dave, hw2, Bool.true_and,
+      prefixOk_daveEp2, Bool.and_true]
     decide
-  · simp only [ktVerifyLookup, rcptGraceEp3Abs, id_eq, vrfVerify_grace, verifyInc_ep3,
+  · simp only [ktVerifyLookup, rcptGraceEp3Abs, id_eq, vrfVerify_grace, hw3, verifyInc_ep3,
       Bool.true_and]
     decide +kernel
 
@@ -821,13 +834,14 @@ theorem kt_sha256_directory_equivocation_detection :
     simp only [sha256VRFVerify, h_pfDave]; decide
   have hneqG : sha256VRFVerify 4 ktVrfPK labelDave idxGrace pfGraceExp = false := by
     simp only [sha256VRFVerify, h_pfDave]; decide
+  have hw2 : (ep2RootExp.length == logRoot4Exp.length) = true := by decide
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [isKTDirectoryEquivocation, ktVerifyLookup, rcptDaveEp2, rcptFrankEp2, id_eq,
-      beq_self_eq_true, heqD, heqF, verifyInc_ep2, prefixOk_daveEp2, prefixOk_frankEp2,
+      beq_self_eq_true, heqD, heqF, hw2, verifyInc_ep2, prefixOk_daveEp2, prefixOk_frankEp2,
       Bool.true_and, Bool.and_true]
     decide
   · simp only [isKTDirectoryEquivocation, ktVerifyLookup, rcptDaveEp2, rcptGraceEp2Abs, id_eq,
-      beq_self_eq_true, heqD, heqG, verifyInc_ep2, prefixOk_daveEp2, prefixOk_graceEp2,
+      beq_self_eq_true, heqD, heqG, hw2, verifyInc_ep2, prefixOk_daveEp2, prefixOk_graceEp2,
       Bool.true_and, Bool.and_true]
     decide
   · simp only [isVRFUniquenessBreak, beq_self_eq_true, heqD, heqF, Bool.true_and, Bool.and_true]
@@ -838,5 +852,63 @@ theorem kt_sha256_directory_equivocation_detection :
       beq_self_eq_true, hneqG, Bool.false_and, Bool.and_false]
   · simp only [isVRFUniquenessBreak, hneqF, Bool.and_false]
   · simp only [isKTDirectoryEquivocation, bne_self_eq_false, Bool.and_false, Bool.false_and]
+
+/-- **Real SHA-256 wrong-width digest rejection**: `verifyPrefixProof` and `ktVerifyLookup` reject
+`0`-, `1`-, `16`-, `31`-, `33`-, and `64`-byte `prefixSiblings`, `epochTreeRoot`, and
+`epochLogProof` entries even when the claimed roots are honestly computed with real SHA-256 from
+the malformed digests. -/
+theorem kt_sha256_wrong_width_digest_rejections :
+    verifyPrefixProof sha256UInt8 id 1 [false] (some val3A1) [[]]
+      (ptNodeHash sha256UInt8 id (sha256UInt8 (ptLeafInput val3A1)) []) = false ∧
+    verifyPrefixProof sha256UInt8 id 1 [false] (some val3A1) [List.replicate 31 0xab]
+      (ptNodeHash sha256UInt8 id (sha256UInt8 (ptLeafInput val3A1))
+        (List.replicate 31 0xab)) = false ∧
+    verifyPrefixProof sha256UInt8 id 1 [false] (some val3A1) [List.replicate 33 0xab]
+      (ptNodeHash sha256UInt8 id (sha256UInt8 (ptLeafInput val3A1))
+        (List.replicate 33 0xab)) = false ∧
+    ktVerifyLookup sha256UInt8 id 1 (fun _ _ _ _ => true) ktVrfPK labelDave 0 1
+      (leafHash sha256UInt8 (ptNodeHash sha256UInt8 id (sha256UInt8 (ptLeafInput val3A1)) []))
+      (some val3A1)
+      ⟨[false], ([] : List UInt8),
+        ptNodeHash sha256UInt8 id (sha256UInt8 (ptLeafInput val3A1)) [], [], [[]]⟩ = false ∧
+    ktVerifyLookup sha256UInt8 id 0 (fun _ _ _ _ => true) ktVrfPK labelDave 0 1
+      (leafHash sha256UInt8 (List.replicate 31 0xab)) none
+      ⟨[], ([] : List UInt8), List.replicate 31 0xab, [], []⟩ = false ∧
+    ([0, 1, 16, 31, 33, 64].all fun w =>
+      let bad := List.replicate w (0xab : UInt8)
+      let epRootBadSib := ptNodeHash sha256UInt8 id (sha256UInt8 (ptLeafInput val3A1)) bad
+      let logRootBadSib := leafHash sha256UInt8 epRootBadSib
+      let logRootBadEp := leafHash sha256UInt8 bad
+      let logRootBadLog := nodeHash sha256UInt8 id (leafHash sha256UInt8 ep0RootExp) bad
+      !(verifyPrefixProof sha256UInt8 id 1 [false] (some val3A1) [bad] epRootBadSib) &&
+      !(ktVerifyLookup sha256UInt8 id 1 (fun _ _ _ _ => true) ktVrfPK labelDave 0 1 logRootBadSib
+        (some val3A1) ⟨[false], ([] : List UInt8), epRootBadSib, [], [bad]⟩) &&
+      !(ktVerifyLookup sha256UInt8 id 0 (fun _ _ _ _ => true) ktVrfPK labelDave 0 1 logRootBadEp
+        none ⟨[], ([] : List UInt8), bad, [], []⟩) &&
+      !(ktVerifyLookup sha256UInt8 id 4 (sha256VRFVerify 4) ktVrfPK labelDave 0 2 logRootBadLog
+        (some keyDaveV1) { rcptDaveEp0 with epochLogProof := [bad] })) = true := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, ?_⟩
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+  intro w hw
+  have hne : w ≠ 32 := by
+    simp at hw
+    omega
+  have hBadLen : (List.replicate w (0xab : UInt8)).length ≠ 32 := by
+    simpa only [List.length_replicate] using hne
+  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
+  · unfold verifyPrefixProof
+    simp only [id_eq, ptNodeHash, length_sha256UInt8, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+  · unfold ktVerifyLookup verifyPrefixProof
+    simp only [id_eq, ptNodeHash, length_sha256UInt8, List.all_cons, List.all_nil, Bool.and_true,
+      beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+  · unfold ktVerifyLookup
+    simp only [id_eq, leafHash, length_sha256UInt8, beq_eq_false_iff_ne.mpr hBadLen,
+      Bool.and_false, Bool.false_and]
+  · unfold ktVerifyLookup verifyInclusion
+    simp only [id_eq, nodeHash, length_sha256UInt8, show ¬ (2 : ℕ) ≤ 0 by omega, ↓reduceIte,
+      List.all_cons, List.all_nil, Bool.and_true, beq_eq_false_iff_ne.mpr hBadLen,
+      Bool.and_false, Bool.false_and]
 
 end CslibFrontierTests.Crypto.Vectors.KeyTransparencySha256

@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.GeometryData
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Separation
 public import CslibFrontier.Foundations.Geometry.Orthogonal
 import Mathlib.Data.List.GetD
-import Mathlib.Data.List.Nodup
 
 /-!
 # Local incidence drawing certificates
@@ -66,8 +65,15 @@ private theorem simpleCheck_of_consecutiveContact {r : Route} (hnodup : r.Nodup)
       simp [segmentEndpoints, hba]
     · simp at hp
 
-/-- Endpoint, simplicity, and isolation checks for the exterior access routes. -/
+/-- Endpoint, simplicity, perimeter, and isolation checks for the exterior access routes. -/
 structure AccessCheck (g : LocalGeometry) : Prop where
+  /-- Each access route has a corresponding terminal variable. -/
+  terminals_length : g.accessRoutes.length = g.terminalVariables.length
+  /-- Each access route has a corresponding boundary port. -/
+  ports_length : g.accessRoutes.length = g.boundaryPorts.length
+  /-- Every boundary port lies on the perimeter of `[0, g.size]²`. -/
+  ports_perimeter : ∀ p ∈ g.boundaryPorts,
+    p.1 = 0 ∨ p.1 = (g.size : ℤ) ∨ p.2 = 0 ∨ p.2 = (g.size : ℤ)
   /-- Every terminal variable index is within `g.variablePositions`. -/
   terminal_lt : ∀ i : Fin g.accessRoutes.length,
     g.terminalVariables.getD i 0 < g.variablePositions.length
@@ -107,25 +113,32 @@ structure AccessCheck (g : LocalGeometry) : Prop where
 
 instance (g : LocalGeometry) : Decidable (AccessCheck g) :=
   decidable_of_iff
-    (∀ i : Fin g.accessRoutes.length,
-      let r := g.accessRoutes.getD i []
-      let v := g.terminalVariables.getD i 0
-      v < g.variablePositions.length ∧
-        r.head? = some (g.boundaryPorts.getD i (0, 0)) ∧
-        r.getLast? = some (g.variablePosition v) ∧
-        IsOrthogonal r ∧ SimpleCheck r ∧
-        (∀ p ∈ r, 0 ≤ p.1 ∧ p.1 ≤ g.size ∧ 0 ≤ p.2 ∧ p.2 ≤ g.size) ∧
-        (∀ p ∈ r.tail, 0 < p.1 ∧ p.1 < g.size ∧ 0 < p.2 ∧ p.2 < g.size) ∧
-        (∀ e ∈ g.incidenceRoutes,
-          routeContactCheck (if e.variableIndex = v then [g.variablePosition v] else [])
-            r e.route = true) ∧
-        (∀ j : Fin g.accessRoutes.length, i ≠ j →
-          routeContactCheck [] r (g.accessRoutes.getD j []) = true) ∧
-        (∀ w : Fin g.variablePositions.length, w.val ≠ v →
-          routeContactCheck [] r [g.variablePosition w] = true) ∧
-        ∀ p ∈ g.clausePositions, routeContactCheck [] r [p] = true)
-    ⟨fun h =>
-      { terminal_lt := fun i => let ⟨x, _⟩ := h i; x
+    (g.accessRoutes.length = g.terminalVariables.length ∧
+      g.accessRoutes.length = g.boundaryPorts.length ∧
+      (∀ p ∈ g.boundaryPorts,
+        p.1 = 0 ∨ p.1 = (g.size : ℤ) ∨ p.2 = 0 ∨ p.2 = (g.size : ℤ)) ∧
+      ∀ i : Fin g.accessRoutes.length,
+        let r := g.accessRoutes.getD i []
+        let v := g.terminalVariables.getD i 0
+        v < g.variablePositions.length ∧
+          r.head? = some (g.boundaryPorts.getD i (0, 0)) ∧
+          r.getLast? = some (g.variablePosition v) ∧
+          IsOrthogonal r ∧ SimpleCheck r ∧
+          (∀ p ∈ r, 0 ≤ p.1 ∧ p.1 ≤ g.size ∧ 0 ≤ p.2 ∧ p.2 ≤ g.size) ∧
+          (∀ p ∈ r.tail, 0 < p.1 ∧ p.1 < g.size ∧ 0 < p.2 ∧ p.2 < g.size) ∧
+          (∀ e ∈ g.incidenceRoutes,
+            routeContactCheck (if e.variableIndex = v then [g.variablePosition v] else [])
+              r e.route = true) ∧
+          (∀ j : Fin g.accessRoutes.length, i ≠ j →
+            routeContactCheck [] r (g.accessRoutes.getD j []) = true) ∧
+          (∀ w : Fin g.variablePositions.length, w.val ≠ v →
+            routeContactCheck [] r [g.variablePosition w] = true) ∧
+          ∀ p ∈ g.clausePositions, routeContactCheck [] r [p] = true)
+    ⟨fun ⟨htl, hpl, hperim, h⟩ =>
+      { terminals_length := htl
+        ports_length := hpl
+        ports_perimeter := hperim
+        terminal_lt := fun i => let ⟨x, _⟩ := h i; x
         head := fun i => let ⟨_, x, _⟩ := h i; x
         getLast := fun i => let ⟨_, _, x, _⟩ := h i; x
         orthogonal := fun i => let ⟨_, _, _, x, _⟩ := h i; x
@@ -136,10 +149,11 @@ instance (g : LocalGeometry) : Decidable (AccessCheck g) :=
         disjoint_check := fun i => let ⟨_, _, _, _, _, _, _, _, x, _⟩ := h i; x
         variable_avoidance_check := fun i => let ⟨_, _, _, _, _, _, _, _, _, x, _⟩ := h i; x
         clause_avoidance_check := fun i => let ⟨_, _, _, _, _, _, _, _, _, _, x⟩ := h i; x },
-     fun h i =>
-      ⟨h.terminal_lt i, h.head i, h.getLast i, h.orthogonal i, h.simple i,
-        h.bounds i, h.tail_bounds i, h.contact_check i, h.disjoint_check i,
-        h.variable_avoidance_check i, h.clause_avoidance_check i⟩⟩
+     fun h =>
+      ⟨h.terminals_length, h.ports_length, h.ports_perimeter, fun i =>
+        ⟨h.terminal_lt i, h.head i, h.getLast i, h.orthogonal i, h.simple i,
+          h.bounds i, h.tail_bounds i, h.contact_check i, h.disjoint_check i,
+          h.variable_avoidance_check i, h.clause_avoidance_check i⟩⟩⟩
 
 /-- The checks belonging to one incidence row. Keeping these separate permits one
 kernel certificate per route rather than reducing the whole drawing at once. -/
@@ -193,12 +207,11 @@ accesses. The core lies strictly inside the square cell of side `g.size`. -/
 structure Check (g : LocalGeometry) : Prop where
   /-- Variable and clause positions are pairwise distinct. -/
   vertices_nodup : (g.variablePositions ++ g.clausePositions).Nodup
+  /-- Every declared variable and clause vertex lies inside `[20, g.size - 20]²`. -/
+  vertices_bounds : ∀ p ∈ g.variablePositions ++ g.clausePositions,
+    20 ≤ p.1 ∧ p.1 ≤ (g.size : ℤ) - 20 ∧ 20 ≤ p.2 ∧ p.2 ≤ (g.size : ℤ) - 20
   /-- Incidence routes have distinct `(clause, variable)` endpoint pairs. -/
   incidences_nodup : (g.incidenceRoutes.map fun e => (e.clauseIndex, e.variableIndex)).Nodup
-  /-- Each access route has a corresponding terminal variable. -/
-  terminals_length : g.accessRoutes.length = g.terminalVariables.length
-  /-- Each access route has a corresponding boundary port. -/
-  ports_length : g.accessRoutes.length = g.boundaryPorts.length
   /-- Every incidence route satisfies its per-row certificate. -/
   rows : ∀ e ∈ g.incidenceRoutes, RowCheck g e
   /-- Exterior access routes satisfy `AccessCheck`. -/
@@ -207,13 +220,13 @@ structure Check (g : LocalGeometry) : Prop where
 instance (g : LocalGeometry) : Decidable (Check g) :=
   decidable_of_iff
     ((g.variablePositions ++ g.clausePositions).Nodup ∧
+      (∀ p ∈ g.variablePositions ++ g.clausePositions,
+        20 ≤ p.1 ∧ p.1 ≤ (g.size : ℤ) - 20 ∧ 20 ≤ p.2 ∧ p.2 ≤ (g.size : ℤ) - 20) ∧
       (g.incidenceRoutes.map fun e => (e.clauseIndex, e.variableIndex)).Nodup ∧
-      g.accessRoutes.length = g.terminalVariables.length ∧
-      g.accessRoutes.length = g.boundaryPorts.length ∧
       (∀ e ∈ g.incidenceRoutes, RowCheck g e) ∧
       AccessCheck g)
-    ⟨fun ⟨h1, h2, h3, h4, h5, h6⟩ => ⟨h1, h2, h3, h4, h5, h6⟩,
-     fun ⟨h1, h2, h3, h4, h5, h6⟩ => ⟨h1, h2, h3, h4, h5, h6⟩⟩
+    ⟨fun ⟨h1, h2, h3, h4, h5⟩ => ⟨h1, h2, h3, h4, h5⟩,
+     fun ⟨h1, h2, h3, h4, h5⟩ => ⟨h1, h2, h3, h4, h5⟩⟩
 
 /-- Assemble an indexed drawing certificate from the corresponding checks on the original
 route labels. The vertex index records each label's position in the exhaustive label list. -/
@@ -226,9 +239,9 @@ theorem check_of_labelled {ι α : Type*} [DecidableEq α] [BEq α] [LawfulBEq �
     (hlabels : g.variablePositions = labels.map position) (hcomplete : ∀ v, v ∈ labels)
     (hvars : (labels.map position).Nodup) (hclauses : g.clausePositions.Nodup)
     (hdisjoint : ∀ v, position v ∉ g.clausePositions)
+    (hvertexBounds : ∀ p ∈ g.variablePositions ++ g.clausePositions,
+      20 ≤ p.1 ∧ p.1 ≤ (g.size : ℤ) - 20 ∧ 20 ≤ p.2 ∧ p.2 ≤ (g.size : ℤ) - 20)
     (hincidences : (routes.map fun e => (clause e, label e)).Nodup)
-    (hterminals : g.accessRoutes.length = g.terminalVariables.length)
-    (hports : g.accessRoutes.length = g.boundaryPorts.length)
     (hlocal : ∀ e ∈ routes,
       (clause e < g.clausePositions.length ∧
         (route e).head? = some (g.clausePosition (clause e)) ∧
@@ -257,9 +270,8 @@ theorem check_of_labelled {ι α : Type*} [DecidableEq α] [BEq α] [LawfulBEq �
     fun _ _ h => (List.idxOf_inj (hcomplete _)).mp h
   refine
     { vertices_nodup := ?_
+      vertices_bounds := hvertexBounds
       incidences_nodup := ?_
-      terminals_length := hterminals
-      ports_length := hports
       rows := ?_
       access := haccesses }
   · rw [hlabels]
@@ -369,6 +381,65 @@ theorem access_contact {g : LocalGeometry} (h : Check g)
     e.variableIndex = g.terminalVariables.getD i 0 ∧
       p = realPoint (g.variablePosition (g.terminalVariables.getD i 0)) :=
   routeContactCheck_ite_sound (h.access.contact_check i e he) hp hq
+
+-- A minimal core with a perimeter boundary port passes `Check`.
+example :
+    Check
+      { size := 180
+        variablePositions := [(40, 40)]
+        clausePositions := [(40, 60)]
+        incidenceRoutes := [⟨0, 0, [(40, 60), (40, 40)]⟩]
+        terminalVariables := [0]
+        boundaryPorts := [(0, 40)]
+        accessRoutes := [[(0, 40), (40, 40)]] } := by
+  decide +kernel
+
+-- An interior boundary port is rejected by `Check`.
+example :
+    ¬ Check
+      { size := 180
+        variablePositions := [(40, 40)]
+        clausePositions := [(40, 60)]
+        incidenceRoutes := [⟨0, 0, [(40, 60), (40, 40)]⟩]
+        terminalVariables := [0]
+        boundaryPorts := [(40, 30)]
+        accessRoutes := [[(40, 30), (40, 40)]] } := by
+  decide +kernel
+
+-- Isolated vertices outside the core square `[20, g.size - 20]²` are rejected by `Check`.
+example :
+    ¬ Check
+      { size := 180
+        variablePositions := [(40, 40), (-10, -10)]
+        clausePositions := [(40, 60), (500, 500)]
+        incidenceRoutes := [⟨0, 0, [(40, 60), (40, 40)]⟩]
+        terminalVariables := [0]
+        boundaryPorts := [(0, 40)]
+        accessRoutes := [[(0, 40), (40, 40)]] } := by
+  decide +kernel
+
+-- Standalone `AccessCheck` rejects mismatched `terminalVariables` lengths.
+example :
+    ¬ AccessCheck
+      { size := 180
+        variablePositions := [(40, 40)]
+        clausePositions := []
+        incidenceRoutes := []
+        terminalVariables := [0, 999]
+        boundaryPorts := [(0, 40)]
+        accessRoutes := [[(0, 40), (40, 40)]] } := by
+  decide +kernel
+
+example :
+    ¬ AccessCheck
+      { size := 180
+        variablePositions := [(40, 40)]
+        clausePositions := []
+        incidenceRoutes := []
+        terminalVariables := []
+        boundaryPorts := [(0, 40)]
+        accessRoutes := [[(0, 40), (40, 40)]] } := by
+  decide +kernel
 
 end LocalGeometry
 

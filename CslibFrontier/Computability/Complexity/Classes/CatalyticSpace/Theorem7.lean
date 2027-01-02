@@ -22,9 +22,10 @@ import Mathlib.Tactic.Linarith
 # KMPS Theorem 7: Generic Catalytic Oracle Simulation
 
 Formalizes Theorem 7 and the §3 single-query universally restoring remark of
-Koucký–Mertz–Pyne–Sami ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3):
-for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` (with NO space-constructibility
-assumption on `s` or `c`):
+Koucký-Mertz-Pyne-Sami ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3):
+for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` and `AdmissibleCatalystBound s c`
+(addressability `c(n) ≤ 2 ^ s(n)` and `O(s)`-space computability of `c`, supplied by the
+input catalytic class, without any space-constructibility assumption on `s`):
 
 - `CNSPACE enc s c` reduces into `CSPACEWithOracle` with an `NL` oracle (`MatWalkReachLang`) and
   queries of length `2 ^ (O(s(n)))` (`CNSPACE_subset_CSPACEWithNLOracle`).
@@ -61,7 +62,7 @@ private theorem mem_CSPACEWithPromiseOracle_kmpsThm7 {α : Type} {k : ℕ} {Stat
     [Fintype State] {enc : α ↪ List Bool} {A : Set α} {s c : ℕ → ℕ}
     (M : MultiTapePTM (k + 1) Bool State) (eS : State ≃ Fin (Fintype.card State))
     (safeReply : Bool) (Q : PromiseProblem (List Bool))
-    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n) (hc : ∀ n, c n ≤ 2 ^ s n)
+    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n) (hc : AdmissibleCatalystBound s c)
     (hval : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∃ T, CatalyticPTMValid M (enc a) τ (s (enc a).length) (c (enc a).length) T)
     (hcert : ∀ (a : α) (s' : ℕ), s' ≤ s (enc a).length →
@@ -89,9 +90,10 @@ private theorem mem_CSPACEWithPromiseOracle_kmpsThm7 {α : Type} {k : ℕ} {Stat
   let D_c := kmpsGenCatFactor k (Fintype.card State)
   obtain ⟨C_L, D_q, hCL1, hEncLen, hQlen⟩ := exists_thm7_bounds k (Fintype.card State)
   let omach := kmpsThm7Machine M eS safeReply none
-  have haddr : ∃ D₀ : ℕ, ∀ n, D_c * (c n + 1) ≤ 2 ^ (D₀ * (C_L * (s n + 1) + 1)) :=
-    ⟨D_c + 2, fun n => (kmpsGenCatFactor_addr D_c hc n).trans
-      (Nat.pow_le_pow_right (by decide) (Nat.mul_le_mul_left (D_c + 2) (by nlinarith)))⟩
+  have haddr : ∃ D₀ : ℕ,
+      AdmissibleCatalystBound (fun n => D₀ * (C_L * (s n + 1) + 1))
+        (fun n => D_c * (c n + 1)) :=
+    ⟨D_c + 2, hc.affine_succ fun n => Nat.mul_le_mul_left (D_c + 2) (by nlinarith)⟩
   obtain ⟨D, hD⟩ := omach.mem_CSPACEWithPromiseOracle (A := A) (Q := Q)
     (kmpsThm7Machine_inSpace M eS safeReply none fun _ h => by cases h)
     (fun n => C_L * (s n + 1)) (fun n => D_c * (c n + 1)) (fun n => 2 ^ (D_q * (s n + 1)))
@@ -125,7 +127,7 @@ private theorem mem_CSPACEWithPromiseOracle_kmpsThm7 {α : Type} {k : ℕ} {Stat
             heqStart hcntStart oracle hadm
           have hqLe : matWalkQueryLen st36.params.kThr ≤ qLen := by
             rw [hp36]
-            exact hQlen (hlog w.length) hs' (hc w.length)
+            exact hQlen (hlog w.length) hs' (hc.addr w.length)
           exact reaches_thm7_twoQuery (M := M) (eS := eS) (safeReply := safeReply) (w := w)
             (catMid := catMid) (oracle := oracle) (s' := s') (s := s w.length)
             (c := c w.length) (B := B) (cTot := cTot) (qLen := qLen)
@@ -141,7 +143,7 @@ private theorem mem_CSPACEWithPromiseOracle_kmpsThm7 {α : Type} {k : ℕ} {Stat
       refine ⟨T, fun t ht => ?_, fun t ht => ?_, hQbuf, by rw [hEnd]; rfl, by rw [hEnd]; rfl,
         by rw [hEnd]; rfl⟩
       · obtain ⟨st, hst, hout, hBt⟩ := hRunB t ht
-        exact ⟨st, hst, hout, hEncLen (hlog w.length) (hc w.length) hBt⟩
+        exact ⟨st, hst, hout, hEncLen (hlog w.length) (hc.addr w.length) hBt⟩
       · obtain ⟨h0, h1⟩ := hPos t ht
         exact ⟨(by omega : (-1 : ℤ) ≤ 0).trans h0, h1⟩
   refine ⟨D * (C_L + 1), D_c, D_q,
@@ -156,7 +158,7 @@ private theorem mem_CSPACEWithSinglePromiseOracleQuery_kmpsThm7 {α : Type} {k :
     [Fintype State] {enc : α ↪ List Bool} {A : Set α} {s c : ℕ → ℕ}
     (M : MultiTapePTM (k + 1) Bool State) (eS : State ≃ Fin (Fintype.card State))
     (Q : PromiseProblem (List Bool))
-    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n) (hc : ∀ n, c n ≤ 2 ^ s n)
+    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n) (hc : AdmissibleCatalystBound s c)
     (hs_comp : ComputableInSpaceWithOutput s encNat encNat fun n => (encNat n).length)
     (hval : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∃ T, CatalyticPTMValid M (enc a) τ (s (enc a).length) (c (enc a).length) T)
@@ -184,9 +186,10 @@ private theorem mem_CSPACEWithSinglePromiseOracleQuery_kmpsThm7 {α : Type} {k :
   let D_c := kmpsGenCatFactor k (Fintype.card State)
   obtain ⟨C_L, D_q, hCL1, hEncLen, hQlen⟩ := exists_thm7_bounds k (Fintype.card State)
   let omach := kmpsThm7Machine M eS true (some s)
-  have haddr : ∃ D₀ : ℕ, ∀ n, D_c * (c n + 1) ≤ 2 ^ (D₀ * (C_L * (s n + 1) + 1)) :=
-    ⟨D_c + 2, fun n => (kmpsGenCatFactor_addr D_c hc n).trans
-      (Nat.pow_le_pow_right (by decide) (Nat.mul_le_mul_left (D_c + 2) (by nlinarith)))⟩
+  have haddr : ∃ D₀ : ℕ,
+      AdmissibleCatalystBound (fun n => D₀ * (C_L * (s n + 1) + 1))
+        (fun n => D_c * (c n + 1)) :=
+    ⟨D_c + 2, hc.affine_succ fun n => Nat.mul_le_mul_left (D_c + 2) (by nlinarith)⟩
   obtain ⟨D, hD⟩ := omach.mem_CSPACEWithSinglePromiseOracleQuery (A := A) (Q := Q)
     (kmpsThm7Machine_inSpace M eS true (some s) fun _ h => by cases h; exact hs_comp)
     (fun n => C_L * (s n + 1)) (fun n => D_c * (c n + 1)) (fun n => 2 ^ (D_q * (s n + 1)))
@@ -195,11 +198,11 @@ private theorem mem_CSPACEWithSinglePromiseOracleQuery_kmpsThm7 {α : Type} {k :
         hcntStart, hcatP, T, hEnd, hRunB, hPos, hQbuf⟩ :=
         reaches_thm7_singleQuery_run M eS s oracle hτ
           ((hlog (enc a).length).trans (hsc (enc a).length)) (hsc (enc a).length) (hval a)
-          (hQlen (hlog (enc a).length) le_rfl (hc (enc a).length))
+          (hQlen (hlog (enc a).length) le_rfl (hc.addr (enc a).length))
       refine ⟨T, fun t ht => ?_, fun t ht => ?_, hQbuf, by rw [hEnd]; exact le_rfl,
         by rw [hEnd]; rfl, by rw [hEnd]; rfl, fun hadm => ?_⟩
       · obtain ⟨st, hst, hout, hBt⟩ := hRunB t ht
-        exact ⟨st, hst, hout, hEncLen (hlog (enc a).length) (hc (enc a).length) hBt⟩
+        exact ⟨st, hst, hout, hEncLen (hlog (enc a).length) (hc.addr (enc a).length) hBt⟩
       · obtain ⟨h0, h1⟩ := hPos t ht
         exact ⟨(by omega : (-1 : ℤ) ≤ 0).trans h0, h1⟩
       · rw [hEnd]
@@ -211,7 +214,7 @@ private theorem mem_CSPACEWithSinglePromiseOracleQuery_kmpsThm7 {α : Type} {k :
   have hS : ∀ n, D * (C_L * (s n + 1) + 1) ≤ D * (C_L + 1) * (s n + 1) := fun n => by
     rw [Nat.mul_assoc]
     exact Nat.mul_le_mul_left D (by nlinarith)
-  refine ⟨fun n => (ha n).trans (Nat.pow_le_pow_right (by decide) (hS n)),
+  refine ⟨ha.mono_space hS,
     k', St', hF', tm', fun a τ hτ oracle => ?_⟩
   obtain ⟨hcl, hct, hqb, hans, T, hq1, hh, hrest, hout⟩ := hdec' a τ hτ oracle
   exact ⟨fun t i => (hcl t i).trans (hS _), hct, hqb, hans, T, hq1, hh, hrest, hout⟩
@@ -514,9 +517,9 @@ private theorem thm7Cert_cprspace {α : Type} {k : ℕ} {State : Type} [Fintype 
       rw [mem_MatWalkPrLang_enc_true iStart _ hrow, ptmTreeAcceptVec_eq_mod_two]
       exact hiff.symm)
 
-/-- **KMPS Theorem 7 (`CNSPACE`)**: for all `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` (with no
-space-constructibility assumption), `CNSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with
-queries of length `2 ^ (O(s))` to the `NL` oracle `MatWalkReachLang`
+/-- **KMPS Theorem 7 (`CNSPACE`)**: for all `log n ≤ s(n) ≤ c(n)` (with `AdmissibleCatalystBound`
+supplied by `CNSPACE` and no space-constructibility assumption on `s`), `CNSPACE(s, c)` reduces into
+`CSPACE(O(s), O(c))` with queries of length `2 ^ (O(s))` to the `NL` oracle `MatWalkReachLang`
 ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorem 7). -/
 theorem CNSPACE_subset_CSPACEWithNLOracle {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
@@ -535,9 +538,10 @@ theorem CNSPACE_subset_CSPACEWithNLOracle {α : Type} {enc : α ↪ List Bool} {
   rw [CSPACEWithPromiseOracle_ofSet] at hmem
   exact ⟨MatWalkReachLang, MatWalkReachLang_mem_NL, D, D_c, D_q, hmem⟩
 
-/-- **KMPS Theorem 7 (`coCNSPACE`)**: for all `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` (with no
-space-constructibility assumption), `coCNSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with
-queries of length `2 ^ (O(s))` to the `coNL` oracle `MatWalkCoReachLang`
+/-- **KMPS Theorem 7 (`coCNSPACE`)**: for all `log n ≤ s(n) ≤ c(n)` (with
+`AdmissibleCatalystBound s c` supplied by `coCNSPACE` and no space-constructibility assumption on
+`s`), `coCNSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with queries of length `2 ^ (O(s))` to
+the `coNL` oracle `MatWalkCoReachLang`
 ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorem 7). -/
 theorem coCNSPACE_subset_CSPACEWithCoNLOracle {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
@@ -556,9 +560,10 @@ theorem coCNSPACE_subset_CSPACEWithCoNLOracle {α : Type} {enc : α ↪ List Boo
   rw [CSPACEWithPromiseOracle_ofSet] at hmem
   exact ⟨MatWalkCoReachLang, MatWalkCoReachLang_mem_coNL, D, D_c, D_q, hmem⟩
 
-/-- **KMPS Theorem 7 (`CBPSPACE`)**: for all `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` (with no
-space-constructibility assumption), `CBPSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with
-queries of length `2 ^ (O(s))` to the `PromiseBPL` oracle `MatWalkBPPromise`
+/-- **KMPS Theorem 7 (`CBPSPACE`)**: for all `log n ≤ s(n) ≤ c(n)` (with
+`AdmissibleCatalystBound s c` supplied by `CBPSPACE` and no space-constructibility assumption on
+`s`), `CBPSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with queries of length `2 ^ (O(s))` to
+the `PromiseBPL` oracle `MatWalkBPPromise`
 ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorem 7). -/
 theorem CBPSPACE_subset_CSPACEWithPromiseBPLOracle {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
@@ -574,9 +579,10 @@ theorem CBPSPACE_subset_CSPACEWithPromiseBPLOracle {α : Type} {enc : α ↪ Lis
     (fun a τ hτ => let ⟨T, hval, _, _⟩ := hdec a τ hτ; ⟨T, hval⟩) (thm7Cert_cbpspace M eS hdec)
   exact ⟨MatWalkBPPromise, MatWalkBPPromise_mem_PromiseBPL, D, D_c, D_q, hmem⟩
 
-/-- **KMPS Theorem 7 (`CPrSPACE`)**: for all `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` (with no
-space-constructibility assumption), `CPrSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with
-queries of length `2 ^ (O(s))` to the `PL` oracle `MatWalkPrLang`
+/-- **KMPS Theorem 7 (`CPrSPACE`)**: for all `log n ≤ s(n) ≤ c(n)` (with
+`AdmissibleCatalystBound s c` supplied by `CPrSPACE` and no space-constructibility assumption on
+`s`), `CPrSPACE(s, c)` reduces into `CSPACE(O(s), O(c))` with queries of length `2 ^ (O(s))` to
+the `PL` oracle `MatWalkPrLang`
 ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §3, Theorem 7). -/
 theorem CPrSPACE_subset_CSPACEWithPLOracle {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)

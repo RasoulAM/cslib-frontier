@@ -731,7 +731,7 @@ private theorem subst_scaleBivar_coe {F : Type*} [Field F] {n : ℕ}
     refine MvPolynomial.ringHom_ext (fun c => ?_) (fun i => ?_)
     · simp only [Φ₁, Φ₂, RingHom.coe_comp, Function.comp_apply,
         MvPolynomial.coeToMvPowerSeries.ringHom_apply, MvPolynomial.coe_C, scaleBivar_C,
-        AlgHom.toRingHom_eq_coe, RingHom.coe_coe, aeval_C, MvPowerSeries.algebraMap_apply]
+        AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, aeval_C, MvPowerSeries.algebraMap_apply]
       have h1 : (MvPowerSeries.substAlgHom hsub)
           (MvPowerSeries.C (algebraMap F (FractionRing (MvPolynomial (Fin n) F)) c)) =
           PowerSeries.C (algebraMap F (FractionRing (MvPolynomial (Fin n) F)) c) :=
@@ -740,12 +740,12 @@ private theorem subst_scaleBivar_coe {F : Type*} [Field F] {n : ℕ}
     · refine Fin.lastCases ?_ (fun k => ?_) i
       · simp only [Φ₁, Φ₂, RingHom.coe_comp, Function.comp_apply,
           MvPolynomial.coeToMvPowerSeries.ringHom_apply, MvPolynomial.coe_X,
-          scaleBivar_X_last, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, aeval_X,
+          scaleBivar_X_last, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, aeval_X,
           Fin.lastCases_last, MvPowerSeries.substAlgHom_apply,
           MvPowerSeries.subst_X hsub (1 : Fin 2), Matrix.cons_val_one, Matrix.cons_val_zero]
       · simp only [Φ₁, Φ₂, RingHom.coe_comp, Function.comp_apply,
           MvPolynomial.coeToMvPowerSeries.ringHom_apply, MvPolynomial.coe_X,
-          AlgHom.toRingHom_eq_coe, RingHom.coe_coe, aeval_X, Fin.lastCases_castSucc]
+          AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, aeval_X, Fin.lastCases_castSucc]
         have hxk : (MvPowerSeries.X k.castSucc : MvPowerSeries (Fin (n + 1)) F) =
             MvPowerSeries.rename Fin.castSucc (MvPowerSeries.X k) := by
           rw [MvPowerSeries.rename_X]

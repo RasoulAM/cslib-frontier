@@ -334,7 +334,7 @@ private theorem bmCapF_eq_bipartiteFinNetwork_cap {m r : ℕ} (G : Fin m × Fin 
   generalize (bipartiteFinEquiv m r).symm x = bx at hxval ⊢
   generalize (bipartiteFinEquiv m r).symm y = by_ at hyval ⊢
   cases bx <;> cases by_ <;>
-    simp only [hsrc0, hsnk1, hleft, hright, capacitatedBipartiteNetwork] at hxval hyval ⊢ <;> grind
+    simp [hsrc0, hsnk1, hleft, hright, capacitatedBipartiteNetwork] at hxval hyval ⊢ <;> grind
 
 private theorem bmBuild_spec {w m r : ℕ} (G : Fin m × Fin r → Bool) {st : Memory.State}
     (hwf : Memory.WellFormed w st) (hfr : bmWorkspace m r ≤ st.frontier)
@@ -486,7 +486,7 @@ private theorem bipartiteFinNetwork_cap_le_one {m r : ℕ} (G : Fin m × Fin r �
   change (bipartiteNetwork G).cap ((bipartiteFinEquiv m r).symm x)
     ((bipartiteFinEquiv m r).symm y) ≤ 1
   cases (bipartiteFinEquiv m r).symm x <;> cases (bipartiteFinEquiv m r).symm y <;>
-    simp only [capacitatedBipartiteNetwork] <;> (try split_ifs) <;> omega
+    (simp only [capacitatedBipartiteNetwork, bipartiteCapacity]; (first | omega | split <;> omega))
 
 private theorem bmMatch_mem_decode {m r : ℕ} {G : Fin m × Fin r → Bool}
     {st5 st6 st7 : Memory.State} (hfr5 : bmWorkspace m r ≤ st5.frontier)
@@ -508,8 +508,8 @@ private theorem bmMatch_mem_decode {m r : ℕ} {G : Fin m × Fin r → Bool}
       bmScrBase m r + (2 + u.val) * bmNodes m r + (2 + m + v.val) from rfl,
     ← hleft u, ← hright v, hfl]
   have hle1 := (fFin.ofReindex (bipartiteFinEquiv m r)).le_cap (.left u) (.right v)
-  simp only [capacitatedBipartiteNetwork, flowToMatching, Finset.mem_filter, Finset.mem_univ,
-    true_and] at hle1 ⊢
+  simp only [capacitatedBipartiteNetwork, bipartiteCapacity, flowToMatching,
+    Finset.mem_filter, Finset.mem_univ, true_and] at hle1 ⊢
   change (fFin.ofReindex (bipartiteFinEquiv m r)) (.left u) (.right v) =
     if 0 < (fFin.ofReindex (bipartiteFinEquiv m r)) (.left u) (.right v) then 1 else 0
   split_ifs at hle1 ⊢ <;> omega

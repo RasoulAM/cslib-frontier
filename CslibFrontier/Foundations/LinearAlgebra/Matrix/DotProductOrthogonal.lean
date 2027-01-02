@@ -58,10 +58,10 @@ theorem orthogonal_range_transpose_mulVecLin {R κ ι : Type*} [CommRing R] [Fin
     forall_apply_eq_imp_iff, mulVec_transpose, ← dotProduct_mulVec, LinearMap.mem_ker]
   exact ⟨fun h => funext fun i => by simpa using h (Pi.single i 1), fun h _ => by simp [h]⟩
 
-/-- Over a field `K`, `dim K (orthogonal W) + dim K W = |ι|`. -/
-theorem finrank_orthogonal_add_finrank {K ι : Type*} [Field K] [Fintype ι]
+/-- A subspace is the row space of a matrix with one row per basis element. -/
+theorem exists_range_vecMulLinear_eq {K ι : Type*} [Field K] [Finite ι]
     (W : Submodule K (ι → K)) :
-    finrank K (orthogonal W) + finrank K W = Fintype.card ι := by
+    ∃ M : Matrix (Fin (finrank K W)) ι K, LinearMap.range M.vecMulLinear = W := by
   let b := Module.finBasis K W
   let M : Matrix (Fin (finrank K W)) ι K := Matrix.of fun i j => (b i).val j
   have hrange : LinearMap.range M.transpose.mulVecLin = W := by
@@ -69,6 +69,14 @@ theorem finrank_orthogonal_add_finrank {K ι : Type*} [Field K] [Fintype ι]
       LinearMap.ext fun _ => funext fun _ => by
         simp [M, mulVec, dotProduct, Fintype.linearCombination_apply, mul_comm]]
     simp [LinearMap.range_comp, Fintype.range_linearCombination, b.span_eq]
+  exact ⟨M, by rwa [mulVecLin_transpose] at hrange⟩
+
+/-- Over a field `K`, `dim K (orthogonal W) + dim K W = |ι|`. -/
+theorem finrank_orthogonal_add_finrank {K ι : Type*} [Field K] [Fintype ι]
+    (W : Submodule K (ι → K)) :
+    finrank K (orthogonal W) + finrank K W = Fintype.card ι := by
+  obtain ⟨M, hM⟩ := exists_range_vecMulLinear_eq W
+  have hrange : LinearMap.range M.transpose.mulVecLin = W := by rwa [mulVecLin_transpose]
   have h := Matrix.rank_add_finrank_ker_mulVecLin M
   rwa [← rank_transpose, ← finrank_range_mulVecLin, hrange,
     ← orthogonal_range_transpose_mulVecLin, hrange, add_comm] at h

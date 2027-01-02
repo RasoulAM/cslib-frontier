@@ -455,7 +455,7 @@ theorem cycleConsistentAt_eq_true_iff (d : ℕ) (I : MultiSortedCSP)
       obtain ⟨p, hp, _, hmeq⟩ :=
         (reachStep_iter_iff hcwf x a (I.numVars * 2 ^ d) hx hmask).mp hreach
       rw [hmeq]
-      exact mem_pathImage_iff.mpr ⟨a, Set.mem_singleton a, h p hp⟩
+      exact mem_pathImage_iff.mpr ⟨a, Set.mem_singleton_self a, h p hp⟩
   · have hlen : reach.length = I.numVars := by
       dsimp only [reach]
       cases hk : I.numVars * 2 ^ d with

@@ -10,13 +10,6 @@ module
 public import CslibFrontier.Probability.MarkovChain.Spectral
 public import CslibFrontier.Probability.PMF.Variance
 import CslibFrontier.Probability.PMF.Subsingleton
-import CslibFrontier.Tactic.SumRing
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Dirichlet comparison, canonical paths, and multicommodity flow bounds
@@ -48,8 +41,9 @@ Sections 13.3–13.4):
 
 ## Main definitions
 
-* `Cslib.Probability.MarkovChain.IsWalk`, `Cslib.Probability.MarkovChain.walkWeightedLen`:
-  head-to-tail connectivity and `w`-weighted length for directed edge lists `List (S × S)`.
+* `Cslib.Probability.MarkovChain.IsWalk`, `Cslib.Probability.MarkovChain.walkVertices`,
+  `Cslib.Probability.MarkovChain.walkWeightedLen`: head-to-tail connectivity, visited vertex list,
+  and `w`-weighted length for directed edge lists `List (S × S)`.
 * `Cslib.Probability.MarkovChain.indepChain`: the independent (complete-graph) Markov chain
   `x ↦ π`.
 * `Cslib.Probability.MarkovChain.pathCongestion`, `Cslib.Probability.MarkovChain.flowCongestion`:
@@ -57,7 +51,13 @@ Sections 13.3–13.4):
 
 ## Main results
 
-* `Cslib.Probability.MarkovChain.sub_eq_sum_of_isWalk`: telescoping identity along a directed walk.
+* `Cslib.Probability.MarkovChain.isWalk_append`,
+  `Cslib.Probability.MarkovChain.isWalk_reverse_edges`,
+  `Cslib.Probability.MarkovChain.nodup_of_walkVertices_nodup`,
+  `Cslib.Probability.MarkovChain.forall_mem_walkVertices`,
+  `Cslib.Probability.MarkovChain.exists_simple_walk_of_isWalk`,
+  `Cslib.Probability.MarkovChain.sub_eq_sum_of_isWalk`: walk concatenation, reversal,
+  visited-vertex invariants, loop-erasure to simple walks, and telescoping along a directed walk.
 * `Cslib.Probability.MarkovChain.isReversible_indepChain`,
   `Cslib.Probability.MarkovChain.isStationary_indepChain`,
   `Cslib.Probability.MarkovChain.dirichletForm_indepChain`,
@@ -92,6 +92,8 @@ Sections 13.3–13.4):
   pp. 201-208; specifically Lemma 13.18 and Remark 13.19 on p. 187 / PDF p. 203, Theorem 13.20 and
   Corollary 13.21 statements on p. 188 / PDF p. 204 and proofs on p. 189 / PDF p. 205, and
   Corollary 13.23 on p. 190 / PDF p. 206).
+* Builds on discrete probability infrastructure in `CslibFrontier.Probability.PMF` authored by
+  Karn Seth, Davide Paglieri, Edward Lockhart, Phillipp Schoppmann, and Samuel Schlesinger.
 -/
 
 public section
@@ -113,23 +115,148 @@ variable {S : Type*}
   | [], x, y => x = y
   | (u, v) :: es, x, y => u = x ∧ IsWalk es v y
 
-@[simp] theorem isWalk_nil (x y : S) : IsWalk [] x y ↔ x = y := Iff.rfl
+@[simp, scoped grind =]
+theorem isWalk_nil (x y : S) : IsWalk [] x y ↔ x = y := Iff.rfl
 
-@[simp] theorem isWalk_cons (u v : S) (es : List (S × S)) (x y : S) :
+@[simp, scoped grind =]
+theorem isWalk_cons (u v : S) (es : List (S × S)) (x y : S) :
     IsWalk ((u, v) :: es) x y ↔ u = x ∧ IsWalk es v y := Iff.rfl
+
+/-- Concatenating a walk from `a` to `b` with a walk from `b` to `c` yields a walk from `a` to
+`c`. -/
+theorem isWalk_append {l₁ l₂ : List (S × S)} {a b c : S}
+    (h1 : IsWalk l₁ a b) (h2 : IsWalk l₂ b c) :
+    IsWalk (l₁ ++ l₂) a c := by
+  induction l₁ generalizing a with
+  | nil => exact h1 ▸ h2
+  | cons q l₁ ih => exact ⟨h1.1, ih h1.2⟩
+
+/-- Reversing a walk from `x` to `y` and swapping each edge's endpoints yields a walk from `y` to
+`x`. -/
+theorem isWalk_reverse_edges {es : List (S × S)} {x y : S} (h : IsWalk es x y) :
+    IsWalk (es.reverse.map Prod.swap) y x := by
+  induction es generalizing x with
+  | nil => simpa [isWalk_nil] using h.symm
+  | cons p es ih =>
+    rcases p with ⟨u, v⟩
+    rcases h with ⟨rfl, htail⟩
+    simpa only [List.reverse_cons, List.map_append, List.map_cons, List.map_nil, Prod.swap_prod_mk]
+      using isWalk_append (ih htail) (by simp [isWalk_cons])
+
+/-- Sequence of vertices visited by a directed edge list `es` starting from `x`. -/
+@[expose] def walkVertices (x : S) : List (S × S) → List S
+  | [] => [x]
+  | e :: es => e.1 :: walkVertices e.2 es
+
+/-- An empty edge list visits only its starting vertex. -/
+@[simp, scoped grind =]
+theorem walkVertices_nil (x : S) : walkVertices x [] = [x] := rfl
+
+/-- Vertex list of a non-empty directed edge list. -/
+@[simp, scoped grind =]
+theorem walkVertices_cons (x : S) (e : S × S) (es : List (S × S)) :
+    walkVertices x (e :: es) = e.1 :: walkVertices e.2 es := rfl
+
+/-- The vertex list of `es` starting at `x` has length `es.length + 1`. -/
+@[simp, scoped grind =]
+theorem length_walkVertices (x : S) (es : List (S × S)) :
+    (walkVertices x es).length = es.length + 1 := by
+  induction es generalizing x with
+  | nil => rfl
+  | cons e es ih => simp [ih]
+
+/-- Every walk starts at a vertex belonging to its visited vertex list. -/
+theorem start_mem_walkVertices {l : List (S × S)} {a b : S} (hw : IsWalk l a b) :
+    a ∈ walkVertices a l := by
+  cases l with
+  | nil => exact List.mem_singleton_self a
+  | cons e es => exact hw.1 ▸ List.mem_cons_self
+
+/-- A simple walk (duplicate-free `walkVertices`) traverses no self-loops. -/
+theorem edge_ne_of_walkVertices_nodup {l : List (S × S)} {a b : S} (hw : IsWalk l a b)
+    (hnd : (walkVertices a l).Nodup) {e : S × S} (he : e ∈ l) : e.1 ≠ e.2 := by
+  induction l generalizing a with
+  | nil => cases he
+  | cons q l ih =>
+    rcases hw with ⟨rfl, htail⟩
+    rw [walkVertices_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp he with rfl | he'
+    · intro h
+      apply hnd.1
+      rw [h]
+      exact start_mem_walkVertices htail
+    · exact ih htail hnd.2 he'
+
+/-- If the visited vertex list `walkVertices a l` has no duplicates, then the edge list `l` has
+no duplicates. -/
+theorem nodup_of_walkVertices_nodup {a : S} {l : List (S × S)}
+    (hnd : (walkVertices a l).Nodup) : l.Nodup := by
+  have hfst : ∀ {l' : List (S × S)} {s : S} {e : S × S},
+      e ∈ l' → e.1 ∈ walkVertices s l' := by
+    intro l'
+    induction l' with
+    | nil => exact fun hm => nomatch hm
+    | cons q l' ih =>
+      exact fun hm => (List.mem_cons.mp hm).elim (· ▸ List.mem_cons_self)
+        (fun h => List.mem_cons_of_mem _ (ih h))
+  induction l generalizing a with
+  | nil => exact List.nodup_nil
+  | cons e l ih =>
+    rw [walkVertices_cons, List.nodup_cons] at hnd
+    exact List.nodup_cons.mpr ⟨fun hm => hnd.1 (hfst hm), ih hnd.2⟩
+
+/-- If a vertex predicate `Q` holds on `a` and on both endpoints of every edge in `l`, then `Q`
+holds on every vertex of `walkVertices a l`. -/
+theorem forall_mem_walkVertices {Q : S → Prop} {a : S} {l : List (S × S)}
+    (ha : Q a) (hQ : ∀ e ∈ l, Q e.1 ∧ Q e.2) :
+    ∀ v ∈ walkVertices a l, Q v := by
+  induction l generalizing a with
+  | nil => exact fun v hv => (List.mem_singleton.mp hv) ▸ ha
+  | cons e l ih =>
+    have he := hQ e List.mem_cons_self
+    exact fun v hv => (List.mem_cons.mp hv).elim (· ▸ he.1)
+      (ih he.2 (fun q hq => hQ q (List.mem_cons_of_mem _ hq)) v)
+
+/-- Loop erasure: any walk from `x` to `y` whose edges satisfy `P` can be shortened to a simple
+walk (duplicate-free `walkVertices`) from `x` to `y` whose edges still satisfy `P`. -/
+theorem exists_simple_walk_of_isWalk {P : S × S → Prop} {x y : S}
+    (hex : ∃ es : List (S × S), IsWalk es x y ∧ ∀ e ∈ es, P e) :
+    ∃ es : List (S × S), IsWalk es x y ∧ (∀ e ∈ es, P e) ∧ (walkVertices x es).Nodup := by
+  classical
+  have hdrop : ∀ {u : S} {l₁ : List (S × S)} {s t : S},
+      IsWalk l₁ s t → (∀ q ∈ l₁, P q) → (walkVertices s l₁).Nodup →
+      u ∈ walkVertices s l₁ → ∃ l₂ : List (S × S), IsWalk l₂ u t ∧
+        (∀ q ∈ l₂, P q) ∧ (walkVertices u l₂).Nodup := by
+    intro u l₁
+    induction l₁ with
+    | nil =>
+      exact fun hw1 _ _ hm =>
+        ⟨[], (List.mem_singleton.mp hm) ▸ hw1, by simp, List.nodup_singleton u⟩
+    | cons q l₁ ih1 =>
+      rintro s t ⟨rfl, ht1⟩ hP1 hnd1 hm
+      rcases List.mem_cons.mp hm with rfl | hm'
+      · exact ⟨q :: l₁, ⟨rfl, ht1⟩, hP1, hnd1⟩
+      · exact ih1 ht1 (fun r hr => hP1 r (List.mem_cons_of_mem _ hr))
+          (List.nodup_cons.mp hnd1).2 hm'
+  obtain ⟨l, hw, hp⟩ := hex
+  induction l generalizing x with
+  | nil => exact ⟨[], hw, hp, List.nodup_singleton x⟩
+  | cons e l ih =>
+    rcases hw with ⟨rfl, htail⟩
+    obtain ⟨es, hw', hP', hnd'⟩ := ih htail fun r hr => hp r (List.mem_cons_of_mem _ hr)
+    by_cases hmem : e.1 ∈ walkVertices e.2 es
+    · exact hdrop hw' hP' hnd' hmem
+    · exact ⟨e :: es, ⟨rfl, hw'⟩, fun r hr =>
+        (List.mem_cons.mp hr).elim (· ▸ hp e List.mem_cons_self) (hP' r),
+        List.nodup_cons.mpr ⟨hmem, hnd'⟩⟩
 
 /-- **Telescoping along a walk**: `f x - f y` equals the sum of edge increments `f u - f v`. -/
 theorem sub_eq_sum_of_isWalk {es : List (S × S)} {x y : S} (h : IsWalk es x y) (f : S → ℝ) :
-    f x - f y = (es.map fun e => f e.1 - f e.2).sum := by
-  induction es generalizing x with
-  | nil =>
-    cases h
-    simp
-  | cons e es ih =>
-    rcases e with ⟨u, v⟩
-    rcases h with ⟨rfl, htail⟩
-    simp only [List.map_cons, List.sum_cons, ← ih htail]
-    ring
+    f x - f y = (es.map fun e => f e.1 - f e.2).sum :=
+  match es, h with
+  | [], rfl => sub_self (f y)
+  | (_, _) :: _, ⟨rfl, htail⟩ => by
+    rw [List.map_cons, List.sum_cons, ← sub_eq_sum_of_isWalk htail f, sub_add_sub_cancel]
 
 /-- The `w`-weighted length `∑_{e ∈ es} w(e)` of a walk `es`. -/
 @[expose] def walkWeightedLen (w : S × S → ℝ) (es : List (S × S)) : ℝ := (es.map w).sum
@@ -141,38 +268,27 @@ theorem sub_eq_sum_of_isWalk {es : List (S × S)} {x y : S} (h : IsWalk es x y) 
 
 @[simp] theorem walkWeightedLen_one (es : List (S × S)) :
     walkWeightedLen (fun _ => (1 : ℝ)) es = es.length := by
-  induction es with
-  | nil => simp
-  | cons _ es ih => simp [ih, add_comm]
-
-private theorem list_map_sum_eq_sum_count {α : Type*} [Fintype α] [DecidableEq α]
-    (es : List α) (h : α → ℝ) : (es.map h).sum = ∑ e : α, (es.count e : ℝ) * h e := by
-  rw [Finset.sum_list_map_count]
-  refine (Finset.sum_subset (subset_univ _) fun e _ he => ?_).trans
-    (Finset.sum_congr rfl fun _ _ => nsmul_eq_mul _ _)
-  simp [List.count_eq_zero.mpr (mt List.mem_toFinset.mpr he)]
+  rw [walkWeightedLen, List.map_const', List.sum_replicate, nsmul_eq_mul, mul_one]
 
 private theorem sq_sub_le_walkWeightedLen_mul_sum [Fintype S] [DecidableEq S]
     {es : List (S × S)} {x y : S} (hwalk : IsWalk es x y) {w : S × S → ℝ}
     (hw : ∀ e ∈ es, 0 < w e) (f : S → ℝ) :
     (f x - f y) ^ 2 ≤
       walkWeightedLen w es * ∑ e : S × S, (es.count e : ℝ) * ((f e.1 - f e.2) ^ 2 / w e) := by
-  rw [sub_eq_sum_of_isWalk hwalk f, walkWeightedLen,
-    list_map_sum_eq_sum_count es (fun e => f e.1 - f e.2),
-    list_map_sum_eq_sum_count es w]
-  refine Finset.sum_sq_le_sum_mul_sum_of_sq_le_mul univ
-    (fun e _ => ?_) (fun e _ => ?_) (fun e _ => ?_)
-  · by_cases he : e ∈ es
-    · exact mul_nonneg (Nat.cast_nonneg _) (hw e he).le
-    · simp [List.count_eq_zero.mpr he]
-  · by_cases he : e ∈ es
-    · have := hw e he
-      positivity
-    · simp [List.count_eq_zero.mpr he]
-  · by_cases he : e ∈ es
-    · have hwe : w e ≠ 0 := (hw e he).ne'
-      exact le_of_eq (by field_simp [hwe])
-    · simp [List.count_eq_zero.mpr he]
+  have hsum (h : S × S → ℝ) : (es.map h).sum = ∑ e ∈ es.toFinset, (es.count e : ℝ) * h e := by
+    rw [Finset.sum_list_map_count]
+    exact sum_congr rfl fun _ _ => nsmul_eq_mul _ _
+  have hrhs : ∑ e ∈ es.toFinset, (es.count e : ℝ) * ((f e.1 - f e.2) ^ 2 / w e) =
+      ∑ e : S × S, (es.count e : ℝ) * ((f e.1 - f e.2) ^ 2 / w e) :=
+    sum_subset (subset_univ _) fun e _ he => by
+      rw [List.count_eq_zero.mpr (mt List.mem_toFinset.mpr he), Nat.cast_zero, zero_mul]
+  rw [sub_eq_sum_of_isWalk hwalk f, walkWeightedLen, hsum, hsum, ← hrhs]
+  refine Finset.sum_sq_le_sum_mul_sum_of_sq_le_mul es.toFinset
+    (fun e he => mul_nonneg (Nat.cast_nonneg _) (hw e (List.mem_toFinset.mp he)).le)
+    (fun e he => mul_nonneg (Nat.cast_nonneg _)
+      (div_nonneg (sq_nonneg _) (hw e (List.mem_toFinset.mp he)).le))
+    (fun e he => le_of_eq ?_)
+  rw [mul_pow, sq, mul_mul_mul_comm, mul_div_cancel₀ _ (hw e (List.mem_toFinset.mp he)).ne']
 
 end Walks
 
@@ -196,23 +312,22 @@ theorem isStationary_indepChain (π : PMF S) : (indepChain π).IsStationary π :
 /-- The Dirichlet form of `indepChain π` coincides with `PMF.variance π`. -/
 theorem dirichletForm_indepChain [Fintype S] (π : PMF S) (f : S → ℝ) :
     (indepChain π).dirichletForm π f = PMF.variance π f := by
-  rw [(isReversible_indepChain π).dirichletForm_eq_sub, variance_eq_expect_sq_sub_sq]
-  sum_ring [PMF.expect, stepOp_apply, indepChain_apply]
+  rw [(isReversible_indepChain π).dirichletForm_eq_sub, variance_eq_expect_sq_sub_sq,
+    PMF.expect, PMF.expect, sq]
+  simp only [stepOp_apply, indepChain_apply, ← sum_mul]
 
 /-- On any distribution `π` with nontrivial support, the spectral gap of `indepChain π` is `1`. -/
 theorem spectralGap_indepChain [Fintype S] {π : PMF S} (hπ : π.support.Nontrivial) :
     (indepChain π).spectralGap π = 1 := by
   have hvar (f : S → ℝ) (hmean : ∑ x, (π x).toReal * f x = 0) :
       (indepChain π).dirichletForm π f = ∑ x, (π x).toReal * f x ^ 2 := by
-    rw [dirichletForm_indepChain, variance, PMF.expect, hmean]
-    simp only [sub_zero]
+    simp only [dirichletForm_indepChain, variance, PMF.expect, hmean, sub_zero]
   refine le_antisymm ?_ ((le_spectralGap_iff_of_support_nontrivial hπ).mpr fun f hmean hpos => by
     rw [hvar f hmean, div_self hpos.ne'])
   obtain ⟨⟨f, hmean, hpos⟩⟩ := nonempty_meanZeroPos_of_support_nontrivial hπ
   have hpoinc := (indepChain π).spectralGap_mul_le_dirichletForm π f
-  rw [hmean, hvar f hmean] at hpoinc
-  simp only [sub_zero] at hpoinc
-  exact le_of_mul_le_mul_right (by simpa using hpoinc) hpos
+  simp only [hmean, sub_zero, hvar f hmean] at hpoinc
+  exact le_of_mul_le_mul_right (hpoinc.trans_eq (one_mul _).symm) hpos
 
 end IndepChain
 
@@ -225,16 +340,10 @@ variable {S : Type*} [Fintype S]
 private theorem variance_le_mul_of_toReal_le {π π' : PMF S} {B : ℝ}
     (hpi : ∀ x, (π x).toReal ≤ B * (π' x).toReal) (f : S → ℝ) :
     PMF.variance π f ≤ B * PMF.variance π' f := by
-  have hmin : PMF.variance π f ≤ PMF.expect π (fun x => (f x - PMF.expect π' f) ^ 2) := by
-    rw [expect_sub_sq]
-    linarith [sq_nonneg (PMF.expect π f - PMF.expect π' f)]
-  refine hmin.trans ?_
-  rw [PMF.expect, variance, mul_sum]
-  refine sum_le_sum fun x _ => ?_
-  calc (π x).toReal * (f x - PMF.expect π' f) ^ 2
-      ≤ (B * (π' x).toReal) * (f x - PMF.expect π' f) ^ 2 :=
-        mul_le_mul_of_nonneg_right (hpi x) (sq_nonneg _)
-    _ = B * ((π' x).toReal * (f x - PMF.expect π' f) ^ 2) := mul_assoc _ _ _
+  refine (le_add_of_nonneg_right (sq_nonneg (PMF.expect π f - PMF.expect π' f))).trans ?_
+  rw [← expect_sub_sq, PMF.expect, variance, mul_sum]
+  exact sum_le_sum fun x _ =>
+    (mul_le_mul_of_nonneg_right (hpi x) (sq_nonneg _)).trans_eq (mul_assoc _ _ _)
 
 /-- **Dirichlet form comparison for spectral gaps** ([LevinPeres2017], Lemma 13.18, p. 187 /
 PDF p. 203): `𝓔'(f) ≤ A · 𝓔(f)` and `π(x) ≤ B · π'(x)` imply `γ' ≤ A · B · γ`. -/
@@ -243,64 +352,52 @@ theorem spectralGap_le_mul_of_dirichletForm_le {P P' : MarkovChain S} {π π' : 
     (hdir : ∀ f : S → ℝ, P'.dirichletForm π' f ≤ A * P.dirichletForm π f)
     (hpi : ∀ x, (π x).toReal ≤ B * (π' x).toReal) :
     P'.spectralGap π' ≤ A * B * P.spectralGap π := by
-  have hB : 0 ≤ B := by
-    have hsum : ∑ x, (π x).toReal ≤ ∑ x, B * (π' x).toReal := sum_le_sum fun x _ => hpi x
-    rw [← mul_sum, sum_toReal, sum_toReal, mul_one] at hsum
-    exact zero_le_one.trans hsum
+  have hB : 0 ≤ B := zero_le_one.trans <| by
+    simpa only [← mul_sum, sum_toReal, mul_one] using sum_le_sum (s := univ) fun x _ => hpi x
   have hkey (f : S → ℝ) :
       P'.spectralGap π' * PMF.variance π f ≤ A * B * P.dirichletForm π f := by
     calc P'.spectralGap π' * PMF.variance π f
         ≤ P'.spectralGap π' * (B * PMF.variance π' f) :=
           mul_le_mul_of_nonneg_left (variance_le_mul_of_toReal_le hpi f) (P'.spectralGap_nonneg π')
-      _ = B * (P'.spectralGap π' * PMF.variance π' f) := by ring
+      _ = B * (P'.spectralGap π' * PMF.variance π' f) := mul_left_comm _ _ _
       _ ≤ B * P'.dirichletForm π' f :=
           mul_le_mul_of_nonneg_left (P'.spectralGap_mul_le_dirichletForm π' f) hB
       _ ≤ B * (A * P.dirichletForm π f) := mul_le_mul_of_nonneg_left (hdir f) hB
-      _ = A * B * P.dirichletForm π f := by ring
-  by_cases hposE : ∃ f : S → ℝ, 0 < P.dirichletForm π f
-  · obtain ⟨f₀, hf₀⟩ := hposE
-    have hA : 0 ≤ A := nonneg_of_mul_nonneg_left
-      ((P'.dirichletForm_nonneg π' f₀).trans (hdir f₀)) hf₀
-    rcases (mul_nonneg hA hB).eq_or_lt with h0 | hpos
-    · obtain ⟨⟨f, hmean, hpos_f⟩⟩ := nonempty_meanZeroPos_of_support_nontrivial hπ
-      have hk := hkey f
-      rw [← h0, zero_mul, variance, PMF.expect, hmean] at hk
-      simp only [sub_zero] at hk
-      rw [← h0, zero_mul]
-      nlinarith
-    · refine (div_le_iff₀' hpos).mp <|
-        (le_spectralGap_iff_of_support_nontrivial hπ).mpr fun f hmean hpos_f => ?_
-      rw [le_div_iff₀ hpos_f, div_mul_eq_mul_div, div_le_iff₀ hpos, mul_comm (P.dirichletForm π f)]
-      have hk := hkey f
-      rw [variance, PMF.expect, hmean] at hk
-      simpa only [sub_zero] using hk
-  · push Not at hposE
-    obtain ⟨⟨f, hmean, hpos_f⟩⟩ := nonempty_meanZeroPos_of_support_nontrivial hπ
-    have hE0 : P.dirichletForm π f = 0 := le_antisymm (hposE f) (P.dirichletForm_nonneg π f)
-    have hgap0 : P.spectralGap π = 0 := by
-      have hpoinc := P.spectralGap_mul_le_dirichletForm π f
-      rw [hE0, hmean] at hpoinc
-      simp only [sub_zero] at hpoinc
-      nlinarith [P.spectralGap_nonneg π]
-    have hgap'0 : P'.spectralGap π' = 0 := by
-      have hk := hkey f
-      rw [hE0, mul_zero, variance, PMF.expect, hmean] at hk
-      simp only [sub_zero] at hk
-      nlinarith [P'.spectralGap_nonneg π']
-    rw [hgap0, hgap'0, mul_zero]
+      _ = A * B * P.dirichletForm π f := by rw [← mul_assoc, mul_comm B A]
+  rcases lt_or_ge 0 (A * B) with hpos | hle
+  · refine (div_le_iff₀' hpos).mp <|
+      (le_spectralGap_iff_of_support_nontrivial hπ).mpr fun f hmean hpos_f => ?_
+    rw [le_div_iff₀ hpos_f, div_mul_eq_mul_div, div_le_iff₀ hpos, mul_comm (P.dirichletForm π f)]
+    simpa only [variance, PMF.expect, hmean, sub_zero] using hkey f
+  · obtain ⟨⟨f, hmean, hpos_f⟩⟩ := nonempty_meanZeroPos_of_support_nontrivial hπ
+    have hk : P'.spectralGap π' * ∑ x, (π x).toReal * f x ^ 2 ≤ A * B * P.dirichletForm π f := by
+      simpa only [variance, PMF.expect, hmean, sub_zero] using hkey f
+    have hgap'0 : P'.spectralGap π' ≤ 0 := nonpos_of_mul_nonpos_left
+      (hk.trans (mul_nonpos_of_nonpos_of_nonneg hle (P.dirichletForm_nonneg π f))) hpos_f
+    refine hgap'0.trans ?_
+    rcases hle.eq_or_lt with h0 | hneg
+    · rw [h0, zero_mul]
+    · have hE0 : P.dirichletForm π f ≤ 0 := nonpos_of_mul_nonneg_right
+        ((mul_nonneg hB (P'.dirichletForm_nonneg π' f)).trans <|
+          (mul_le_mul_of_nonneg_left (hdir f) hB).trans_eq (by rw [← mul_assoc, mul_comm B A]))
+        hneg
+      have hpoinc : P.spectralGap π * ∑ x, (π x).toReal * f x ^ 2 ≤ P.dirichletForm π f := by
+        simpa only [hmean, sub_zero] using P.spectralGap_mul_le_dirichletForm π f
+      rw [le_antisymm (nonpos_of_mul_nonpos_left (hpoinc.trans hE0) hpos_f)
+        (P.spectralGap_nonneg π), mul_zero]
 
 /-- Pointwise off-diagonal edge conductance domination implies Dirichlet form domination. -/
 theorem dirichletForm_le_of_pointwise_edge_le {P P' : MarkovChain S} {π π' : PMF S} {A : ℝ}
     (hedge : ∀ x y, x ≠ y → (π' x).toReal * (P' x y).toReal ≤ A * ((π x).toReal * (P x y).toReal))
     (f : S → ℝ) : P'.dirichletForm π' f ≤ A * P.dirichletForm π f := by
   rw [dirichletForm_eq_sum, dirichletForm_eq_sum, mul_left_comm]
-  refine mul_le_mul_of_nonneg_left ?_ (by positivity : (0 : ℝ) ≤ 1 / 2)
+  refine mul_le_mul_of_nonneg_left ?_ one_half_pos.le
   rw [mul_sum]
   refine sum_le_sum fun x _ => ?_
   rw [mul_sum]
   refine sum_le_sum fun y _ => ?_
   rcases eq_or_ne x y with rfl | hxy
-  · simp
+  · rw [sub_self, sq, mul_zero, mul_zero, mul_zero, mul_zero]
   · exact (mul_le_mul_of_nonneg_right (hedge x y hxy) (sq_nonneg _)).trans_eq (mul_assoc _ _ _)
 
 /-- **Pointwise edge comparison for spectral gaps** ([LevinPeres2017], Remark 13.19, p. 187 /
@@ -363,7 +460,7 @@ theorem flowCongestion_unit [DecidableEq S] (P P' : MarkovChain S) (π π' : PMF
     (w : S × S → ℝ) (Γ : S → S → List (S × S)) (e : S × S) :
     flowCongestion P P' π π' w (fun _ _ (_ : Unit) => (1 : ℝ)) (fun x y _ => Γ x y) e =
       pathCongestion P P' π π' w Γ e := by
-  simp [flowCongestion_eq, pathCongestion_eq, mul_assoc]
+  simp only [flowCongestion_eq, pathCongestion_eq, Fintype.sum_unique, one_mul, mul_assoc]
 
 theorem pathCongestion_one [DecidableEq S] (P P' : MarkovChain S) (π π' : PMF S)
     (Γ : S → S → List (S × S)) (e : S × S) :
@@ -371,7 +468,7 @@ theorem pathCongestion_one [DecidableEq S] (P P' : MarkovChain S) (π π' : PMF 
       (1 / ((π e.1).toReal * (P e.1 e.2).toReal)) *
         ∑ x, ∑ y, (π' x).toReal * (P' x y).toReal * ((Γ x y).length : ℝ) *
           ((Γ x y).count e : ℝ) := by
-  simp [pathCongestion_eq]
+  simp only [pathCongestion_eq, mul_one, walkWeightedLen_one]
 
 theorem pathCongestion_inv_flow [DecidableEq S] (P P' : MarkovChain S) (π π' : PMF S)
     (Γ : S → S → List (S × S)) {e : S × S} (hQ : 0 < (π e.1).toReal * (P e.1 e.2).toReal) :
@@ -391,13 +488,13 @@ private theorem sq_sub_le_sum_flow [DecidableEq S] {ι : Type*} [Fintype ι]
         ((f e.1 - f e.2) ^ 2 / w e) := by
   calc (f x - f y) ^ 2 = ∑ k, α k * (f x - f y) ^ 2 := by rw [← sum_mul, hα_sum, one_mul]
     _ ≤ ∑ k, ∑ e : S × S, α k * walkWeightedLen w (Γ k) * ((Γ k).count e : ℝ) *
-          ((f e.1 - f e.2) ^ 2 / w e) := sum_le_sum fun k _ => by
-        rcases (hα_nn k).eq_or_lt with hk0 | hkpos
-        · simp [← hk0]
-        · exact (mul_le_mul_of_nonneg_left
+          ((f e.1 - f e.2) ^ 2 / w e) := sum_le_sum fun k _ =>
+        (hα_nn k).eq_or_lt.elim (fun hk0 => by simp only [← hk0, zero_mul, sum_const_zero, le_refl])
+          fun hkpos => (mul_le_mul_of_nonneg_left
             (sq_sub_le_walkWeightedLen_mul_sum (hwalk k hkpos) (hw k hkpos) f) hkpos.le).trans_eq
-            (by sum_ring)
-    _ = _ := by sum_ring
+            (((mul_assoc _ _ _).symm.trans (mul_sum ..)).trans
+              (sum_congr rfl fun _ _ => (mul_assoc _ _ _).symm))
+    _ = _ := sum_comm.trans (sum_congr rfl fun _ _ => (sum_mul ..).symm)
 
 /-- **Dirichlet form comparison via randomized paths / multicommodity flows**, generalizing the
 unweighted (`w ≡ 1`) simple-path comparison underlying [LevinPeres2017], Corollary 13.23 (p. 190 /
@@ -418,45 +515,38 @@ theorem dirichletForm_le_of_randomized_paths [DecidableEq S] {ι : Type*} [Finty
   set c : S → S → S × S → ℝ := fun x y e => (π' x).toReal * (P' x y).toReal *
     ∑ k : ι, α x y k * walkWeightedLen w (Γ x y k) * ((Γ x y k).count e : ℝ)
   have hpair (x y : S) : (π' x).toReal * (P' x y).toReal * (f x - f y) ^ 2 ≤
-      ∑ e : S × S, c x y e * ((f e.1 - f e.2) ^ 2 / w e) := by
-    rcases (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg :
-        0 ≤ (π' x).toReal * (P' x y).toReal).eq_or_lt with h0 | hpos
-    · simp [c, ← h0]
-    · exact (mul_le_mul_of_nonneg_left (sq_sub_le_sum_flow (fun k => hα_nn x y k hpos)
-        (hα_sum x y hpos) (fun k => hwalk x y k hpos) (fun k => hw x y k hpos) f)
-        hpos.le).trans_eq (by sum_ring [c])
+      ∑ e : S × S, c x y e * ((f e.1 - f e.2) ^ 2 / w e) :=
+    (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg).eq_or_lt.elim
+      (fun h0 => by simp only [c, ← h0, zero_mul, sum_const_zero, le_refl])
+      fun hpos => (mul_le_mul_of_nonneg_left (sq_sub_le_sum_flow (fun k => hα_nn x y k hpos)
+        (hα_sum x y hpos) (fun k => hwalk x y k hpos) (fun k => hw x y k hpos) f) hpos.le).trans_eq
+        ((mul_sum ..).trans (sum_congr rfl fun _ _ => (mul_assoc _ _ _).symm))
   have hedge (e : S × S) : (∑ x, ∑ y, c x y e) * ((f e.1 - f e.2) ^ 2 / w e) ≤
       A * ((π e.1).toReal * (P e.1 e.2).toReal * (f e.1 - f e.2) ^ 2) := by
-    by_cases hused : ∃ x y k, 0 < (π' x).toReal * (P' x y).toReal ∧ 0 < α x y k ∧ e ∈ Γ x y k
-    · obtain ⟨x₀, y₀, k₀, hxy₀, hk₀, he₀⟩ := hused
-      have hw_pos : 0 < w e := hw x₀ y₀ k₀ hxy₀ hk₀ e he₀
-      have hden_pos := mul_pos (hQ x₀ y₀ k₀ hxy₀ hk₀ e he₀) hw_pos
+    rcases em (∃ x y k, 0 < (π' x).toReal * (P' x y).toReal ∧ 0 < α x y k ∧ e ∈ Γ x y k) with
+      ⟨x₀, y₀, k₀, hxy₀, hk₀, he₀⟩ | hused
+    · have hw_pos : 0 < w e := hw x₀ y₀ k₀ hxy₀ hk₀ e he₀
       have hc := hcong e ⟨x₀, y₀, k₀, hxy₀, hk₀, he₀⟩
-      rw [flowCongestion_eq, one_div, inv_mul_le_iff₀ hden_pos, mul_comm _ A] at hc
-      exact (mul_le_mul_of_nonneg_right hc (by positivity)).trans_eq (by field_simp [hw_pos.ne'])
-    · have hzero : ∑ x, ∑ y, c x y e = 0 := sum_eq_zero fun x _ => sum_eq_zero fun y _ => by
-        rcases (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg :
-            0 ≤ (π' x).toReal * (P' x y).toReal).eq_or_lt with h0 | hpos
-        · simp [c, ← h0]
-        · simp only [c]
-          rw [sum_eq_zero fun k _ => ?_, mul_zero]
-          rcases (hα_nn x y k hpos).eq_or_lt with hk0 | hkpos
-          · simp [← hk0]
-          · rw [List.count_eq_zero.mpr fun hm => hused ⟨x, y, k, hpos, hkpos, hm⟩]
-            simp
-      rw [hzero, zero_mul]
+      rw [flowCongestion_eq, one_div, inv_mul_le_iff₀ (mul_pos (hQ x₀ y₀ k₀ hxy₀ hk₀ e he₀) hw_pos),
+        mul_comm _ A] at hc
+      exact (mul_le_mul_of_nonneg_right hc (div_nonneg (sq_nonneg _) hw_pos.le)).trans_eq
+        (by rw [mul_assoc, mul_assoc, mul_div_cancel₀ _ hw_pos.ne'])
+    · rw [sum_eq_zero fun x _ => sum_eq_zero fun y _ =>
+          (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg).eq_or_lt.elim
+            (fun h0 => by simp only [c, ← h0, zero_mul])
+            fun hpos => mul_eq_zero_of_right _ <| sum_eq_zero fun k _ =>
+              (hα_nn x y k hpos).eq_or_lt.elim (fun hk0 => by rw [← hk0, zero_mul, zero_mul])
+                fun hkpos => by
+                  rw [List.count_eq_zero.mpr fun hm => hused ⟨x, y, k, hpos, hkpos, hm⟩,
+                    Nat.cast_zero, mul_zero], zero_mul]
       exact mul_nonneg hA
         (mul_nonneg (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg) (sq_nonneg _))
   rw [dirichletForm_eq_sum, dirichletForm_eq_sum, mul_left_comm]
-  refine mul_le_mul_of_nonneg_left ?_ (by positivity : (0 : ℝ) ≤ 1 / 2)
-  calc ∑ x, ∑ y, (π' x).toReal * (P' x y).toReal * (f x - f y) ^ 2
-      ≤ ∑ x, ∑ y, ∑ e : S × S, c x y e * ((f e.1 - f e.2) ^ 2 / w e) :=
-        sum_le_sum fun x _ => sum_le_sum fun y _ => hpair x y
-    _ = ∑ e : S × S, (∑ x, ∑ y, c x y e) * ((f e.1 - f e.2) ^ 2 / w e) := by sum_ring
-    _ ≤ ∑ e : S × S, A * ((π e.1).toReal * (P e.1 e.2).toReal * (f e.1 - f e.2) ^ 2) :=
-        sum_le_sum fun e _ => hedge e
-    _ = A * ∑ x, ∑ y, (π x).toReal * (P x y).toReal * (f x - f y) ^ 2 := by
-        rw [← mul_sum, Fintype.sum_prod_type]
+  refine mul_le_mul_of_nonneg_left
+    ((sum_le_sum fun x _ => sum_le_sum fun y _ => hpair x y).trans ?_) one_half_pos.le
+  rw [sum_congr rfl fun _ _ => sum_comm, sum_comm]
+  simp_rw [← sum_mul]
+  exact (sum_le_sum fun e _ => hedge e).trans_eq (by rw [← mul_sum, Fintype.sum_prod_type])
 
 /-- **Spectral-gap comparison via randomized paths / multicommodity flows**, generalizing the
 unweighted (`w ≡ 1`) simple-path statement of [LevinPeres2017], Corollary 13.23 (p. 190 /
@@ -494,7 +584,7 @@ theorem dirichletForm_le_of_weighted_paths [DecidableEq S]
       pathCongestion P P' π π' w Γ e ≤ A) (f : S → ℝ) :
     P'.dirichletForm π' f ≤ A * P.dirichletForm π f :=
   dirichletForm_le_of_randomized_paths (ι := Unit) P P' π π' w (fun _ _ _ => 1)
-    (fun x y _ => Γ x y) hA (fun _ _ _ _ => zero_le_one) (fun _ _ _ => by simp)
+    (fun x y _ => Γ x y) hA (fun _ _ _ _ => zero_le_one) (fun _ _ _ => Fintype.sum_unique _)
     (fun x y _ hxy _ => hwalk x y hxy) (fun x y _ hxy _ => hw x y hxy)
     (fun x y _ hxy _ => hQ x y hxy)
     (fun e ⟨x, y, _, hxy, _, he⟩ => by
@@ -560,54 +650,38 @@ private theorem pos_of_flowCongestion_le [DecidableEq S] {ι : Type*} [Fintype �
   have hab_pos : 0 < (π a).toReal * (π b).toReal :=
     mul_pos (ENNReal.toReal_pos ((PMF.mem_support_iff π a).1 ha) (π.apply_ne_top a))
       (ENNReal.toReal_pos ((PMF.mem_support_iff π b).1 hb) (π.apply_ne_top b))
-  have ⟨k₀, hk₀⟩ : ∃ k₀, 0 < α a b k₀ := by
-    by_contra h
-    push Not at h
-    have hle : ∑ k, α a b k ≤ 0 := sum_nonpos fun k _ => h k
-    linarith [hα_sum a b hab_pos]
-  have hne : Γ a b k₀ ≠ [] := fun hnil => by
-    have hw0 := hwalk a b k₀ hab_pos hk₀
-    rw [hnil, isWalk_nil] at hw0
-    exact hab hw0
-  obtain ⟨e₀, rest, hcons⟩ := List.exists_cons_of_ne_nil hne
+  obtain ⟨k₀, _, hk₀⟩ := exists_lt_of_sum_lt (f := fun _ : ι => (0 : ℝ)) (g := α a b)
+    (s := univ) <| by
+    rw [sum_const_zero, hα_sum a b hab_pos]
+    exact zero_lt_one
+  obtain ⟨e₀, _, hcons⟩ := List.exists_cons_of_ne_nil fun hnil =>
+    hab ((isWalk_nil a b).mp (hnil ▸ hwalk a b k₀ hab_pos hk₀))
   have he₀ : e₀ ∈ Γ a b k₀ := hcons ▸ List.mem_cons_self
-  have hk_nn (x y : S) (hxy : 0 < (π x).toReal * (π y).toReal) (k : ι) :
-      0 ≤ α x y k * walkWeightedLen w (Γ x y k) * ((Γ x y k).count e₀ : ℝ) := by
-    rcases (hα_nn x y k hxy).eq_or_lt with hk0 | hkpos
-    · simp [← hk0]
-    · have hlen_nn : 0 ≤ walkWeightedLen w (Γ x y k) := List.sum_nonneg fun r hr => by
-        rcases List.mem_map.mp hr with ⟨e, he, rfl⟩
-        exact (hw x y k hxy hkpos e he).le
-      exact mul_nonneg (mul_nonneg hkpos.le hlen_nn) (Nat.cast_nonneg _)
-  have hterm_nn (x y : S) : 0 ≤ (π x).toReal * (π y).toReal *
-      ∑ k : ι, α x y k * walkWeightedLen w (Γ x y k) * ((Γ x y k).count e₀ : ℝ) := by
-    rcases (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg :
-        0 ≤ (π x).toReal * (π y).toReal).eq_or_lt with h0 | hxy
-    · simp [← h0]
-    · exact mul_nonneg hxy.le (sum_nonneg fun k _ => hk_nn x y hxy k)
+  have hlen_nn {es : List (S × S)} (h : ∀ e ∈ es, 0 < w e) : 0 ≤ walkWeightedLen w es :=
+    List.sum_nonneg fun _ hr => (List.mem_map.mp hr).elim fun e ⟨he, hre⟩ => hre ▸ (h e he).le
+  let g (x y : S) (k : ι) : ℝ := α x y k * walkWeightedLen w (Γ x y k) * ((Γ x y k).count e₀ : ℝ)
+  have hg_nn (x y : S) (hxy : 0 < (π x).toReal * (π y).toReal) (k : ι) : 0 ≤ g x y k :=
+    (hα_nn x y k hxy).eq_or_lt.elim (fun hk0 => by simp only [g, ← hk0, zero_mul, le_refl])
+      fun hkpos =>
+        mul_nonneg (mul_nonneg hkpos.le (hlen_nn (hw x y k hxy hkpos))) (Nat.cast_nonneg _)
+  have hterm_nn (x y : S) : 0 ≤ (π x).toReal * (π y).toReal * ∑ k, g x y k :=
+    (mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg).eq_or_lt.elim
+      (fun h0 => by rw [← h0, zero_mul])
+      fun hxy => mul_nonneg hxy.le (sum_nonneg fun k _ => hg_nn x y hxy k)
   have hlen₀_pos : 0 < walkWeightedLen w (Γ a b k₀) := by
     rw [hcons, walkWeightedLen_cons]
     exact add_pos_of_pos_of_nonneg (hw a b k₀ hab_pos hk₀ e₀ he₀)
-      (List.sum_nonneg fun r hr => by
-        rcases List.mem_map.mp hr with ⟨e, he, rfl⟩
-        exact (hw a b k₀ hab_pos hk₀ e (hcons ▸ List.mem_cons_of_mem e₀ he)).le)
-  have hcnt₀_pos : (0 : ℝ) < ((Γ a b k₀).count e₀ : ℝ) :=
-    Nat.cast_pos.mpr (List.count_pos_iff.mpr he₀)
-  have hinner_pos : 0 < ∑ k : ι, α a b k * walkWeightedLen w (Γ a b k) *
-      ((Γ a b k).count e₀ : ℝ) :=
-    sum_pos' (fun k _ => hk_nn a b hab_pos k)
-      ⟨k₀, mem_univ k₀, mul_pos (mul_pos hk₀ hlen₀_pos) hcnt₀_pos⟩
-  have hsum_pos : 0 < ∑ x, ∑ y, (π x).toReal * (π y).toReal *
-      ∑ k : ι, α x y k * walkWeightedLen w (Γ x y k) * ((Γ x y k).count e₀ : ℝ) :=
-    sum_pos' (fun x _ => sum_nonneg fun y _ => hterm_nn x y)
-      ⟨a, mem_univ a, sum_pos' (fun y _ => hterm_nn a y)
-        ⟨b, mem_univ b, mul_pos hab_pos hinner_pos⟩⟩
-  have hden_pos : 0 < (π e₀.1).toReal * (P e₀.1 e₀.2).toReal * w e₀ :=
-    mul_pos (hQ a b k₀ hab_pos hk₀ e₀ he₀) (hw a b k₀ hab_pos hk₀ e₀ he₀)
-  have hcong_pos : 0 < flowCongestion P (indepChain π) π π w α Γ e₀ := by
-    rw [flowCongestion_eq]
-    simpa [indepChain_apply] using mul_pos (one_div_pos.mpr hden_pos) hsum_pos
-  exact hcong_pos.trans_le (hcong e₀ ⟨a, b, k₀, hab_pos, hk₀, he₀⟩)
+      (hlen_nn fun e he => hw a b k₀ hab_pos hk₀ e (hcons ▸ List.mem_cons_of_mem e₀ he))
+  have hsum_pos : 0 < ∑ x, ∑ y, (π x).toReal * (π y).toReal * ∑ k, g x y k :=
+    (mul_pos hab_pos (mul_pos (mul_pos hk₀ hlen₀_pos)
+      (Nat.cast_pos.mpr (List.count_pos_iff.mpr he₀)))).trans_le <|
+      (mul_le_mul_of_nonneg_left (single_le_sum (fun k _ => hg_nn a b hab_pos k) (mem_univ k₀))
+        hab_pos.le).trans <|
+      (single_le_sum (fun y _ => hterm_nn a y) (mem_univ b)).trans
+        (single_le_sum (fun x _ => sum_nonneg fun y _ => hterm_nn x y) (mem_univ a))
+  refine (mul_pos (one_div_pos.mpr (mul_pos (hQ a b k₀ hab_pos hk₀ e₀ he₀)
+    (hw a b k₀ hab_pos hk₀ e₀ he₀))) hsum_pos).trans_le ?_
+  simpa only [flowCongestion_eq, indepChain_apply] using hcong e₀ ⟨a, b, k₀, hab_pos, hk₀, he₀⟩
 
 private theorem pos_of_pathCongestion_le [DecidableEq S]
     (P : MarkovChain S) (π : PMF S) (hπ : π.support.Nontrivial)
@@ -619,7 +693,7 @@ private theorem pos_of_pathCongestion_le [DecidableEq S]
     (hcong : ∀ e, (∃ x y, 0 < (π x).toReal * (π y).toReal ∧ e ∈ Γ x y) →
       pathCongestion P (indepChain π) π π w Γ e ≤ A) : 0 < A :=
   pos_of_flowCongestion_le (ι := Unit) P π hπ w (fun _ _ _ => 1) (fun x y _ => Γ x y)
-    (fun _ _ _ _ => zero_le_one) (fun _ _ _ => by simp)
+    (fun _ _ _ _ => zero_le_one) (fun _ _ _ => Fintype.sum_unique _)
     (fun x y _ hxy _ => hwalk x y hxy) (fun x y _ hxy _ => hw x y hxy)
     (fun x y _ hxy _ => hQ x y hxy)
     (fun e ⟨x, y, _, hxy, _, he⟩ => by
@@ -678,7 +752,7 @@ theorem inv_congestion_le_spectralGap [DecidableEq S]
     (hcong : ∀ e, (∃ x y, 0 < (π x).toReal * (π y).toReal ∧ e ∈ Γ x y) →
       pathCongestion P (indepChain π) π π w Γ e ≤ A) : A⁻¹ ≤ P.spectralGap π :=
   inv_flowCongestion_le_spectralGap (ι := Unit) P π hπ w (fun _ _ _ => 1) (fun x y _ => Γ x y)
-    (fun _ _ _ _ => zero_le_one) (fun _ _ _ => by simp)
+    (fun _ _ _ _ => zero_le_one) (fun _ _ _ => Fintype.sum_unique _)
     (fun x y _ hxy _ => hwalk x y hxy) (fun x y _ hxy _ => hw x y hxy)
     (fun x y _ hxy _ => hQ x y hxy)
     (fun e ⟨x, y, _, hxy, _, he⟩ => by
@@ -741,21 +815,20 @@ theorem IsReversible.mixingTime_lazy_le_of_canonicalPaths [DecidableEq S]
   · refine (P.lazy.mixingTime_le_of_distToStationary_le (t := 0) (P.lazy.distToStationary_le π
       (fun x => ?_) hε.le)).trans (Nat.cast_le.mpr (Nat.zero_le _))
     simpa [PMF.eq_of_subsingleton π (PMF.pure x)] using hε.le
-  · have hπ_nz : ∀ x, π x ≠ 0 := fun x hx0 => by
-      have := hmin x
-      rw [hx0, ENNReal.toReal_zero] at this
-      linarith
+  · have hπ_nz : ∀ x, π x ≠ 0 := fun x hx0 =>
+      (hpos.trans_le (hmin x)).ne' (by rw [hx0, ENNReal.toReal_zero])
     obtain ⟨a, b, hab⟩ := exists_pair_ne S
     have hsupp : π.support.Nontrivial :=
       ⟨a, (PMF.mem_support_iff π a).2 (hπ_nz a), b, (PMF.mem_support_iff π b).2 (hπ_nz b), hab⟩
     have hA : 0 < A := pos_of_pathCongestion_le P π hsupp w Γ hwalk hw hQ hcong
     have hgap := inv_congestion_le_spectralGap P π hsupp w Γ hwalk hw hQ hcong
+    have h2A_inv_pos : 0 < (2 * A)⁻¹ := inv_pos.mpr (mul_pos zero_lt_two hA)
     have hlazy_lb : (2 * A)⁻¹ ≤ P.lazy.absSpectralGap π := by
-      rw [hrev.absSpectralGap_lazy hπ_nz, mul_inv]
-      linarith
-    have hlazy_pos : 0 < P.lazy.absSpectralGap π := lt_of_lt_of_le (by positivity) hlazy_lb
-    have hinv : (P.lazy.absSpectralGap π)⁻¹ ≤ 2 * A := by
-      simpa using inv_anti₀ (by positivity : (0 : ℝ) < (2 * A)⁻¹) hlazy_lb
+      rw [hrev.absSpectralGap_lazy hπ_nz, mul_inv, div_eq_inv_mul]
+      exact mul_le_mul_of_nonneg_left hgap (inv_nonneg.mpr zero_le_two)
+    have hlazy_pos : 0 < P.lazy.absSpectralGap π := h2A_inv_pos.trans_le hlazy_lb
+    have hinv : (P.lazy.absSpectralGap π)⁻¹ ≤ 2 * A :=
+      (inv_anti₀ h2A_inv_pos hlazy_lb).trans_eq (inv_inv _)
     refine (hrev.lazy.mixingTime_le_of_absSpectralGap_pos hpos hmin hlazy_pos hε).trans ?_
     set L := (1 / 2) * Real.log (1 / π_min) + Real.log (1 / (2 * ε))
     rcases le_or_gt L 0 with hL | hL
@@ -774,26 +847,36 @@ private example :
   let P : MarkovChain Bool := ⟨fun b => PMF.pure (!b)⟩
   let π := PMF.uniformOfFintype Bool
   let Γ : Bool → Bool → List (Bool × Bool) := fun x y => if x = y then [] else [(x, y)]
+  have hπ (x : Bool) : (π x).toReal = 1 / 2 := by
+    simp only [π, PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat,
+      ENNReal.toReal_inv, ENNReal.toReal_ofNat, one_div]
   have hrev : P.IsReversible π := fun x y => by
-    cases x <;> cases y <;> simp [P, π, PMF.uniformOfFintype_apply]
-  have hsupp : π.support.Nontrivial :=
-    ⟨false, by simp [π, PMF.mem_support_iff, PMF.uniformOfFintype_apply],
-      true, by simp [π, PMF.mem_support_iff, PMF.uniformOfFintype_apply], by decide⟩
+    cases x <;> cases y <;>
+      simp only [P, π, PMF.uniformOfFintype_apply, PMF.pure_apply, Bool.not_false, Bool.not_true,
+        ↓reduceIte]
+  have hπ_mem (x : Bool) : x ∈ π.support :=
+    (PMF.mem_support_iff π x).2 fun h => one_half_pos.ne' (by rw [← hπ x, h, ENNReal.toReal_zero])
   have hmem : ∀ x y e, e ∈ Γ x y → e = (false, true) ∨ e = (true, false) := by decide
-  have hwalk : ∀ x y, 0 < (π x).toReal * (π y).toReal → IsWalk (Γ x y) x y := fun x y _ => by
-    cases x <;> cases y <;> simp [Γ]
-  have hQ : ∀ x y, 0 < (π x).toReal * (π y).toReal →
-      ∀ e ∈ Γ x y, 0 < (π e.1).toReal * (P e.1 e.2).toReal := fun x y _ e he => by
-    rcases hmem x y e he with rfl | rfl <;> simp [π, P, PMF.uniformOfFintype_apply]
-  have hcong : ∀ e, (∃ x y, 0 < (π x).toReal * (π y).toReal ∧ e ∈ Γ x y) →
-      (1 / ((π e.1).toReal * (P e.1 e.2).toReal)) *
-        ∑ x, ∑ y, (π x).toReal * (π y).toReal * ((Γ x y).length : ℝ) *
-          ((Γ x y).count e : ℝ) ≤ (1 / 2 : ℝ) := by
-    rintro e ⟨x, y, _, he⟩
-    rcases hmem x y e he with rfl | rfl <;>
-      simp [π, P, Γ, PMF.uniformOfFintype_apply]
-  have hlb := inv_unweighted_congestion_le_spectralGap P π hsupp Γ hwalk hQ hcong
-  norm_num at hlb
+  have hPe : ∀ e, e = (false, true) ∨ e = (true, false) → (P e.1 e.2).toReal = 1 := by
+    rintro e (rfl | rfl) <;>
+      simp only [P, PMF.pure_apply, Bool.not_false, Bool.not_true, ↓reduceIte, ENNReal.toReal_one]
+  have hcnt : ∀ e, e = (false, true) ∨ e = (true, false) →
+      ∑ x : Bool, ∑ y : Bool, (Γ x y).length * (Γ x y).count e = 1 := by decide
+  have hlb := inv_unweighted_congestion_le_spectralGap P π
+    ⟨false, hπ_mem false, true, hπ_mem true, by decide⟩ Γ
+    (fun x y _ => match x, y with
+      | false, false | true, true => rfl
+      | false, true | true, false => ⟨rfl, rfl⟩)
+    (fun x y _ e he => by
+      rw [hπ, hPe e (hmem x y e he), mul_one]
+      exact one_half_pos)
+    (by
+      rintro e ⟨x, y, _, he⟩
+      have hme := hmem x y e he
+      simp_rw [hπ, hPe e hme, mul_one, mul_assoc, ← mul_sum, ← Nat.cast_mul, ← Nat.cast_sum,
+        hcnt e hme, Nat.cast_one, mul_one]
+      rw [one_div_one_div, ← mul_assoc, mul_one_div_cancel two_ne_zero, one_mul])
+  rw [one_div, inv_inv] at hlb
   exact le_antisymm hrev.spectralGap_le_two hlb
 
 -- Canonical-paths lower bound on the 3-vertex path chain `Fin 3` with endpoint holding loops:
@@ -811,40 +894,40 @@ private example :
       else if x = 1 then (if b then 0 else 2)
       else if b then 1 else 2⟩
   let π := PMF.uniformOfFintype (Fin 3)
-  let Γ : Fin 3 → Fin 3 → List (Fin 3 × Fin 3) := fun x y =>
-    if x = 0 ∧ y = 1 then [(0, 1)]
-    else if x = 1 ∧ y = 0 then [(1, 0)]
-    else if x = 1 ∧ y = 2 then [(1, 2)]
-    else if x = 2 ∧ y = 1 then [(2, 1)]
-    else if x = 0 ∧ y = 2 then [(0, 1), (1, 2)]
-    else if x = 2 ∧ y = 0 then [(2, 1), (1, 0)]
-    else []
-  have hP (x y : Fin 3) : (P x y).toReal =
-      if (x = 0 ∧ y = 0) ∨ (x = 0 ∧ y = 1) ∨ (x = 1 ∧ y = 0) ∨
-          (x = 1 ∧ y = 2) ∨ (x = 2 ∧ y = 1) ∨ (x = 2 ∧ y = 2) then 1 / 2 else 0 := by
-    fin_cases x <;> fin_cases y <;>
-      simp [P, PMF.map_apply, tsum_fintype, PMF.uniformOfFintype_apply]
-  have hsupp : π.support.Nontrivial :=
-    ⟨0, by simp [π, PMF.mem_support_iff, PMF.uniformOfFintype_apply],
-      1, by simp [π, PMF.mem_support_iff, PMF.uniformOfFintype_apply], by decide⟩
+  let Γ : Fin 3 → Fin 3 → List (Fin 3 × Fin 3)
+    | 0, 1 => [(0, 1)] | 1, 0 => [(1, 0)] | 1, 2 => [(1, 2)] | 2, 1 => [(2, 1)]
+    | 0, 2 => [(0, 1), (1, 2)] | 2, 0 => [(2, 1), (1, 0)] | _, _ => []
+  have hπ (x : Fin 3) : (π x).toReal = 1 / 3 := by
+    simp only [π, PMF.uniformOfFintype_apply, Fintype.card_fin, Nat.cast_ofNat,
+      ENNReal.toReal_inv, ENNReal.toReal_ofNat, one_div]
+  have hPe : ∀ e : Fin 3 × Fin 3,
+      e = (0, 1) ∨ e = (1, 0) ∨ e = (1, 2) ∨ e = (2, 1) → (P e.1 e.2).toReal = 1 / 2 := by
+    rintro e (rfl | rfl | rfl | rfl) <;>
+      simp only [P, PMF.map_apply, tsum_fintype, Fintype.sum_bool, PMF.uniformOfFintype_apply,
+        Fintype.card_bool, Nat.cast_ofNat, Fin.isValue, Fin.reduceEq, Bool.false_eq_true,
+        ↓reduceIte, add_zero, zero_add, ENNReal.toReal_inv, ENNReal.toReal_ofNat, one_div]
+  have hπ_mem (x : Fin 3) : x ∈ π.support := (PMF.mem_support_iff π x).2 fun h =>
+    (div_pos zero_lt_one Nat.ofNat_pos).ne' (by rw [← hπ x, h, ENNReal.toReal_zero])
   have hmem : ∀ x y e, e ∈ Γ x y →
       e = (0, 1) ∨ e = (1, 0) ∨ e = (1, 2) ∨ e = (2, 1) := by decide
-  have hwalk : ∀ x y, 0 < (π x).toReal * (π y).toReal → IsWalk (Γ x y) x y := fun x y _ => by
-    fin_cases x <;> fin_cases y <;> simp [Γ]
-  have hQ : ∀ x y, 0 < (π x).toReal * (π y).toReal →
-      ∀ e ∈ Γ x y, 0 < (π e.1).toReal * (P e.1 e.2).toReal := fun x y _ e he => by
-    rcases hmem x y e he with rfl | rfl | rfl | rfl <;>
-      simp [π, hP, PMF.uniformOfFintype_apply]
-  have hcong : ∀ e, (∃ x y, 0 < (π x).toReal * (π y).toReal ∧ e ∈ Γ x y) →
-      (1 / ((π e.1).toReal * (P e.1 e.2).toReal)) *
-        ∑ x, ∑ y, (π x).toReal * (π y).toReal * ((Γ x y).length : ℝ) *
-          ((Γ x y).count e : ℝ) ≤ (2 : ℝ) := by
-    rintro e ⟨x, y, _, he⟩
-    rcases hmem x y e he with rfl | rfl | rfl | rfl <;>
-      simp [π, hP, Γ, PMF.uniformOfFintype_apply, Fin.sum_univ_three] <;>
-      norm_num
-  have hlb := inv_unweighted_congestion_le_spectralGap P π hsupp Γ hwalk hQ hcong
-  norm_num at hlb
-  exact hlb
+  have hcnt : ∀ e, e = (0, 1) ∨ e = (1, 0) ∨ e = (1, 2) ∨ e = (2, 1) →
+      ∑ x : Fin 3, ∑ y : Fin 3, (Γ x y).length * (Γ x y).count e = 3 := by decide
+  simpa only [one_div] using inv_unweighted_congestion_le_spectralGap P π
+    ⟨0, hπ_mem 0, 1, hπ_mem 1, by decide⟩ Γ
+    (fun x y _ => match x, y with
+      | 0, 0 | 1, 1 | 2, 2 => rfl
+      | 0, 1 | 1, 0 | 1, 2 | 2, 1 => ⟨rfl, rfl⟩
+      | 0, 2 | 2, 0 => ⟨rfl, rfl, rfl⟩)
+    (fun x y _ e he => by
+      rw [hπ, hPe e (hmem x y e he)]
+      exact mul_pos (div_pos zero_lt_one Nat.ofNat_pos) one_half_pos)
+    (by
+      rintro e ⟨x, y, _, he⟩
+      have hme := hmem x y e he
+      have h3 : (3 : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by decide)
+      simp_rw [hπ, hPe e hme, mul_assoc, ← mul_sum, ← Nat.cast_mul, ← Nat.cast_sum,
+        hcnt e hme, Nat.cast_ofNat]
+      rw [one_div_mul_cancel h3, mul_one, one_div, mul_inv, mul_right_comm,
+        inv_mul_cancel₀ (one_div_ne_zero h3), one_mul, one_div, inv_inv])
 
 end Cslib.Probability.MarkovChain

@@ -119,7 +119,7 @@ example :
           | mul_X p i _ =>
             have hXi : MvPolynomial.X i ∈ M := by
               fin_cases i
-              · exact Ideal.subset_span (Set.mem_insert _ _)
+              · exact Ideal.subset_span (Set.mem_insert_self _ _)
               · exact Ideal.subset_span (Set.mem_insert_of_mem _ rfl)
             have hevX : ev0 (MvPolynomial.X i) = 0 := by fin_cases i <;> simp [ev0]
             rw [map_mul, hevX, mul_zero, map_zero, sub_zero]
@@ -280,7 +280,7 @@ example :
       P'.IsPrime → I ≤ P' → P' ≤ Q₀ → P' = Q₀ := fun P' hP' hIP' hle => by
     refine le_antisymm hle ?_
     rw [Ideal.span_le, Set.singleton_subset_iff]
-    exact hP'.mem_of_pow_mem 2 (hIP' (Ideal.subset_span (Set.mem_insert _ _)))
+    exact hP'.mem_of_pow_mem 2 (hIP' (Ideal.subset_span (Set.mem_insert_self _ _)))
   have hsecond := noether_second_uniqueness hIQ0 hmin hdec1
   have hX1_not_Q0 : X₁ ∉ Q₀ := fun hX1 => by
     have hle : Q₀ ≤ RingHom.ker (MvPolynomial.aeval (![0, Polynomial.X] :

@@ -124,7 +124,7 @@ private theorem sum_six_pow_multiset_eq_sum_range (s : Multiset α) (level : α 
     (s.map fun x => (6 : ℕ) ^ level x).sum =
       ∑ k ∈ range m, (s.filter fun x => level x = k).card * 6 ^ k := by
   induction s using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons a t ih =>
     have hfilter (k : ℕ) :
         ((a ::ₘ t).filter fun x => level x = k).card * 6 ^ k =
@@ -177,7 +177,7 @@ private theorem multisetWeight_update (level : α → ℕ) (code : α → Fin �
       multisetWeight level code (update seed j false) s +
         (s.map fun x => levelBitCoeff (level x) j * (code x j).toNat).sum := by
   induction s using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons a t ih =>
     simp only [multisetWeight_cons, Multiset.map_cons, Multiset.sum_cons,
       levelWeight_update, ih]
@@ -201,7 +201,7 @@ theorem multisetWeight_update_bounds (level : α → ℕ) (code : α → Fin ℓ
       (rest.map fun x => (6 : ℕ) ^ level x).sum * 6 ^ (ℓ - (j.val + 1)) := by
     clear hlt hcard
     induction rest using Multiset.induction_on with
-    | empty => simp
+    | zero => simp
     | cons a t ih =>
       simp only [Multiset.map_cons, Multiset.sum_cons, Nat.add_mul]
       exact Nat.add_le_add (by cases code a j <;> simp [levelBitCoeff]) ih

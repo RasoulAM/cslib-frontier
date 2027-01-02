@@ -17,9 +17,9 @@ import CslibFrontier.Foundations.Data.Rat.ClearDenom
 
 A **bivariate coefficient list** `P : List (List ℚ)` lists the coefficients of a polynomial in a
 parameter `κ`, constant coefficient first, each a coefficient list in a second variable `u`:
-its value is `P (u, κ) = Σⱼ κ ^ j Pⱼ (u)` (`Cslib.RealRoot.biEval`). This module decides
+its value is `P (u, κ) = Σⱼ κ ^ j Pⱼ (u)` (`Cslib.RealRoot.biEval`). This module certifies
 `P ≥ 0` and `P > 0` on a box `[κ₁, κ₂] × [u₁, u₂]`, where `u₂ = ∞` is allowed, by Boolean
-checks that the kernel evaluates by `decide +kernel`.
+checks that the kernel evaluates by `decide +kernel`. A failed check is inconclusive.
 
 ## Bernstein coefficients in the parameter
 
@@ -47,10 +47,15 @@ A `Cslib.RealRoot.BoxTree` splits the box at rational points, in `κ` (`splitK`)
 `Cslib.RealRoot.boxCheck` runs a leaf check on every cell, and
 `Cslib.RealRoot.forall_of_boxCheck` turns sound leaf checks into a statement on the whole box. A
 split point needs no check: a point of the box lies on one side of it, and a cell that is
-empty because of an ill-placed split point holds vacuously. The trees are computed by an
-untrusted search; Bernstein coefficients converge to the values of `P` as the `κ`-cells shrink,
-so a polynomial that is positive on the box, with room to spare, is accepted on a fine enough
-subdivision.
+empty because of an ill-placed split point holds vacuously. An untrusted search supplies the trees.
+
+Even a uniform positive lower bound need not yield a finite certificate on a half-line.
+Consider `P (u, κ) = 1 + (κ u - 1)²` on `[0, 1] × [0, ∞)`. Every finite subdivision has a leaf
+covering all sufficiently small positive `κ` and all sufficiently large `u` (follow the upper
+child at each `u` split and the side containing small positive values at each `κ` split).
+On its parameter interval `[a, b]` with `a ≤ 0 < b`, the middle homogeneous coefficient is
+`4 - 2 (a + b) u + 2 a b u²`. This is eventually negative, quadratically if `a < 0` and
+linearly if `a = 0`. Thus both checks reject every such tree even though `P ≥ 1`.
 
 ## Main definitions
 
@@ -640,13 +645,14 @@ theorem forall_of_boxCheck {leaf : ℚ → ℚ → ℚ → Option ℚ → Bool} 
 @[expose] def posCell (P : List (List ℚ)) (k₁ k₂ u₁ : ℚ) (u₂ : Option ℚ) : Bool :=
   !P.isEmpty && decide (k₁ < k₂) && (bernstein k₁ k₂ P).all fun b => posOn b u₁ u₂
 
-/-- **Nonnegativity on a box.** Whether `P (u, κ) ≥ 0` for `κ ∈ [κ₁, κ₂]` and `u ∈ [u₁, u₂]`
-(`u ≥ u₁` when `u₂ = none`), by Bernstein coefficients on the cells of the subdivision `t`. -/
+/-- **Nonnegativity certificate on a box.** Acceptance certifies `P (u, κ) ≥ 0` for
+`κ ∈ [κ₁, κ₂]` and `u ∈ [u₁, u₂]` (`u ≥ u₁` when `u₂ = none`) using the subdivision `t`.
+Rejection is inconclusive. -/
 @[expose] def nonnegBox (P : List (List ℚ)) (t : BoxTree) (k₁ k₂ u₁ : ℚ) (u₂ : Option ℚ) :
     Bool :=
   boxCheck (nonnegCell P) t k₁ k₂ u₁ u₂
 
-/-- **Positivity on a box.** As `nonnegBox`, for `P (u, κ) > 0`. -/
+/-- **Positivity certificate on a box.** As `nonnegBox`, for `P (u, κ) > 0`. -/
 @[expose] def posBox (P : List (List ℚ)) (t : BoxTree) (k₁ k₂ u₁ : ℚ) (u₂ : Option ℚ) : Bool :=
   boxCheck (posCell P) t k₁ k₂ u₁ u₂
 

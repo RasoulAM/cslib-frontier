@@ -214,7 +214,9 @@ Use underscore-only syslog tags and `nohostname` as in the example so journald r
 `ForwardToSyslog=no`. Inspect rsyslog pulling inputs such as `imjournal` too; disabling journal
 forwarding alone does not stop them. The dedicated MIT host uses journald with rsyslog disabled.
 The hourly health timer checks mount presence and 80% byte/inode use on both data and OS
-filesystems. Publisher, GC, nginx and health failures invoke the alert service. nginx's
+filesystems. Health emails include the failed check and its capacity readings when systemd
+supplies the failed invocation ID and the journal entry is available. Publisher, GC, nginx
+and health failures invoke the alert service. nginx's
 service drop-in also bounds its memory and task count; the Go services retain their own limits.
 
 ## Usage statistics

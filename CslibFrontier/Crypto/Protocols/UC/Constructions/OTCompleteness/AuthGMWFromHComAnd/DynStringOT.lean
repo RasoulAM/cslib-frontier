@@ -10,11 +10,10 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.Protocol
 public import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSession
 public import CslibFrontier.Crypto.Protocols.UC.JointState
-public import Cslib.Foundations.Data.Nat.PolynomialBound
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.Realize
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
 import CslibFrontier.Crypto.Protocols.UC.Norm
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Polynomial
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 
 /-!
 # Dynamic-SID Multi-Session Wrapper for Fixed-Length String OT from Bit OT
@@ -31,8 +30,9 @@ functionality `IdealFunctionality.multiSession` (`JointState.lean`):
 2. **Dynamic multi-session fixed-length string OT from bit OT:**
    Instantiating `F = fotFixedLen len` and replacing each dynamic session with `stringOTProtocol`
    via `Realizes.composeDyn_trans` and `realizes_stringOT` yields `dynStringOTProtocol SID len`
-   unconditionally realizing `(fotFixedLen len).multiSession SID` from `fot Bool` whenever `len` is
-   polynomially bounded (`realizes_dynStringOT_of_fot`).
+   unconditionally realizing `(fotFixedLen len).multiSession SID` from `fot Bool` for every length
+   schedule `len : ℕ → ℕ` (`realizes_dynStringOT_of_fot`), with uniform call budget `2`
+   (`isBounded_dynStringOTProtocol`, `dynStringOTProtocol_polyBounded`).
 
 ## Main definitions
 
@@ -43,13 +43,20 @@ functionality `IdealFunctionality.multiSession` (`JointState.lean`):
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.dynMultiSessionHybrid_polyBounded`: constant call budget `1`.
+* `Cslib.Crypto.Protocols.UC.isBounded_composeDyn_dynMultiSession`: `b`-call budget for
+  `composeDyn (dynMultiSessionHybrid ...) σ` whenever `σ` has `0`-call initialization and is
+  `b`-bounded.
+* `Cslib.Crypto.Protocols.UC.isCostBounded_absorbDynHybrid_dynMultiSession`: zero-overhead
+  preservation of `Sum.elim (fun _ => c) (fun _ => 1)` cost budgets when absorbing
+  `dynMultiSessionHybrid`.
 * `Cslib.Crypto.Protocols.UC.realizesWithin_dynMultiSession_of_pure`,
   `Cslib.Crypto.Protocols.UC.realizes_dynMultiSession_of_pure`: exact `0`-error realization of
   `F.multiSession SID` by `composeDyn (dynMultiSessionHybrid ...) F.toProtocol`.
-* `Cslib.Crypto.Protocols.UC.dynStringOTProtocol_polyBounded`: polynomial call budget for
+* `Cslib.Crypto.Protocols.UC.isBounded_dynStringOTProtocol`,
+  `Cslib.Crypto.Protocols.UC.dynStringOTProtocol_polyBounded`: uniform call budget `2` for
   `dynStringOTProtocol SID len`.
 * `Cslib.Crypto.Protocols.UC.realizes_dynStringOT_of_fot`: unconditional UC realization of
-  `(fotFixedLen len).multiSession SID` from `fot Bool` for polynomially bounded `len`.
+  `(fotFixedLen len).multiSession SID` from `fot Bool` for every `len : ℕ → ℕ`.
 
 ## References
 
@@ -88,6 +95,99 @@ theorem dynMultiSessionHybrid_polyBounded (SID : Type) (n : ℕ) (SubIn SubOut :
   rcases q with ⟨i, req⟩ | e
   · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
   · exact Empty.elim e
+
+/-- For any subroutine protocol `σ` with `0`-call initialization and `b`-bounded activations,
+`composeDyn (dynMultiSessionHybrid SID n SubIn SubOut) σ κ C` is `b`-bounded (no extra call for
+routing or lazy first-touch initialization). -/
+theorem isBounded_composeDyn_dynMultiSession {SID : Type} [DecidableEq SID] {n : ℕ}
+    {SubIn SubOut NQ NR : Type}
+    {σ : Protocol n SubIn SubOut NQ NR} {κ b : ℕ} {C : Finset (Fin n)}
+    (hinit : (σ κ C).init.IsQueryBounded 0) (hσ : (σ κ C).IsBounded b) :
+    (composeDyn (dynMultiSessionHybrid SID n SubIn SubOut) σ κ C).IsBounded b := by
+  have hS : (corruptRouter C (σ κ C)).IsBounded b := isBounded_routeCorrupt C hσ
+  have hrouter : (dynSessionRouter (SID := SID) C (σ κ C)).IsBounded b :=
+    ⟨.pure _ b, fun ⟨sid, q⟩ s => by
+      dsimp only [dynSessionRouter, SSP.parFinLazy, StateT.run]
+      cases s sid with
+      | none => exact ((Machine.isQueryBounded_sample hinit).bind fun st =>
+          (hS.2 q st).bind_pure).mono (by omega)
+      | some st => exact (hS.2 q st).bind_pure.mono (by omega)⟩
+  refine ⟨.pure _ b, fun q ⟨sρ, sσ⟩ => ?_⟩
+  have hwrap : OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => b))
+      (((dynHybridWrap (NQ := RoutedNetQ n SubIn NQ) (NR := RoutedNetR SubOut NR)
+        (dynMultiSessionHybrid SID n SubIn SubOut κ C)).handle q).run sρ) b := by
+    rcases q with ⟨_, _⟩ | e | ⟨_, _⟩
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        (OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => 1) (fun _ => b)) _)
+    · exact Empty.elim e
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        (OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => 1) (fun _ => b)) _)
+  exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+    (OracleComp.IsCostBounded.run_interpret
+      (handler := OracleComp.sumHandler
+        (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
+        (dynSessionRouter (SID := SID) C (σ κ C)).handle)
+      (cost := Sum.elim (fun _ => 1) (fun _ => b)) (cost' := fun _ => 1)
+      (fun
+        | .inl k, _ => by
+          simp only [OracleComp.sumHandler, Sum.elim_inl, StateT.run_lift, bind_pure_comp]
+          exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+            (Machine.isQueryBounded_sample (OracleComp.IsCostBounded.query (cost := fun _ => 1) k))
+        | .inr jq, s' => hrouter.2 jq s')
+      hwrap sσ)
+
+/-- Absorbing the stateless `1`-call wrapper `dynMultiSessionHybrid` preserves any
+`Sum.elim (fun _ => c) (fun _ => 1)` cost budget `b` with zero overhead (in particular
+external-query budgets `ProbOracleComp.IsQueryBounded` at `c = 0` and total-call budgets at
+`c = 1`). -/
+theorem isCostBounded_absorbDynHybrid_dynMultiSession (SID : Type) {n : ℕ}
+    {SubIn SubOut NQ NR : Type} {C : Finset (Fin n)}
+    (Z : Environment n (SubSessionInput SID SubIn) SubOut
+      (RoutedNetQ n (SubSessionInput SID SubIn) (DynNetQ SID Empty (RoutedNetQ n SubIn NQ)))
+      (RoutedNetR SubOut (Empty ⊕ RoutedNetR SubOut NR)))
+    (κ : ℕ) (z : List Bool) (c : ℕ) {b : ℕ}
+    (hZ : OracleComp.IsCostBounded (Sum.elim (fun _ => c) (fun _ => 1)) (Z κ z) b) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => c) (fun _ => 1))
+      (absorbDynHybrid C (dynMultiSessionHybrid SID n SubIn SubOut) Z κ z) b := by
+  let M := routeCorrupt C (dynHybridWrap (NQ := RoutedNetQ n SubIn NQ) (NR := RoutedNetR SubOut NR)
+    (dynMultiSessionHybrid SID n SubIn SubOut κ C))
+  have hM : ∀ q s, OracleComp.IsCostBounded (Sum.elim (fun _ => c) (fun _ => 1))
+      ((M.handle q).run s) 1 := by
+    intro q _
+    rcases q with ⟨_, _⟩ | ⟨_, _⟩ | e | ⟨_, _⟩
+    · dsimp only [M, routeCorrupt, dynHybridWrap, hybridWrapWith, dynMultiSessionHybrid, StateT.run]
+      split_ifs
+      · exact .pure _ 1
+      · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+          (OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => c) (fun _ => 1)) (Sum.inr _))
+    · dsimp only [M, routeCorrupt, routeNet, dynHybridWrap, hybridWrapWith, dynMultiSessionHybrid,
+        StateT.run]
+      split_ifs
+      · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+          (OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => c) (fun _ => 1)) (Sum.inr _))
+      · exact .pure _ 1
+    · exact Empty.elim e
+    · dsimp only [M, routeCorrupt, routeNet, dynHybridWrap, hybridWrapWith, dynMultiSessionHybrid,
+        StateT.run]
+      exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        (OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => c) (fun _ => 1)) (Sum.inr _))
+  let s₀ : M.State := ()
+  change OracleComp.IsCostBounded (Sum.elim (fun _ => c) (fun _ => 1))
+    (ProbOracleComp.sample (pure s₀) >>= fun s => Prod.fst <$> M.runFrom (Z κ z) s) b
+  rw [ProbOracleComp.sample_pure, pure_bind]
+  exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+    (OracleComp.IsCostBounded.run_interpret
+      (handler := M.handler)
+      (cost := Sum.elim (fun _ => c) (fun _ => 1))
+      (cost' := Sum.elim (fun _ => c) (fun _ => 1))
+      (fun
+        | .inl k, s' => by
+          change OracleComp.IsCostBounded (Sum.elim (fun _ => c) (fun _ => 1))
+            (ProbOracleComp.sample (ProbComp.unifFin k) >>= fun a => pure (a, s')) c
+          rw [ProbOracleComp.sample_unifFin]
+          exact (OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => c) (fun _ => 1))
+            (Sum.inl k)).bind_pure
+        | .inr jq, s' => hM jq s') hZ s₀)
 
 private def dynMultiSessionSim (SID : Type) (n : ℕ) (SubIn SubOut BackQ BackR : Type)
     (fallback : ℕ → Finset (Fin n) → BackQ → BackR) :
@@ -430,24 +530,25 @@ abbrev dynStringOTProtocol (SID : Type) [DecidableEq SID] (len : ℕ → ℕ) :=
   composeDyn (dynMultiSessionHybrid SID 2 (OTInput (List Bool)) (OTOutput (List Bool)))
     (stringOTProtocol len)
 
-/-- Polynomial call-budget bound for `dynStringOTProtocol SID len` when `len κ ≤ pLen.eval κ`. -/
-theorem dynStringOTProtocol_polyBounded (SID : Type) [DecidableEq SID]
-    {len : ℕ → ℕ} {pLen : Polynomial ℕ} (hlen : ∀ κ, len κ ≤ pLen.eval κ) :
-    (dynStringOTProtocol SID len).PolyBounded (48 * pLen + 66 * Polynomial.X + 41) :=
-  (composeDyn_polyBounded (dynMultiSessionHybrid_polyBounded SID 2 _ _)
-    (stringOTProtocol_polyBounded hlen)).mono fun κ => by
-      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X, Polynomial.eval_one,
-        Polynomial.eval_ofNat]
-      omega
+/-- Uniform per-activation total-call budget `2` for `dynStringOTProtocol SID len κ C` across all
+`SID`, `len`, `κ`, and `C`. -/
+theorem isBounded_dynStringOTProtocol (SID : Type) [DecidableEq SID] (len : ℕ → ℕ)
+    (κ : ℕ) (C : Finset (Fin 2)) :
+    (dynStringOTProtocol SID len κ C).IsBounded 2 :=
+  isBounded_composeDyn_dynMultiSession (.pure _ 0) (isBounded_stringOTProtocol len κ C)
 
-/-- Unconditional UC realization of `(fotFixedLen len).multiSession SID` from `fot Bool` whenever
-`len` is polynomially bounded. -/
-theorem realizes_dynStringOT_of_fot (SID : Type) [DecidableEq SID]
-    {len : ℕ → ℕ} (hlen : PolynomiallyBounded len) :
-    Realizes (dynStringOTProtocol SID len) ((fotFixedLen len).multiSession SID) := by
-  obtain ⟨pLen, hpLen⟩ := hlen.exists_polynomial_le
-  exact Realizes.composeDyn_trans (dynMultiSessionHybrid_polyBounded SID 2 _ _)
-    (stringOTProtocol_polyBounded fun κ => (hpLen κ).2)
+/-- Constant polynomial call-budget bound `2` for `dynStringOTProtocol SID len`, for any length
+schedule `len : ℕ → ℕ`. -/
+theorem dynStringOTProtocol_polyBounded (SID : Type) [DecidableEq SID] (len : ℕ → ℕ) :
+    (dynStringOTProtocol SID len).PolyBounded 2 := fun κ C => by
+  simpa only [Polynomial.eval_ofNat] using isBounded_dynStringOTProtocol SID len κ C
+
+/-- Unconditional UC realization of `(fotFixedLen len).multiSession SID` from `fot Bool` for every
+length schedule `len : ℕ → ℕ`. -/
+theorem realizes_dynStringOT_of_fot (SID : Type) [DecidableEq SID] (len : ℕ → ℕ) :
+    Realizes (dynStringOTProtocol SID len) ((fotFixedLen len).multiSession SID) :=
+  Realizes.composeDyn_trans (dynMultiSessionHybrid_polyBounded SID 2 _ _)
+    (stringOTProtocol_polyBounded len)
     (fotFixedLen_polyBounded len)
     (realizes_stringOT len)
     (realizes_dynMultiSession_of_pure (fotFixedLen len)

@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Classes.SPP
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 public import CslibFrontier.Foundations.Order.BooleanSubalgebra
 import CslibFrontier.Computability.Complexity.Classes.SPP.FewP
+import CslibFrontier.Computability.Complexity.Classes.WPP.Gap
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -46,6 +47,8 @@ Full polynomial-family multiple-target robustness (`Poly-LWPP = LWPP` and `Poly-
 with no computability assumption on the accepting index, is proved in `WPP.Robustness`.
 Oracle lowness of `SPP`, `LWPP`, and `WPP` (including fixed-target `LWPPWithFixedTarget` and
 `WPPWithFixedTarget` lowness with unrelativized `FP` targets) is proved in `WPP.Lowness`.
+For `LWPP` whose length target may also query the oracle, see
+`CslibFrontier.Computability.Complexity.Classes.LWPP.Oracle`.
 
 ## Main definitions
 
@@ -156,10 +159,6 @@ theorem WPP_subset_coCeqP : WPP enc ⊆ coCeqP enc := by
   refine mem_coCeqP_iff_exists_GapP.mpr ⟨g, hg, fun a => ?_⟩
   rw [hA a]
   rcases hr a with h | h <;> simp [h, hn a, (hn a).symm]
-
-private theorem gap_compl_spec {g f : ℤ} {P : Prop} (hn : f ≠ 0) (hr : g = 0 ∨ g = f)
-    (hP : P ↔ g = f) : (f - g = 0 ∨ f - g = f) ∧ (¬P ↔ f - g = f) := by
-  rcases hr with rfl | rfl <;> simp [hP, hn.symm]
 
 private theorem gap_inter_spec {g f g' f' : ℤ} {P Q : Prop} (hn : f ≠ 0) (hn' : f' ≠ 0)
     (hr : g = 0 ∨ g = f) (hr' : g' = 0 ∨ g' = f') (hP : P ↔ g = f) (hQ : Q ↔ g' = f') :

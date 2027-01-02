@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Combinatorics.Expander.Multigraph
-import CslibFrontier.Foundations.Combinatorics.Expander.Existence
+public import CslibFrontier.Foundations.Combinatorics.Expander.Existence
 
 /-!
 # Constant-degree expander multigraphs exist
@@ -41,6 +41,27 @@ polynomial calculus (`CslibFrontier.Logics.Propositional.Resolution.TseitinExpan
 
 public section
 
+namespace Cslib.RotationMap
+
+/-- The balanced-cut bound for the fixed 120-regular expander before relabelling edges. -/
+theorem card_le_minBalancedCut_expander (V : Type*) [Fintype V] [DecidableEq V] :
+    (Fintype.card V : ℕ∞) ≤ 18000 * Multigraph.minBalancedCut (expander V).edgeEnds := by
+  cases subsingleton_or_nontrivial V
+  · rw [(Multigraph.minBalancedCut_eq_top_iff _).2 (Fintype.card_le_one_iff_subsingleton.2 ‹_›)]
+    simp
+  let G := expander V
+  have hh : 1 / 6000 ≤ G.edgeExpansion := le_edgeExpansion_expander V
+  obtain ⟨S, _, _, eq⟩ := Multigraph.exists_card_edgeCut_eq_minBalancedCut G.edgeEnds
+    (Fintype.one_lt_card_iff_nontrivial.mpr inferInstance)
+  rw [← eq]
+  have h := G.edgeExpansion_mul_card_div_three_le_of_minBalancedCut_le eq.ge
+  have le : Fintype.card V ≤ 18000 * (Multigraph.edgeCut G.edgeEnds S).card := by
+    exact_mod_cast (show (Fintype.card V : ℝ) ≤ 18000 * (Multigraph.edgeCut G.edgeEnds S).card by
+      nlinarith [Nat.cast_nonneg (α := ℝ) (Fintype.card V)])
+  exact_mod_cast le
+
+end Cslib.RotationMap
+
 namespace Cslib.Multigraph
 
 open Finset
@@ -68,13 +89,6 @@ theorem exists_expander (n : ℕ) (hn : 2 ≤ n) :
   · rw [toSimpleGraph_comp, G.toSimpleGraph_edgeEnds]
     exact G.connected_toSimpleGraph_of_edgeExpansion_pos (by linarith)
   · rw [minBalancedCut_comp]
-    obtain ⟨S, -, -, hS⟩ := exists_card_edgeCut_eq_minBalancedCut G.edgeEnds (by simpa using hn)
-    rw [← hS]
-    have hle := G.edgeExpansion_mul_card_div_three_le_of_minBalancedCut_le hS.ge
-    simp only [Fintype.card_fin] at hle
-    have hnat : n ≤ 18000 * #(edgeCut G.edgeEnds S) := by
-      exact_mod_cast (by nlinarith [(n.cast_nonneg : (0 : ℝ) ≤ n)] :
-        (n : ℝ) ≤ 18000 * #(edgeCut G.edgeEnds S))
-    exact_mod_cast hnat
+    simpa using RotationMap.card_le_minBalancedCut_expander (Fin n)
 
 end Cslib.Multigraph

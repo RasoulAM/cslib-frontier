@@ -8,15 +8,17 @@ module
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Crypto.Primitives.Garbling.BMR16.CCR
+import CslibFrontier.Crypto.Primitives.Garbling.BMR16.Sim
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.PolyTime
+meta import CslibFrontier.Crypto.Primitives.Garbling.BMR16.Word
 
 /-! # BMR16 garbling of mixed-modulus circuits: checked instances
 
-Clients of the BMR16 API under module encapsulation, with ordinary imports. A two-gate circuit
-with a projection `ℤ₂ → ℤ₃` followed by an addition modulo `3`, evaluated by computation; the
-number of ciphertexts of a projection gate; correctness, simulator correctness, legality of the
+Clients of the BMR16 API under module encapsulation (with ordinary imports for all theorem proofs
+and a `meta import` of `BMR16.Word` solely for compiled-runtime `#guard` checks). A two-gate
+circuit with a projection `ℤ₂ → ℤ₃` followed by an addition modulo `3`, evaluated by computation;
+the number of ciphertexts of a projection gate; correctness, simulator correctness, legality of the
 reduction and the reduction identity instantiated with injective tweaks; the mixed-modulus CCR
 games on an adversary that makes no query, which has advantage `0`; and a legal one-query adversary
 with advantage `1 / 2` against the constant zero hash.
@@ -26,7 +28,16 @@ three-gate circuit `wordCrossMulC` (projection, addition, multiplication) and th
 `wordProj3To2C` from `ℤ₃` to `ℤ₂` with its `2` non-zero ciphertext rows, rejected challenges, and
 instances of word-level correctness and polynomial-time evaluation. A trace test checks that the
 reduction of the typed projection `proj3To2C` asks its queries under one tweak. Nonvacuity of the
-asymptotic `MixedModulusCCR` assumption is checked by `not_mixedModulusCCR_constEmpty`. -/
+asymptotic `MixedModulusCCR` assumption is checked by `not_mixedModulusCCR_constEmpty` (constant
+schedule), together with growing-key-length (`ms _ = [2]`, `ks k = [k]`) negative witnesses for
+`constEmptyHash` and a 1-bit-short XOF (`not_mixedModulusCCR_growing_constEmpty`,
+`not_mixedModulusCCR_growing_shortOneBit`) and a positive exact-length XOF witness
+(`exactLenXofHash_colour_one`). Unary-schedule simulator PPT instantiation
+(`isPPTOn_simWord_growing`), `encBMRSimInput` framing, an exponential-modulus non-unary negative
+witness (`not_computableInPolyTime_expModSchedule`), the kernel-decided tail-chain regression
+`wordTailChain_eval_and_garble`, and compiled-runtime `#guard` checks exercising all 12 `@[csimp]`
+implementations in `BMR16.Word` at non-trivial vector lengths and on a 244-gate tail-referencing
+mixed-modulus circuit cover `BMR16.Sim` and the linear-time word evaluator and garbler. -/
 
 -- This regression module checks ordinary imports and exports no test fixtures.
 set_option linter.privateModule false
@@ -549,7 +560,7 @@ private theorem eval_wordColourTest_run (k : ℕ)
     exact getD_labelToWord_colour [2] [1] (O (typedZeroQuery k))
   rw [hcol]
   exact decide_eq_decide.mpr
-    ⟨fun h => ZMod.val_injective (sortMod [2] 0) (by rw [ZMod.val_zero]; exact h),
+    ⟨fun h => ZMod.val_injective (sortMod [2] 0) (by simpa [ZMod.val_zero] using h),
      fun h => by rw [h, ZMod.val_zero]⟩
 
 private theorem hashAt_constEmptyHash_zero (k : ℕ) (t : BitString k)
@@ -629,6 +640,451 @@ theorem not_mixedModulusCCR_constEmpty :
   refine not_negligible_const ?_ hneg
   norm_num [Game.advantage, Game.succProbability, PMF.uniformOfFintype_apply,
     ENNReal.toNNReal_ofNat]
+
+/-! ### Growing-key-length XOF boundary and unary-schedule regression witnesses -/
+
+private def decHashRight : Decoder encHashRight :=
+  Decoder.unary.pair (Decoder.unary.pair (Decoder.unary.pair Decoder.unary))
+
+private theorem decHashRight_encHashRight (k j m len : ℕ) :
+    decHashRight.decode (encHashRight (k, j, m, len)) = (k, j, m, len) :=
+  decHashRight.decode_enc (k, j, m, len)
+
+private def growingColourTest : OracleDistinguisher := fun k _ => do
+  let q := encWordCCRQuery ⟨List.replicate k false, 0, 0, List.replicate (k + 1) 0, 1, 0⟩
+  let raw ← List.take (5 * (k + 1)) <$>
+    ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool) ((), q)
+  return decide ((Decoder.unary.list.decode raw).reverse.headD 1 = 0)
+
+private theorem isOraclePPT_growingColourTest : IsOraclePPT encBool growingColourTest := by
+  let encIn := encProd encUnary encBits
+  have hq : ComputableInPolyTime
+      (fun p : ℕ × List Bool =>
+        encWordCCRQuery ⟨List.replicate p.1 false, 0, 0, List.replicate (p.1 + 1) 0, 1, 0⟩)
+      encIn encBits :=
+    ComputableInPolyTime.encoding_comp (by
+      have hrep : ComputableInPolyTime (fun p : ℕ × List Bool => List.replicate p.1 false)
+          encIn encBits :=
+        (ComputableInPolyTime.bitsReplicate false).comp (ComputableInPolyTime.fst _ _)
+      polytime)
+  have hcap : ComputableInPolyTime (fun p : ℕ × List Bool => 5 * (p.1 + 1)) encIn encUnary := by
+    polytime
+  have hpost : ComputableInPolyTime
+      (fun raw : List Bool => decide ((Decoder.unary.list.decode raw).reverse.headD 1 = 0))
+      encBits encBool := by polytime
+  exact ((IsOraclePPTOn.query_take () hq hcap).map hpost).congr
+    fun _ _ _ _ => by simp [growingColourTest, ProbOracleComp.runWith_map, bind_pure_comp]
+
+private abbrev typedGrowingQuery (k : ℕ) :
+    BitString k × CCRInput (sortMod [2]) (sortKeyLen [k]) :=
+  (tweakAt k 0, { source := 0, target := 0, label := 0, a := 1, b := 0 })
+
+private theorem encodeQuery_typedGrowingQuery (k : ℕ) :
+    (codec k [2] [k]).encodeQuery (typedGrowingQuery k) =
+      ((), encWordCCRQuery ⟨List.replicate k false, 0, 0, List.replicate (k + 1) 0, 1, 0⟩) := by
+  simp only [codec_encodeQuery, typedGrowingQuery, encodeCCRQueryWord, Prod.mk.injEq, true_and]
+  congr 1
+  have htw : List.ofFn (tweakAt k 0) = List.replicate k false := by
+    rw [ofFn_tweakAt]
+    exact List.ext_getElem (by simp) fun i hi _ => by simp [BitString.lowBits]
+  have hlbl : labelToWord [2] [k] (0 : Label (sortMod [2]) (sortKeyLen [k]) 0) =
+      List.replicate (k + 1) 0 := by
+    rw [labelToWord_zero]
+    rfl
+  simp only [htw, hlbl, Fin.val_zero]
+  rfl
+
+private theorem isLegal_growingColourTest (k : ℕ) :
+    CCRAdversary.IsLegal ((codec k [2] [k]).adapt (growingColourTest k [])) := by
+  intro reqs b hrun
+  simp only [growingColourTest, OracleCodec.adapt_bind, OracleCodec.adapt_map,
+    OracleCodec.adapt_query, OracleCodec.adapt_pure] at hrun
+  obtain ⟨r₁, raw, r₂, h₁, h₂, rfl⟩ := hrun.bind
+  obtain ⟨rfl, -⟩ := h₂
+  rw [List.append_nil]
+  obtain ⟨r₃, raw', r₄, h₃, h₄, rfl⟩ :=
+    (show IsRun (_ >>= fun x => pure (List.take (5 * (k + 1)) x)) r₁ raw from by
+      simpa only [map_eq_bind_pure_comp, Function.comp_def] using h₁).bind
+  obtain ⟨rfl, -⟩ := h₄
+  rw [List.append_nil]
+  rw [← encodeQuery_typedGrowingQuery k, OracleCodec.functionOracle_encodeQuery] at h₃
+  obtain ⟨_, rest, rfl, hpure⟩ := h₃
+  obtain ⟨rfl, -⟩ := hpure
+  refine ⟨?_, by simp⟩
+  simp only [List.filterMap_cons, Sum.getRight?_inr, List.filterMap_nil, List.mem_singleton,
+    forall_eq, typedGrowingQuery]
+  change (1 : ZMod 2) ≠ 0
+  decide
+
+private theorem eval_growingColourTest_run (k : ℕ)
+    (O : (q : BitString k × CCRInput (sortMod [2]) (sortKeyLen [k])) →
+      Label (sortMod [2]) (sortKeyLen [k]) q.2.target) :
+    ProbComp.eval (((codec k [2] [k]).adapt (growingColourTest k [])).run (fun q => pure (O q))) =
+      PMF.pure (decide ((O (typedGrowingQuery k)).2 = 0)) := by
+  rw [OracleCodec.run_adapt]
+  simp only [growingColourTest, ProbOracleComp.run_bind, ProbOracleComp.run_map,
+    ProbOracleComp.run_query, ProbOracleComp.run_pure, ← encodeQuery_typedGrowingQuery k,
+    OracleCodec.functionOracle_encodeQuery, codec_encodeReply, map_pure, pure_bind,
+    ProbComp.eval_pure]
+  congr 1
+  have htake :
+      List.take (5 * (k + 1)) (encList encUnary (labelToWord [2] [k] (O (typedGrowingQuery k)))) =
+        encList encUnary (labelToWord [2] [k] (O (typedGrowingQuery k))) :=
+    List.take_of_length_le <|
+      (length_encList_unary_le (n := k + 1) (b := 2)
+        (by simp [length_labelToWord, sortKeyLenAt])
+        fun x hx => (mem_labelToWord_lt [2] [k] (O (typedGrowingQuery k)) hx).le).trans (by omega)
+  rw [htake, Decoder.decode_enc]
+  have hcol : (labelToWord [2] [k] (O (typedGrowingQuery k))).reverse.headD 1 =
+      (O (typedGrowingQuery k)).2.val := by
+    simp [labelToWord, List.reverse_append]
+  rw [hcol]
+  exact decide_eq_decide.mpr
+    ⟨fun h => ZMod.val_injective (sortMod [2] 0) (by simpa [ZMod.val_zero] using h),
+     fun h => by rw [h, ZMod.val_zero]⟩
+
+private theorem colour_zero_of_short_digest (k : ℕ) (digest : List Bool)
+    (hlen : digest.length ≤ (k + 1) * (k + 2) - 1) :
+    BitString.binaryValue (BitString.listRow (k + 2) k digest) % 2 = 0 := by
+  set row := BitString.listRow (k + 2) k digest
+  have hrowLen : row.length = k + 2 := BitString.length_listRow (k + 2) k digest
+  have hlast : row[k + 1]'(by omega) = false := by
+    have hidx : digest.length ≤ k * (k + 2) + (k + 1) := by
+      have heq : k * (k + 2) + (k + 1) = (k + 1) * (k + 2) - 1 := by
+        rw [Nat.succ_mul]
+        omega
+      omega
+    rw [BitString.getElem_listRow (by omega), List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none hidx, Option.getD_none]
+  have hsplit : row = row.dropLast ++ [false] := by
+    have hne : row ≠ [] := by
+      intro h
+      simp [h] at hrowLen
+    conv_lhs => rw [← List.dropLast_append_getLast hne]
+    congr 2
+    rw [List.getLast_eq_getElem]
+    simpa [hrowLen] using hlast
+  rw [hsplit, BitString.binaryValue_snoc, Bool.toNat_false, Nat.add_zero, Nat.mul_mod_right]
+
+private theorem ccrIdealGame_growingColourTest (k : ℕ) :
+    ccrIdealGame ((codec k [2] [k]).adapt (growingColourTest k [])) =
+      PMF.uniformOfFintype Bool := by
+  simp only [ccrIdealGame, ProbComp.eval_bind, ProbComp.eval_uniform]
+  have hrun (f : BitString k → CCRTable (sortMod [2]) (sortKeyLen [k])) :
+      ProbComp.eval (OracleComp.interpret (OracleComp.sumHandler ProbComp.unifFin
+          fun q : BitString k × CCRInput (sortMod [2]) (sortKeyLen [k]) => pure (f q.1 q.2))
+          ((codec k [2] [k]).adapt (growingColourTest k []))) =
+        PMF.pure (decide ((f (typedGrowingQuery k).1 (typedGrowingQuery k).2).2 = 0)) :=
+    eval_growingColourTest_run k (fun q => f q.1 q.2)
+  simp_rw [hrun]
+  change (PMF.uniformOfFintype (BitString k → CCRTable (sortMod [2]) (sortKeyLen [k]))).map
+    (fun f => decide ((f (typedGrowingQuery k).1 (typedGrowingQuery k).2).2 = 0)) = _
+  have h0 : (PMF.uniformOfFintype (BitString k → CCRTable (sortMod [2]) (sortKeyLen [k]))).map
+      (fun f => f (typedGrowingQuery k).1) =
+      PMF.uniformOfFintype (CCRTable (sortMod [2]) (sortKeyLen [k])) := by
+    rw [← @PMF.pi_uniformOfFintype (BitString k) _
+      (fun _ => CCRTable (sortMod [2]) (sortKeyLen [k])) _ _ (fun _ => inferInstance) _]
+    exact PMF.pi_map_eval _ _
+  have h1 : (PMF.uniformOfFintype (CCRTable (sortMod [2]) (sortKeyLen [k]))).map
+      (fun t => t (typedGrowingQuery k).2) =
+      PMF.uniformOfFintype ((Fin (sortKeyLen [k] 0) → ZMod (sortMod [2] 0)) ×
+        ZMod (sortMod [2] 0)) := by
+    rw [← PMF.pi_uniformOfFintype
+      (α := fun r : CCRInput (sortMod [2]) (sortKeyLen [k]) =>
+        Label (sortMod [2]) (sortKeyLen [k]) r.target)]
+    exact PMF.pi_map_eval _ _
+  have h2 : (PMF.uniformOfFintype (ZMod (sortMod [2] 0))).map (fun c => decide (c = 0)) =
+      PMF.uniformOfFintype Bool :=
+    PMF.uniformOfFintype_map_equiv
+      (⟨fun c => decide (c = 0), fun b => if b then 0 else 1,
+        by decide, by decide⟩ : ZMod (sortMod [2] 0) ≃ Bool)
+  rw [show (fun f : BitString k → CCRTable (sortMod [2]) (sortKeyLen [k]) =>
+        decide ((f (typedGrowingQuery k).1 (typedGrowingQuery k).2).2 = 0)) =
+      (fun c => decide (c = 0)) ∘ Prod.snd ∘ (fun t => t (typedGrowingQuery k).2) ∘
+        (fun f => f (typedGrowingQuery k).1) from rfl,
+    ← PMF.map_comp, ← PMF.map_comp, ← PMF.map_comp, h0, h1,
+    PMF.uniformOfFintype_prod_map_snd, h2]
+
+/-- Any word hash emitting at most `(k + 1) * (k + 2) - 1` bits on `encHashRight (k, 0, 2, k)`
+fails `MixedModulusCCR` on the growing-key-length schedule `ms _ = [2]`, `ks k = [k]` with
+advantage `1 / 2`. -/
+theorem not_mixedModulusCCR_of_short_output (hash : List Bool → List Bool → List Bool)
+    (hshort : ∀ k l, (hash l (encHashRight (k, 0, 2, k))).length ≤ (k + 1) * (k + 2) - 1) :
+    ¬ MixedModulusCCR (fun _ => [2]) (fun k => [k]) hash := by
+  intro h
+  have hneg := h.secure growingColourTest
+    ⟨isOraclePPT_growingColourTest, isLegal_growingColourTest⟩
+  have hreal (k : ℕ) :
+      ccrRealGame (hashAt hash k [2] [k])
+        ((codec k [2] [k]).adapt (growingColourTest k [])) = PMF.pure true := by
+    simp only [ccrRealGame, ProbComp.eval_bind, ProbComp.eval_uniform]
+    have hrun (δ : ∀ i : Fin ([2] : List ℕ).length,
+        Fin (sortKeyLen [k] i) → ZMod (sortMod [2] i)) :
+        ProbComp.eval (OracleComp.interpret (OracleComp.sumHandler ProbComp.unifFin
+            fun q => pure (ccrOracle (hashAt hash k [2] [k]) δ q))
+            ((codec k [2] [k]).adapt (growingColourTest k []))) = PMF.pure true := by
+      change ProbComp.eval (((codec k [2] [k]).adapt (growingColourTest k [])).run
+        (fun q => pure (ccrOracle (hashAt hash k [2] [k]) δ q))) = _
+      rw [eval_growingColourTest_run]
+      have hcol : (ccrOracle (hashAt hash k [2] [k]) δ (typedGrowingQuery k)).2 = 0 := by
+        simp only [ccrOracle, typedGrowingQuery, zero_smul, add_zero, hashAt, wordToLabel,
+          hashWordAt, digestToWord, sortModAt, sortKeyLenAt, Fin.val_zero, List.getD_cons_zero,
+          le_refl, max_eq_left]
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+          List.getElem?_range (Nat.lt_succ_self k), Option.map_some, Option.getD_some]
+        rw [colour_zero_of_short_digest k _ (hshort k _)]
+        rfl
+      simp [hcol]
+    simp_rw [hrun]
+    exact PMF.bind_const _ _
+  simp_rw [hreal, ccrIdealGame_growingColourTest] at hneg
+  refine not_negligible_const ?_ hneg
+  norm_num [Game.advantage, Game.succProbability, PMF.uniformOfFintype_apply,
+    ENNReal.toNNReal_ofNat]
+
+/-- Growing-key-length negative witness for `constEmptyHash` on `ms _ = [2]`, `ks k = [k]`. -/
+theorem not_mixedModulusCCR_growing_constEmpty :
+    ¬ MixedModulusCCR (fun _ => [2]) (fun k => [k]) constEmptyHash :=
+  not_mixedModulusCCR_of_short_output constEmptyHash fun _ _ => Nat.zero_le _
+
+/-- Sharp 1-bit-shortfall negative witness on `ms _ = [2]`, `ks k = [k]`: even when every emitted
+bit up to `(k + 1) * (k + 2) - 1` is `true`, right-padding the final LSB with `false` forces
+colour `0` and breaks `MixedModulusCCR` with advantage `1 / 2`. -/
+theorem not_mixedModulusCCR_growing_shortOneBit :
+    ¬ MixedModulusCCR (fun _ => [2]) (fun k => [k]) (fun _ r =>
+      let (k, _, m, len) := decHashRight.decode r
+      List.replicate ((len + 1) * (k + m) - 1) true) :=
+  not_mixedModulusCCR_of_short_output _ fun k _ => by
+    simp only [decHashRight_encHashRight, List.length_replicate, le_rfl]
+
+/-- Positive exact-length XOF witness: at exact output length `(k + 1) * (k + 2)`, row `k`'s LSB is
+populated and `hashAt` yields nonzero colour `1` in `ZMod 2`. -/
+theorem exactLenXofHash_colour_one (k : ℕ) (t : BitString k)
+    (L : Label (sortMod [2]) (sortKeyLen [k]) 0) :
+    let h := fun (_ : List Bool) (r : List Bool) =>
+      let (k', _, m, len) := decHashRight.decode r
+      List.replicate ((len + 1) * (k' + m)) true
+    (h (encHashLeft (List.ofFn t, 0, labelToWord [2] [k] L))
+        (encHashRight (k, 0, 2, k))).length = (k + 1) * (k + 2) ∧
+      (hashAt h k [2] [k] t 0 L 0).2 = (1 : ZMod (sortMod [2] 0)) := by
+  intro h
+  refine ⟨by simp only [h, decHashRight_encHashRight, List.length_replicate], ?_⟩
+  simp only [h, hashAt, wordToLabel, hashWordAt, digestToWord, sortModAt, sortKeyLenAt,
+    Fin.val_zero, List.getD_cons_zero, le_refl, max_eq_left, decHashRight_encHashRight]
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_range (Nat.lt_succ_self k), Option.map_some, Option.getD_some]
+  have hrow : BitString.listRow (k + 2) k (List.replicate ((k + 1) * (k + 2)) true) =
+      List.replicate (k + 2) true := by
+    simp only [BitString.listRow, List.drop_replicate]
+    have hsub : (k + 1) * (k + 2) - k * (k + 2) = k + 2 := by
+      rw [Nat.succ_mul, Nat.add_sub_cancel_left]
+    rw [hsub, List.take_left' (List.length_replicate ..)]
+  have hodd : BitString.binaryValue (List.replicate (k + 2) true) % 2 = 1 := by
+    rw [List.replicate_succ', BitString.binaryValue_snoc, Bool.toNat_true, Nat.mul_add_mod]
+  rw [hrow, hodd]
+  rfl
+
+/-- Positive unary-schedule witness for `isPPTOn_simWord` (`ms _ = [2, 3]`, `ks k = [k, k]`) and
+explicit `encBMRSimInput` framing check. -/
+theorem isPPTOn_simWord_growing :
+    encBMRSimInput ⟨wordCrossMulC.shape, [0]⟩ =
+        encProd encWordBMRShape (encList encUnary) (wordCrossMulC.shape, [0]) ∧
+      IsPPTOn (encProd encUnary encBMRSimInput) encBMRView
+        (fun p => simWord (fun _ => [2, 3]) (fun k => [k, k]) testWordHash p.1 p.2) :=
+  ⟨rfl, isPPTOn_simWord (by polytime) (by polytime) computableInPolyTime_testWordHash⟩
+
+private theorem sq_le_two_pow : ∀ b : ℕ, 4 ≤ b → b * b ≤ 2 ^ b
+  | 0, hb => by omega
+  | b + 1, hb => by
+    by_cases h4 : 4 ≤ b
+    · have ih := sq_le_two_pow b h4
+      rw [Nat.pow_succ]
+      nlinarith
+    · have hb3 : b = 3 := by omega
+      subst hb3
+      decide
+
+/-- Negative unary-schedule witness: the exponential-modulus schedule `ms k = [2, 2 ^ k]` is not
+computable in polynomial time under the unary list encoding `encList encUnary`. -/
+theorem not_computableInPolyTime_expModSchedule :
+    ¬ ComputableInPolyTime (fun k : ℕ => [2, 2 ^ k]) encUnary (encList encUnary) := by
+  intro h
+  obtain ⟨c, d, hlen⟩ := h.isPPTOn.length_le
+  let b : ℕ := c + d + 5
+  let k : ℕ := (d + 1) * b
+  have h1 : 2 ^ k ≤ 2 + (encList encUnary [2, 2 ^ k]).length := by
+    have hmod := sortModAt_le_length_encList [2, 2 ^ k] 1
+    simp only [sortModAt, List.getD_cons_succ, List.getD_cons_zero] at hmod
+    exact le_trans (le_max_right _ _) hmod
+  have h2 : (encList encUnary [2, 2 ^ k]).length ≤ c * (k + 1) ^ d := by
+    simpa only [encUnary_apply, List.length_replicate] using hlen k [2, 2 ^ k] (by simp)
+  have hkb : k + 1 ≤ 2 ^ b := by
+    have hsq := sq_le_two_pow b (by omega)
+    have hdb : d + 2 ≤ b := by omega
+    have hmul : (d + 1) * b + 1 ≤ b * b := by nlinarith
+    exact hmul.trans hsq
+  have hcb : 2 + c < 2 ^ b := lt_trans (by omega) (Nat.lt_two_pow_self (n := b))
+  have hpow : (2 + c) * (k + 1) ^ d < 2 ^ k := by
+    have hpos : 0 < (2 ^ b) ^ d := Nat.pow_pos (Nat.two_pow_pos b)
+    calc (2 + c) * (k + 1) ^ d
+        < 2 ^ b * (2 ^ b) ^ d :=
+          Nat.mul_lt_mul_of_lt_of_le hcb (Nat.pow_le_pow_left hkb d) hpos
+      _ = (2 ^ b) ^ (d + 1) := (Nat.pow_succ' (m := 2 ^ b) (n := d)).symm
+      _ = 2 ^ k := by rw [← Nat.pow_mul, Nat.mul_comm]
+  have hbound : 2 + c * (k + 1) ^ d ≤ (2 + c) * (k + 1) ^ d := by
+    have hpos : 1 ≤ (k + 1) ^ d := Nat.one_le_pow d (k + 1) (Nat.succ_pos k)
+    nlinarith
+  omega
+
+/-- Kernel-decided mixed-modulus evaluation and garbling check exercising `add`, `mul`, and `proj`
+across tail-wire references. -/
+theorem wordTailChain_eval_and_garble :
+    let h := fun (l r : List Bool) =>
+      let s := l.foldl (fun a b => a + if b then 1 else 0) r.length
+      List.replicate 64 (s % 2 == 1)
+    let ms := [2, 5]
+    let ks := [4, 4]
+    let gates : List WordBMRGate :=
+      [ ⟨2, 1, [], 0, 0, [0, 3]⟩,
+        ⟨0, 1, [0, 2], 0, 0, []⟩,
+        ⟨1, 0, [], 2, 0, []⟩,
+        ⟨0, 1, [0, 4], 0, 0, []⟩ ]
+    let C : WordBMRCircuit := ⟨[0, 1], gates, [0, 5]⟩
+    let ch : BMRChallenge := ⟨C, [1, 4]⟩
+    let δs := [List.replicate 4 1, [1, 2, 3, 4]]
+    let E := [List.replicate 5 1, [0, 1, 2, 3, 4]]
+    let v := garbleViewFromCoins h 4 ms ks ch δs E
+    admissibleBMR 4 ms ch = true ∧
+      evalGarbledWord h 4 ms ks C.shape v = evalOutputsWord ms ch ∧
+      evalOutputsWord ms ch = [3, 4] := by
+  decide
+
+/-! #### Compiled-runtime `@[csimp]` checks (`BMR16.Word`) -/
+
+-- Compiled `@[csimp]` vector arithmetic (`addModVec`, `negModVec`, `subModVec`, `smulModVec`) at
+-- `len = 256` with truncation (`300 > 257`), zero-padding (`200 < 257`), and varying coordinates.
+set_option linter.hashCommand false in
+#guard
+  let a := List.replicate 300 5
+  let b := List.replicate 200 4
+  let u := List.ofFn (fun r : Fin 260 => r.val)
+  let v := List.ofFn (fun r : Fin 200 => 2 * r.val + 1)
+  addModVec 7 256 a b == List.replicate 200 2 ++ List.replicate 57 5 &&
+    negModVec 7 256 a == List.replicate 257 2 &&
+    negModVec 7 256 b == List.replicate 200 3 ++ List.replicate 57 0 &&
+    subModVec 7 256 b a == List.replicate 200 6 ++ List.replicate 57 2 &&
+    smulModVec 7 256 3 b == List.replicate 200 5 ++ List.replicate 57 0 &&
+    addModVec 11 256 u v ==
+      List.ofFn (fun r : Fin 257 =>
+        (r.val + if r.val < 200 then 2 * r.val + 1 else 0) % 11) &&
+    negModVec 11 256 u == List.ofFn (fun r : Fin 257 => (11 - r.val % 11) % 11) &&
+    subModVec 11 256 u v ==
+      List.ofFn (fun r : Fin 257 =>
+        (r.val + (11 - (if r.val < 200 then 2 * r.val + 1 else 0) % 11)) % 11) &&
+    smulModVec 11 256 4 u == List.ofFn (fun r : Fin 257 => (4 * r.val) % 11)
+
+-- Compiled `@[csimp]` digest decoding (`digestToWord`) at `k = 16, m = 5, len = 199` (`4,200`
+-- bits), exercising multi-precision modular reduction, partial-row right-padding, trailing zeros,
+-- and the 1-bit shortfall boundary (`4,199` bits).
+set_option linter.hashCommand false in
+#guard
+  let rowA := List.replicate 20 false ++ [true]
+  let rowB := List.replicate 19 false ++ [true, true]
+  let rowD := [true, true] ++ List.replicate 19 false
+  let partialDigest :=
+    (List.replicate 50 (rowA ++ rowB ++ rowD)).flatten ++ [true, true, true]
+  digestToWord 16 5 199 partialDigest ==
+      (List.replicate 50 [1, 3, 4]).flatten ++ [3] ++ List.replicate 49 0 &&
+    digestToWord 16 5 199 (List.replicate 4200 true) == List.replicate 200 1 &&
+    digestToWord 16 5 199 (List.replicate 4199 true) == List.replicate 199 1 ++ [0]
+
+-- Compiled `@[csimp]` word codecs (`offsetWord`, `encodeWord`, `coloursWord`, `decodeWord`) across
+-- `len = 256` offsets and `200` mixed-modulus wires (`ms = [2, 3, 5, 7]`, `ks = [8, 12, 16, 20]`).
+set_option linter.hashCommand false in
+#guard
+  let ms := [2, 3, 5, 7]
+  let ks := [8, 12, 16, 20]
+  let δs :=
+    [List.replicate 8 1, List.replicate 12 2, List.replicate 16 3, List.replicate 20 4]
+  let sorts := (List.replicate 50 [0, 1, 2, 3]).flatten
+  let zeros :=
+    (List.replicate 50
+      [List.replicate 9 1, List.replicate 13 1, List.replicate 17 2, List.replicate 21 3]).flatten
+  let inp := (List.replicate 50 [1, 1, 2, 3]).flatten
+  let expEncoded :=
+    (List.replicate 50
+      [List.replicate 9 0, List.replicate 12 0 ++ [2],
+        List.replicate 16 3 ++ [4], List.replicate 20 1 ++ [6]]).flatten
+  let encoded := encodeWord ms ks sorts zeros δs inp
+  let maskCols := (List.replicate 50 [1, 2, 3, 5]).flatten
+  offsetWord [5] [256] 0 [List.replicate 100 8] ==
+      List.replicate 100 3 ++ List.replicate 156 0 ++ [1] &&
+    offsetWord ms ks 2 δs == List.replicate 16 3 ++ [1] &&
+    offsetWord ms ks 10 δs == [1] &&
+    encoded == expEncoded &&
+    coloursWord ms ks sorts zeros == (List.replicate 50 [1, 1, 2, 3]).flatten &&
+    coloursWord ms ks sorts encoded == (List.replicate 50 [0, 2, 4, 6]).flatten &&
+    decodeWord ms ks sorts encoded (coloursWord ms ks sorts zeros) == inp &&
+    decodeWord ms ks sorts encoded maskCols == (List.replicate 50 [1, 0, 1, 1]).flatten
+
+-- Compiled `@[csimp]` single-gate garbling (`garbleGate`) across `add`, `mul`, and mixed-modulus
+-- `proj` gates (`ℤ₂ → ℤ₅` with `negTau = 0` and `ℤ₅ → ℤ₂` with `negTau = 4`) on a `201`-wire state.
+set_option linter.hashCommand false in
+#guard
+  let ms := [2, 5]
+  let ks := [16, 16]
+  let δs := [List.replicate 16 1, List.replicate 16 2]
+  let sorts := List.replicate 200 1 ++ [0]
+  let zeros := List.replicate 200 (List.replicate 17 1) ++ [List.replicate 17 0]
+  let hConst := fun (_ _ : List Bool) => List.replicate 153 true
+  let gAdd : WordBMRGate := ⟨0, 1, [0, 199], 0, 0, []⟩
+  let gMul : WordBMRGate := ⟨1, 0, [], 3, 199, []⟩
+  let gProj25 : WordBMRGate := ⟨2, 1, [], 0, 200, [1, 3]⟩
+  let gProj52 : WordBMRGate := ⟨2, 0, [], 0, 0, [0, 1, 0, 1, 1]⟩
+  garbleGate hConst 4 ms ks δs 7 sorts zeros gAdd == (List.replicate 17 2, []) &&
+    garbleGate hConst 4 ms ks δs 7 sorts zeros gMul == (List.replicate 17 3, []) &&
+    garbleGate hConst 4 ms ks δs 7 sorts zeros gProj25 ==
+      (List.replicate 16 2 ++ [3], [List.replicate 16 4 ++ [2]]) &&
+    garbleGate hConst 4 ms ks δs 7 sorts zeros gProj52 ==
+      (List.replicate 17 0,
+        [List.replicate 17 1, List.replicate 17 0, List.replicate 17 1, List.replicate 17 0])
+
+-- Compiled `@[csimp]` circuit garbling and evaluation (`garbleViewFromCoins`, `evalShapeState`,
+-- `evalGarbledWord`) on an admissible `G = 244`-gate mixed-modulus (`ms = [2, 3, 5]`, `len = 16`)
+-- circuit where every 4-gate block references the deepest tail input wires.
+set_option linter.hashCommand false in
+#guard
+  let ms := [2, 3, 5]
+  let ks := [16, 16, 16]
+  let h := fun (l r : List Bool) =>
+    let seed := l.foldl (fun a b => (a * 3 + if b then 1 else 0) % 257) r.length
+    List.ofFn fun i : Fin 255 => ((seed + i.val) % 3 == 0)
+  let blocks := (List.range 61).map fun t =>
+    let addArgs := if t == 0 then [0, 5] else [0, 4 * t + 5, 3]
+    [ (⟨2, 1, [], 0, 4 * t, [0, 1]⟩ : WordBMRGate),
+      ⟨1, 0, [], 2, 0, []⟩,
+      ⟨2, 2, [], 0, 0, [1, 2, 4]⟩,
+      ⟨0, 2, addArgs, 0, 0, []⟩ ]
+  let C : WordBMRCircuit := ⟨[0, 1, 2], blocks.flatten, [0, 244, 245, 246]⟩
+  let δs := [List.replicate 16 1, List.replicate 16 2, List.replicate 16 3]
+  let E :=
+    [List.replicate 17 1, List.replicate 16 2 ++ [1], List.replicate 16 4 ++ [2]]
+  let ch1 : BMRChallenge := ⟨C, [1, 2, 3]⟩
+  let ch2 : BMRChallenge := ⟨C, [0, 1, 2]⟩
+  let v1 := garbleViewFromCoins h 10 ms ks ch1 δs E
+  let v2 := garbleViewFromCoins h 10 ms ks ch2 δs E
+  let outSt1 := evalShapeState h 10 ms ks C.shape v1.tables v1.inputLabels
+  admissibleBMR 10 ms ch1 &&
+    admissibleBMR 10 ms ch2 &&
+    C.gates.length == 244 &&
+    v1.tables.length == 122 &&
+    outSt1.1 == [2, 0, 1, 2] &&
+    outSt1.2.map List.length == [17, 17, 17, 17] &&
+    decodeWord ms ks outSt1.1 outSt1.2 v1.decoding == [2, 1, 2, 3] &&
+    evalGarbledWord h 10 ms ks C.shape v1 == [2, 1, 2, 3] &&
+    evalOutputsWord ms ch1 == [2, 1, 2, 3] &&
+    evalGarbledWord h 10 ms ks C.shape v2 == [3, 0, 1, 2] &&
+    evalOutputsWord ms ch2 == [3, 0, 1, 2]
 
 end Word
 

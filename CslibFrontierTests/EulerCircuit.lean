@@ -8,6 +8,7 @@ module
 -- upstream: local-only (test driver)
 
 public import CslibFrontier.Algorithms.Lean.Euler.Circuit
+meta import CslibFrontier.Algorithms.Lean.Euler.Circuit
 
 /-!
 # Worked Euler-circuit examples
@@ -24,6 +25,8 @@ These kernel-checked examples (using no `native_decide`) exercise
 4. Disconnection: two disjoint triangles have even degrees but no Euler circuit, because the edge
    `3 - 4` is not connected to `0`.
 5. The empty multigraph: its Euler circuit is the single vertex.
+6. Compiled-implementation parity and petal-cycle regression checks exercising the `@[csimp]`
+   indexed-adjacency Hierholzer implementation (`eulerCircuitImpl`).
 -/
 
 public section
@@ -87,5 +90,49 @@ example : ¬ ∃ w, IsEulerCircuit twoTriangles 0 w := by
 example : eulerCircuit ([] : List (Fin 2 × Fin 2)) 1 = [1] := by decide
 
 example : IsEulerCircuit ([] : List (Fin 2 × Fin 2)) 1 [1] := ⟨rfl, rfl, by decide⟩
+
+/-! ### 6. Petal-cycle and compiled-implementation regression checks -/
+
+/-- A `2k`-cycle `0 - 1 - ... - (2k - 1) - 0` with `k` disjoint 2-cycles attached at `k .. 2k - 1`
+(a `4k`-edge multigraph exercising repeated Hierholzer splices). -/
+private def petalCycle (k : ℕ) : List (ℕ × ℕ) :=
+  ((List.range (2 * k - 1)).map fun i => (i, i + 1)) ++ [(2 * k - 1, 0)] ++
+    (List.range k).flatMap fun j => [(k + j, 2 * k + j), (2 * k + j, k + j)]
+
+example : eulerCircuitImpl bowtie 0 = [0, 1, 2, 3, 4, 2, 0] ∧
+    eulerCircuitImpl multi 0 = [0, 1, 0, 1, 1, 2, 0] ∧
+    eulerCircuitImpl ([] : List (Fin 2 × Fin 2)) 1 = [1] ∧
+    eulerCircuit (petalCycle 2) 0 = [0, 1, 2, 4, 2, 3, 5, 3, 0] ∧
+    eulerCircuitImpl (petalCycle 2) 0 = [0, 1, 2, 4, 2, 3, 5, 3, 0] := by
+  rw [← eulerCircuit_eq_eulerCircuitImpl]
+  decide
+
+example : IsEulerCircuit (petalCycle 2) 0 (eulerCircuit (petalCycle 2) 0) :=
+  ⟨by decide, by decide, by decide⟩
+
+example : eulerCircuitImpl ([(0, 0), (0, 0), (0, 1), (1, 0)] : List (Fin 2 × Fin 2)) 0 =
+    [0, 0, 0, 1, 0] ∧
+    eulerCircuitImpl ([(0, 1), (1, 2)] : List (Fin 3 × Fin 3)) 0 = [0, 1, 2] ∧
+    eulerCircuitImpl twoTriangles 0 = [0, 1, 2, 0] := by
+  rw [← eulerCircuit_eq_eulerCircuitImpl]
+  decide
+
+end CslibFrontierTests.EulerCircuit
+
+end
+
+namespace CslibFrontierTests.EulerCircuit
+
+open Cslib.Algorithms.Lean.Euler
+
+/-- info: (201, some 0, some 0, 801, some 0, some 0, true) -/
+#guard_msgs in
+#eval
+  let w50 := eulerCircuit (petalCycle 50) 0
+  let w200 := eulerCircuit (petalCycle 200) 0
+  let nested : List (ℕ × ℕ) :=
+    [(0, 1), (1, 0), (1, 2), (2, 1), (2, 3), (3, 2), (3, 3), (2, 2), (0, 0)]
+  (w50.length, w50.head?, w50.getLast?, w200.length, w200.head?, w200.getLast?,
+    eulerCircuit nested 0 == [0, 1, 2, 3, 3, 2, 2, 1, 0, 0])
 
 end CslibFrontierTests.EulerCircuit

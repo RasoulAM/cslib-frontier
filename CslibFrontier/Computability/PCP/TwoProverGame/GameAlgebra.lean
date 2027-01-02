@@ -102,7 +102,7 @@ def effect (x : X) (a : A) : G.GameAlgebra :=
 private theorem star_quotient (v : Raw) :
     star (quotient G v) = quotient G (star v) := by
   have hcoe (w : Raw) : quotient G w = RingQuot.mkRingHom (GameAlgebraRel G) w :=
-    DFunLike.congr_fun (RingQuot.mkAlgHom_coe ℂ (GameAlgebraRel G)) w
+    DFunLike.congr_fun (RingQuot.toRingHom_mkAlgHom ℂ (GameAlgebraRel G)) w
   change (starHom G (quotient G v)).unop = quotient G (star v)
   rw [hcoe v, hcoe (star v), starHom_mkRingHom, MulOpposite.unop_op]
 

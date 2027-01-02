@@ -20,10 +20,11 @@ import Mathlib.Algebra.Field.ZMod -- shake: keep
 Decomposes Reverse-Gilboa Silent-VOLE Hashed VOLE-PSI (`CslibFrontier.Crypto.Protocols.VOLE.PSI`)
 using 2-message Receiver-first Base-OT (`Cslib.Crypto.Protocols.OT.TwoMsgBaseOTScheme`) into an
 explicit **1-round (2-flight)** protocol over any finite commutative ring `F` (with no
-`CharP F 2` restriction), and instantiates the generic `VOLERealization` correctness and NPROM
-security lifts from `CslibFrontier.Crypto.Protocols.VOLE.PSI.Realization` with both Forward and
-Reverse-Gilboa 3-layer Silent-VOLE ([RindalSchoppmann2021];
-[BoyleCouteauGilboaIshaiKohlScholl2019]; [BoyleCGIKS2019]):
+`CharP F 2` restriction), and instantiates the generic `SemiHonestVOLERealization` correctness and
+semi-honest NPROM security lifts (with honest uniform `Δ ←$ F` on the corrupted-VOLE-receiver side)
+from `CslibFrontier.Crypto.Protocols.VOLE.PSI.Realization` with both Forward and Reverse-Gilboa
+3-layer Silent-VOLE ([RindalSchoppmann2021]; [BoyleCouteauGilboaIshaiKohlScholl2019];
+[BoyleCGIKS2019]):
 
 1. **Flight 1 (PSI Receiver → PSI Sender, `oneRoundVolePSIRecvFlight1`):** depends strictly on the
    PSI Receiver's input `Y`. Encodes `P ← encode Y`, draws regular indices `α` and base weights
@@ -61,7 +62,7 @@ grounded in [RindalSchoppmann2021], [BoyleCouteauGilboaIshaiKohlScholl2019], and
   2-flight protocol.
 * **Statistical `hLPN` non-compressive / high-entropy regime:** the corrupt-VOLE-receiver
   (PSI sender, party 1) NPROM bound `hashedVolePSI_oneRound_twoFlight_receiver_nprom_bound`
-  discharges the all-distinguisher `VOLERealization` premise of `VOLE.PSI.Realization` via
+  discharges the all-distinguisher `SemiHonestVOLERealization` premise of `VOLE.PSI.Realization` via
   `revSilentVole_fsVoleCorruptReceiverAdvantage_le_of_closeTo` under statistical (`CloseTo`) bounds
   `εOT1`, `εOT2`, `εLPN`. Statistical dual-LPN (`hLPN`) holds in the non-compressive / high-entropy
   regime (e.g., `t ≥ m`), whereas compressive Silent-VOLE (`t ≪ m`) relies on computational

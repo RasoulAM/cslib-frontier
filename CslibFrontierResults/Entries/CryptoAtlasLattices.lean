@@ -9,16 +9,10 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Crypto.Computational.Commitment.BDLOP.Binding
 import CslibFrontier.Crypto.Computational.Commitment.BDLOP.Hiding
-import CslibFrontier.Crypto.Computational.Homomorphic.FixedKey.Bootstrapping
 import CslibFrontier.Crypto.Computational.Homomorphic.GSW.FullyHomomorphic
-import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Security
-import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Bootstrapping
 import CslibFrontier.Crypto.Computational.LWE.DualRegev.Security
-import CslibFrontier.Crypto.Computational.LWE.NormalForm
 import CslibFrontier.Crypto.Computational.LWE.Regev.Security
 import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.WorstCase
-import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Basic
-import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Regularity
 import CslibFrontier.Crypto.Computational.RLWE.BFV
 import CslibFrontier.Crypto.Computational.RLWE.BGV
 import CslibFrontier.Crypto.Computational.RLWE.CKKS
@@ -235,27 +229,19 @@ register_result "dual-regev-pke-ind-cpa-from-lwe" where
     Cslib.Crypto.DualRegev.advantage_game_le,
     Cslib.Crypto.DualRegev.indCPA_of_decisionLWE
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    GentryPeikertVaikuntanathan2008 \
-    (https://web.eecs.umich.edu/~cpeikert/pubs/trap_lattice.pdf, full version / ePrint 2007/432, \
-    41 pp., SHA-256 7e747881cddd16b7, Section 7.1 Theorem 7.1 printed p. 26 / PDF p. 26) and \
-    Peikert2016 (https://web.eecs.umich.edu/~cpeikert/pubs/lattice-survey.pdf, Feb. 17, 2016 \
-    author PDF, 90 pp., SHA-256 \
-    1a9802b66031a2b863fd498a5de4a71cdb1bd46ac1d47dc1f4a67ae341357488, Section 5.2.2 printed pp. \
-    38-39 / PDF pp. 40-41): verified advantage_game_le and indCPA_of_decisionLWE along with \
-    keyGenSerialized_encryptSerialized_correct and isPPT_lweDistinguisher; populated verified \
-    source theorems/locators and disclosed in scope the binary secret (vs. GPV 2008 discrete \
-    Gaussian), power-of-two modulus 2^w, centered-binomial noise, and omitted anonymity claim."
+  review := .recorded
   scope := "Serializes Dual-Regev public keys (A, u) and ciphertexts (b, c₀) modulo 2^w for the \
-    fair-coin strict-PPT algorithms keyGenSerialized and encryptSerialized (proved zero-error \
-    decrypt-correct in keyGenSerialized_encryptSerialized_correct under 0 < w and 4 * (m * η + \
-    η) < 2^w) and reduces single-challenge IND-CPA security against uniform strict-PPT \
-    adversaries via the certified reduction isPPT_lweDistinguisher to (m + 1)-sample DecisionLWE \
-    with centered-binomial error LWE.noiseLaw w η (eventual entropy margin w * n + 2 * λ ≤ m), \
-    losing at most √(2^(w*n) / 2^m) from key regularity plus twice the DecisionLWE advantage. \
-    Uses a binary secret e ∈ {0, 1}^m (matching Peikert 2016 Section 5.2.2, rather than \
+    fair-coin strict-PPT algorithms keyGenSerialized and encryptSerialized (with \
+    positive-dimension and nonzero-secret/nonzero-syndrome key generation, canonical public-key \
+    wire validation in encryptSerialized failing closed to pure [], and canonical Option Bool \
+    decryption in decryptSerialized proved zero-error correct in \
+    keyGenSerialized_encryptSerialized_correct under 0 < n, 0 < m, 0 < w, and \
+    4 * (m * η + η) < 2^w). Reduces single-challenge IND-CPA security \
+    against uniform strict-PPT adversaries via the certified reduction isPPT_lweDistinguisher to \
+    (m + 1)-sample DecisionLWE with centered-binomial error LWE.noiseLaw w η (eventual entropy \
+    margin w * n + 2 * λ ≤ m), losing at most 4 times the DecisionLWE advantage plus \
+    3 * √(2^(w*n) / 2^m) from key regularity and nonzero-secret/nonzero-syndrome conditioning. \
+    Uses a binary secret e ∈ {0, 1}^m \\ {0} (matching Peikert 2016 Section 5.2.2, rather than \
     Gentry-Peikert-Vaikuntanathan 2008 Theorem 7.1's discrete Gaussian secret D_{Z^m, r}), \
     power-of-two modulus 2^w, and centered-binomial error (rather than rounded Gaussian Ψ̄_α), \
     and proves IND-CPA without the anonymity claim of Gentry-Peikert-Vaikuntanathan 2008 \

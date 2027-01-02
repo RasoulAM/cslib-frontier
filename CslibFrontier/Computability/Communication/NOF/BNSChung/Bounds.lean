@@ -330,7 +330,8 @@ theorem anchorCubeExpectation_gip (i₀ : ι) (n : ℕ) :
       (fun d => ∏ r : Fin n, if (∏ i ∈ T, d i r) = false then (1 : ℝ) else 0)
       fun _ => rfl
   simp only [hshift, Fintype.expect_const]
-  rw [expect_prod_coord_eq_pow n fun v => if (∏ i ∈ T, v i) = false then (1 : ℝ) else 0]
+  rw [Cslib.ForMathlib.Fintype.expect_prod_coord_eq_pow
+    (fun v : ι → Bool => if (∏ i ∈ T, v i) = false then (1 : ℝ) else 0), Fintype.card_fin]
   congr 1
   have hind (v : ι → Bool) :
       (if (∏ i ∈ T, v i) = false then (1 : ℝ) else 0) = 1 - bitVal ℝ (∏ i ∈ T, v i) := by

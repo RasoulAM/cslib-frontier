@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.Polynomial.FieldDivision
 public import Mathlib.LinearAlgebra.Lagrange
 import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
-import Mathlib.Algebra.EuclideanDomain.Basic
 import Mathlib.Algebra.Ring.Divisibility.Lemmas
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
@@ -368,8 +367,7 @@ def cauchy (s : Finset F) (vals : F → F) (N D : ℕ) : Option (PolyRat F) :=
 private theorem dvd_prod_X_sub_C_iff {s : Finset F} {f : F[X]} :
     (∏ a ∈ s, (X - C a)) ∣ f ↔ ∀ a ∈ s, f.eval a = 0 := by
   simpa only [Lagrange.nodal_eq, id_eq] using
-    (Lagrange.nodal_dvd_iff_eval_eq_zero (s := s) (v := id) (f := f)
-      (fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr hij)))
+    (ForMathlib.Lagrange.nodal_dvd_iff_of_injOn (s := s) (f := f) Function.injective_id.injOn)
 
 open Classical in
 private theorem isCoprime_prod_X_sub_C_iff {s : Finset F} {b : F[X]} :

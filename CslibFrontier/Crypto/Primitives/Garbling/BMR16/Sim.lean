@@ -29,12 +29,20 @@ This module defines the uniform strict PPT word-level BMR16 simulator (`simWord`
 `isPPTOn_simWord`), certifies strict PPT input-label sampling (`isPPTOn_sampleInputLabels`), and
 establishes `CloseTo` statistical-distance bounds connecting the dyadic word samplers
 (`garbleWord`, `simWord`, `sampleInputLabels`) to the exact uniform typed experiments
-(`BMR16.garble`, `BMR16.simulate`).
+(`BMR16.garble`, `BMR16.simulate`) for the mixed-modulus garbling scheme of Ball, Malkin, and
+Rosulek [BallMalkinRosulek2016] (see `manual/sources.md#bmr16` for source differences).
+
+All parameter schedules `(ms, ks)` and simulator inputs/views are **unary-encoded**: `ms` and `ks`
+are certified with `ComputableInPolyTime _ encUnary (encList encUnary)` (which bounds every sort
+modulus `sortModAt (ms k) i` and key dimension `sortKeyLenAt (ks k) i` by `poly(k)`, needed because
+`WordBMRShape` erases `projTable` while `simWord` samples `mᵢ - 1` labels of dimension `lenⱼ`), and
+`BMRSimInput` / `BMRView` use framed unary `enc_structure` encodings (`encBMRSimInput`,
+`encBMRView`).
 
 ## Main definitions
 
 * `Cslib.Crypto.Garbling.BMR16.BMRSimInput`, `Cslib.Crypto.Garbling.BMR16.encBMRSimInput`:
-  word-level simulator input `(shape, output)`.
+  word-level simulator input `(shape, output)` and its framed unary encoding.
 * `Cslib.Crypto.Garbling.BMR16.simWord`: uniform strict PPT word-level BMR16 simulator.
 * `Cslib.Crypto.Garbling.BMR16.sampleTypedInputLabels`: typed wrapper for dyadic input-label
   sampling.
@@ -45,12 +53,18 @@ establishes `CloseTo` statistical-distance bounds connecting the dyadic word sam
 ## Main results
 
 * `Cslib.Crypto.Garbling.BMR16.isPPTOn_sampleInputLabels`,
-  `Cslib.Crypto.Garbling.BMR16.isPPTOn_simWord`: uniform strict PPT certificates.
+  `Cslib.Crypto.Garbling.BMR16.isPPTOn_simWord`: uniform strict PPT certificates for unary-encoded
+  polynomial-time schedules `(ms, ks)` and unary-encoded inputs/outputs.
 * `Cslib.Crypto.Garbling.BMR16.eval_map_envLabelsToWord_sampleTypedInputLabels`: exact law
   correspondence between typed and word input-label sampling.
 * `Cslib.Crypto.Garbling.BMR16.closeTo_sampleTypedInputLabels`,
   `Cslib.Crypto.Garbling.BMR16.closeTo_garbleWord_garble`,
   `Cslib.Crypto.Garbling.BMR16.closeTo_simWord_simulate`: statistical-distance bounds.
+
+## References
+
+* [M. Ball, T. Malkin, M. Rosulek, *Garbling Gadgets for Boolean and Arithmetic
+  Circuits*][BallMalkinRosulek2016]
 -/
 
 public section
@@ -71,7 +85,9 @@ structure BMRSimInput where
   output : List ℕ
   deriving DecidableEq
 
-/-- Canonical framed encoding of `BMRSimInput`. -/
+/-- Framed unary encoding of `BMRSimInput`: the circuit shape via unary `encWordBMRShape`,
+followed by the output residues as a framed list of unary numbers (`encList encUnary`), in field
+order via `encProd`. -/
 enc_structure encBMRSimInput : BMRSimInput where
   shape : encWordBMRShape,
   output : (encList encUnary)
@@ -160,7 +176,9 @@ private theorem isPPTOn_sampleLabelWord {α : Type} {input : α ↪ List Bool} {
     isPPTOn_sampleModNat_unary (by realize_ppt) hm hm_pos
   realize_ppt [sampleLabelWord]
 
-/-- `sampleInputLabels` is uniform strict PPT. -/
+/-- `sampleInputLabels` is uniform strict PPT for unary-encoded polynomial-time parameters `k`,
+sort schedules `(ms, ks)`, and input sort list `sorts`, outputting unary-encoded label words
+(`encList (encList encUnary)`). -/
 theorem isPPTOn_sampleInputLabels {α : Type} {input : α ↪ List Bool}
     {k : α → ℕ} {ms ks sorts : α → List ℕ}
     (hk : ComputableInPolyTime k input encUnary)
@@ -275,8 +293,10 @@ private theorem isPPTOn_sampleSimTables {α : Type} {input : α ↪ List Bool}
             htLen.trans (Nat.le_succ _), htMem⟩
   realize_ppt [sampleSimTables]
 
-/-- **`simWord` is uniform strict PPT** for every polynomial-time schedule `(ms, ks)` and word
-hash `hash`. -/
+/-- **`simWord` is uniform strict PPT** for every unary-encoded polynomial-time schedule `(ms, ks)`
+(bounding all sort moduli and key dimensions by `poly(k)`) and polynomial-time word hash `hash`,
+mapping unary-encoded `(k, inp)` (`encProd encUnary encBMRSimInput`) to unary-encoded `BMRView`
+(`encBMRView`). -/
 theorem isPPTOn_simWord {ms ks : ℕ → List ℕ} {hash : List Bool → List Bool → List Bool}
     (hms : ComputableInPolyTime ms encUnary (encList encUnary))
     (hks : ComputableInPolyTime ks encUnary (encList encUnary))

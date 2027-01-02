@@ -28,11 +28,13 @@ over `R_q = Negacyclic (ZMod q) d` at noise scale `η = 1` (background:
 [CheonKimKimSong2017], [LyubashevskyPeikertRegev2010]):
 
 1. **Word-level CKKS phase extraction and semantic bridge** (`ckksPhaseWord`, `ckksPhaseWord_eq`,
-   `computableInPolyTime_ckksPhaseWord`, `ckksDecodePhaseWord`,
-   `ckksDecodePhaseWord_ckksPhaseWord`): computes the modular phase `b - a * s mod q` as an
-   encoded residue word in uniform polynomial time (reusing `phaseWordResidues` from
-   `CslibFrontier/Crypto/Computational/RLWE/PublicKey/Decrypt.lean`) and bridges it via
-   `decodePolyResidues`, `centerLiftPoly`, and `CKKS.decode` to exact equality with `CKKS.decrypt`.
+   `ckksPhaseWord_eq_none_iff`, `computableInPolyTime_ckksPhaseWord`, `ckksDecodePhaseWord`,
+   `ckksDecodePhaseWord_eq_none_iff`, `ckksDecodePhaseWord_ckksPhaseWord`): validates canonical
+   secret-key and ciphertext wire encodings via `phaseWordResidues` (returning `none` on malformed
+   or non-canonical inputs), computes the modular phase `b - a * s mod q` as `some` encoded
+   residue word in uniform polynomial time, and bridges it via canonical `validMsgWord` checking,
+   `decodePolyResidues`, `centerLiftPoly`, and `CKKS.decode` to exact equality with `some` of
+   `CKKS.decrypt`.
 2. **Deterministic and probabilistic approximate decryption-error bounds**
    (`ckks_decrypt_encryptDet_error_le`, `ckksPKDecryptErrorGame`,
    `ckksPKDecryptErrorGameWithEvalKeys`, `ckksPKDecryptErrorGameWithEvalKeys_eq`,
@@ -68,9 +70,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.PublicKey.ckksPhaseWord`: executable word-level CKKS phase residue extraction.
-* `Cslib.Crypto.RLWE.PublicKey.ckksDecodePhaseWord`: complex slot decoding of a phase residue word
-  via `decodePolyResidues`, `centerLiftPoly`, and `CKKS.decode`.
+* `Cslib.Crypto.RLWE.PublicKey.ckksPhaseWord`: fail-closed executable word-level CKKS phase residue
+  extraction returning `Option (List Bool)`.
+* `Cslib.Crypto.RLWE.PublicKey.ckksDecodePhaseWord`: fail-closed complex slot decoding of an
+  optional canonical phase residue word via `validMsgWord`, `decodePolyResidues`, `centerLiftPoly`,
+  and `CKKS.decode`.
 * `Cslib.Crypto.RLWE.PublicKey.ckksPKDecryptErrorGame`: fresh-encryption approximate
   decryption-failure game for public-key CKKS.
 * `Cslib.Crypto.RLWE.PublicKey.ckksPKDecryptErrorGameWithEvalKeys`: fresh-encryption approximate
@@ -79,9 +83,12 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.PublicKey.ckksPhaseWord_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.ckksPhaseWord_eq_none_iff`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_ckksPhaseWord`,
-  `Cslib.Crypto.RLWE.PublicKey.ckksDecodePhaseWord_ckksPhaseWord`: algebraic correctness, uniform
-  polynomial-time realizability, and `CKKS.decrypt` semantic bridge for `ckksPhaseWord`.
+  `Cslib.Crypto.RLWE.PublicKey.ckksDecodePhaseWord_eq_none_iff`,
+  `Cslib.Crypto.RLWE.PublicKey.ckksDecodePhaseWord_ckksPhaseWord`: algebraic correctness,
+  fail-closed rejection characterizations, uniform polynomial-time realizability, and `CKKS.decrypt`
+  semantic bridge for `ckksPhaseWord`.
 * `Cslib.Crypto.RLWE.PublicKey.ckks_decrypt_encryptDet_error_le`: deterministic fresh public-key
   CKKS approximate decryption error bound under `η = 1`.
 * `Cslib.Crypto.RLWE.PublicKey.ckksPKDecryptErrorGameWithEvalKeys_eq`: distributional equality of
@@ -110,42 +117,69 @@ open scoped NNReal
 
 /-! ### 1. Word-Level CKKS Phase Extraction and Semantic Bridge -/
 
-/-- Executable word-level CKKS phase extraction: computes the modular phase residues
-`b - a * s mod q` from encoded secret-key and ciphertext words and encodes them as a residue-list
-bit word. -/
-def ckksPhaseWord (d q : ℕ) (sk ct : List Bool) : List Bool :=
-  encList encNat (phaseWordResidues d q sk ct)
+/-- Executable word-level CKKS phase extraction: validates canonical secret-key and ciphertext wire
+encodings via `phaseWordResidues`, returning `some` encoded modular phase residue word
+`b - a * s mod q` on canonical inputs and `none` on malformed or non-canonical inputs. -/
+def ckksPhaseWord (d q : ℕ) (sk ct : List Bool) : Option (List Bool) :=
+  (phaseWordResidues d q sk ct).map (encList encNat)
 
-/-- `ckksPhaseWord` agrees with `coeffResidues (ct.phase (decodePolyResidues d q sk))` on encoded
-secret-key residues and ciphertexts. -/
-theorem ckksPhaseWord_eq {d q : ℕ} [NeZero q] (sk : List ℕ) (ct : Ciphertext d q) :
+/-- `ckksPhaseWord` returns `none` iff either the secret-key word or the ciphertext word fails
+canonical wire validation. -/
+@[simp] theorem ckksPhaseWord_eq_none_iff (d q : ℕ) (sk ct : List Bool) :
+    ckksPhaseWord d q sk ct = none ↔
+      validMsgWord d q sk = false ∨ validPKWord d q ct = false := by
+  rw [ckksPhaseWord, Option.map_eq_none_iff, phaseWordResidues_eq_none_iff]
+
+/-- `ckksPhaseWord` agrees with `some` of `coeffResidues (ct.phase (decodePolyResidues d q sk))` on
+canonical secret-key residue words and canonically encoded ciphertexts. -/
+theorem ckksPhaseWord_eq {d q : ℕ} [NeZero q] (sk : List ℕ)
+    (hsk : validMsgWord d q (encList encNat sk) = true) (ct : Ciphertext d q) :
     ckksPhaseWord d q (encList encNat sk) (encodeCiphertext ct) =
-      encList encNat (coeffResidues (ct.phase (decodePolyResidues d q sk))) := by
-  rw [ckksPhaseWord, phaseWordResidues_eq, coeffResidues_eq_polyResidues]
+      some (encList encNat (coeffResidues (ct.phase (decodePolyResidues d q sk)))) := by
+  rw [ckksPhaseWord, phaseWordResidues_eq sk hsk ct, Option.map_some, coeffResidues_eq_polyResidues]
 
 /-- `ckksPhaseWord` is computable in uniform polynomial time in `(1^κ, sk, ct)` for unary `d` and
-binary `q`. -/
+binary `q`, returning `encOption encBits`. -/
 theorem computableInPolyTime_ckksPhaseWord {d q : ℕ → ℕ}
     (hd : ComputableInPolyTime d encUnary encUnary)
     (hq : ComputableInPolyTime q encUnary encNat) :
     ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      ckksPhaseWord (d p.1) (q p.1) p.2.1 p.2.2) (encKeyedInput encBits) encBits := by
-  realize_ppt [ckksPhaseWord, phaseWordResidues]
+      ckksPhaseWord (d p.1) (q p.1) p.2.1 p.2.2) (encKeyedInput encBits) (encOption encBits) := by
+  realize_ppt [ckksPhaseWord]
 
-/-- Decode an encoded modular phase residue word `w` into `d / 2` complex CKKS slots at scale `Δ`
-via `decodePolyResidues`, `centerLiftPoly`, and `CKKS.decode`. -/
+/-- Fail-closed complex slot decoding of an optional canonical modular phase residue word `w` into
+`d / 2` complex CKKS slots at scale `Δ` via `validMsgWord`, `decodePolyResidues`, `centerLiftPoly`,
+and `CKKS.decode`, returning `none` on `none` or non-canonical phase words. -/
 @[expose] noncomputable def ckksDecodePhaseWord {d : ℕ} (hd : d ≠ 0) (q : ℕ) (Δ : ℝ)
-    (w : List Bool) : Fin (d / 2) → ℂ :=
-  CKKS.decode hd Δ (centerLiftPoly (decodePolyResidues d q ((Decoder.list Decoder.nat).decode w)))
+    (w : Option (List Bool)) : Option (Fin (d / 2) → ℂ) :=
+  w.bind fun bits =>
+    if validMsgWord d q bits then
+      some (CKKS.decode hd Δ
+        (centerLiftPoly (decodePolyResidues d q ((Decoder.list Decoder.nat).decode bits))))
+    else
+      none
 
-/-- Semantic bridge tying word-level `ckksPhaseWord` to `CKKS.decrypt`: decoding the bit-word
-output of `ckksPhaseWord` recovers `CKKS.decrypt` identically. -/
+/-- `ckksDecodePhaseWord` returns `none` iff the input is `none` or fails `validMsgWord`. -/
+@[simp] theorem ckksDecodePhaseWord_eq_none_iff {d : ℕ} (hd : d ≠ 0) (q : ℕ) (Δ : ℝ)
+    (w : Option (List Bool)) :
+    ckksDecodePhaseWord hd q Δ w = none ↔
+      w = none ∨ ∃ bits, w = some bits ∧ validMsgWord d q bits = false := by
+  cases w with
+  | none => simp [ckksDecodePhaseWord]
+  | some bits =>
+    unfold ckksDecodePhaseWord
+    cases validMsgWord d q bits <;> simp
+
+/-- Semantic bridge tying word-level `ckksPhaseWord` to `CKKS.decrypt`: decoding the canonical
+output of `ckksPhaseWord` recovers `some (CKKS.decrypt ...)` identically. -/
 theorem ckksDecodePhaseWord_ckksPhaseWord {d q : ℕ} [NeZero q] (hd : d ≠ 0) (Δ : ℝ)
-    (sk : List ℕ) (ct : Ciphertext d q) :
+    (sk : List ℕ) (hsk : validMsgWord d q (encList encNat sk) = true) (ct : Ciphertext d q) :
     ckksDecodePhaseWord hd q Δ (ckksPhaseWord d q (encList encNat sk) (encodeCiphertext ct)) =
-      CKKS.decrypt hd Δ (decodePolyResidues d q sk) ct := by
-  rw [ckksDecodePhaseWord, ckksPhaseWord_eq, Decoder.decode_enc, decodePolyResidues_coeffResidues]
-  funext j
+      some (CKKS.decrypt hd Δ (decodePolyResidues d q sk) ct) := by
+  rw [ckksDecodePhaseWord, ckksPhaseWord_eq sk hsk ct, Option.bind_some,
+    validMsgWord_coeffResidues, ite_eq_left rfl, Decoder.decode_enc,
+    decodePolyResidues_coeffResidues]
+  refine congrArg some (funext fun j => ?_)
   exact (CKKS.decrypt_apply hd Δ (decodePolyResidues d q sk) ct j).symm
 
 /-! ### 2. Deterministic and Probabilistic Approximate Decryption Bounds -/
@@ -200,33 +234,32 @@ theorem ckks_decrypt_encryptDet_error_le {d q B_m B_s B_e B_u B_e' : ℕ} (hd : 
 open Classical in
 /-- Fresh-encryption approximate decryption-failure game for public-key CKKS at security parameter
 `κ`: evaluates the distribution obtained by sampling `(pk, sk) ← F.keyGen κ` and
-`ct ← F.encrypt κ pk msg` and testing whether some slot `j : Fin (F.d κ / 2)` of
-`ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct)` exceeds error `ε_target`
-relative to `z j`. -/
+`ct ← F.encrypt κ pk msg` and returning `true` when `ckksDecodePhaseWord` rejects (`none`) or some
+slot `j : Fin (F.d κ / 2)` exceeds error `ε_target` relative to `z j`. -/
 @[expose] noncomputable def ckksPKDecryptErrorGame (F : Family) (κ : ℕ) (hd : F.d κ ≠ 0)
     (msg : List Bool) (Δ : ℝ) (z : Fin (F.d κ / 2) → ℂ) (ε_target : ℝ) : Game :=
   ProbComp.eval do
     let (pk, sk) ← F.keyGen κ
     let ct ← F.encrypt κ pk msg
-    return decide (∃ j : Fin (F.d κ / 2),
-      ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ
-        (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖)
+    return match ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) with
+      | none => true
+      | some dec => decide (∃ j : Fin (F.d κ / 2), ε_target < ‖dec j - z j‖)
 
 open Classical in
 /-- Fresh-encryption approximate decryption-failure game for public-key CKKS with public `(rlk,
 autk)` evaluation keys from `bgvKeyGenWithEvalKeys`: evaluates the distribution obtained by
 sampling `(epk, sk) ← bgvKeyGenWithEvalKeys F b ℓ k κ` and `ct ← encryptWithAuxKey F κ epk msg`
-and testing whether some slot of `ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord ...)` exceeds
-error `ε_target` relative to `z j`. -/
+and returning `true` when `ckksDecodePhaseWord` rejects (`none`) or some slot exceeds error
+`ε_target` relative to `z j`. -/
 @[expose] noncomputable def ckksPKDecryptErrorGameWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ)
     (κ : ℕ) (hd : F.d κ ≠ 0) (msg : List Bool) (Δ : ℝ) (z : Fin (F.d κ / 2) → ℂ)
     (ε_target : ℝ) : Game :=
   ProbComp.eval do
     let (epk, sk) ← bgvKeyGenWithEvalKeys F b ℓ k κ
     let ct ← encryptWithAuxKey F κ epk msg
-    return decide (∃ j : Fin (F.d κ / 2),
-      ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ
-        (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖)
+    return match ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) with
+      | none => true
+      | some dec => decide (∃ j : Fin (F.d κ / 2), ε_target < ‖dec j - z j‖)
 
 /-- Distributional equality between `ckksPKDecryptErrorGameWithEvalKeys` and
 `ckksPKDecryptErrorGame`: publishing `(rlk, autk)` via `bgvKeyGenWithEvalKeys` preserves the
@@ -242,12 +275,15 @@ theorem ckksPKDecryptErrorGameWithEvalKeys_eq (F : Family) (b ℓ k : ℕ → �
   rfl
 
 /-- Five-tail approximate decryption-failure bound for `ckksPKDecryptErrorGame` (`F.η κ = 1`):
-under the no-wrap guard `2 * (B_m + pkNoiseBound ...) < F.q κ` and accuracy budget
+under canonical secret-key sampling (`hs_valid`), the no-wrap guard
+`2 * (B_m + pkNoiseBound ...) < F.q κ`, and accuracy budget
 `(E_m + F.d κ * pkNoiseBound ...) / Δ ≤ ε_target`, the failure probability is at most
 `δ_s + δ_epk + δ_u + δ_e0 + δ_e1`. -/
 theorem succProbability_ckksPKDecryptErrorGame_le (F : Family) (κ : ℕ) (hd : F.d κ ≠ 0)
     (m_poly : Negacyclic ℤ (F.d κ)) {Δ E_m ε_target : ℝ} (hΔ : 0 < Δ)
     (z : Fin (F.d κ / 2) → ℂ) (B_m B_s B_epk B_u B_e' : ℕ) (hη : F.η κ = 1)
+    (hs_valid : ∀ s ∈ (ProbComp.eval (F.sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat s) = true)
     (hm_bd : ∀ i : Fin (F.d κ), |m_poly.coeffs i| ≤ (B_m : ℤ))
     (hm_err : ∀ j : Fin (F.d κ / 2), ‖CKKS.embedInt hd m_poly j - (Δ : ℂ) * z j‖ ≤ E_m)
     (hq : 2 * (B_m + pkNoiseBound (F.d κ) B_s B_epk B_u B_e') < F.q κ)
@@ -269,14 +305,16 @@ theorem succProbability_ckksPKDecryptErrorGame_le (F : Family) (κ : ℕ) (hd : 
   classical
   refine succProbability_pkEncrypt_bind_le F κ _ (validMsgWord_coeffResidues _)
     B_s B_epk B_u B_e' B_e'
-    (fun sk ct => decide (∃ j : Fin (F.d κ / 2),
-      ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖))
+    (fun sk ct =>
+      match ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) with
+      | none => true
+      | some dec => decide (∃ j : Fin (F.d κ / 2), ε_target < ‖dec j - z j‖))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
-    fun s e u e₀ e₁ a sL hsL hs he hu he0 he1 => ?_
+    fun s e u e₀ e₁ a sL hsSupp hsL hs he hu he0 he1 => ?_
+  rw [ckksDecodePhaseWord_ckksPhaseWord hd Δ sL (hs_valid sL hsSupp)]
   simp only [decide_eq_false_iff_not, not_exists, not_lt]
   intro j
-  rw [ckksDecodePhaseWord_ckksPhaseWord, hsL, hη, Decoder.decode_enc,
-    decodePolyResidues_coeffResidues]
+  rw [hsL, hη, Decoder.decode_enc, decodePolyResidues_coeffResidues]
   exact (ckks_decrypt_encryptDet_error_le hd hΔ s e u e₀ e₁ m_poly a z hm_bd
     j (hm_err j) hs he hu he0 he1 hq).trans hbudget
 
@@ -313,9 +351,9 @@ theorem succProbability_ckksPKDecryptErrorGame_eq_one (F : Family) (κ : ℕ) (h
       let (pk, sk) ← F.keyGen κ
       let ct ← F.encrypt κ pk
         (encList encNat (coeffResidues (castPoly (q := F.q κ) m_poly)))
-      return !decide (∃ j : Fin (F.d κ / 2),
-        ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ
-          (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖)) := by
+      return !(match ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) with
+        | none => true
+        | some dec => decide (∃ j : Fin (F.d κ / 2), ε_target < ‖dec j - z j‖))) := by
     rw [Game.failProbability, Game.succProbability]
     congr 1
     simp only [g, ckksPKDecryptErrorGame, pmf_norm, PMF.bind_apply, PMF.pure_apply,
@@ -324,29 +362,37 @@ theorem succProbability_ckksPKDecryptErrorGame_eq_one (F : Family) (κ : ℕ) (h
     rw [hfail_eq]
     refine (succProbability_pkEncrypt_bind_le F κ _ (validMsgWord_coeffResidues _)
       B_s B_epk B_u B_e' B_e'
-      (fun sk ct => !decide (∃ j : Fin (F.d κ / 2),
-        ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ
-          (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖))
+      (fun sk ct =>
+        !(match ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) with
+          | none => true
+          | some dec => decide (∃ j : Fin (F.d κ / 2), ε_target < ‖dec j - z j‖)))
       0 0 0 0 0 hδs hδepk hδu hδe0 hδe1
-      fun s e u e₀ e₁ a sL hsL hs he hu he0 he1 => ?_).trans (by simp)
-    set w := ckksDecodePhaseWord hd (F.q κ) Δ
-      (ckksPhaseWord (F.d κ) (F.q κ) (encList encNat sL)
-        (encodeCiphertext (encryptDet (F.η κ) (keyGenDet (F.η κ) (castPoly s) a (castPoly e))
+      fun s e u e₀ e₁ a sL _ hsL hs he hu he0 he1 => ?_).trans (by simp)
+    by_cases hvalid : validMsgWord (F.d κ) (F.q κ) (encList encNat sL) = true
+    · rw [ckksDecodePhaseWord_ckksPhaseWord hd Δ sL hvalid]
+      set w := CKKS.decrypt hd Δ (decodePolyResidues (F.d κ) (F.q κ) sL)
+        (encryptDet (F.η κ) (keyGenDet (F.η κ) (castPoly s) a (castPoly e))
           (castPoly u) (castPoly e₀) (castPoly e₁)
           (decodePolyResidues (F.d κ) (F.q κ) ((Decoder.list Decoder.nat).decode
-            (encList encNat (coeffResidues (castPoly (q := F.q κ) m_poly)))))))) j₀
-    have hw_eq : w = CKKS.decrypt hd Δ (castPoly s)
-        (encryptDet 1 (keyGenDet 1 (castPoly s) a (castPoly e)) (castPoly u) (castPoly e₀)
-          (castPoly e₁) (castPoly m_poly)) j₀ := by
-      simp only [w, ckksDecodePhaseWord_ckksPhaseWord, hsL, hη, Decoder.decode_enc,
-        decodePolyResidues_coeffResidues]
-    have herr := hw_eq ▸ ckks_decrypt_encryptDet_error_le hd hΔ s e u e₀ e₁ m_poly a z_actual
-      hm_bd j₀ hm_err hs he hu he0 he1 hq
-    have htri : ‖z_actual j₀ - z j₀‖ ≤ ‖w - z_actual j₀‖ + ‖w - z j₀‖ := by
-      rw [norm_sub_rev w (z_actual j₀)]
-      exact norm_sub_le_norm_sub_add_norm_sub (z_actual j₀) w (z j₀)
-    simp only [Bool.not_eq_false', decide_eq_true_eq]
-    exact ⟨j₀, by linarith⟩
+            (encList encNat (coeffResidues (castPoly (q := F.q κ) m_poly)))))) j₀
+      have hw_eq : w = CKKS.decrypt hd Δ (castPoly s)
+          (encryptDet 1 (keyGenDet 1 (castPoly s) a (castPoly e)) (castPoly u) (castPoly e₀)
+            (castPoly e₁) (castPoly m_poly)) j₀ := by
+        simp only [w, hsL, hη, Decoder.decode_enc, decodePolyResidues_coeffResidues]
+      have herr := hw_eq ▸ ckks_decrypt_encryptDet_error_le hd hΔ s e u e₀ e₁ m_poly a z_actual
+        hm_bd j₀ hm_err hs he hu he0 he1 hq
+      have htri : ‖z_actual j₀ - z j₀‖ ≤ ‖w - z_actual j₀‖ + ‖w - z j₀‖ := by
+        rw [norm_sub_rev w (z_actual j₀)]
+        exact norm_sub_le_norm_sub_add_norm_sub (z_actual j₀) w (z j₀)
+      simp only [Bool.not_eq_false', decide_eq_true_eq]
+      exact ⟨j₀, by linarith⟩
+    · have hnone : ckksPhaseWord (F.d κ) (F.q κ) (encList encNat sL)
+          (encodeCiphertext (encryptDet (F.η κ) (keyGenDet (F.η κ) (castPoly s) a (castPoly e))
+            (castPoly u) (castPoly e₀) (castPoly e₁)
+            (decodePolyResidues (F.d κ) (F.q κ) ((Decoder.list Decoder.nat).decode
+              (encList encNat (coeffResidues (castPoly (q := F.q κ) m_poly))))))) = none :=
+        (ckksPhaseWord_eq_none_iff _ _ _ _).mpr (.inl (Bool.eq_false_iff.mpr hvalid))
+      simp [hnone, ckksDecodePhaseWord]
   exact le_antisymm (Game.succProbability_le_one g)
     (by simpa only [tsub_zero] using Game.one_sub_le_succProbability_of_failProbability_le hfail)
 
@@ -414,10 +460,19 @@ private example :
   intro z msg
   obtain ⟨hbd, herr⟩ := witEncode_bounds
   have h0 := witSample_exceeds_le_zero
+  have hs_valid : ∀ s ∈ (ProbComp.eval (witCkksFamily.sampleS 0)).support,
+      validMsgWord (witCkksFamily.d 0) (witCkksFamily.q 0) (encList encNat s) = true :=
+    fun s hs => by
+      obtain ⟨hlen, hmem⟩ := (ProbComp.mem_support_replicate_iff 4 _ s).mp hs
+      refine validMsgWord_encList hlen fun r hr => ?_
+      have hr' := hmem r hr
+      rw [ProbComp.eval_sampleModNat, PMF.mem_support_map_iff] at hr'
+      obtain ⟨x, -, hx⟩ := hr'
+      exact lt_trans (hx ▸ Nat.mod_lt _ (by decide)) (by decide : 2 < witCkksFamily.q 0)
   have hle := succProbability_ckksPKDecryptErrorGame_le witCkksFamily 0 witCkksFamily_d_ne
     (CKKS.encode (m := 2) (by decide) 256 z) (ε_target := 1 / 4) (by norm_num : (0 : ℝ) < 256) z
-    130 1 1 1 1 rfl hbd herr (by decide) (by norm_num [witCkksFamily, pkNoiseBound]) 0 0 0 0 0
-    h0 h0 h0 h0 h0
+    130 1 1 1 1 rfl hs_valid hbd herr (by decide) (by norm_num [witCkksFamily, pkNoiseBound])
+    0 0 0 0 0 h0 h0 h0 h0 h0
   rw [ckksPKDecryptErrorGameWithEvalKeys_eq]
   exact ⟨hle.trans_lt (by norm_num), hle.trans_lt (by norm_num)⟩
 
@@ -463,9 +518,10 @@ private example :
 private example :
     ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
       ckksPhaseWord (2 * (p.1 + 1)) (6 * p.1 + 5) p.2.1 p.2.2)
-      (encKeyedInput encBits) encBits := by
+      (encKeyedInput encBits) (encOption encBits) := by
   have hd : ComputableInPolyTime (fun κ => 2 * (κ + 1)) encUnary encUnary := by realize_ppt
   have hq : ComputableInPolyTime (fun κ => 6 * κ + 5) encUnary encNat := by realize_ppt
-  exact computableInPolyTime_ckksPhaseWord hd hq
+  exact computableInPolyTime_ckksPhaseWord (d := fun κ => 2 * (κ + 1)) (q := fun κ => 6 * κ + 5)
+    hd hq
 
 end Cslib.Crypto.RLWE.PublicKey

@@ -463,7 +463,7 @@ private theorem visitTime_eq_one_add_of_notMem (P : MarkovChain V) {A : Finset V
   have her : A.erase x = A := erase_eq_of_notMem hx
   calc visitTime P A x
       = visitSurvival P A 0 x + ∑' t, visitSurvival P A (t + 1) x :=
-        tsum_eq_zero_add' CompleteLattice.summable
+        tsum_eq_zero_add CompleteLattice.summable
     _ = 1 + ∑' t, ∑ z, P x z * visitSurvival P A t z := by
         simp [visitSurvival, her, hne.ne_empty]
     _ = 1 + ∑ z, P x z * visitTime P A z := by

@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 
 import Batteries.Data.Vector.Lemmas
 import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -82,10 +83,12 @@ No `CslibFrontierResults/` entry is claimed.
   stride `S`, message bound `B`, and flatness radius `r`.
 * `Cslib.Crypto.RLWE.TFHE.tfheCompareSwap`: three-PBS homomorphic compare-and-swap gate returning
   `(ct_min, ct_max)` with refreshed noise.
-* `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort`, `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortGates`,
-  `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortImpl`: oblivious homomorphic bitonic sorting network on
-  `Fin (Cslib.BitonicSort.arity depth) → LWECiphertext n q` and its materialized `Thunk`-memoized
-  compiler implementation.
+* `Cslib.Crypto.RLWE.TFHE.tfheCompareLayerVec`, `Cslib.Crypto.RLWE.TFHE.tfheBitonicMergeVec`,
+  `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortVec`, `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort`,
+  `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortGates`, `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortImpl`:
+  materialized `Vector`-backed layer, merge, and oblivious homomorphic bitonic sorting network on
+  `Fin (Cslib.BitonicSort.arity depth) → LWECiphertext n q` and its `Thunk`-memoized compiler
+  implementation.
 * `Cslib.Crypto.RLWE.TFHE.tfheBitonicDecode`: nearest-integer modulus-switch decoder for
   stride-`S`, `⌊q / (2 * d)⌋`-scaled LWE ciphertexts.
 
@@ -162,12 +165,8 @@ theorem isNegacyclicLUT_tfheReluLUT (d q S B r : ℕ) :
   · simp [tfheReluLUT]
   · have : NeZero (2 * d) := ⟨by omega⟩
     have hk : k.val < 2 * d := ZMod.val_lt k
-    have hadd : (k + (d : ZMod (2 * d))).val = if k.val < d then k.val + d else k.val - d := by
-      rw [ZMod.val_add, ZMod.val_natCast_of_lt (by omega), Nat.add_mod_eq_ite]
-      rw [Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
-      split_ifs <;> omega
     dsimp only [tfheReluLUT]
-    rw [hadd]
+    rw [Cslib.ForMathlib.ZMod.val_add_half]
     by_cases hlt : k.val < d
     · simp only [hlt, ↓reduceIte, show ¬ (k.val + d < d) by omega, Nat.add_sub_cancel]
       split_ifs <;> simp
@@ -255,7 +254,7 @@ theorem tfheReluLUT_sub_add_eq_zero {d q S B r a b : ℕ} (hab : a ≤ b) (hb : 
 /-- Three-PBS homomorphic compare-and-swap gate returning `(ct_min, ct_max)` with refreshed noise,
 materializing the intermediate ReLU ciphertext `ct_pos` and both outputs via `materializeLWECt` so
 downstream comparator layers do not accumulate unmaterialized key-switch mask closures. -/
-def tfheCompareSwap {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+@[expose] def tfheCompareSwap {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (ct_a ct_b : LWECiphertext n q) : LWECiphertext n q × LWECiphertext n q :=
   let lut := tfheReluLUT d q S B r
@@ -426,7 +425,8 @@ theorem tfheCompareSwap_phase_and_noise_le {d q ℓ ℓ_ks n : ℕ} [NeZero d] [
 
 /-! ### 3. Homomorphic Bitonic Sorting Network -/
 
-private def tfheCompareLayerVec {d q ℓ ℓ_ks n k : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+/-- Materialized `Vector`-backed single layer of `k` parallel `tfheCompareSwap` gates. -/
+@[expose] def tfheCompareLayerVec {d q ℓ ℓ_ks n k : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (ascending : Bool) (cts : Vector (LWECiphertext n q) (k + k)) :
     Vector (LWECiphertext n q) (k + k) :=
@@ -436,7 +436,8 @@ private def tfheCompareLayerVec {d q ℓ ℓ_ks n k : ℕ} [NeZero d] (b_g b_ks 
     (fun i => if ascending then (pairs.get i).1 else (pairs.get i).2)
     (fun i => if ascending then (pairs.get i).2 else (pairs.get i).1))
 
-private def tfheBitonicMergeVec {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+/-- Materialized `Vector`-backed recursive homomorphic bitonic merge on `2 ^ depth` ciphertexts. -/
+@[expose] def tfheBitonicMergeVec {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks) :
     (depth : ℕ) → Bool → Vector (LWECiphertext n q) (arity depth) →
       Vector (LWECiphertext n q) (arity depth)
@@ -449,7 +450,8 @@ private def tfheBitonicMergeVec {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S 
       (Vector.ofFn (compared.get ∘ Fin.natAdd (arity depth)))
     Vector.ofFn (n := arity depth + arity depth) (Fin.append lo.get hi.get)
 
-private def tfheBitonicSortVec {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+/-- Materialized `Vector`-backed recursive homomorphic bitonic sorter on `2 ^ depth` ciphertexts. -/
+@[expose] def tfheBitonicSortVec {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks) :
     (depth : ℕ) → Bool → Vector (LWECiphertext n q) (arity depth) →
       Vector (LWECiphertext n q) (arity depth)
@@ -464,7 +466,7 @@ private def tfheBitonicSortVec {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B
 
 /-- Homomorphic Batcher bitonic sorter on `2 ^ depth` ciphertexts, returning `cts` unchanged at
 `depth = 0` and storing every intermediate layer in `Vector` for `depth ≥ 1`. -/
-def tfheBitonicSort {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+@[expose] def tfheBitonicSort {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (depth : ℕ) (ascending : Bool) (cts : Fin (arity depth) → LWECiphertext n q) :
     Fin (arity depth) → LWECiphertext n q :=
@@ -476,7 +478,7 @@ def tfheBitonicSort {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
 /-- Materialized `Vector`-backed homomorphic Batcher bitonic sorter on `2 ^ depth` ciphertexts,
 returning `Vector.ofFn cts` at `depth = 0` and evaluating each comparator layer once in `Vector`
 for `depth ≥ 1`. -/
-def tfheBitonicSortGates {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+@[expose] def tfheBitonicSortGates {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (depth : ℕ) (ascending : Bool) (cts : Fin (arity depth) → LWECiphertext n q) :
     Vector (LWECiphertext n q) (arity depth) :=

@@ -8,14 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.AdmittedBranch
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalPrologueReads
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalSegmentBounds
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.InstalledStaticRegion
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalGuardTailBranch
-import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalPrologueReads
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.NativeDiagonalRead
 import CslibFrontier.Probability.PMF.Bool
 
 /-!
-# The suffix of the diagonal verifier's job column
+# The job column of the diagonal verifier
 
 `LocalGuardTail.completed_local_guard_job_column` turns the local guard tail into a completed job
 column, given its premise `hSuffix`: after each valid guess and copy, memory holds the tail and
@@ -31,11 +32,22 @@ segments `orbitJobSegments` from `diagonal_segment_bounds`. The memory before th
 the guess and copy prologue (`verifier_prep_reads`). The windows and orbits of `region` are those
 of the input that `exec_admittedBranch` installs them on, by `dsimp`.
 
+With `hSuffix` in hand, `LocalGuardTail.completed_local_guard_job_column` gives the completed
+public certificate sum of the verifier's program `fixedDiagonalProgram`, run from the start
+registers `diagonalStartRegs` of the caller `LocalGuardTail.initialCaller`, from the description
+of the diagonal store `diagonalStore` that holds the padded static region. Its other premises
+come from the memory map `DiagonalLayout`, the bounds of the static region, the arena fit and
+the reads of the store, except for the tally's pointer register and the clock.
+
 ## Main results
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.exec_admittedColumn`: the premise `hSuffix`
   of `LocalGuardTail.completed_local_guard_job_column` for the diagonal verifier, with the entry
   law of mass `card / 2 ^ Rent` for the count `card` of binary polynomial entry choices.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonal_job_column`: the completed public
+  certificate sum of `fixedDiagonalProgram` is the singleton's weight plus, for each valid decoded
+  pair, its count `card` times the sum over the admitted draws of the tally's value times the
+  weight of the issued jobs.
 -/
 
 public section
@@ -60,7 +72,7 @@ open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeDecid
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ButterflyRoot
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ButterflyRoot.DecisionRoot
 open Cslib.Circuits.Arithmetic.ParseTable.RecordWords
-open Cslib.Circuits.Arithmetic.ParseTable.NativeBoundary (description Prepared)
+open Cslib.Circuits.Arithmetic.ParseTable.NativeBoundary (description diagonalStore Prepared)
 open CompressorClaims LocalGuardTail
 
 universe u
@@ -441,6 +453,18 @@ private theorem exec_admittedColumnBranch {ymem : ℕ → ℕ}
   · rw [List.getElem_of_eq hsegs i.isLt]
     exact hStored ⟨i.val, i.isLt.trans_eq (hlen.trans List.length_ofFn.symm)⟩
 
+include v in
+/-- The column stride `J = outB * 2 ^ r` of the installed region is positive, so a fit of
+`J * (2 ^ d - 1)` gives `d ≤ w`. -/
+private theorem digits_le_of_totals {d : ℕ}
+    (hTotals : Fits w (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r * (2 ^ d - 1))) :
+    d ≤ w := by
+  have hJ : 0 < T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r :=
+    Nat.mul_pos ((Nat.two_pos.trans_le (T.inputLanes_two_le v.degrees_ne_nil r (k + 1)
+      (Nat.zero_lt_succ k))).trans_le (T.le_outputBases _ _)) (Nat.two_pow_pos r)
+  have h := (Nat.le_mul_of_pos_left _ hJ).trans_lt hTotals
+  exact (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp (by omega)
+
 include generate machine power widths decision width hSeedFit grid writer table hInit hStages
   configuration hFitStages hFitTot hStore hStatic hRawEnd hMemFit hAdvLen hAdvAddrs hAdvVals
   hparam hVert hmLit hn hRows hLit hQEnd hBase hLanes hwin hJob hWindows hArena hWinCap hLaneCap
@@ -604,13 +628,7 @@ theorem exec_admittedColumn :
     rw [hDesc j.val hj, ← hAdvVals chosen.1, List.getElem?_eq_getElem j.isLt, Option.getD_some]
     rfl
   have hReadY := packStaticRegion_read _ _ (hRaw fun _ _ => rfl)
-  -- `J = outB * 2 ^ r` is positive, so the totals fit gives `digits ≤ w`.
-  have hDig : inp.digits ≤ w := by
-    have hJ : 0 < (region).J := Nat.mul_pos ((Nat.two_pos.trans_le (T.inputLanes_two_le
-      v.degrees_ne_nil r (k + 1) (Nat.zero_lt_succ k))).trans_le (T.le_outputBases _ _))
-      (Nat.two_pow_pos r)
-    have h := (Nat.le_mul_of_pos_left _ hJ).trans_lt hTotals
-    exact (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp (by omega)
+  have hDig : inp.digits ≤ w := digits_le_of_totals T v hTotals
   exact ⟨hReadY.tcfgMem.take 6, hReadY.acfgMem, fun cA cB => ⟨fun _ => True, law₀,
     exec_admittedColumnBranch (generate := generate) (machine := machine) (power := power)
       (widths := widths) (decision := decision) (width := width) (hSeedFit := hSeedFit)
@@ -623,5 +641,215 @@ theorem exec_admittedColumn :
       (hTotals := hTotals) (hReady := hReady) (hRaw := hRaw) (hEnd := hEndCA) (hFit := hYFit)
       (hQuery := hQuery) (hVals := hVals) (law := law₀) (hLaw := hLaw₀) (hCartier := hCartier)
       (cA := cA) (cB := cB) ..⟩⟩
+
+include hBase in
+open StaticRegionInput in
+/-- The gather clock premise of `exec_admittedColumn` at the clock `diagonalGatherBudget` with the
+base bound `baseMax`, the halo bound `unionLengthBound` and the window charge `windows`, by
+`diagonal_gather_ticks_le_of_extent_le` at the window parameters of `region` (`hW`). -/
+private theorem gather_ticks_le
+    (hW : ∀ src (m : Param (n * 2) sz n → Fin (colL + 1)) idx,
+      ∑ x, ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+        origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz low
+        clock mLit (codedExponent m) (paths idx).layouts x).windowParams.map
+          (diagonalWindowCost (region).winDSub1 (region).prefBits.length)).sum ≤ windows) :
+    ∀ src (m : Param (n * 2) sz n → Fin (colL + 1)) idx
+      (dir : DirectoryTape.Rec (T.outputBases (k + 1) (T.inputLanes r (k + 1)))
+        (2 ^ T.degrees.headD T.port) r inp.qDir inp.Rc),
+      DirectoryTape.PubOK dir →
+      LocalDirectoryGather.totalTicks (packStaticRegion region).gcfg
+        (packStaticRegion region).wcfg (region).prefBits.length
+        ((packStaticRegion region).baseEntries (paths idx).layoutNumber)
+        ((region).halos (paths idx).layoutNumber) ((region).recvs (paths idx).layoutNumber)
+        (fun b s => (orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+          origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz
+          low clock mLit (codedExponent m) (paths idx).layouts (b, s)).windowParams)
+        (fun q => if h : q < (region).E then DirectoryTape.width dir
+          ((arcNumber (T.outputBases (k + 1) (T.inputLanes r (k + 1))) _ r).symm ⟨q, h⟩)
+          else 0) ≤
+        diagonalGatherBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1))) r
+          (T.inputLanes r (k + 1) - r) (2 ^ T.degrees.headD T.port) inp.qDir inp.Rc baseMax
+          (unionLengthBound T T.fieldGrowth (k + 1) Wd) windows := by
+  intro src m idx dir hpub
+  have hRecv (lam) : (region).recvs lam =
+      fun b => List.ofFn (levelArcEntry (F (layoutIndex paths lam)) b) := by
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
+  have hBase' (lam b) : (eLocalJobBase ((region).baseObjs lam b)).length ≤ baseMax := by
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
+    exact hBase _ b
+  have hHalo (lam b) :
+      ((region).halos lam b).length ≤ unionLengthBound T T.fieldGrowth (k + 1) Wd := by
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
+    exact List.length_ofFn.trans_le (unionLength_le e _ _)
+  exact (diagonal_gather_ticks_le_of_extent_le (region) (paths idx).layoutNumber
+    (F (layoutIndex paths (paths idx).layoutNumber)) (hRecv _)
+    (fun b s => (orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+      origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz
+      low clock mLit (codedExponent m) (paths idx).layouts (b, s)).windowParams)
+    dir hpub.1 (hBase' _) (hHalo _)).trans (Nat.add_le_add_left (hW src m idx) _)
+
+include generate machine power widths decision width hSeedFit grid writer table hInit hStages
+  configuration hFitStages hFitTot hAdvLen hAdvAddrs hparam hVert hmLit hn hRows hLit hQEnd hBase
+  hLanes hwin hJob hArena hWinCap hLaneCap hTotals hReady entry hI hM hCircuit hSpace hH ha hL in
+/-- **The job column of the diagonal verifier.** Assume the hypotheses of `exec_admittedColumn`
+other than those on `store`, `mem0` and the gather clock, with the window charges `hWindows` at
+the window parameters of `region`. Let `store` be the diagonal store `diagonalStore` of the
+program `p`, with the words of the static region `region` padded to `inp.pad` words (`hRawLen`,
+`hRawFit`), the seed index and the graph advice `eAdv` over a basis `B'`, with the static words
+at `topPtr` (`hTop`). The statement holds for every graph advice `eAdv` over any basis `B'`: the
+proof uses it only through the description of `store`, which the advice values equal. Let the
+start memory `mem0` hold the description of `store` with the target index from word `0` on, let
+the advice values be that description and let its words fit (as in `exec_admittedColumn`), and
+let the tally read its configuration pointer from register `FixedClaimFieldTally.cfgReg` of the
+tally bank `bankTally` (`hPointer`). Let the gather clock `gatherT` be `diagonalGatherBudget` with
+the base bound `baseMax`, the halo bound `unionLengthBound` and the window charge `windows`.
+Run the program `fixedDiagonalProgram` from the start registers `diagonalStartRegs` of the caller
+`LocalGuardTail.initialCaller` and from `mem0` for `steps` steps, where `steps` covers the guess,
+the copy and the seven stages of the tail with the admission, gather, issue and entry clocks of
+`exec_admittedColumn` and the tally's time `spec.time`. Then the completed public certificate
+sum, with each accepted job list weighted by `weight`, is `weight []` when `target = seed`, plus
+for each valid decoded pair its count `card` of `BinaryPolynomialEntryChoices` times the sum over
+the admitted draws of `spec.eval (totals (guessedClaims cA)) • weight jobs`, for the jobs `segs`
+of the accepted summand.
+
+The other premises of `LocalGuardTail.completed_local_guard_job_column` are derived: `hSuffix` is
+`exec_admittedColumn`, the target index is read from the description, `digits ≤ w` comes from
+`hTotals`, and the validity of the copy, the order of the tail header and the admission header
+below column A and of column A below column B, and the fits of the ends of the two headers and
+the two draws come from the memory map `DiagonalLayout`, the bounds of the static region and
+`hArena`. The premises of `exec_admittedColumn` on `store` and `mem0` come from the reads of the
+diagonal store (`diagonalStore_read_padded`, `diagonalStore_read_seed`) and, for the length of
+`store`, from `hAdvLen` and the advice values. Its gather clock premise comes from
+`diagonal_gather_ticks_le_of_extent_le`, `hBase`, `hWindows` and `unionLength_le`. -/
+theorem diagonal_job_column {M : Type u} [AddCommMonoid M] (weight : List (List Bool) → M)
+    {κ' : Type} [Field κ'] [Algebra (ZMod p₀) κ'] (B' : Module.Basis (Fin a) (ZMod p₀) κ')
+    (eAdv : GraphEvaluatorAdvice (Param (n * 2) sz n) κ') (hTop : inp.topPtr = diagonalWordsPtr p)
+    (hRawLen : (packStaticRegion region).rawWords.length ≤ inp.pad)
+    (hRawFit : ∀ x ∈ (packStaticRegion region).rawWords, Fits w x)
+    (hWindows : ∀ src (m : Param (n * 2) sz n → Fin (colL + 1)) idx,
+      ∑ x, ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+        origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz low
+        clock mLit (codedExponent m) (paths idx).layouts x).windowParams.map
+          (diagonalWindowCost (region).winDSub1 (region).prefBits.length)).sum ≤ windows)
+    (hPointer : tally.pointer =
+      bankTally (AdmissionAndDirectory.regs T iP tP extra) rCartier
+        NativeFixedTallyCartier.FixedClaimFieldTally.cfgReg) (steps : ℕ) :
+    let store := diagonalStore n R sz colL p
+      (padWords w inp.pad (packStaticRegion region).rawWords hRawFit) param seed B' eAdv
+    let mem0 (j : ℕ) := (description store param target)[j]?.getD 0
+    let pk := packStaticRegion region
+    let G := guessBitCharge T T.fieldGrowth r (k + 1) (T.inputLanes r (k + 1)) Wd
+    let outB := T.outputBases (k + 1) (T.inputLanes r (k + 1))
+    let deg := 2 ^ T.degrees.headD T.port
+    let cand (c : BitString G) := ((iterationBits T e T.fieldGrowth r (k + 1)
+      (T.inputLanes r (k + 1)) Wd).symm c).val
+    let rAdm := AdmissionAndDirectory.regs T iP tP extra
+    let admit := flatGuard G outB deg r inp.qDir inp.Rc fun c => (decoder.read (cand c)).isSome
+    let segs (src : Index (Param (n * 2) sz n) (Fin a) H) (m : Param (n * 2) sz n → Fin (colL + 1))
+        (cA : Fin (inp.Kcard * pk.tcfg.J) → BitString pk.tcfg.digits)
+        (cB : Fin pk.tcfg.guardBits → BitString 1) : List Segments :=
+      (decoder.read (cand (flatAdmitBits G outB deg r inp.qDir inp.Rc cB))).elim [] fun idx =>
+        orbitJobSegments e scalar fixed emit addr sel cmp family alu wV n tV p st.pc origStartRow
+          (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz low clock mLit
+          (codedExponent m) (paths idx).layouts
+          (orbitLocalJobBase e scalar fixed rep checker innerProcessor Wd root clockBits padded
+            inp.qDir low clock kBus wc mLit startRow (paths idx).layouts)
+          (flatAdmitBits G outB deg r inp.qDir inp.Rc cB) (F idx)
+          (flatDirectoryRec G outB deg r inp.qDir inp.Rc cB) (guessedClaims cA)
+    let card (src : Index (Param (n * 2) sz n) (Fin a) H)
+        (m : Param (n * 2) sz n → Fin (colL + 1)) : ℕ :=
+      Nat.card (BinaryPolynomialEntryChoices B u S H V g
+        (fun l => ((l.elim 0 fun t => (m t).val : ℕ) : ℤ)) src target)
+    let entryT := cartierEntryClock Tentry (TorusEntryInput.span c Ie Me (Nat.clog 2 a))
+      (region).pinsGuess.length
+    let gatherT := diagonalGatherBudget outB r (T.inputLanes r (k + 1) - r) deg inp.qDir inp.Rc
+      baseMax (unionLengthBound T T.fieldGrowth (k + 1) Wd) windows
+    let arena := diagonalArenaBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r)
+      (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ T.degrees.headD T.port * 2 ^ r)
+      inp.qDir inp.Rc (diagonalSegmentOverhead baseMax wc inp.Kcard inp.digits
+        (unionLengthBound T T.fieldGrowth (k + 1) Wd)) windows
+    (∀ src, (advice src).map (·.2.val) = description store param src) →
+    (∀ q, Fits w (mem0 q)) →
+    NativeJobColumnSingleton.columnClock w inp.h inp.copyLayout
+      (tailClock pk.tcfg.digits inp.Kcard pk.tcfg.J pk.tcfg.guardBits
+        (AdmissionAndDirectory.ticks T iP tP extra per inp.srcAddr r k Wd (region).E inp.qDir
+          inp.Rc) gatherT
+        (diagonalIssueBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r) arena)
+        spec.time entryT) ≤ steps →
+    (∑ slots : Fin steps → Slot w,
+      (verifyJobs w (fixedDiagonalProgram T e tally prep shrink code cfgReg cOut) steps slots
+        ⟨0, diagonalStartRegs w a H colL inp.toDiagonalLayout
+          (initialCaller rAdm rCartier inp.topPtr mem0).regs⟩ mem0).elim 0
+        fun z => (z.accepted n.sqrt).elim 0 weight) =
+      (if target = seed then weight [] else 0) +
+        ∑ pair : Index (Param (n * 2) sz n) (Fin a) H ×
+            {m : Fin inp.h → Fin (colL + 1) // InDegree m},
+          let m := fun j => pair.2.val (param j)
+          card pair.1 m •
+            ∑ cA : Fin (inp.Kcard * pk.tcfg.J) → BitString pk.tcfg.digits,
+              ∑ cB : Fin pk.tcfg.guardBits → BitString 1,
+                if admit cB then
+                  spec.eval (totals (guessedClaims cA)) •
+                    weight ((segs pair.1 m cA cB).map Segments.bits)
+                else 0 := by
+  intro store mem0 pk G outB deg cand rAdm admit segs card entryT gatherT arena hAdvVals hMemFit
+    hClock
+  -- The start memory: the description of the diagonal store, with the target index.
+  have hStore : store.serialize.length = inp.storeLen := by
+    have h := congrArg List.length (hAdvVals target)
+    simp only [List.length_map, hAdvLen, NativeBoundary.description, List.length_append,
+      List.length_ofFn, DiagonalLayout.adviceLen] at h
+    omega
+  have hStatic : Block.HoldsList inp.topPtr pk.rawWords mem0 := hTop ▸
+    diagonalStore_read_padded n R sz colL p _ hRawFit hRawLen param seed target B' eAdv
+  have hRawEnd := (Nat.add_le_add_left hRawLen inp.topPtr).trans inp.topPtr_add_pad_le_adviceLen
+  have hDesc : ∀ j < (description store param target).length,
+      mem0 j = (description store param target)[j]?.getD 0 := fun _ _ => rfl
+  have hSeed (j : Fin (inp.h + 2)) :
+      mem0 (inp.seedBase + j.val) = indexWords param (Equiv.refl _) seed j := by
+    have h := diagonalStore_read_seed n R sz colL p
+      (padWords w inp.pad pk.rawWords hRawFit) param seed target B' eAdv j
+    rwa [padWords_length, ← hTop] at h
+  have hGather := gather_ticks_le (hBase := hBase) (hW := hWindows)
+  have hHdr : inp.topPtr + 95 ≤ inp.cABase :=
+    (packStaticRegion_bounds (region)).hdrEnd.trans (hRawEnd.trans inp.adviceLen_le_cABase)
+  have hFitT3 : Fits w (region).tier3Base :=
+    hArena.of_le ((region).tier3Base_le_arenaBase.trans (Nat.le_add_right _ _))
+  have hFitCA : Fits w inp.cABase := hFitT3.of_le (region).cABase_le_tier3Base
+  have hFitCBEnd : Fits w (pk.tcfg.cBBase + pk.tcfg.guardBits) :=
+    hFitT3.of_le (region).widthBase_le_tier3Base
+  have hCopy := DiagonalLayout.copyLayout_eq store inp.toDiagonalLayout hStore
+  have hDescLen : (description store param target).length = inp.storeLen + (inp.h + 2) := by
+    simp only [NativeBoundary.description, List.length_append, List.length_ofFn, hStore]
+  have hSuffix := exec_admittedColumn T v e inp scalar Wd fixed rep checker innerProcessor root
+    clockBits padded kBus startRow emit addr sel cmp family alu wV n tV p st dst origStartRow R wc
+    sz low clock mLit param axes B u S W Ie Me V seed circuit sd se U generate machine power widths
+    decision width hSeedFit grid writer table hInit hStages configuration hFitStages hFitTot store
+    hStore hStatic hRawEnd hMemFit advice hAdvLen hAdvAddrs hAdvVals hparam hfitW hVert hmLit hn
+    hRows hLit hQEnd hBase hLanes hwin hJob hWindows hArena hWinCap hLaneCap hGather hTotals spec
+    hReady entry g target hI hM hCircuit hSpace hH ha hL
+  have hHdr12 : inp.topPtr + 12 + 13 ≤ inp.cABase := by omega
+  let _ : DecidablePred (α := Fin pk.tcfg.guardBits → BitString 1) admit := fun _ =>
+    instDecidableAnd
+  rw [← diagonalStartRegs_eq store w a H colL inp.toDiagonalLayout hStore
+    (initialCaller rAdm rCartier inp.topPtr mem0)]
+  exact completed_local_guard_job_column (cap := n.sqrt) (reserved := inp.copyLayout.activeWords)
+    (topPtr := inp.topPtr) store param target seed 0 inp.adviceLen inp.dest inp.storeLen
+    inp.seedBase (initialCaller rAdm rCartier inp.topPtr mem0)
+    (AdmissionAndDirectory.code T e prep shrink) (AdmissionAndDirectory.admIn T iP tP extra)
+    (AdmissionAndDirectory.hi T iP tP extra AdmissionAndDirectory.pOkOut)
+    (AdmissionAndDirectory.hi T iP tP extra AdmissionAndDirectory.pLamOut)
+    (AdmissionAndDirectory.admIn_injective T iP tP extra) code cfgReg cOut weight pk.tcfg pk.acfg
+    spec hPointer admit _ segs card hH ha hL (hCopy ▸ inp.copyLayout_valid w hFitCA)
+    (initialCaller_bounded (by fits) hMemFit) rfl
+    (by rw [hStore, Nat.zero_add]; exact le_rfl) (fun j hj => (Nat.zero_add j).symm ▸ hDesc j hj)
+    (hFitCA.of_le inp.adviceLen_le_cABase)
+    (hFitCA.of_le (((Nat.le_add_right _ inp.graphAdvLen).trans
+      (Nat.le_add_right _ (inp.h + 2))).trans inp.adviceLen_le_cABase))
+    (fun j => (hDesc _ (by rw [hDescLen, ← hStore]; omega)).trans
+      (hStore ▸ NativeBoundary.description_read_target store param target j))
+    hSeed (by rwa [hCopy]) rfl (digits_le_of_totals T v hTotals) rfl
+    (show inp.topPtr + 6 ≤ inp.cABase by omega) hHdr12 le_rfl (by fits)
+    (hFitCA.of_le hHdr12) (hFitCBEnd.of_le (Nat.le_add_right _ _)) hFitCBEnd hSuffix
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob

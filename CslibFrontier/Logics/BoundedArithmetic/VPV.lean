@@ -602,10 +602,13 @@ private theorem eq_zero_of_le_zero {x : M.Num} (h : M.le x M.zero) : x = M.zero 
 private theorem succ_le_of_lt {x y : M.Num} (h : M.lt x y) : M.le (M.add x M.one) y :=
   M.not_lt_iff_le.mp fun hy => M.not_le_of_lt h ((M.b11 y x).mpr hy)
 
-private theorem pd_le (x : M.Num) : M.le (M.pd x) x := by
+/-- `pd(x) ≤ x` in every `VPVModel`. -/
+theorem pd_le (x : M.Num) : M.le (M.pd x) x := by
   by_cases hx : x = M.zero
-  · rw [hx, M.b12']; exact M.le_refl M.zero
+  · rw [hx, M.b12']
+    exact M.le_refl M.zero
   · simpa only [M.b12'' x hx] using M.b8 (M.pd x) M.one
+scoped grind_pattern pd_le => M.pd x
 
 /-- Derived `2-BASIC` predecessor axiom `B12`: `x ≠ 0 → ∃ y ≤ x, y + 1 = x`, witnessed by `pd(x)`
 (Cook–Nguyen, §5.6 Theorem 5.71). -/

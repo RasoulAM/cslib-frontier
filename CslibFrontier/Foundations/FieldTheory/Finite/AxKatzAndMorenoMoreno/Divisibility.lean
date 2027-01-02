@@ -72,10 +72,6 @@ section DivisibilityHelpers
 
 /-! ### Base-`p` digit-sum carry bounds -/
 
-private theorem sum_digits_add_le (p a b : ℕ) :
-    (Nat.digits p (a + b)).sum ≤ (Nat.digits p a).sum + (Nat.digits p b).sum := by
-  simpa [Fin.sum_univ_two] using Nat.sum_digits_sum_le p (univ : Finset (Fin 2)) ![a, b]
-
 private theorem sum_digits_mul_le {p : ℕ} (hp : 2 ≤ p) (a : ℕ) :
     ∀ b : ℕ, (Nat.digits p (a * b)).sum ≤ (Nat.digits p a).sum * (Nat.digits p b).sum := by
   intro b
@@ -92,7 +88,7 @@ private theorem sum_digits_mul_le {p : ℕ} (hp : 2 ≤ p) (a : ℕ) :
           Nat.sum_digits_sum_le p (range (b % p)) (fun _ => a)
       calc (Nat.digits p (a * b)).sum
           ≤ (Nat.digits p ((b % p) * a)).sum + (Nat.digits p ((a * (b / p)) * p ^ 1)).sum :=
-            hb_eq ▸ sum_digits_add_le p _ _
+            hb_eq ▸ ForMathlib.Nat.sum_digits_add_le p _ _
         _ ≤ (b % p) * (Nat.digits p a).sum + (Nat.digits p a).sum * (Nat.digits p (b / p)).sum := by
             rw [Nat.sum_digits_mul_pow (by omega)]
             exact Nat.add_le_add hmul_nat (ih (b / p) (Nat.div_lt_self hb (by omega)))
@@ -109,13 +105,13 @@ private theorem mul_sub_one_le_sum_digits_of_pow_sub_one_dvd {p f : ℕ} (hp : 2
     intro hu hdvd
     by_cases hlt : u < p ^ f
     · have hge := Nat.le_of_dvd hu hdvd
-      rw [show u = p ^ f - 1 by omega, sum_digits_pow_sub_one hp f]
+      rw [show u = p ^ f - 1 by omega, ForMathlib.Nat.sum_digits_pow_sub_one]
     · set b := u % p ^ f
       set a := u / p ^ f
       have hb_lt : b < p ^ f := Nat.mod_lt u (by omega)
       have ha_pos : 0 < a := Nat.div_pos (by omega) (by omega)
       have hu_eq : b + p ^ f * a = u := Nat.mod_add_div u (p ^ f)
-      rw [← hu_eq, sum_digits_add_mul_pow hp f a b hb_lt]
+      rw [← hu_eq, ForMathlib.Nat.sum_digits_add_mul_pow p f a b hb_lt]
       have hu'_lt : b + a < u := by
         have := Nat.mul_le_mul_right a hpf2
         omega
@@ -126,7 +122,7 @@ private theorem mul_sub_one_le_sum_digits_of_pow_sub_one_dvd {p f : ℕ} (hp : 2
           omega
         exact (Nat.dvd_add_left ⟨a, rfl⟩).mp (hsplit.symm ▸ hdvd)
       exact (ih (b + a) hu'_lt (Nat.add_pos_right b ha_pos) hu'_dvd).trans
-        (sum_digits_add_le p b a)
+        (ForMathlib.Nat.sum_digits_add_le p b a)
 
 /-! ### Hou's cyclic base-`q` shifted weights -/
 
@@ -140,7 +136,7 @@ private theorem houWeight_eq_mod_add_div {p f : ℕ} (hp : 2 ≤ p) (hf : 1 ≤ 
   have hq : 2 ≤ p ^ f := hp.trans (Nat.le_self_pow (by omega) p)
   rcases Nat.eq_zero_or_pos k with rfl | hk
   · simp [houWeight]
-  · rw [houWeight, Nat.digits_def' (by omega) hk, List.map_cons, List.sum_cons, ← houWeight]
+  · rw [houWeight, Nat.digits_def (by omega) hk, List.map_cons, List.sum_cons, ← houWeight]
 
 private theorem houWeight_eq_zero_iff {p f : ℕ} (hp : 2 ≤ p) (hf : 1 ≤ f)
     (ℓ : Fin f) (k : ℕ) : houWeight p f ℓ k = 0 ↔ k = 0 := by
@@ -234,7 +230,7 @@ private theorem sum_redExp_mul_pow_eq {p f : ℕ} (hp : 2 ≤ p) (hf : 1 ≤ f)
       have hterm (ℓ : Fin f) : redExp (p ^ f) (p ^ ℓ.val * m) = m :=
         redExp_eq_of_le_of_mod_eq (by omega) le_rfl
           (Nat.mul_pos (Nat.pow_pos (by omega)) (by omega)) (by rw [Nat.mul_mod_left, Nat.mod_self])
-      simp only [hterm, sum_const, card_fin, smul_eq_mul, m, sum_digits_pow_sub_one hp f]
+      simp only [hterm, sum_const, card_fin, smul_eq_mul, m, ForMathlib.Nat.sum_digits_pow_sub_one]
       ring
     · obtain ⟨ha_eq, ha_ds⟩ := base_p_decomp hp f a ha
       let c (t : Fin f) : ℕ := (a / p ^ t.val) % p
@@ -312,7 +308,8 @@ private theorem sum_houWeight_eq {p f : ℕ} (hp : 2 ≤ p) (hf : 1 ≤ f) :
         ih (k / p ^ f) (Nat.div_lt_self hk (by omega)), ← mul_add]
       congr 1
       conv_rhs => rw [← Nat.mod_add_div k (p ^ f)]
-      exact (sum_digits_add_mul_pow hp f (k / p ^ f) (k % p ^ f) (Nat.mod_lt k (by omega))).symm
+      exact (ForMathlib.Nat.sum_digits_add_mul_pow p f (k / p ^ f) (k % p ^ f)
+        (Nat.mod_lt k (by omega))).symm
 
 /-! ### Combinatorial double-counting and complement-counting helpers -/
 
@@ -548,7 +545,7 @@ theorem prime_pow_dvd_ncard_common_zeros_of_pWeightDegree_le (F : Type u) [Field
     card_zero_add_card_pos_eq_n fun v => ∑ i ∈ I, ∑ m ∈ (P i).support, k i m * m v
   let S_i (i : Fin r) : ℕ := ∑ m ∈ (P i).support, (Nat.digits p (k i m)).sum
   have hSi_ge (i : Fin r) (hi : i ∈ I) : f * (p - 1) ≤ S_i i := by
-    rw [← sum_digits_pow_mul_pow_sub_one (k := (f * (n - ∑ i : Fin r, w i) + W - 1) / W) hp2,
+    rw [← sum_digits_pow_mul_pow_sub_one (k := (f * (n - ∑ i : Fin r, w i) + W - 1) / W),
       ← hk_sum i hi]
     exact Nat.sum_digits_sum_le p (P i).support (k i)
   have hv_carry (v : Fin n) (hv : v ∈ V₁) :

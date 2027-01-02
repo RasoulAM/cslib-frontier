@@ -221,6 +221,7 @@ class ViaCheck:
     referrers: tuple[str, ...] = ()
     definitions: tuple[tuple[str, str], ...] = ()
     certified_definitions: tuple[str, ...] = ()
+    skipped: bool = False
 
 
 def parse(output: str) -> tuple[dict[str, Reduction], dict]:
@@ -250,13 +251,17 @@ def parse_checks(output: str) -> dict[str, ViaCheck]:
     for line in output.splitlines():
         row = json.loads(line)
         if "v" in row:
+            skipped = row.get("skipped", False)
+            if not isinstance(skipped, bool):
+                raise ValueError(f"invalid `skipped` flag in via check row for {row['v']}")
             checks[row["v"]] = ViaCheck(tuple(row["p"]), row["at"],
                                         tuple(csp.module_path(m) for m in row["vm"]),
                                         csp.module_path(row["em"]) if row["em"] else "",
                                         tuple(row["missing"]), tuple(row.get("refs", ())),
                                         tuple((d["n"], csp.module_path(d["m"]))
                                               for d in row.get("defs", ())),
-                                        tuple(row.get("cdefs", ())))
+                                        tuple(row.get("cdefs", ())),
+                                        skipped)
     return checks
 
 
@@ -279,18 +284,34 @@ def via_requests(baseline: dict[str, dict]) -> list[str]:
             for name, entry in sorted(baseline.items()) if entry["kind"] == VIA]
 
 
+def _reductions_and_summary_from_output(
+    output: str, source: str = csp.TOOL,
+) -> tuple[dict[str, Reduction], dict[str, ViaCheck], dict]:
+    """Parse `scripts/SecurityPremises.lean --reductions` output, validate summary, and return all."""
+    reductions, summary = parse(output)
+    csp.validate_scan_summary(summary, source)
+    return reductions, parse_checks(output), summary
+
+
 def _reductions_from_output(output: str, source: str = csp.TOOL
                             ) -> tuple[dict[str, Reduction], dict[str, ViaCheck]]:
     """Parse `scripts/SecurityPremises.lean --reductions` output and fail closed on missing
     build outputs."""
-    reductions, summary = parse(output)
-    csp.validate_scan_summary(summary, source)
-    return reductions, parse_checks(output)
+    reductions, checks, _ = _reductions_and_summary_from_output(output, source)
+    return reductions, checks
+
+
+def _load_scan_output_with_summary(
+    path: Path,
+) -> tuple[dict[str, Reduction], dict[str, ViaCheck], dict]:
+    """Read precomputed `scripts/SecurityPremises.lean --reductions` stdout with summary metadata."""
+    return csp.load_scan_file(path, _reductions_and_summary_from_output, "--reductions")
 
 
 def load_scan_output(path: Path) -> tuple[dict[str, Reduction], dict[str, ViaCheck]]:
     """Read precomputed `scripts/SecurityPremises.lean --reductions` stdout from `path`."""
-    return csp.load_scan_file(path, _reductions_from_output, "--reductions")
+    reductions, checks, _ = _load_scan_output_with_summary(path)
+    return reductions, checks
 
 
 def scan(root: Path, build_dir: Path, upstream: Path, baseline: dict[str, dict] | None = None
@@ -384,7 +405,7 @@ class Problems:
 def via_reasons(name: str, entry: dict, baseline: dict[str, dict],
                 check: ViaCheck | None) -> list[str]:
     """Why a `via_certified_program` entry fails verification (both Lean-side and Python-side)."""
-    if check is None:
+    if check is None or check.skipped:
         return ["the Lean pass did not verify it"]
     reasons = list(check.problems)
     recorded = entry.get(EQUALITY_MODULE, entry["module"])
@@ -730,12 +751,15 @@ def main(argv: list[str] | None = None) -> int:
     csp.require_build_outputs(args.no_build_check)
     baseline = (load_baseline(baseline_path)
                 if args.list is None and baseline_path.exists() else {})
-    reductions, checks = (
-        load_scan_output(args.scan_output) if args.scan_output is not None
-        else scan(ROOT, lo.DEFAULT_BUILD_DIR, cha.UPSTREAM_BUILD, baseline)
-    )
+    scan_source = str(args.scan_output) if args.scan_output is not None else csp.TOOL
+    if args.scan_output is not None:
+        reductions, checks, scan_summary = _load_scan_output_with_summary(args.scan_output)
+    else:
+        reductions, checks = scan(ROOT, lo.DEFAULT_BUILD_DIR, cha.UPSTREAM_BUILD, baseline)
+        scan_summary = {}
     stdout_json = args.json == "-" or args.summary_json
     if args.list is not None:
+        csp.validate_scoped_scan(scan_summary, None, whole_mode=True, source=scan_source)
         chosen = {n: r for n, r in reductions.items() if r.path.startswith(args.list)}
         if not csp.emit_json_outputs(
             args,
@@ -746,6 +770,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     paths, scope_text = csp.resolve_scoped_paths(args, ROOT, checker_changed, "reduction-witness",
                                                  stdout_json)
+    is_scoped_scan = csp.validate_scoped_scan(
+        scan_summary, paths,
+        whole_mode=bool(args.all or args.report or args.update_baseline or paths is None),
+        source=scan_source,
+    )
     if args.update_baseline:
         updated = update(reductions, baseline, paths, tracked_definitions(checks))
         baseline_path.write_text(baseline_text(updated), encoding="utf-8")
@@ -757,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     problems = compare(reductions, baseline, paths, checks)
     elsewhere = (outside(compare(reductions, baseline, None, checks), problems)
-                 if not args.report and paths is not None else None)
+                 if not args.report and not is_scoped_scan and paths is not None else None)
     mode_name = "report" if args.report else ("advisory" if args.advisory else "enforce")
     csp.emit_json_outputs(
         args,

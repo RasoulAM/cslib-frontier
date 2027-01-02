@@ -13,7 +13,7 @@ import CslibFrontier.Computability.Complexity.Classes.SharpP.Choose
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Products
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import Mathlib.Data.Nat.Choose.Sum
+import CslibFrontier.Foundations.Data.Nat.Choose.Alternating
 
 /-!
 # FewP is in SPP
@@ -63,9 +63,9 @@ theorem FewP_subset_SPP : FewP enc ⊆ SPP enc := by
       (GapP.mul_mem (mem_GapP_of_polyTime hsign) (SharpP.natCast_mem_GapP hchoose)) hr
   have hval (a : α) :
       ∑ k ∈ range (r a), (-1 : ℤ) ^ k * ((f a).choose k : ℤ) = if f a = 0 then 1 else 0 := by
-    rw [← sum_subset (range_mono (Nat.succ_le_succ (hq a))) fun k _ hk => by
-      simp [Nat.choose_eq_zero_of_lt (not_lt.mp (mt mem_range.mpr hk))]]
-    exact Int.alternating_sum_range_choose
+    simpa only [r, Nat.range_succ_eq_Icc_zero, Nat.sub_zero, Nat.choose_zero_right,
+      Nat.cast_one, mul_one] using
+      Cslib.ForMathlib.sum_Icc_alternating_choose_mul_choose (R := ℤ) (hq a) 0
   refine ⟨1 - _, GapP.sub_mem' GapP.one_mem hsum, fun a => ?_, fun a => ?_⟩
   · simp only [Pi.sub_apply, Pi.one_apply, hval a]
     split_ifs <;> omega

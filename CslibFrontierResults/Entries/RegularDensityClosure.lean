@@ -63,8 +63,8 @@ register_result "regular-density-operations" where
 
 register_result "regular-density-fractional-part-lower-bound" where
   title := "The lower bound for fractional parts of regular languages of polynomial density: \
-    false as printed under the infinitely-often reading, true for constant density under the \
-    strict reading"
+    false as printed under the infinitely-often reading; constant density under the strict \
+    reading (every k: regular-density-fractional-part-strict-lower-bound)"
   topic := "automata theory"
   sources := [
     { paper := Yu1997,
@@ -99,9 +99,47 @@ register_result "regular-density-fractional-part-lower-bound" where
     (c·n^k ≤ ρ_{L₁}(n) at every large n) the example does not apply. For k = 0 the bound is \
     proved: if L has a word of every length n ≥ N then so has (1/m)(L) for m ≥ 1 \
     (one_le_density_fractionalPart), from ρ_L(m·n) ≤ ρ_{(1/m)(L)}(n)·ρ_{suffixes L}((m-1)·n) \
-    (density_mul_le_density_fractionalPart_mul). For k ≥ 1 under the strict reading the lower \
-    bound is not formalized and stays open here: the expected argument takes a member x y₁* z₁ ⋯ \
-    of a Theorem 3.6 decomposition with k+1 stars that has words at length m·n, and counts the \
-    length-n prefixes whose cut falls in its last star block. Counting these as Θ(n^k) distinct \
-    words needs a decomposition whose members read their words unambiguously, which the public \
-    form of Theorem 3.6 does not provide. Proofs: original; the chapter proves only part (a)."
+    (density_mul_le_density_fractionalPart_mul). For every k under the strict reading see \
+    the entry regular-density-fractional-part-strict-lower-bound. Proofs: original; the \
+    chapter proves only part (a)."
+
+register_result "regular-density-fractional-part-strict-lower-bound" where
+  title := "The lower bound for fractional parts of regular languages of polynomial density, \
+    with the lower bound of Θ read at every large length"
+  topic := "automata theory"
+  sources := [
+    { paper := Yu1997,
+      theorem := "Theorem 3.8 (h)",
+      locator := "Vol. 1, Ch. 2, §3.5, p. 81" }
+  ]
+  theorems := [
+    Cslib.ForMathlib.Language.pow_le_density_fractionalPart
+  ]
+  corollaries := [
+    Cslib.ForMathlib.Language.IsRegular.exists_iSup_starChain_unambiguous,
+    Cslib.ForMathlib.Language.fractionalPart_one_of_le_one
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-6 at main \
+    commit 16551d2c15 against Yu1997 (first edition, Vol. 1, Ch. 2; scan SHA-256 10c9ada5…a83bab), \
+    printed pp. 80–82 from rendered page images: PASS (#25146, issuecomment-8268280219); earlier \
+    check at the PR head: issuecomment-8260378942."
+  scope := "Theorem 3.8 (h), lower half, under the strict reading of Θ: for a regular language \
+    L over a finite alphabet with polynomially bounded density (PolynomiallyBounded (density \
+    L), implied by the chapter's ρ_L(n) = O(n^k)) and (n+1)^k ≤ D·ρ_L(n) for all n ≥ N, and \
+    every m, there are D' and N' with (n+1)^k ≤ D'·ρ_{(1/m)(L)}(n) for all n ≥ N', where \
+    (1/m)(L) = {x₁ | x₁⋯x_m ∈ L, |x₁| = ⋯ = |x_m|} is fractionalPart 1 m L. The chapter's \
+    exact upper hypothesis O(n^k) is weakened to a polynomial bound of any degree. Under the \
+    infinitely-often reading the bound is false (entry \
+    regular-density-fractional-part-lower-bound). The proof is original: the corollary \
+    IsRegular.exists_iSup_starChain_unambiguous is a variant of Theorem 3.6 (p. 80) that adds \
+    unambiguity, with no bound on the number of stars: a finite union of languages \
+    x y₁* z₁ ⋯ y_t* z_t (starChain) in which every word determines its exponents \
+    (StarChainUnambiguous), obtained from the same DFA induction. For k ≥ 1 and m ≥ 2, if \
+    ρ_L(m·n) ≥ (m·n+1)^k/D and m·n+1 > D·(number of members), a member with at least k+1 \
+    stars has a word of length m·n; shifting its first t-1 exponents by multiples of the \
+    length of its last loop y, and compensating with the exponent of y, gives Ω(n^(t-1)) words \
+    of length m·n in which the part before y* ends by position n; such words are determined \
+    by their prefixes of length n, which are in (1/m)(L). For m ≤ 1, (1/m)(L) = L \
+    (fractionalPart_one_of_le_one; m ≥ 1 is implicit in Yu (x₁ ⋯ x_m)); k = 0 is \
+    one_le_density_fractionalPart."

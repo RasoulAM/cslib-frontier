@@ -122,6 +122,19 @@ example : bitRev 3 7 = 7 := rfl
 example (t : Fin 8) : bitRev 3 (bitRev 3 t.val) = t.val :=
   bitRev_involutive t.isLt
 
+/-- Random indices can repeat even with the same query lengths as the two-pair schedule.
+In the bit-reversal distribution only the update values vary. -/
+example (i : ℕ) (a b : ZMod (2 ^ 6)) :
+    [PrefixSums.Op.add i a, .sum 1, .add i b, .sum 2] ∉ (pdHardDist 1 6).support := by
+  rw [pdHardDist, PMF.support_map]
+  rintro ⟨x, -, hx⟩
+  let pos : PrefixSums.Op (ZMod (2 ^ 6)) → Option ℕ
+    | .add j _ => some j
+    | .sum _ => none
+  have h : [0, 1] = [i, i] := congrArg (List.filterMap pos) hx
+  simp only [List.cons.injEq] at h
+  omega
+
 /-- Concrete instantiation of the deterministic `Ω(log n)` amortized bound at `S ≤ 2 ^ w` (`c = 1`)
 for `n = 2 ^ 16`: any zero-initial-potential deterministic cell-probe implementation of
 `PrefixSums.spec (ZMod (2 ^ 16))` satisfies `2 ≤ tu + tq`. -/

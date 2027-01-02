@@ -14,10 +14,10 @@ public import Mathlib.LinearAlgebra.Lagrange
 public import Mathlib.LinearAlgebra.LinearIndependent.Defs
 import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
 import CslibFrontier.Foundations.Data.MvPolynomial.AffineLine
-import CslibFrontier.Foundations.Data.MvPolynomial.LowestComponent
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.NatDegree
 import Mathlib.Analysis.SpecificLimits.Basic
+import Mathlib.RingTheory.MvPolynomial.Homogeneous
 import Mathlib.Tactic.Ring
 
 /-!
@@ -70,7 +70,7 @@ namespace Cslib.Combinatorics.Kakeya
 open scoped BigOperators
 open Finset
 open Cslib.ForMathlib.MvPolynomial (affineLineHom coeff_affineLineHom_of_totalDegree_le
-  homogeneousComponent_totalDegree_ne_zero natDegree_restrictAffineLine_le restrictAffineLine)
+  natDegree_restrictAffineLine_le restrictAffineLine)
 
 /-! ### 1. Shared binomial-to-asymptotic helpers -/
 
@@ -166,7 +166,7 @@ theorem false_of_eval_mvHasseDeriv_homogeneousComponent_eq_zero
   set D := P.totalDegree
   set PD := MvPolynomial.homogeneousComponent D P
   have hPD_hom : PD.IsHomogeneous D := MvPolynomial.homogeneousComponent_isHomogeneous D P
-  have hPD_ne : PD ≠ 0 := homogeneousComponent_totalDegree_ne_zero hP_ne
+  have hPD_ne : PD ≠ 0 := MvPolynomial.homogeneousComponent_totalDegree_ne_zero hP_ne
   by_cases hD : D < r
   · obtain ⟨α, hα_mem⟩ := MvPolynomial.support_nonempty.mpr hPD_ne
     have hα_deg : α.sum (fun _ k => k) = D := by

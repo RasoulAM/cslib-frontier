@@ -606,6 +606,26 @@ private theorem finite_and_defect_of_not_nil {X : Finset (List α)} (hε : [] �
   exact Finset.card_image_le.trans_lt
     ((Finset.card_erase_lt_of_mem (Finset.mem_attach _ _)).trans_eq Finset.card_attach)
 
+/-- One step of the prefix-reduction Procedure P ([ChoffrutKarhumaki1997], Section 4.2, p. 357):
+if `u, v ∈ X` with `v = u ++ w`, then replacing `v` by `w` does not change the prefix hull. Here
+`Y` is any set that contains `u` and `w`, contains every word of `X` other than `v`, and contains
+no word outside `X` other than `w`. -/
+theorem prefixHull_eq_of_append_eq {X Y : Set (List α)} {u v w : List α} (hvX : v ∈ X)
+    (huX : u ∈ X) (huY : u ∈ Y) (hwY : w ∈ Y) (huw : u ++ w = v)
+    (hXY : ∀ x ∈ X, x ≠ v → x ∈ Y) (hYX : ∀ y ∈ Y, y ≠ w → y ∈ X) :
+    prefixHull Y = prefixHull X := by
+  refine Set.Subset.antisymm (prefixHull_subset (isWordSubmonoid_prefixHull _)
+    (isRightUnitary_prefixHull _) fun y hy => ?_) (prefixHull_subset
+    (isWordSubmonoid_prefixHull _) (isRightUnitary_prefixHull _) fun x hx => ?_)
+  · by_cases hyw : y = w
+    · exact hyw ▸ isRightUnitary_prefixHull _ u w (subset_prefixHull _ huX)
+        (huw ▸ subset_prefixHull _ hvX)
+    · exact subset_prefixHull _ (hYX y hy hyw)
+  · by_cases hxv : x = v
+    · exact hxv ▸ huw ▸ (isWordSubmonoid_prefixHull _).2 u (subset_prefixHull _ huY) w
+        (subset_prefixHull _ hwY)
+    · exact subset_prefixHull _ (hXY x hx hxv)
+
 /-- Prefix-reduction bound: for every finite set `Y` of nonempty words, the base of `prefixHull Y`
 is finite with cardinality at most `Y.card`. -/
 private theorem finite_and_card_submonoidBase_prefixHull_le {Y : Finset (List α)} (hε : [] ∉ Y) :
@@ -639,21 +659,12 @@ private theorem finite_and_card_submonoidBase_prefixHull_le {Y : Finset (List α
         · rw [Finset.sum_insert hmem]
           omega
       have hhull : prefixHull (Y' : Set (List α)) = prefixHull (Y : Set (List α)) :=
-        Set.Subset.antisymm
-          (prefixHull_subset (isWordSubmonoid_prefixHull _) (isRightUnitary_prefixHull _)
-            fun y hy => by
-              rcases Finset.mem_insert.mp hy with rfl | hy'
-              · exact isRightUnitary_prefixHull _ u y (subset_prefixHull _ huY)
-                  (hw_eq ▸ subset_prefixHull _ hvY)
-              · exact subset_prefixHull _ (Finset.mem_erase.mp hy').2)
-          (prefixHull_subset (isWordSubmonoid_prefixHull _) (isRightUnitary_prefixHull _)
-            fun y hy => by
-              by_cases hyv : y = v
-              · exact hyv ▸ hw_eq ▸ (isWordSubmonoid_prefixHull _).2 u
-                  (subset_prefixHull _ (Finset.mem_insert_of_mem (Finset.mem_erase.mpr ⟨huv, huY⟩)))
-                  w (subset_prefixHull _ (Finset.mem_insert_self _ _))
-              · exact subset_prefixHull _
-                  (Finset.mem_insert_of_mem (Finset.mem_erase.mpr ⟨hyv, hy⟩)))
+        prefixHull_eq_of_append_eq hvY huY
+          (Finset.mem_insert_of_mem (Finset.mem_erase.mpr ⟨huv, huY⟩))
+          (Finset.mem_insert_self _ _) hw_eq
+          (fun x hx hxv => Finset.mem_insert_of_mem (Finset.mem_erase.mpr ⟨hxv, hx⟩))
+          (fun y hy hyw => (Finset.mem_erase.mp
+            ((Finset.mem_insert.mp hy).resolve_left hyw)).2)
       obtain ⟨hfin, hle⟩ := ih _ hsum' (by simp [Y', hw0.symm, hε]) rfl
       exact ⟨hhull ▸ hfin, hhull ▸ hle.trans hcard'⟩
 
@@ -994,8 +1005,8 @@ private theorem isUniquelyDecodable_of_isPrefixFree_reverse {α : Type u} {X : S
       ← List.reverse_flatten, ← List.reverse_flatten, hflat])
   exact List.reverse_injective (List.map_injective_iff.mpr List.reverse_injective hmap)
 
-/-- Helper: if `X ⊆ F∗` with `F.card ≤ 1`, then every two words in `X` commute. -/
-private theorem comm_of_subset_kstar_card_le_one {α : Type u} {X F : Finset (List α)}
+/-- If `X ⊆ F∗` with `F.card ≤ 1`, then every two words in `X` commute. -/
+theorem comm_of_subset_kstar_card_le_one {α : Type u} {X F : Finset (List α)}
     (hXF : (X : Set (List α)) ⊆ KStar.kstar (α := Language α) (F : Set (List α)))
     (hcard : F.card ≤ 1) {u v : List α} (hu : u ∈ X) (hv : v ∈ X) : u ++ v = v ++ u := by
   rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hcard with h0 | h1

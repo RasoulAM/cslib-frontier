@@ -327,7 +327,7 @@ private theorem local_support_subset_endArcStar {v : ℕ} {R : ℝ}
     D.support ∩ closedBall (D.vertex v) R ⊆
       insert (D.vertex v) (⋃ d : {d : G.Dart // d.vertex = v}, range (endArc (D := D) d)) := by
   rintro z ⟨⟨w, hw, rfl⟩ | he, hball⟩
-  · exact hcenter w hw hball ▸ mem_insert _ _
+  · exact hcenter w hw hball ▸ mem_insert_self _ _
   · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp he
     refine mem_insert_of_mem _ ?_
     rcases hlocal e t ht hball with ⟨he, htime⟩ | ⟨he, htime⟩
@@ -580,7 +580,8 @@ private theorem IsEmbedding.exists_cropped_star_tails (h : D.IsEmbedding)
       (isCompact_iUnion fun e => isCompact_Icc.image (D.route e).continuous_extend),
     subset_antisymm ?_ ?_, hcenter, ?_⟩
   · rintro z (⟨w, hw, rfl⟩ | hm)
-    · exact if he : w = v then Or.inl (he ▸ mem_insert _ _) else Or.inr (Or.inl ⟨w, ⟨hw, he⟩, rfl⟩)
+    · exact if he : w = v then Or.inl (he ▸ mem_insert_self _ _)
+          else Or.inr (Or.inl ⟨w, ⟨hw, he⟩, rfl⟩)
     · obtain ⟨e, t, ht, rfl⟩ := mem_iUnion.mp hm
       exact if h1 : t < a e then Or.inl (hcrop ht false h1)
         else if h2 : b e < t then Or.inl (hcrop ht true h2)

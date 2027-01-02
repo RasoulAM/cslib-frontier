@@ -63,7 +63,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.MultiKey.mkRescale_phase_and_error_le`,
+* `Cslib.Crypto.RLWE.MultiKey.mkRescale_eq_zero_of_le_one`,
+  `Cslib.Crypto.RLWE.MultiKey.mkRescale_phase_and_error_le`,
   `Cslib.Crypto.RLWE.MultiKey.mkCKKSAdd_phase_and_error_le`,
   `Cslib.Crypto.RLWE.MultiKey.mkCKKSMulRelin_phase_and_error_le`,
   `Cslib.Crypto.RLWE.MultiKey.mkCKKSMulRescale_phase_and_error_le`.
@@ -114,6 +115,15 @@ to `q'`. -/
 @[simp] theorem mkRescale_body_coeffs {n d : ℕ} (q q' : ℕ) (ct : MKCiphertext n d q) (k : Fin d) :
     (mkRescale q q' ct).body.coeffs k = ZMod.modulusSwitch q' (ct.body.coeffs k) := by
   rfl
+
+/-- Rescaling an `n`-party `MKCiphertext` collapses to zero whenever `q ≤ 1 ∨ q' ≤ 1`. -/
+theorem mkRescale_eq_zero_of_le_one {n d q q' : ℕ} (hq : q ≤ 1 ∨ q' ≤ 1)
+    (ct : MKCiphertext n d q) :
+    mkRescale q q' ct = ⟨fun _ => 0, 0⟩ := by
+  simp only [mkRescale, MKCiphertext.mk.injEq,
+    Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one hq]
+  exact ⟨funext fun _ => Negacyclic.ext <| funext fun _ => rfl,
+    Negacyclic.ext <| funext fun _ => rfl⟩
 
 /-- Closed-form canonical-embedding rescaling rounding noise `(d / 2) * (1 + n * d * B_s)` for
 `n` parties each holding a secret key bounded by `B_s`. -/

@@ -374,7 +374,7 @@ private theorem supportWith_rcnLift_subset [Fintype X] {α : Type} (D : PMF X) (
     have hvalid : v * (rcnScale η' / (1 - 2 * η')) ∈ valid D c τ φ := by
       change |v * (rcnScale η' / (1 - 2 * η')) - expect D c φ| ≤ τ
       have hstep : 2 * |η' - η| / |1 - 2 * η'| + γ ≤ τ := by
-        rw [div_add' _ _ _ habs_pos.ne', div_le_iff₀ habs_pos]
+        rw [div_add _ _ _ habs_pos.ne', div_le_iff₀ habs_pos]
         linarith
       exact (abs_sub_le _ _ _).trans ((add_le_add hv_est
         (abs_expect_noisyLabelled_rcnEstimator_sub_le_abs D c φ hη0 hη1 hη')).trans (by linarith))

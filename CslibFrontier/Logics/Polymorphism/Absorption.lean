@@ -59,6 +59,10 @@ loop theorems ([BartoKozik2012], Section 3.2 Theorems 3.4–3.6), the Cyclic Ter
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.IsAbsorbingInBy.image_right`,
+  `Cslib.Logic.Polymorphism.IdemAlg.isAbsorbing_image_right`: forward image of an absorbing
+  subalgebra along a right-total subalgebra relation absorbs the codomain
+  [Barto and Kozik][BartoKozik2012], Section 2.2 Lemma 2.5.
 * `Cslib.Logic.Polymorphism.IdemAlg.isAbsorbingIn_trans`: transitivity of absorption via
   star-composition [Barto and Kozik][BartoKozik2012], Section 2.2 Proposition 2.4.
 * `Cslib.Logic.Polymorphism.IdemAlg.isAbsorbingIn_inter`: closure of absorption under binary
@@ -367,6 +371,38 @@ theorem IsAbsorbingInBy.preimage {sig : AlgSig} {α β : Type*}
     isSubalg_univ _, Set.subset_univ _, fun z j _ hz => by
       simpa only [Set.mem_preimage, map_eval f hf] using hT.2.2.2 (f ∘ z) j (fun _ => trivial) hz⟩
 
+/-- Forward image of a `t`-absorbing subalgebra along a right-total subalgebra relation is
+`t`-absorbing in the codomain ([Barto and Kozik][BartoKozik2012], Section 2.2 Lemma 2.5). -/
+theorem IsAbsorbingInBy.image_right {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β}
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R) (hR2 : ∀ b : β, ∃ a : α, (a, b) ∈ R)
+    {k : ℕ} {t : sig.toLanguage.Term (Fin k)} {C : Set α}
+    (hC : A.IsAbsorbingInBy t C Set.univ) :
+    B.IsAbsorbingInBy t {b : β | ∃ c ∈ C, (c, b) ∈ R} Set.univ := by
+  obtain ⟨hCsub, _, _, hCabs⟩ := hC
+  refine ⟨fun _ f y hy => ?_, isSubalg_univ B, Set.subset_univ _, fun y j _ hy => ?_⟩
+  · choose c hcC hcR using hy
+    exact ⟨A.op f c, hCsub.op_mem f c hcC, hR.op_mem f (fun i => (c i, y i)) hcR⟩
+  · let x : Fin k → α := fun i =>
+      if h : i = j then (hR2 (y i)).choose else (hy i h).choose
+    have hmem : (A.prod B).eval t (fun i => (x i, y i)) ∈ R :=
+      hR.eval_mem t fun i => by
+        by_cases h : i = j
+        · simpa only [x, dite_eq_left h] using (hR2 (y i)).choose_spec
+        · simpa only [x, dite_eq_right h] using (hy i h).choose_spec.2
+    rw [eval_prod] at hmem
+    exact ⟨A.eval t x, hCabs x j (fun _ => trivial) fun i hi => by
+      simpa only [x, dite_eq_right hi] using (hy i hi).choose_spec.1, hmem⟩
+
+/-- Forward image of an absorbing subalgebra along a right-total subalgebra relation absorbs the
+codomain ([Barto and Kozik][BartoKozik2012], Section 2.2 Lemma 2.5). -/
+theorem isAbsorbing_image_right {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β}
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R) (hR2 : ∀ b : β, ∃ a : α, (a, b) ∈ R)
+    {C : Set α} (hC : A.IsAbsorbing C) :
+    B.IsAbsorbing {b : β | ∃ c ∈ C, (c, b) ∈ R} :=
+  let ⟨k, t, ht⟩ := hC; ⟨k, t, ht.image_right hR hR2⟩
+
 /-- The direct product of two absorption-free idempotent algebras is absorption-free. -/
 theorem IsAbsFree.prod {sig : AlgSig} {α : Type u} {β : Type v}
     {A : IdemAlg sig α} {B : IdemAlg sig β} (hA : A.IsAbsFree) (hB : B.IsAbsFree) :
@@ -415,6 +451,35 @@ absorption-free. -/
 theorem IsAbsFree.pow {sig : AlgSig} {α : Type u} {A : IdemAlg sig α}
     (hA : A.IsAbsFree) (m : ℕ) : (A.pow m).IsAbsFree :=
   IsAbsFree.pi fun _ : Fin m => hA
+
+/-- Absorption-freeness descends along every surjective `IdemAlg` homomorphism. -/
+theorem isAbsFree_of_surjHom {sig : AlgSig} {γ δ : Type*}
+    {A : IdemAlg sig γ} {B : IdemAlg sig δ} (f : γ → δ)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → γ),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hsurj : Function.Surjective f) (hA : A.IsAbsFree) :
+    B.IsAbsFree := by
+  rintro S ⟨b, hb⟩ hSneU ⟨k, t, hT⟩
+  obtain ⟨a, rfl⟩ := hsurj b
+  refine hA (f ⁻¹' S) ⟨a, hb⟩ (fun hU => hSneU (Set.eq_univ_of_forall fun y => ?_))
+    ⟨k, t, hT.preimage f hf⟩
+  obtain ⟨x, rfl⟩ := hsurj y
+  exact Set.eq_univ_iff_forall.mp hU x
+
+/-- Every finite indexed direct product of idempotent algebras admitting Taylor terms admits a
+Taylor term (transporting `HasTaylorTerm.pi` along `Finite.equivFin`). -/
+theorem hasTaylorTerm_pi_of_finite {sig : AlgSig} {ι : Type u} [Finite ι]
+    {α : ι → Type v} (A : ∀ i, IdemAlg sig (α i)) (ht : ∀ i, (A i).HasTaylorTerm) :
+    (IdemAlg.pi A).HasTaylorTerm := by
+  obtain ⟨r, ⟨e⟩⟩ := Finite.exists_equiv_fin ι
+  obtain ⟨k, t, hT⟩ := HasTaylorTerm.pi (fun j => ht (e.symm j))
+  refine ⟨k, t, fun c => ?_⟩
+  obtain ⟨u, v, huv, heq⟩ := hT c
+  refine ⟨u, v, huv, fun x y => funext fun i => ?_⟩
+  obtain ⟨s, rfl⟩ := e.symm.surjective i
+  have h := congrFun (heq (fun j => x (e.symm j)) (fun j => y (e.symm j))) s
+  simpa only [IdemAlg.eval_pi, apply_ite (fun f : ∀ j, α j => f (e.symm s)),
+    apply_ite (fun f : ∀ j, α (e.symm j) => f s)] using h
 
 /-- Binary intersection of subsets absorbed in `Q` by the same term `t`. -/
 theorem IsAbsorbingInBy.inter {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {k : ℕ}

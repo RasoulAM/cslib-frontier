@@ -279,7 +279,7 @@ theorem exteriorValue_le_weightedPrice_add (P : PricedSpace K X)
   have hh' : (0 : ℝ) < h := by exact_mod_cast hh
   refine le_trans ?_ (add_le_add
     (P.le_weightedPrice (u ∘ siteOf) (minorTensor C) (binaryWeights θ) hh _ hx') le_rfl)
-  rw [← EReal.coe_add, EReal.coe_le_coe_iff, div_add' _ _ _ hh'.ne']
+  rw [← EReal.coe_add, EReal.coe_le_coe_iff, div_add _ _ _ hh'.ne']
   refine div_le_div_of_nonneg_right ?_ hh'.le
   have hcomm : (d : ℝ) * Real.log 2 * h = d * (h * Real.log 2) := by ring
   linarith

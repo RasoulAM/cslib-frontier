@@ -861,7 +861,7 @@ example : ¬ Machine.IsReplyBounded (roCommitSim id id)
     ((.inr (.inl (.commitMsg (some (2 ^ bound p)))) : ROCommitRoutedR), s) (by
       simp only [p, s, roCommitSim, StateT.run, Finset.notMem_empty, ↓reduceIte,
         ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
   have := length_encNat_two_pow (bound p)
   change (true :: false :: true :: false :: true :: encNat (2 ^ bound p)).length ≤ bound p at hle
   simp only [List.length_cons] at hle
@@ -4489,7 +4489,7 @@ private example (Cset : Finset (Fin 2)) :
   let w := List.replicate (bound ⟨0, 0, ∅⟩ + 1) true
   have h := hbound ⟨0, 0, ∅⟩ w PUnit.unit (w ++ w, PUnit.unit) (by
     simp only [A, doublingAdv, StateT.run, ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change (w ++ w).length ≤ _ at h
   simp only [w, List.length_append, List.length_replicate] at h
   omega

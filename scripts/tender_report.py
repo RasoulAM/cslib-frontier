@@ -14,7 +14,8 @@ and the output is strictly advisory (not a gate). Authors with at least ten merg
 share below one in five are noted. Fetch first; a stale `--ref` gives a stale count.
 
 With `--actions`, show one advisory assignment per non-draft PR, including open change
-requests. It adds one GraphQL call per 40 heads. JSON retains the underlying classifications.
+requests. It adds one GraphQL call per 40 heads and a Lean workflow lookup for a fork
+with unresolved checks and an ACTION_REQUIRED suite. JSON retains the underlying classifications.
 An unavailable or truncated check snapshot cannot promote a head to review or queueing.
 
 Read-only: it never comments, queues, pushes or restacks. It reads each open non-draft PR's
@@ -301,9 +302,11 @@ def author_approval_reason(pr: dict, approval: gr.Verdict) -> str:
     return ""
 
 
-def analyze(pr: dict, events: list[dict], can_write, maintainer: str = gr.MAINTAINER) -> Analysis:
+def analyze(pr: dict, events: list[dict], can_write,
+            maintainer: str | Iterable[str] | None = None, *,
+            repo: str = gr.REPO) -> Analysis:
     """Read the PR's records; `can_write` says which accounts' records count (`gr.posts`)."""
-    items = gr.posts(pr, events, can_write)
+    items = gr.posts(pr, events, can_write, repo=repo)
     approval = gr.current_approval(items)
     head = pr["head"]["sha"]
     at_head = bool(approval and gr.sha_matches(approval.sha, head))
@@ -320,12 +323,17 @@ def analyze(pr: dict, events: list[dict], can_write, maintainer: str = gr.MAINTA
             analysis.notes.append(
                 f"HOLD by `{hold.owner}` was followed by a release from "
                 f"{', '.join(f'`{by}`' for by in hold.other_releases)}, not its owner")
-    if ignored := gr.ignored_records(items):
+    if ignored := gr.ignored_records(items, maintainer):
         accounts = sorted({post.author or "no account" for post, _ in ignored})
         analysis.notes.append(
             f"{link(ignored[-1][0], 'review records')} from "
             f"{', '.join(f'`{account}`' for account in accounts)}, without write access, do not "
             f"count: {ignored[-1][1]}")
+    for sv in gr.open_source_objections(items, head):
+        who = f" by `{sv.reviewer}`" if sv.reviewer else ""
+        analysis.notes.append(
+            f"{link(sv.post, f'SOURCE {sv.decision}')}{who} at this head has no later "
+            "`SOURCE PASS` or `Supersedes:`")
     if at_head and approval is not None:
         if not approval.formal and not approval.reviewer:
             analysis.notes.append(
@@ -625,7 +633,7 @@ def bump_next_health(gh: gr.GitHub, now: datetime, *, fetch_log=None) -> dict:
 
 
 def build_report(gh: gr.GitHub, now: datetime, numbers: list[int] | None = None, jobs: int = 4,
-                 maintainer: str = gr.MAINTAINER, sleep=time.sleep, *,
+                 maintainer: str | Iterable[str] | None = None, sleep=time.sleep, *,
                  source_checks_only: bool = False, actions: bool = False) -> dict:
     pulls = gh.open_pulls()
     same_repo = [p for p in pulls
@@ -646,7 +654,8 @@ def build_report(gh: gr.GitHub, now: datetime, numbers: list[int] | None = None,
     drafts.sort(key=lambda p: p["number"])
     timelines = gr.parallel(lambda p: gh.timeline(p["number"]), scan + drafts, jobs)
     scan_events = {p["number"]: events for p, events in zip(scan, timelines)}
-    analyses = [analyze(p, scan_events[p["number"]], gh.can_write, maintainer) for p in scan]
+    analyses = [analyze(p, scan_events[p["number"]], gh.can_write, maintainer, repo=gh.repo)
+                for p in scan]
     draft_items = [(p, gr.posts(p, events)) for p, events in zip(drafts, timelines[len(scan):])]
     open_pulls = {p["number"]: p for p in pulls}
     scanned = {a.number: a for a in analyses}
@@ -899,7 +908,7 @@ def build_report(gh: gr.GitHub, now: datetime, numbers: list[int] | None = None,
     )
     if actions:
         report["actions"] = next_actions(gh, report, [a for a in analyses if not a.pr.get("draft")],
-                                         scan_events, now)
+                                         scan_events, now, pulls)
     return report
 
 
@@ -914,6 +923,7 @@ def action_status(gh: gr.GitHub, analyses: list[Analysis]) -> dict[int, dict]:
               query { nodes(ids: %s) { ... on PullRequest {
                 id state isDraft headRefOid baseRefName mergeable mergeQueueEntry { position }
                 commits(last: 1) { nodes { commit { oid committedDate
+                  checkSuites(first: 10) { nodes { conclusion } }
                   statusCheckRollup { contexts(first: 50) {
                     pageInfo { hasNextPage }
                     nodes { ... on CheckRun {
@@ -942,12 +952,46 @@ def action_status(gh: gr.GitHub, analyses: list[Analysis]) -> dict[int, dict]:
             if contexts and not contexts["pageInfo"]["hasNextPage"]:
                 status["ci"] = check_state(node)[0]
                 status["failed_other"] = failed_other_checks(node)
+            # A fork workflow awaiting approval can have no jobs and no check rollup.
+            suites = (commit.get("checkSuites") or {}).get("nodes") or []
+            if any(s and s.get("conclusion") == "ACTION_REQUIRED" for s in suites):
+                status["action_required"] = True
             result[a.number] = status
     return result
 
 
+def fork_ci_url(gh: gr.GitHub, a: Analysis, pulls: list[dict]) -> str | None:
+    """Confirm a suite hint against the latest Lean PR run. Fork runs can omit PR numbers."""
+    head = a.pr["head"]
+    repo = head.get("repo") or {}
+    if not repo.get("id") or not repo.get("fork") or repo["full_name"].lower() == gh.repo.lower():
+        return None
+    # Even --pr must account for other open PRs from this fork branch to different bases.
+    if any(p["number"] != a.number and p["head"]["ref"] == head["ref"]
+           and (p["head"].get("repo") or {}).get("id") == repo["id"] for p in pulls):
+        return None
+    try:
+        # Filtering by conclusion would hide a newer run that is already underway.
+        runs = gh.get_all(f"repos/{gh.repo}/actions/workflows/lean_action_ci.yml/runs"
+                          f"?event=pull_request&head_sha={a.head}&per_page=100", "workflow_runs")
+    except (gr.GitHubError, subprocess.TimeoutExpired) as error:
+        print(f"tender_report: fork CI unavailable for #{a.number}: {error}", file=sys.stderr)
+        return None
+    latest = max((r for r in runs if r.get("event") == "pull_request"
+                  and r.get("head_sha") == a.head and r.get("head_branch") == head["ref"]
+                  and (r.get("head_repository") or {}).get("id") == repo["id"]
+                  and r.get("created_at", "") >= a.pr["created_at"]),
+                 key=lambda r: r["run_number"], default=None)
+    if (not latest or latest.get("status") != "completed"
+            or latest.get("conclusion") != "action_required"):
+        return None
+    if latest.get("pull_requests") and {p["number"] for p in latest["pull_requests"]} != {a.number}:
+        return None
+    return latest.get("html_url")
+
+
 def next_actions(gh: gr.GitHub, report: dict, analyses: list[Analysis],
-                 events: dict[int, list[dict]], now: datetime) -> list[dict]:
+                 events: dict[int, list[dict]], now: datetime, pulls: list[dict]) -> list[dict]:
     """Choose one assignment per head. Preserve the full report as evidence, never enqueue."""
     statuses = action_status(gh, analyses)
     groups = {key: {e["number"]: e for e in report[key]} for key in (
@@ -959,6 +1003,9 @@ def next_actions(gh: gr.GitHub, report: dict, analyses: list[Analysis],
         status = statuses.get(n, {})
         ci = status.get("ci", "unknown")
         mergeable = status.get("mergeable", "UNKNOWN")
+        fork_ci = (fork_ci_url(gh, a, pulls) if status.get("action_required")
+                   and ci in {"pending", "unknown"} and not (a.queued or status.get("queued"))
+                   else None)
         claims = a.active_claims(now)
         holds = [h for h in a.holds if h.state(now) == "active"]
         waiting = groups["depends"].get(n, {}).get("waiting", [])
@@ -1012,6 +1059,8 @@ def next_actions(gh: gr.GitHub, report: dict, analyses: list[Analysis],
             action, owner = "Check dependency", "coordinator"
         elif a.other_approval and not a.at_head:
             action, owner = "Check review evidence", "coordinator"
+        elif fork_ci:
+            action, owner = "Inspect fork CI", "maintainer"
         elif n in groups["needs_check"] or n in groups["blocked"]:
             action, owner = "Inspect discussion", "coordinator"
         elif ci != "success" or mergeable != "MERGEABLE":
@@ -1024,9 +1073,12 @@ def next_actions(gh: gr.GitHub, report: dict, analyses: list[Analysis],
             action, owner = "Review", "non-author"
         else:
             action, owner = "Inspect discussion", "coordinator"
+        if fork_ci and action != "Inspect fork CI":
+            flags.append("Maintainer to inspect fork CI (action_required)")
         since = (request.post.when if request else gr.parse_time(status["committed"])
                  if status.get("committed") else None)
         rows.append({"number": n, "head": a.head, "title": a.pr["title"], "url": url,
+                     **({"fork_ci_url": fork_ci} if fork_ci else {}),
                      "action": action, "owner": owner, "author": author.author,
                      "author_can_write": author.writer, "ci": ci, "mergeable": mergeable,
                      "since": gr.fmt_time(since) if since else "",
@@ -1042,8 +1094,11 @@ def render_actions(report: dict) -> str:
            "| PR | Head | Next action | Owner | Author | Age | CI | Mergeability | Flags |",
            "|---|---|---|---|---|---|---|---|---|"]
     for e in report["actions"]:
+        ci = e["ci"]
+        if e.get("fork_ci_url"):
+            ci += f" · [fork CI requires action]({e['fork_ci_url']})"
         fields = [gr.short(e["head"]), e["action"], e["owner"], e["author"], e["age"],
-                  e["ci"], e["mergeable"], gr.excerpt(" / ".join(e["flags"]), 160)]
+                  ci, e["mergeable"], gr.excerpt(" / ".join(e["flags"]), 160)]
         out.append(f"| {pr_cell(e)} | " + " | ".join(map(gr.markdown_cell, fields)) + " |")
     return "\n".join(out)
 
@@ -1255,8 +1310,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     parser.add_argument("--jobs", type=int, default=4, help="concurrent API calls (default 4)")
     parser.add_argument("--repo", default=gr.REPO)
-    parser.add_argument("--maintainer", default=gr.MAINTAINER,
-                        help="login that `maintainer` names in HOLD lines")
+    parser.add_argument("--maintainer", default=None,
+                        help="login that `maintainer` names in HOLD lines (default: all MAINTAINERS)")
     parser.add_argument("--min-remaining", type=int, default=gr.MIN_REMAINING,
                         help="refuse to start below this many REST calls left")
     parser.add_argument("--share", action="store_true",

@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.Noise
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
@@ -481,26 +482,20 @@ theorem succProbability_ternaryPBSDecodeErrorGame_shift_eq_one {d q ℓ ℓ_ks n
 
 /-! ### 3. Closed Witnesses -/
 
-private def witTpSign (b : Bool) : ℤ := if b then 1 else -1
-
-private theorem abs_witTpSign_le (b : Bool) : |witTpSign b| ≤ (1 : ℤ) := by
-  cases b <;> decide
-
-private noncomputable def witTpBitLaw : PMF ℤ :=
-  (PMF.uniformOfFintype Bool).map witTpSign
+open NoiseWitness
 
 private noncomputable def witTpTernaryLaw : PMF (Fin 3 → ℤ) :=
   (PMF.uniformOfFintype Bool).map fun b => if b then ![1, -1, 0] else ![-1, 1, 0]
 
 private noncomputable def witTpPolyLaw : PMF (Negacyclic (ZMod (2 ^ 17)) 8) :=
   (PMF.pi fun _ : Fin 8 => PMF.uniformOfFintype Bool).map fun ω =>
-    castPoly (Negacyclic.ofCoeffs fun r => witTpSign (ω r))
+    castPoly (Negacyclic.ofCoeffs fun r => coinSign (ω r))
 
 private noncomputable def witTpBKLaw :=
-  bkErrLawOfCoeff (n := 3) (d := 8) (ℓ := 9) witTpSign (fun _ _ => PMF.uniformOfFintype Bool)
+  bkErrLawOfCoeff (n := 3) (d := 8) (ℓ := 9) coinSign (fun _ _ => PMF.uniformOfFintype Bool)
 
 private noncomputable def witTpKSKLaw : PMF (Fin 8 → Fin 9 → ℤ) :=
-  (PMF.pi fun _ : Fin 8 × Fin 9 => PMF.uniformOfFintype Bool).map fun ω j r => witTpSign (ω (j, r))
+  (PMF.pi fun _ : Fin 8 × Fin 9 => PMF.uniformOfFintype Bool).map fun ω j r => coinSign (ω (j, r))
 
 private def witTpLUT : ZMod (2 * 8) → ZMod (2 ^ 17) :=
   fun x =>
@@ -513,19 +508,15 @@ private theorem witTpTernary_supp {s : Fin 3 → ℤ} (h : s ∈ witTpTernaryLaw
   · exact ⟨fun i => by fin_cases i <;> decide, by decide⟩
   · exact ⟨fun i => by fin_cases i <;> decide, by decide⟩
 
-private theorem witTpBit_bd {e : ℤ} (h : e ∈ witTpBitLaw.support) : |e| ≤ (1 : ℤ) := by
-  obtain ⟨b, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact abs_witTpSign_le b
-
 private theorem witTpBK_bd {err} (h : err ∈ witTpBKLaw.support) (i : Fin 3) (j : Fin 9)
     (r : Fin 8) : |(err.1 i j).coeffs r| ≤ (1 : ℤ) ∧ |(err.2 i j).coeffs r| ≤ (1 : ℤ) := by
   obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact ⟨abs_witTpSign_le _, abs_witTpSign_le _⟩
+  exact ⟨abs_coinSign_le _, abs_coinSign_le _⟩
 
 private theorem witTpKSK_bd {err} (h : err ∈ witTpKSKLaw.support) (j : Fin 8) (r : Fin 9) :
     |err j r| ≤ (1 : ℤ) := by
   obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact abs_witTpSign_le _
+  exact abs_coinSign_le _
 
 private theorem witTpLUT_flat {tol : ℚ} (htol : tol < 3) {δ : ℤ} (hδ : |(δ : ℚ)| ≤ tol) :
     witTpLUT (12 + (δ : ZMod (2 * 8))) = witTpLUT 12 := by
@@ -572,26 +563,26 @@ private theorem witTp_tail_lt_one :
 -- proving BOTH `< 1` sub-Gaussian bound and exact `= 1` half-modulus shift failure.
 private example :
     ¬ Odd (2 ^ 17) ∧
-    (ternaryPBSDecodeErrorGame 2 2 witTpTernaryLaw witTpPolyLaw witTpBitLaw
+    (ternaryPBSDecodeErrorGame 2 2 witTpTernaryLaw witTpPolyLaw coinLaw
       witTpBKLaw witTpBKLaw witTpKSKLaw witTpLUT 12 (3 : ZMod 4)).succProbability < 1 ∧
     (ternaryPBSDecodeErrorGame 2 2 witTpTernaryLaw witTpPolyLaw
-      (witTpBitLaw.map (· + ((2 ^ 17 / 2 : ℕ) : ℤ)))
+      (coinLaw.map (· + ((2 ^ 17 / 2 : ℕ) : ℤ)))
       witTpBKLaw witTpBKLaw witTpKSKLaw witTpLUT 12 (3 : ZMod 4)).succProbability = 1 := by
   have hs0 : witTpTernaryLaw.toOuterMeasure
       {s | ¬ (IsTernarySecret s ∧ ternaryWeight s ≤ 2)} ≤ (0 : ℝ≥0) :=
     ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => witTpTernary_supp)
-  have hin0 : witTpBitLaw.toOuterMeasure {e | ¬ |e| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
-    ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => witTpBit_bd)
+  have hin0 : coinLaw.toOuterMeasure {e | ¬ |e| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
+    ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => abs_le_of_mem_coinLaw)
   have hneg : IsNegacyclicLUT 8 (2 ^ 17) witTpLUT := by
     dsimp only [IsNegacyclicLUT]
     decide
   refine ⟨fun ⟨t, ht⟩ => by omega, ?_, ?_⟩
   · have hle := succProbability_ternaryPBSDecodeErrorGame_le_of_subgaussian
       (d := 8) (q := 2 ^ 17) (ℓ := 9) (ℓ_ks := 9) (n := 3) (p := 4)
-      2 2 2 1 4 4 witTpTernaryLaw witTpPolyLaw witTpBitLaw
-      witTpSign (fun _ _ => PMF.uniformOfFintype Bool) 1
-      witTpSign (fun _ _ => PMF.uniformOfFintype Bool) 1
-      witTpSign (fun _ => PMF.uniformOfFintype Bool) 1
+      2 2 2 1 4 4 witTpTernaryLaw witTpPolyLaw coinLaw
+      coinSign (fun _ _ => PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ _ => PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ => PMF.uniformOfFintype Bool) 1
       witTpLUT 12 (3 : ZMod 4) 0 0
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -604,9 +595,9 @@ private example :
     exact hle.trans_lt witTp_tail_lt_one
   · exact succProbability_ternaryPBSDecodeErrorGame_shift_eq_one
       (d := 8) (q := 2 ^ 17) (ℓ := 9) (ℓ_ks := 9) (n := 3) (p := 4)
-      2 2 2 1 1 1 witTpTernaryLaw witTpPolyLaw witTpBitLaw witTpBKLaw witTpBKLaw witTpKSKLaw
+      2 2 2 1 1 1 witTpTernaryLaw witTpPolyLaw coinLaw witTpBKLaw witTpBKLaw witTpKSKLaw
       (by decide) (fun _ => by decide) (fun _ => by decide)
-      (fun _ => witTpTernary_supp) (fun _ => witTpBit_bd) (fun _ => witTpBK_bd)
+      (fun _ => witTpTernary_supp) (fun _ => abs_le_of_mem_coinLaw) (fun _ => witTpBK_bd)
       (fun _ => witTpBK_bd) (fun _ _ => witTpKSK_bd) witTpLUT hneg 12 (3 : ZMod 4) (by decide)
       (by decide) (fun _ hδ => witTpLUT_flat
         (by norm_num [show (12 : ZMod (2 * 8)).val = 12 by decide]) hδ)
@@ -625,7 +616,7 @@ private example (sIn₁ : PMF (Fin 3 → ℤ)) (sRLWE₁ : PMF (Negacyclic (ZMod
       (0 : ZMod 1)).succProbability = 0 ∧
     (ternaryPBSDecodeErrorGame 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ bk₀
       ksk₀ witTpLUT 12 (3 : ZMod 4)).succProbability = 0 ∧
-    (ternaryPBSDecodeErrorGame 2 2 witTpTernaryLaw witTpPolyLaw witTpBitLaw
+    (ternaryPBSDecodeErrorGame 2 2 witTpTernaryLaw witTpPolyLaw coinLaw
       (bkErrLawOfCoeff (ℓ := 9) (fun _ : Unit => (0 : ℤ)) (fun _ _ => PMF.pure ()))
       (bkErrLawOfCoeff (ℓ := 9) (fun _ : Unit => (0 : ℤ)) (fun _ _ => PMF.pure ()))
       ((PMF.pi fun _ : Fin 8 × Fin 9 => PMF.pure ()).map
@@ -662,7 +653,7 @@ private example (sIn₁ : PMF (Fin 3 → ℤ)) (sRLWE₁ : PMF (Negacyclic (ZMod
     (fun _ h => absurd rfl h)
   have hσ0 := succProbability_ternaryPBSDecodeErrorGame_le_of_subgaussian
     (d := 8) (q := 2 ^ 17) (ℓ := 9) (ℓ_ks := 9) (n := 3) (p := 4)
-    2 2 2 1 4 4 witTpTernaryLaw witTpPolyLaw witTpBitLaw
+    2 2 2 1 4 4 witTpTernaryLaw witTpPolyLaw coinLaw
     (fun _ : Unit => (0 : ℤ)) (fun _ _ => PMF.pure ()) 0
     (fun _ : Unit => (0 : ℤ)) (fun _ _ => PMF.pure ()) 0
     (fun _ : Unit => (0 : ℤ)) (fun _ => PMF.pure ()) 0
@@ -680,7 +671,7 @@ private example (sIn₁ : PMF (Fin 3 → ℤ)) (sRLWE₁ : PMF (Negacyclic (ZMod
     (fun _ _ hδ => witTpLUT_flat (by norm_num [show (12 : ZMod (2 * 8)).val = 12 by decide]) hδ)
     (fun _ => by decide) (fun _ => by decide)
     (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ => witTpTernary_supp)
-    (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ => witTpBit_bd)
+    (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ => abs_le_of_mem_coinLaw)
   exact ⟨le_antisymm (by simpa using hp1) zero_le, le_antisymm (by simpa using hn0) zero_le,
     by simpa using hσ0⟩
 

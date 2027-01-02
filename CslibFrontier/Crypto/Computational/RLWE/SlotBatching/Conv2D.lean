@@ -453,8 +453,7 @@ theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
   refine Negacyclic.abs_sum_coeffs_le Finset.univ _ i fun dc _ => ?_
   by_cases hact : dr.val < H ∧ dc.val < W
   · simp only [hact, and_self, ↓reduceIte]
-    have hcop : Nat.Coprime (5 ^ (dr.val * W + dc.val)) (2 ^ m) :=
-      (Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m
+    have hcop : Nat.Coprime (5 ^ (dr.val * W + dc.val)) (2 ^ m) := Nat.Coprime.pow _ _ (by norm_num)
     have hact0 : slotConv2DActiveCount H W kH kW ≠ 0 :=
       Nat.mul_ne_zero (by omega) (by omega)
     exact Negacyclic.abs_mul_coeffs_le (hmask dr dc hact)

@@ -28,15 +28,16 @@ with concrete zero-hypothesis non-vacuity witnesses:
    invoking `sum_coord_dist_eq_mul_prefixInverterTVError`) and an imperfect uniform inverter
    (`TV > 0` at `n = 2`).
 3. Concrete zero-hypothesis instantiations of `telescopingSampleCount_le`,
-   `telescoping_mult_approx_of_distInverter`, `telescoping_mult_approx_of_distInverter_le`,
-   `zeroProbApproximator_joint_success_ge`, `zeroProbApproximator_instance_fraction_ge`, and
-   `zeroProbApproximator_of_distInverter_le` at `n = 2`, `ε = 1 / 4`, `δ = 1 / 4`, `α = 3 / 2`,
-   `c = 1 / 2`.
+   `telescopingSampleCount_le_polySchedule`, `telescoping_mult_approx_of_distInverter`,
+   `telescoping_mult_approx_of_distInverter_le`, `zeroProbApproximator_joint_success_ge`,
+   `zeroProbApproximator_instance_fraction_ge`, and `zeroProbApproximator_of_distInverter_le` at
+   `n = 2`, `ε = 1 / 4`, `δ = 1 / 4`, `α = 3 / 2`, `c = 1 / 2`.
 4. Infinite-family asymptotic instantiations (`zeroProbApproximator_infOften_of_not_distOWPuzz`,
    `isPrefixDistOWPuzz_of_zeroProbApproximator_fail`,
-   `isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io`) on `xorBiasedEnsemble`, including a
-   zero-hypothesis witness that the exact inverter breaks `IsPrefixDistOWPuzzAgainst` and produces
-   an infinitely-often `D_θ(0^n)` approximator.
+   `isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io`) on `xorBiasedEnsemble` using the
+   explicit natural-coefficient polynomial schedule `xorPolySchedule` (`0 < xorPolySchedule lam`),
+   including both positive and negative quantifier-order separation witnesses on inverse-polynomial
+   error inverters `mixUnifInverter k`.
 -/
 
 public section
@@ -444,7 +445,9 @@ theorem witness_telescoping_and_zeroProbApproximator_n2 :
     (xorHide 2) (exactInverter (xorBiasedFamily 2)) (α := 3 / 2) (c := 1 / 2) (δ_hide := 0)
     (ε := 1 / 4) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
     (xorBiasedFamily_antiConcentrates (by omega)) (xorBiasedFamily_hasHiding 2) (by norm_num)
-    (by rw [htv0]; positivity)
+    le_rfl (by
+      rw [htv0]
+      positivity)
   have h6' : ApproximatesZeroProbAt (xorBiasedFamily 2)
       (zeroProbApproximator (xorHide 2) (exactInverter (xorBiasedFamily 2))
         (telescopingSampleCount 2 (1 / 4) (min (1 / 2) ((3 / 2) * (1 / 2) / 54))))
@@ -463,42 +466,47 @@ distributions `xorBiasedFamily (lam + 1)`. -/
   outLen_pos lam := Nat.succ_pos lam
   family lam := xorBiasedFamily (lam + 1)
 
+/-- Explicit strictly positive polynomial query schedule for `xorBiasedEnsemble` at
+`α = 3 / 2`, `c = 1 / 2`, `ε = 1 / 4`, `d_n = 1`: `1 + 382205952 * (lam + 1) ^ 5`. -/
+abbrev xorPolySchedule (lam : ℕ) : ℕ :=
+  telescopingPolySchedule 382205952 1 lam
+
+/-- `xorPolySchedule` dominates `telescopingSampleCount` on `xorBiasedEnsemble` for all `lam`. -/
+theorem xorPolySchedule_ge (lam : ℕ) :
+    telescopingSampleCount (xorBiasedEnsemble.outLen lam) (1 / 4)
+        (min (1 / 2) ((3 / 2) * (1 / 2) / 54)) ≤ xorPolySchedule lam :=
+  telescopingSampleCount_le_polySchedule (xorBiasedEnsemble.outLen_pos lam)
+    (by simp only [xorBiasedEnsemble, pow_one, le_refl]) (by norm_num) (by norm_num)
+    (by norm_num)
+
 /-- Concrete infinite-ensemble witness exercising `zeroProbApproximator_infOften_of_not_distOWPuzz`,
 `isPrefixDistOWPuzz_of_zeroProbApproximator_fail`, and
-`isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io` on `xorBiasedEnsemble`. -/
+`isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io` on `xorBiasedEnsemble` with the explicit
+strictly positive polynomial schedule `xorPolySchedule` and explicit TV-error exponent `4`. -/
 theorem witness_asymptotic_ensemble :
-    (∃ m : ℕ → ℕ,
-      (∀ lam, (m lam : ℝ) ≤
-        1 + 64 * (((lam + 1 : ℕ) ^ 1 : ℕ) : ℝ) ^ 5 /
-          ((1 / 4 : ℝ) ^ 2 * (min (1 / 2) ((3 / 2) * (1 / 2) / 54)) ^ 3)) ∧
+    (∀ lam, 0 < xorPolySchedule lam) ∧
+    (∀ N : ℕ, ∃ lam, N ≤ lam ∧
+      ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
+        (zeroProbApproximator (xorHide (lam + 1))
+          (exactInverter (xorBiasedEnsemble.family lam)) (xorPolySchedule lam))
+        (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) ∧
+    (∀ (A : ∀ lam, KeyedPrefixPuzzle (xorBiasedEnsemble.Key lam)
+        (xorBiasedEnsemble.outLen lam) → PMF Bool),
+      (∃ N : ℕ, ∀ lam, N ≤ lam →
+        ¬ ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
+            (zeroProbApproximator (xorHide (lam + 1)) (A lam) (xorPolySchedule lam))
+            (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) →
+      IsPrefixDistOWPuzzAgainst xorBiasedEnsemble 4 A) ∧
+    (∀ (A : ∀ lam, KeyedPrefixPuzzle (xorBiasedEnsemble.Key lam)
+        (xorBiasedEnsemble.outLen lam) → PMF Bool),
+      (∀ N : ℕ, ∃ lam, N ≤ lam ∧
+        ¬ ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
+            (zeroProbApproximator (xorHide (lam + 1)) (A lam) (xorPolySchedule lam))
+            (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) →
       ∀ N : ℕ, ∃ lam, N ≤ lam ∧
-        ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
-          (zeroProbApproximator (xorHide (lam + 1))
-            (exactInverter (xorBiasedEnsemble.family lam)) (m lam))
-          (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) ∧
-    (∃ (d : ℕ) (m : ℕ → ℕ),
-      ∀ (A : ∀ lam, KeyedPrefixPuzzle (xorBiasedEnsemble.Key lam)
-          (xorBiasedEnsemble.outLen lam) → PMF Bool),
-        (∃ N : ℕ, ∀ lam, N ≤ lam →
-          ¬ ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
-              (zeroProbApproximator (xorHide (lam + 1)) (A lam) (m lam))
-              (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) →
-        (∃ N' : ℕ, ∀ lam, N' ≤ lam →
-          1 / ((lam + 1 : ℝ) ^ d) <
-            prefixInverterTVError (xorBiasedEnsemble.family lam)
-              (xorBiasedEnsemble.outLen_pos lam) (A lam)) ∧
-        IsPrefixDistOWPuzzAgainst xorBiasedEnsemble A) ∧
-    (∃ (d : ℕ) (m : ℕ → ℕ),
-      ∀ (A : ∀ lam, KeyedPrefixPuzzle (xorBiasedEnsemble.Key lam)
-          (xorBiasedEnsemble.outLen lam) → PMF Bool),
-        (∀ N : ℕ, ∃ lam, N ≤ lam ∧
-          ¬ ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
-              (zeroProbApproximator (xorHide (lam + 1)) (A lam) (m lam))
-              (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) →
-        ∀ N : ℕ, ∃ lam, N ≤ lam ∧
-          1 / ((lam + 1 : ℝ) ^ d) <
-            prefixInverterTVError (xorBiasedEnsemble.family lam)
-              (xorBiasedEnsemble.outLen_pos lam) (A lam)) := by
+        1 / ((lam + 1 : ℝ) ^ 4) <
+          prefixInverterTVError (xorBiasedEnsemble.family lam)
+            (xorBiasedEnsemble.outLen_pos lam) (A lam)) := by
   have hout : ∀ lam, xorBiasedEnsemble.outLen lam ≤ (lam + 1) ^ 1 := fun lam => by
     simp only [xorBiasedEnsemble, pow_one, le_refl]
   have hac : ∀ lam, AntiConcentrates (xorBiasedEnsemble.family lam) (3 / 2) (1 / 2) :=
@@ -506,26 +514,247 @@ theorem witness_asymptotic_ensemble :
   have hhide : ∀ lam, HasHiding (xorBiasedEnsemble.family lam) (xorHide (lam + 1)) 0 :=
     fun lam => xorBiasedFamily_hasHiding (lam + 1)
   have hδ : ∀ lam, 0 ≤ lam → (0 : ℝ) ≤ (1 / 2 : ℝ) / 18 := fun _ _ => by norm_num
-  obtain ⟨m1, hm1_bd, hm1_app⟩ := zeroProbApproximator_infOften_of_not_distOWPuzz
+  have h1 := zeroProbApproximator_infOften_of_not_distOWPuzz
     xorBiasedEnsemble (fun lam => xorHide (lam + 1)) (fun _ => 0)
     (d_n := 1) (N_hide := 0) (α := 3 / 2) (c := 1 / 2) (ε := 1 / 4)
     hout (by norm_num) (by norm_num) (by norm_num) (by norm_num) hac hhide hδ
-  have hnot_ow : ¬ IsPrefixDistOWPuzzAgainst xorBiasedEnsemble
+    xorPolySchedule xorPolySchedule_ge
+  have hnot_ow : ¬ IsPrefixDistOWPuzzAgainst xorBiasedEnsemble 4
       (fun lam => exactInverter (xorBiasedEnsemble.family lam)) := by
-    rintro ⟨d, N, hN⟩
+    rintro ⟨N, hN⟩
     have hlt := hN N le_rfl
     rw [prefixInverterTVError_exactInverter] at hlt
-    have hpos : (0 : ℝ) < 1 / ((N + 1 : ℝ) ^ d) := by positivity
+    have hpos : (0 : ℝ) < 1 / ((N + 1 : ℝ) ^ 4) := by positivity
     linarith
-  obtain ⟨d2, m2, _, hm2⟩ := isPrefixDistOWPuzz_of_zeroProbApproximator_fail
+  have h2 := isPrefixDistOWPuzz_of_zeroProbApproximator_fail
     xorBiasedEnsemble (fun lam => xorHide (lam + 1)) (fun _ => 0)
     (d_n := 1) (N_hide := 0) (α := 3 / 2) (c := 1 / 2) (ε := 1 / 4)
     hout (by norm_num) (by norm_num) (by norm_num) (by norm_num) hac hhide hδ
-  obtain ⟨d3, m3, _, hm3⟩ := isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io
+    xorPolySchedule xorPolySchedule_ge
+  have h3 := isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io
     xorBiasedEnsemble (fun lam => xorHide (lam + 1)) (fun _ => 0)
     (d_n := 1) (N_hide := 0) (α := 3 / 2) (c := 1 / 2) (ε := 1 / 4)
     hout (by norm_num) (by norm_num) (by norm_num) (by norm_num) hac hhide hδ
-  exact ⟨⟨m1, hm1_bd, hm1_app (fun lam => exactInverter (xorBiasedEnsemble.family lam)) hnot_ow⟩,
-    ⟨d2, m2, hm2⟩, ⟨d3, m3, hm3⟩⟩
+    xorPolySchedule xorPolySchedule_ge
+  exact ⟨fun _ => Nat.add_pos_left Nat.zero_lt_one _,
+    h1 (fun lam => exactInverter (xorBiasedEnsemble.family lam)) hnot_ow, h2, h3⟩
+
+/-! ### 5. Quantifier-Order Separation and Inverse-Polynomial Inverter Witnesses -/
+
+private noncomputable def mixCoin (w : ℝ) (hw0 : 0 ≤ w) (hw1 : w ≤ 1) : PMF Bool :=
+  PMF.ofFintype (fun b => if b then ENNReal.ofReal w else ENNReal.ofReal (1 - w)) <| by
+    rw [Fintype.sum_bool]
+    simp only [↓reduceIte, Bool.false_eq_true]
+    rw [← ENNReal.ofReal_add hw0 (sub_nonneg.mpr hw1)]
+    norm_num
+
+private theorem dist_mixCoin_uniform (p : PMF Bool) {w : ℝ} (hw0 : 0 ≤ w) (hw1 : w ≤ 1) :
+    dist p ((mixCoin w hw0 hw1).bind fun b => if b then PMF.uniformOfFintype Bool else p) =
+      w * dist p (PMF.uniformOfFintype Bool) := by
+  rw [PMF.dist_bool, PMF.dist_bool, PMF.bind_apply_toReal, Fintype.sum_bool]
+  simp only [↓reduceIte, Bool.false_eq_true, mixCoin, PMF.ofFintype_apply,
+    ENNReal.toReal_ofReal hw0, ENNReal.toReal_ofReal (sub_nonneg.mpr hw1),
+    PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat, ENNReal.toReal_inv,
+    ENNReal.toReal_ofNat]
+  rw [show (p true).toReal - (w * 2⁻¹ + (1 - w) * (p true).toReal) =
+      w * ((p true).toReal - 2⁻¹) by ring, abs_mul, abs_of_nonneg hw0]
+
+private noncomputable def xorBitDist {n : ℕ} (s : BitString n) (i : Fin n) : PMF Bool :=
+  (if i.val = 0 then biasedCoin34 else PMF.uniformOfFintype Bool).map fun b => xor b (s i)
+
+private theorem xorBiasedFamily_sample_eq_pi {n : ℕ} (s : BitString n) :
+    (xorBiasedFamily n).sample s = PMF.pi (xorBitDist s) := by
+  ext y
+  rw [xorBiasedFamily_sample_apply, baseDist, PMF.pi_apply, PMF.pi_apply]
+  refine Finset.prod_congr rfl fun i _ => ?_
+  rw [xorBitDist, PMF.map_apply, tsum_eq_single (xor (y i) (s i))]
+  · cases hy : y i <;> cases hs : s i <;> simp [xorMask, hy, hs]
+  · intro b hb
+    have hne : y i ≠ xor b (s i) := by cases hy : y i <;> cases b <;> cases hs : s i <;> simp_all
+    simp only [hne, ↓reduceIte]
+
+private theorem prefixBitJoint_pi_cross {n : ℕ} (f : Fin n → PMF Bool) (i : Fin n)
+    (pref : BitString i.val) (b b' : Bool) :
+    prefixBitJoint (PMF.pi f) i (pref, b') * f i b =
+      prefixBitJoint (PMF.pi f) i (pref, b) * f i b' := by
+  by_cases hbb : b' = b
+  · rw [hbb]
+  · have hb' : b' = !b := by cases b <;> cases b' <;> simp_all
+    subst hb'
+    let swap : BitString n → BitString n := fun x => Function.update x i (!x i)
+    have hinv : Function.Involutive swap := fun x => by
+      funext j
+      by_cases hj : j = i <;> simp [swap, hj]
+    have hpref : ∀ x, bitPrefix i.isLt.le (swap x) = bitPrefix i.isLt.le x := fun x => by
+      funext j
+      have hne : Fin.castLE i.isLt.le j ≠ i := fun h => Nat.ne_of_lt j.isLt (congrArg Fin.val h)
+      simp [bitPrefix, swap, hne]
+    simp only [prefixBitJoint, PMF.map_apply, tsum_fintype, Finset.sum_mul]
+    refine Finset.sum_equiv (hinv.toPerm swap) (fun _ => by simp) fun x _ => ?_
+    have hsw : swap x i = !x i := Function.update_self i (!x i) x
+    have hupd : PMF.pi f (swap x) * f i (x i) = PMF.pi f x * f i (!x i) := by
+      rw [PMF.pi_apply, PMF.pi_apply, ← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ i),
+        ← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ i),
+        show ∏ j ∈ Finset.univ.erase i, f j (swap x j) = ∏ j ∈ Finset.univ.erase i, f j (x j) from
+          Finset.prod_congr rfl fun j hj => by simp [swap, (Finset.mem_erase.mp hj).1], hsw]
+      ring
+    simp only [Function.Involutive.coe_toPerm, hpref, hsw, Prod.mk.injEq]
+    by_cases h : pref = bitPrefix i.isLt.le x ∧ b = !x i
+    · simp only [h.1, h.2, Bool.not_not, and_self, ↓reduceIte]
+      exact hupd.symm
+    · have h1 : ¬ (pref = bitPrefix i.isLt.le x ∧ (!b) = x i) := fun ⟨hp, hx⟩ =>
+        h ⟨hp, by rw [← hx, Bool.not_not]⟩
+      simp only [h, h1, ↓reduceIte, zero_mul]
+
+private theorem condBitDist_pi_of_pos {n : ℕ} (f : Fin n → PMF Bool) (hf : ∀ i b, f i b ≠ 0)
+    (i : Fin n) (pref : BitString i.val) :
+    condBitDist (PMF.pi f) i pref = f i := by
+  let S : Bool → ℝ≥0∞ := fun b => prefixBitJoint (PMF.pi f) i (pref, b)
+  have hmarg_eq : ((prefixBitJoint (PMF.pi f) i).map Prod.fst) pref = S true + S false := by
+    rw [PMF.map_apply, tsum_fintype, Fintype.sum_prod_type, Finset.sum_eq_single pref
+      (fun u _ hu => Finset.sum_eq_zero fun _ _ => by simp [Ne.symm hu]) (by simp),
+      Fintype.sum_bool]
+    simp [S]
+  have hmarg_ne0 : ((prefixBitJoint (PMF.pi f) i).map Prod.fst) pref ≠ 0 := by
+    let x₀ : BitString n := fun j => if h : j.val < i.val then pref ⟨j.val, h⟩ else false
+    have hpx : bitPrefix i.isLt.le x₀ = pref :=
+      funext fun j => by simp only [bitPrefix, x₀, Fin.val_castLE, j.isLt, ↓reduceDIte, Fin.eta]
+    have hpos : S (x₀ i) ≠ 0 := fun hz => by
+      have hzero : ∀ y : BitString n,
+          pref = bitPrefix i.isLt.le y → x₀ i = y i → ∏ j, f j (y j) = 0 := by
+        simpa [S, prefixBitJoint, PMF.map_apply, tsum_fintype] using hz
+      exact Finset.prod_ne_zero_iff.mpr (fun j _ => hf j (x₀ j)) (hzero x₀ hpx.symm rfl)
+    rw [hmarg_eq]
+    cases hx' : x₀ i <;> simp_all
+  have hfi_sum : f i true + f i false = 1 := by
+    simpa [tsum_fintype, Fintype.sum_bool] using (f i).tsum_coe
+  ext b
+  rw [condBitDist, PMF.conditionalSnd_apply _ _ ((PMF.mem_support_iff _ _).mpr hmarg_ne0), hmarg_eq]
+  change S b / (S true + S false) = f i b
+  have hsum : (S true + S false) * f i b = S b := by
+    rw [add_mul, prefixBitJoint_pi_cross f i pref b true, prefixBitJoint_pi_cross f i pref b false,
+      ← mul_add, hfi_sum, mul_one]
+  rw [← hsum, ENNReal.div_eq_inv_mul, ← mul_assoc,
+    ENNReal.inv_mul_cancel (hmarg_eq ▸ hmarg_ne0) (hmarg_eq ▸ PMF.apply_ne_top _ _), one_mul]
+
+private theorem dist_xorBitDist_uniform {n : ℕ} (s : BitString n) (i : Fin n) :
+    dist (xorBitDist s i) (PMF.uniformOfFintype Bool) = if i.val = 0 then 1 / 4 else 0 := by
+  rw [PMF.dist_bool, xorBitDist, PMF.map_apply, tsum_eq_single (!s i)]
+  · have hxor : xor (!s i) (s i) = true := by cases s i <;> rfl
+    simp only [hxor, ↓reduceIte, PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat,
+      ENNReal.toReal_inv, ENNReal.toReal_ofNat]
+    by_cases hi : i.val = 0 <;> cases hsi : s i <;>
+      simp only [hi, ↓reduceIte, Bool.not_false, Bool.not_true, biasedCoin34_true_toReal,
+        biasedCoin34_false_toReal, PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat,
+        ENNReal.toReal_inv, ENNReal.toReal_ofNat] <;>
+      norm_num
+  · intro b hb
+    have hne : true ≠ xor b (s i) := by cases b <;> cases hsi : s i <;> simp_all
+    simp only [hne, ↓reduceIte]
+
+/-- Inverse-polynomial-error prefix inverter family `A_k` on `xorBiasedEnsemble`: mixes
+`exactInverter` with weight `1 - (lam + 1)^(-k)` and `PMF.uniformOfFintype Bool` with weight
+`(lam + 1)^(-k)`, achieving exact TV error `1 / (4 * (lam + 1)^(k + 1))`. -/
+noncomputable def mixUnifInverter (k lam : ℕ)
+    (p : KeyedPrefixPuzzle (xorBiasedEnsemble.Key lam) (xorBiasedEnsemble.outLen lam)) :
+    PMF Bool :=
+  have hw0 : 0 ≤ (1 : ℝ) / ((lam + 1 : ℝ) ^ k) := by positivity
+  have hw1 : (1 : ℝ) / ((lam + 1 : ℝ) ^ k) ≤ 1 := by
+    rw [div_le_one (by positivity)]
+    exact one_le_pow₀ (by linarith [Nat.cast_nonneg (α := ℝ) lam])
+  (mixCoin (1 / ((lam + 1 : ℝ) ^ k)) hw0 hw1).bind fun b =>
+    if b then PMF.uniformOfFintype Bool else exactInverter (xorBiasedEnsemble.family lam) p
+
+private theorem prefixInverterTVError_mixUnifInverter (k lam : ℕ) :
+    prefixInverterTVError (xorBiasedEnsemble.family lam) (xorBiasedEnsemble.outLen_pos lam)
+        (mixUnifInverter k lam) = 1 / (4 * (lam + 1 : ℝ) ^ (k + 1)) := by
+  have hsum := sum_coord_dist_eq_mul_prefixInverterTVError (xorBiasedEnsemble.family lam)
+    (xorBiasedEnsemble.outLen_pos lam) (mixUnifInverter k lam)
+  have hpos_bit : ∀ (s : BitString (lam + 1)) (i : Fin (lam + 1)) (b : Bool),
+      xorBitDist s i b ≠ 0 := fun s i b => by
+    rw [xorBitDist, PMF.map_apply, tsum_eq_single (xor b (s i))]
+    · have hxor : xor (xor b (s i)) (s i) = b := by cases b <;> cases s i <;> rfl
+      simp only [hxor, ↓reduceIte]
+      by_cases hi : i.val = 0
+      · simp only [hi, ↓reduceIte]
+        cases xor b (s i) <;> simp [biasedCoin34, PMF.ofFintype_apply]
+      · simp [hi, PMF.uniformOfFintype_apply]
+    · intro c hc
+      have hne : b ≠ xor c (s i) := by cases b <;> cases c <;> cases hsi : s i <;> simp_all
+      simp only [hne, ↓reduceIte]
+  have hcoord : ∀ (θ : xorBiasedEnsemble.Key lam) (x : BitString (xorBiasedEnsemble.outLen lam)),
+      (∑ i : Fin (xorBiasedEnsemble.outLen lam),
+        dist (condBitDist ((xorBiasedEnsemble.family lam).sample θ) i (bitPrefix i.isLt.le x))
+          (mixUnifInverter k lam ⟨θ, i, bitPrefix i.isLt.le x⟩)) =
+      1 / (4 * (lam + 1 : ℝ) ^ k) := fun s x => by
+    have hterm : ∀ i : Fin (xorBiasedEnsemble.outLen lam),
+        dist (condBitDist ((xorBiasedEnsemble.family lam).sample s) i (bitPrefix i.isLt.le x))
+          (mixUnifInverter k lam ⟨s, i, bitPrefix i.isLt.le x⟩) =
+        if i.val = 0 then 1 / (4 * (lam + 1 : ℝ) ^ k) else 0 := fun i => by
+      dsimp only [mixUnifInverter, exactInverter, xorBiasedEnsemble]
+      rw [dist_mixCoin_uniform, xorBiasedFamily_sample_eq_pi s,
+        condBitDist_pi_of_pos (xorBitDist s) (hpos_bit s) i _, dist_xorBitDist_uniform s i]
+      split_ifs <;> ring
+    simp_rw [hterm]
+    let i0 : Fin (xorBiasedEnsemble.outLen lam) := ⟨0, xorBiasedEnsemble.outLen_pos lam⟩
+    rw [Finset.sum_eq_single i0
+      (fun i _ hi => ite_eq_right (by simpa [i0] using Fin.val_ne_of_ne hi)) (by simp)]
+    simp only [i0, ↓reduceIte]
+  simp_rw [hcoord, ← Finset.sum_mul, PMF.sum_toReal, one_mul] at hsum
+  rw [← Finset.sum_mul, PMF.sum_toReal, one_mul] at hsum
+  have hLpos : (lam + 1 : ℝ) ≠ 0 := by positivity
+  apply mul_left_cancel₀ hLpos
+  rw [show (lam + 1 : ℝ) * prefixInverterTVError (xorBiasedEnsemble.family lam)
+      (xorBiasedEnsemble.outLen_pos lam) (mixUnifInverter k lam) = 1 / (4 * (lam + 1 : ℝ) ^ k) by
+        simpa only [xorBiasedEnsemble, Nat.cast_add, Nat.cast_one] using hsum.symm, pow_succ]
+  field_simp [hLpos]
+
+/-- Positive and negative quantifier-order witnesses on `xorBiasedEnsemble`:
+1. For every `d`, `mixUnifInverter d` fails `IsPrefixDistOWPuzzAgainst xorBiasedEnsemble d`
+   (negative witness) while satisfying `IsPrefixDistOWPuzzAgainst xorBiasedEnsemble (d + 3)`
+   (separating exponent `d` from `d + 3` and witnessing why `d` must be quantified before `A`).
+2. Applying `zeroProbApproximator_infOften_of_not_distOWPuzz` to the strictly positive
+   inverse-polynomial-error inverter `mixUnifInverter 4` yields an infinitely-often `D_θ(0^n)`
+   approximator under the explicit polynomial schedule `xorPolySchedule`. -/
+theorem witness_quantifier_separation_and_poly_inverter :
+    (∀ d : ℕ, ¬ IsPrefixDistOWPuzzAgainst xorBiasedEnsemble d (mixUnifInverter d)) ∧
+    (∀ d : ℕ, IsPrefixDistOWPuzzAgainst xorBiasedEnsemble (d + 3) (mixUnifInverter d)) ∧
+    (∀ N : ℕ, ∃ lam, N ≤ lam ∧
+      ApproximatesZeroProbAt (xorBiasedEnsemble.family lam)
+        (zeroProbApproximator (xorHide (lam + 1)) (mixUnifInverter 4 lam) (xorPolySchedule lam))
+        (1 / 4) (1 / 3) (2 * (1 / 2) / 3)) := by
+  have hneg : ∀ d : ℕ, ¬ IsPrefixDistOWPuzzAgainst xorBiasedEnsemble d (mixUnifInverter d) := by
+    intro d ⟨N, hN⟩
+    have hlt := hN N le_rfl
+    rw [prefixInverterTVError_mixUnifInverter] at hlt
+    have hle : 1 / (4 * (N + 1 : ℝ) ^ (d + 1)) ≤ 1 / ((N + 1 : ℝ) ^ d) := by
+      refine one_div_le_one_div_of_le (by positivity) ?_
+      rw [pow_succ]
+      nlinarith [pow_nonneg (by positivity : (0 : ℝ) ≤ N + 1) d, Nat.cast_nonneg (α := ℝ) N]
+    linarith
+  have hpos : ∀ d : ℕ, IsPrefixDistOWPuzzAgainst xorBiasedEnsemble (d + 3) (mixUnifInverter d) := by
+    intro d
+    refine ⟨2, fun lam hlam => ?_⟩
+    rw [prefixInverterTVError_mixUnifInverter]
+    refine one_div_lt_one_div_of_lt (by positivity) ?_
+    have h3 : (3 : ℝ) ≤ (lam + 1 : ℝ) := by exact_mod_cast (by omega : 3 ≤ lam + 1)
+    have h9 : (9 : ℝ) ≤ (lam + 1 : ℝ) ^ 2 := by nlinarith
+    have hpow : (lam + 1 : ℝ) ^ (d + 3) = (lam + 1 : ℝ) ^ (d + 1) * (lam + 1 : ℝ) ^ 2 := by
+      rw [← pow_add]
+    rw [hpow]
+    nlinarith [pow_pos (by positivity : (0 : ℝ) < lam + 1) (d + 1)]
+  have hout : ∀ lam, xorBiasedEnsemble.outLen lam ≤ (lam + 1) ^ 1 := fun lam => by
+    simp only [xorBiasedEnsemble, pow_one, le_refl]
+  have hac : ∀ lam, AntiConcentrates (xorBiasedEnsemble.family lam) (3 / 2) (1 / 2) :=
+    fun lam => xorBiasedFamily_antiConcentrates (Nat.succ_pos lam)
+  have hhide : ∀ lam, HasHiding (xorBiasedEnsemble.family lam) (xorHide (lam + 1)) 0 :=
+    fun lam => xorBiasedFamily_hasHiding (lam + 1)
+  have hδ : ∀ lam, 0 ≤ lam → (0 : ℝ) ≤ (1 / 2 : ℝ) / 18 := fun _ _ => by norm_num
+  have hinf := zeroProbApproximator_infOften_of_not_distOWPuzz
+    xorBiasedEnsemble (fun lam => xorHide (lam + 1)) (fun _ => 0)
+    (d_n := 1) (N_hide := 0) (α := 3 / 2) (c := 1 / 2) (ε := 1 / 4)
+    hout (by norm_num) (by norm_num) (by norm_num) (by norm_num) hac hhide hδ
+    xorPolySchedule xorPolySchedule_ge
+  exact ⟨hneg, hpos, hinf (mixUnifInverter 4) (hneg 4)⟩
 
 end CslibFrontierTests.Crypto.Quantum.Microcrypt.SamplingOWPuzzCore

@@ -155,11 +155,11 @@ public theorem transformsTapesAt_streamLoop_encoded_after_of_round {α : Type u}
     (round : MultiTapeTM K Bool SR)
     (roundSpec : ∀ (x : List Bool) (p₀ : Fin (x.length + 2)) (hp₀ : p₀.val ≠ 0)
       (v : List Bool) {emit next : List Bool} {tE sE tN sN : ℕ},
-      TransformsTapes E
+      TransformsInSpace E
         (fun _ ws => ws = Function.update (fun _ => []) V
           (v ++ (r.read r.q₀ (x.drop (p₀.val - 1))).1))
         (fun _ ws ws' em => ws' = ws ∧ em = emit) tE sE →
-      TransformsTapes Nm
+      TransformsInSpace Nm
         (fun _ ws => ws = Function.update (fun _ => []) V
           (v ++ (r.read r.q₀ (x.drop (p₀.val - 1))).1))
         (fun _ ws ws' em => ws' = Function.update ws N next ∧ em = []) tN sN →
@@ -179,10 +179,10 @@ public theorem transformsTapesAt_streamLoop_encoded_after_of_round {α : Type u}
     (hread : ∀ a rest, r.read r.q₀ (tok a ++ rest) = (encA a, (tok a).length))
     (pre : List Bool) (s : σ) (l : List α) (next : σ × α → σ) (emit : σ × α → List Bool)
     {tE sE tN sN : σ × α → ℕ}
-    (hE : ∀ p, TransformsTapes E
+    (hE : ∀ p, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (encProd encS encA p))
       (fun _ ws ws' em => ws' = ws ∧ em = emit p) (tE p) (sE p))
-    (hN : ∀ p, TransformsTapes Nm
+    (hN : ∀ p, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (encProd encS encA p))
       (fun _ ws ws' em => ws' = Function.update ws N (delimit (encS (next p))) ∧ em = [])
       (tN p) (sN p))
@@ -224,13 +224,13 @@ public theorem transformsTapesAt_streamLoop_encoded_after_of_round {α : Type u}
     -- vendored: crei's `drop_flatten_take` is `List.drop_flatten_take` here
     rw [List.drop_flatten_take toks hj]
     simp [toks, hcont j (by omega), hread]
-  have hE' : ∀ j < toks.length, TransformsTapes E
+  have hE' : ∀ j < toks.length, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (delimit (encS (st j)) ++ cont j))
       (fun _ ws ws' em => ws' = ws ∧ em = es j) (lift tE j) (lift sE j) := by
     intro j hj
     have hj' : j < l.length := by omega
     simpa [encProd_apply, hcont j hj', es, List.getElem?_eq_getElem hj', lift] using hE (st j, l[j])
-  have hN' : ∀ j < toks.length, TransformsTapes Nm
+  have hN' : ∀ j < toks.length, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (delimit (encS (st j)) ++ cont j))
       (fun _ ws ws' em => ws' = Function.update ws N (delimit (encS (st (j + 1)))) ∧ em = [])
       (lift tN j) (lift sN j) := by
@@ -278,10 +278,10 @@ public theorem transformsTapesAt_streamLoop_encoded_after {α : Type u} {σ : Ty
     (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N ≠ F)
     (pre : List Bool) (s : σ) (l : List α) (next : σ × α → σ) (emit : σ × α → List Bool)
     {tE sE tN sN : σ × α → ℕ}
-    (hE : ∀ p, TransformsTapes E
+    (hE : ∀ p, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (encProd encS encA p))
       (fun _ ws ws' em => ws' = ws ∧ em = emit p) (tE p) (sE p))
-    (hN : ∀ p, TransformsTapes Nm
+    (hN : ∀ p, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (encProd encS encA p))
       (fun _ ws ws' em => ws' = Function.update ws N (delimit (encS (next p))) ∧ em = [])
       (tN p) (sN p))
@@ -322,10 +322,10 @@ public theorem transformsTapesAt_streamLoop_encoded {α : Type u} {σ : Type v}
     (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N ≠ F)
     (s : σ) (l : List α) (next : σ × α → σ) (emit : σ × α → List Bool)
     {tE sE tN sN : σ × α → ℕ}
-    (hE : ∀ p, TransformsTapes E
+    (hE : ∀ p, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (encProd encS encA p))
       (fun _ ws ws' em => ws' = ws ∧ em = emit p) (tE p) (sE p))
-    (hN : ∀ p, TransformsTapes Nm
+    (hN : ∀ p, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (encProd encS encA p))
       (fun _ ws ws' em => ws' = Function.update ws N (delimit (encS (next p))) ∧ em = [])
       (tN p) (sN p))
@@ -460,11 +460,11 @@ public theorem ComputableInTimeAndSpace.streamFold_sum_after {α : Type u} {σ :
   let F : Fin (M + 3) := ⟨M + 2, by omega⟩
   have ⟨hVN, hVF, hNF⟩ : V ≠ N ∧ V ≠ F ∧ N ≠ F := by simp [V, N, F, Fin.ext_iff]
   obtain ⟨eI, heI⟩ := Fin.exists_embedding_eq (K := M + 3) (by omega) (Fin.last kI) V
-  obtain ⟨eE, hE⟩ := TransformsTapes.exists_extendTapes_self (K := M + 3)
+  obtain ⟨eE, hE⟩ := TransformsInSpace.exists_extendTapes_self (K := M + 3)
     (tmE.inputFromWord true) (by omega) V fun a => (htmE a).inputFromWord true
-  obtain ⟨eN, hN⟩ := TransformsTapes.exists_extendTapes_pair (K := M + 3)
+  obtain ⟨eN, hN⟩ := TransformsInSpace.exists_extendTapes_pair (K := M + 3)
     (tmN.onWords true) (by simp [Fin.ext_iff]) (by omega) hVN fun a => (htmN a).onWords true
-  obtain ⟨eF, hF⟩ := TransformsTapes.exists_extendTapes_self (K := M + 3)
+  obtain ⟨eF, hF⟩ := TransformsInSpace.exists_extendTapes_self (K := M + 3)
     (tmF.inputFromWord true) (by omega) V fun a => (htmF a).inputFromWord true
   let timeFactor := cn + cf + 80
   let spaceFactor := 2 * (M + 3) * (cn + 14 * M + 95) + cf + 10 * M + 64

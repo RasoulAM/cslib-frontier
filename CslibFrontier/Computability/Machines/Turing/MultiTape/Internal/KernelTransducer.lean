@@ -151,7 +151,8 @@ public theorem computesInTimeAndSpace_toTM (input : List Symbol) :
 public theorem computesTidily (input : List Symbol) :
     (τ.toTM.seq (rewindInput Symbol)).ComputesTidilyInTimeAndSpace input (τ.run τ.q₀ input)
       (4 * input.length + 8) 0 :=
-  TransformsTapes.mono (τ.computesInTimeAndSpace_toTM input).computesTidily_seq_rewindInput
+  ComputesTidilyInTimeAndSpace.mono
+    (τ.computesInTimeAndSpace_toTM input).computesTidily_seq_rewindInput
     (by omega) le_rfl
 
 /-- The rewound witness, with its original clock and zero workspace. -/

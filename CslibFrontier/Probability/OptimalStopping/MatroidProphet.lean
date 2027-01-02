@@ -7,10 +7,12 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Combinatorics.Matroid.Uniform
 public import CslibFrontier.Probability.IID.Fintype
 public import CslibFrontier.Probability.OptimalStopping.Prophet
 public import Mathlib.Combinatorics.Matroid.Basic
 public import Mathlib.Combinatorics.Matroid.Minor.Contract
+import CslibFrontier.Foundations.Combinatorics.Matroid.Exchange
 import CslibFrontier.Probability.OptimalStopping.ProphetSample
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.LinarithCast
@@ -71,7 +73,7 @@ half-expectation threshold rule (`expectedOpt_uniformMatroid_one`,
 * `Cslib.Probability.OptimalStopping.MatroidProphet.onlineThresholdRun`,
   `Cslib.Probability.OptimalStopping.MatroidProphet.expectedOnlineWeight`: the online greedy
   threshold algorithm and its expected weight under arrival order `σ`.
-* `Cslib.Probability.OptimalStopping.MatroidProphet.uniformMatroid`: the `k`-uniform matroid on
+* `Cslib.ForMathlib.Matroid.uniformMatroid`: the `k`-uniform matroid on
   `E`.
 
 ## Main results
@@ -97,6 +99,7 @@ public section
 
 namespace Cslib.Probability.OptimalStopping.MatroidProphet
 
+open Cslib.ForMathlib.Matroid
 open Cslib.Probability.PMF
 open Cslib.Probability.OptimalStopping
 open scoped ENNReal NNReal
@@ -104,37 +107,6 @@ open scoped ENNReal NNReal
 /-! ### Matroid contraction optimum and submodularity -/
 
 section MatroidSubmodularity
-
-/-- **Symmetric basis exchange**: for any two bases `B₁, B₂` of `M` and `e ∈ B₂ \ B₁`, there exists
-`x ∈ B₁ \ B₂` such that both `insert e (B₁ \ {x})` and `insert x (B₂ \ {e})` are bases of `M`. -/
-private theorem exists_symm_exchange {E : Type*} {M : Matroid E} {B₁ B₂ : Set E}
-    (hB₁ : M.IsBase B₁) (hB₂ : M.IsBase B₂) {e : E} (heB₂ : e ∈ B₂) (heB₁ : e ∉ B₁) :
-    ∃ x ∈ B₁, x ∉ B₂ ∧ M.IsBase (insert e (B₁ \ {x})) ∧ M.IsBase (insert x (B₂ \ {e})) := by
-  have heE : e ∈ M.E := hB₂.subset_ground heB₂
-  have hC : M.IsCircuit (M.fundCircuit e B₁) := hB₁.fundCircuit_isCircuit heE heB₁
-  have hK : M.IsCocircuit (M.fundCocircuit e B₂) := Matroid.fundCocircuit_isCocircuit heB₂ hB₂
-  have heCK : e ∈ M.fundCircuit e B₁ ∩ M.fundCocircuit e B₂ :=
-    ⟨M.mem_fundCircuit e B₁, M.mem_fundCocircuit e B₂⟩
-  obtain ⟨x, ⟨hxC, hxK⟩, hxe⟩ := (hC.isCocircuit_inter_nontrivial hK ⟨e, heCK⟩).exists_ne e
-  have hxB₁ : x ∈ B₁ := by
-    have := M.fundCircuit_subset_insert e B₁ hxC
-    exact (Set.mem_insert_iff.mp this).resolve_left hxe
-  have hxB₂ : x ∉ B₂ := by
-    have := M.fundCocircuit_subset_insert_compl e B₂ hxK
-    exact ((Set.mem_insert_iff.mp this).resolve_left hxe).2
-  have hind₁ : M.Indep (insert e B₁ \ {x}) :=
-    (hB₁.indep.mem_fundCircuit_iff (by rwa [hB₁.closure_eq]) heB₁).mp hxC
-  have hxC₂ : e ∈ M.fundCircuit x B₂ := (hB₂.mem_fundCocircuit_iff_mem_fundCircuit).mp hxK
-  have hind₂ : M.Indep (insert x B₂ \ {e}) :=
-    (hB₂.indep.mem_fundCircuit_iff
-      (by rw [hB₂.closure_eq]; exact hB₁.subset_ground hxB₁) hxB₂).mp hxC₂
-  have hb₁ : M.IsBase (insert e (B₁ \ {x})) := by
-    rw [Set.insert_sdiff_singleton_comm hxe.symm]
-    exact hB₁.exchange_isBase_of_indep' hxB₁ heB₁ hind₁
-  have hb₂ : M.IsBase (insert x (B₂ \ {e})) := by
-    rw [Set.insert_sdiff_singleton_comm hxe]
-    exact hB₂.exchange_isBase_of_indep' heB₂ hxB₂ hind₂
-  exact ⟨x, hxB₁, hxB₂, hb₁, hb₂⟩
 
 variable {E : Type*} [Fintype E]
 
@@ -215,10 +187,11 @@ private theorem optWeight_add_contract_pair_le {N : Matroid E} {e f : E}
     by_cases he0 : e ∈ B₀
     · refine ⟨e, he0, he_not_Bef, hef, Or.inl rfl, ?_, ?_⟩
       · simpa [Set.insert_sdiff_singleton, Set.insert_eq_of_mem he0] using hB₀.indep
-      · have he_mem : e ∈ (Bef : Set E) ∪ ({e, f} : Set E) := Or.inr (Set.mem_insert e {f})
+      · have he_mem : e ∈ (Bef : Set E) ∪ ({e, f} : Set E) := Or.inr (Set.mem_insert_self e {f})
         simpa [Set.insert_sdiff_singleton, Set.insert_eq_of_mem he_mem] using hBef_prop.1.indep
     · obtain ⟨x, hxB₀, hxB₂, hBe, hBf⟩ :=
-        exists_symm_exchange hB₀ hBef_prop.1 (Or.inr (Set.mem_insert e {f})) he0
+        Cslib.ForMathlib.Matroid.exists_symm_exchange hB₀ hBef_prop.1
+          (Or.inr (Set.mem_insert_self e {f})) he0
       exact ⟨x, hxB₀, fun h => hxB₂ (Or.inl h), fun h => hxB₂ (Or.inr (by simp [h])),
         Or.inr he0, hBe.indep, hBf.indep⟩
   obtain ⟨x, hxB₀, hx_not_Bef, hxf, hex, hBe, hBf⟩ := hexch
@@ -763,33 +736,6 @@ end OnlineAlgorithm
 /-! ### Uniform matroids: multiple-choice and rank-1 corollaries -/
 
 section UniformCorollaries
-
-/-- The `k`-uniform matroid on `E`: every finite subset of cardinality at most `k` is
-independent. -/
-noncomputable def uniformMatroid (E : Type*) (k : ℕ) : Matroid E :=
-  letI := Classical.decEq E
-  (IndepMatroid.ofFinset Set.univ (fun I : Finset E => I.card ≤ k)
-    (show (∅ : Finset E).card ≤ k by simp)
-    (fun _ _ hB hAB => (Finset.card_le_card hAB).trans hB)
-    (fun I J _ hJ hlt => by
-      have hne : (J \ I).Nonempty := Finset.sdiff_nonempty.mpr fun hJI =>
-        not_le_of_gt hlt (Finset.card_le_card hJI)
-      obtain ⟨e, he⟩ := hne
-      obtain ⟨heJ, heI⟩ := Finset.mem_sdiff.mp he
-      exact ⟨e, heJ, heI, by rw [Finset.card_insert_of_notMem heI]; omega⟩)
-    (fun _ _ => Set.subset_univ _)).matroid
-
-@[simp] theorem uniformMatroid_ground (E : Type*) (k : ℕ) :
-    (uniformMatroid E k).E = Set.univ := by
-  classical
-  unfold uniformMatroid
-  rw [IndepMatroid.matroid_E, IndepMatroid.ofFinset_E]
-
-@[simp] theorem uniformMatroid_indep_finset_iff {E : Type*} {k : ℕ} {I : Finset E} :
-    (uniformMatroid E k).Indep (I : Set E) ↔ I.card ≤ k := by
-  classical
-  unfold uniformMatroid
-  rw [IndepMatroid.matroid_Indep, IndepMatroid.ofFinset_indep]
 
 /-- **Multiple-choice (`k`-uniform) prophet inequality**: for any capacity `k : ℕ`, independent
 nonnegative weights `μ : E → PMF ℝ≥0` with finite expected top-`k` sum, and any arrival order `σ`,

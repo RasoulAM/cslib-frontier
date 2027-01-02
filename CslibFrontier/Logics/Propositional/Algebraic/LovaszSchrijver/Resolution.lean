@@ -86,7 +86,7 @@ theorem derivableInSize_toIneq_resolvent [IsOrderedRing R] {k : Variant}
   let B := c₂.toFinset.erase (v, false)
   have ht₁ : DerivableInSize k Γ ((1 - X v) * c₁.toIneq.toPoly) 2 :=
     derivableInSize_rule_unary (.mulOneSubX v (Ineq.totalDegree_toPoly_le _))
-      (derivableInSize_hyp (Set.mem_insert _ _))
+      (derivableInSize_hyp (Set.mem_insert_self _ _))
   have ht₂ : DerivableInSize k Γ (X v * c₂.toIneq.toPoly) 2 :=
     derivableInSize_rule_unary (.mulX v (Ineq.totalDegree_toPoly_le _))
       (derivableInSize_hyp (Set.mem_insert_of_mem _ rfl))

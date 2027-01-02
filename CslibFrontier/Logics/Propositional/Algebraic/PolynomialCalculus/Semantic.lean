@@ -211,7 +211,7 @@ theorem mem_cubeDerivableModulo_of_isSemanticDerivation [Finite V]
         zmod_two_sub_eq_zero_of_iff
           ⟨fun h => (Set.ext_iff.1 hfL x).1 (fun _ => h) hx,
            fun h => (Set.ext_iff.1 hfL x).2 (fun _ => h) hx⟩)
-  · exact mem_cubeDerivableModulo_of_sub_mem (Set.mem_insert 0 F)
+  · exact mem_cubeDerivableModulo_of_sub_mem (Set.mem_insert_self 0 F)
       (lowDegree_mono (by omega) (hL j)) (mem_ideal_of_forall_eq_zero fun x hx => by
         simpa using Set.eq_univ_iff_forall.1 huniv x hx)
   · exact mem_cubeDerivableModulo_of_semantic (ih i₁ h₁) (hL i₁) (ih i₂ h₂) (hL i₂) (hL j)
@@ -246,7 +246,7 @@ theorem mem_cubeDerivableModulo_of_mul_lines [Finite V]
         (lowDegree_mono (by omega) (hQ j).1) (mem_ideal_of_forall_eq_zero fun x hx => by
           simp [hval x hx, sub_eq_zero.1 (hx _ hgg'),
             sub_eq_zero.1 (zmod_two_sub_eq_zero_of_iff (Set.ext_iff.1 hgP ⟨x, hΩ x hx⟩))])
-    · exact mem_cubeDerivableModulo_of_sub_mem (Set.mem_insert 0 F)
+    · exact mem_cubeDerivableModulo_of_sub_mem (Set.mem_insert_self 0 F)
         (lowDegree_mono (by omega) (hQ j).1) (mem_ideal_of_forall_eq_zero fun x hx => by
           simp [hval x hx, show P j x = 0 from Set.eq_univ_iff_forall.1 huniv ⟨x, hΩ x hx⟩])
     · refine mem_cubeDerivableModulo_of_semantic (ih i₁ h₁) (hDQ i₁) (ih i₂ h₂) (hDQ i₂) (hDQ j)

@@ -177,7 +177,7 @@ private theorem exists_rect_cover (e : D.eqPairs) :
     D.Q.disjoint_of_ne (D.Q.quotient_loopless e.val)
   have hint := D.edgeCut_src_inter_tgt e
   have he_cut : e.val.val ∈ (graph c).edgeCut {v | v ∈ B₁.val} ∩
-      (graph c).edgeCut {v | v ∈ B₂.val} := hint.symm ▸ mem_singleton _
+      (graph c).edgeCut {v | v ∈ B₂.val} := hint.symm ▸ mem_singleton_self _
   obtain ⟨hne₁, hs₁⟩ := D.block_edgeCut_sdiff ⟨e.val, e.property.1⟩ B₁ e.val (.inl rfl)
   obtain ⟨hne₂, hs₂⟩ := D.block_edgeCut_sdiff ⟨e.val, e.property.1⟩ B₂ e.val (.inr rfl)
   obtain ⟨hb₁, hb₂⟩ := D.hclean e.val e.property.1

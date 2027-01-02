@@ -43,11 +43,12 @@ namespace Ite
 throughout. -/
 lemma transformsTapes_padded {k K : ℕ} (hk : k ≤ K) {S : Type*} {tm : MultiTapeTM k Symbol S}
     {x w y : List Symbol} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace x y t s) :
-    TransformsTapes ((tm.extendTapes (Fin.castLEEmb hk)).extendTapes Fin.castSuccEmb)
+    TransformsInSpace ((tm.extendTapes (Fin.castLEEmb hk)).extendTapes Fin.castSuccEmb)
       (fun inp ws => inp = x ∧ ws = Function.update (fun _ => []) (Fin.last K) w)
       (fun _ _ ws' e => ws' = Function.update (fun _ => []) (Fin.last K) w ∧ e = y)
       t (s + (K - k) + (K + 1 - K)) := by
-  refine (TransformsTapes.extendTapes (h.extendTapes (Fin.castLEEmb hk)) Fin.castSuccEmb).imp
+  have hp := computesTidily_iff_transformsInSpace.mp (h.extendTapes (Fin.castLEEmb hk))
+  refine (hp.extendTapes Fin.castSuccEmb).imp
     (fun _ ws ⟨hin, hws⟩ => ⟨hin, ?_⟩)
     (fun _ ws ws' _ ⟨_, hws⟩ ⟨⟨hv, he⟩, hx⟩ => ⟨?_, he⟩) le_rfl le_rfl
   · subst hws
@@ -79,7 +80,7 @@ public theorem ComputesTidilyInTimeAndSpace.ite {tmc : MultiTapeTM k₀ Symbol S
   -- phase 1: the test word on the last tape
   have hp₁ := (hc.extendTapes (Fin.castLEEmb (le_max_left k₀ (max k₁ k₂)))).outputToWord
   -- phase 2: the branch, with the machine that does not run specified vacuously
-  have hM₁ : TransformsTapes ((tm₁.extendTapes (Fin.castLEEmb ((le_max_left k₁ k₂).trans
+  have hM₁ : TransformsInSpace ((tm₁.extendTapes (Fin.castLEEmb ((le_max_left k₁ k₂).trans
         (le_max_right k₀ _)))).extendTapes Fin.castSuccEmb)
       (fun inp ws => (inp = x ∧ ws = Function.update (fun _ => []) (Fin.last K) w) ∧
         ws (Fin.last K) ≠ [])
@@ -90,7 +91,7 @@ public theorem ComputesTidilyInTimeAndSpace.ite {tmc : MultiTapeTM k₀ Symbol S
       simp [hw] at hne
     · exact (transformsTapes_padded _ (h₁ hw)).imp (fun _ _ h => h.1) (fun _ _ _ _ _ h => h)
         le_rfl le_rfl
-  have hM₂ : TransformsTapes ((tm₂.extendTapes (Fin.castLEEmb ((le_max_right k₁ k₂).trans
+  have hM₂ : TransformsInSpace ((tm₂.extendTapes (Fin.castLEEmb ((le_max_right k₁ k₂).trans
         (le_max_right k₀ _)))).extendTapes Fin.castSuccEmb)
       (fun inp ws => (inp = x ∧ ws = Function.update (fun _ => []) (Fin.last K) w) ∧
         ws (Fin.last K) = [])
@@ -104,7 +105,8 @@ public theorem ComputesTidilyInTimeAndSpace.ite {tmc : MultiTapeTM k₀ Symbol S
   have hp₂ := transformsTapes_branch (Fin.last K) hM₁ hM₂
   -- phase 3: clear the last tape
   have hp₃ := transformsTapes_clearWork_only (Symbol := Symbol) (Fin.last K) w
-  refine (transformsTapes_seq hp₁ (hp₂.seq_eq hp₃) fun _ _ _ _ hP hQ => ⟨hP.1, hQ.1⟩).imp
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
+  refine (transformsInSpace_seq hp₁ (hp₂.seq_eq hp₃) fun _ _ _ _ hP hQ => ⟨hP.1, hQ.1⟩).imp
     (fun _ _ h => h) ?_ ?_ ?_
   · rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨hws, rfl⟩, rfl⟩
     exact ⟨hws, by simp⟩
@@ -157,7 +159,7 @@ public theorem computesTidilyInTimeAndSpace_ite
     rw [toTM_extendTapes]
     exact hcondition.extendTapes _
   have hphase₁ := computesTidilyInTimeAndSpace_outputToWord hconditionExtended
-  have htruePadded : MultiTapeTM.TransformsTapes
+  have htruePadded : MultiTapeTM.TransformsInSpace
       (((ifTrue.extendTapes (Fin.castLEEmb ((le_max_left k₁ k₂).trans
         (le_max_right k₀ _)))).extendTapes Fin.castSuccEmb).toTM)
       (fun word tapes => (word = input ∧
@@ -173,7 +175,7 @@ public theorem computesTidilyInTimeAndSpace_ite
       simp [htest] at hne
     · exact (MultiTapeTM.Ite.transformsTapes_padded _ (htrue htest)).imp
         (fun _ _ h => h.1) (fun _ _ _ _ _ h => h) le_rfl le_rfl
-  have hfalsePadded : MultiTapeTM.TransformsTapes
+  have hfalsePadded : MultiTapeTM.TransformsInSpace
       (((ifFalse.extendTapes (Fin.castLEEmb ((le_max_right k₁ k₂).trans
         (le_max_right k₀ _)))).extendTapes Fin.castSuccEmb).toTM)
       (fun word tapes => (word = input ∧
@@ -189,7 +191,7 @@ public theorem computesTidilyInTimeAndSpace_ite
         (fun _ _ h => h.1) (fun _ _ _ _ _ h => h) le_rfl le_rfl
     · rintro _ _ _ ⟨⟨_, rfl⟩, heq⟩
       simp [htest] at heq
-  have hphase₂ : MultiTapeTM.TransformsTapes
+  have hphase₂ : MultiTapeTM.TransformsInSpace
       (branch (Fin.last K)
         ((ifTrue.extendTapes (Fin.castLEEmb ((le_max_left k₁ k₂).trans
           (le_max_right k₀ _)))).extendTapes Fin.castSuccEmb)
@@ -205,19 +207,20 @@ public theorem computesTidilyInTimeAndSpace_ite
         (if test = [] then falseSpace + (K - k₂) + (K + 1 - K) else 0) + (K + 1)) := by
     rw [toTM_branch]
     exact MultiTapeTM.transformsTapes_branch (Fin.last K) htruePadded hfalsePadded
-  have hphase₃ : MultiTapeTM.TransformsTapes
+  have hphase₃ : MultiTapeTM.TransformsInSpace
       ((clearWork Symbol).extendTapes (MultiTapeTM.tapeEmb (Fin.last K))).toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) (Fin.last K) test)
       (fun _ _ tapes' emitted => tapes' = (fun _ => []) ∧ emitted = [])
       (3 * (test.length + 1)) (test.length + 1 + (K + 1)) := by
     rw [toTM_extendTapes]
-    exact ((transformsTapes_clearWork test).tapeEmb (Fin.last K)).imp
+    exact ((transformsInSpace_clearWork test).tapeEmb (Fin.last K)).imp
       (fun _ _ htapes => by rw [htapes, Function.update_self])
       (fun _ tapes tapes' _ htapes ⟨value, ⟨hvalue, hemitted⟩, htapes'⟩ =>
         ⟨by rw [htapes', hvalue, htapes, Function.update_idem]; simp, hemitted⟩)
       le_rfl (by have := (Fin.last K).pos; lia)
   rw [ite, toTM_seq, toTM_seq]
-  refine (MultiTapeTM.transformsTapes_seq hphase₁ (hphase₂.seq_eq hphase₃)
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
+  refine (MultiTapeTM.transformsInSpace_seq hphase₁ (hphase₂.seq_eq hphase₃)
     fun _ _ _ _ hfirst hsecond => ⟨hfirst.1, hsecond.1⟩).imp (fun _ _ h => h) ?_ ?_ ?_
   · rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨htapes, rfl⟩, rfl⟩
     exact ⟨htapes, by simp⟩

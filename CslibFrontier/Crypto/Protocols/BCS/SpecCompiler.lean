@@ -21,13 +21,33 @@ This module compiles any plain-model public-coin interactive proof
 (`Cslib.Interactive.Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit`) whose
 verifier challenge samplers are uniform marginals of a finite alphabet `Chal` into a depth-`0`
 `Cslib.Crypto.Protocols.BCS.PublicCoinIOP` (`s.length` rounds, one symbol per round) and lifts
-completeness, round-by-round soundness, and round-by-round knowledge soundness directly into
-unconditional two-channel BCS random-oracle bounds (`CslibFrontier.Crypto.Protocols.BCS.ROM`).
+`0`-error (perfect) completeness, round-by-round soundness, and round-by-round knowledge soundness
+directly into unconditional two-channel BCS random-oracle bounds
+(`CslibFrontier.Crypto.Protocols.BCS.ROM`).
 
 Because depth-`0` `specToBCS` queries exactly `s.length` symbols unconditionally, the verifier
 Merkle query budget `q_V = s.length` is discharged internally via
 `BCS.isCostBounded_bcsMTCost_bcsVerifyROM_of_query_count` with no side condition on proof opening
 path lengths.
+
+## Scope and prover derandomization
+
+* **Noncomputable `Classical.choice` derandomization:** `specToBCS` is `noncomputable` and
+  deterministically derandomizes `R.prover x w` via `Classical.choice`
+  (`PMF.support_nonempty.choose`) at the initial strategy selection and at every subsequent round.
+  It does not execute `R.prover`'s probability sampler, does not preserve prover randomness or
+  zero knowledge, and collapses any randomized `ProbComp` sampler (such as a random prover nonce
+  or commitment blinding sampler) to a single arbitrary fixed point in its support reused
+  deterministically across calls.
+* **Completeness scope:** `specToBCS_complete` and `specToBCS_rom_complete` lift only `0`-error
+  (perfect) completeness and certify completeness solely for this fixed
+  `Classical.choice`-derandomized prover, not for `R.prover`'s randomized distribution.
+* **Deterministic provers:** `evalDetStrategyAt`, `StrategyDetEq`,
+  `specToBCS_proveRound_of_strategyDetEq`, `specToBCS_eq_specToBCSDet`, and `specToBCSDet`
+  characterize `(specToBCS R proj).proveRound` on deterministic (`pure`) provers and let callers
+  supply explicit prover randomness in `Wit` via the computable `evalDetStrategyAt` without
+  `Classical.choice` derandomization (`specToBCSDet` itself is marked `noncomputable` only
+  because `V.outputOn` in `decide` is `noncomputable`).
 
 ## Main definitions
 
@@ -35,14 +55,17 @@ path lengths.
   and symbol decoder.
 * `Cslib.Crypto.Protocols.BCS.ChallengeProj`, `.ChallengeProjValid`, `.PerChallengeLe`: uniform
   challenge-projection validity and uniform per-round soundness error dominance.
-* `Cslib.Crypto.Protocols.BCS.decodeTranscript`, `.specToBCS`: depth-`0` `PublicCoinIOP` compiler.
+* `Cslib.Crypto.Protocols.BCS.decodeTranscript`, `.evalDetStrategyAt`, `.StrategyDetEq`,
+  `.specToBCS`, `.specToBCSDet`: transcript decoder, computable deterministic strategy evaluation,
+  and depth-`0` `PublicCoinIOP` compilers (`Classical.choice`-derandomized and deterministic).
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.BCS.unTagSym_some_self`, `.unTagSym_none`, `.ChallengeProjValid.append`,
   `.PerChallengeLe.append`, `.PerChallengeLe.iterate`.
 * `Cslib.Crypto.Protocols.BCS.specToBCS_queries`, `.length_queries_specToBCS`,
-  `.iopVerify_specToBCS`.
+  `.iopVerify_specToBCS`, `.specToBCS_proveRound_of_strategyDetEq`, `.specToBCS_eq_specToBCSDet`,
+  `.exists_decodeTranscript_iopProverOracles_specToBCS_mem_support`.
 * `Cslib.Crypto.Protocols.BCS.specToBCS_complete`, `.specToBCS_rom_complete`.
 * `Cslib.Crypto.Protocols.BCS.specToBCS_rbrKnowledgeSound`, `.specToBCS_rom_knowledgeSound`.
 * `Cslib.Crypto.Protocols.BCS.specToBCS_rbrSound`, `.specToBCS_rom_sound`.
@@ -157,6 +180,47 @@ private lemma pickSupport_mem_support {α : Type*} (p : PMF α) :
     pickSupport p ∈ p.support :=
   p.support_nonempty.choose_spec
 
+private lemma pickSupport_pure {α : Type*} (a : α) :
+    pickSupport (PMF.pure a) = a :=
+  (PMF.mem_support_pure_iff a _).mp (pickSupport_mem_support (PMF.pure a))
+
+/-- Evaluate a deterministic prover strategy `st : ProverStrategy Id s α` at round `j` given
+prior BCS challenges `prev` (computable, without `Classical.choice`, threading a challenge-offset
+index directly over `prev` with zero closure allocation). -/
+@[expose] def evalDetStrategyAt {Chal α : Type}
+    (s : Spec) (proj : ChallengeProj Chal s) (st : ProverStrategy Id s α)
+    (j : Fin s.length) (prev : Fin j.val → Chal) : RoundSym (s.get j) :=
+  go prev s proj st j 0 (Nat.le_of_eq (Nat.zero_add j.val))
+where
+  /-- Tail-recursive offset-threaded worker for `evalDetStrategyAt`: reads challenges directly from
+  `prev` at index `off` without wrapping `prev` in recursive closures. -/
+  go {n : ℕ} (prev : Fin n → Chal) :
+      (s : Spec) → ChallengeProj Chal s → ProverStrategy Id s α →
+        (k : Fin s.length) → (off : ℕ) → off + k.val ≤ n → RoundSym (s.get k)
+    | [], _, _, k, _, _ => k.elim0
+    | .prover _ _ :: _, _, st, ⟨0, _⟩, _, _ => st.1
+    | .prover _ _ :: s, proj, st, ⟨k + 1, hk⟩, off, hoff =>
+        go prev s proj st.2 ⟨k, Nat.lt_of_succ_lt_succ hk⟩ (off + 1)
+          (Nat.le_trans (Nat.le_of_eq ((Nat.succ_add off k).trans (Nat.add_succ off k).symm)) hoff)
+    | .verifier _ :: _, _, _, ⟨0, _⟩, _, _ => ()
+    | .verifier _ :: s, proj, st, ⟨k + 1, hk⟩, off, hoff =>
+        go prev s proj.2
+          (st (proj.1 (prev ⟨off, Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.zero_lt_succ k))
+            hoff⟩)))
+          ⟨k, Nat.lt_of_succ_lt_succ hk⟩ (off + 1)
+          (Nat.le_trans (Nat.le_of_eq ((Nat.succ_add off k).trans (Nat.add_succ off k).symm)) hoff)
+
+/-- Predicate stating that a probabilistic plain-model prover strategy `st` executes the
+deterministic strategy `det` with probability `1` at every round (`plainLaw = PMF.pure`). -/
+@[expose] def StrategyDetEq {α : Type} :
+    (s : Spec) → ProverStrategy (ProbOracleComp OracleSpec.empty) s α →
+      ProverStrategy Id s α → Prop
+  | [], a, b => a = b
+  | .prover _ _ :: s, st, (m, det') =>
+      ∃ st', plainLaw st = PMF.pure (m, st') ∧ StrategyDetEq s st' det'
+  | .verifier _ :: s, st, det =>
+      ∀ c, ∃ st', plainLaw (st c) = PMF.pure st' ∧ StrategyDetEq s st' (det c)
+
 private noncomputable def evalStrategyAt {Chal α : Type} :
     (s : Spec) → ChallengeProj Chal s →
       ProverStrategy (ProbOracleComp OracleSpec.empty) s α →
@@ -264,9 +328,54 @@ private lemma decodeTranscript_evalStrategyAt {Chal α : Type} :
       rw [harg, decodeTranscript_evalStrategyAt s proj.2 _ (fun i => chals i.succ)]
       rfl
 
+private lemma prevShift_eq {Chal : Type} {n k off : ℕ} (prev : Fin n → Chal)
+    (hoff : off + (k + 1) ≤ n) :
+    (fun i : Fin k => prev ⟨off + i.succ.val,
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.succ_lt_succ i.isLt) off) hoff⟩) =
+      fun i : Fin k => prev ⟨off + 1 + i.val, by omega⟩ :=
+  funext fun i => congrArg prev
+    (Fin.ext ((Nat.add_succ off i.val).trans (Nat.succ_add off i.val).symm))
+
+private lemma evalStrategyAt_eq_evalDetStrategyAt_go {Chal α : Type} {n : ℕ}
+    (prev : Fin n → Chal) :
+    ∀ (s : Spec) (proj : ChallengeProj Chal s)
+      {st : ProverStrategy (ProbOracleComp OracleSpec.empty) s α}
+      {det : ProverStrategy Id s α},
+      StrategyDetEq s st det →
+      ∀ (k : Fin s.length) (off : ℕ) (hoff : off + k.val ≤ n),
+        evalStrategyAt s proj st k (fun i => prev ⟨off + i.val, by omega⟩) =
+          evalDetStrategyAt.go prev s proj det k off hoff
+  | [], _, _, _, _, k, _, _ => k.elim0
+  | .prover _ _ :: _, _, _, (_, _), ⟨_, hlaw, _⟩, ⟨0, _⟩, _, _ => by
+      simp only [evalStrategyAt, evalDetStrategyAt.go, hlaw, pickSupport_pure]
+      rfl
+  | .prover _ _ :: s, proj, _, (_, det'), ⟨st', hlaw, hdet⟩, ⟨k + 1, hk⟩, off, hoff => by
+      dsimp only at hoff
+      simp only [evalStrategyAt, evalDetStrategyAt.go, hlaw, pickSupport_pure,
+        prevShift_eq prev hoff]
+      exact evalStrategyAt_eq_evalDetStrategyAt_go prev s proj hdet
+        ⟨k, Nat.lt_of_succ_lt_succ hk⟩ (off + 1)
+        (Nat.le_trans (Nat.le_of_eq ((Nat.succ_add off k).trans (Nat.add_succ off k).symm)) hoff)
+  | .verifier _ :: _, _, _, _, _, ⟨0, _⟩, _, _ => rfl
+  | .verifier _ :: s, proj, st, det, hdet, ⟨k + 1, hk⟩, off, hoff => by
+      dsimp only at hoff
+      have h0 : prev ⟨off + 0, by omega⟩ = prev ⟨off, by omega⟩ :=
+        congrArg prev (Fin.ext (Nat.add_zero off))
+      obtain ⟨st', hlaw, hdet'⟩ := hdet (proj.1 (prev ⟨off, by omega⟩))
+      simp only [evalStrategyAt, evalDetStrategyAt.go, h0, hlaw, pickSupport_pure,
+        prevShift_eq prev hoff]
+      exact evalStrategyAt_eq_evalDetStrategyAt_go prev s proj.2 hdet'
+        ⟨k, Nat.lt_of_succ_lt_succ hk⟩ (off + 1)
+        (Nat.le_trans (Nat.le_of_eq ((Nat.succ_add off k).trans (Nat.add_succ off k).symm)) hoff)
+
 /-- Compile any plain-model interactive proof `R : Reduction ... s Stmt Wit Unit Unit` together
 with a uniform challenge projection `proj : ChallengeProj Chal s` into a depth-`0`
-`BCS.PublicCoinIOP` with `s.length` rounds and alphabet `SpecSym s`. -/
+`BCS.PublicCoinIOP` with `s.length` rounds and alphabet `SpecSym s`.
+
+This definition is `noncomputable` and deterministically derandomizes `R.prover x w` via
+`Classical.choice` (`PMF.support_nonempty.choose`) at every round: it does not run `R.prover`'s
+sampler, does not preserve prover randomness or zero knowledge, and lifts only `0`-error
+(perfect) completeness. For deterministic or explicitly seeded provers, see `specToBCSDet`. -/
 noncomputable def specToBCS {s : Spec} {Stmt Wit Chal : Type}
     (R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit)
     (proj : ChallengeProj Chal s) :
@@ -278,6 +387,71 @@ noncomputable def specToBCS {s : Spec} {Stmt Wit Chal : Type}
     match decodeTranscript s proj (fun i => unTagSym i (ans.getD i.val none)) chals with
     | none => false
     | some τ => (R.verifier.outputOn x τ).isSome
+
+/-- Depth-`0` `BCS.PublicCoinIOP` compiler for an explicit deterministic prover strategy
+`detProver : Stmt → Wit → ProverStrategy Id s (Unit × Unit)` and plain-model verifier `V`. Uses
+computable `evalDetStrategyAt` for `proveRound` without `Classical.choice` derandomization
+(callers with randomized provers can include explicit randomness in `Wit`) while sharing the exact
+`queries` and `decide` of `specToBCS` (noncomputable only via `V.outputOn`). -/
+@[expose] noncomputable def specToBCSDet {s : Spec} {Stmt Wit Chal : Type}
+    (detProver : Stmt → Wit → ProverStrategy Id s (Unit × Unit))
+    (V : Verifier OracleSpec.empty s Stmt Unit)
+    (proj : ChallengeProj Chal s) :
+    PublicCoinIOP s.length 0 Stmt Wit (SpecSym s) Chal where
+  proveRound j x w prev _ :=
+    some ⟨j, evalDetStrategyAt s proj (detProver x w) j prev⟩
+  queries _ _ := List.ofFn fun j : Fin s.length => (j, 0)
+  decide x chals ans :=
+    match decodeTranscript s proj (fun i => unTagSym i (ans.getD i.val none)) chals with
+    | none => false
+    | some τ => (V.outputOn x τ).isSome
+
+/-- Every round of `(specToBCS R proj).proveRound` outputs a fixed well-tagged symbol
+`some ⟨j, v⟩` independent of the depth-`0` table index. -/
+theorem exists_specToBCS_proveRound {s : Spec} {Stmt Wit Chal : Type}
+    (R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit)
+    (proj : ChallengeProj Chal s) (j : Fin s.length) (x : Stmt) (w : Wit)
+    (prev : Fin j.val → Chal) :
+    ∃ v : RoundSym (s.get j),
+      ∀ idx : Fin (2 ^ 0), (specToBCS R proj).proveRound j x w prev idx = some ⟨j, v⟩ :=
+  ⟨evalStrategyAt s proj (pickSupport (plainLaw (R.prover x w))) j prev, fun _ => rfl⟩
+
+/-- When `R.prover x w` deterministically executes `det : ProverStrategy Id s (Unit × Unit)` with
+probability `1` at every round, `(specToBCS R proj).proveRound` agrees with `evalDetStrategyAt`. -/
+theorem specToBCS_proveRound_of_strategyDetEq {s : Spec} {Stmt Wit Chal : Type}
+    (R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit)
+    (proj : ChallengeProj Chal s) {x : Stmt} {w : Wit}
+    {st : ProverStrategy (ProbOracleComp OracleSpec.empty) s (Unit × Unit)}
+    {det : ProverStrategy Id s (Unit × Unit)}
+    (hprover : plainLaw (R.prover x w) = PMF.pure st)
+    (hdet : StrategyDetEq s st det)
+    (j : Fin s.length) (prev : Fin j.val → Chal) (idx : Fin (2 ^ 0)) :
+    (specToBCS R proj).proveRound j x w prev idx =
+      some ⟨j, evalDetStrategyAt s proj det j prev⟩ := by
+  have hprev : prev = fun i : Fin j.val => prev ⟨0 + i.val, by omega⟩ :=
+    funext fun i => congrArg prev (Fin.ext (by simp))
+  simp only [specToBCS, evalDetStrategyAt, hprover, pickSupport_pure]
+  conv_lhs => rw [hprev]
+  rw [evalStrategyAt_eq_evalDetStrategyAt_go prev s proj hdet j 0
+    (Nat.le_of_eq (Nat.zero_add j.val))]
+
+/-- When `R.prover` is everywhere deterministic and agrees with `detProver`, `specToBCS R proj`
+equals the deterministic-prover compiler `specToBCSDet detProver R.verifier proj` (computable in
+`proveRound`, `noncomputable` in `decide` via `Verifier.outputOn`). -/
+theorem specToBCS_eq_specToBCSDet {s : Spec} {Stmt Wit Chal : Type}
+    (R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit)
+    (detProver : Stmt → Wit → ProverStrategy Id s (Unit × Unit))
+    (proj : ChallengeProj Chal s)
+    (hdet : ∀ x w, ∃ st, plainLaw (R.prover x w) = PMF.pure st ∧
+      StrategyDetEq s st (detProver x w)) :
+    specToBCS R proj = specToBCSDet detProver R.verifier proj := by
+  cases R with
+  | mk prover verifier =>
+    unfold specToBCS specToBCSDet
+    congr 1
+    funext j x w prev idx
+    obtain ⟨st, hlaw, hst⟩ := hdet x w
+    exact specToBCS_proveRound_of_strategyDetEq ⟨prover, verifier⟩ proj hlaw hst j prev idx
 
 /-- Query list of `specToBCS R proj`: reads index `0` of every round's depth-`0` oracle table. -/
 @[simp, scoped grind =]
@@ -318,8 +492,33 @@ theorem iopVerify_specToBCS {s : Spec} {Stmt Wit Chal : Type}
   rw [hfn]
   rfl
 
+/-- Every compiled honest execution of `specToBCS R proj` decodes to a transcript in the support
+of `R.prover x w >>= runStrategy s R.verifier.samplers`. Because `specToBCS` derandomizes
+`R.prover` via `Classical.choice`, this certifies support membership of the fixed chosen
+transcript rather than distributional equivalence with `R.prover`'s sampler. -/
+theorem exists_decodeTranscript_iopProverOracles_specToBCS_mem_support
+    {s : Spec} {Stmt Wit Chal : Type} [Fintype Chal] [Nonempty Chal]
+    (R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit)
+    (proj : ChallengeProj Chal s)
+    (hProj : ChallengeProjValid Chal s R.verifier.samplers proj)
+    (x : Stmt) (w : Wit) (chals : Fin s.length → Chal) :
+    ∃ (τ : Transcript s) (out : Unit × Unit),
+      decodeTranscript s proj
+          (fun i => unTagSym i (iopProverOracles (specToBCS R proj) x w chals i 0)) chals =
+        some τ ∧
+        (τ, out) ∈ (plainLaw (R.prover x w >>= runStrategy s R.verifier.samplers)).support := by
+  set res := strategyTranscript s proj (pickSupport (plainLaw (R.prover x w))) chals
+  refine ⟨res.1, res.2, ?_, ?_⟩
+  · simp only [iopProverOracles, specToBCS, unTagSym_some_self]
+    exact decodeTranscript_evalStrategyAt s proj _ chals
+  · rw [plainLaw_bind, PMF.mem_support_bind_iff]
+    exact ⟨pickSupport (plainLaw (R.prover x w)), pickSupport_mem_support _,
+      strategyTranscript_mem_support s R.verifier.samplers proj hProj _ chals⟩
+
 /-- **Completeness of `specToBCS`**: any `0`-error plain-model complete reduction with valid
-uniform challenge projections compiles to a perfectly complete `BCS.PublicCoinIOP`. -/
+uniform challenge projections compiles to a perfectly complete `BCS.PublicCoinIOP`. This certifies
+`0`-error (perfect) completeness solely for the noncomputable `Classical.choice`-derandomized
+prover of `specToBCS R proj`, not for `R.prover`'s own randomized sampler. -/
 theorem specToBCS_complete {s : Spec} {Stmt Wit Chal : Type} [Fintype Chal] [Nonempty Chal]
     {R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit}
     {rel : Stmt → Wit → Prop} {proj : ChallengeProj Chal s}
@@ -328,32 +527,27 @@ theorem specToBCS_complete {s : Spec} {Stmt Wit Chal : Type} [Fintype Chal] [Non
     IOPCompleteness (specToBCS R proj) rel := by
   intro x w hrel chals
   rw [iopVerify_specToBCS]
-  set res := strategyTranscript s proj (pickSupport (plainLaw (R.prover x w))) chals
-  have hdec : decodeTranscript s proj
-      (fun i => unTagSym i (iopProverOracles (specToBCS R proj) x w chals i 0)) chals =
-      some res.1 := by
-    simp only [iopProverOracles, specToBCS, unTagSym_some_self]
-    exact decodeTranscript_evalStrategyAt s proj _ chals
+  obtain ⟨τ, out, hdec, hmem_run⟩ :=
+    exists_decodeTranscript_iopProverOracles_specToBCS_mem_support R proj hProj x w chals
   rw [hdec]
-  change (R.verifier.outputOn x res.1).isSome = true
-  have hmem_run :
-      res ∈ (plainLaw (R.prover x w >>= runStrategy s R.verifier.samplers)).support := by
-    rw [plainLaw_bind, PMF.mem_support_bind_iff]
-    exact ⟨pickSupport (plainLaw (R.prover x w)), pickSupport_mem_support _,
-      strategyTranscript_mem_support s R.verifier.samplers proj hProj _ chals⟩
+  change (R.verifier.outputOn x τ).isSome = true
   have h0 := hComp x w hrel
   rw [Reduction.run, World.plain_eval_execute, PMF.toOuterMeasure_map_apply,
     nonpos_iff_eq_zero] at h0
-  have hres : R.verifier.outputOn x res.1 = some res.2.1 := by
+  have hres : R.verifier.outputOn x τ = some out.1 := by
     by_contra hne
-    have hle : (plainLaw (R.prover x w >>= runStrategy s R.verifier.samplers)) res ≤ 0 := by
+    have hle : (plainLaw (R.prover x w >>= runStrategy s R.verifier.samplers)) (τ, out) ≤ 0 := by
       rw [← h0, ← PMF.toOuterMeasure_apply_singleton]
-      exact MeasureTheory.measure_mono fun y hy => by subst hy; exact fun h => hne h.1
+      exact MeasureTheory.measure_mono fun y hy => by
+        subst hy
+        exact fun h => hne h.1
     exact (PMF.mem_support_iff _ _).mp hmem_run (nonpos_iff_eq_zero.mp hle)
   simp [hres]
 
 /-- **Perfect completeness in the lazy two-channel BCS ROM**: `specToBCS R proj` accepts every
-valid statement-witness pair with probability `1` (`= PMF.pure true`). -/
+valid statement-witness pair with probability `1` (`= PMF.pure true`). As in `specToBCS_complete`,
+this certifies `0`-error completeness solely for the noncomputable `Classical.choice`-derandomized
+prover of `specToBCS R proj`, not for `R.prover`'s randomized sampler. -/
 theorem specToBCS_rom_complete {s : Spec} {Stmt Wit Chal : Type}
     [DecidableEq Stmt] [DecidableEq Chal] [Fintype Chal] [Nonempty Chal]
     {R : Reduction OracleSpec.empty OracleSpec.empty s Stmt Wit Unit Unit}

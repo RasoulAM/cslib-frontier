@@ -23,7 +23,7 @@ adapting a specification to other spellings of the words is rewriting.
 
 ## Main results
 
-* `Turing.MultiTapeTM.TransformsTapes.words`: a specification read on given words.
+* `Turing.MultiTapeTM.TransformsInSpace.words`: a specification read on given words.
 * `Turing.MultiTapeTM.TransformsWords.seq`: sequential composition.
 -/
 
@@ -37,14 +37,14 @@ variable {k : ℕ} {Symbol State State₀ State₁ : Type*}
 words `ws'` and emits `e`, within `t` steps and `s` work-tape cells. -/
 abbrev TransformsWords (tm : MultiTapeTM k Symbol State) (ws ws' : Fin k → List Symbol)
     (e : List Symbol) (t s : ℕ) : Prop :=
-  TransformsTapes tm (fun _ v => v = ws) (fun _ _ v' e' => v' = ws' ∧ e' = e) t s
+  TransformsInSpace tm (fun _ v => v = ws) (fun _ _ v' e' => v' = ws' ∧ e' = e) t s
 
 /-- **A specification read on given words**: the words satisfy the precondition, and the
 postcondition determines the result. -/
-theorem TransformsTapes.words {tm : MultiTapeTM k Symbol State}
+theorem TransformsInSpace.words {tm : MultiTapeTM k Symbol State}
     {P : List Symbol → (Fin k → List Symbol) → Prop}
     {Q : List Symbol → (Fin k → List Symbol) → (Fin k → List Symbol) → List Symbol → Prop}
-    {t s : ℕ} (h : TransformsTapes tm P Q t s) {ws ws' : Fin k → List Symbol} {e : List Symbol}
+    {t s : ℕ} (h : TransformsInSpace tm P Q t s) {ws ws' : Fin k → List Symbol} {e : List Symbol}
     (hP : ∀ input, P input ws) (hQ : ∀ input v e', Q input ws v e' → v = ws' ∧ e' = e) :
     TransformsWords tm ws ws' e t s :=
   h.imp (by rintro input _ rfl; exact hP input)
@@ -57,7 +57,7 @@ variable {tm : MultiTapeTM k Symbol State} {ws ws' ws₂ ws₂' : Fin k → List
 
 theorem mono (h : TransformsWords tm ws ws' e t s) (ht : t ≤ t') (hs : s ≤ s') :
     TransformsWords tm ws ws' e t' s' :=
-  TransformsTapes.mono h ht hs
+  TransformsInSpace.mono h ht hs
 
 /-- Other spellings of the words and of the emitted word. -/
 theorem congr (h : TransformsWords tm ws ws' e t s) (hws : ws₂ = ws) (hws' : ws' = ws₂')
@@ -71,7 +71,7 @@ theorem seq {tm₀ : MultiTapeTM k Symbol State₀} {tm₁ : MultiTapeTM k Symbo
     {ws₀ ws₁ ws₂ : Fin k → List Symbol} {e₀ e₁ : List Symbol} {t₀ s₀ t₁ s₁ : ℕ}
     (h₀ : TransformsWords tm₀ ws₀ ws₁ e₀ t₀ s₀) (h₁ : TransformsWords tm₁ ws₁ ws₂ e₁ t₁ s₁) :
     TransformsWords (tm₀.seq tm₁) ws₀ ws₂ (e₀ ++ e₁) (t₀ + t₁) (s₀ + s₁) :=
-  (transformsTapes_seq h₀ h₁ fun _ _ _ _ _ h => h.1).imp (fun _ _ h => h)
+  (transformsInSpace_seq h₀ h₁ fun _ _ _ _ _ h => h.1).imp (fun _ _ h => h)
     (by rintro _ _ _ _ _ ⟨_, _, _, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl⟩; exact ⟨rfl, rfl⟩) le_rfl le_rfl
 
 end TransformsWords

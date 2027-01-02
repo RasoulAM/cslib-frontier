@@ -53,7 +53,7 @@ with matching boundary refutations complementing
      `1` whenever `F.order d ≤ M`, separating `q = 0` from `q = 1` without `DiscreteLog`.
 2. **Witness-free committed adaptation (`witnessFreeAdaptGame`):**
    * `succProbability_witnessFreeAdaptGame_zeroQuery_le`: unconditional `0`-query bound
-     `(1 / 2 ^ n) + (1 / F.order d) + (1 / 2 ^ m)` whenever `2 ^ m ≤ F.order d`.
+     `1 / 2 ^ m` whenever `2 ^ m ≤ F.order d` (tightened by nonzero signing keys).
    * `exists_withinDiscreteLogControl_witnessFreeAdaptToDLAdversary` and
      `exists_witnessFreeAdaptGame_le_of_controlWithin`: existential post-adversary `ControlProfile`
      bridge (hoisted before `(description, εDL)`) lifting
@@ -61,9 +61,10 @@ with matching boundary refutations complementing
      `witnessFreeAdaptGame`, with `witnessFreeAdapt_of_controlWithin` recovering asymptotic
      hardness.
 3. **Pre-signature adaptability and unlinkability:**
-   * `adaptorUnlink_indistinguishableWithin`: concrete `(2 / 2 ^ n)` indistinguishability between
-     `schnorrPreSign` + `schnorrAdapt` and `schnorrROMSign` over arbitrary stateful `m`-bit hash
-     oracles and arbitrary resource classes `Within`.
+   * `adaptorUnlink_indistinguishableWithin`: concrete `(F.order d)⁻¹ + 2 / 2 ^ n`
+     indistinguishability between `schnorrPreSign` + `schnorrAdapt` and `schnorrROMSign` over
+     arbitrary stateful `m`-bit hash oracles and arbitrary resource classes `Within` for every
+     nonzero witness `t ≠ 0`.
    * `advantage_adaptorMismatch_ge` and `not_adaptorMismatch_indistinguishableWithin`: concrete
      `(1 - 1 / 2 ^ m)` distinguishing separation under witness-statement mismatch `t' ≠ t`,
      proving `stmt = t • g` consistency is necessary for `< 1` unlinkability.
@@ -193,17 +194,20 @@ private theorem roWordReply_schnorrPreVerify_bind_le (d : F.Desc) (m : ℕ)
     ((ProbOracleComp.runWith (roWordReply m)
       (F.schnorrPreVerify d m (F.encode d (α • F.generator d)) stmt msg ps) []).bind f) true ≤
       (1 / 2 ^ m : ℝ≥0) := by
-  refine le_trans ?_
-    (F.uniform_bitString_verify_le d m α hα hm msg ((Decoder.bits.pair Decoder.bits).decode ps))
   unfold roWordReply
   rw [F.runWith_schnorrPreVerify d (oracle (BitString m))]
-  simp only [oracle, memoize, List.lookup_nil, pmf_norm, PMF.bind_apply]
-  refine tsum_le_tsum fun c => ?_
-  gcongr
-  cases hpre : F.schnorrSigVerifyBits (d, F.encode d (α • F.generator d), msg,
-      (Decoder.bits.pair Decoder.bits).decode ps, List.ofFn c)
+  dsimp only
+  split_ifs with hcond
+  · refine le_trans ?_
+      (F.uniform_bitString_verify_le d m α hα hm msg ((Decoder.bits.pair Decoder.bits).decode ps))
+    simp only [oracle, memoize, List.lookup_nil, pmf_norm, PMF.bind_apply]
+    refine tsum_le_tsum fun c => ?_
+    gcongr
+    cases hpre : F.schnorrSigVerifyBits (d, F.encode d (α • F.generator d), msg,
+        (Decoder.bits.pair Decoder.bits).decode ps, List.ofFn c)
+    · simp [hf_false]
+    · simpa using PMF.coe_le_one _ true
   · simp [hf_false]
-  · simpa using PMF.coe_le_one _ true
 
 /-! ### 1. Known-witness signing-only pre-signature unforgeability -/
 
@@ -468,6 +472,10 @@ theorem succProbability_knownWitnessPreSigEufCmaGame_brute_eq_one (M n : ℕ) (d
   simp only [Decoder.decode_enc] at hpre ⊢
   unfold roWordReply at hpre
   rw [runWith_schnorrPreVerify, Decoder.decode_enc] at hpre
+  have hgNe : F.schnorrCommitBits (d, [true]) ≠ F.encode d 0 := by
+    rw [F.schnorrCommitBits_eq_encode]
+    exact (F.encode_injective d).ne (by simpa [ofBits] using F.generator_ne_zero d)
+  simp only [hgNe, ne_eq, not_false_eq_true, and_self, ↓reduceIte] at hpre
   change (preOk, _) ∈ (((oracle (BitString m) _).run cache).map _).support at hpre
   rw [run_oracle_of_lookup_eq_some hlookup] at hpre
   supp_cases hpre with ⟨⟨c', _⟩, ⟨rfl, rfl⟩, rfl, rfl⟩
@@ -481,19 +489,19 @@ theorem succProbability_knownWitnessPreSigEufCmaGame_brute_eq_one (M n : ℕ) (d
 
 /-- **Unconditional `0`-query bound for `witnessFreeAdaptGame`**: whenever `2 ^ m ≤ F.order d`,
 every `0`-query adversary (`AdaptorOp` query bound `0`, regardless of runtime) wins with
-probability at most `(1 / 2 ^ n) + (1 / F.order d) + (1 / 2 ^ m)`. -/
+probability at most `1 / 2 ^ m` (since `nonzeroSigKeyGen` never draws an identity key). -/
 theorem succProbability_witnessFreeAdaptGame_zeroQuery_le
     (n : ℕ) (d : F.Desc) (m : ℕ) (hm : 2 ^ m ≤ F.order d)
     (forger : F.Desc × List Bool × List Bool →
       FunctionOracleComp AdaptorOp (List Bool × List Bool × List Bool))
     (hzero : ∀ pk stmt, (forger (d, pk, stmt)).IsQueryBounded 0) :
-    Game.succProbability (F.witnessFreeAdaptGame n d m forger) ≤
-      (1 / 2 ^ n : ℝ≥0) + (1 / F.order d : ℝ≥0) + (1 / 2 ^ m : ℝ≥0) := by
+    Game.succProbability (F.witnessFreeAdaptGame n d m forger) ≤ (1 / 2 ^ m : ℝ≥0) := by
+  rw [Game.succProbability, ← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _)]
   simp only [witnessFreeAdaptGame, PMF.monad_bind_eq_bind]
-  rw [PMF.bind_comm]
-  refine F.succProbability_bind_schnorrSigKeyGen_le n d _ fun α hα => ?_
   refine Probability.PMF.bind_apply_le_on_support _ fun tStar _ =>
-    Probability.PMF.bind_apply_le_on_support _ fun ⟨⟨msg, ps, sig⟩, cache⟩ hres => ?_
+    Probability.PMF.bind_apply_le_on_support _ fun ⟨pk, sk⟩ hkeys => ?_
+  obtain ⟨α, hα, rfl, rfl⟩ := F.mem_support_eval_nonzeroSigKeyGen n d hkeys
+  refine Probability.PMF.bind_apply_le_on_support _ fun ⟨⟨msg, ps, sig⟩, cache⟩ hres => ?_
   rw [ProbOracleComp.snd_eq_of_mem_support_runWith_zero _ (hzero _ _) [] hres]
   exact F.roWordReply_schnorrPreVerify_bind_le d m α hα hm _ msg ps _ fun _ => by simp
 
@@ -589,21 +597,22 @@ under the same stateful `m`-bit hash oracle `reply` starting at `state`, then ru
     (F.schnorrROMSign n d m (F.encScalar d x) msg)
     state).bind (D n)
 
-/-- **Concrete pre-signature unlinkability**: for every `(d, m, x, t, state, msg)`, stateful hash
-oracle `reply`, and arbitrary resource predicate `Within`, adapting an honest pre-signature is
-within concrete distinguishing advantage `2 / 2 ^ n` of `schnorrROMSign`. -/
+/-- **Concrete pre-signature unlinkability**: for every `(d, m, x, t, state, msg)` with nonzero
+witness `t ≠ 0`, stateful hash oracle `reply`, and arbitrary resource predicate `Within`, adapting
+an honest pre-signature is within concrete distinguishing advantage `(F.order d)⁻¹ + 2 / 2 ^ n` of
+`schnorrROMSign`. -/
 theorem adaptorUnlink_indistinguishableWithin {Resource : Type*}
     (d : F.Desc) {m : ℕ} {Store : Type}
     (reply : List Bool → StateT Store PMF (BitString m))
-    (x t : ZMod (F.order d)) (state : Store) (msg : List Bool)
+    (x t : ZMod (F.order d)) (ht : t ≠ 0) (state : Store) (msg : List Bool)
     (Within : ℕ → Resource → (ℕ → List Bool × Store → PMF Bool) → Prop) :
     Game.IndistinguishableWithin
       (F.adaptorUnlinkRealGame d reply x t state msg)
       (F.adaptorUnlinkIdealGame d reply x state msg)
-      Within (fun n _ => (2 / 2 ^ n : ℝ≥0)) := by
+      Within (fun n _ => ((F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n : ℝ≥0)) := by
   intro n r D _
   exact Game.closeTo_iff_advantage_le.mp
-    ((F.closeTo_schnorrAdapt_schnorrROMSign n d reply x t msg state).bind_left (D n))
+    ((F.closeTo_schnorrAdapt_schnorrROMSign n d reply x ht msg state).bind_left (D n))
 
 /-- Mismatched-witness variant of `adaptorUnlinkRealGame` under `roWordReply m`: pre-signs under
 statement `t • g` starting from cache `[]`, then adapts with `encScalar d t'`. -/
@@ -629,22 +638,18 @@ private theorem adaptorUnlinkIdealGame_mismatchDistinguisher_eq_pure_true
     F.adaptorUnlinkIdealGame d (oracle (BitString m)) x [] msg
       (fun _ => F.adaptorMismatchDistinguisher d m x msg) n = PMF.pure true := by
   refine (PMF.map_id _).symm.trans (Probability.PMF.map_eq_pure_iff.mpr fun b hb => ?_)
-  supp_cases hb [adaptorUnlinkIdealGame] with ⟨⟨sig, cache₁⟩, hsign, hdist⟩
-  supp_cases hdist [adaptorMismatchDistinguisher] with ⟨⟨v, c₂⟩, hver, rfl⟩
+  supp_cases hb [adaptorUnlinkIdealGame, adaptorMismatchDistinguisher] with
+    ⟨⟨sig, cache₁⟩, hsign, ⟨v, c₂⟩, hver, rfl⟩
   rw [F.runWith_schnorrROMSign d (oracle (BitString m)) n x (x • F.generator d) msg []] at hsign
   supp_cases hsign [schnorrWordROMScheme_sign, runWith_norm, pmf_norm] with
     ⟨r, -, ⟨c, cSt⟩, hc, rfl, rfl⟩
-  have hlookup :=
-    (@RandomOracle.mem_support_memoize_lookup _ _ instBEqOfDecidableEq _ _ _ _ _ _ hc).1
-  unfold roWordReply at hver
-  rw [schnorrROMVerify] at hver
-  supp_cases hver [runWith_norm, pmf_norm, Decoder.decode_enc] with ⟨⟨c', cSt'⟩, hc', rfl, _⟩
+  supp_cases hver [roWordReply, schnorrROMVerify, runWith_norm, pmf_norm, Decoder.decode_enc] with
+    ⟨⟨c', cSt'⟩, hc', rfl, _⟩
   change (c', cSt') ∈ ((oracle (BitString m) _).run cSt).support at hc'
-  rw [schnorrSignCoins_encScalar, run_oracle_of_lookup_eq_some hlookup] at hc'
+  rw [schnorrSignCoins_encScalar, run_oracle_of_lookup_eq_some
+    (@RandomOracle.mem_support_memoize_lookup _ _ instBEqOfDecidableEq _ _ _ _ _ _ hc).1] at hc'
   supp_cases hc' with ⟨rfl, rfl⟩
-  dsimp only [id_eq]
-  rw [List.take_of_length_le (by simp), schnorrSignCoins_encScalar, schnorrSigVerifyBits_encode,
-    decide_eq_true_iff]
+  rw [List.take_of_length_le (by simp), schnorrSignCoins_encScalar, schnorrSigVerifyBits_encode]
   simp [encScalar, encNat_apply, ofBits_bits, add_smul, mul_smul]
 
 private theorem adaptorMismatchRealGame_mismatchDistinguisher_le
@@ -652,29 +657,45 @@ private theorem adaptorMismatchRealGame_mismatchDistinguisher_le
     {x t t' : ZMod (F.order d)} (hx : x ≠ 0) (ht : t' ≠ t) (msg : List Bool) :
     (F.adaptorMismatchRealGame d m x t t' msg
       (fun _ => F.adaptorMismatchDistinguisher d m x msg) n) true ≤ (1 / 2 ^ m : ℝ≥0) := by
+  have htake : ∀ c' : BitString m, (List.ofFn c').take m = List.ofFn c' :=
+    fun _ => List.take_of_length_le (by simp)
+  have hdecNil : (Decoder.bits.pair Decoder.bits).decode [] = ([], []) := rfl
   unfold adaptorMismatchRealGame roWordReply
-  rw [ProbOracleComp.runWith_bind, F.runWith_schnorrPreSign n d (oracle (BitString m)) x
-    (t • F.generator d) msg []]
-  simp only [pmf_norm]
-  refine Probability.PMF.bind_apply_le_on_support _ fun r _ =>
-    Probability.PMF.bind_apply_le_on_support _ fun ⟨c, cSt₁⟩ hc => ?_
-  supp_cases hc [oracle, memoize, List.lookup_nil, pmf_norm] with ⟨v, -, rfl, rfl⟩
-  have hlook : @List.lookup _ (BitString m) instBEqOfDecidableEq
-      (encProd encBits encBits
-        (msg, F.encode d ((r : ZMod (F.order d)) • F.generator d + t' • F.generator d)))
-      [(encProd encBits encBits
-        (msg, F.encode d ((r : ZMod (F.order d)) • F.generator d + t • F.generator d)), v)] =
-      none := by
-    simp only [List.lookup, BEq.beq, decide_eq_false fun h =>
-      ht (F.smul_generator_injective d (add_left_cancel (F.encode_injective d
-        (Prod.mk.inj ((encProd encBits encBits).injective h)).2)))]
-  simp only [runWith_norm, pmf_norm, adaptorMismatchDistinguisher]
-  rw [schnorrAdapt_encScalar]
-  simp only [schnorrROMVerify, AdaptorSig.adapt, preSign, Decoder.decode_enc, roWordReply,
-    oracle, memoize, hlook, runWith_norm, pmf_norm,
-    show ∀ c' : BitString m, (List.ofFn c').take m = List.ofFn c' from
-      fun _ => List.take_of_length_le (by simp)]
-  exact F.uniform_bitString_verify_le d m x hx hm msg _
+  by_cases ht0 : t = 0
+  · subst ht0
+    have hnil : F.schnorrAdapt d [] (F.encScalar d t') = [] := by
+      simp [schnorrAdapt, hdecNil, encProd_apply, encBits_apply, delimit]
+    simp only [schnorrPreSign, zero_smul, F.smul_encode, Nat.cast_zero, beq_self_eq_true,
+      ↓reduceIte, hnil, adaptorMismatchDistinguisher, schnorrROMVerify, hdecNil, roWordReply,
+      oracle, memoize, List.lookup_nil, runWith_norm, pmf_norm, htake]
+    exact F.uniform_bitString_verify_le d m x hx hm msg ([], [])
+  · rw [ProbOracleComp.runWith_bind, F.runWith_schnorrPreSign n d (oracle (BitString m)) x
+      (fun h0 => ht0 (F.smul_generator_injective d (by simpa using h0))) msg []]
+    simp only [pmf_norm]
+    refine Probability.PMF.bind_apply_le_on_support _ fun r _ => ?_
+    set rZ : ZMod (F.order d) := (r : ZMod (F.order d))
+    by_cases ht'0 : t' = 0
+    · subst ht'0
+      have hnil : ∀ ps, F.schnorrAdapt d ps (F.encScalar d 0) = [] := fun _ => by
+        simp [schnorrAdapt, show F.encScalar d 0 = [] by simp [encScalar, encNat]]
+      simp only [oracle, memoize, List.lookup_nil, runWith_norm, pmf_norm, hnil,
+        adaptorMismatchDistinguisher, schnorrROMVerify, hdecNil, roWordReply, htake]
+      by_cases hq : encProd encBits encBits (msg, []) =
+          encProd encBits encBits (msg, F.encode d (rZ • F.generator d + t • F.generator d))
+      · simp only [List.lookup, BEq.beq, decide_eq_true hq, pmf_norm]
+        exact F.uniform_bitString_verify_le d m x hx hm msg ([], [])
+      · simp only [List.lookup, BEq.beq, decide_eq_false hq, pmf_norm]
+        exact Probability.PMF.bind_apply_le_on_support _ fun _ _ =>
+          F.uniform_bitString_verify_le d m x hx hm msg ([], [])
+    · refine Probability.PMF.bind_apply_le_on_support _ fun ⟨c, cSt₁⟩ hc => ?_
+      supp_cases hc [oracle, memoize, List.lookup_nil, pmf_norm] with ⟨v, -, rfl, rfl⟩
+      rw [F.schnorrAdapt_encScalar d _ ht'0]
+      simp only [runWith_norm, pmf_norm, adaptorMismatchDistinguisher, preSign,
+        schnorrROMVerify, AdaptorSig.adapt, Decoder.decode_enc, roWordReply, oracle, memoize,
+        List.lookup, BEq.beq, decide_eq_false (fun h => ht (F.smul_generator_injective d
+          (add_left_cancel (F.encode_injective d (Prod.mk.inj ((encProd encBits encBits).injective
+            h)).2)))), htake]
+      exact F.uniform_bitString_verify_le d m x hx hm msg _
 
 /-- **Sharpness of witness-statement consistency**: whenever `t' ≠ t`, `x ≠ 0`, and
 `2 ^ m ≤ F.order d`, adapting a pre-signature with mismatched witness `t'` separates from

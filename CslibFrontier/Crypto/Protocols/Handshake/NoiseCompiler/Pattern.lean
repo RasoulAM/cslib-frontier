@@ -14,8 +14,8 @@ public import CslibFrontier.Init
 
 Syntax, key-availability validation, key-mixing schedules, and structural security-grade predicates
 for the Noise Protocol Framework (T. Perrin, *The Noise Protocol Framework*, Revision 34, July 2018,
-Sections 7 and 9, locator not verified; WireGuard `Noise_IKpsk2`, J. Donenfeld, NDSS 2017, locator
-not verified).
+Sections 7, 9, and 10, locator not verified; WireGuard `Noise_IKpsk2`, J. Donenfeld, NDSS 2017,
+locator not verified).
 
 ## Main definitions
 
@@ -30,7 +30,11 @@ not verified).
   `noisePatternNK`, `noisePatternIKpsk2`, `noisePatternIKNoEE`: canonical `XX`, `IK`, `NK`,
   WireGuard `IKpsk2`, and ablated `IK` (omitting `ee`) handshake patterns.
 * `Cslib.Crypto.Protocols.Handshake.NoiseCompiler.KeyAvailability`,
-  `HandshakePattern.validHandshake`: executable key-availability and PSK-consistency validator.
+  `KeyAvailability.canEncrypt`, `HandshakePattern.preMessageWellFormed`,
+  `HandshakePattern.messagesAlternate`, `HandshakePattern.firstFlightValid`,
+  `HandshakePattern.transportEncryptValid`, `HandshakePattern.validHandshake`: executable Noise
+  Rev 34 §§7.1, 7.3, 9.3, 10.2 pattern validator (pre-message well-formedness, alternating message
+  roles, key-availability, PSK-consistency, and flight/transport encryption guards).
 * `Cslib.Crypto.Protocols.Handshake.NoiseCompiler.NoiseSecurityProfile`,
   `HandshakePattern.securityProfile`: decidable coarse post-handshake / transport-key structural
   security summary (returning `none` on invalid patterns) covering forward secrecy,
@@ -42,14 +46,16 @@ not verified).
 * `Cslib.Crypto.Protocols.Handshake.NoiseCompiler.HandshakePattern.hasToken_eq_true_iff`:
   equivalence between `hasToken` and membership in `allTokens`.
 * `Cslib.Crypto.Protocols.Handshake.NoiseCompiler.validHandshake_canonical`: kernel-checked
-  validity of `XX`, `IK`, `NK`, `IKpsk2`, and `IKNoEE`.
+  validity of canonical `XX`, `IK`, `NK`, and `IKpsk2`.
 * `Cslib.Crypto.Protocols.Handshake.NoiseCompiler.securityProfile_XX`, `securityProfile_IK`,
   `securityProfile_NK`, `securityProfile_IKpsk2`, `securityProfile_IKNoEE`: exact security-grade
-  characterizations for the canonical and ablated patterns.
+  characterizations for the canonical patterns, plus `validHandshake = false` and
+  `securityProfile = none` for ablated `IKNoEE` (which omits `ee`, violating Noise Rev 34 §7.3
+  Rule 3).
 
 ## References
 
-* T. Perrin, *The Noise Protocol Framework*, Revision 34, July 2018, Sections 7 and 9
+* T. Perrin, *The Noise Protocol Framework*, Revision 34, July 2018, Sections 7, 9, and 10
   (locator not verified).
 * B. Dowling, P. Rösler, J. Schwenk, *Flexible Authenticated and Confidential Channel
   Establishment (fACCE): Analyzing the Noise Protocol Framework*, PKC 2019 (locator not verified).
@@ -202,7 +208,30 @@ structure KeyAvailability where
   /-- Responder's static key `s_r` was transmitted while `secretKeyed = true` (after at least one
   DH or `psk` mixing step, not merely PSK-mode `MixKey(e)` and not as a pre-message). -/
   respStaticEncrypted : Bool
+  /-- Whether `ee` (`DH(e_i, e_r)`) has been performed so far. -/
+  doneEE : Bool
+  /-- Whether `es` (`DH(e_i, s_r)`) has been performed so far. -/
+  doneES : Bool
+  /-- Whether `se` (`DH(s_i, e_r)`) has been performed so far. -/
+  doneSE : Bool
+  /-- Whether `ss` (`DH(s_i, s_r)`) has been performed so far. -/
+  doneSS : Bool
+  /-- Whether a `psk` token has been processed so far (Noise Rev 34 §9.3). -/
+  seenPSK : Bool
   deriving DecidableEq, Repr
+
+/-- Whether `sender` is permitted to call `ENCRYPT()` under Noise Rev 34 §7.3 Rule 3 and §9.3:
+* after performing a DH between a remote public key and `sender`'s local static key (`se`/`ss` for
+  initiator; `es`/`ss` for responder), `sender` must already have performed the matching
+  local-ephemeral DH against that same remote key (`ee`/`es` for initiator; `ee`/`se` for
+  responder);
+* after processing a `psk` token, `sender` must already have sent an ephemeral public key `e`. -/
+@[expose] def KeyAvailability.canEncrypt (sender : HandshakeRole) (av : KeyAvailability) : Bool :=
+  match sender with
+  | .initiator =>
+    (!av.doneSE || av.doneEE) && (!av.doneSS || av.doneES) && (!av.seenPSK || av.initHasE)
+  | .responder =>
+    (!av.doneES || av.doneEE) && (!av.doneSS || av.doneSE) && (!av.seenPSK || av.respHasE)
 
 /-- Coarse post-handshake / transport-key structural security summary of a valid
 `HandshakePattern` (inspired by Noise Rev 34 §§7.7-7.8; these flat booleans summarize
@@ -263,9 +292,15 @@ false` because pre-message `e` is a plaintext public key). -/
   secretKeyed := false
   initStaticEncrypted := false
   respStaticEncrypted := false
+  doneEE := false
+  doneES := false
+  doneSE := false
+  doneSS := false
+  seenPSK := false
 
 /-- Advance key-availability tracking across a single message token, returning `none` if a
-prerequisite key is absent or a key token is duplicated. -/
+prerequisite key is absent, a key token is duplicated, or encrypting `.s` violates Noise Rev 34
+§7.3 Rule 3 or §9.3. -/
 @[expose] def stepTokenAvailability (isPSK : Bool) (sender : HandshakeRole)
     (av : KeyAvailability) : NoiseToken → Option KeyAvailability
   | .e =>
@@ -279,46 +314,114 @@ prerequisite key is absent or a key token is duplicated. -/
   | .s =>
     match sender with
     | .initiator =>
-      if av.initHasS then none
+      if av.initHasS || (av.keyed && !av.canEncrypt .initiator) then none
       else some { av with initHasS := true, initStaticEncrypted := av.secretKeyed }
     | .responder =>
-      if av.respHasS then none
+      if av.respHasS || (av.keyed && !av.canEncrypt .responder) then none
       else some { av with respHasS := true, respStaticEncrypted := av.secretKeyed }
   | .ee =>
-    if av.initHasE && av.respHasE then some { av with keyed := true, secretKeyed := true } else none
+    if av.initHasE && av.respHasE then
+      some { av with keyed := true, secretKeyed := true, doneEE := true }
+    else none
   | .es =>
-    if av.initHasE && av.respHasS then some { av with keyed := true, secretKeyed := true } else none
+    if av.initHasE && av.respHasS then
+      some { av with keyed := true, secretKeyed := true, doneES := true }
+    else none
   | .se =>
-    if av.initHasS && av.respHasE then some { av with keyed := true, secretKeyed := true } else none
+    if av.initHasS && av.respHasE then
+      some { av with keyed := true, secretKeyed := true, doneSE := true }
+    else none
   | .ss =>
-    if av.initHasS && av.respHasS then some { av with keyed := true, secretKeyed := true } else none
+    if av.initHasS && av.respHasS then
+      some { av with keyed := true, secretKeyed := true, doneSS := true }
+    else none
   | .psk =>
-    if isPSK then some { av with keyed := true, secretKeyed := true } else none
+    if isPSK then some { av with keyed := true, secretKeyed := true, seenPSK := true } else none
 
-/-- Fold key-availability tracking across one message's token list. -/
+/-- Fold key-availability tracking across one message's token list, enforcing Noise Rev 34
+§7.3 Rule 3 and §9.3 before encrypting the trailing flight payload whenever `keyed = true`. -/
 @[expose] def stepMessageAvailability (isPSK : Bool) (m : MessagePattern)
     (av : KeyAvailability) : Option KeyAvailability :=
-  m.tokens.foldlM (stepTokenAvailability isPSK m.sender) av
+  (m.tokens.foldlM (stepTokenAvailability isPSK m.sender) av).bind fun av' =>
+    if av'.keyed && !av'.canEncrypt m.sender then none else some av'
+
+/-- Extract the token-fold state and Noise Rev 34 §7.3/§9.3 encryption guard from a successful
+`stepMessageAvailability` step. -/
+theorem stepMessageAvailability_eq_some {isPSK : Bool} {m : MessagePattern}
+    {av av' : KeyAvailability}
+    (h : stepMessageAvailability isPSK m av = some av') :
+    m.tokens.foldlM (stepTokenAvailability isPSK m.sender) av = some av' ∧
+      (av'.keyed = true → av'.canEncrypt m.sender = true) := by
+  simp only [stepMessageAvailability, Option.bind_eq_some_iff] at h
+  obtain ⟨av₁, hfold, hchk⟩ := h
+  split_ifs at hchk with hbad
+  obtain rfl := Option.some.inj hchk
+  exact ⟨hfold, fun hk => by simpa [hk] using hbad⟩
 
 /-- Fold key-availability tracking across every message of `p`, returning `none` on any
-key-availability violation. -/
+key-availability or flight-encryption violation. -/
 @[expose] def finalAvailability (p : HandshakePattern) : Option KeyAvailability :=
   p.messages.foldlM (fun av m => stepMessageAvailability p.isPSK m av) p.initAvailability
+
+/-- Check that a pre-message token list matches one of the four Noise Rev 34 §7.1 forms
+(`[]`, `[.e]`, `[.s]`, or `[.e, .s]`), excluding duplicate or reversed pre-message tokens. -/
+@[expose] def preMessageWellFormed : List PreMessageToken → Bool
+  | [] | [.e] | [.s] | [.e, .s] => true
+  | _ => false
+
+/-- Check that consecutive handshake flights strictly alternate `HandshakeRole` (`initiator` vs
+`responder`). -/
+@[expose] def messagesAlternate : List MessagePattern → Bool
+  | [] | [_] => true
+  | m₁ :: m₂ :: ms => (m₁.sender != m₂.sender) && messagesAlternate (m₂ :: ms)
+
+/-- Check that the opening flight is sent by `.initiator`, or by `.responder` only in a fallback
+pattern where the initiator supplied a non-empty pre-message (Noise Rev 34 §10.2). -/
+@[expose] def firstFlightValid (p : HandshakePattern) : Bool :=
+  match p.messages with
+  | [] => false
+  | m :: _ => (m.sender == .initiator) || !p.initPreMessages.isEmpty
+
+/-- Check that every party able to send transport messages in `p` satisfies Noise Rev 34 §7.3
+Rule 3 and §9.3 when `av.keyed = true`: one-way patterns (no responder flights) check only the
+initiator, whereas responder-containing patterns (including 1-flight §10.2 fallbacks) are
+interactive and check both roles. -/
+@[expose] def transportEncryptValid (p : HandshakePattern) (av : KeyAvailability) : Bool :=
+  !av.keyed ||
+  (av.canEncrypt .initiator &&
+   (!p.messages.any (·.sender == .responder) || av.canEncrypt .responder))
 
 /-- Check that every message in `msgs` contains at most one `e` token and at most one `s` token,
 matching Noise's single-flight wire layout. -/
 @[expose] def messageWireWellFormed (m : MessagePattern) : Bool :=
   m.tokens.count .e ≤ 1 && m.tokens.count .s ≤ 1
 
-/-- Check that `p` is a valid Noise handshake pattern: non-empty messages, PSK flag consistent with
-`.psk` token presence, every flight has at most one `e` and one `s`, no duplicate key-mixing
-events, and all DH tokens satisfy key-availability prerequisites. -/
+/-- Check that `p` is a valid Noise handshake pattern (Noise Rev 34 §§7.1, 7.3, 9.3, 10.2):
+non-empty alternating flights with valid opening sender, canonical duplicate-free pre-messages,
+PSK flag consistent with `.psk` token presence, every flight has at most one `e` and one `s`, no
+duplicate message-phase key-mixing events, all DH tokens satisfy key-availability prerequisites,
+and every flight and transport encryption satisfies Noise Rev 34 §7.3 Rule 3 and §9.3. -/
 @[expose] def validHandshake (p : HandshakePattern) : Bool :=
-  !p.messages.isEmpty &&
+  p.firstFlightValid &&
+  preMessageWellFormed p.initPreMessages &&
+  preMessageWellFormed p.respPreMessages &&
+  messagesAlternate p.messages &&
   (p.isPSK == p.hasToken .psk) &&
   p.messages.all messageWireWellFormed &&
   p.mixSchedule.Nodup &&
-  p.finalAvailability.isSome
+  match p.finalAvailability with
+  | some av => p.transportEncryptValid av
+  | none => false
+
+/-- Every `validHandshake` pattern reaches a `finalAvailability` state satisfying
+`transportEncryptValid`. -/
+theorem finalAvailability_of_validHandshake {p : HandshakePattern}
+    (hp : p.validHandshake = true) :
+    ∃ avF, p.finalAvailability = some avF ∧ p.transportEncryptValid avF = true := by
+  simp only [validHandshake, Bool.and_eq_true] at hp
+  cases hfa : p.finalAvailability with
+  | none => simp [hfa] at hp
+  | some avF => exact ⟨avF, rfl, by simpa [hfa] using hp.2⟩
 
 /-- Coarse structural security summary computed directly from a `HandshakePattern`, returning
 `none` whenever `p.validHandshake = false`. -/
@@ -395,13 +498,13 @@ used as the minimal defensive counterexample proving that removing `ee` destroys
       ⟨.responder, [.e, .se]⟩ ]
   isPSK := false
 
-/-- All four canonical patterns and the ablated `IKNoEE` pattern satisfy `validHandshake`. -/
+/-- All four canonical Noise patterns (`XX`, `IK`, `NK`, and `IKpsk2`) satisfy
+`validHandshake`. -/
 theorem validHandshake_canonical :
     noisePatternXX.validHandshake = true ∧
     noisePatternIK.validHandshake = true ∧
     noisePatternNK.validHandshake = true ∧
-    noisePatternIKpsk2.validHandshake = true ∧
-    noisePatternIKNoEE.validHandshake = true := by
+    noisePatternIKpsk2.validHandshake = true := by
   decide
 
 /-- Exact key-mixing schedule of `Noise_XX`. -/
@@ -451,9 +554,12 @@ theorem securityProfile_IKpsk2 :
     noisePatternIKpsk2.securityProfile =
       some ⟨true, true, true, true, true, true, false, true⟩ := rfl
 
-/-- Exact security profile of ablated `Noise_IKNoEE`: loses forward secrecy (`false`). -/
+/-- Ablated `Noise_IKNoEE` omits `ee`, so the responder encrypts flight 2's payload after `es`
+without `ee` (violating Noise Rev 34 §7.3 Rule 3): `validHandshake = false` and
+`securityProfile = none`. -/
 theorem securityProfile_IKNoEE :
-    noisePatternIKNoEE.securityProfile =
-      some ⟨false, true, true, true, true, true, false, false⟩ := rfl
+    noisePatternIKNoEE.validHandshake = false ∧
+    noisePatternIKNoEE.securityProfile = none :=
+  ⟨rfl, rfl⟩
 
 end Cslib.Crypto.Protocols.Handshake.NoiseCompiler

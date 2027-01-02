@@ -7,6 +7,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Probability.Entropy
+public import CslibFrontier.Probability.IID.Occurrence
 public import Mathlib.Topology.Basic
 import CslibFrontier.Foundations.Data.Finset.Update
 import CslibFrontier.Foundations.Data.Nat.Factorial
@@ -27,7 +28,7 @@ finite-alphabet distributions in `Cslib.Probability.PMF`:
 - `typeClass_prob_le_self`: under the i.i.d. product law of `empiricalPMF N hN count hsum`, the
   type class `typeClass N count` maximizes probability among all types of length `N`.
 - `typeClass_entropy_sandwich`:
-  `(N + 1)^(-|Ω|) · 2^(N · H(P)) ≤ |(typeClass N count)| ≤ 2^(N · H(P))`.
+  `(N + 1)^(1-|Ω|) · 2^(N · H(P)) ≤ |(typeClass N count)| ≤ 2^(N · H(P))`.
 - `roundCount`, `roundCount_sum`, `roundCount_abs_sub_le`, and `tendsto_empiricalPMF_roundCount`:
   rounding an arbitrary finite distribution `P : PMF Ω` to an `N`-type whose empirical PMFs converge
   pointwise to `P` at rate `|Ω| / N`.
@@ -52,6 +53,12 @@ theorem mem_typeClass_iff {Ω : Type*} [Fintype Ω] [DecidableEq Ω] {N : ℕ} {
     x ∈ typeClass N count ↔
       ∀ ω : Ω, (Finset.univ.filter fun t : Fin N => x t = ω).card = count ω := by
   simp [typeClass]
+
+/-- A sequence lies in the type class of `c` exactly when `c` is its occurrence count. -/
+theorem mem_typeClass_iff_occurrenceCount {Ω : Type*} [Fintype Ω] [DecidableEq Ω]
+    {n : ℕ} {c : Ω → ℕ} {x : Fin n → Ω} :
+    x ∈ typeClass n c ↔ occurrenceCount x = c := by
+  simp [mem_typeClass_iff, occurrenceCount_eq_card, funext_iff, eq_comm]
 
 /-- The empirical `PMF` on `Ω` induced by nonnegative symbol counts summing to `N > 0`. -/
 noncomputable def empiricalPMF {Ω : Type*} [Fintype Ω] (N : ℕ) (hN : 0 < N)
@@ -239,33 +246,87 @@ private lemma typeClass_sum_le_self_of_emp {Ω : Type*} [Fintype Ω] [DecidableE
     rw [sum_prod_pmf_on_typeClass, ← prod_empiricalPMF_pow_eq_rpow N hN count hsum]
     exact typeClass_prob_le_self N hN count cNat hsum hsum_c
 
-/-- **Method-of-Types cardinality sandwich**: for `P = empiricalPMF N hN count hsum`,
-`(N + 1)^(-|Ω|) · 2^(N · H(P)) ≤ |(typeClass N count)| ≤ 2^(N · H(P))`. -/
+open Finset in
+/-- There are at most `(n + 1)^(|Ω| - 1)` distinct histograms among words of length `n`.
+The omitted count is determined by the sum, even if some symbols never occur. -/
+theorem card_image_occurrenceCount_le {Ω : Type*} [Fintype Ω] [DecidableEq Ω] {n : ℕ}
+    (C : Finset (Fin n → Ω)) :
+    (C.image occurrenceCount).card ≤ (n + 1) ^ (Fintype.card Ω - 1) := by
+  cases isEmpty_or_nonempty Ω with
+  | inl h =>
+    simpa using (card_le_univ (C.image occurrenceCount))
+  | inr h =>
+    obtain ⟨a⟩ := h
+    let S := univ.erase a
+    calc
+      _ ≤ (Fintype.piFinset fun _ : S => range (n + 1)).card := by
+        refine card_le_card_of_injOn (fun c i => c i.val) ?_ ?_
+        · intro c hc
+          obtain ⟨x, -, rfl⟩ := mem_image.mp hc
+          exact Fintype.mem_piFinset.mpr fun i => mem_range.mpr (Nat.lt_succ_of_le
+            ((occurrenceCount_eq_card x i.val).trans_le ((card_filter_le _ _).trans (by simp))))
+        · intro c hc d hd he
+          obtain ⟨x, -, rfl⟩ := mem_image.mp hc
+          obtain ⟨y, -, rfl⟩ := mem_image.mp hd
+          have hoff : ∀ i ∈ S, occurrenceCount x i = occurrenceCount y i :=
+            fun i hi => congrFun he ⟨i, hi⟩
+          funext i
+          by_cases hi : i = a
+          · subst i
+            have hx := sum_occurrenceCount x
+            have hy := sum_occurrenceCount y
+            rw [← sum_erase_add _ _ (mem_univ a)] at hx hy
+            rw [sum_congr rfl hoff] at hx
+            exact Nat.add_left_cancel (hx.trans hy.symm)
+          exact hoff i (mem_erase.mpr ⟨hi, mem_univ i⟩)
+      _ = _ := by simp [Fintype.card_piFinset, S, card_erase_of_mem]
+
+/-- Type class size in terms of empirical entropy. In [PolyanskiyWu2025], prepublication
+2024-08-16, Proposition 1.5 (p. 15), `n = N > 0`, `k = |Ω|` and `nᵢ = count i`.
+The cardinality is the multinomial coefficient by `typeClass_card_mul_prod_factorial`.
+The text allows any common base for log and exp (p. 1). Here both use base two. -/
 theorem typeClass_entropy_sandwich {Ω : Type*} [Fintype Ω] [DecidableEq Ω]
     (N : ℕ) (hN : 0 < N) (count : Ω → ℕ) (hsum : ∑ ω : Ω, count ω = N) :
     let P := empiricalPMF N hN count hsum
-    ((N + 1 : ℝ) ^ (Fintype.card Ω))⁻¹ * (2 : ℝ) ^ ((N : ℝ) * entropy P) ≤
+    ((N + 1 : ℝ) ^ (Fintype.card Ω - 1))⁻¹ * (2 : ℝ) ^ ((N : ℝ) * entropy P) ≤
       ((typeClass N count).card : ℝ) ∧
     ((typeClass N count).card : ℝ) ≤ (2 : ℝ) ^ ((N : ℝ) * entropy P) := by
   intro P
   refine ⟨?_, typeClass_entropy_upper N hN count hsum⟩
-  let empOf : (Fin N → Ω) → (Ω → Fin (N + 1)) := fun x ω =>
-    ⟨(Finset.univ.filter fun t : Fin N => x t = ω).card,
-      Nat.lt_succ_of_le ((Finset.card_filter_le _ _).trans_eq (by simp))⟩
+  let Cs := (Finset.univ : Finset (Fin N → Ω)).image occurrenceCount
   rw [inv_mul_le_iff₀ (by positivity), ← one_mul ((2 : ℝ) ^ _), ← le_div_iff₀ (by positivity),
     div_eq_mul_inv, mul_assoc, ← Real.rpow_neg (by norm_num)]
   calc (1 : ℝ)
       = ∑ x : Fin N → Ω, ∏ t : Fin N, (P (x t)).toReal := (sum_prod_pmf_eq_one N P).symm
-    _ = ∑ c : Ω → Fin (N + 1), ∑ x ∈ typeClass N (fun ω => (c ω).val),
-          ∏ t : Fin N, (P (x t)).toReal := by
-        rw [← Finset.sum_fiberwise_of_maps_to (g := empOf) (fun _ _ => Finset.mem_univ _)]
+    _ = ∑ c ∈ Cs, ∑ x ∈ typeClass N c, ∏ t : Fin N, (P (x t)).toReal := by
+        rw [← Finset.sum_fiberwise_of_maps_to (g := occurrenceCount)
+          (t := Cs) (fun _ hx => Finset.mem_image_of_mem _ hx)]
         refine Finset.sum_congr rfl fun c _ => Finset.sum_congr ?_ fun _ _ => rfl
         ext x
-        simp [mem_typeClass_iff, empOf, funext_iff, Fin.ext_iff]
-    _ ≤ ∑ _c : Ω → Fin (N + 1),
+        simp [mem_typeClass_iff_occurrenceCount]
+    _ ≤ ∑ _c ∈ Cs,
           ((typeClass N count).card : ℝ) * (2 : ℝ) ^ (-((N : ℝ) * entropy P)) :=
         Finset.sum_le_sum fun c _ => typeClass_sum_le_self_of_emp N hN count hsum _
-    _ = _ := by simp [Fintype.card_fin]
+    _ ≤ _ := by
+        rw [Finset.sum_const, nsmul_eq_mul]
+        apply mul_le_mul_of_nonneg_right _ (by positivity)
+        exact_mod_cast card_image_occurrenceCount_le (Finset.univ : Finset (Fin N → Ω))
+
+/-- The `n`-type `c` of a type class bounds its size below: `n H(c) - d log₂ (n + 1)`. -/
+theorem logb_card_typeClass_ge {Ω : Type*} [Fintype Ω] [DecidableEq Ω] {n : ℕ}
+    (hn : 0 < n) {c : Ω → ℕ} (hsum : ∑ ω, c ω = n)
+    {d : ℕ} (hd : Fintype.card Ω - 1 ≤ d) :
+    (n : ℝ) * entropy (empiricalPMF n hn c hsum) -
+        (d : ℝ) * Real.logb 2 ((n : ℝ) + 1) ≤
+      Real.logb 2 (typeClass n c).card := by
+  have hT := (typeClass_entropy_sandwich n hn c hsum).1
+  have := Real.logb_le_logb_of_le (b := 2) (by norm_num) (by positivity) hT
+  rw [Real.logb_mul (by positivity) (by positivity), Real.logb_inv, Real.logb_pow,
+    Real.logb_rpow (by norm_num) (by norm_num)] at this
+  have hcard : ((Fintype.card Ω - 1 : ℕ) : ℝ) ≤ d := by exact_mod_cast hd
+  have hlog := Real.logb_nonneg (b := 2) (x := (n : ℝ) + 1) (by norm_num)
+    (le_add_of_nonneg_left (Nat.cast_nonneg n))
+  linarith [mul_le_mul_of_nonneg_right hcard hlog]
 
 /-- Floor-rounding a `PMF Ω` to an `N`-type by flooring all symbols except `ω₀` and assigning the
 remainder to `ω₀`. -/

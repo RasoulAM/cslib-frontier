@@ -33,13 +33,22 @@ comparison and iterated-sum identities over `PMF.bind`.
   `Cslib.Probability.PMF.tsum_bind_uniform_unit_eq`: real-valued expectation comparison and
   dependent `(pool, coins)` iterated-sum splitting for `[0, 1]`-valued integrands.
 * `Cslib.Probability.PMF.foldlM_append_map_indexed`,
+  `Cslib.Probability.PMF.piFin_succ_last`,
   `Cslib.Probability.PMF.foldlM_append_eq_map_piFin`,
-  `Cslib.Probability.PMF.piFin_prod_map_flatten`: append-only `Fin.foldlM` indexing, `PMF.piFin`
-  equivalence, and 2D table flattening identities.
+  `Cslib.Probability.PMF.piFin_prod_map_flatten`: append-only `Fin.foldlM` indexing, last-coordinate
+  peeling for `PMF.piFin`, `PMF.piFin` equivalence, and 2D table flattening identities.
 
 ## References
 
-Original formalization infrastructure extending `CslibFrontier.Probability.BitString`.
+* Builds natively on `CslibFrontier/Probability/BitString.lean`,
+  `CslibFrontier/Probability/IID.lean`, and `CslibFrontier/Probability/PMF/RealExpect.lean`
+  (Samuel Schlesinger), `CslibFrontier/Probability/PMF/Bind.lean`
+  (Josha Dekker, Devon Tuma, Kexing Ying, Karn Seth, Samuel Schlesinger),
+  `CslibFrontier/Probability/PMF/Event.lean`
+  (Josha Dekker, Devon Tuma, Kexing Ying, Samuel Schlesinger, Renfei Zhou), and
+  `CslibFrontier/Probability/PMF/Expect.lean` (Samuel Schlesinger, Renfei Zhou) in
+  `https://github.com/cslib-community/cslib-frontier` (Apache-2.0, commit
+  `f2029186ac5cd2e15adf7808db57d4a43da22c89`).
 -/
 
 public section
@@ -237,7 +246,10 @@ theorem foldlM_append_map_indexed {α β : Type} (k : ℕ) (step : ℕ → PMF �
         List.getElem_append_right (by omega)]
       simp [hxl]
 
-private theorem piFin_succ_last {β : Type} (k : ℕ) (f : Fin (k + 1) → PMF β) :
+/-- Peeling the last coordinate `Fin.last k` out of `PMF.piFin f` draws the prefix `v : Fin k → β`
+from `PMF.piFin (fun i => f i.castSucc)`, independently draws `a ← f (Fin.last k)`, and appends it
+via `Fin.snoc v a`. -/
+theorem piFin_succ_last {β : Type*} (k : ℕ) (f : Fin (k + 1) → PMF β) :
     PMF.piFin f = (PMF.piFin fun i : Fin k => f i.castSucc).bind fun v =>
       (f (Fin.last k)).map (Fin.snoc v) := by
   ext w

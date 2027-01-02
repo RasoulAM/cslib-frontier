@@ -35,8 +35,9 @@ catalytic-step model of `CatalyticSpace.lean`, following [KouckyMertzPyneSami202
   ties-reject defines a (weakly) larger class, `CPrL ⊆ CL` (and hence `CL = CPrL`) holds under both
   conventions; conversely, the fixed-`(s, c)` space inclusion `CNSPACE_subset_CPrSPACE` uses the
   ties-reject convention (accepting with probability exactly `1/2` on `a ∉ A`).
-- `CPrSPACE` enforces the addressability side condition `∀ n, c n ≤ 2 ^ s n` of
-  [KouckyMertzPyneSami2025] (arXiv:2504.08444v1, §2, Definition 1).
+- `CPrSPACE` enforces `Cslib.Complexity.AdmissibleCatalystBound s c` (`∀ n, c n ≤ 2 ^ s n`
+  together with `O(s)`-space computability of `c`, [KouckyMertzPyneSami2025], arXiv:2504.08444v1,
+  §2, Definition 1), closing the non-uniform endmarker advice channel.
 - Provides `catalyticAcceptCoins_strict_majority_iff` (halting-time invariance via
   `Turing.MultiTapePTM.acceptCoinsFrom_mul_two_pow`) and the foundational inclusions
   `CBPSPACE ⊆ CPrSPACE`, `CSPACE ⊆ CPrSPACE`, `CNSPACE ⊆ CPrSPACE` (via
@@ -75,11 +76,12 @@ open _root_.Turing _root_.Turing.MultiTapeTM
 
 /-! ### Unbounded-error randomized catalytic space (`CPrSPACE`, `CPrL`) -/
 
-/-- Unbounded-error randomized catalytic decidability on native `MultiTapePTM`, adapted from
-[KouckyMertzPyneSami2025] (arXiv:2504.08444v1, §2, Definitions 1–2) using the `PL`/`PP`
+/-- Low-level unbounded-error randomized catalytic decidability on native `MultiTapePTM`, adapted
+from [KouckyMertzPyneSami2025] (arXiv:2504.08444v1, §2, Definitions 1-2) using the `PL`/`PP`
 ties-at-`1/2` reject convention (`> 1/2` for `a ∈ A` vs `≤ 1/2` for `a ∉ A`, rather than KMPS
 Def 2's strict `< 1/2` on `a ∉ A`). Because ties-reject is at least as broad, proving `CPrL ⊆ CL`
-under this definition implies `CL = CPrL` under both conventions. -/
+under this definition implies `CL = CPrL` under both conventions; uniformity of the blank-delimited
+catalyst length `c` is enforced at the class level via `AdmissibleCatalystBound`. -/
 @[expose] def DecidesCatalyticallyPr {α : Type} {k : ℕ} {State : Type}
     (M : MultiTapePTM (k + 1) Bool State) (enc : α ↪ List Bool) (A : Set α)
     (s c : α → ℕ) : Prop :=
@@ -362,11 +364,12 @@ namespace Cslib.Complexity
 
 open CatalyticStep _root_.Turing _root_.Turing.MultiTapeTM
 
-/-- Unbounded-error randomized catalytic space `CPrSPACE(s, c)` with the `c ≤ 2^s` addressability
-bound ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2, Definitions 1–3, with ties at `1/2`
-rejected as in `DecidesCatalyticallyPr`). -/
+/-- Unbounded-error randomized catalytic space `CPrSPACE(s, c)` with `AdmissibleCatalystBound s c`
+(`∀ n, c n ≤ 2 ^ s n` and `O(s)`-space computability of `c`, [KouckyMertzPyneSami2025],
+arXiv:2504.08444v1, §2, Definitions 1-3, with ties at `1/2` rejected as in
+`DecidesCatalyticallyPr`). -/
 @[expose] def CPrSPACE {α : Type} (enc : α ↪ List Bool) (s c : ℕ → ℕ) : Set (Set α) :=
-  {A | (∀ n, c n ≤ 2 ^ s n) ∧
+  {A | AdmissibleCatalystBound s c ∧
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (M : MultiTapePTM (k + 1) Bool State),
       DecidesCatalyticallyPr M enc A (fun a => s (enc a).length) (fun a => c (enc a).length)}
 
@@ -382,7 +385,7 @@ bound `T` (absolute halting, matching `Cslib.Complexity.PL` and `Cslib.Complexit
 private example {α : Type} {enc : α ↪ List Bool} :
     CPrSPACE enc (fun _ => 0) (fun _ => 2) = ∅ :=
   Set.eq_empty_iff_forall_notMem.mpr fun _ h => by
-    have : 2 ≤ 2 ^ 0 := h.1 0
+    have : 2 ≤ 2 ^ 0 := h.1.addr 0
     omega
 
 /-! ### `CBPSPACE ⊆ CPrSPACE`, `CSPACE ⊆ CPrSPACE`, and `CNSPACE ⊆ CPrSPACE` -/

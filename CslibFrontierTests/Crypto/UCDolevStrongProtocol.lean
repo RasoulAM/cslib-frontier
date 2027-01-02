@@ -2451,7 +2451,7 @@ example (S : WordSignatureScheme) (n : ℕ) [NeZero n] (sender : Fin n) (t : ℕ
   have hmem : (rep, st) ∈ OracleComp.support (ProbOracleComp.lowerWith
       (WordInterface.net (broadcastRoutedNetPort n)) 0 (pure (rep, st))) := by
     rw [ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   have hbd := hle p q st (rep, st) (hstep.symm ▸ hmem)
   have hlen : ((dsSigRoutedNetPort n).reply rep).length = pk.length + 7 := rfl
   change ((dsSigRoutedNetPort n).reply rep).length ≤ bound p at hbd
@@ -2910,7 +2910,7 @@ example (S : WordSignatureScheme) (t κ : ℕ) (cap msgCap : ℕ → ℕ) (C : F
     length_syncSigProtocolStep_reply_le S k.sender C q (st.keys, st.net) hy,
     length_syncSigProtocolStep_reply_le (rounds := t + 1) echoSig 0 C
       (.inr (.inr (.inr (.inspectKey 0)))) (st.keys, st.net)
-      (Set.mem_singleton _),
+      (Set.mem_singleton_self _),
     ⟨keyOf, grow, hk, hm, hg⟩⟩
 
 /-! ### Asymptotic `S.EUFCMA` composition across `n = 1, 2, 3`, thresholds, and caps -/
@@ -3291,7 +3291,7 @@ example (S : WordSignatureScheme) (n : ℕ) [NeZero n] (t : ℕ) :
   have hmem : (rep, st) ∈ OracleComp.support (ProbOracleComp.lowerWith
       (WordInterface.net (multiBCNetPort n)) 0 (pure (rep, st))) := by
     rw [ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   have hbd : ((multiDSSigRoutedNetPort n).reply rep).length ≤ bound p :=
     hle p q st (rep, st) (hstep.symm ▸ hmem)
   have hlen : ((multiDSSigRoutedNetPort n).reply rep).length = pk.length + 7 := rfl

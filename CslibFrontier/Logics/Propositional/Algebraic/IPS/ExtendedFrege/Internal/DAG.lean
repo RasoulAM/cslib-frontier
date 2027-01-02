@@ -258,7 +258,8 @@ private theorem buildClauseDedupAux [DecidableEq V] {F : List (MvPolynomial V R)
       have herase := List.length_erase_of_mem hlc
       have hpos := List.length_pos_of_mem hlc
       obtain ⟨k₂, Q', hk₂, hb₂, hlin', hsub', hdeg'⟩ :=
-        ih hbool' (insert Q₁ S) p (by omega) (Set.mem_insert_of_mem _ hpS) Q₁ (Set.mem_insert _ _)
+        ih hbool' (insert Q₁ S) p (by omega) (Set.mem_insert_of_mem _ hpS)
+          Q₁ (Set.mem_insert_self _ _)
           (by simpa only [Q₁, ← map_mul, sub_eq_add_neg] using
             hqlin.add (isLinearInAxioms_neg ((IPS.isLinearInAxioms_X_inr idx).rename_inl_mul _)))
           (by simp only [Q₁, sub_eq_add_neg, substAxioms_add, substAxioms_neg, substAxioms_mul,
@@ -275,7 +276,7 @@ private theorem buildClauseDedupAux [DecidableEq V] {F : List (MvPolynomial V R)
       have hdeg_p' : p'.totalDegree ≤ p.totalDegree + 1 := by
         total_degree [Literal.totalDegree_truthPoly_le]
       obtain ⟨k₂, Q', hk₂, hb₂, hlin', hsub', hdeg'⟩ :=
-        ih hbool' (insert (rename Sum.inl p') S) p' (by omega) (Set.mem_insert _ _) Q
+        ih hbool' (insert (rename Sum.inl p') S) p' (by omega) (Set.mem_insert_self _ _) Q
           (Set.mem_insert_of_mem _ hQS) hqlin
           (by rw [hqsub, Clause.toBoolPoly_cons, mul_assoc]) hqdeg
       exact ⟨(0 + k₁ + 1) + k₂, Q', by omega, hP'.let_ hb₂, hlin',
@@ -303,7 +304,7 @@ theorem compileAllClauses [DecidableEq V] {F : List (MvPolynomial V R)}
     obtain ⟨k, Qc, hk, hb, hlin_c, hsub_c, hdeg_c⟩ := buildClauseDedupAux (D := c.length) c
       (fun l hl => hboolF l.1 (CNF.mem_vars.2 ⟨c, List.mem_cons_self, l.2, hl⟩))
       (insert (X (Sum.inr idx)) (insert 1 {R' | st₀.Has R'})) 1 (by simp) (by simp)
-      (X (Sum.inr idx)) (Set.mem_insert _ _) (IPS.isLinearInAxioms_X_inr idx)
+      (X (Sum.inr idx)) (Set.mem_insert_self _ _) (IPS.isLinearInAxioms_X_inr idx)
       (by rw [IPS.substAxioms_X_inr, hidx, one_mul]) (by total_degree)
     obtain ⟨st₁, ext, hn₁, hQc⟩ :=
       ((C_1 (σ := V ⊕ Fin F.length) (R := R) ▸ Build.const (1 : R)).let_

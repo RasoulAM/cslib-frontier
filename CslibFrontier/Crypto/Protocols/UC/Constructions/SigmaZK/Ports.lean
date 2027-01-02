@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Core
-public import CslibFrontier.Crypto.Protocols.UC.WordInterface
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.ZeroKnowledge.Ports
 import CslibFrontier.Tactic.EncLen
 
 /-!
@@ -34,10 +34,9 @@ decoded party index in polynomial time via `WordPort.computable_partyIndex`.
 
 * `Cslib.Crypto.Protocols.UC.SigmaZKNetQ.equivSum`: bijective payload representation for the
   outer Sigma-protocol channel queries.
-* `Cslib.Crypto.Protocols.UC.zkInputPort`, `Cslib.Crypto.Protocols.UC.zkPartyPort`: per-party and
-  `WordPort.party`-indexed certified party port for `Fin 2 × ZKInput X W → Option (ZKOutput X)`.
 * `Cslib.Crypto.Protocols.UC.zkBackPort`, `Cslib.Crypto.Protocols.UC.zkIdealNetPort`: certified
-  backdoor and routed ideal network word ports for `fzkMembership`.
+  backdoor and routed ideal network word ports for `fzkMembership` (re-exporting `zkInputPort` and
+  `zkPartyPort` from `CslibFrontier/Crypto/Protocols/UC/Functionality/ZeroKnowledge/Ports.lean`).
 * `Cslib.Crypto.Protocols.UC.sigmaZKNetPort`, `Cslib.Crypto.Protocols.UC.sigmaZKRawNetPort`,
   `Cslib.Crypto.Protocols.UC.sigmaZKRealNetPort`: certified outer, unrouted hybrid, and
   corruption-routed real network word ports for `sigmaZKProtocol`.
@@ -88,34 +87,6 @@ variable {W X T E Z : Type}
   {encE : E ↪ List Bool} {encZ : Z ↪ List Bool}
 
 /-! ### Certified binary word ports -/
-
-/-- Per-party certified `WordPort` for `fzkMembership` and `sigmaZKProtocol`:
-* *Query*: `query ↦ []`, `prove x w ↦ true :: encProd encX encW (x, w)`.
-* *Reply*: `verified x ↦ encX x`. -/
-@[expose] def zkInputPort (decX : Decoder encX) (decW : Decoder encW) :
-    WordPort (ZKInput X W) (ZKOutput X) :=
-  let eqQ : ZKInput X W ≃ Option (X × W) :=
-    ⟨fun | .query => none | .prove x w => some (x, w),
-     fun | none => .query | some (x, w) => .prove x w,
-     by rintro (_ | _) <;> rfl,
-     by rintro (_ | ⟨_, _⟩) <;> rfl⟩
-  let eqR : ZKOutput X ≃ X :=
-    ⟨fun | .verified x => x, .verified, by rintro ⟨_⟩; rfl, fun _ => rfl⟩
-  { query := eqQ.toEmbedding.trans (encSilentOption (encProd encX encW))
-    queryDecoder := (Decoder.option (Decoder.pair decX decW)).mapEquiv eqQ
-    reply := eqR.toEmbedding.trans encX
-    replyDecoder := decX.mapEquiv eqR }
-
-/-- Certified two-party `WordPort` for `fzkMembership` and `sigmaZKProtocol`
-(`Fin 2 × ZKInput X W → Option (ZKOutput X)`), built via `WordPort.party`.
-
-Wire layout:
-* *Query `(i, inp)`*: framed unary `encUnary i.val` (`0 ↦ []`, `1 ↦ [true]`), followed by unframed
-  `query ↦ []` or `prove x w ↦ true :: encProd encX encW (x, w)`.
-* *Reply `r`*: `none ↦ []`, `some (.verified x) ↦ true :: encX x`. -/
-abbrev zkPartyPort (decX : Decoder encX) (decW : Decoder encW) :
-    WordPort (Fin 2 × ZKInput X W) (Option (ZKOutput X)) :=
-  WordPort.party (zkInputPort decX decW)
 
 /-- Certified backdoor `WordPort` for `fzkMembership` (`ZKBackdoor X → Option X`).
 

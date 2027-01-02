@@ -90,7 +90,7 @@ def arena (k : ℕ) : Arena (Player k) k where
       simp [he, Name] at ht
     obtain ⟨i, hi⟩ := hf
     let a : Player k := (i, ⟨targets, (ncard_image_le (s := s) (f := Prod.fst)).trans hs⟩)
-    refine ⟨a, fun ha => hi (mem_iUnion₂.mpr ⟨a, ha, mem_insert ..⟩), fun b hb => ?_⟩
+    refine ⟨a, fun ha => hi (mem_iUnion₂.mpr ⟨a, ha, mem_insert_self ..⟩), fun b hb => ?_⟩
     exact ⟨⟨b, hb, rfl⟩, fun hh => hi (mem_iUnion₂.mpr ⟨b, hb, mem_insert_of_mem _ hh⟩)⟩
 
 namespace Arena

@@ -110,6 +110,28 @@ noncomputable def aboveThresholdMechanism {D : Type*} (ρ ν : PMF ℤ) (T : ℝ
     (x : D) : PMF (Option ℕ) :=
   aboveThreshold ρ ν T (fs.map fun f => f x)
 
+/-- Specification equation for `aboveThresholdAux` on the empty list. -/
+theorem aboveThresholdAux_nil (ν : PMF ℤ) (T : ℝ) :
+    aboveThresholdAux ν T [] = PMF.pure none := by
+  rw [aboveThresholdAux]
+
+/-- Specification equation for `aboveThresholdAux` on a nonempty list. -/
+theorem aboveThresholdAux_cons (ν : PMF ℤ) (T a : ℝ) (as : List ℝ) :
+    aboveThresholdAux ν T (a :: as) = ν.bind fun v =>
+      if T ≤ a + v then PMF.pure (some 0)
+      else (aboveThresholdAux ν T as).map (Option.map Nat.succ) := by
+  rw [aboveThresholdAux]
+
+/-- Specification equation for `aboveThreshold`. -/
+theorem aboveThreshold_eq_bind (ρ ν : PMF ℤ) (T : ℝ) (as : List ℝ) :
+    aboveThreshold ρ ν T as = ρ.bind fun r => aboveThresholdAux ν (T + r) as := by
+  rw [aboveThreshold]
+
+/-- Specification equation for `aboveThresholdMechanism`. -/
+theorem aboveThresholdMechanism_eq {D : Type*} (ρ ν : PMF ℤ) (T : ℝ) (fs : List (D → ℝ)) (x : D) :
+    aboveThresholdMechanism ρ ν T fs x = aboveThreshold ρ ν T (fs.map fun f => f x) := by
+  rw [aboveThresholdMechanism]
+
 /-- The change of variables in the proof of [DworkRoth2014, Theorem 3.23], for a fixed noisy
 threshold: if each answer in `bs` is at least the corresponding answer in `as` minus `s`, and
 shifting the query noise by `2 s` changes its masses by at most `c ≥ 1`, then raising the threshold

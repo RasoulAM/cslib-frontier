@@ -91,8 +91,8 @@ super-polynomial key universes (`U > n ^ (1 + α_max)`) are out of scope here.
   `treeDepth`, `targetSize`, `cumBranchBits`, `branchBits`, `branchFactor`, `numNodes`, `nFloor`,
   `delta`, `nLow`, `nHigh`, `idBits`, `quotUnivOne`: integer-exact tree parameter schedule helpers.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.TreeSchedule`,
-  `TreeSchedule.ConcentrationReady`: reusable abstract tree parameter bundle and concentration
-  hypotheses.
+  `TreeSchedule.LevelConcWindow`, `TreeSchedule.ConcentrationReady`: reusable abstract tree
+  parameter bundle, paired per-level concentration-window predicate, and concentration hypotheses.
 
 ## Main results
 
@@ -100,10 +100,15 @@ super-polynomial key universes (`U > n ^ (1 + α_max)`) are out of scope here.
   `iterLog_treeDepth_le`, `lt_iterLog_of_lt_treeDepth`: clamped redundancy and tree-depth bounds.
 * `TreeSchedule.numNodes_mul_idUniv_mul_quotUniv`: exact `paddedUniv` factorization across all tree
   levels.
-* `TreeSchedule.two_pow_branchBits_mul_routerRightUniv_zero`: root router domain factorization
-  `2 ^ P.branchBits 0 * P.routerRightUniv 0 = P.paddedUniv`.
+* `TreeSchedule.two_pow_branchBits_mul_routerRightUniv_zero`,
+  `TreeSchedule.routerRightUniv_le_paddedUniv`, `TreeSchedule.idCompRightUniv_le_paddedUniv`: root
+  router domain factorization and right-coordinate universe bounds within `P.paddedUniv`.
 * `TreeSchedule.leaf_add_inner_slots_eq`, `TreeSchedule.total_value_slots_eq_cap`: telescoping
   value-slot conservation across leaves, inner storage tables, and the shared root value pool.
+
+## Implementation notes
+
+* `TreeSchedule.LevelConcWindow.mono`: monotonicity of `LevelConcWindow` in its lower load bound.
 
 ## References
 
@@ -442,11 +447,47 @@ theorem two_pow_branchBits_mul_routerRightUniv_zero :
     2 ^ P.branchBits 0 * P.routerRightUniv 0 = P.paddedUniv :=
   (Nat.mul_assoc _ _ _).symm
 
+/-- Router right-hand universe fits inside `P.paddedUniv`. -/
+theorem routerRightUniv_le_paddedUniv {ℓ : ℕ} (hℓ : ℓ ≤ P.depth) :
+    P.routerRightUniv ℓ ≤ P.paddedUniv := by
+  by_cases h0 : ℓ = 0
+  · subst h0
+    exact (Nat.le_mul_of_pos_left _ (Nat.two_pow_pos _)).trans_eq
+      P.two_pow_branchBits_mul_routerRightUniv_zero
+  · dsimp only [routerRightUniv]
+    rw [ite_eq_right h0]
+    exact (Nat.pow_le_pow_right Nat.two_pos (Nat.sub_le _ _)).trans
+      ((Nat.le_mul_of_pos_left _ (P.numNodes_pos ℓ)).trans
+        ((Nat.le_mul_of_pos_right _ (P.quotUniv_pos ℓ)).trans_eq
+          (P.numNodes_mul_idUniv_mul_quotUniv (by omega) hℓ)))
+
 /-- Right-coordinate universe `T'_ℓ` of the level-`ℓ` Feistel ID compressor (`Q_1` at `ℓ = 1`,
 `2 ^ (I_{ℓ - 1} - s_{ℓ - 1} - I_ℓ) = 2 ^ remBits (ℓ - 1)` for `2 ≤ ℓ ≤ depth`). -/
 @[expose]
 def idCompRightUniv (ℓ : ℕ) : ℕ :=
   if ℓ ≤ 1 then P.quotOne else 2 ^ P.remBits (ℓ - 1)
+
+/-- Every level `ℓ ≤ depth` has ID-compressor right-factor size at most `P.paddedUniv`. -/
+theorem idCompRightUniv_le_paddedUniv {ℓ : ℕ} (hℓ : ℓ ≤ P.depth) :
+    P.idCompRightUniv ℓ ≤ P.paddedUniv := by
+  dsimp only [idCompRightUniv]
+  by_cases hle1 : ℓ ≤ 1
+  · rw [ite_eq_left hle1]
+    have heq := P.numNodes_mul_idUniv_mul_quotUniv le_rfl (Nat.one_le_of_lt P.two_le_depth)
+    dsimp only [quotUniv] at heq
+    have hpos : 1 ≤ P.numNodes 1 * 2 ^ P.idBits 1 :=
+      Nat.mul_pos (P.numNodes_pos 1) (Nat.two_pow_pos _)
+    exact heq ▸ Nat.le_mul_of_pos_left _ hpos
+  · rw [ite_eq_right hle1]
+    have h2pow : 2 ^ P.remBits (ℓ - 1) ≤ P.quotUniv ℓ := by
+      have hq := P.quotUniv_succ_of_pos (by omega : 1 ≤ ℓ - 1)
+      rw [show ℓ - 1 + 1 = ℓ by omega] at hq
+      rw [hq]
+      exact Nat.le_mul_of_pos_left _ (P.quotUniv_pos _)
+    have heq := P.numNodes_mul_idUniv_mul_quotUniv (by omega : 1 ≤ ℓ) hℓ
+    have hpos : 1 ≤ P.numNodes ℓ * 2 ^ P.idBits ℓ :=
+      Nat.mul_pos (P.numNodes_pos ℓ) (Nat.two_pow_pos _)
+    exact h2pow.trans (heq ▸ Nat.le_mul_of_pos_left _ hpos)
 
 /-- Node storage capacity `m_ℓ` (`nHigh 1 - B_1 * nLow 2` at `ℓ = 1`,
 `nLow ℓ - B_ℓ * nLow (ℓ + 1)` for `2 ≤ ℓ < depth`, and `nLow depth` at `ℓ = depth`). -/
@@ -520,6 +561,34 @@ theorem total_value_slots_eq_cap :
       P.rootValPoolCap = P.cap :=
   P.leaf_add_inner_slots_eq.symm ▸ Nat.add_sub_of_le P.numNodes_two_mul_nLow_two_le_cap
 
+/-- Paired per-level child-router concentration threshold and window-containment hypothesis for
+parent loads `m ∈ [lo, P.nHigh ℓ]`: either the cubic-mean `± (1 / 5) * μ ^ (2 / 3)` regime or the
+linear-mean `± (1 / 4) * μ` regime. -/
+@[expose]
+def LevelConcWindow (ℓ lo : ℕ) : Prop :=
+  (2 ^ P.branchBits ℓ * (150 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ)) ^ 3 ≤ lo ∧
+    ∀ m b_load : ℕ, lo ≤ m → m ≤ P.nHigh ℓ →
+      (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) -
+          ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) ≤ (b_load : ℝ) →
+      (b_load : ℝ) ≤ (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) +
+          ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) →
+      P.nLow (ℓ + 1) ≤ b_load ∧ b_load ≤ P.nHigh (ℓ + 1)) ∨
+  (2 ^ P.branchBits ℓ * (96 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ)) ≤ lo ∧
+    ∀ m b_load : ℕ, lo ≤ m → m ≤ P.nHigh ℓ →
+      (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) -
+          ((1 : ℝ) / 4) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ≤ (b_load : ℝ) →
+      (b_load : ℝ) ≤ (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) +
+          ((1 : ℝ) / 4) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) →
+      P.nLow (ℓ + 1) ≤ b_load ∧ b_load ≤ P.nHigh (ℓ + 1))
+
+/-- Raising the lower load bound preserves `LevelConcWindow`. -/
+theorem LevelConcWindow.mono {P : TreeSchedule} {ℓ lo₁ lo₂ : ℕ}
+    (h : P.LevelConcWindow ℓ lo₁) (hle : lo₁ ≤ lo₂) :
+    P.LevelConcWindow ℓ lo₂ :=
+  h.imp
+    (fun ⟨hc, hw⟩ => ⟨hc.trans hle, fun m b hm => hw m b (hle.trans hm)⟩)
+    (fun ⟨hc, hw⟩ => ⟨hc.trans hle, fun m b hm => hw m b (hle.trans hm)⟩)
+
 /-- Probabilistic concentration readiness for `Claim 5.4` and `Lemma 5.3` across all levels of
 `P`. -/
 structure ConcentrationReady : Prop where
@@ -527,15 +596,7 @@ structure ConcentrationReady : Prop where
   two_mul_delta_le_nFloor : ∀ ℓ, 1 ≤ ℓ → ℓ ≤ P.depth → 2 * P.delta ℓ ≤ P.nFloor ℓ
   gap_bound : ∀ ℓ < P.depth,
     2 ^ P.branchBits ℓ * P.routerRightUniv ℓ ≤ (P.routerRightUniv ℓ) ^ max P.alphaInv 1
-  conc_bound : ∀ ℓ < P.depth,
-    2 ^ P.branchBits ℓ * (150 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ)) ^ 3 ≤ P.nLow ℓ
-  window_contained : ∀ ℓ < P.depth, ∀ m b_load : ℕ,
-    P.nLow ℓ ≤ m → m ≤ P.nHigh ℓ →
-    (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) -
-        ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) ≤ (b_load : ℝ) →
-    (b_load : ℝ) ≤ (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) +
-        ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) →
-    P.nLow (ℓ + 1) ≤ b_load ∧ b_load ≤ P.nHigh (ℓ + 1)
+  conc_window : ∀ ℓ < P.depth, P.LevelConcWindow ℓ (P.nLow ℓ)
   id_collision_bound : ∀ ℓ, 1 ≤ ℓ → ℓ ≤ P.depth →
     (P.nHigh ℓ) ^ 2 * (P.nFloor ℓ) ^ 2 ≤ 4 * 2 ^ P.idBits ℓ
 

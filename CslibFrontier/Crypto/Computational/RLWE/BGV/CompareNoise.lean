@@ -583,10 +583,7 @@ samples an arbitrary secret `s ← secretLaw`, a `t`-scaled relinearization key 
 private theorem decrypt_bgvLt_two {d q ℓ : ℕ} (b : ℕ) (s : Negacyclic (ZMod q) d)
     (rlk : KeySwitchKey d q ℓ) (ct_a ct_b : Ciphertext d q) :
     decrypt 2 s (bgvLt 2 b ℓ rlk ct_a ct_b) = 0 := by
-  have hc : centerLiftPoly (0 : Negacyclic (ZMod q) d) = 0 := by
-    ext i
-    simp [centerLiftPoly]
-  rw [decrypt, bgvLt_two_phase_eq_zero, hc, map_zero]
+  rw [decrypt, bgvLt_two_phase_eq_zero, centerLiftPoly_zero, map_zero]
 
 /-- Secret-bound-free tail-union bound for `bgvLtDecodeErrorGame` over prime `ZMod t`: for
 half-range scalars `x_a.val, x_b.val ≤ (t - 1) / 2`, returns `0` when `d = 0 ∨ t = 2` and

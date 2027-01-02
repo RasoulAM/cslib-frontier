@@ -82,7 +82,7 @@ theorem exists_erase (p : StatePath I w S T k) (h : T ≠ S) :
     · rw [Set.insert_eq_of_mem hx] at h ⊢
       obtain ⟨x, hx', l, hl, q⟩ := ih h
       exact ⟨x, hx', l, Nat.le_add_right_of_le hl, q⟩
-    · refine ⟨I op args, ⟨Set.mem_insert _ _, fun hs => hx (p.subset hs)⟩,
+    · refine ⟨I op args, ⟨Set.mem_insert_self _ _, fun hs => hx (p.subset hs)⟩,
         k, Nat.le_add_right _ _, ?_⟩
       rwa [Set.insert_sdiff_self_of_notMem hx]
 

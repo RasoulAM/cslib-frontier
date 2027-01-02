@@ -18,6 +18,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Algebra.Field.ZMod
@@ -37,19 +38,29 @@ This module provides three components over prime fields `ZMod q`:
    check, abstracted `MACCheck` transport), **not** the full active SPDZ online-phase security
    theorem of [DamgardPastroSmartZakarias2012], Fig. 1 or
    [DamgardKellerLarraiaPastroSchollSmart2013], Fig. 10.
-3. **Original standalone trusted-dealer per-party MAC output-opening gadget (`1 / q`):**
+3. **Original standalone online-trusted-dealer per-party MAC output-opening gadget (`1 / q`):**
    models a standalone broadcast output-opening phase (NOT an arithmetic-circuit MPC evaluation
    protocol and NOT attributed to [DamgardPastroSmartZakarias2012] or
-   [DamgardKellerLarraiaPastroSchollSmart2013]) where an ideal dealer distributes fresh additive
-   shares `v` of a target output `y` via `Cslib.ProbComp.sampleAdditiveShares` together with
-   per-party MAC tags `t_{j, w} = α · v_{j, w} + β_{j, w}` under uniform global MAC key `α` and
-   hidden uniform blinding offsets `β`. A realizable rushing opening adversary
-   (`PerPartyMacOpeningAdversary`) observes `(v, t)` — never `α` or `β` — before fixing corrupt
-   broadcasts `(v̂_{j, w}, t̂_{j, w})`; only after broadcasts are fixed are `(α, β)` revealed for
-   purely public verification (`publicPerPartyMacCheck`, `publicPerPartyMacBlame`,
-   `publicPerPartyMacReconstruct`, zero coalition or adversary oracle arguments). Achieves honest
-   completeness (`Pr = 1`), deterministic zero false accusation (`Pr = 0`), forged-output soundness
-   (`≤ 1 / q`), and `IdentifiableAbort k ((1 : ℝ≥0) / q)` for every corruption threshold `k`.
+   [DamgardKellerLarraiaPastroSchollSmart2013]). A two-stage randomized rushing adversary
+   (`PerPartyMacOpeningAdversary`) first inspects corrupt inputs `t_I` and probabilistically
+   chooses effective inputs `t'_I : (j : I) → Option (In j.val)` (allowing input substitution or
+   `none` refusal) together with `InputState`. An online trusted dealer evaluates
+   `y = fOut (patchOptInput I t t'_I)`, distributes fresh uniform additive shares `v` of `y` via
+   `Cslib.ProbComp.sampleAdditiveShares` together with per-party MAC tags
+   `t_{j, w} = α · v_{j, w} + β_{j, w}` under uniform global MAC key `α` and hidden uniform
+   blinding offsets `β`, and hands `(v, t)` (never `α` or `β`) to `adv.broadcast`. The adversary
+   probabilistically emits internal `State` and, for each corrupt party `j ∈ I`, either `some`
+   broadcast `(v̂_{j, w}, t̂_{j, w})` or `none` (explicit abort, active even at `outCount = 0`).
+   Only after broadcasts are fixed does the online trusted dealer unconditionally reveal untampered
+   `(α, β)` (with no party-shared key-opening phase or opening-phase abort on `(α, β)`) for purely
+   public verification (`publicPerPartyMacCheck`, `publicPerPartyMacBlame`,
+   `publicPerPartyMacReconstruct`, zero coalition or adversary oracle arguments). When `I.Nonempty`,
+   `AdvOut` (`Option (PerPartyMacOpeningAdvView q m outCount I adv.State)`) retains `adv.State`,
+   corrupt parties' original dealer-issued `(v|_I, t|_I)` (never overwritten on deviation or abort),
+   and the public verification transcript. Achieves honest completeness (`Pr = 1`), deterministic
+   zero false accusation (`Pr = 0`), forged-output soundness (`≤ 1 / q`), and
+   `IdentifiableAbort k ((1 : ℝ≥0) / q)` for every corruption threshold `k` (including `k = m`,
+   reflecting the online trusted dealer holding `(α, β)`).
 
 ## References
 
@@ -461,31 +472,54 @@ section PerPartyMacOpeningGadget
 
 variable {q m outCount : ℕ}
 
-/-- Public broadcast transcript of the standalone trusted-dealer per-party MAC output-opening
-gadget over `ZMod q`:
-* `alpha`: global MAC key `α` revealed in the public verification phase after broadcasts are fixed;
-* `offsets`: per-party MAC blinding offsets `β_{j, w}` committed in preprocessing and revealed only
-  during public verification (never seen by the adversary prior to broadcasting);
-* `opened`: each party `j`'s publicly broadcast `(v̂_{j, w}, t̂_{j, w})` share-and-MAC pair. -/
-structure PerPartyMacOpeningTranscript (q m outCount : ℕ) where
-  /-- Global MAC key `α` revealed during MAC verification. -/
+/-- Public broadcast transcript of the standalone online-trusted-dealer per-party MAC
+output-opening gadget over `ZMod q`:
+* `alpha`: global MAC key `α` sampled by the online trusted dealer and unconditionally revealed
+  in the public verification phase after broadcasts are fixed (with no opening-phase abort);
+* `offsets`: per-party MAC blinding offsets `β_{j, w}` sampled by the online trusted dealer and
+  unconditionally revealed only during public verification (never seen by the adversary prior to
+  broadcasting, with no opening-phase abort);
+* `opened`: each party `j`'s publicly broadcast `some (fun w => (v̂_{j, w}, t̂_{j, w}))`
+  share-and-MAC pair, or `none` when party `j` explicitly withholds its opening (active even when
+  `outCount = 0`). -/
+@[ext] structure PerPartyMacOpeningTranscript (q m outCount : ℕ) where
+  /-- Global MAC key `α` unconditionally revealed by the online trusted dealer during
+  verification. -/
   alpha : ZMod q
-  /-- Per-party random MAC blinding offsets `β_{j, w}` revealed during MAC verification. -/
+  /-- Per-party random MAC blinding offsets `β_{j, w}` unconditionally revealed by the online
+  trusted dealer during verification. -/
   offsets : Fin m → Fin outCount → ZMod q
-  /-- Publicly broadcast value and MAC shares `(v̂_{j, w}, t̂_{j, w})`. -/
-  opened : Fin m → Fin outCount → ZMod q × ZMod q
+  /-- Publicly broadcast value and MAC shares `some (v̂_{j, w}, t̂_{j, w})`, or `none` for explicit
+  abort. -/
+  opened : Fin m → Option (Fin outCount → ZMod q × ZMod q)
+
+/-- Full adversary output view emitted when `I.Nonempty` in the standalone per-party MAC
+output-opening gadget: preserves the adversary's randomized `state`, every corrupt party `j ∈ I`'s
+original dealer-issued share and MAC tag `(v_{j, w}, t_{j, w})` (never erased by tampered
+broadcasts or aborts), and the public verification `transcript`. -/
+@[ext] structure PerPartyMacOpeningAdvView (q m outCount : ℕ) (I : Finset (Fin m))
+    (State : Type) where
+  /-- Adversary's internal state / output emitted alongside its broadcast. -/
+  state : State
+  /-- Corrupt parties' original dealer-issued shares and MAC tags `(v_{j, w}, t_{j, w})`. -/
+  corruptShares : (j : I) → Fin outCount → ZMod q × ZMod q
+  /-- Public broadcast transcript `(α, β, opened)` revealed during verification. -/
+  transcript : PerPartyMacOpeningTranscript q m outCount
 
 /-- **Purely public** per-party MAC verification predicate (zero coalition `I` and zero adversary
-`adv` parameters): party `j` passes iff `t̂_{j, w} = α · v̂_{j, w} + β_{j, w}` for every output
-wire `w : Fin outCount`. -/
+`adv` parameters): party `j` passes iff it broadcast `some f` (did not explicitly abort) and
+`(f w).2 = α · (f w).1 + β_{j, w}` for every output wire `w : Fin outCount`. -/
 @[expose] def publicPerPartyMacCheck (tr : PerPartyMacOpeningTranscript q m outCount) (j : Fin m) :
     Bool :=
-  decide (∀ w : Fin outCount,
-    (tr.opened j w).2 = tr.alpha * (tr.opened j w).1 + tr.offsets j w)
+  match tr.opened j with
+  | none => false
+  | some f =>
+    decide (∀ w : Fin outCount, (f w).2 = tr.alpha * (f w).1 + tr.offsets j w)
 
 /-- **Purely public** blame identification function (zero coalition `I` and zero adversary `adv`
 parameters): returns `none` if every party `j : Fin m` passes `publicPerPartyMacCheck`, and
-otherwise returns `some j*` for the least party index `j* : Fin m` failing the MAC equation. -/
+otherwise returns `some j*` for the least party index `j* : Fin m` failing the MAC equation (or
+withholding its opening). -/
 @[expose] def publicPerPartyMacBlame (tr : PerPartyMacOpeningTranscript q m outCount) :
     Option (Fin m) :=
   let bad : Finset (Fin m) := Finset.univ.filter fun j => !publicPerPartyMacCheck tr j
@@ -493,45 +527,65 @@ otherwise returns `some j*` for the least party index `j* : Fin m` failing the M
 
 /-- **Purely public** output reconstruction and blame decision (zero coalition `I` and zero
 adversary `adv` parameters): if `publicPerPartyMacBlame tr = none`, reconstructs the additive
-output vector `w ↦ ∑ j, (tr.opened j w).1`; otherwise aborts and outputs the blamed party. -/
+output vector `w ↦ ∑ j, (f_j w).1` from each party's broadcast `some f_j`; otherwise aborts and
+outputs the blamed party. -/
 @[expose] def publicPerPartyMacReconstruct (tr : PerPartyMacOpeningTranscript q m outCount) :
     Option (Fin outCount → ZMod q) × Option (Fin m) :=
   match publicPerPartyMacBlame tr with
-  | none => (some (fun w => ∑ j : Fin m, (tr.opened j w).1), none)
+  | none =>
+    (some (fun w => ∑ j : Fin m, match tr.opened j with | some f => (f w).1 | none => 0), none)
   | some cheater => (none, some cheater)
 
-/-- Realizable rushing opening adversary for the standalone per-party MAC output-opening gadget:
-receives the additive output shares `v` and actual per-party MAC tags `t`
-(`t_{j, w} = α · v_{j, w} + β_{j, w}`) — with both `α` and `β` hidden until verification — and
-chooses each corrupt party `j ∈ I`'s broadcast pair `(v̂_{j, w}, t̂_{j, w})`. -/
-structure PerPartyMacOpeningAdversary (q m outCount : ℕ) (I : Finset (Fin m)) where
-  /-- Rushing opening broadcast `(v̂_{j, w}, t̂_{j, w})` chosen from `(v, t)` before `(α, β)` are
-  opened. -/
+/-- Realizable two-stage randomized rushing adversary for the standalone online-trusted-dealer
+per-party MAC output-opening gadget:
+1. `chooseInput` inspects corrupt parties' true inputs `t_I` and probabilistically selects
+   effective inputs `t'_I : (j : I) → Option (In j.val)` (allowing input substitution or `none`
+   refusal) together with `InputState`.
+2. `broadcast` receives `InputState`, the additive output shares `v`, and the actual per-party
+   MAC tags `t` (`t_{j, w} = α · v_{j, w} + β_{j, w}`), with both `α` and `β` hidden until public
+   verification, and probabilistically emits adversary `State` together with each corrupt party
+   `j ∈ I`'s opening (`some` broadcast `(v̂_{j, w}, t̂_{j, w})` or `none` explicit abort). -/
+structure PerPartyMacOpeningAdversary {m : ℕ} (In : Fin m → Type) (q outCount : ℕ)
+    (I : Finset (Fin m)) where
+  /-- Internal state carried from input selection to the rushing opening broadcast. -/
+  InputState : Type
+  /-- Adversary output / internal state preserved in `PerPartyMacOpeningAdvView`. -/
+  State : Type
+  /-- Randomized input selection allowing substitution or `none` refusal on corrupt inputs. -/
+  chooseInput : ((j : I) → In j.val) → PMF (((j : I) → Option (In j.val)) × InputState)
+  /-- Randomized rushing opening broadcast chosen from `(stIn, v, t)` before `(α, β)` are
+  revealed unconditionally by the online dealer; `none` aborts explicitly even for `outCount = 0`.
+  -/
   broadcast :
-    (Fin m → Fin outCount → ZMod q) → (Fin m → Fin outCount → ZMod q) →
-      (j : I) → Fin outCount → ZMod q × ZMod q
+    InputState → (Fin m → Fin outCount → ZMod q) → (Fin m → Fin outCount → ZMod q) →
+      PMF (State × ((j : I) → Option (Fin outCount → ZMod q × ZMod q)))
 
-/-- Honest adversary for `PerPartyMacOpeningAdversary`: broadcasts every party's true `(v, t)`. -/
-@[expose] def PerPartyMacOpeningAdversary.honest (q m outCount : ℕ) (I : Finset (Fin m)) :
-    PerPartyMacOpeningAdversary q m outCount I where
-  broadcast v t j w := (v j.val w, t j.val w)
+/-- Honest adversary for `PerPartyMacOpeningAdversary`: submits every corrupt party's true input
+`some (t j)` and faithfully broadcasts every party's true `(v, t)`. -/
+@[expose] noncomputable def PerPartyMacOpeningAdversary.honest {m : ℕ} (In : Fin m → Type)
+    (q outCount : ℕ) (I : Finset (Fin m)) :
+    PerPartyMacOpeningAdversary In q outCount I where
+  InputState := PUnit
+  State := PUnit
+  chooseInput tI := PMF.pure (fun j => some (tI j), ())
+  broadcast _ v tTag := PMF.pure ((), fun j => some fun w => (v j.val w, tTag j.val w))
 
 /-- Build the public broadcast transcript from shares `v`, revealed blinding offsets `β`, revealed
-key `α`, true tags `tTag`, and corrupt broadcasts `broad`. Honest parties `j ∉ I` faithfully
-broadcast `(v j w, tTag j w)`. -/
+key `α`, true tags `tTag`, and corrupt opening messages `broad`. Honest parties `j ∉ I` faithfully
+broadcast `some (fun w => (v j w, tTag j w))`. -/
 @[expose] def mkPerPartyOpeningTranscript {I : Finset (Fin m)}
     (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q)
     (tTag : Fin m → Fin outCount → ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q) :
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) :
     PerPartyMacOpeningTranscript q m outCount where
   alpha := α
   offsets := β
-  opened j w := if hj : j ∈ I then broad ⟨j, hj⟩ w else (v j w, tTag j w)
+  opened j := if hj : j ∈ I then broad ⟨j, hj⟩ else some fun w => (v j w, tTag j w)
 
 /-- Every honest party `j ∉ I` always passes `publicPerPartyMacCheck` when `tTag = α · v + β`. -/
 theorem publicPerPartyMacCheck_honest {I : Finset (Fin m)}
     (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q) {j : Fin m} (hj : j ∉ I) :
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) {j : Fin m} (hj : j ∉ I) :
     publicPerPartyMacCheck
       (mkPerPartyOpeningTranscript v β α (fun k w => α * v k w + β k w) broad) j = true := by
   simp [publicPerPartyMacCheck, mkPerPartyOpeningTranscript, hj]
@@ -541,7 +595,7 @@ theorem publicPerPartyMacCheck_honest {I : Finset (Fin m)}
 solely from honest MAC completeness, with zero coalition oracle in `publicPerPartyMacBlame`). -/
 theorem publicPerPartyMacBlame_mem {I : Finset (Fin m)}
     (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q) {cheater : Fin m}
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) {cheater : Fin m}
     (h : publicPerPartyMacBlame
       (mkPerPartyOpeningTranscript v β α (fun k w => α * v k w + β k w) broad) = some cheater) :
     cheater ∈ I := by
@@ -569,30 +623,39 @@ private theorem publicPerPartyMacBlame_eq_none_of_all_true
     simp [hall j] at hj
   rw [dite_eq_right hnot]
 
-/-- **Original standalone trusted-dealer per-party MAC output-opening gadget** (NOT an
+/-- **Original standalone online-trusted-dealer per-party MAC output-opening gadget** (NOT an
 arithmetic-circuit MPC evaluation protocol and NOT attributed to
 [DamgardPastroSmartZakarias2012] or [DamgardKellerLarraiaPastroSchollSmart2013]):
-given an arbitrary output function `fOut`, an ideal dealer samples fresh uniform additive shares
-`v ← ProbComp.sampleAdditiveShares m y` of `y = fOut (fun i => some (t i))`, a uniform MAC key
+given an arbitrary output function `fOut`, the randomized rushing adversary `adv` first chooses
+effective coalition inputs `t'_I` (allowing substitution or `none` refusal) and `stIn` via
+`adv.chooseInput`. An online trusted dealer evaluates `y = fOut (patchOptInput I t t'_I)`, samples
+fresh uniform additive shares `v ← ProbComp.sampleAdditiveShares m y`, a uniform MAC key
 `α ← U(ZMod q)`, and hidden uniform blinding offsets `β`, computes actual tags
-`tTag_{j, w} = α · v_{j, w} + β_{j, w}`, gives `(v, tTag)` (never `α` or `β`) to the rushing
-opening adversary `adv.broadcast`, and reveals `(α, β)` only during purely public verification
-`publicPerPartyMacReconstruct`. -/
+`tTag_{j, w} = α · v_{j, w} + β_{j, w}`, hands `(stIn, v, tTag)` (never `α` or `β`) to
+`adv.broadcast` to obtain randomized `(st, broad)` (with `none` allowing explicit abort even at
+`outCount = 0`), and then unconditionally reveals untampered `(α, β)` (no opening-phase abort on
+`(α, β)`) for purely public verification `publicPerPartyMacReconstruct`. When `I.Nonempty`,
+`AdvOut` preserves `st`, the corrupt parties' original `(v|_I, tTag|_I)`, and the public
+transcript. -/
 @[expose] noncomputable def perPartyMacOpeningRealModel [NeZero q]
     {In : Fin m → Type} (fOut : (∀ i : Fin m, Option (In i)) → Fin outCount → ZMod q) :
-    DetectableFairModel.{0, 0} (Fin m) In (fun _ => Fin outCount → ZMod q) where
-  Adv I := PerPartyMacOpeningAdversary q m outCount I
-  baseline I := PerPartyMacOpeningAdversary.honest q m outCount I
-  AdvOut _ := Option (PerPartyMacOpeningTranscript q m outCount)
+    DetectableFairModel.{0, 1} (Fin m) In (fun _ => Fin outCount → ZMod q) where
+  Adv I := PerPartyMacOpeningAdversary In q outCount I
+  baseline I := PerPartyMacOpeningAdversary.honest In q outCount I
+  AdvOut {I} adv := Option (PerPartyMacOpeningAdvView q m outCount I adv.State)
   exec {I} adv t :=
-    let y := fOut (fun i => some (t i))
-    (ProbComp.eval (ProbComp.sampleAdditiveShares m y)).bind fun v =>
-      (PMF.uniformOfFintype (ZMod q)).bind fun α =>
-        (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).map fun β =>
-          let tTag : Fin m → Fin outCount → ZMod q := fun j w => α * v j w + β j w
-          let tr := mkPerPartyOpeningTranscript v β α tTag (adv.broadcast v tTag)
-          let dec := publicPerPartyMacReconstruct tr
-          ⟨⟨fun _ _ => dec.1, if I.Nonempty then some tr else none⟩, dec.2⟩
+    (adv.chooseInput (fun j => t j.val)).bind fun ⟨t'I, stIn⟩ =>
+      let y := fOut (patchOptInput I t t'I)
+      (ProbComp.eval (ProbComp.sampleAdditiveShares m y)).bind fun v =>
+        (PMF.uniformOfFintype (ZMod q)).bind fun α =>
+          (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).bind fun β =>
+            let tTag : Fin m → Fin outCount → ZMod q := fun j w => α * v j w + β j w
+            (adv.broadcast stIn v tTag).map fun ⟨st, broad⟩ =>
+              let tr := mkPerPartyOpeningTranscript v β α tTag broad
+              let dec := publicPerPartyMacReconstruct tr
+              ⟨⟨fun _ _ => dec.1,
+                if I.Nonempty then some ⟨st, fun j w => (v j.val w, tTag j.val w), tr⟩
+                else none⟩, dec.2⟩
 
 /-- **Honest completeness (`Pr = 1`)** of the standalone per-party MAC output-opening gadget: under
 the honest adversary, every honest party receives `some (fOut ...)` with `blame = none` with
@@ -602,43 +665,39 @@ theorem perPartyMacOpeningGadget_honest_complete_prob [NeZero q] [NeZero m]
     (I : Finset (Fin m)) (t : ∀ i : Fin m, In i) :
     let y := fOut (fun i => some (t i))
     Pr[(perPartyMacOpeningRealModel (q := q) fOut).exec
-        (PerPartyMacOpeningAdversary.honest q m outCount I) t,
+        (PerPartyMacOpeningAdversary.honest In q outCount I) t,
       {o | (∀ (i : Fin m) (hi : i ∉ I), o.outcome.honestOut i hi = some y) ∧ o.blame = none}] =
       1 := by
   intro y
   let μ : PMF (DetectableOutcome (Fin m) (fun _ => Fin outCount → ZMod q) I
-      (Option (PerPartyMacOpeningTranscript q m outCount))) :=
+      (Option (PerPartyMacOpeningAdvView q m outCount I PUnit))) :=
     (perPartyMacOpeningRealModel (q := q) fOut).exec
-      (PerPartyMacOpeningAdversary.honest q m outCount I) t
+      (PerPartyMacOpeningAdversary.honest In q outCount I) t
   let E : Set (DetectableOutcome (Fin m) (fun _ => Fin outCount → ZMod q) I
-      (Option (PerPartyMacOpeningTranscript q m outCount))) :=
+      (Option (PerPartyMacOpeningAdvView q m outCount I PUnit))) :=
     {o | (∀ (i : Fin m) (hi : i ∉ I), o.outcome.honestOut i hi = some y) ∧ o.blame = none}
   have hall : ∀ o ∈ μ.support, o ∈ E := by
     intro o ho
-    supp_cases ho [μ, perPartyMacOpeningRealModel] with ⟨v, hv, α, β, rfl⟩
-    have hchk : ∀ j : Fin m,
-        publicPerPartyMacCheck (mkPerPartyOpeningTranscript (I := I) v β α
-          (fun k w => α * v k w + β k w)
-          ((PerPartyMacOpeningAdversary.honest q m outCount I).broadcast v
-            (fun k w => α * v k w + β k w))) j = true := fun j => by
-      simp [publicPerPartyMacCheck, mkPerPartyOpeningTranscript,
-        PerPartyMacOpeningAdversary.honest]
-    have hblame := publicPerPartyMacBlame_eq_none_of_all_true _ hchk
+    supp_cases ho [μ, perPartyMacOpeningRealModel, PerPartyMacOpeningAdversary.honest,
+      patchOptInput_some_self] with ⟨v, hv, α, β, rfl⟩
+    let tr := mkPerPartyOpeningTranscript (I := I) v β α (fun j w => α * v j w + β j w)
+      (fun j => some fun w => (v j.val w, α * v j.val w + β j.val w))
+    have hchk : ∀ j : Fin m, publicPerPartyMacCheck tr j = true := fun j => by
+      by_cases hj : j ∈ I <;> simp [tr, publicPerPartyMacCheck, mkPerPartyOpeningTranscript]
+    have hblame := publicPerPartyMacBlame_eq_none_of_all_true tr hchk
     have hsum : (fun w => ∑ j : Fin m,
-        ((mkPerPartyOpeningTranscript (I := I) v β α (fun k w => α * v k w + β k w)
-          ((PerPartyMacOpeningAdversary.honest q m outCount I).broadcast v
-            (fun k w => α * v k w + β k w))).opened j w).1) = y := by
+        match tr.opened j with | some f => (f w).1 | none => 0) = y := by
       funext w
-      have hval : (∑ j : Fin m, ((mkPerPartyOpeningTranscript (I := I) v β α
-          (fun k w => α * v k w + β k w)
-          ((PerPartyMacOpeningAdversary.honest q m outCount I).broadcast v
-            (fun k w => α * v k w + β k w))).opened j w).1) = ∑ j : Fin m, v j w :=
+      have hval : (∑ j : Fin m, match tr.opened j with | some f => (f w).1 | none => 0) =
+          ∑ j : Fin m, v j w :=
         Finset.sum_congr rfl fun j _ => by
-          simp [mkPerPartyOpeningTranscript, PerPartyMacOpeningAdversary.honest]
+          by_cases hj : j ∈ I <;> simp [tr, mkPerPartyOpeningTranscript]
       rw [hval, ← Finset.sum_apply w Finset.univ v, ProbComp.sum_sampleAdditiveShares y hv]
     refine ⟨fun _ _ => ?_, ?_⟩
-    · simp only [publicPerPartyMacReconstruct, hblame, hsum]
-    · simp only [publicPerPartyMacReconstruct, hblame]
+    · change (publicPerPartyMacReconstruct tr).1 = some y
+      simp only [publicPerPartyMacReconstruct, hblame, hsum]
+    · change (publicPerPartyMacReconstruct tr).2 = none
+      simp only [publicPerPartyMacReconstruct, hblame]
   have hto : μ.toOuterMeasure E = 1 := by
     rw [PMF.toOuterMeasure_apply]
     have hcongr : (∑' o, E.indicator μ o) = ∑' o, μ o := tsum_congr fun o => by
@@ -649,261 +708,331 @@ theorem perPartyMacOpeningGadget_honest_complete_prob [NeZero q] [NeZero m]
   exact (congrArg ENNReal.toReal hto).trans ENNReal.toReal_one
 
 /-- **Deterministic zero false accusation (`Pr = 0`)** of the standalone per-party MAC
-output-opening gadget: for every coalition `I` and every rushing opening adversary `adv`,
+output-opening gadget: for every coalition `I` and every randomized rushing adversary `adv`,
 `publicPerPartyMacBlame` never accuses an honest party. -/
 theorem perPartyMacOpeningGadget_noFalseAccusation_prob [NeZero q]
     {In : Fin m → Type} (fOut : (∀ i : Fin m, Option (In i)) → Fin outCount → ZMod q)
-    {I : Finset (Fin m)} (adv : PerPartyMacOpeningAdversary q m outCount I)
+    {I : Finset (Fin m)} (adv : PerPartyMacOpeningAdversary In q outCount I)
     (t : ∀ i : Fin m, In i) :
     Pr[(perPartyMacOpeningRealModel (q := q) fOut).exec adv t,
       {o | ¬ o.NoFalseAccusation}] = 0 := by
   have hz : ((perPartyMacOpeningRealModel (q := q) fOut).exec adv t).toOuterMeasure
       {o | ¬ o.NoFalseAccusation} = 0 := by
     refine PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun o ho hbad => hbad ?_
-    supp_cases ho [perPartyMacOpeningRealModel] with ⟨v, -, α, β, rfl⟩
+    supp_cases ho [perPartyMacOpeningRealModel] with ⟨⟨_, _⟩, -, v, -, α, β, ⟨_, broad⟩, -, rfl⟩
     intro cheater hc
     unfold publicPerPartyMacReconstruct at hc
     cases hbl : publicPerPartyMacBlame (mkPerPartyOpeningTranscript v β α
-        (fun j w => α * v j w + β j w) (adv.broadcast v fun j w => α * v j w + β j w)) with
+        (fun j w => α * v j w + β j w) broad) with
     | none => simp [hbl] at hc
     | some c =>
       simp only [hbl, Option.some.injEq] at hc
-      exact hc ▸ publicPerPartyMacBlame_mem v β α _ hbl
+      exact hc ▸ publicPerPartyMacBlame_mem v β α broad hbl
   exact (congrArg ENNReal.toReal hz).trans ENNReal.toReal_zero
 
-private theorem perPartyMacOpening_reparam_tags [NeZero q] {γ : Type}
+private theorem perPartyMacOpening_reparam_tags_broadcast [NeZero q] {βT γ : Type}
     (v : Fin m → Fin outCount → ZMod q)
-    (F : ZMod q → (Fin m → Fin outCount → ZMod q) → (Fin m → Fin outCount → ZMod q) → γ) :
+    (B : (Fin m → Fin outCount → ZMod q) → PMF βT)
+    (G : ZMod q → (Fin m → Fin outCount → ZMod q) → (Fin m → Fin outCount → ZMod q) → βT → γ) :
     ((PMF.uniformOfFintype (ZMod q)).bind fun α =>
-      (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).map fun β =>
-        F α β (fun j w => α * v j w + β j w)) =
+      (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).bind fun β =>
+        let tTag : Fin m → Fin outCount → ZMod q := fun j w => α * v j w + β j w
+        (B tTag).map fun b => G α β tTag b) =
     (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).bind fun tTag =>
-      (PMF.uniformOfFintype (ZMod q)).map fun α =>
-        F α (fun j w => tTag j w - α * v j w) tTag := by
+      (B tTag).bind fun b =>
+        (PMF.uniformOfFintype (ZMod q)).map fun α =>
+          G α (fun j w => tTag j w - α * v j w) tTag b := by
   have hinner (α : ZMod q) :
-      ((PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).map fun β =>
-          F α β (fun j w => α * v j w + β j w)) =
-        (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).map fun tTag =>
-          F α (fun j w => tTag j w - α * v j w) tTag := by
+      ((PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).bind fun β =>
+          let tTag : Fin m → Fin outCount → ZMod q := fun j w => α * v j w + β j w
+          (B tTag).map fun b => G α β tTag b) =
+        (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).bind fun tTag =>
+          (B tTag).map fun b => G α (fun j w => tTag j w - α * v j w) tTag b := by
     relabel_uniform ← (Equiv.subRight (fun j w => α * v j w)) with tTag
     have htag : (fun j w => α * v j w + (tTag j w - α * v j w)) = tTag :=
       funext₂ fun j w => add_sub_cancel _ _
     simp only [Equiv.subRight_apply, Pi.sub_apply, htag]
     rfl
-  simp_rw [hinner, ← PMF.bind_pure_comp]
-  exact PMF.bind_comm _ _ _
+  simp_rw [hinner]
+  simp only [← PMF.bind_pure_comp]
+  pmf_swap
+
+private theorem publicPerPartyMacBlame_isSome_of_check_false
+    (tr : PerPartyMacOpeningTranscript q m outCount) {j : Fin m}
+    (hfail : publicPerPartyMacCheck tr j = false) :
+    (publicPerPartyMacBlame tr).isSome := by
+  have hbad : (Finset.univ.filter fun k => !publicPerPartyMacCheck tr k).Nonempty :=
+    ⟨j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, by simp [hfail]⟩⟩
+  unfold publicPerPartyMacBlame
+  rw [dite_eq_left hbad]
+  rfl
+
+private theorem publicPerPartyMacBlame_isSome_of_none {I : Finset (Fin m)}
+    (v β tTag : Fin m → Fin outCount → ZMod q) (α : ZMod q)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q))
+    {j₀ : I} (hnone : broad j₀ = none) :
+    (publicPerPartyMacBlame (mkPerPartyOpeningTranscript v β α tTag broad)).isSome :=
+  publicPerPartyMacBlame_isSome_of_check_false _ (j := j₀.val) (by
+    simp [publicPerPartyMacCheck, mkPerPartyOpeningTranscript, j₀.property, hnone])
 
 private theorem publicPerPartyMacBlame_isSome_of_ne_badAlpha [Fact (Nat.Prime q)]
     {I : Finset (Fin m)} (v tTag : Fin m → Fin outCount → ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q)
-    {j₀ : I} {w₀ : Fin outCount} (hδ : (broad j₀ w₀).1 ≠ v j₀.val w₀) {α : ZMod q}
-    (hα : α ≠ ((broad j₀ w₀).2 - tTag j₀.val w₀) * ((broad j₀ w₀).1 - v j₀.val w₀)⁻¹) :
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q))
+    {j₀ : I} {f₀ : Fin outCount → ZMod q × ZMod q} {w₀ : Fin outCount}
+    (hsome : broad j₀ = some f₀) (hδ : (f₀ w₀).1 ≠ v j₀.val w₀) {α : ZMod q}
+    (hα : α ≠ ((f₀ w₀).2 - tTag j₀.val w₀) * ((f₀ w₀).1 - v j₀.val w₀)⁻¹) :
     (publicPerPartyMacBlame
       (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w) α tTag broad)).isSome := by
-  have hδ' : (broad j₀ w₀).1 - v j₀.val w₀ ≠ 0 := sub_ne_zero.mpr hδ
-  have hfail : publicPerPartyMacCheck
-      (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w) α tTag broad)
-      j₀.val = false := by
-    rw [publicPerPartyMacCheck, decide_eq_false_iff_not]; intro hall
-    have heq := hall w₀; simp only [mkPerPartyOpeningTranscript, j₀.property, ↓reduceDIte] at heq
-    have hmul : α * ((broad j₀ w₀).1 - v j₀.val w₀) = (broad j₀ w₀).2 - tTag j₀.val w₀ := by
-      rw [mul_sub, sub_eq_iff_eq_add, heq]; ring
-    exact hα (by rw [← mul_inv_cancel_right₀ hδ' α, hmul])
-  have hbad : (Finset.univ.filter fun j =>
-      !publicPerPartyMacCheck
-        (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w) α tTag broad)
-        j).Nonempty := ⟨j₀.val, Finset.mem_filter.mpr ⟨Finset.mem_univ _, by simp [hfail]⟩⟩
-  unfold publicPerPartyMacBlame; rw [dite_eq_left hbad]; rfl
+  refine publicPerPartyMacBlame_isSome_of_check_false _ (j := j₀.val) ?_
+  dsimp only [publicPerPartyMacCheck, mkPerPartyOpeningTranscript]
+  rw [dite_eq_left j₀.property, hsome, decide_eq_false_iff_not]
+  intro hall
+  have hmul : α * ((f₀ w₀).1 - v j₀.val w₀) = (f₀ w₀).2 - tTag j₀.val w₀ := by
+    rw [mul_sub, sub_eq_iff_eq_add, hall w₀]
+    ring
+  exact hα (by rw [← mul_inv_cancel_right₀ (sub_ne_zero.mpr hδ) α, hmul])
 
 private theorem sum_opened_eq_of_eq_shares {I : Finset (Fin m)}
     {y : Fin outCount → ZMod q} {v β tTag : Fin m → Fin outCount → ZMod q} (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q)
-    (hv : ∑ j : Fin m, v j = y) (heq : ∀ j w, (broad j w).1 = v j.val w) :
-    (fun w => ∑ j : Fin m, ((mkPerPartyOpeningTranscript v β α tTag broad).opened j w).1) = y := by
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q))
+    (hv : ∑ j : Fin m, v j = y)
+    (heq : ∀ j : I, ∃ f, broad j = some f ∧ ∀ w, (f w).1 = v j.val w) :
+    (fun w => ∑ j : Fin m,
+      match (mkPerPartyOpeningTranscript v β α tTag broad).opened j with
+      | some f => (f w).1 | none => 0) = y := by
   funext w
   rw [← hv, Finset.sum_apply]
   refine Finset.sum_congr rfl fun j _ => ?_
-  by_cases hj : j ∈ I <;> simp [mkPerPartyOpeningTranscript, hj, heq]
+  by_cases hj : j ∈ I
+  · obtain ⟨f, hf, hval⟩ := heq ⟨j, hj⟩
+    simp [mkPerPartyOpeningTranscript, hj, hf, hval]
+  · simp [mkPerPartyOpeningTranscript, hj]
 
-private def perPartyMacOpeningSimDec {I : Finset (Fin m)}
-    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q) :
-    Sum (I × Option (PerPartyMacOpeningTranscript q m outCount))
-      (Option (PerPartyMacOpeningTranscript q m outCount)) :=
-  let tr := mkPerPartyOpeningTranscript v β α (fun j w => α * v j w + β j w) broad
+private def mkAdvView {I : Finset (Fin m)} {State : Type}
+    (v tTag : Fin m → Fin outCount → ZMod q) (st : State)
+    (tr : PerPartyMacOpeningTranscript q m outCount) :
+    Option (PerPartyMacOpeningAdvView q m outCount I State) :=
+  if I.Nonempty then some ⟨st, fun j w => (v j.val w, tTag j.val w), tr⟩ else none
+
+private def perPartyMacOpeningSimDec {I : Finset (Fin m)} {State : Type}
+    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q) (st : State)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) :
+    Sum (I × Option (PerPartyMacOpeningAdvView q m outCount I State))
+      (Option (PerPartyMacOpeningAdvView q m outCount I State)) :=
+  let tTag : Fin m → Fin outCount → ZMod q := fun j w => α * v j w + β j w
+  let tr := mkPerPartyOpeningTranscript v β α tTag broad
+  let a := mkAdvView v tTag st tr
   match hbl : publicPerPartyMacBlame tr with
-  | none => .inr (if I.Nonempty then some tr else none)
-  | some cheater =>
-    .inl (⟨cheater, publicPerPartyMacBlame_mem v β α broad hbl⟩,
-      if I.Nonempty then some tr else none)
+  | none => .inr a
+  | some cheater => .inl (⟨cheater, publicPerPartyMacBlame_mem v β α broad hbl⟩, a)
 
 private noncomputable def perPartyMacOpeningSim [NeZero q] {In : Fin m → Type}
     {I : Finset (Fin m)} (hIne : I.Nonempty)
-    (adv : PerPartyMacOpeningAdversary q m outCount I) :
+    (adv : PerPartyMacOpeningAdversary In q outCount I) :
     IdentifiableAbortSimulator (Fin m) In (fun _ => Fin outCount → ZMod q)
-      I (Option (PerPartyMacOpeningTranscript q m outCount)) where
-  State := PUnit
-  chooseInput tC := PMF.pure (fun i => some (tC i), ())
-  decideOutcome _ yC :=
+      I (Option (PerPartyMacOpeningAdvView q m outCount I adv.State)) where
+  State := adv.InputState
+  chooseInput := adv.chooseInput
+  decideOutcome stIn yC :=
     let y := yC ⟨I.min' hIne, Finset.min'_mem I hIne⟩
     (ProbComp.eval (ProbComp.sampleAdditiveShares m y)).bind fun v =>
       (PMF.uniformOfFintype (ZMod q)).bind fun α =>
-        (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).map fun β =>
-          perPartyMacOpeningSimDec v β α (adv.broadcast v fun j w => α * v j w + β j w)
+        (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).bind fun β =>
+          let tTag : Fin m → Fin outCount → ZMod q := fun j w => α * v j w + β j w
+          (adv.broadcast stIn v tTag).map fun ⟨st, broad⟩ =>
+            perPartyMacOpeningSimDec v β α st broad
 
-private theorem perPartyMacOpeningSimDec_eq_of_blame_none {I : Finset (Fin m)}
-    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q)
+private theorem perPartyMacOpeningSimDec_eq_of_blame_none {I : Finset (Fin m)} {State : Type}
+    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q) (st : State)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q))
     (h : publicPerPartyMacBlame (mkPerPartyOpeningTranscript v β α
       (fun j w => α * v j w + β j w) broad) = none) :
-    perPartyMacOpeningSimDec v β α broad =
-      .inr (if I.Nonempty then some (mkPerPartyOpeningTranscript v β α
-        (fun j w => α * v j w + β j w) broad) else none) := by
+    perPartyMacOpeningSimDec v β α st broad =
+      .inr (mkAdvView v (fun j w => α * v j w + β j w) st
+        (mkPerPartyOpeningTranscript v β α (fun j w => α * v j w + β j w) broad)) := by
   unfold perPartyMacOpeningSimDec
   dsimp only
   split
   · rfl
   · simp_all
 
-private theorem perPartyMacOpeningSimDec_eq_of_blame_some {I : Finset (Fin m)}
-    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q) {c : Fin m}
+private theorem perPartyMacOpeningSimDec_eq_of_blame_some {I : Finset (Fin m)} {State : Type}
+    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q) (st : State)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) {c : Fin m}
     (h : publicPerPartyMacBlame (mkPerPartyOpeningTranscript v β α
       (fun j w => α * v j w + β j w) broad) = some c) :
-    perPartyMacOpeningSimDec v β α broad =
+    perPartyMacOpeningSimDec v β α st broad =
       .inl (⟨c, publicPerPartyMacBlame_mem v β α broad h⟩,
-        if I.Nonempty then some (mkPerPartyOpeningTranscript v β α
-          (fun j w => α * v j w + β j w) broad) else none) := by
+        mkAdvView v (fun j w => α * v j w + β j w) st
+          (mkPerPartyOpeningTranscript v β α (fun j w => α * v j w + β j w) broad)) := by
   unfold perPartyMacOpeningSimDec
   dsimp only
   split
   · simp_all
   · rename_i cheater hbl
     have hc : cheater = c := Option.some.inj (hbl.symm.trans h)
-    subst hc; rfl
+    subst hc
+    rfl
 
-private def perPartyRealOut {I : Finset (Fin m)}
-    (v β tTag : Fin m → Fin outCount → ZMod q) (α : ZMod q)
-    (broad : (j : I) → Fin outCount → ZMod q × ZMod q) :
+private def perPartyRealOut {I : Finset (Fin m)} {State : Type}
+    (v β tTag : Fin m → Fin outCount → ZMod q) (α : ZMod q) (st : State)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) :
     DetectableOutcome (Fin m) (fun _ => Fin outCount → ZMod q) I
-      (Option (PerPartyMacOpeningTranscript q m outCount)) :=
+      (Option (PerPartyMacOpeningAdvView q m outCount I State)) :=
   let tr := mkPerPartyOpeningTranscript v β α tTag broad
   let dec := publicPerPartyMacReconstruct tr
-  ⟨⟨fun _ _ => dec.1, if I.Nonempty then some tr else none⟩, dec.2⟩
+  ⟨⟨fun _ _ => dec.1, mkAdvView v tTag st tr⟩, dec.2⟩
+
+private def perPartySimOut {I : Finset (Fin m)} {State : Type}
+    (y : Fin outCount → ZMod q)
+    (v β : Fin m → Fin outCount → ZMod q) (α : ZMod q) (st : State)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) :
+    DetectableOutcome (Fin m) (fun _ => Fin outCount → ZMod q) I
+      (Option (PerPartyMacOpeningAdvView q m outCount I State)) :=
+  match perPartyMacOpeningSimDec v β α st broad with
+  | .inl ⟨cheater, a⟩ => ⟨⟨fun _ _ => none, a⟩, some cheater.val⟩
+  | .inr a => ⟨⟨fun _ _ => some y, a⟩, none⟩
+
+private theorem perPartyRealOut_eq_simOut_of_blame_some {I : Finset (Fin m)} {State : Type}
+    (y : Fin outCount → ZMod q) (v tTag : Fin m → Fin outCount → ZMod q) (α : ZMod q)
+    (st : State) (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) {c : Fin m}
+    (hc : publicPerPartyMacBlame
+      (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w) α tTag broad) = some c) :
+    perPartyRealOut v (fun j w => tTag j w - α * v j w) tTag α st broad =
+      perPartySimOut y v (fun j w => tTag j w - α * v j w) α st broad := by
+  have htag : (fun j w => α * v j w + (tTag j w - α * v j w)) = tTag :=
+    funext₂ fun _ _ => add_sub_cancel _ _
+  have hc' : publicPerPartyMacBlame (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w)
+      α (fun j w => α * v j w + (tTag j w - α * v j w)) broad) = some c := by
+    rw [htag]
+    exact hc
+  rw [perPartySimOut, perPartyMacOpeningSimDec_eq_of_blame_some _ _ _ _ _ hc']
+  simp [perPartyRealOut, publicPerPartyMacReconstruct, hc]
 
 private theorem perPartyMacOpening_alpha_step_close [Fact (Nat.Prime q)] {I : Finset (Fin m)}
-    (y : Fin outCount → ZMod q) (v tTag : Fin m → Fin outCount → ZMod q)
-    (hv : ∑ j : Fin m, v j = y) (broad : (j : I) → Fin outCount → ZMod q × ZMod q) :
+    {State : Type} (y : Fin outCount → ZMod q) (v tTag : Fin m → Fin outCount → ZMod q)
+    (hv : ∑ j : Fin m, v j = y) (st : State)
+    (broad : (j : I) → Option (Fin outCount → ZMod q × ZMod q)) :
     CloseTo
       ((PMF.uniformOfFintype (ZMod q)).map fun α =>
-        perPartyRealOut v (fun j w => tTag j w - α * v j w) tTag α broad)
+        perPartyRealOut v (fun j w => tTag j w - α * v j w) tTag α st broad)
       ((PMF.uniformOfFintype (ZMod q)).map fun α =>
-        match perPartyMacOpeningSimDec v (fun j w => tTag j w - α * v j w) α broad with
-        | .inl ⟨cheater, a⟩ => ⟨⟨fun _ _ => none, a⟩, some cheater.val⟩
-        | .inr a => ⟨⟨fun _ _ => some y, a⟩, none⟩)
+        perPartySimOut y v (fun j w => tTag j w - α * v j w) α st broad)
       ((1 : ℝ≥0) / q : ℝ≥0) := by
-  have htagEq (α : ZMod q) : (fun j w => α * v j w + (tTag j w - α * v j w)) = tTag :=
-    funext₂ fun j w => add_sub_cancel _ _
-  by_cases hzero : ∀ j w, (broad j w).1 = v j.val w
-  · suffices h : ∀ α, perPartyRealOut v (fun j w => tTag j w - α * v j w) tTag α broad =
-        match perPartyMacOpeningSimDec v (fun j w => tTag j w - α * v j w) α broad with
-        | .inl ⟨cheater, a⟩ => ⟨⟨fun _ _ => none, a⟩, some cheater.val⟩
-        | .inr a => ⟨⟨fun _ _ => some y, a⟩, none⟩ by
-      rw [show (fun α => perPartyRealOut v (fun j w => tTag j w - α * v j w) tTag α broad) = _
-        from funext h]
-      exact (CloseTo.refl _).mono zero_le
-    intro α
+  by_cases hzero : ∀ j : I, ∃ f, broad j = some f ∧ ∀ w, (f w).1 = v j.val w
+  · refine (CloseTo.map_of_bad _ ∅ _ _ fun α _ _ => ?_).mono (by simp)
     have hsum := sum_opened_eq_of_eq_shares (β := fun j w => tTag j w - α * v j w) (tTag := tTag)
       α broad hv hzero
     cases hbl : publicPerPartyMacBlame
         (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w) α tTag broad) with
     | none =>
-      rw [perPartyMacOpeningSimDec_eq_of_blame_none _ _ _ _ (by rw [htagEq α]; exact hbl)]
+      have hbl' : publicPerPartyMacBlame
+          (mkPerPartyOpeningTranscript v (fun j w => tTag j w - α * v j w) α
+            (fun j w => α * v j w + (tTag j w - α * v j w)) broad) = none := by
+        rw [show (fun j w => α * v j w + (tTag j w - α * v j w)) = tTag from
+          funext₂ fun _ _ => add_sub_cancel _ _]
+        exact hbl
+      rw [perPartySimOut, perPartyMacOpeningSimDec_eq_of_blame_none _ _ _ _ _ hbl']
       simp [perPartyRealOut, publicPerPartyMacReconstruct, hbl, hsum]
-    | some c =>
-      rw [perPartyMacOpeningSimDec_eq_of_blame_some _ _ _ _ (by rw [htagEq α]; exact hbl)]
-      simp [perPartyRealOut, publicPerPartyMacReconstruct, hbl]
-  · push Not at hzero
-    obtain ⟨j₀, w₀, hδ⟩ := hzero
-    let αStar : ZMod q :=
-      ((broad j₀ w₀).2 - tTag j₀.val w₀) * ((broad j₀ w₀).1 - v j₀.val w₀)⁻¹
-    refine (CloseTo.map_of_bad (PMF.uniformOfFintype (ZMod q)) {αStar} _ _
-        fun α _ hne => ?_).mono ?_
-    · obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp
-        (publicPerPartyMacBlame_isSome_of_ne_badAlpha v tTag broad hδ hne)
-      rw [perPartyMacOpeningSimDec_eq_of_blame_some _ _ _ _ (by rw [htagEq α]; exact hc)]
-      simp [perPartyRealOut, publicPerPartyMacReconstruct, hc]
-    · rw [PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply, ZMod.card,
-        ENNReal.coe_div (Nat.cast_ne_zero.mpr (Fact.out : Nat.Prime q).ne_zero),
-        ENNReal.coe_one, ENNReal.coe_natCast, one_div]
+    | some c => exact perPartyRealOut_eq_simOut_of_blame_some y v tTag α st broad hbl
+  · rcases not_forall.mp hzero with ⟨j₀, hj₀⟩
+    cases hbj : broad j₀ with
+    | none =>
+      refine (CloseTo.map_of_bad _ ∅ _ _ fun α _ _ => ?_).mono (by simp)
+      obtain ⟨_, hc⟩ := Option.isSome_iff_exists.mp
+        (publicPerPartyMacBlame_isSome_of_none v (fun j w => tTag j w - α * v j w) tTag α broad hbj)
+      exact perPartyRealOut_eq_simOut_of_blame_some y v tTag α st broad hc
+    | some f₀ =>
+      push Not at hj₀
+      obtain ⟨w₀, hδ⟩ := hj₀ f₀ hbj
+      refine (CloseTo.map_of_bad _ {((f₀ w₀).2 - tTag j₀.val w₀) * ((f₀ w₀).1 - v j₀.val w₀)⁻¹}
+          _ _ fun α _ hne => ?_).mono ?_
+      · obtain ⟨_, hc⟩ := Option.isSome_iff_exists.mp
+          (publicPerPartyMacBlame_isSome_of_ne_badAlpha v tTag broad hbj hδ hne)
+        exact perPartyRealOut_eq_simOut_of_blame_some y v tTag α st broad hc
+      · rw [PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply, ZMod.card,
+          ENNReal.coe_div (Nat.cast_ne_zero.mpr (Fact.out : Nat.Prime q).ne_zero),
+          ENNReal.coe_one, ENNReal.coe_natCast, one_div]
 
 private theorem perPartyMacOpening_close_to_sim [Fact (Nat.Prime q)] [NeZero m]
     {In : Fin m → Type} (fOut : (∀ i : Fin m, Option (In i)) → Fin outCount → ZMod q)
     {I : Finset (Fin m)} (hCne : I.Nonempty)
-    (adv : PerPartyMacOpeningAdversary q m outCount I) (t : ∀ i : Fin m, In i) :
+    (adv : PerPartyMacOpeningAdversary In q outCount I) (t : ∀ i : Fin m, In i) :
     CloseTo (α := DetectableOutcome (Fin m) (fun _ => Fin outCount → ZMod q) I
-        (Option (PerPartyMacOpeningTranscript q m outCount)))
+        (Option (PerPartyMacOpeningAdvView q m outCount I adv.State)))
       ((perPartyMacOpeningRealModel (q := q) fOut).exec adv t)
       (idealIdentifiableAbort (OptFunctionality.ofDeterministic fun x _ => fOut x) I
         (perPartyMacOpeningSim hCne adv) t) ((1 : ℝ≥0) / q : ℝ≥0) := by
   simp only [perPartyMacOpeningRealModel, idealIdentifiableAbort,
-    OptFunctionality.ofDeterministic, perPartyMacOpeningSim, patchOptInput_some_self,
-    PMF.pure_bind]
+    OptFunctionality.ofDeterministic, perPartyMacOpeningSim, PMF.pure_bind]
+  peel_binds ch
+  rcases ch with ⟨t'I, stIn⟩
+  dsimp only
   rw [PMF.map_bind]
   peel_binds v
-  change CloseTo ((PMF.uniformOfFintype (ZMod q)).bind fun α =>
-    (PMF.uniformOfFintype (Fin m → Fin outCount → ZMod q)).map fun β =>
-      perPartyRealOut v β (fun j w => α * v j w + β j w) α
-        (adv.broadcast v fun j w => α * v j w + β j w)) _ _
-  rw [perPartyMacOpening_reparam_tags v
-      (fun α β tTag => perPartyRealOut v β tTag α (adv.broadcast v tTag)),
-    perPartyMacOpening_reparam_tags v
-      (fun α β tTag => perPartyMacOpeningSimDec v β α (adv.broadcast v tTag)),
+  have hL := perPartyMacOpening_reparam_tags_broadcast v (adv.broadcast stIn v)
+    (fun α β tTag qOut => perPartyRealOut v β tTag α qOut.1 qOut.2)
+  conv at hL =>
+    lhs
+    dsimp only [perPartyRealOut, mkAdvView]
+  rw [hL, perPartyMacOpening_reparam_tags_broadcast v (adv.broadcast stIn v)
+      (fun α β _ qOut => perPartyMacOpeningSimDec v β α qOut.1 qOut.2),
     PMF.map_bind]
   peel_binds tTag
+  rw [PMF.map_bind]
+  peel_binds qOut
+  rcases qOut with ⟨st, broad⟩
   rw [PMF.map_comp]
-  convert perPartyMacOpening_alpha_step_close (fOut fun i => some (t i)) v tTag
-    (ProbComp.sum_sampleAdditiveShares _ v_mem) (adv.broadcast v tTag) using 2
-  funext α; dsimp only [Function.comp_apply]
-  cases perPartyMacOpeningSimDec v (fun j w => tTag j w - α * v j w) α
-      (adv.broadcast v tTag) <;> rfl
+  convert perPartyMacOpening_alpha_step_close (fOut (patchOptInput I t t'I)) v tTag
+    (ProbComp.sum_sampleAdditiveShares _ v_mem) st broad using 2
+  funext α
+  dsimp only [Function.comp_apply, perPartySimOut]
+  cases perPartyMacOpeningSimDec v (fun j w => tTag j w - α * v j w) α st broad <;> rfl
 
 private theorem perPartyMacOpening_empty_exec [Fact (Nat.Prime q)] [NeZero m]
     {In : Fin m → Type} (fOut : (∀ i : Fin m, Option (In i)) → Fin outCount → ZMod q)
-    (adv : PerPartyMacOpeningAdversary q m outCount ∅) (t : ∀ i : Fin m, In i) :
+    (adv : PerPartyMacOpeningAdversary In q outCount ∅) (t : ∀ i : Fin m, In i) :
     (perPartyMacOpeningRealModel (q := q) fOut).exec adv t =
       PMF.pure ⟨⟨fun _ _ => some (fOut fun i => some (t i)), none⟩, none⟩ := by
   simp only [perPartyMacOpeningRealModel, Finset.not_nonempty_empty, ↓reduceIte]
+  refine (PMF.bind_congr_on_support _ _ _ fun ⟨t'I, stIn⟩ _ => ?_).trans (PMF.bind_const _ _)
+  have hpatch : patchOptInput (∅ : Finset (Fin m)) t t'I = fun i => some (t i) :=
+    funext fun i => patchOptInput_notMem _ _ _ (Finset.notMem_empty i)
+  rw [hpatch]
   refine (PMF.bind_congr_on_support _ _ _ fun v hv => ?_).trans (PMF.bind_const _ _)
   drop_uniform with α
-  refine (congrArg (PMF.map · _) (funext fun β => ?_)).trans (PMF.map_const _ _)
+  drop_uniform with β
+  refine (congrArg (PMF.map · _) (funext fun ⟨st, broad⟩ => ?_)).trans (PMF.map_const _ _)
   have hchk : ∀ j : Fin m, publicPerPartyMacCheck (mkPerPartyOpeningTranscript v β α
-      (fun k w => α * v k w + β k w) (adv.broadcast v fun k w => α * v k w + β k w)) j =
-      true := fun j => publicPerPartyMacCheck_honest v β α _ (Finset.notMem_empty j)
+      (fun k w => α * v k w + β k w) broad) j =
+      true := fun j => publicPerPartyMacCheck_honest v β α broad (Finset.notMem_empty j)
   have hbl := publicPerPartyMacBlame_eq_none_of_all_true _ hchk
   have hsum := sum_opened_eq_of_eq_shares (β := β) (tTag := fun k w => α * v k w + β k w) α
-    (adv.broadcast v fun k w => α * v k w + β k w)
-    (ProbComp.sum_sampleAdditiveShares _ hv) fun j => (Finset.notMem_empty j.val j.property).elim
+    broad (ProbComp.sum_sampleAdditiveShares _ hv)
+    fun j => (Finset.notMem_empty j.val j.property).elim
   simp [publicPerPartyMacReconstruct, hbl, hsum]
 
-/-- **Original standalone trusted-dealer per-party MAC output-opening `IdentifiableAbort` theorem**:
-for any prime field `ZMod q`, `m ≥ 1` parties, any corruption threshold `k : ℕ`, and any target
-output function `fOut`, the standalone output-opening gadget `perPartyMacOpeningRealModel fOut`
-(with realizable `(v, t)` rushing adversary and purely public `publicPerPartyMacBlame` taking zero
-coalition/adversary arguments) achieves `IdentifiableAbort k ((1 : ℝ≥0) / q)`. -/
+/-- **Original standalone online-trusted-dealer per-party MAC output-opening `IdentifiableAbort`
+theorem**: for any prime field `ZMod q`, `m ≥ 1` parties, any corruption threshold `k : ℕ`, and any
+target output function `fOut`, the standalone output-opening gadget
+`perPartyMacOpeningRealModel fOut` (with randomized two-stage rushing adversary `adv` supporting
+input substitution/refusal and explicit `none` abort, full `PerPartyMacOpeningAdvView` preserving
+adversary `State` and corrupt original shares `(v|_I, tTag|_I)`, unconditional online-dealer
+revelation of `(α, β)` with no opening-phase abort, and purely public `publicPerPartyMacBlame`
+taking zero coalition/adversary arguments) achieves `IdentifiableAbort k ((1 : ℝ≥0) / q)`. -/
 theorem perPartyMacOpeningGadget_identifiableAbort [Fact (Nat.Prime q)] [NeZero m]
     {In : Fin m → Type} (k : ℕ) (fOut : (∀ i : Fin m, Option (In i)) → Fin outCount → ZMod q) :
     IdentifiableAbort k ((1 : ℝ≥0) / q)
       (perPartyMacOpeningRealModel (q := q) fOut)
       (OptFunctionality.ofDeterministic fun x _ => fOut x) := by
   intro I _ adv
-  change PerPartyMacOpeningAdversary q m outCount I at adv
+  change PerPartyMacOpeningAdversary In q outCount I at adv
   by_cases hCne : I.Nonempty
   · exact ⟨perPartyMacOpeningSim hCne adv, fun t => perPartyMacOpening_close_to_sim fOut hCne adv t⟩
   · have hempty : I = ∅ := Finset.not_nonempty_iff_eq_empty.mp hCne
     subst hempty
     let S0 : IdentifiableAbortSimulator (Fin m) In (fun _ => Fin outCount → ZMod q)
-        ∅ (Option (PerPartyMacOpeningTranscript q m outCount)) :=
+        ∅ (Option (PerPartyMacOpeningAdvView q m outCount ∅ adv.State)) :=
       { State := PUnit
         chooseInput := fun _ => PMF.pure (fun i => (Finset.notMem_empty i.val i.property).elim, ())
         decideOutcome := fun _ _ => PMF.pure (.inr none) }
@@ -917,7 +1046,7 @@ theorem perPartyMacOpeningGadget_identifiableAbort [Fact (Nat.Prime q)] [NeZero 
       simp only [idealIdentifiableAbort, OptFunctionality.ofDeterministic, S0, hfun,
         patchOptInput_some_self, PMF.map, pmf_norm]
     have hclose : CloseTo (α := DetectableOutcome (Fin m) (fun _ => Fin outCount → ZMod q) ∅
-        (Option (PerPartyMacOpeningTranscript q m outCount)))
+        (Option (PerPartyMacOpeningAdvView q m outCount ∅ adv.State)))
         ((perPartyMacOpeningRealModel (q := q) fOut).exec adv t)
         (idealIdentifiableAbort (OptFunctionality.ofDeterministic fun x _ => fOut x) ∅ S0 t)
         ((1 : ℝ≥0) / q : ℝ≥0) := by
@@ -927,27 +1056,32 @@ theorem perPartyMacOpeningGadget_identifiableAbort [Fact (Nat.Prime q)] [NeZero 
 
 /-- **Per-party MAC forged-output soundness (`Pr ≤ 1 / q`)**: direct corollary of
 `perPartyMacOpeningGadget_identifiableAbort` — over any prime field `ZMod q`, for any coalition
-`I` and any rushing opening adversary `adv`, the probability that any honest party accepts an
-output differing from `fOut (fun i => some (t i))` is at most `1 / q`. -/
+`I` and any randomized rushing adversary `adv`, the probability that any honest party accepts an
+output `y'` differing from `fOut (patchOptInput I t t'I)` for every effective coalition input
+`t'I` in the support of `adv.chooseInput` is at most `1 / q`. -/
 theorem perPartyMacOpeningGadget_forged_output_prob_le [Fact (Nat.Prime q)] [NeZero m]
     {In : Fin m → Type} (fOut : (∀ i : Fin m, Option (In i)) → Fin outCount → ZMod q)
-    {I : Finset (Fin m)} (adv : PerPartyMacOpeningAdversary q m outCount I)
+    {I : Finset (Fin m)} (adv : PerPartyMacOpeningAdversary In q outCount I)
     (t : ∀ i : Fin m, In i) :
-    let y := fOut (fun i => some (t i))
     Pr[(perPartyMacOpeningRealModel (q := q) fOut).exec adv t,
       {o | ∃ (i : Fin m) (hi : i ∉ I) (y' : Fin outCount → ZMod q),
-        o.outcome.honestOut i hi = some y' ∧ y' ≠ y}] ≤ (1 : ℝ) / q := by
-  intro y
+        o.outcome.honestOut i hi = some y' ∧
+          ∀ (t'I : (j : I) → Option (In j.val)) (stIn : adv.InputState),
+            (t'I, stIn) ∈ (adv.chooseInput (fun j => t j.val)).support →
+              y' ≠ fOut (patchOptInput I t t'I)}] ≤ (1 : ℝ) / q := by
   by_cases hCne : I.Nonempty
   · have hle := (perPartyMacOpening_close_to_sim fOut hCne adv t).toOuterMeasure_not_le_of_support
       (P := fun o => ¬ ∃ (i : Fin m) (hi : i ∉ I) (y' : Fin outCount → ZMod q),
-        o.outcome.honestOut i hi = some y' ∧ y' ≠ y) fun o ho => by
+        o.outcome.honestOut i hi = some y' ∧
+          ∀ (t'I : (j : I) → Option (In j.val)) (stIn : adv.InputState),
+            (t'I, stIn) ∈ (adv.chooseInput (fun j => t j.val)).support →
+              y' ≠ fOut (patchOptInput I t t'I)) fun o ho => by
       supp_cases ho [idealIdentifiableAbort, OptFunctionality.ofDeterministic,
-        perPartyMacOpeningSim, patchOptInput_some_self] with ⟨dec, -, rfl⟩
-      rintro ⟨_, _, _, hsome, hne⟩
+        perPartyMacOpeningSim] with ⟨⟨t'I, stIn⟩, hsupp, dec, -, rfl⟩
+      rintro ⟨_, _, y', hsome, hne⟩
       cases dec with
       | inl _ => simp at hsome
-      | inr _ => exact hne (Option.some.inj hsome).symm
+      | inr _ => exact hne t'I stIn hsupp (Option.some.inj hsome).symm
     simp only [not_not] at hle
     ennreal_to_real at hle
     rw [NNReal.coe_div, NNReal.coe_one, NNReal.coe_natCast] at hle
@@ -956,9 +1090,18 @@ theorem perPartyMacOpeningGadget_forged_output_prob_le [Fact (Nat.Prime q)] [NeZ
     subst hempty
     have hzero : ((perPartyMacOpeningRealModel (q := q) fOut).exec adv t).toOuterMeasure
         {o | ∃ (i : Fin m) (hi : i ∉ (∅ : Finset (Fin m))) (y' : Fin outCount → ZMod q),
-          o.outcome.honestOut i hi = some y' ∧ y' ≠ y} = 0 := by
-      rw [perPartyMacOpening_empty_exec, PMF.toOuterMeasure_pure_apply]
-      simp [y]
+          o.outcome.honestOut i hi = some y' ∧
+            ∀ (t'I : (j : (∅ : Finset (Fin m))) → Option (In j.val)) (stIn : adv.InputState),
+              (t'I, stIn) ∈ (adv.chooseInput (fun j => t j.val)).support →
+                y' ≠ fOut (patchOptInput ∅ t t'I)} = 0 := by
+      refine PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun o ho hmem => ?_
+      rw [perPartyMacOpening_empty_exec, PMF.mem_support_pure_iff] at ho
+      subst ho
+      obtain ⟨_, _, y', hsome, hall⟩ := hmem
+      obtain ⟨⟨t'I, stIn⟩, hsupp⟩ := PMF.support_nonempty (adv.chooseInput (fun j => t j.val))
+      have hpatch : patchOptInput (∅ : Finset (Fin m)) t t'I = fun i => some (t i) :=
+        funext fun i => patchOptInput_notMem _ _ _ (Finset.notMem_empty i)
+      exact hall t'I stIn hsupp (hpatch ▸ (Option.some.inj hsome).symm)
     have hnonneg : (0 : ℝ) ≤ (1 : ℝ) / q := by positivity
     change (((perPartyMacOpeningRealModel (q := q) fOut).exec adv t).toOuterMeasure _).toReal ≤ _
     rw [hzero, ENNReal.toReal_zero]

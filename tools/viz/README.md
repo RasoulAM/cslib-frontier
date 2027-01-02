@@ -32,7 +32,7 @@ the project homepage (`../`), the checked user guide (`../guide/`), complexity-c
 |---|---|
 | `index.html` | **Briefing.** Clickable headline tiles with 24-hour and 7-day deltas and daily sparklines; exact Tokei code/comment/blank/file breakdown across categories (when `tools/stats` data is present, with CSV/JSON links); 24-hour and 7-day change digest (largest changes, new, removed, grown, and shrunk modules, growth by area, night-over-night census and audit changes); interactive stacked area growth chart; and the chart gallery |
 | `quality.html` | **Quality observatory.** Six continuous health metrics computed directly from `main`: `scripts/proof_lengths.py` proof-body totals and median/p95/max length, `#18835` linked campaign progress (separate from repository-wide refactor context) since `913c03fc6f`, comment/string-masked `grind` adoption and `erw`/`unfold`/`by_cases` density, `≤ 1`-importer leaf ratio and top fan-in hubs (excluding `CslibFrontier.Init`), monolith inventory (`≥ 1,500L` / `> 2,000L`), and allowlists / baseline JSON debt / `scripts/` footprint (`#tab=...&area=...&q=...`) |
-| `prs.html` | **Pull requests.** Headline numbers (merged, last 7 days, time to merge, open now), an interactive galaxy of every pull request by time and area (with URL-hash filter persistence), and the PR charts |
+| `prs.html` | **Pull requests.** Headline numbers (merged, last 7 days, time to merge, open now), a contributor experience panel with review times and open PR filters, an interactive galaxy of every pull request by time and area (with URL-hash filter persistence), and the PR charts |
 | `agents.html` | **Workers.** Active public worker IDs in the last 7 and 30 days, daily trends, and GitHub accounts with links to evidence |
 
 The Books page also displays searchable citation indexes, including Katz–Lindell. These list
@@ -115,9 +115,10 @@ PNG, an SVG (when <= 250 KB) and a CSV (videos are MP4). Serve the directory or 
 `results.html` displays four independent assurance signals on every result, strictly following
 [AGENTS.md](../../AGENTS.md):
 
-1. **Kernel verification:** `0 sorry` (when the Lean census verifies zero `sorryAx` anywhere in
-   the theorem's transitive dependency cone), `Contains sorryAx`, `Partial cone`, or
-   `No .olean census` (on source-only builds).
+1. **Kernel verification:** `Kernel-checked` on per-result cards (and `All N: 0 sorry` on the
+   results index summary when every indexed result has zero `sorryAx` anywhere in its transitive
+   dependency cone), `Contains sorryAx`, `Partial cone`, or `No .olean census` (on source-only
+   builds).
 2. **Formalization model:** `Executable Lean`, `Word RAM`, `FreeM Query`, `ProbComp / Crypto`,
    `Multi-tape TM`, `Circuit`, or `Mathematical`.
 3. **Source-review status:** `Human source-checked`, `Outside-fleet agent check`,
@@ -129,6 +130,29 @@ PNG, an SVG (when <= 250 KB) and a CSV (videos are MP4). Serve the directory or 
    [`manual/programs-crypto-and-probability/assumptions.md`](../../manual/programs-crypto-and-probability/assumptions.md)
    with their `standard`, `novel`, or `vocabulary` classification and non-vacuity witness links.
 
+## Participation and outcomes
+
+When PR data is available, the [pull request view](https://www.cslib.io/cslib-frontier/viz/prs.html#participation)
+also writes `participation.json` (schema 1). The report reuses existing exports and audit
+history. All times are Unix seconds. Keep each snapshot's observation times when comparing runs.
+
+- **Returning accounts.** At the latest recorded PR opening or merge, take accounts whose
+  first recorded PR was at least 30 and less than 60 days ago. Count those opening another
+  PR at least 7 and less than 30 days after their first. Include closed and unmerged work.
+  Ignore unknown authors and logins ending in `[bot]`. Incomplete history can skew the cohort.
+- **Fixes.** Over seven days ending at that same event, count merged PRs titled `fix:` or
+  `fix(scope):`, distinct authors and the largest author's share of attributed PRs.
+  Count missing authors separately. Accounts may run fleets and other titles can hide repairs.
+- **Textbook coverage.** Compare covered items per book at the latest commit touching Lean
+  files and seven days earlier. Audit changes on days without a Lean commit appear at the
+  next Lean snapshot. The audit includes source corrections. A new audit, a split item or a
+  reclassification can move the total independently of theorems proved.
+- **Review follow-up.** Among observed merges with a submitted change request in the review
+  report, count those with a later approval on a different known commit from the first request.
+  The seven-day window applies to merges. The report includes sample sizes and omits the
+  card for older exports. To measure defect detection and unnecessary requests directly,
+  [compare labelled cases](../../review/scenarios.md#compare-review-workflows).
+
 ## Worker activity
 
 The nightly build uses `--fetch-agent-activity` with `--fetch-prs` and read access to public
@@ -136,6 +160,16 @@ issues and pull requests. It scans 30 days of issue and PR descriptions, convers
 and submitted reviews. For a local rebuild without another GitHub fetch, pass
 `--agent-activity-json tools/viz/_site/agent-activity.json` or use a copy of the published summary.
 Add `--only cadence` for a quick rebuild of the pages and a single existing chart.
+
+The **Contributor experience** panel in `prs.html` reuses that review scan, including all
+open PRs so it can exclude drafts and compare review commits with the current head. Reports
+without the review summary omit the panel. For PRs merged in the last seven days, it counts
+submitted GitHub approvals and change requests through merge, including bots. Comments,
+dismissed reviews and pending reviews do not count. The first decision clock starts at opening,
+including time in draft. A later change request after any approval counts once per PR.
+The open list uses the latest decision per reviewer. An older request alongside a current
+approval is a prompt to inspect the thread. It cannot establish who is waiting on whom,
+whether a dismissal is warranted or whether the merge queue will accept the PR.
 
 A worker ID is active in a window when an eligible public work record names it. Counts
 deduplicate the same ID across repeated records and accounts. The account table shows each ID

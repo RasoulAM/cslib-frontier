@@ -550,9 +550,8 @@ private lemma abs_groupEntVec_div_sub_entVec_le {n N : ℕ} {α : Fin n → Type
   have hlog_u :
       Real.logb 2 ((typeClass N (pushCount S.restrict count)).card : ℝ) ≤ (N : ℝ) * entropy P := by
     real_log [Real.logb, hsand.2]
-  have hlog_l : -(d * Real.logb 2 (N + 1 : ℝ)) + (N : ℝ) * entropy P ≤
-      Real.logb 2 ((typeClass N (pushCount S.restrict count)).card : ℝ) := by
-    real_log [Real.logb, hsand.1]
+  have hlog_l := logb_card_typeClass_ge hN ((sum_pushCount S.restrict count).trans hsum)
+    (Nat.sub_le _ 1)
   have hlogN_nn : 0 ≤ Real.logb 2 (N + 1 : ℝ) := Real.logb_nonneg (by norm_num) (by linarith)
   refine abs_le.mpr ⟨le_of_mul_le_mul_left ?_ hNpos, le_of_mul_le_mul_left ?_ hNpos⟩ <;>
     (field_simp [hNpos.ne']

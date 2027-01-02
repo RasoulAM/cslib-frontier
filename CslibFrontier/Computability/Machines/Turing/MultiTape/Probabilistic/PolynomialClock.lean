@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilisti
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.PrepareClock
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapesView
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Run
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 
 /-!
@@ -32,6 +31,8 @@ instruction is charged to the compiled machine's polynomial bound.
 
 * `Turing.MultiTapePTM.PolynomialClock.run_interpret_compile`: retain the joint configuration
   and private interpreter state, apart from the source's discarded control state.
+* `Turing.MultiTapePTM.PolynomialClock.exists_prepare_with_compile_bound`: prepare a polynomial
+  budget together with a bound covering both preparation and clock consumption.
 * `Turing.MultiTapePTM.exists_polynomialClock`: a finite-control machine implements the cutoff
   and halts within a uniform polynomial, against any query interpreter and stateless coin law.
 
@@ -164,12 +165,33 @@ theorem run_interpret_compile (machine : MultiTapePTM k Bool State Oracle)
     PMF.map_comp] at hseq
   exact hseq
 
+/-- Prepare exactly `coefficient * (n + 1) ^ degree` true bits on the last work tape, leaving the
+other work tapes blank, the heads reset, and the output empty. One polynomial bounds preparation
+followed by consumption of that budget on every input. -/
+theorem exists_prepare_with_compile_bound (coefficient degree : ℕ) :
+    ∃ (r : ℕ) (PrepareState : Type) (_ : Finite PrepareState)
+      (prepare : MultiTapeTM (r + 1) Bool PrepareState) (time : List Bool → ℕ) (c d : ℕ),
+      ∀ input,
+        prepare.runFrom (prepare.initCfg input) (time input) =
+          wordsCfg input none (Function.update (fun _ => []) (Fin.last r)
+            (List.replicate (coefficient * (input.length + 1) ^ degree) true)) [] ∧
+        time input + (2 * (coefficient * (input.length + 1) ^ degree) + 1) ≤
+          c * (input.length + 1) ^ d := by
+  obtain ⟨r, PrepareState, hfinite, prepare, cp, dp, hprepare⟩ :=
+    MultiTapeTM.PolynomialClock.exists_prepare coefficient degree
+  have hpoly (c d : ℕ) :
+      MultiTapeTM.PolyBounded List.length (fun input : List Bool => c * (input.length + 1) ^ d) :=
+    .of_forall_le c d (fun _ => le_rfl)
+  obtain ⟨c, d, hbound⟩ := ((hpoly cp dp).add
+    (((MultiTapeTM.PolyBounded.const 2).mul (hpoly coefficient degree)).add
+      (MultiTapeTM.PolyBounded.const 1))).exists_le
+  exact ⟨r, PrepareState, hfinite, prepare, _, c, d, fun input => ⟨hprepare input, hbound input⟩⟩
+
 end Turing.MultiTapePTM.PolynomialClock
 
 namespace Turing.MultiTapePTM
 
 open Cslib MultiTapeMachine PolynomialClock
-open MultiTapeTM (PolyBounded)
 
 /-- A finite-control machine implements a polynomial cutoff uniformly and actually halts.
 Its polynomial charges budget generation, rewinding, and clock consumption. Oracle calls keep their
@@ -189,23 +211,18 @@ theorem exists_polynomialClock {k : ℕ} {State Oracle : Type} [Finite State] [D
       ∀ result ∈ ((OracleComp.interpret oracle (target.runConfigFrom coin query
         (c * (input.length + 1) ^ d) (target.initialConfig input))).run s).support,
         result.1.tapes.state = none := by
-  obtain ⟨r, PrepareState, hfinite, prepare, cp, dp, hprepare⟩ :=
-    MultiTapeTM.PolynomialClock.exists_prepare coefficient degree
-  have hb : PolyBounded List.length
-      (fun input : List Bool => coefficient * (input.length + 1) ^ degree) :=
-    .of_forall_le coefficient degree (fun _ => le_rfl)
-  have hp : PolyBounded List.length (fun input : List Bool => cp * (input.length + 1) ^ dp) :=
-    .of_forall_le cp dp (fun _ => le_rfl)
-  obtain ⟨c, d, hbound⟩ :=
-    (hp.add (((PolyBounded.const 2).mul hb).add (PolyBounded.const 1))).exists_le
+  obtain ⟨r, PrepareState, _, prepare, time, c, d, hprepare⟩ :=
+    exists_prepare_with_compile_bound coefficient degree
   refine ⟨k + r + 1, PrepareState ⊕ Clock.Control State, inferInstance, compile machine prepare,
     c, d, fun input Query OracleState spec coin query oracle coinLaw hcoin s => ?_⟩
+  obtain ⟨hprep, hbound⟩ := hprepare input
   let budget := coefficient * (input.length + 1) ^ degree
-  let time := cp * (input.length + 1) ^ dp
-  let padding := c * (input.length + 1) ^ d - (time + (2 * budget + 1))
-  have htime : time + (2 * budget + 1 + padding) = c * (input.length + 1) ^ d := by grind
+  let padding := c * (input.length + 1) ^ d - (time input + (2 * budget + 1))
+  have htime : time input + (2 * budget + 1 + padding) = c * (input.length + 1) ^ d := by
+    rw [← Nat.add_assoc]
+    exact Nat.add_sub_cancel' hbound
   have hrun := run_interpret_compile machine prepare coin query oracle coinLaw hcoin input budget
-    time padding s (hprepare input)
+    (time input) padding s hprep
   rw [htime] at hrun
   constructor
   · have hout := congrArg (PMF.map (fun result => (result.1.tapes.output, result.2))) hrun

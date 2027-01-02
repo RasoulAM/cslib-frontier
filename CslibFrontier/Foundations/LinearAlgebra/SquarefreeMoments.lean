@@ -135,7 +135,7 @@ theorem card_add_two_le_of_squarefree_moments [DecidableEq K]
       (Set.singleton_subset_iff.mpr hzero) hq)
     fun j hj =>
       let ⟨c, hc⟩ := hsep j hj
-      ⟨p, Submodule.subset_span (Set.mem_singleton p), c, hc⟩
+      ⟨p, Submodule.subset_span (Set.mem_singleton_self p), c, hc⟩
   rw [finrank_span_singleton hp] at hbound
   omega
 

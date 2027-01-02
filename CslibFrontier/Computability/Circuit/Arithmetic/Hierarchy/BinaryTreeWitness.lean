@@ -681,7 +681,7 @@ theorem synthesis (K : Type u) [CommSemiring K] {n : ℕ} :
                       (Set.mem_union_left _ (Set.mem_union_left _ ⟨label a i j, rfl⟩))
                       (Set.mem_union_right _ (Set.mem_union_left _ ⟨i, rfl⟩))).combine
                     (Synthesis.of_mem (Set.mem_union_right _ (Set.mem_union_right _ ⟨j, rfl⟩)))
-                    (Synthesis.arith_mul (Set.mem_insert _ _)
+                    (Synthesis.arith_mul (Set.mem_insert_self _ _)
                       (Set.mem_insert_of_mem _ rfl))).mono Set.Subset.rfl Set.Subset.rfl (by omega)
     refine ((ihl.union ihr).trans hstep).mono Set.Subset.rfl Set.Subset.rfl ?_
     rw [← Nat.add_mul, ← Nat.add_one_mul]

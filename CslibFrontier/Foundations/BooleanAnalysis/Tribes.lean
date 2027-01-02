@@ -74,6 +74,9 @@ This computation and conclusion are ours and are not formalized.
 * `Cslib.BitString.expect_bitVal_tribes`: the probability that Tribes is true.
 * `Cslib.BitString.expect_prod_tribe`: the tribes are independent.
 * `Cslib.BitString.card_eq_sum_card_tribePart`: `#T` equals the sum of `#(tribePart T j)`.
+* `Cslib.BitString.chi_eq_prod_tribePart`: characters factor over the `s` tribes.
+* `Cslib.BitString.fourierCoeff_prod_tribe`: Fourier coefficients of products of tribe functions
+  factor across the `s` tribes.
 * `Cslib.BitString.one_div_two_le_pow_tribesSize`,
   `Cslib.BitString.pow_tribesSize_add_one_lt_one_div_two`,
   `Cslib.BitString.two_pow_sub_one_le_tribesSize`, `Cslib.BitString.tribesSize_lt_two_pow`: the
@@ -342,6 +345,22 @@ private theorem expect_one_sub_prod_mul_chi (U : Finset (Fin w)) :
     div_eq_mul_inv, inv_pow]
   ring
 
+/-- A character on `s * w` bits factors as the product of the characters of its parts in the `s`
+tribes. -/
+theorem chi_eq_prod_tribePart (T : Finset (Fin (s * w))) (x : BitString (s * w)) :
+    chi ℝ T x = ∏ j, chi ℝ (tribePart T j) (fun i => x (finProdFinEquiv (j, i))) := by
+  rw [chi_eq_prod_univ, ← Fintype.prod_equiv finProdFinEquiv _ _ fun _ => rfl,
+    Fintype.prod_prod_type]
+  exact prod_congr rfl fun j _ => by simp [chi_eq_prod_univ]
+
+/-- The Fourier coefficients of a product of functions of the separate tribes factor as the
+product of their Fourier coefficients on the tribe parts. -/
+theorem fourierCoeff_prod_tribe (g : Fin s → (Fin w → Bool) → ℝ) (T : Finset (Fin (s * w))) :
+    fourierCoeff (fun x => ∏ j, g j (fun i => x (finProdFinEquiv (j, i)))) T =
+      ∏ j, fourierCoeff (g j) (tribePart T j) := by
+  simp_rw [fourierCoeff, chi_eq_prod_tribePart, ← prod_mul_distrib]
+  exact expect_prod_tribe fun j z => g j z * chi ℝ (tribePart T j) z
+
 /-- **The Fourier coefficients of Tribes**, in product form: `Tribes_{w,s}`, read as signs, has
 coefficient `2 ∏ⱼ cⱼ - [T = ∅]` on `T`, where `cⱼ = 1 - 2 ^ (-w)` if `T` misses the `j`-th tribe and
 `cⱼ = -2 ^ (-w) (-1) ^ |Tⱼ|` otherwise. This product form is ours; the two-case formula of
@@ -351,17 +370,12 @@ private theorem fourierCoeff_signVal_tribes (T : Finset (Fin (s * w))) :
     fourierCoeff (fun x => signVal (tribes w s x)) T =
       2 * ∏ j, ((if tribePart T j = ∅ then 1 else 0) - 2⁻¹ ^ w * (-1) ^ #(tribePart T j)) -
         if T = ∅ then 1 else 0 := by
-  have hchi (x : BitString (s * w)) :
-      chi ℝ T x = ∏ j, chi ℝ (tribePart T j) (fun i => x (finProdFinEquiv (j, i))) := by
-    rw [chi_eq_prod_univ, ← Fintype.prod_equiv finProdFinEquiv _ _ fun _ => rfl,
-      Fintype.prod_prod_type]
-    exact prod_congr rfl fun j _ => by simp [chi_eq_prod_univ]
   have hpt (x : BitString (s * w)) : signVal (tribes w s x) * chi ℝ T x =
       2 * ∏ j, (1 - if ∀ i ∈ (univ : Finset (Fin w)),
             x (finProdFinEquiv (j, i)) = true then 1 else 0) *
           chi ℝ (tribePart T j) (fun i => x (finProdFinEquiv (j, i))) -
         ∏ j, chi ℝ (tribePart T j) (fun i => x (finProdFinEquiv (j, i))) := by
-    rw [signVal_eq_one_sub_two_mul_bitVal, bitVal_tribes, hchi, prod_mul_distrib]
+    rw [signVal_eq_one_sub_two_mul_bitVal, bitVal_tribes, chi_eq_prod_tribePart, prod_mul_distrib]
     ring
   rw [fourierCoeff, expect_congr rfl fun x _ => hpt x, expect_sub_distrib, ← mul_expect,
     expect_prod_tribe fun j z =>

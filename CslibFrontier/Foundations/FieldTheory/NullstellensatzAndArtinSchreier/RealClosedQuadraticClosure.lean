@@ -182,14 +182,14 @@ private theorem laplace_polyC_coeff_isSymmetric {R : Type u} [CommRing R] (n : �
         (MvPolynomial.X p.1 + MvPolynomial.X p.2 +
           MvPolynomial.C c * MvPolynomial.X p.1 * MvPolynomial.X p.2)) := by
     simp only [Polynomial.map_prod, Polynomial.map_sub, Polynomial.map_X, Polynomial.map_C,
-      AlgHom.toRingHom_eq_coe, RingHom.coe_coe]
+      AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass]
     refine Finset.prod_bij (fun p _ => pairMap σ p) (fun p hp => hmem σ p hp)
       (fun p₁ hp₁ p₂ hp₂ h => by rw [← hinv σ p₁ hp₁, ← hinv σ p₂ hp₂, h])
       (fun q hq => ⟨pairMap σ.symm q, hmem σ.symm q hq, hinv σ.symm q hq⟩) fun p _ => ?_
     congr 2
     simp only [map_add, map_mul, MvPolynomial.rename_X, MvPolynomial.rename_C, pairMap]
     split_ifs <;> ring
-  simpa only [Polynomial.coeff_map, AlgHom.toRingHom_eq_coe, RingHom.coe_coe] using
+  simpa only [Polynomial.coeff_map, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass] using
     congrArg (fun q : Polynomial (MvPolynomial (Fin n) R) => q.coeff d) hmap
 
 private theorem eval_esymmAlgEquiv_symm_eq {R L : Type*} [CommRing R] [CommRing L] [Algebra R L]
@@ -244,7 +244,7 @@ private theorem laplace_pair_poly_exists {R L : Type*} [Field R] [Field L] [Alge
         ∏ p ∈ ltPairs n, (Polynomial.X - Polynomial.C
           (α p.1 + α p.2 + algebraMap R L c * (α p.1 * α p.2))) := by
       simp only [polyC, Polynomial.map_prod, Polynomial.map_sub, Polynomial.map_X,
-        Polynomial.map_C, AlgHom.toRingHom_eq_coe, RingHom.coe_coe]
+        Polynomial.map_C, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass]
       refine Finset.prod_congr rfl fun p _ => ?_
       congr 2
       simp only [map_add, map_mul, MvPolynomial.aeval_X, MvPolynomial.aeval_C]
@@ -253,7 +253,7 @@ private theorem laplace_pair_poly_exists {R L : Type*} [Field R] [Field L] [Alge
     refine AddMonoidAlgebra.ext (Finsupp.ext fun d => ?_)
     change (Gc.map (algebraMap R L)).coeff d = (polyC.map (MvPolynomial.aeval α).toRingHom).coeff d
     rw [Polynomial.coeff_map, Polynomial.coeff_map, coeff_polyMapCoeff]
-    simp only [φCoeff, hsymm d, ↓reduceDIte, AlgHom.toRingHom_eq_coe, RingHom.coe_coe]
+    simp only [φCoeff, hsymm d, ↓reduceDIte, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass]
     exact eval_esymmAlgEquiv_symm_eq hesymm (polyC.coeff d) (hsymm d)
   refine ⟨Gc, (Polynomial.monic_map_iff (f := algebraMap R L)).mp (hGc_map ▸
       Polynomial.monic_prod_of_monic (ltPairs n) _ fun _ _ => Polynomial.monic_X_sub_C _),

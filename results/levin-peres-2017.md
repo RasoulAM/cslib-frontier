@@ -8,22 +8,16 @@ Because Levin & Peres defines most core concepts inline in numbered subsections 
 
 ## Summary by Kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 61 | 0 | 0.0% | 61 | 12 | 0 | 13 | 0 | 36 | 19.7% | 19.7% |
-| Theorem | 176 | 0 | 0.0% | 176 | 10 | 0 | 10 | 0 | 156 | 5.7% | 5.7% |
-| Lemma | 262 | 143 | 54.6% | 119 | 12 | 0 | 7 | 0 | 100 | 10.1% | 4.6% |
-| Exercise | 224 | 75 | 33.5% | 149 | 6 | 0 | 5 | 0 | 138 | 4.0% | 2.7% |
-| **Total** | **723** | **218** | **30.2%** | **505** | **40** | **0** | **35** | **0** | **430** | **7.9%** | **5.5%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=levin-peres) · latest site build
 
 ### Rationale for `Not reusable` classifications
 
-Of the 723 audited items across Chapters 1–26 and Appendices A–C, 218 (30.2%) are classified as **Not reusable** and excluded from the 505-item formalizable denominator:
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
-- **Expository, notational, and bibliographic remarks (71 items):** Levin & Peres numbers prose remarks in the same sequence as theorems; 71 of the 83 remarks are purely notational conventions, cross-references, informal intuition, or external literature pointers without standalone theorems (the 12 remarks stating real mathematical identities or corollaries—such as Remarks 4.3, 4.4, 4.8, and 13.8—are kept in the formalizable denominator).
-- **Pedagogical worked examples (64 items):** Small toy illustrations (e.g., the two-lily-pad frog of Examples 1.1 and 4.1, trivial 2-state chains, or plugging earlier numbers into a bound) that add no reusable library API beyond the general theorems; canonical Markov-chain models and nontrivial example bounds (46 examples, e.g., `n`-cycle, hypercube, `q`-colorings, hardcore, Ising, exclusion, `ℤ²`/`ℤ³` walks) remain in the formalizable denominator.
-- **Routine drill, proof-fill, and puzzle exercises (66 of 215 exercises):** Exercises that explicitly ask the reader to fill in an in-text proof step (e.g., Exercises 1.9, 10.1, 10.21, 13.3, 13.5, 17.4, 20.1), re-prove an already audited theorem (Exercises 1.11, 5.1, 9.3, 14.9, 24.4), work out recreational puzzles or media quotes (Sam Loyd's 15-puzzle Exercise 8.4, Kolata newspaper quote Exercise 8.8, umbrella word problem Exercise 9.2, `TTT` vs. `THT` Exercise 10.2), or practice routine calculus/elementary prerequisites (Appendix B simulation drills, basic tree/graph warm-ups). The remaining 149 exercises establish substantive bounds or characterizations and stay in the formalizable denominator.
-- **Chapter 26 Open Problems and historical updates (17 items: 9 `Exercise` + 8 `Lemma`):** Questions 1–9 (9 items of kind `Exercise`, yielding `66 + 9 = 75` of `224` exercises) are unsolved research problems with no settled proof to formalize, and the 8 *Previously Open Problem* entries (8 items of kind `Lemma`, yielding `71 + 64 + 8 = 143` of `262` lemma/remark/example rows) are historical bibliographic updates summarizing external research progress since the first edition.
+- **Expository, notational, and bibliographic remarks:** Levin & Peres numbers prose remarks in the same sequence as theorems; purely notational conventions, cross-references, informal intuition, and external literature pointers without standalone theorems are excluded, while remarks stating real mathematical identities or corollaries—such as Remarks 4.3, 4.4, 4.8, and 13.8—remain in the formalizable denominator.
+- **Pedagogical worked examples:** Small toy illustrations (e.g., the two-lily-pad frog of Examples 1.1 and 4.1, trivial 2-state chains, or plugging earlier numbers into a bound) add no reusable library API beyond the general theorems; canonical Markov-chain models and nontrivial example bounds (e.g., `n`-cycle, hypercube, `q`-colorings, hardcore, Ising, exclusion, `ℤ²`/`ℤ³` walks) remain in the formalizable denominator.
+- **Routine drill, proof-fill, and puzzle exercises:** Exercises that explicitly ask the reader to fill in an in-text proof step (e.g., Exercises 1.9, 10.1, 10.21, 13.3, 13.5, 17.4, 20.1), re-prove an already audited theorem (Exercises 1.11, 5.1, 9.3, 14.9, 24.4), work out recreational puzzles or media quotes (Sam Loyd's 15-puzzle Exercise 8.4, Kolata newspaper quote Exercise 8.8, umbrella word problem Exercise 9.2, `TTT` vs. `THT` Exercise 10.2), or practice routine calculus/elementary prerequisites (Appendix B simulation drills, basic tree/graph warm-ups). Exercises that establish substantive bounds or characterizations stay in the formalizable denominator.
+- **Chapter 26 Open Problems and historical updates:** Questions 1–9 are unsolved research problems with no settled proof to formalize, and the *Previously Open Problem* entries are historical bibliographic updates summarizing external research progress since the first edition.
 
 ## Chapter 1: Introduction to Finite Markov Chains
 

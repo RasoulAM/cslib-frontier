@@ -116,7 +116,7 @@ example :
     LogicalMatrix.paraconsistentTruthValue_valid_em (atom 0),
     LogicalMatrix.paraconsistentTruthValue_valid_em (conj (atom 0) (atom 1)),
     fun v hv => ?_⟩
-  have h0 := hv (atom 0) (Set.mem_insert _ _)
+  have h0 := hv (atom 0) (Set.mem_insert_self _ _)
   have hn0 := hv (neg (atom 0)) (Set.mem_insert_of_mem _ rfl)
   rw [LogicalMatrix.eval_paraconsistentTruthValue] at h0 hn0
   cases h : v 0 with

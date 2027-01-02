@@ -351,7 +351,8 @@ theorem randSFEProtocol_isPPT (n : ℕ) [NeZero n] {wIn wRand wOut : ℕ → ℕ
   randSFEHybrid_isPPT_compose n hwRand (fsfeCircuitFamily_isPPT n _ (by realize_ppt)
     (computableInPolyTime_xorRandCircuit n hwIn hwRand hC)).toProtocol
 
-private theorem computable_sumSnd {γ α β δ : Type} {eg : γ ↪ List Bool} {ea : α ↪ List Bool}
+/-- Branch on the second factor of a product using `ComputableInPolyTime.sumElimSnd`. -/
+theorem computable_sumSnd {γ α β δ : Type} {eg : γ ↪ List Bool} {ea : α ↪ List Bool}
     {eb : β ↪ List Bool} {ed : δ ↪ List Bool} {f : γ × (α ⊕ β) → δ}
     (hl : ComputableInPolyTime (fun p : γ × α => f (p.1, .inl p.2)) (encProd eg ea) ed)
     (hr : ComputableInPolyTime (fun p : γ × β => f (p.1, .inr p.2)) (encProd eg eb) ed) :

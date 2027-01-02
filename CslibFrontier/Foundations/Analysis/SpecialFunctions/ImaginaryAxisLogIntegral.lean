@@ -181,7 +181,7 @@ private theorem tendsto_logPrim (α β : ℝ) :
 private theorem log_norm_prod_sub (z : ℂ) (s : Multiset ℂ) (hz : z ∉ s) :
     Real.log ‖(s.map (z - ·)).prod‖ = (s.map fun p => Real.log ‖z - p‖).sum := by
   induction s using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons a s ih =>
     rw [Multiset.mem_cons, not_or] at hz
     have hp : (s.map (z - ·)).prod ≠ 0 := Multiset.prod_ne_zero fun h => by
@@ -217,7 +217,7 @@ private theorem integral_sum_log (s : Multiset ℂ) (a b : ℝ) :
     ∫ x in a..b, (s.map fun p => log ((x - p.im) ^ 2 + p.re ^ 2) / 2).sum
       = (s.map fun p => (logPrim p.re p.im b - logPrim p.re p.im a) / 2).sum := by
   induction s using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons q s ih =>
     simp only [Multiset.map_cons, Multiset.sum_cons]
     have hq := (intervalIntegrable_log_sq_add_sq q.re q.im a b).div_const 2

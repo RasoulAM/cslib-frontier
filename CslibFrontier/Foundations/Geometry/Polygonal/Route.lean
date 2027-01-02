@@ -96,12 +96,20 @@ theorem at_mem_support (i : Fin p.segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
     p.eval i t ∈ p.support :=
   Set.mem_iUnion.mpr ⟨i, lineMap_mem_segment ℝ _ _ ht⟩
 
+/-- Every listed point has a closed segment parameter at its integer chain position. -/
+theorem point_eval_position (p : Route) (j : Fin (p.segments + 1)) :
+    ∃ (i : Fin p.segments) (t : ℝ), t ∈ Set.Icc 0 1 ∧
+      p.eval i t = p.point j ∧ p.position i t = (j.val : ℝ) := by
+  refine Fin.lastCases ?_ (fun i => ?_) j
+  · refine ⟨Fin.last p.bends, 1, ⟨zero_le_one, le_rfl⟩, ?_, ?_⟩
+    · rw [p.eval_one, Fin.succ_last]
+    · simp only [position, segments, Fin.val_last, Nat.cast_add, Nat.cast_one]
+  · exact ⟨i, 0, ⟨le_rfl, zero_le_one⟩, p.eval_zero i, add_zero _⟩
+
 /-- Every listed point belongs to the route's continuous support. -/
-theorem point_mem_support (k : Fin (p.segments + 1)) : p.point k ∈ p.support :=
-  Fin.lastCases
-    (by simpa [Fin.succ_last, eval_one] using
-      p.at_mem_support (Fin.last p.bends) ⟨zero_le_one, le_rfl⟩)
-    (fun i => by simpa [eval_zero] using p.at_mem_support i ⟨le_rfl, zero_le_one⟩) k
+theorem point_mem_support (k : Fin (p.segments + 1)) : p.point k ∈ p.support := by
+  obtain ⟨i, t, ht, he, _⟩ := p.point_eval_position k
+  exact he ▸ p.at_mem_support i ht
 
 /-- Membership in the support means membership at an actual real segment parameter. -/
 theorem mem_support_iff (z : ℂ) : z ∈ p.support ↔
@@ -114,6 +122,15 @@ theorem position_mem (i : Fin p.segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
   ⟨add_nonneg (Nat.cast_nonneg _) ht.1,
     (add_le_add_right ht.2 _).trans (by exact_mod_cast i.isLt)⟩
 
+/-- Equal parameters of two ordered segments describe their common bend. -/
+theorem adjacent_of_position_eq {i j : Fin p.segments} (hij : i < j) {s t : ℝ}
+    (hs : s ∈ Set.Icc 0 1) (ht : t ∈ Set.Icc 0 1)
+    (h : p.position i s = p.position j t) : i.succ = j.castSucc ∧ s = 1 ∧ t = 0 := by
+  dsimp only [position] at h
+  have hs1 : s = 1 := by cast_linarith [Fin.lt_def.1 hij, hs.2, ht.1]
+  have ht0 : t = 0 := by cast_linarith [Fin.lt_def.1 hij, hs.2, ht.1]
+  exact ⟨Fin.ext (show i.val + 1 = j.val by cast_linarith [hs1, ht0]), hs1, ht0⟩
+
 /-- Closed segment parameters at the same chain position evaluate to the same point. -/
 theorem eval_eq_of_position_eq (i j : Fin p.segments) {s t : ℝ}
     (hs : s ∈ Set.Icc 0 1) (ht : t ∈ Set.Icc 0 1)
@@ -122,11 +139,8 @@ theorem eval_eq_of_position_eq (i j : Fin p.segments) {s t : ℝ}
   · exact (H j i ht hs h.symm (le_of_not_ge hij)).symm
   rcases eq_or_lt_of_le hij with rfl | hlt
   · rw [add_left_cancel h]
-  · dsimp only [position] at h
-    have hs1 : s = 1 := by cast_linarith [Fin.lt_def.1 hlt, hs.2, ht.1]
-    have ht0 : t = 0 := by cast_linarith [Fin.lt_def.1 hlt, hs.2, ht.1]
-    have hk : i.succ = j.castSucc := Fin.ext (show i.val + 1 = j.val by cast_linarith [hs1, ht0])
-    simp [hs1, ht0, hk, eval_zero, eval_one]
+  · obtain ⟨hk, rfl, rfl⟩ := p.adjacent_of_position_eq hlt hs ht h
+    rw [eval_zero, eval_one, hk]
 
 /-- A closed-interval parameter is at the start of the route iff it is time `0` of segment `0`. -/
 theorem atEnd_false_iff (i : Fin p.segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
@@ -174,6 +188,35 @@ This tests the actual continuum of each segment, not only the listed points. -/
     p.eval i s = p.eval j t → p.position i s = p.position j t ∨
       (p.AtEnd i s false ∧ p.AtEnd j t true) ∨
       (p.AtEnd i s true ∧ p.AtEnd j t false)
+
+/-- Two ordered segments of a simple route meet only at their joint bend or, for a closed
+route, at the joint between the first and last segments. -/
+theorem IsSimple.segment_contact_of_lt {p : Route} (hp : p.IsSimple)
+    {i j : Fin p.segments} (hij : i < j) {s t : ℝ}
+    (hs : s ∈ Set.Icc 0 1) (ht : t ∈ Set.Icc 0 1) (h : p.eval i s = p.eval j t) :
+    (i.succ = j.castSucc ∧ s = 1 ∧ t = 0) ∨
+      (i = 0 ∧ j = Fin.last p.bends ∧ s = 0 ∧ t = 1) := by
+  rcases hp i j s t hs ht h with he | ⟨hi, hj⟩ | ⟨hi, hj⟩
+  · exact .inl (p.adjacent_of_position_eq hij hs ht he)
+  · obtain ⟨hi, hs⟩ := (p.atEnd_false_iff i hs).mp hi
+    obtain ⟨hj, ht⟩ := (p.atEnd_true_iff j ht).mp hj
+    exact .inr ⟨hi, hj, hs, ht⟩
+  · have hzero := ((p.atEnd_false_iff j ht).mp hj).1
+    exact False.elim (Fin.not_lt_zero _ (hzero ▸ hij))
+
+/-- An internal listed point of a simple route identifies its index, including for a loop. -/
+theorem IsSimple.point_index_eq_of_interior {p : Route} (hp : p.IsSimple)
+    {i j : Fin (p.segments + 1)} (hi₀ : 0 < i.val) (hi₁ : i.val < p.segments)
+    (he : p.point i = p.point j) : i = j := by
+  obtain ⟨k, s, hs, hki, hpos₁⟩ := p.point_eval_position i
+  obtain ⟨l, t, ht, hlj, hpos₂⟩ := p.point_eval_position j
+  have heval := hki.trans (he.trans hlj.symm)
+  rcases hp k l s t hs ht heval with h | ⟨h, _⟩ | ⟨h, _⟩
+  · exact Fin.ext (by exact_mod_cast hpos₁.symm.trans (h.trans hpos₂))
+  · have hi' : (i.val : ℝ) = 0 := hpos₁.symm.trans h
+    exact False.elim ((show (0 : ℝ) < i.val by exact_mod_cast hi₀).ne' hi')
+  · have hi' : (i.val : ℝ) = p.segments := hpos₁.symm.trans h
+    exact False.elim ((show (i.val : ℝ) < p.segments by exact_mod_cast hi₁).ne hi')
 
 /-- Every actual segment of a simple route is nondegenerate. -/
 theorem IsSimple.segment_ne {p : Route} (hp : p.IsSimple) (i : Fin p.segments) :

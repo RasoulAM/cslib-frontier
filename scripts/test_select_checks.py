@@ -452,7 +452,25 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(select_checks.is_bib_path("bib/crypto.bib"))
         for bad in ("bib/sub/crypto.bib", "bib/.hidden.bib", "bib/.bib", "bib/readme.md", "other.bib"):
             self.assertFalse(select_checks.is_bib_path(bad), bad)
-        self.assertEqual(
-            select_checks.classify("pull_request", ["bib/crypto.bib"]),
-            (True, False, False),
-        )
+            self.assertEqual(select_checks.classify("pull_request", [bad]), (True, True, True), bad)
+        for event in ("pull_request", "merge_group"):
+            self.assertEqual(
+                select_checks.classify(event, ["bib/crypto.bib"]),
+                select_checks.classify(event, ["references.bib"]),
+                event,
+            )
+            self.assertEqual(select_checks.classify(event, ["bib/crypto.bib"]), (True, False, False), event)
+
+    def test_sharded_sources_paths(self):
+        self.assertTrue(select_checks.manual_prose_path("manual/sources.md"))
+        self.assertTrue(select_checks.manual_prose_path("manual/sources/crypto.md"))
+        for bad in ("manual/sources/sub/crypto.md", "manual/sources/.hidden.md", "manual/sources/foo.txt"):
+            self.assertFalse(select_checks.manual_prose_path(bad), bad)
+            self.assertEqual(select_checks.classify("pull_request", [bad]), (True, True, True), bad)
+        for event, expected in (("pull_request", (False, False, False)), ("merge_group", (True, False, False))):
+            self.assertEqual(
+                select_checks.classify(event, ["manual/sources/crypto.md"]),
+                select_checks.classify(event, ["manual/sources.md"]),
+                event,
+            )
+            self.assertEqual(select_checks.classify(event, ["manual/sources/crypto.md"]), expected, event)

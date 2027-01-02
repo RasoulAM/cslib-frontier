@@ -10,8 +10,8 @@ module
 public import CslibFrontier.Crypto.Game
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Mixture
-import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.ToReal
 
@@ -34,8 +34,9 @@ avoiding repeated `ENNReal.toNNReal_mono` / `PMF.apply_ne_top` / `PMF.bind_apply
   `Cslib.Crypto.Game.le_succProbability_iff_le_apply_true`: exact equivalence between `ℝ≥0`
   `succProbability` bounds and `ℝ≥0∞` acceptance-probability bounds.
 * `Cslib.Crypto.Game.succProbability_bind_mono_on_support`,
-  `Cslib.Crypto.Game.succProbability_bind_le_add_on_support`: pointwise monotonic and two-game
-  union bounds on `μ.support` lift across `PMF.bind`.
+  `Cslib.Crypto.Game.succProbability_bind_le_add_on_support`,
+  `Cslib.Crypto.Game.succProbability_bind_add_le_of_support`: pointwise monotonic, two-game
+  union, and bounded-sum inequalities on `μ.support` lift across `PMF.bind`.
 * `Cslib.Crypto.Game.succProbability_bind_gap`: signed success-probability gaps with a common
   factor on `μ.support` average across `PMF.bind`.
 * `Cslib.Crypto.Game.advantage_eq_mul_of_sub_eq`: a nonnegative multiple between signed
@@ -59,6 +60,9 @@ avoiding repeated `ENNReal.toNNReal_mono` / `PMF.apply_ne_top` / `PMF.bind_apply
   `|(f₀ a - f₁ a) - (g₀ a - g₁ a)| ≤ succProbability (e a)` over `μ.support` lift across
   `PMF.bind` into `advantage (μ.bind f₀) (μ.bind f₁) ≤`
   `succProbability (μ.bind e) + advantage (μ.bind g₀) (μ.bind g₁)`.
+* `Cslib.Crypto.Game.advantage_bind_filter_le_two_mul`: conditioning a first-stage distribution `p`
+  on an event `s` with `p.toOuterMeasure sᶜ ≤ 1 / 2` increases `Game.advantage` by at most a
+  factor of `2` whenever the two second-stage games agree on supported outcomes outside `s`.
 -/
 
 public section
@@ -95,6 +99,17 @@ theorem succProbability_bind_le_add_on_support {α : Type*} (μ : PMF α) {f g�
   rw [← ENNReal.coe_le_coe, ENNReal.coe_add, coe_succProbability_ennreal,
     coe_succProbability_ennreal, coe_succProbability_ennreal]
   refine Probability.PMF.bind_apply_le_add_on_support μ true fun a ha => ?_
+  simpa only [ENNReal.coe_add, coe_succProbability_ennreal] using ENNReal.coe_le_coe.mpr (h a ha)
+
+/-- If `succProbability (g₁ a) + succProbability (g₂ a) ≤ c` for every `a ∈ μ.support`, then
+`succProbability (μ.bind g₁) + succProbability (μ.bind g₂) ≤ c`. -/
+theorem succProbability_bind_add_le_of_support {α : Type*} (μ : PMF α) (g₁ g₂ : α → Game)
+    {c : ℝ≥0} (h : ∀ a ∈ μ.support, succProbability (g₁ a) + succProbability (g₂ a) ≤ c) :
+    succProbability (μ.bind g₁) + succProbability (μ.bind g₂) ≤ c := by
+  rw [← ENNReal.coe_le_coe, ENNReal.coe_add, coe_succProbability_ennreal,
+    coe_succProbability_ennreal, PMF.bind_apply, PMF.bind_apply, ← tsum_add]
+  refine (tsum_congr fun a => (mul_add _ _ _).symm).trans_le ?_
+  refine Probability.PMF.tsum_mul_le_of_support μ fun a ha => ?_
   simpa only [ENNReal.coe_add, coe_succProbability_ennreal] using ENNReal.coe_le_coe.mpr (h a ha)
 
 /-- If the signed success-probability gap of `(g₀, g₁)` equals a nonnegative multiple `c` of the
@@ -323,5 +338,48 @@ theorem advantage_bind_le_bad_add {α : Type*} (μ : PMF α) (f₀ f₁ g₀ g�
   rw [← NNReal.coe_le_coe, NNReal.coe_add, coe_advantage, coe_advantage, abs_le]
   exact ⟨by linarith [neg_le_abs ((succProbability (μ.bind g₀) : ℝ) - succProbability (μ.bind g₁))],
     by linarith [le_abs_self ((succProbability (μ.bind g₀) : ℝ) - succProbability (μ.bind g₁))]⟩
+
+/-- **Fail-closed conditioning factor-2 bound**: when two second-stage games `g₀` and `g₁` agree on
+all supported outcomes outside `s` and the complement `sᶜ` has probability at most `1 / 2`,
+conditioning the first stage `p` on `s` increases `Game.advantage` by at most a factor of `2`. -/
+theorem advantage_bind_filter_le_two_mul {α : Type*} (p : PMF α) (s : Set α)
+    (hs : ∃ a ∈ s, a ∈ p.support) (g₀ g₁ : α → Game)
+    (hcompl : p.toOuterMeasure sᶜ ≤ 1 / 2)
+    (hagree : ∀ a ∈ p.support, a ∉ s → g₀ a = g₁ a) :
+    advantage ((p.filter s hs).bind g₀) ((p.filter s hs).bind g₁) ≤
+      2 * advantage (p.bind g₀) (p.bind g₁) := by
+  have hpos : 0 < (p.toOuterMeasure s).toReal :=
+    (Probability.PMF.toOuterMeasure_toReal_pos_iff p s).mpr hs
+  have hsum (q : PMF α) (g : α → Game) : Summable fun a => (q a).toReal * (g a true).toReal :=
+    (Probability.PMF.summable_toReal q).of_nonneg_of_le (fun _ => by positivity)
+      fun a => mul_le_of_le_one_right ENNReal.toReal_nonneg
+        (Probability.PMF.toReal_apply_le_one _ _)
+  have hgap :
+      (succProbability (p.bind g₀) : ℝ) - succProbability (p.bind g₁) =
+        ((p.toOuterMeasure s).toNNReal : ℝ) *
+          ((succProbability ((p.filter s hs).bind g₀) : ℝ) -
+            succProbability ((p.filter s hs).bind g₁)) := by
+    simp only [Probability.PMF.bind_apply_toReal_tsum, ENNReal.coe_toNNReal_eq_toReal]
+    rw [← (hsum p g₀).tsum_sub (hsum p g₁), ← (hsum _ g₀).tsum_sub (hsum _ g₁), ← tsum_mul_left]
+    refine tsum_congr fun a => ?_
+    rw [Probability.PMF.filter_apply_toReal]
+    by_cases ha : a ∈ s
+    · simp only [ha, ↓reduceIte]
+      rw [← mul_sub, ← mul_sub, ← mul_assoc, mul_div_cancel₀ _ hpos.ne']
+    · by_cases hsupp : a ∈ p.support
+      · simp [ha, hagree a hsupp ha]
+      · simp [ha, (PMF.apply_eq_zero_iff p a).mpr hsupp]
+  have hcr : (p.toOuterMeasure sᶜ).toReal ≤ 1 / 2 := by
+    simpa using ENNReal.toReal_mono (by simp) hcompl
+  have hhalf : (1 / 2 : ℝ≥0) ≤ (p.toOuterMeasure s).toNNReal := by
+    rw [← NNReal.coe_le_coe, ENNReal.coe_toNNReal_eq_toReal]
+    have hadd := Probability.PMF.toOuterMeasure_toReal_add_compl p s
+    norm_num at *
+    linarith
+  have htwo : advantage ((p.filter s hs).bind g₀) ((p.filter s hs).bind g₁) =
+      2 * ((1 / 2 : ℝ≥0) * advantage ((p.filter s hs).bind g₀) ((p.filter s hs).bind g₁)) := by
+    ring
+  rw [htwo, advantage_eq_mul_of_sub_eq hgap]
+  exact mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hhalf zero_le) zero_le
 
 end Cslib.Crypto.Game

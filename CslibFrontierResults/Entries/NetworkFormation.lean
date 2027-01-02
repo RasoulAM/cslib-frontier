@@ -7,8 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
-import CslibFrontier.GameTheory.Congestion.CostSharing
-import CslibFrontier.GameTheory.NetworkFormation.FairConnection
+import CslibFrontier.GameTheory.Congestion.GeneralCostSharing
 import CslibFrontier.GameTheory.NetworkFormation.Witnesses
 
 /-!
@@ -288,3 +287,30 @@ register_result "fair-connection-best-nash-not-min-potential" where
     proves the socially optimal profile (cost 2, Φ = 11 / 3) is a pure Nash equilibrium whereas \
     the all-direct pure Nash equilibrium (cost 18 / 5, Φ = 18 / 5) strictly minimizes Rosenthal's \
     potential."
+
+register_result "nonoblivious-cost-sharing-poa-two" where
+  title := "Nonoblivious cost-sharing scheme with price of anarchy at most 2 for single-sink \
+    networks"
+  topic := "game theory"
+  sources := [
+    { paper := TardosWexler2007,
+      theorem := "Theorem 19.15",
+      locator := "Section 19.3.5, pp. 500-502; Theorem 19.15, p. 501" }
+  ]
+  theorems := [
+    Cslib.GameTheory.exists_nonoblivious_costSharing_poa_le_two
+  ]
+  review := .recorded
+  reviewNote := "Recorded with primary-source locator verified against Tardos and Wexler (NRTV \
+    2007, Ch. 19, Section 19.3.5, pp. 500-502; Theorem 19.15 and its proof on p. 501; pinned CUP \
+    2007 PDF, SHA-256 83084d9996024ca9). Awaits a separate non-author primary-source check."
+  scope := "Over any finite undirected simple graph G : SimpleGraph V with nonnegative edge costs \
+    (∀ e, 0 ≤ edgeCost e), finitely many players [Fintype ι], and a common sink reachable from \
+    every source (∀ i, G.Reachable (source i) sink), with simple-path strategies G.Path \
+    (source i) sink: constructs a nonnegative, fair, budget-balanced nonoblivious edge \
+    cost-sharing scheme (via the Prim-ordered priority rule priorityShare over the instance's \
+    shortest-path metric) that admits a pure Nash equilibrium and guarantees that every pure Nash \
+    equilibrium has social cost at most 2 * ∑ e ∈ F, edgeCost e for every connecting Steiner edge \
+    set F ⊆ G.edgeSet, and hence pure-Nash PoA ≤ 2 against all strategy profiles. The subsequent \
+    Chen-Roughgarden-Valiant oblivious-scheme lower bound (Section 19.3.5, pp. 501-502) is \
+    outside this entry."

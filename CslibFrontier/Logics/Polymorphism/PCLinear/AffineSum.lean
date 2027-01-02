@@ -13,7 +13,7 @@ public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Data.ZMod.Defs
 
 import CslibFrontier.Foundations.Algebra.Group.ShiftAddSubgroup
-import Mathlib.Data.ZMod.Basic
+import Mathlib.GroupTheory.SpecificGroups.Cyclic
 import Mathlib.Tactic.Abel
 
 /-!
@@ -48,6 +48,10 @@ Background definitions of idempotent algebras, absorption, and Taylor/WNU terms 
   WNU algebra of arity `m ≥ 2` on an `AddCommGroup` admits a Taylor term.
 * `Cslib.Logic.Polymorphism.IdemAlg.primeLinear_dvd_sub_one`: idempotency of a coordinatewise-sum
   `wnuSig m` algebra transported to `ZMod p` forces `p ∣ m - 1`.
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_zmod_of_minCover_map_sum`: a `wnuOp m`-to-sum map into an
+  `AddCommGroup` vanishing precisely on `R ⊆ Rstar`, with `Rstar` minimal among fiber-saturated
+  subalgebras strictly containing `R`, reduces to a `wnuOp m`-to-sum map into `ZMod p` for a prime
+  `p`.
 
 ## References
 
@@ -61,7 +65,7 @@ namespace Cslib.Logic.Polymorphism.IdemAlg
 
 open Cslib.ForMathlib.AddSubgroup FirstOrder.Language
 
-universe u
+universe u v
 
 /-! ### Internal additive-sum helpers -/
 
@@ -152,13 +156,13 @@ theorem isAbsFree_of_addCommGroup_sum {m : ℕ} [NeZero m]
     {β : Type u} [AddCommGroup β] {A : IdemAlg (wnuSig m) β}
     (hA : ∀ x : Fin m → β, A.op (wnuOp m) x = ∑ k : Fin m, x k) :
     A.IsAbsFree := by
-  rintro S ⟨r₀, hr₀⟩ hSneU ⟨k, t, hSsub, _, _, hSabs⟩
-  obtain ⟨y, hy⟩ : ∃ y : β, y ∉ S := by
-    by_contra hall
-    push Not at hall
-    exact hSneU (Set.eq_univ_of_forall hall)
   by_cases hm : 2 ≤ m
-  · have hM (a b c : β) (ha : a ∈ S) (hb : b ∈ S) (hc : c ∈ S) : a - b + c ∈ S :=
+  · rintro S ⟨r₀, hr₀⟩ hSneU ⟨k, t, hSsub, _, _, hSabs⟩
+    obtain ⟨y, hy⟩ : ∃ y : β, y ∉ S := by
+      by_contra hall
+      push Not at hall
+      exact hSneU (Set.eq_univ_of_forall hall)
+    have hM (a b c : β) (ha : a ∈ S) (hb : b ∈ S) (hc : c ∈ S) : a - b + c ∈ S :=
       let ⟨w, hw, heq⟩ := maltsev_mem_of_map_sum hm (f := id) hA hSsub ha hb hc; heq ▸ hw
     let H : AddSubgroup β := shiftAddSubgroup hM hr₀
     obtain ⟨c, hc⟩ := eval_eq_sum_nsmul_of_addCommGroup_sum hA t
@@ -174,10 +178,7 @@ theorem isAbsFree_of_addCommGroup_sum {m : ℕ} [NeZero m]
     exact hy <| add_sub_cancel r₀ y ▸
       mem_shiftAddSubgroup.mp (hsum_smul (y - r₀) ▸ H.sum_mem fun j _ => hc_mem j)
   · obtain rfl : m = 1 := by have := NeZero.pos m; omega
-    obtain ⟨i₀, hi₀⟩ := exists_var_eval_wnuSig_one A t
-    exact hy <| by
-      simpa only [hi₀, Function.update_self] using hSabs (Function.update (fun _ => r₀) i₀ y) i₀
-        (fun _ => trivial) fun i hij => by simpa only [Function.update_of_ne hij] using hr₀
+    exact isAbsFree_of_wnuSig_one A
 
 /-- Every coordinatewise-sum `wnuSig m` algebra of arity `m ≥ 2` on an `AddCommGroup` satisfies the
 WNU identity on `wnuTerm m` and therefore admits a Taylor term. -/
@@ -204,6 +205,81 @@ theorem primeLinear_dvd_sub_one {m : ℕ} [NeZero m] {α : Type*}
   have hsum : (m : ZMod p) = 1 := by
     simpa only [nsmul_eq_mul, mul_one] using nsmul_eq_self_of_equiv_sum e he 1
   rw [← ZMod.natCast_eq_zero_iff, Nat.cast_sub (NeZero.pos m), Nat.cast_one, hsum, sub_self]
+
+/-- If `g : Rstar → G` sends `wnuOp m` to coordinatewise sum in an `AddCommGroup`, vanishes
+precisely on `R ⊆ Rstar`, and `Rstar` is minimal among `g`-saturated subalgebras strictly
+containing `R`, then there exist a prime `p` and a `wnuOp m`-to-sum map `f : Rstar → ZMod p`
+vanishing precisely on `R`. -/
+theorem exists_zmod_of_minCover_map_sum {m : ℕ} [NeZero m] {β : Type u}
+    {B : IdemAlg (wnuSig m) β} {R Rstar : Set β}
+    (hRsub : B.IsSubalg Rstar) (hRle : R ⊆ Rstar)
+    {G : Type v} [AddCommGroup G] {g : Rstar → G}
+    (hg_op : ∀ t : Fin m → Rstar, g (hRsub.subtypeAlg.op (wnuOp m) t) = ∑ k : Fin m, g (t k))
+    (hg0 : ∀ t : Rstar, g t = 0 ↔ t.val ∈ R)
+    (hmin : ∀ S : Set β, B.IsSubalg S → S ⊆ Rstar →
+      (∀ x y : Rstar, g x = g y → x.val ∈ S → y.val ∈ S) → R ⊂ S → Rstar ⊆ S) :
+    ∃ (p : ℕ) (_ : p.Prime) (f : Rstar → ZMod p),
+      (∀ t : Fin m → Rstar, f (hRsub.subtypeAlg.op (wnuOp m) t) = ∑ k : Fin m, f (t k)) ∧
+      ∀ x : Rstar, f x = 0 ↔ x.val ∈ R := by
+  classical
+  rcases Nat.lt_or_ge m 2 with hm2 | hm2
+  · obtain rfl : m = 1 :=
+      Nat.le_antisymm (Nat.le_of_lt_succ hm2) (Nat.pos_of_ne_zero (NeZero.ne m))
+    refine ⟨2, Nat.prime_two, fun x => if x.val ∈ R then 0 else 1, fun t => ?_, fun _ => by simp⟩
+    rw [show t = fun _ => t 0 from funext fun k => congrArg t (Subsingleton.elim k 0),
+      hRsub.subtypeAlg.op_idem, Finset.sum_const, Finset.card_fin, one_nsmul]
+  by_cases hsub : Rstar ⊆ R
+  · exact ⟨2, Nat.prime_two, fun _ => 0, fun _ => Finset.sum_const_zero.symm,
+      fun x => by simp [hsub x.property]⟩
+  obtain ⟨t₁, ht₁s, ht₁r⟩ := Set.not_subset.mp hsub
+  rcases R.eq_empty_or_nonempty with rfl | ⟨t₀, ht₀⟩
+  · have hm3 : m - 1 ≠ 1 := fun h => ht₁r <| (hg0 ⟨t₁, ht₁s⟩).mp <| by
+      simpa only [Finset.sum_const, Finset.card_fin, show m = 2 by omega, two_nsmul,
+        add_eq_right] using (hg_op fun _ => ⟨t₁, ht₁s⟩).symm.trans
+          (congrArg g (hRsub.subtypeAlg.op_idem (wnuOp m) ⟨t₁, ht₁s⟩))
+    have : Fact (m - 1).minFac.Prime := ⟨Nat.minFac_prime hm3⟩
+    refine ⟨(m - 1).minFac, Fact.out, fun _ => 1, fun _ => ?_, fun _ => by simp⟩
+    have hm1 : (m : ZMod (m - 1).minFac) = 1 := by
+      rw [show m = m - 1 + 1 by omega, Nat.cast_add, Nat.cast_one,
+        (ZMod.natCast_eq_zero_iff _ _).mpr (Nat.minFac_dvd _), zero_add]
+    simpa only [Finset.sum_const, Finset.card_fin, nsmul_eq_mul, mul_one] using hm1.symm
+  let H : AddSubgroup G := shiftAddSubgroup (R := Set.range g)
+    (fun _ _ _ ⟨ta, ha⟩ ⟨tu, hu⟩ ⟨tb, hb⟩ =>
+      (maltsev_mem_of_map_sum hm2 hg_op (isSubalg_univ _) (Set.mem_univ ta) (Set.mem_univ tu)
+        (Set.mem_univ tb)).imp fun _ ⟨_, hw⟩ => by simpa only [ha, hu, hb] using hw)
+    ⟨⟨t₀, hRle ht₀⟩, (hg0 ⟨t₀, hRle ht₀⟩).mpr ht₀⟩
+  have hmemH {x : G} : x ∈ H ↔ x ∈ Set.range g := mem_shiftAddSubgroup.trans (by rw [zero_add])
+  let mkH (t : Rstar) : H := ⟨g t, hmemH.mpr ⟨t, rfl⟩⟩
+  have hm0 (t : β) (ht : t ∈ R) : mkH ⟨t, hRle ht⟩ = 0 := Subtype.ext ((hg0 ⟨t, hRle ht⟩).mpr ht)
+  have : IsSimpleAddGroup H :=
+    { toNontrivial := ⟨0, mkH ⟨t₁, ht₁s⟩,
+        fun h => ht₁r ((hg0 ⟨t₁, ht₁s⟩).mp (congrArg Subtype.val h).symm)⟩
+      eq_bot_or_eq_top_of_normal := fun K _ => or_iff_not_imp_left.mpr fun hK => by
+        let R' : Set β := {t | ∃ ht : t ∈ Rstar, mkH ⟨t, ht⟩ ∈ K}
+        have hR'sub : B.IsSubalg R' := by
+          rintro n ⟨hn⟩ ts hts
+          subst n
+          choose ht hk using hts
+          exact ⟨hRsub.op_mem (wnuOp m) ts ht,
+            (Subtype.ext <| (map_sum H.subtype _ Finset.univ).trans
+              (hg_op fun i => ⟨ts i, ht i⟩).symm :
+              ∑ i : Fin m, mkH ⟨ts i, ht i⟩ = mkH _) ▸ K.sum_mem fun i _ => hk i⟩
+        have hRstar_le : Rstar ⊆ R' := hmin R' hR'sub (fun _ h => h.1)
+          (fun _ _ hxy ⟨_, hxK⟩ => ⟨_, (Subtype.ext hxy : mkH _ = mkH _) ▸ hxK⟩)
+          ⟨fun t ht => ⟨hRle ht, hm0 t ht ▸ K.zero_mem⟩, fun h => hK <| eq_bot_iff.mpr fun
+            ⟨_, hx⟩ hxK => by
+              obtain ⟨t, rfl⟩ := hmemH.mp hx
+              exact AddSubgroup.mem_bot.mpr <| Subtype.ext <| (hg0 t).mpr (h ⟨t.property, hxK⟩)⟩
+        exact eq_top_iff.mpr fun ⟨_, hx⟩ _ => by
+          obtain ⟨t, rfl⟩ := hmemH.mp hx
+          exact (hRstar_le t.property).choose_spec }
+  let eH : H ≃+ ZMod (Nat.card H) := (zmodAddCyclicAddEquiv (G := H) inferInstance).symm
+  refine ⟨Nat.card H, IsSimpleAddGroup.prime_card, fun t => eH (mkH t), fun ts => by
+    rw [← map_sum eH]
+    exact congrArg eH (Subtype.ext <| (hg_op ts).trans
+      (map_sum H.subtype (mkH ∘ ts) Finset.univ).symm),
+    fun t => ⟨fun h => (hg0 t).mp (congrArg Subtype.val (eH.injective (h.trans eH.map_zero.symm))),
+      fun h => (congrArg eH (Subtype.ext ((hg0 t).mpr h))).trans eH.map_zero⟩⟩
 
 end
 

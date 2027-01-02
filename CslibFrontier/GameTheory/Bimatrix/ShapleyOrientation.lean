@@ -476,7 +476,7 @@ theorem halfEdgeIndex_pivot_left_eq_neg {m n : ℕ}
   have hsub : T₁p.erase l ⊆ T₁q := by
     have hinter_sub : T₁p ∩ T₁q ⊆ T₁p.erase l := fun k hk =>
       Finset.mem_erase.2 ⟨fun h => hlq (h ▸ (Finset.mem_inter.1 hk).2), (Finset.mem_inter.1 hk).1⟩
-    rcases vertexAdj_iff.1 hvertexAdj with ⟨-, -, -, hcard_inter⟩
+    have hcard_inter := Cslib.ForMathlib.Matrix.vertexAdj_card_le_card_inter_add_one hvertexAdj
     change Fintype.card ι₁ ≤ (T₁p ∩ T₁q).card + 1 at hcard_inter
     have : Fintype.card ι₁ = m := (p.isVertex_x.card_tightRows hnd₁).symm.trans hT₁p
     have heq := Finset.eq_of_subset_of_card_le hinter_sub (by

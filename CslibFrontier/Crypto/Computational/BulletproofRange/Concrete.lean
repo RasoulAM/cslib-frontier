@@ -14,8 +14,6 @@ import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
@@ -26,8 +24,9 @@ import CslibFrontier.Tactic.SuppCases
 
 Concrete transcript-tree soundness and tree-extraction bounds, explicit finite-control
 `ControlProfile` lifts to discrete logarithms, honest `k = 0` prover completeness, and
-`(M : ℝ≥0)⁻¹ - 1 / 2 ^ n` order-boundary collision lower bounds for word-level Bulletproofs range
-proofs (`CslibFrontier/Crypto/Computational/BulletproofRange/Scheme/TreeExtract.lean`,
+bounded-order collision witnesses over without-replacement nonzero distinct generators for
+word-level Bulletproofs range proofs
+(`CslibFrontier/Crypto/Computational/BulletproofRange/Scheme/TreeExtract.lean`,
 [BunzBootleBonehPoelstraWuilleMaxwell2018]):
 
 1. **Transcript-tree soundness and extraction games (`RangeTreeAdversary`,
@@ -45,17 +44,19 @@ proofs (`CslibFrontier/Crypto/Computational/BulletproofRange/Scheme/TreeExtract.
    `ControlProfile` admissibility (`exists_withinControlProfile_rangeTreeToDLAdversary`) with fixed
    additive tape/state and polynomial-step overhead (`rangeTreeToVectorRelControlProfile`,
    `vectorRelControlProfile`), yielding concrete error `ε_dl n (vectorRelControlProfile ...)` plus
-   `1 / m n + 3 * (2 * 2 ^ (k n) + 2) / 2 ^ n` and asymptotic recovery under
-   `PrimeOrderGroupFamily.DiscreteLog`.
-3. **Out-of-range collision barrier, honest completeness, and `1 / M` lower bound
-   (`rangeOutOfRangeRelationWord`, `honestRangeTreeAdversary`, `rangeZeroHCollisionAdversary`):**
+   `((len * (len + 3) / 2 + 1) / m n + 3 * len / 2 ^ n)` (where `len = 2 * 2 ^ (k n) + 2`) and
+   asymptotic recovery under `PrimeOrderGroupFamily.DiscreteLog`.
+3. **Out-of-range collision barrier, honest completeness, and bounded-order collision witness
+   (`rangeOutOfRangeRelationWord`, `honestRangeTreeAdversary`, `rangeZeroHCollisionAdversary`,
+   `rangeSmallOrderCollisionAdversary`):**
    Every accepting tree for `V = v • g + γ • h` with `2 ^ (2 ^ k) ≤ v < F.order d` yields an
    `IsVectorRelation` via the explicit extractor `rangeOutOfRangeRelationWord`
-   (`rangeExtractIPAWord_outOfRange_yields_relation`); at `k = 0` (`5 ≤ q`),
+   (`rangeExtractIPAWord_outOfRange_yields_relation`); at `k = 0` (`6 ≤ q`),
    `honestRangeTreeAdversary` achieves `rangeTreeAcceptGame = 1`, `rangeTreeSoundGame = 0`, and
-   `rangeTreeExtractSuccGame = 1`, whereas `rangeZeroHCollisionAdversary` exploits `h = 0` to win
-   `rangeTreeSoundGame` with probability at least `(M : ℝ≥0)⁻¹ - 1 / 2 ^ n` whenever all
-   supported groups have order in `[5, M]`.
+   `rangeTreeExtractSuccGame = 1`. Under without-replacement non-identity generator sampling,
+   `rangeZeroHCollisionAdversary` always fails (`succProbability = 0`), whereas the bounded-order
+   discrete-log attacker `rangeSmallOrderCollisionAdversary M` wins `rangeTreeSoundGame` with
+   probability `1` whenever all supported groups have order in `[6, M]`.
 
 ## Scope
 
@@ -82,8 +83,10 @@ non-interactive proofs, are outside this model.
   `vectorRelationGame` and `discreteLogGame` with explicit finite-control profile map.
 * `Cslib.Crypto.PrimeOrderGroupFamily.rangeOutOfRangeRelationWord`,
   `Cslib.Crypto.PrimeOrderGroupFamily.honestRangeTreeAdversary`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.rangeZeroHCollisionAdversary`: explicit out-of-range
-  collision extractor, `k = 0` honest prover, and `h = 0` collision attacker.
+  `Cslib.Crypto.PrimeOrderGroupFamily.rangeZeroHCollisionAdversary`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.rangeSmallOrderCollisionAdversary`: explicit out-of-range
+  collision extractor, `k = 0` honest prover, rejected `h = 0` attacker, and bounded-order
+  discrete-log collision attacker.
 
 ## Main results
 
@@ -103,8 +106,10 @@ non-interactive proofs, are outside this model.
   asymptotic transcript-tree soundness and extraction under `DiscreteLog`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.rangeExtractIPAWord_outOfRange_yields_relation`,
   `Cslib.Crypto.PrimeOrderGroupFamily.honestRangeTree_completeness`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.le_succProbability_rangeTreeSoundGame_zeroHCollision`:
-  out-of-range relation extraction, honest completeness, and `1 / M` collision lower bound.
+  `Cslib.Crypto.PrimeOrderGroupFamily.succProbability_rangeTreeSoundGame_zeroHCollision_eq_zero`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.succProbability_rangeTreeSoundGame_smallOrderCollision`:
+  out-of-range relation extraction, honest completeness, zero-generator rejection, and
+  bounded-order collision witness.
 
 ## References
 
@@ -397,14 +402,15 @@ theorem rangeTreeSoundGame_le_vectorRelationGame (setup : ℕ → PMF F.Desc) (k
 
 /-- **Per-adversary concrete range-proof soundness bound**: `succProbability` of
 `rangeTreeSoundGame setup k A n` is at most the discrete-log success probability of
-`rangeTreeToDLAdversary k A` plus `1 / m + 3 * (2 * 2 ^ (k n) + 2) / 2 ^ n` whenever every
-supported group at `n` has order at least `m > 0`. -/
+`rangeTreeToDLAdversary k A` plus `((len * (len + 3) / 2 + 1) / m + 3 * len / 2 ^ n)` (where
+`len = 2 * 2 ^ (k n) + 2`) whenever every supported group at `n` has order at least `m > 0`. -/
 theorem succProbability_rangeTreeSoundGame_le (setup : ℕ → PMF F.Desc) (k : ℕ → ℕ)
     (A : F.RangeTreeAdversary) (n m : ℕ) (hm0 : 0 < m)
     (hm : ∀ d ∈ (setup n).support, m ≤ F.order d) :
     (Game.succProbability (F.rangeTreeSoundGame setup k A n) : ℝ) ≤
       Game.succProbability (F.discreteLogGame setup (F.rangeTreeToDLAdversary k A) n) +
-        1 / m + 3 * (2 * 2 ^ (k n) + 2 : ℝ) / 2 ^ n := by
+        (((2 * 2 ^ (k n) + 2) * (2 * 2 ^ (k n) + 5) / 2 + 1 : ℕ) : ℝ) / m +
+        3 * (2 * 2 ^ (k n) + 2 : ℝ) / 2 ^ n := by
   have h1 : (Game.succProbability (F.rangeTreeSoundGame setup k A n) : ℝ) ≤
       Game.succProbability (F.vectorRelationGame setup (fun n => 2 * 2 ^ (k n) + 2)
         (F.rangeTreeToVectorRelAdversary A) n) :=
@@ -413,7 +419,8 @@ theorem succProbability_rangeTreeSoundGame_le (setup : ℕ → PMF F.Desc) (k : 
     (F.rangeTreeToVectorRelAdversary A) n m hm0 hm
   have hdl : F.vectorRelationToDLAdversary (fun n => 2 * 2 ^ (k n) + 2)
       (F.rangeTreeToVectorRelAdversary A) = F.rangeTreeToDLAdversary k A := rfl
-  rw [hdl] at h2
+  have hadd : 2 * 2 ^ (k n) + 2 + 3 = 2 * 2 ^ (k n) + 5 := by omega
+  rw [hdl, hadd] at h2
   simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using h1.trans h2
 
 /-- **Concrete `Game.SuccWithin` transcript-tree soundness bound under discrete-log control
@@ -432,7 +439,8 @@ theorem succWithin_rangeTreeSoundGame_of_discreteLog_controlWithin
           (fun n B =>
             ε_dl n (vectorRelControlProfile k₂ s₂ c₂ d₂
               (rangeTreeToVectorRelControlProfile k₁ s₁ c₁ d₁ B)) +
-            1 / (m n : ℝ≥0) + 3 * (2 * 2 ^ (k n) + 2 : ℝ≥0) / 2 ^ n) := by
+            (((2 * 2 ^ (k n) + 2) * (2 * 2 ^ (k n) + 5) / 2 + 1 : ℕ) : ℝ≥0) / (m n : ℝ≥0) +
+            3 * (2 * 2 ^ (k n) + 2 : ℝ≥0) / 2 ^ n) := by
   obtain ⟨k₁, s₁, c₁, d₁, hc₁, hd₁, hvec⟩ :=
     F.exists_withinControlProfile_rangeTreeToVectorRelAdversary
   obtain ⟨k₂, s₂, c₂, d₂, hc₂, hd₂, hvr⟩ :=
@@ -440,15 +448,19 @@ theorem succWithin_rangeTreeSoundGame_of_discreteLog_controlWithin
       (computableInPolyTime_rangeVecLen hk)
   refine ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, hc₁, hd₁, hc₂, hd₂,
     fun setup ε_dl hdl m hm0 hm n B A hA => ?_⟩
-  simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
-    (F.rangeTreeSoundGame_le_vectorRelationGame setup k A n).trans
-      (hvr setup hdl hm0 hm n _ _ (hvec n B A hA))
+  have hadd : 2 * 2 ^ (k n) + 2 + 3 = 2 * 2 ^ (k n) + 5 := by omega
+  have hle := (F.rangeTreeSoundGame_le_vectorRelationGame setup k A n).trans
+    (hvr setup hdl hm0 hm n _ _ (hvec n B A hA))
+  dsimp only at hle
+  rw [hadd] at hle
+  simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using hle
 
 /-- **Concrete transcript-tree extraction bound under discrete-log control profiles**: there exist
 reduction overheads `(k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂)` depending only on `(F, k)` (independent of
 `setup`, `ε_dl`, `hdl`, `m`, `n`, `B`, and `A`) such that for every `WithinRangeTreeControl`
 adversary `A`, single-tree acceptance probability is bounded by extracted-opening success
-probability plus `ε_dl n (...)` and `1 / m n + 3 * (2 * 2 ^ (k n) + 2) / 2 ^ n`. -/
+probability plus `ε_dl n (...)` and `((len * (len + 3) / 2 + 1) / m n + 3 * len / 2 ^ n)` (where
+`len = 2 * 2 ^ (k n) + 2`). -/
 theorem succProbability_rangeTreeAcceptGame_of_discreteLog_controlWithin
     {k : ℕ → ℕ} (hk : ComputableInPolyTime (fun n => 2 ^ k n) encUnary encUnary) :
     ∃ k₁ s₁ c₁ d₁ k₂ s₂ c₂ d₂ : ℕ, 1 ≤ c₁ ∧ 1 ≤ d₁ ∧ 1 ≤ c₂ ∧ 1 ≤ d₂ ∧
@@ -460,7 +472,8 @@ theorem succProbability_rangeTreeAcceptGame_of_discreteLog_controlWithin
             Game.succProbability (F.rangeTreeExtractSuccGame setup k A n) +
               (ε_dl n (vectorRelControlProfile k₂ s₂ c₂ d₂
                 (rangeTreeToVectorRelControlProfile k₁ s₁ c₁ d₁ B)) +
-                1 / (m n : ℝ≥0) + 3 * (2 * 2 ^ (k n) + 2 : ℝ≥0) / 2 ^ n) := by
+                (((2 * 2 ^ (k n) + 2) * (2 * 2 ^ (k n) + 5) / 2 + 1 : ℕ) : ℝ≥0) / (m n : ℝ≥0) +
+                3 * (2 * 2 ^ (k n) + 2 : ℝ≥0) / 2 ^ n) := by
   obtain ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, hc₁, hd₁, hc₂, hd₂, hsnd⟩ :=
     F.succWithin_rangeTreeSoundGame_of_discreteLog_controlWithin hk
   exact ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, hc₁, hd₁, hc₂, hd₂,
@@ -967,11 +980,11 @@ private lemma honestRangeTree_pointwise (d : F.Desc) (bit : Bool) (h5 : 5 ≤ F.
     rw [hword', hext]
     rfl
 
-/-- Honest `k = 0` completeness: whenever every supported group has order `≥ 5`,
+/-- Honest `k = 0` completeness: whenever every supported group has order `≥ 6`,
 `honestRangeTreeAdversary bit` achieves acceptance `1`, soundness failure `0`, and extracted
 in-range opening probability `1`. -/
 theorem honestRangeTree_completeness (setup : ℕ → PMF F.Desc) (bit : Bool) (n : ℕ)
-    (h5 : ∀ d ∈ (setup n).support, 5 ≤ F.order d) :
+    (h6 : ∀ d ∈ (setup n).support, 6 ≤ F.order d) :
     Game.succProbability (F.rangeTreeAcceptGame setup (fun _ => 0)
         (F.honestRangeTreeAdversary bit) n) = 1 ∧
       Game.succProbability (F.rangeTreeSoundGame setup (fun _ => 0)
@@ -983,105 +996,296 @@ theorem honestRangeTree_completeness (setup : ℕ → PMF F.Desc) (bit : Bool) (
     Game.succProbability_eq_zero_of_support fun b hb => ?_,
     Game.succProbability_eq_one_of_support fun b hb => ?_⟩
   · supp_cases hb [rangeTreeAcceptGame, honestRangeTreeAdversary] with ⟨d, hd, gw, hgw, rfl⟩
-    obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d 4 hgw
-    exact decide_eq_true ⟨gens, rfl, (F.honestRangeTree_pointwise d bit (h5 d hd) gens).1⟩
+    obtain ⟨gens, rfl, _⟩ := F.mem_support_vectorSampleGensWord n d 4 (h6 d hd) hgw
+    exact decide_eq_true
+      ⟨gens, rfl, (F.honestRangeTree_pointwise d bit (Nat.le_of_succ_le (h6 d hd)) gens).1⟩
   · supp_cases hb [rangeTreeSoundGame, honestRangeTreeAdversary] with ⟨d, hd, gw, hgw, rfl⟩
-    obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d 4 hgw
+    obtain ⟨gens, rfl, _⟩ := F.mem_support_vectorSampleGensWord n d 4 (h6 d hd) hgw
     exact decide_eq_false fun ⟨gens', hg', hbad⟩ =>
-      (F.honestRangeTree_pointwise d bit (h5 d hd) gens).2.1 gens' hg' hbad
+      (F.honestRangeTree_pointwise d bit (Nat.le_of_succ_le (h6 d hd)) gens).2.1 gens' hg' hbad
   · supp_cases hb [rangeTreeExtractSuccGame, honestRangeTreeAdversary] with ⟨d, hd, gw, hgw, rfl⟩
-    obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d 4 hgw
-    have hp := F.honestRangeTree_pointwise d bit (h5 d hd) gens
+    obtain ⟨gens, rfl, _⟩ := F.mem_support_vectorSampleGensWord n d 4 (h6 d hd) hgw
+    have hp := F.honestRangeTree_pointwise d bit (Nat.le_of_succ_le (h6 d hd)) gens
     exact decide_eq_true ⟨gens, rfl, hp.1, hp.2.2⟩
 
-private lemma rangeZeroHCollision_pointwise_win (d : F.Desc) (hd5 : 5 ≤ F.order d)
-    (gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d) (hh0 : (F.rangeParamsOfVec d 0 gens).h = 0) :
-    let tWord := rangeZeroCoinsTreeWord F d (List.ofFn fun j => F.encode d (gens j)) false 1
-    F.rangeTreeAcceptProp d 0 gens (F.encode d 0) tWord ∧
-      (F.rangeExtractIPAWord d tWord).relation?.isSome := by
+/-- Under without-replacement non-identity generator sampling, `rangeZeroHCollisionAdversary` never
+wins `rangeTreeSoundGame` (`succProbability = 0` on every setup and every `n`). -/
+theorem succProbability_rangeTreeSoundGame_zeroHCollision_eq_zero (setup : ℕ → PMF F.Desc)
+    (n : ℕ) :
+    Game.succProbability (F.rangeTreeSoundGame setup (fun _ => 0)
+      F.rangeZeroHCollisionAdversary n) = 0 := by
+  classical
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [rangeTreeSoundGame, rangeZeroHCollisionAdversary] with ⟨d, _, gw, hgw, rfl⟩
+  rw [decide_eq_false_iff_not]
+  rintro ⟨gens, hgwEq, ⟨V, t, hV, htWord, htAcc⟩, _⟩
+  by_cases h6 : 6 ≤ F.order d
+  · have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    obtain ⟨gens', hgens', hnz, _⟩ := F.mem_support_vectorSampleGensWord n d 4 h6 hgw
+    obtain rfl : gens = gens' := F.ofFn_encode_injective d 4 (hgwEq.trans hgens')
+    have hV0 : V = 0 := (F.encode_injective d hV).symm
+    have hpc := (htAcc 0 1 0).1
+    simp only [rangeZeroCoinsTreeWord, Tree.toWord, List.ofFn_succ, List.ofFn_zero, List.map_cons,
+      List.map_nil, Fin.isValue, Fin.succ_zero_eq_one, RangeIPATreeWord.mk.injEq, List.cons.injEq,
+      RangeIPAYNodeWord.mk.injEq, RangeIPAZNodeWord.mk.injEq, RangeIPALeafWord.mk.injEq,
+      Bool.false_eq_true, ↓reduceIte, mul_one] at htWord
+    have hy : (t.y 0 : ZMod (F.order d)) = 1 := by
+      rw [← ZMod.natCast_zmod_val (t.y 0 : ZMod (F.order d)), ← htWord.2.2.1.1, Nat.cast_one]
+    have hyn := htWord.2.2.2.1
+    have hz : (t.z 0 1 : ZMod (F.order d)) = 2 := by
+      rw [← ZMod.natCast_zmod_val (t.z 0 1 : ZMod (F.order d)), ← hyn.1.2.1, Nat.cast_ofNat]
+    have hzn1 := hyn.2.2.1
+    have hT1 : t.T₁ 0 1 = 0 := (F.encode_injective d hzn1.1).symm
+    have hT2 : t.T₂ 0 1 = 0 := (F.encode_injective d hzn1.2.1).symm
+    have hlf := hzn1.2.2.2.1
+    have hτx : (t.leaf 0 1 0).τx = 4 := by
+      rw [← ZMod.natCast_zmod_val (t.leaf 0 1 0).τx, ← hlf.1, ZMod.natCast_mod, Nat.cast_ofNat]
+    have htHat : (t.leaf 0 1 0).tHat = -10 := by
+      rw [← ZMod.natCast_zmod_val (t.leaf 0 1 0).tHat, ← hlf.2.2.1, ZMod.natCast_mod, Nat.cast_mul,
+        subModNat, Nat.zero_mod, Nat.mod_eq_of_lt (by omega : 2 < F.order d), Nat.zero_add,
+        ZMod.natCast_mod, Nat.cast_sub (by omega : 2 ≤ F.order d), ZMod.natCast_self,
+        ZMod.natCast_mod]
+      norm_num
+    have hdel : delta (2 ^ 0) (1 : ZMod (F.order d)) 2 = -10 := by
+      simp [delta, powVec]
+      norm_num
+    simp only [Params.PolyCheck, hV0, hy, hz, hT1, hT2, hτx, htHat, hdel, smul_zero, add_zero,
+      zero_add] at hpc
+    have h4h : (4 : ZMod (F.order d)) • (F.rangeParamsOfVec d 0 gens).h = 0 := by
+      simpa only [add_eq_left] using hpc
+    have h4nz : (4 : ZMod (F.order d)) ≠ 0 := fun h => by
+      rw [show (4 : ZMod (F.order d)) = ((4 : ℕ) : ZMod (F.order d)) by norm_num,
+        ZMod.natCast_eq_zero_iff] at h
+      exact absurd (Nat.le_of_dvd (by decide) h) (by omega)
+    exact hnz 2 (by
+      simpa [rangeParamsOfVec, smul_smul, inv_mul_cancel₀ h4nz] using
+        congrArg ((4 : ZMod (F.order d))⁻¹ • ·) h4h)
+  · rw [F.vectorSampleGensWord_of_lt n d (by omega), ProbComp.eval_pure,
+      PMF.mem_support_pure_iff] at hgw
+    subst hgw
+    have hlen := congrArg List.length hgwEq
+    simp at hlen
+
+private def rangeSmallOrderTreeWord (M : ℕ) (d : F.Desc) (gw : List (List Bool)) :
+    RangeIPATreeWord :=
+  let q := F.order d
+  let eg := ofBits (F.findExpAux d (gw.getD 0 (F.encode d 0)) M)
+  let eh := ofBits (F.findExpAux d (gw.getD 1 (F.encode d 0)) M)
+  let e := ofBits (F.findExpAux d (gw.getD 2 (F.encode d 0)) M)
+  let invE := invModNat q e
+  let α₁ := ((q - (eg + eh) % q) * invE) % q
+  let A := F.smul (d, q - 1, gw.getD 1 (F.encode d 0))
+  let zNodes := [0, 1, 2].map fun m =>
+    let lNat := subModNat q (if m = 1 then 1 else 0) (m + 1)
+    let rNat := ((m + 1) * (m + 1) + (m + 1) - if m = 1 then 0 else 1) % q
+    let τx := if m = 1 then 0 else ((m + 1) * (m + 1) * invE) % q
+    let μ := if m = 1 then α₁ else 0
+    let tHat := (lNat * rNat) % q
+    let leafTree : IPATreeWord := ⟨[], [⟨[lNat], [rNat]⟩]⟩
+    let lf : RangeIPALeafWord := ⟨τx, μ, tHat, 1, 2, leafTree, leafTree⟩
+    ⟨F.encode d 0, F.encode d 0, [1, 2, 3], [lf, lf, lf]⟩
+  ⟨A, F.encode d 0, [1], [⟨[1, 2, 3], zNodes⟩]⟩
+
+/-- Bounded-order `k = 0` range-proof collision attacker: solves discrete logs of the sampled
+generators up to order `M` and forges a Pedersen commitment collision on `V = F.generator d`
+(opening as `(0, e⁻¹)` at `z = 1, 3` and `(1, 0)` at `z = 2`, where `h = e • g`). -/
+def rangeSmallOrderCollisionAdversary (M : ℕ) : F.RangeTreeAdversary :=
+  fun _ input => pure (F.encode input.1 (F.generator input.1),
+    F.rangeSmallOrderTreeWord M input.1 input.2)
+
+/-- `rangeSmallOrderCollisionAdversary M` is uniform strict PPT for every fixed bound `M : ℕ`. -/
+theorem isPPT_rangeSmallOrderCollisionAdversary (M : ℕ) :
+    (F.rangeSmallOrderCollisionAdversary M).IsPPT := by
+  let EIn := encProd encUnary (encProd F.encDesc (encList encBits))
+  have hget (idx : ℕ) : ComputableInPolyTime
+      (fun a : ℕ × F.Desc × List (List Bool) => a.2.2.getD idx (F.encode a.2.1 0)) EIn encBits :=
+    ComputableInPolyTime.listGetD_dyn (by dsimp only [EIn]; realize_ppt) (.const idx)
+      (by dsimp only [EIn]; realize_ppt)
+  have _ := hget 0
+  have _ := hget 1
+  have _ := hget 2
+  have hm (m : ℕ) : ComputableInPolyTime
+      (fun a : ℕ × F.Desc × List (List Bool) =>
+        let q := F.order a.2.1
+        let eg := ofBits (F.findExpAux a.2.1 (a.2.2.getD 0 (F.encode a.2.1 0)) M)
+        let eh := ofBits (F.findExpAux a.2.1 (a.2.2.getD 1 (F.encode a.2.1 0)) M)
+        let e := ofBits (F.findExpAux a.2.1 (a.2.2.getD 2 (F.encode a.2.1 0)) M)
+        let invE := invModNat q e
+        let α₁ := ((q - (eg + eh) % q) * invE) % q
+        let lNat := subModNat q (if m = 1 then 1 else 0) (m + 1)
+        let rNat := ((m + 1) * (m + 1) + (m + 1) - if m = 1 then 0 else 1) % q
+        let τx := if m = 1 then 0 else ((m + 1) * (m + 1) * invE) % q
+        let μ := if m = 1 then α₁ else 0
+        let tHat := (lNat * rNat) % q
+        let leafTree : IPATreeWord := ⟨[], [⟨[lNat], [rNat]⟩]⟩
+        let lf : RangeIPALeafWord := ⟨τx, μ, tHat, 1, 2, leafTree, leafTree⟩
+        (⟨F.encode a.2.1 0, F.encode a.2.1 0, [1, 2, 3], [lf, lf, lf]⟩ : RangeIPAZNodeWord))
+      EIn encRangeIPAZNodeWord := by
+    by_cases hm1 : m = 1
+    · simp only [hm1, ↓reduceIte]
+      dsimp only [EIn]
+      realize_ppt
+    · simp only [hm1, ↓reduceIte]
+      dsimp only [EIn]
+      realize_ppt
+  have hzNodes := ComputableInPolyTime.mapConst [0, 1, 2] fun m _ => hm m
+  have htree : ComputableInPolyTime
+      (fun a : ℕ × F.Desc × List (List Bool) => F.rangeSmallOrderTreeWord M a.2.1 a.2.2)
+      EIn encRangeIPATreeWord := by
+    dsimp only [EIn]
+    realize_ppt [rangeSmallOrderTreeWord]
+  have hV : ComputableInPolyTime
+      (fun a : ℕ × F.Desc × List (List Bool) => F.encode a.2.1 (F.generator a.2.1))
+      EIn encBits := by
+    dsimp only [EIn]
+    realize_ppt
+  dsimp only [RangeTreeAdversary.IsPPT, rangeSmallOrderCollisionAdversary]
+  exact (hV.prod htree).isPPTOn
+
+private noncomputable def rangeSmallOrderTree (d : F.Desc) {M : ℕ}
+    (gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d) (h6 : 6 ≤ F.order d) :
+    Tree (ZMod (F.order d)) (F.Carrier d) 0 (IPALeaf (ZMod (F.order d)) (F.Carrier d) 0) :=
   let : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  let t := F.rangeZeroCoinsTree d gens false 1 hd5
-  have hacc := F.rangeZeroCoinsTree_accepts d gens false 1 hd5 (.inr ⟨rfl, hh0⟩)
-  have hword := F.rangeZeroCoinsTree_toWord d gens false 1 hd5
-  obtain ⟨hleaf, _, _, hγAt⟩ := F.rangeZeroCoinsTree_clear_facts d gens false 1 hd5
-  have hne10 : (1 : ZMod (F.order d)) ≠ 0 := one_ne_zero
-  have hrel := F.rangeExtractIPAWord_eq_relation_of_clear d t _ hleaf (j₁ := 0) (m₁ := 1)
-    fun hpair => by
-      have hp2 := (Prod.mk.inj hpair).2
-      rw [hγAt 0 1, hγAt ⟨0, Nat.two_pow_pos 0⟩ 0] at hp2
-      exact hne10 (by simp at hp2)
-  exact ⟨⟨0, t, rfl, hword, by simpa using hacc⟩, by rwa [hword]⟩
+  let q := F.order d
+  let pp := F.rangeParamsOfVec d 0 gens
+  let z3 := z3Units q (by omega)
+  let y1 : Fin (2 ^ 0) → (ZMod q)ˣ := fun _ => z3 0
+  let w2 : Fin 2 → (ZMod q)ˣ := fun i => z3 ⟨i.val, by omega⟩
+  let eg := (ofBits (F.findExpAux d (F.encode d (gens 0)) M) : ZMod q)
+  let eh := (ofBits (F.findExpAux d (F.encode d (gens 1)) M) : ZMod q)
+  let e := (ofBits (F.findExpAux d (F.encode d (gens 2)) M) : ZMod q)
+  let c (m : Fin 3) : Coins (ZMod q) 0 := ⟨if m = 1 then -(eg + eh) * e⁻¹ else 0, 0, 0, 0, 0, 0⟩
+  let pf (m s : Fin 3) := prove pp (if m = 1 then 1 else 0) (if m = 1 then 0 else e⁻¹)
+    (c m) ⟨y1 0, z3 m, z3 s, w2 0, Fin.elim0⟩
+  { A := -pp.hVec 0
+    S := 0
+    y := y1
+    y_injective := fun a b _ => Fin.ext (by omega)
+    z := fun _ => z3
+    z_injective := fun _ => z3Units_injective q (by omega)
+    T₁ := fun _ _ => 0
+    T₂ := fun _ _ => 0
+    x := fun _ _ s => (z3 s : ZMod q)
+    x_injective := fun _ _ a b h => z3Units_injective q (by omega) (Units.ext h)
+    leaf := fun _ m s =>
+      { τx := (pf m s).τx
+        μ := (pf m s).μ
+        tHat := (pf m s).tHat
+        vec := ⟨w2, z3Units_zero_ne_one q (by omega),
+          fun _ => .leaf (pf m s).ipa.finalA (pf m s).ipa.finalB⟩ } }
+
+private lemma rangeSmallOrderTree_toWord (d : F.Desc) {M : ℕ}
+    (gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d) (h6 : 6 ≤ F.order d) :
+    F.rangeSmallOrderTreeWord M d (List.ofFn fun j => F.encode d (gens j)) =
+      (F.rangeSmallOrderTree (M := M) d gens h6).toWord F d := by
+  let : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  set q := F.order d
+  let f (w : List Bool) := ofBits (F.findExpAux d w M)
+  let e := f (F.encode d (gens 2))
+  have hinvE : (invModNat q e : ZMod q) = (e : ZMod q)⁻¹ := by
+    by_cases he : (e : ZMod q) = 0
+    · simp [invModNat, ZMod.natCast_mod, he, zero_pow (by omega : q - 2 ≠ 0)]
+    · exact invModNat_cast he
+  have hmodVal {x : ℕ} {z : ZMod q} (h : (x : ZMod q) = z) : x % q = z.val := by
+    rw [← ZMod.val_natCast_of_lt (Nat.mod_lt x (F.prime_order d).pos), ZMod.natCast_mod, h]
+  simp only [rangeSmallOrderTreeWord, Tree.toWord, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
+    show 0 < 2 * 2 ^ 0 + 2 by decide, show 1 < 2 * 2 ^ 0 + 2 by decide, show 2 < 2 * 2 ^ 0 + 2 by
+      decide, ↓reduceDIte, Option.getD_some, Fin.mk_zero, Fin.mk_one, show (⟨2, by decide⟩ : Fin
+      (2 * 2 ^ 0 + 2)) = 2 from rfl, F.smul_encode, Nat.cast_sub (F.prime_order d).one_lt.le,
+    ZMod.natCast_self, Nat.cast_one, zero_sub, neg_one_smul]
+  refine RangeIPATreeWord.ext rfl (by simp [rangeSmallOrderTree])
+    (by simp [List.ofFn_succ, rangeSmallOrderTree, z3Units_val_val]) ?_
+  rw [List.ofFn_succ, List.ofFn_zero]
+  refine List.cons_eq_cons.mpr ⟨RangeIPAYNodeWord.ext
+    (by simp [List.ofFn_succ, rangeSmallOrderTree, z3Units_val_val])
+    (List.ext_getElem (by simp) fun m hm _ => ?_), rfl⟩
+  have hm3 : m < 3 := by simpa using hm
+  have hm' : [0, 1, 2][m]'hm3 = m := by rcases m with _ | _ | _ | m <;> first | rfl | omega
+  simp only [List.getElem_map, List.getElem_ofFn, hm']
+  refine RangeIPAZNodeWord.ext (by simp [rangeSmallOrderTree]) (by simp [rangeSmallOrderTree])
+    (by simp [List.ofFn_succ, rangeSmallOrderTree, z3Units_val_val])
+    (List.ext_getElem (by simp) fun s hs _ => ?_)
+  have h3 : s < 3 := by simpa using hs
+  have hs' (x : RangeIPALeafWord) : [x, x, x][s]'h3 = x := by
+    rcases s with _ | _ | _ | s <;> first | rfl | omega
+  simp only [hs', List.getElem_ofFn, rangeSmallOrderTree, prove, IPATree.toWord, ipaProve,
+    dotProduct, Nat.pow_zero, Fin.sum_univ_one, Fin.isValue, RangeIPALeafWord.mk.injEq,
+    IPATreeWord.mk.injEq, IPAWitnessWord.mk.injEq, List.cons.injEq, z3Units_val_val, zero_mul,
+    zero_add, add_zero]
+  have hl := rangeZeroCoinsTree_lVal q (by omega) (decide (m = 1)) ⟨m, hm3⟩ ⟨s, h3⟩
+  have hr := rangeZeroCoinsTree_rVal q (by omega) (decide (m = 1)) ⟨m, hm3⟩ ⟨s, h3⟩
+  rcases eq_or_ne m 1 with rfl | h1
+  · have hα := hmodVal (x := (q - (f (F.encode d (gens 0)) + f (F.encode d (gens 1))) % q) *
+        invModNat q e) (by rw [Nat.cast_mul, Nat.cast_sub (Nat.mod_lt _ (F.prime_order d).pos).le,
+          ZMod.natCast_self, zero_sub, ZMod.natCast_mod, Nat.cast_add, hinvE])
+    simp only [↓reduceIte, Fin.val_one, Fin.mk_one, decide_eq_true_eq, e, f, q] at hα hl hr ⊢
+    simp [hα, ZMod.val_mul, hl, hr, Nat.mul_mod_mod]
+  · have hτ := hmodVal (x := (m + 1) * (m + 1) * invModNat q e)
+      (z := (z3Units q (by omega) ⟨m, hm3⟩ : ZMod q) ^ 2 * (e : ZMod q)⁻¹)
+      (by simp [hinvE, sq, z3Units_val])
+    simp only [h1, Fin.ext_iff, Fin.val_one, decide_eq_true_eq, ↓reduceIte, e, f, q] at hτ hl hr ⊢
+    simp [hτ, ZMod.val_mul, hl, hr, Nat.mul_mod_mod]
 
 open Classical in
-private lemma rangeZeroHCollision_exp_le (d : F.Desc) {n M : ℕ} (hd5 : 5 ≤ F.order d)
-    (hdM : F.order d ≤ M) :
-    (((M : ℝ≥0)⁻¹ - (1 : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) ≤
-      ((ProbComp.eval (F.vectorSampleGensWord n d (2 * 2 ^ 0 + 2))).bind fun gw =>
-        PMF.pure (decide
-          (∃ gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d,
-            (List.ofFn fun j => F.encode d (gens j)) = gw ∧
-            F.rangeTreeAcceptProp d 0 gens (F.encode d 0)
-              (rangeZeroCoinsTreeWord F d gw false 1) ∧
-            (F.rangeExtractIPAWord d
-              (rangeZeroCoinsTreeWord F d gw false 1)).relation?.isSome))) true := by
-  let : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  rw [ENNReal.coe_sub, tsub_le_iff_right]
-  have hpi : ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))) 0 =
-      ((PMF.iid (ProbComp.eval (F.sampleExp n d)) (2 * 2 ^ 0 + 2)).bind fun a =>
-        PMF.pure (decide ((a (2 : Fin (2 * 2 ^ 0 + 2)) : ZMod (F.order d)) = 0))) true := by
-    have hmap : (PMF.iid (ProbComp.eval (F.sampleExp n d)) (2 * 2 ^ 0 + 2)).bind
-        (fun a => PMF.pure (decide ((a (2 : Fin (2 * 2 ^ 0 + 2)) : ZMod (F.order d)) = 0))) =
-        (ProbComp.eval (F.sampleExp n d)).bind
-          (fun e => PMF.pure (decide ((e : ZMod (F.order d)) = 0))) := by
-      have hid := PMF.iid_map_eval (ProbComp.eval (F.sampleExp n d)) (2 : Fin (2 * 2 ^ 0 + 2))
-      conv_rhs => rw [← hid, PMF.bind_map]
-      rfl
-    rw [hmap]
-    simp only [PMF.map_apply, PMF.bind_apply, PMF.pure_apply]
-    exact tsum_congr fun e => by by_cases he : (e : ZMod (F.order d)) = 0 <;> simp [he, eq_comm]
-  have hle1 : ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))) 0 ≤
-      ((ProbComp.eval (F.vectorSampleGensWord n d (2 * 2 ^ 0 + 2))).bind fun gw =>
-        PMF.pure (decide
-          (∃ gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d,
-            (List.ofFn fun j => F.encode d (gens j)) = gw ∧
-            F.rangeTreeAcceptProp d 0 gens (F.encode d 0)
-              (rangeZeroCoinsTreeWord F d gw false 1) ∧
-            (F.rangeExtractIPAWord d
-              (rangeZeroCoinsTreeWord F d gw false 1)).relation?.isSome))) true := by
-    rw [hpi, F.eval_vectorSampleGensWord n d (2 * 2 ^ 0 + 2), PMF.bind_map]
-    refine Probability.PMF.bind_apply_mono_on_support _ true fun a _ => ?_
-    by_cases ha : (a (2 : Fin (2 * 2 ^ 0 + 2)) : ZMod (F.order d)) = 0
-    · let gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d :=
-        fun j => (a j : ZMod (F.order d)) • F.generator d
-      have hh0 : (F.rangeParamsOfVec d 0 gens).h = 0 := by simp [rangeParamsOfVec, gens, ha]
-      obtain ⟨hacc, hrel⟩ := F.rangeZeroHCollision_pointwise_win d hd5 gens hh0
-      simp only [ha, decide_true, PMF.pure_apply_self, Function.comp_apply]
-      rw [decide_eq_true ⟨gens, rfl, hacc, hrel⟩, PMF.pure_apply_self]
-    · simp [ha]
-  have hclose : ((PMF.uniformOfFintype (ZMod (F.order d))) 0 : ℝ≥0∞) ≤
-      ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))) 0 +
-        (((1 : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-    simpa only [PMF.toOuterMeasure_apply_singleton] using F.closeTo_uniform_sampleExp n d {0}
-  have horder : (((M : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) ≤ (PMF.uniformOfFintype (ZMod (F.order d))) 0 := by
-    have hmPos : 0 < M := lt_of_lt_of_le (by omega : 0 < 5) (hd5.trans hdM)
-    rw [PMF.uniformOfFintype_apply, ZMod.card, ENNReal.coe_inv (by exact_mod_cast hmPos.ne')]
-    exact ENNReal.inv_le_inv.mpr (by exact_mod_cast hdM)
-  exact horder.trans (hclose.trans (add_le_add hle1 le_rfl))
-
-/-- When every supported group at `n` has order in `[5, M]`, `rangeZeroHCollisionAdversary`
-exploits `h = 0` collisions under `vectorSampleGensWord` to win `rangeTreeSoundGame` with
-probability at least `(M : ℝ≥0)⁻¹ - 1 / 2 ^ n`. -/
-theorem le_succProbability_rangeTreeSoundGame_zeroHCollision (setup : ℕ → PMF F.Desc)
-    {n M : ℕ} (h5 : ∀ d ∈ (setup n).support, 5 ≤ F.order d)
+/-- **Bounded-order range-proof collision witness:** whenever every supported group at `n` has
+prime order in `[6, M]`, `rangeSmallOrderCollisionAdversary M` wins `rangeTreeSoundGame` with
+probability `1` even over without-replacement nonzero distinct generators. -/
+theorem succProbability_rangeTreeSoundGame_smallOrderCollision (setup : ℕ → PMF F.Desc) (M : ℕ)
+    {n : ℕ} (h6 : ∀ d ∈ (setup n).support, 6 ≤ F.order d)
     (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) :
-    (M : ℝ≥0)⁻¹ - (1 : ℝ≥0) / 2 ^ n ≤
-      Game.succProbability (F.rangeTreeSoundGame setup (fun _ => 0)
-        F.rangeZeroHCollisionAdversary n) := by
-  classical
-  rw [← ENNReal.coe_le_coe, Game.coe_succProbability_ennreal]
-  simp only [rangeTreeSoundGame, rangeZeroHCollisionAdversary, ProbComp.eval_pure, pmf_norm]
-  exact Probability.PMF.le_bind_apply_on_support (setup n) fun d hd =>
-    F.rangeZeroHCollision_exp_le d (h5 d hd) (hM d hd)
+    Game.succProbability (F.rangeTreeSoundGame setup (fun _ => 0)
+      (F.rangeSmallOrderCollisionAdversary M) n) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [rangeTreeSoundGame, rangeSmallOrderCollisionAdversary] with ⟨d, hd, gw, hgw, rfl⟩
+  let : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  let q := F.order d
+  let f (w : List Bool) := ofBits (F.findExpAux d w M)
+  let z3 := z3Units q (Nat.le_of_succ_le (h6 d hd))
+  obtain ⟨gens, rfl, hnz, _⟩ := F.mem_support_vectorSampleGensWord n d 4 (h6 d hd) hgw
+  let pp := F.rangeParamsOfVec d 0 gens
+  let t := F.rangeSmallOrderTree (M := M) d gens (h6 d hd)
+  have hword := F.rangeSmallOrderTree_toWord (M := M) d gens (h6 d hd)
+  have hdl (x) : (f (F.encode d x) : ZMod q) • F.generator d = x := by
+    obtain ⟨α, rfl⟩ := F.smul_generator_surjective d x
+    rw [F.ofBits_findExpAux_eq d α M (le_trans (ZMod.val_lt α).le (hM d hd))]
+  let e : ZMod q := f (F.encode d (gens 2))
+  have he_nz : e ≠ 0 := fun h => hnz 2 (by simpa [e, h] using (hdl (gens 2)).symm)
+  have hacc : t.Accepts pp (F.generator d) pp.IPALeafAccepts := fun j m s => by
+    obtain rfl : j = 0 := Fin.ext (by omega)
+    let α₁ : ZMod q := -((f (F.encode d (gens 0)) : ZMod q) + f (F.encode d (gens 1))) * e⁻¹
+    have hv (b : Fin 2) := verifies_prove pp (v := if m = 1 then 1 else 0) (by split_ifs <;> decide)
+      (if m = 1 then 0 else e⁻¹) ⟨if m = 1 then α₁ else 0, 0, 0, 0, 0, 0⟩
+      ⟨z3 0, z3 m, z3 s, z3 ⟨b.val, by omega⟩, Fin.elim0⟩
+    have hV : e⁻¹ • gens 2 = F.generator d := by
+      rw [← hdl (gens 2), smul_smul, inv_mul_cancel₀ he_nz, one_smul]
+    have hA : pp.gVec 0 + α₁ • pp.h = -pp.hVec 0 := by
+      change gens 0 + α₁ • gens 2 = -gens 1
+      rw [← hdl (gens 0), ← hdl (gens 1), ← hdl (gens 2), smul_smul, ← add_smul, ← neg_smul,
+        mul_assoc, inv_mul_cancel₀ he_nz, mul_one, neg_add, add_neg_cancel_left]
+    simp only [α₁, e, f, q, neg_add_rev] at hA hV
+    by_cases hm1 : m = 1 <;> refine ⟨by simpa [t, rangeSmallOrderTree, prove, pp, z3, α₁, e, f, q,
+      hm1, t1, t2, rangeParamsOfVec, hV] using (hv 0).1, fun b => by simpa [t, rangeSmallOrderTree,
+      prove, pp, z3, α₁, e, f, q, hm1, Verifies, IPATree.Accepts, IPAVerifies, ipaProve,
+      ipaFinalGens, ipaFinalTarget, Params.hPrime, bits, -neg_mul, hA] using (hv b).2⟩
+  let vec : Fin 1 → Fin 3 → Fin 3 → IPAWitness (ZMod q) 1 := fun _ m _ =>
+    ⟨![lVec (bits 1 (if m = 1 then 1 else 0)) 0 (z3 m) (z3 0) 0],
+     ![rVec (bits 1 (if m = 1 then 1 else 0) - 1) 0 (z3 0) (z3 m) (z3 0) 0]⟩
+  refine decide_eq_true ⟨gens, rfl, ⟨F.generator d, t, rfl, hword, hacc⟩, hword.symm ▸
+    F.rangeExtractIPAWord_eq_relation_of_clear d t vec (fun j m s => by
+      obtain rfl : j = 0 := Fin.ext (by omega)
+      simpa [t, vec, rangeSmallOrderTree, prove, IPATree.toWord, ipaProve, IPAWitness.toWord,
+        Nat.pow_zero, Fin.sum_univ_one, dotProduct, lVec, rVec, z3] using
+        F.rangeExtractLeafWord_zero_round_eq_inl d (z3 0) (z3 0) (z3 1)
+          (τx := (t.leaf 0 m s).τx.val) (μ := (t.leaf 0 m s).μ.val) ((vec 0 m 0).a 0)
+          ((vec 0 m 0).b 0)) (j₁ := 0) (m₁ := 1) fun hpair => by
+      have hp2 := (Prod.mk.inj hpair).2
+      simp only [Tree.γAt, Fin.mk_zero, t, rangeSmallOrderTree, prove, Fin.zero_ne_one, ↓reduceIte,
+        zero_mul, zero_add, mul_zero, Finset.sum_const_zero] at hp2
+      rw [← Finset.sum_mul, show ∑ s, lagrange (fun s => (z3 s).val) s = 1 by simpa only [t,
+          rangeSmallOrderTree, Fin.sum_univ_three, add_assoc] using
+          (lagrange_sums (t.x_injective 0 0)).1, one_mul, ← mul_assoc,
+        inv_mul_cancel₀ (pow_ne_zero 2 (z3 0).ne_zero), one_mul] at hp2
+      exact inv_ne_zero he_nz hp2.symm⟩
 
 -- Checked input-reading non-vacuity witness for `WithinRangeTreeControl`:
 -- `honestRangeTreeAdversary` reads both group descriptor `input.1` and generators `input.2`.

@@ -61,7 +61,7 @@ section Helpers
 /-- In a field `F` of prime characteristic `p`, `(a - b) ^ (p ^ n) = a ^ (p ^ n) - b ^ (p ^ n)`. -/
 private lemma sub_pow_char_pow {F : Type*} [Field F] {p : ℕ} [Fact p.Prime] [CharP F p]
     (n : ℕ) (a b : F) : (a - b) ^ (p ^ n) = a ^ (p ^ n) - b ^ (p ^ n) :=
-  eq_sub_of_add_eq (sub_add_cancel a b ▸ add_pow_char_pow (a - b) b p n).symm
+  eq_sub_of_add_eq (sub_add_cancel a b ▸ add_pow_char_pow p n (a - b) b).symm
 
 /-- A finset `S` whose elements all satisfy `x ^ d = a` has cardinality at most `d` for `1 ≤ d`. -/
 private lemma card_subset_pow_eq_le {F : Type*} [Field F]

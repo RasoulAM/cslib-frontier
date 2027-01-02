@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -251,16 +252,11 @@ theorem isNegacyclicLUT_constSignLUT {d q : ℕ} [NeZero d] (half : ZMod q) :
   have hd : 0 < d := NeZero.pos d
   have : NeZero (2 * d) := ⟨by omega⟩
   have hk : k.val < 2 * d := ZMod.val_lt k
-  have hadd : (k + (d : ZMod (2 * d))).val = if k.val < d then k.val + d else k.val - d := by
-    rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
-    split_ifs with h
-    · exact Nat.mod_eq_of_lt (by omega)
-    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
   unfold constSignLUT
+  rw [Cslib.ForMathlib.ZMod.val_add_half]
   by_cases h : k.val < d
-  · simp [h, hadd, show ¬ k.val + d < d by omega]
-  · simp [h, hadd, show k.val - d < d by omega]
+  · simp [h, show ¬ k.val + d < d by omega]
+  · simp [h, show k.val - d < d by omega]
 
 /-! ### 3. Circuit Bootstrapping (`LWE → RGSW`) -/
 

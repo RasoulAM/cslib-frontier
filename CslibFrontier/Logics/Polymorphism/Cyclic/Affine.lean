@@ -124,13 +124,6 @@ private theorem eval_subst_vec2 {sig : AlgSig} {α : Type u} (A : IdemAlg sig α
   exact (Term.realize_subst ..).trans <|
     congrArg (A.eval t) (funext (Fin.cases rfl (Fin.cases rfl (·.elim0))))
 
-private theorem eval_subst_vec3 {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) {l : ℕ}
-    (t : sig.toLanguage.Term (Fin 3)) (v₀ v₁ v₂ : sig.toLanguage.Term (Fin l)) (x : Fin l → α) :
-    A.eval (t.subst ![v₀, v₁, v₂]) x = A.eval t ![A.eval v₀ x, A.eval v₁ x, A.eval v₂ x] := by
-  let _ := A.toStructure
-  exact (Term.realize_subst ..).trans <|
-    congrArg (A.eval t) (funext (Fin.cases rfl (Fin.cases rfl (Fin.cases rfl (·.elim0)))))
-
 public section
 
 /-- An `AddCommGroup` structure on `α` with which every basic operation of `A` commutes. -/
@@ -800,7 +793,7 @@ theorem isDiffEndo_twoSided_closure {sig : AlgSig} {α : Type u}
       abel⟩
   refine ⟨h0, haddT, hnegT, hbin, fun {r} hr {e} => ?_⟩
   let toHom (u : AddMonoid.End α) : α →+ α := u
-  refine Subring.closure_induction (p := fun (r : AddMonoid.End α) _ =>
+  refine Subring.closure_induction (motive := fun (r : AddMonoid.End α) _ =>
     ∀ e : α →+ α, A.IsDiffEndo e →
       A.IsDiffEndo ((toHom r).comp e) ∧ A.IsDiffEndo (e.comp (toHom r)))
     ?_ ?_ ?_ ?_ ?_ ?_ hr e

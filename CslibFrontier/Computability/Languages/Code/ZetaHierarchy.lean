@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Languages.Code.Precircular
+import CslibFrontier.Foundations.Data.OmegaSequence.Flatten
 
 /-!
 # ζ-codes in the hierarchy of Theorem 7.1
@@ -57,22 +58,6 @@ open InformationTheory Cslib.ωSequence
 variable {α : Type*} [Inhabited α]
 
 /-! ### Theorem 4.6: uniformly synchronous codes are ζ-codes -/
-
-/-- Moving the origin of a bi-infinite concatenation of nonempty words `n` words to the right
-moves it by the total length of the words `φ 0, …, φ (n - 1)`. -/
-private theorem zetaFlatten_natCast_add {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) (n : ℕ) (m : ℤ) :
-    zetaFlatten (fun i => φ (n + i)) m =
-      zetaFlatten φ ((⟨fun k => φ k⟩ : ωSequence (List α)).cumLen n + m) := by
-  induction n generalizing m with
-  | zero => simp
-  | succ n ih =>
-    have := zetaFlatten_one_add (φ := fun i => φ (n + i)) (fun i => hφ _) m
-    rw [show (fun i => φ (((n + 1 : ℕ) : ℤ) + i)) = fun i => φ (n + (1 + i)) from
-      funext fun i => by congr 1; push_cast; omega, this, add_zero, ih, cumLen_succ]
-    congr 1
-    push_cast
-    change _ = _ + ((φ n).length : ℤ) + m
-    omega
 
 /-- The synchronization step of the proof of Theorem 4.6 for right-infinite words: if `b` is a
 factorization of the suffix after position `r` of the right-infinite word factorized by `a`,
@@ -251,17 +236,6 @@ theorem not_hasDecipheringDelay_zetaCodeExample (d : ℕ) :
       simp⟩
   have := congrArg List.length this
   simp at this
-
-omit [Inhabited α] in
-/-- If the factorization `t` of `t.flatten` consists of nonempty words, every position `p` of
-`t.flatten` lies in a word `t n`, at offset `r`. -/
-private theorem exists_cumLen_add_eq {t : ωSequence (List α)} (ht : ∀ k, 0 < (t k).length)
-    (p : ℕ) : ∃ n r, r < (t n).length ∧ t.cumLen n + r = p := by
-  have hm := cumLen_strictMono ht
-  have hl := Nat.segment_lower_bound hm cumLen_zero p
-  have hu := Nat.segment_upper_bound hm cumLen_zero p
-  rw [cumLen_succ] at hu
-  exact ⟨Nat.segment t.cumLen p, p - t.cumLen (Nat.segment t.cumLen p), by omega, by omega⟩
 
 /-- A language of nonempty words is an ω-code if it is a code and any two factorizations of the
 same right-infinite word have common cut points arbitrarily far to the right: the

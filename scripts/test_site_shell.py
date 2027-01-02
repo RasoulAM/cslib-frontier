@@ -24,6 +24,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_docs
+import site_search
 import site_shell
 import site_workflows
 
@@ -51,6 +52,39 @@ class SiteShellTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_guide_content_keywords_uses_visible_main_labels(self):
+        markup = (
+            '<header><h2>Outside the article</h2></header><main>'
+            '<h2>13.1 When is distance shortest?<a class="permalink">🔗</a></h2>'
+            '<a href="../viz/results.html#r=distance">'
+            '<span>Shortest distance record</span></a>'
+            '<h3>Implementation detail</h3></main>'
+        )
+        self.assertEqual(
+            site_search.guide_content_keywords(markup),
+            "When is distance shortest? Shortest distance record",
+        )
+
+    def test_viewport_meta_keeps_user_zoom_available(self):
+        blocked = (
+            '<html><head><meta charset="UTF-8"/>'
+            '<meta name="viewport" content="height=device-height, width=device-width, '
+            'initial-scale=1, minimum-scale=1, maximum-scale=1"/>'
+            "<meta content='initial-scale=1' name='viewport'/>"
+            "<title>Guide</title></head><body></body></html>"
+        )
+        updated = site_shell.normalize_viewport_meta(blocked)
+        self.assertEqual(updated.count('name="viewport"'), 1)
+        self.assertIn(site_shell.VIEWPORT_META, updated)
+        self.assertNotIn("minimum-scale", updated)
+        self.assertNotIn("maximum-scale", updated)
+        self.assertEqual(site_shell.normalize_viewport_meta(updated), updated)
+
+        inserted = site_shell.normalize_viewport_meta(
+            "<html><head><title>Guide</title></head><body></body></html>",
+        )
+        self.assertIn(f"<head>{site_shell.VIEWPORT_META}<title>", inserted)
 
     def seed_minimal_repo_and_docs(self, *, include_maps: bool = True, include_playground: bool = True):
         sha = "7c6e4e4f6b551cf61d54bfb2d9222c161e7fe30e"
@@ -255,6 +289,7 @@ class SiteShellTests(unittest.TestCase):
             '<!DOCTYPE html><html><head><base href="./../"/>'
             "<title>SQL Query Semantics — A Guide to cslib-frontier</title></head><body>"
             '<header><h1>guide</h1></header><main id="sql-query-semantics">'
+            '<h2>13.1 When is distance shortest?<a class="permalink">🔗</a></h2>'
             '<a href="SQL-Query-Semantics/Evaluation/">Eval</a>'
             "</main></body></html>",
         )
@@ -580,6 +615,9 @@ class SiteShellTests(unittest.TestCase):
         deep_guide = (self.docs / "guide/SQL-Query-Semantics/Evaluation/index.html").read_text()
         self.assertIn('data-csf-root="../"', deep_guide)
         self.assertIn('data-csf-surface="verso"', deep_guide)
+        self.assertIn(site_shell.VIEWPORT_META, deep_guide)
+        self.assertNotIn("minimum-scale", deep_guide)
+        self.assertNotIn("maximum-scale", deep_guide)
         self.assertNotIn("csf-topbar", (self.docs / "guide/find/index.html").read_text())
         self.assertNotIn("csf-topbar", (self.docs / "404.html").read_text())
 
@@ -639,6 +677,10 @@ class SiteShellTests(unittest.TestCase):
         # No duplicate page entry for viz/standards.html
         self.assertNotIn("Cryptographic Standards Explorer", by_title)
         self.assertEqual(by_title["SQL Query Semantics"]["kind"], "Guide")
+        guide_keywords = by_title["SQL Query Semantics"]["keywords"]
+        self.assertIn("When is distance shortest?", guide_keywords)
+        self.assertNotIn("13.1", guide_keywords)
+        self.assertNotIn("🔗", guide_keywords)
         self.assertEqual(by_title["NP"]["kind"], "Class")
         self.assertEqual(
             by_title["P ⊆ NP"]["url"],
@@ -1201,6 +1243,20 @@ class SiteShellTests(unittest.TestCase):
             self.assertEqual(
                 site_shell.load_bibliography_keys(docs, repo),
                 {"DocsKey2020", "ShardKey2026"},
+            )
+            # Without `docs/references.bib`, shard keys still load directly from `repo/bib/*.bib`.
+            (docs / "references.bib").unlink()
+            self.assertEqual(
+                site_shell.load_bibliography_keys(docs, repo),
+                {"ShardKey2026"},
+            )
+            # With `docs/references.bib` and no `repo/bib/` directory, no error or missing key.
+            (repo / "bib" / "shard.bib").unlink()
+            (repo / "bib").rmdir()
+            (docs / "references.bib").write_text("@book{OnlyDocs2021,\n}\n", encoding="utf-8")
+            self.assertEqual(
+                site_shell.load_bibliography_keys(docs, repo),
+                {"OnlyDocs2021"},
             )
 
 

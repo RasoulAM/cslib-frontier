@@ -28,10 +28,10 @@ enumerators `W_C(x, y) = ∑_{c ∈ C} x ^ (n - |c|) y ^ |c|`, Theorem 1 of
 `W_C(x, y) = |C| / 2 ^ n · W_{C⊥}(x + y, x - y)`. Our sum is `W_C(1, λ)`, and the identity reads
 `W_C(1, λ) = |C| · W_{C⊥}((1 + λ) / 2, (1 - λ) / 2)`.
 
-The homogeneous form is not formalized here. For `x ≠ 0`, substituting `λ = y / x` and multiplying
-by `x ^ n` gives it, since `W_C` and `W_{C⊥}` are homogeneous of degree `n`. For `x = 0` it follows
-because both sides are polynomials in `(x, y)` that agree wherever `x ≠ 0`, hence everywhere (by
-continuity, or by the identity theorem for polynomials).
+The coordinatewise identity in `Cslib.Code.sum_wordMonomial_add_sub` allows arbitrary real
+weights. Constant weight functions specialize it to the homogeneous form, including
+zero weights. The rational specialization in `Cslib.Code.sum_pow_hammingNorm_orthogonal`
+requires a nonzero denominator.
 
 The proof is the standard Fourier argument. Pointwise, `λ ^ |x|` is a product of one-coordinate
 factors, and each factor `[b = 0] + λ [b ≠ 0]` expands in the two characters of `𝔽₂`, so
@@ -137,5 +137,60 @@ theorem sum_pow_hammingNorm_eq_card_mul_sum_orthogonal (C : Submodule (ZMod 2) (
   rw [Finset.sum_filter, Finset.mul_sum]
   refine Finset.sum_congr rfl fun z _ => ?_
   split_ifs <;> ring
+
+/-- The coordinatewise monomial of a binary word, evaluated at two lists of weights. -/
+def wordMonomial (x y : ι → ℝ) (w : ι → ZMod 2) : ℝ :=
+  ∏ i, if w i = 0 then x i else y i
+
+/-- Walsh expansion of one word monomial [GuruswamiRudraSudan2025, Exercise 2.36(1)]. -/
+theorem wordMonomial_add_sub (x y : ι → ℝ) (w : ι → ZMod 2) :
+    wordMonomial (x + y) (x - y) w =
+      ∑ v, wordMonomial x y v * (-1 : ℝ) ^ (w ⬝ᵥ v).val := by
+  have he (i : ι) : (if w i = 0 then (x + y) i else (x - y) i) =
+      ∑ b : ZMod 2, (if b = 0 then x i else y i) * (-1 : ℝ) ^ (w i * b).val := by
+    rw [show ∀ f : ZMod 2 → ℝ, ∑ b, f b = f 0 + f 1 from fun f => Fin.sum_univ_two f]
+    rcases (by decide : ∀ b : ZMod 2, b = 0 ∨ b = 1) (w i) with h | h <;>
+      simp [h, sub_eq_add_neg, ZMod.val_one]
+  unfold wordMonomial
+  simp_rw [he]
+  rw [prod_univ_sum]
+  refine sum_congr rfl fun v _ => ?_
+  rw [dotProduct, ZMod.neg_one_pow_val_sum, prod_mul_distrib]
+
+/-- The multivariate binary MacWilliams transform, cleared of its denominator
+[GuruswamiRudraSudan2025, Exercise 2.36(2)]. -/
+theorem sum_wordMonomial_add_sub (C : Submodule (ZMod 2) (ι → ZMod 2))
+    [DecidablePred (· ∈ C)] [DecidablePred (· ∈ orthogonal C)] (x y : ι → ℝ) :
+    ∑ w ∈ univ.filter (· ∈ C), wordMonomial (x + y) (x - y) w =
+      ((univ.filter (· ∈ C)).card : ℝ) *
+        ∑ v ∈ univ.filter (· ∈ orthogonal C), wordMonomial x y v := by
+  simp_rw [wordMonomial_add_sub]
+  rw [sum_comm]
+  simp_rw [← mul_sum, sum_neg_one_pow_val_dotProduct_mem C]
+  rw [sum_filter, mul_sum]
+  refine sum_congr rfl fun v _ => ?_
+  split <;> ring
+
+omit [DecidableEq ι] in
+/-- Specializing the coordinate weights recovers the ordinary weight monomial. -/
+theorem wordMonomial_one_const (z : ℝ) (w : ι → ZMod 2) :
+    wordMonomial 1 (fun _ => z) w = z ^ hammingNorm w := by
+  simpa [wordMonomial] using prod_ite_eq_pow_mul_pow 1 z w
+
+/-- The ordinary weight enumerator transform away from its pole at `z = -1`
+[GuruswamiRudraSudan2025, Exercise 2.36(4)]. -/
+theorem sum_pow_hammingNorm_orthogonal (C : Submodule (ZMod 2) (ι → ZMod 2))
+    [DecidablePred (· ∈ C)] [DecidablePred (· ∈ orthogonal C)] {z : ℝ} (hz : 1 + z ≠ 0) :
+    ((univ.filter (· ∈ C)).card : ℝ) *
+        ∑ v ∈ univ.filter (· ∈ orthogonal C), z ^ hammingNorm v =
+      (1 + z) ^ Fintype.card ι *
+        ∑ w ∈ univ.filter (· ∈ C), ((1 - z) / (1 + z)) ^ hammingNorm w := by
+  simp_rw [← wordMonomial_one_const z]
+  rw [← sum_wordMonomial_add_sub, mul_sum]
+  refine sum_congr rfl fun w _ => ?_
+  change (∏ i, if w i = 0 then 1 + z else 1 - z) = _
+  rw [prod_ite_eq_pow_mul_pow, div_pow, ← mul_div_assoc, eq_div_iff (pow_ne_zero _ hz),
+    mul_right_comm, ← pow_add, Nat.sub_add_cancel (show hammingNorm w ≤ Fintype.card ι from
+      Finset.card_le_univ _)]
 
 end Cslib.Code

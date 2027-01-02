@@ -12,13 +12,10 @@ public import Mathlib.Analysis.Complex.Exponential
 public import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 public import Mathlib.MeasureTheory.Measure.Typeclasses.Finite
 import CslibFrontier.Tactic.SumRing
-import Mathlib.Analysis.Normed.Algebra.Exponential
 import Mathlib.Analysis.SpecialFunctions.Exponential
+import CslibFrontier.Foundations.Data.Finset.PowersetCard
 import CslibFrontier.Foundations.Data.Nat.Choose.Alternating
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Set
-import Mathlib.MeasureTheory.Integral.IntegrableOn
-import Mathlib.Topology.Algebra.Monoid
 
 /-!
 # Bonferroni inequalities and Poisson convergence via factorial moments
@@ -54,6 +51,11 @@ the total mass converges to 1.
 * `ProbabilityTheory.measureReal_forall_notMem_le_bonferroni`
 * `ProbabilityTheory.bonferroni_le_measureReal_forall_notMem`
 * `ProbabilityTheory.tendsto_measureReal_natCard_eq_poisson_of_factorialMoments`
+
+## References
+
+* Directly imports `Foundations.Data.Finset.PowersetCard` (authored by Renfei Zhou and Samuel
+  Schlesinger).
 -/
 
 public section
@@ -72,21 +74,6 @@ private theorem natCard_subtype_mem_eq_card [Fintype ι] (A : ι → Set Ω) (ω
     Nat.card {i : ι // ω ∈ A i} = (Finset.univ.filter fun i : ι => ω ∈ A i).card := by
   rw [Nat.card_eq_fintype_card, Fintype.card_subtype]
 
-/-- Pointwise counting identity: for a finite family `A : ι → Set Ω` and `ω : Ω`, the sum over
-`r`-subsets `s` of `{ω | ∀ i ∈ s, ω ∈ A i}.indicator 1 ω` equals `C(Nat.card {i | ω ∈ A i}, r)`. -/
-private theorem sum_powersetCard_indicator [Fintype ι] (A : ι → Set Ω) (r : ℕ) (ω : Ω) :
-    ∑ s ∈ (Finset.univ : Finset ι).powersetCard r,
-        (⋂ i ∈ s, A i).indicator (1 : Ω → ℝ) ω =
-      ((Nat.card {i : ι // ω ∈ A i}).choose r : ℝ) := by
-  classical
-  rw [natCard_subtype_mem_eq_card]
-  set T : Finset ι := Finset.univ.filter fun i : ι => ω ∈ A i
-  refine (Finset.sum_congr rfl fun s _ => show _ = if s ⊆ T then (1 : ℝ) else 0 by
-    simp [Set.indicator_apply, T, Finset.subset_iff]).trans ?_
-  have hinter : {s ∈ (Finset.univ : Finset ι).powersetCard r | s ⊆ T} = T.powersetCard r :=
-    Finset.ext fun _ => by simp [and_comm]
-  simp [hinter]
-
 /-- Pointwise Bonferroni identity expressing the truncated inclusion-exclusion error in terms of
 alternating binomial coefficients. -/
 private theorem bonferroni_pointwise [Fintype ι] (A : ι → Set Ω) (k N : ℕ) (hN : 0 < N)
@@ -101,8 +88,16 @@ private theorem bonferroni_pointwise [Fintype ι] (A : ι → Set Ω) (k N : ℕ
           ∑ r ∈ Finset.range N, (-1 : ℝ) ^ r *
             ((Nat.card {i : ι // ω ∈ A i} - k).choose r : ℝ)
         else 0 := by
+  classical
   set t : ℕ := Nat.card {i : ι // ω ∈ A i}
-  simp_rw [sum_powersetCard_indicator]
+  have hS (r : ℕ) :
+      ∑ s ∈ (Finset.univ : Finset ι).powersetCard r, (⋂ i ∈ s, A i).indicator (1 : Ω → ℝ) ω =
+        (t.choose r : ℝ) := by
+    rw [show t = #(Finset.univ.filter fun i : ι => ω ∈ A i) from natCard_subtype_mem_eq_card A ω,
+      ← Cslib.ForMathlib.Finset.sum_powersetCard_prod_ite Finset.univ (fun i => ω ∈ A i) r]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Set.indicator_apply, Finset.prod_boole]
+  simp_rw [hS]
   have hmul (r : ℕ) : ((r + k).choose k : ℝ) * (t.choose (r + k) : ℝ) =
       (t.choose k : ℝ) * ((t - k).choose r : ℝ) := by
     rw [mul_comm, ← Nat.cast_mul, Nat.choose_mul (n := t) (Nat.le_add_left k r),

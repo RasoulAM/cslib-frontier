@@ -569,29 +569,6 @@ theorem succProbability_piPlatQuote_acceptAllSig_eq_one
   rw [ucDummyGame, ucGame, heval]
   simp [Game.succProbability]
 
-private def unquotedInv (s : AttestState) : Prop :=
-  s.platformCorrupt = false ∧ s.pendingAttest = none ∧ s.quoteLog = [] ∧
-    (∀ req, s.pendingVerify = some req → s.params = some (req.pk, req.hk)) ∧
-    s.verifyOut ≠ some true
-
-private theorem fplatQuote_backdoor_preserves (q : AttestBackQ) (s : AttestState)
-    (h : unquotedInv s) : unquotedInv (fplatQuoteOnBackdoor q s).2 := by
-  have ⟨hc, hpa, hql, hpv, hvo⟩ := h
-  cases q with
-  | pollKeyGen | listEnclaves | pollAttest | pollVerify => exact h
-  | deliverQuote _ => simpa only [fplatQuoteOnBackdoor, hpa] using h
-  | deliverKeyGen pk' hk' =>
-    dsimp only [fplatQuoteOnBackdoor]
-    split_ifs with hacc
-    · exact ⟨hc, hpa, hql, fun req hr => by simp_all, hvo⟩
-    · exact h
-  | deliverVerify ok =>
-    cases hcur : s.pendingVerify with
-    | none => simpa only [fplatQuoteOnBackdoor, hcur] using h
-    | some req =>
-      simp [unquotedInv, fplatQuoteOnBackdoor, hcur, hc, hpa, hql,
-        AttestState.verdict_of_unquoted (hpv req hcur) hc (by simp [hql]) ok]
-
 /-- Against `fplatQuote` with any (even unbounded) simulator `S` and any corruption set `C`,
 `forgeQuoteEnv` succeeds with probability `0`. -/
 theorem succProbability_fplatQuote_forgeQuoteEnv_eq_zero
@@ -628,7 +605,7 @@ theorem succProbability_fplatQuote_forgeQuoteEnv_eq_zero
       (fun bq s hs r hr => by
         have hr' : r = fplatQuoteOnBackdoor bq s := (PMF.mem_support_pure_iff _ _).mp
           (ProbComp.eval_pure (fplatQuoteOnBackdoor bq s) ▸ hr)
-        exact hr' ▸ fplatQuote_backdoor_preserves bq s hs)
+        exact hr' ▸ (fplatQuote_backdoor_preserves bq s hs).1)
       (queryAdv q) (ProbOracleComp.QueriesSatisfy.query trivial) hinv hmem
   obtain ⟨hc, hpa, hql, hpv₂, hvo₂⟩ := hadv
     (by simp [unquotedInv, hst₁, hst₀, AttestSlots.onInput_zero, AttestSlots.onHost, h0]) htk

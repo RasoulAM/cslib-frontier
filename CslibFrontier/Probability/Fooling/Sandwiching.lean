@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.Fooling
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Foundations.BooleanAnalysis.LowDegreeGranularity
+import CslibFrontier.Foundations.Data.Finset.PowersetCard
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Farkas
 import CslibFrontier.Probability.Fooling.OneSided
@@ -89,6 +91,8 @@ certificate).
 * [M. Braverman, *Polylogarithmic independence fools `AC⁰` circuits*][Braverman2010]
 * [A. Schrijver, *Theory of Linear and Integer Programming*][Schrijver1986]
 * [S. P. Vadhan, *Pseudorandomness*][Vadhan2012]
+* Directly imports `Foundations.Data.Finset.PowersetCard` (authored by Renfei Zhou and Samuel
+  Schlesinger) and `Foundations.BooleanAnalysis.LowDegreeGranularity` (authored by Vincent Liew).
 -/
 
 public section
@@ -325,19 +329,6 @@ private theorem monomial_eq_sum_powerset_chi (S : Finset ι) (x : ι → Bool) :
   · exact (one_div_mul_cancel hne).symm
   · simp only [mul_zero]
 
-/-- Uniform expectation of a monomial of `S` is `1 / 2 ^ #S`. -/
-private theorem expect_monomial_eq (S : Finset ι) :
-    𝔼 x : ι → Bool, monomial ℝ S x = 1 / (2 : ℝ) ^ #S := by
-  simp only [monomial_eq_sum_powerset_chi, ← mul_expect]
-  rw [expect_sum_comm]
-  simp only [← mul_expect, expect_chi]
-  rw [sum_eq_single ∅]
-  · simp only [card_empty, pow_zero, ↓reduceIte, mul_one]
-  · intro T _ hT
-    simp only [hT, ↓reduceIte, mul_zero]
-  · intro h0
-    exact absurd (mem_powerset.mpr (empty_subset S)) h0
-
 /-- A monomial on `A` is orthogonal under the uniform cube to any non-empty character disjoint from
 `A`. -/
 private theorem expect_monomial_mul_chi_eq_zero {A B : Finset ι} (hdisj : Disjoint A B)
@@ -515,7 +506,8 @@ theorem gatedParity_sharp_factor_two_dichotomy {n m : ℕ} (hmk : m ≤ k) (hn :
   have hA_deg : monomial ℝ A ∈ lowDegree ℝ (Fin n) k :=
     monomial_mem_lowDegree (hcardA.trans_le hmk)
   have hexp_A : 𝔼 x : BitString n, monomial ℝ A x = 1 / 2 ^ m := by
-    rw [expect_monomial_eq A, hcardA]
+    rw [← fourierCoeff_empty, fourierCoeff_monomial, hcardA]
+    simp
   have hexp_G : 𝔼 x : BitString n, G x = 1 / 2 ^ (m + 1) := by
     have hlin : G = fun x => (1 / 2 : ℝ) * (monomial ℝ A x - monomial ℝ A x * chi ℝ B x) :=
       funext fun x => by
@@ -693,32 +685,6 @@ theorem isGapSandwiched_and_two_disjoint {B₁ B₂ : Finset ι} (hd : Disjoint 
     mul_le_mul hexp₁ hexp_U₂_le hexp_U₂_nonneg (by linarith [hexp_gap₂_nonneg, hexp₂])
   linarith
 
-/-- Sum of `r`-fold products of `{0, 1}` indicators counts `r`-subsets of the active set. -/
-private theorem sum_powersetCard_prod_bitVal {M : ℕ} (f : Fin M → Bool) (r : ℕ) :
-    ∑ S ∈ powersetCard r (univ : Finset (Fin M)), ∏ j ∈ S, bitVal ℝ (f j) =
-      ((#(univ.filter fun j : Fin M => f j = true)).choose r : ℝ) := by
-  let A := univ.filter fun j : Fin M => f j = true
-  have hprod (S : Finset (Fin M)) :
-      ∏ j ∈ S, bitVal ℝ (f j) = if S ⊆ A then 1 else 0 := by
-    by_cases hsub : S ⊆ A
-    · rw [ite_eq_left hsub]
-      refine prod_eq_one fun j hj => ?_
-      have hjf : f j = true := (mem_filter.mp (hsub hj)).right
-      simp only [hjf, bitVal_true]
-    · rw [ite_eq_right hsub]
-      obtain ⟨j, hjS, hjA⟩ := not_subset.mp hsub
-      refine prod_eq_zero hjS ?_
-      have hjf : f j = false :=
-        Bool.eq_false_iff.mpr fun ht => hjA (mem_filter.mpr ⟨mem_univ j, ht⟩)
-      simp only [hjf, bitVal_false]
-  simp only [hprod, sum_boole]
-  have hfilt : ((powersetCard r (univ : Finset (Fin M))).filter fun S => S ⊆ A) =
-      powersetCard r A := by
-    ext S
-    simp only [mem_filter, mem_powersetCard, subset_univ, true_and]
-    exact ⟨fun ⟨hcard, hsub⟩ => ⟨hsub, hcard⟩, fun ⟨hsub, hcard⟩ => ⟨hcard, hsub⟩⟩
-  rw [hfilt, card_powersetCard]
-
 /-- Degree-`r` Bonferroni layer of `M` Boolean functions. -/
 private def bonfLayer {M : ℕ} (f : Fin M → (ι → Bool) → Bool) (r : ℕ) (x : ι → Bool) : ℝ :=
   ∑ S ∈ powersetCard r univ, ∏ j ∈ S, bitVal ℝ (f j x)
@@ -753,22 +719,16 @@ private theorem bonfSum_apply {M : ℕ} (f : Fin M → (ι → Bool) → Bool) (
     bonfSum f t x = if #(univ.filter fun j : Fin M => f j x = true) = 0 then 0
       else 1 - (-1 : ℝ) ^ t *
         (((#(univ.filter fun j : Fin M => f j x = true)) - 1).choose t : ℝ) := by
-  have hlay (r : ℕ) : bonfLayer f (r + 1) x =
-      ((#(univ.filter fun j : Fin M => f j x = true)).choose (r + 1) : ℝ) :=
-    sum_powersetCard_prod_bitVal (fun j => f j x) (r + 1)
-  simp only [bonfSum, hlay]
-  rcases hm : #(univ.filter fun j : Fin M => f j x = true) with _ | m
-  · simp only [Nat.choose_zero_succ, Nat.cast_zero, mul_zero, sum_const_zero, ↓reduceIte]
-  · simp only [Nat.succ_ne_zero, ↓reduceIte, Nat.add_sub_cancel]
-    have hpascal : ∑ r ∈ range (t + 1), (-1 : ℝ) ^ r * ((m + 1).choose r : ℝ) =
-        (-1 : ℝ) ^ t * (m.choose t : ℝ) := by
-      simpa only [Int.cast_sum, Int.cast_mul, Int.cast_pow, Int.cast_neg, Int.cast_one,
-        Int.cast_natCast] using
-        congrArg (Int.cast (R := ℝ)) (Int.alternating_sum_range_choose_eq_choose (n := m) (m := t))
-    rw [sum_range_succ'] at hpascal
-    simp only [pow_zero, Nat.choose_zero_right, Nat.cast_one, mul_one, pow_succ', neg_mul,
-      one_mul, sum_neg_distrib] at hpascal
-    linarith
+  have hrem := Cslib.ForMathlib.Finset.sum_powersetCard_alternating_sub_prod_one_sub
+    (R := ℝ) (univ : Finset (Fin M)) (fun j => f j x = true) t
+  have hsum : ∑ a ∈ range (t + 1), (-1 : ℝ) ^ a *
+      ∑ T ∈ (univ : Finset (Fin M)).powersetCard a,
+        ∏ j ∈ T, (if f j x = true then (1 : ℝ) else 0) = 1 - bonfSum f t x := by
+    rw [sum_range_succ']
+    simp only [pow_zero, one_mul, powersetCard_zero, sum_singleton, prod_empty, pow_succ',
+      neg_mul, sum_neg_distrib, bonfSum, bonfLayer, bitVal, sub_eq_add_neg, add_comm]
+  rw [hsum, Cslib.ForMathlib.Finset.prod_one_sub_ite_eq] at hrem
+  split_ifs at hrem ⊢ <;> linarith
 
 omit [Fintype ι] [DecidableEq ι] in
 /-- Pointwise Bonferroni inequalities at even level `2 * h + 2` and odd level `2 * h + 1`. -/

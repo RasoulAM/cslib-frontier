@@ -671,6 +671,64 @@ theorem Machine.isReplyBounded_protocol_of_finite {n : ℕ} {ιI : Type} {I : ι
   | inl _ => exact (hb₁ ⟨x.1, rfl⟩).trans (le_max_left _ _)
   | inr _ => exact (hb₂ ⟨x.1, rfl⟩).trans (le_max_right _ _)
 
+/-- Transport `HasPolyRequestCost` through `absorbAdversary C Sim` by gating queries exceeding
+`Z`'s per-instance cost budget `B`, when `Sim` starts at potential `0`, grows potential by at most
+`(|query| + 1) * gF` per activation, and emits request cost at most `mStep b` on states of
+potential at most `b * gF` and queries of length at most `b`. -/
+theorem hasPolyRequestCost_absorb_of_growth {n : ℕ} {In Out NQ NR Q R : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR)
+    (ctrl : WordPort Q R) (Sim : Adversary n Q R NQ NR)
+    (sz : ∀ κ C, (Sim κ C).State → ℕ)
+    (hinit : ∀ κ C s, s ∈ (Sim κ C).init.eval.support → sz κ C s = 0)
+    (gF : ℕ) (mStep : ℕ → ℕ) (hmStep : ComputableInPolyTime mStep encUnary encUnary)
+    (hstep : ∀ b κ C q s, sz κ C s ≤ b * gF → (ctrl.query q).length ≤ b →
+      OracleComp.IsCostBounded (WordInterface.net net).requestCost
+        (((Sim κ C).handle q).run s) (mStep b) ∧
+      ∀ y ∈ OracleComp.support (((Sim κ C).handle q).run s),
+        sz κ C y.2 ≤ sz κ C s + ((ctrl.query q).length + 1) * gF)
+    (C : Finset (Fin n)) {Z : Environment n In Out Q R} (hZ : HasPolyRequestCost party ctrl Z) :
+    HasPolyRequestCost party net (absorbAdversary C Sim Z) := by
+  obtain ⟨B, hB, hZB⟩ := hZ
+  refine ⟨fun p => B p * max 1 (mStep (B p)), by realize_ppt, fun κ z => ?_⟩
+  let b := B (κ, z)
+  let gate : Adversary n Q R NQ NR := fun κ' C' => ⟨(Sim κ' C').State, (Sim κ' C').init, fun q s =>
+    if (ctrl.query q).length ≤ b then ((Sim κ' C').handle q).run s
+    else pure (ctrl.replyDecoder.decode [], s)⟩
+  let M₁ := liftAdversary (n := n) (In := In) (Out := Out) (gate κ C)
+  let M₂ := liftAdversary (n := n) (In := In) (Out := Out) (Sim κ C)
+  have hrun (s : (Sim κ C).State) : ∀ {α : Type} {prog : ProbOracleComp (execSpec n In Out Q R) α},
+      prog.QueriesSatisfy (fun q => ((WordInterface.exec party ctrl).request q).length ≤ b) →
+      M₁.runFrom prog s = M₂.runFrom prog s := by
+    intro _ prog hp
+    induction prog using ProbOracleComp.induction generalizing s with
+    | pure _ => rfl
+    | sample_bind k c ih =>
+      have hs (M : Machine (protocolSpec n In Out NQ NR) (execSpec n In Out Q R)) (t : M.State) :=
+        (M.runFrom_bind (ProbOracleComp.sample (ProbComp.unifFin k)) c t).trans
+          ((congrArg (· >>= _) (M.runFrom_sample (ProbComp.unifFin k) t)).trans
+            (bind_map_left _ _ _))
+      exact (hs M₁ s).trans ((bind_congr fun a =>
+        ih a s ((OracleComp.QueriesSatisfy.liftBind_iff.mp hp).2 a)).trans (hs M₂ s).symm)
+    | query_bind q c ih =>
+      obtain ⟨hq, hc⟩ := OracleComp.QueriesSatisfy.liftBind_iff.mp hp
+      have hhd : (M₁.handle q).run s = (M₂.handle q).run s := match q with
+        | .inl _ => rfl
+        | .inr _ => congrArg (Machine.liftRightProgram (partySpec n In Out)) (ite_eq_left hq)
+      have hq' (M : Machine (protocolSpec n In Out NQ NR) (execSpec n In Out Q R)) (t : M.State) :=
+        (M.runFrom_bind (ProbOracleComp.query q) c t).trans
+          (congrArg (· >>= _) (M.runFrom_query q t))
+      exact (hq' M₁ s).trans ((congrArg₂ Bind.bind hhd
+        (funext fun y => ih y.1 y.2 (hc y.1))).trans (hq' M₂ s).symm)
+  rw [show absorbAdversary C Sim Z κ z = absorbAdversary C gate Z κ z from (bind_congr fun st =>
+    congrArg (Prod.fst <$> ·) (hrun st (queriesSatisfy_of_cost _ (hZB κ z)))).symm]
+  refine isCostBounded_absorbAdversary_of_growth party net ctrl gate C Z κ z b gF (b * gF) (mStep b)
+    (sz κ C) (fun st hst => hinit κ C st hst ▸ (Nat.zero_add _).le) (fun q st hst => ?_) (hZB κ z)
+  by_cases hq : (ctrl.query q).length ≤ b
+  · rw [show ((gate κ C).handle q).run st = _ from ite_eq_left hq]
+    exact hstep b κ C q st hst hq
+  · rw [show ((gate κ C).handle q).run st = _ from ite_eq_right hq]
+    exact ⟨.pure _ _, fun _ hy => OracleComp.eq_of_mem_supportWith_pure hy ▸ Nat.le_add_right _ _⟩
+
 end Cslib.Crypto.Protocols.UC
 
 end

@@ -19,10 +19,11 @@ import CslibFrontier.Logics.FirstOrder.FiniteVariable.WeisfeilerLeman
 # Seymour–Thomas havens and finite-variable indistinguishability of general CFI graphs
 
 A **haven** of order `t` (`SimpleGraph.Haven B t`) in a simple graph `B : SimpleGraph V` assigns to
-every separator `S : Finset V` of cardinality at most `t` a nonempty connected component `β S` of
-`B - S` such that `β S' ⊆ β S` whenever `S ⊆ S'` and `S'.card ≤ t`.
+every separator `S : Finset V` of cardinality strictly less than `t` a nonempty connected component
+`β S` of `B - S` such that `β S' ⊆ β S` whenever `S ⊆ S'` and `S'.card < t` (Seymour and Thomas,
+1993).
 
-Given a haven of order `t ≥ 2 * d + 2` in a finite simple graph `B`, Duplicator wins the infinite
+Given a haven of order `t ≥ 2 * d + 3` in a finite simple graph `B`, Duplicator wins the infinite
 `(d + 1)`-pebble bijective game between `cfiGraphOn B 0` and `cfiGraphOn B (Pi.single u₀ 1)`
 (`Cslib.Logic.FO.bijPebbleWinsForever_cfiGraphOn_zero_single`), generalizing the `K_m` lower bound
 of `CslibFrontier.Logics.FirstOrder.FiniteVariable.CFI` to arbitrary base graphs
@@ -39,13 +40,13 @@ of `CslibFrontier.Logics.FirstOrder.FiniteVariable.CFI` to arbitrary base graphs
 * **Fiberwise gluing.** When Spoiler lifts pebble `j`, the remaining pebbles cover a base separator
   `T := baseSupport (S \ {j}) a` of size at most `2 * d`, with `u ∈ H.β T`. For each base vertex
   `v` (resp. edge `e`), `T_v = insert v T` (resp. `T_e = T ∪ e.toFinset`) has size at most
-  `2 * d + 2 ≤ t`, so the haven supplies `u_v ∈ H.β T_v ⊆ H.β T` (resp. `u_e ∈ H.β T_e ⊆ H.β T`)
+  `2 * d + 2 < t`, so the haven supplies `u_v ∈ H.β T_v ⊆ H.β T` (resp. `u_e ∈ H.β T_e ⊆ H.β T`)
   and a walk `p_v` (resp. `p_e`) to `u` avoiding `T`. Gluing the fiber-preserving walk-twist
   isomorphisms `cfiSingleWalkIso p_v` and `cfiSingleWalkIso p_e` fiberwise yields a global bijection
   `CFIVertexOn B 0 ≃ CFIVertexOn B (Pi.single u 1)` that agrees with `castAway` on all remaining
   pebbles and shifts the twist into `H.β (T ∪ c.support)` for every move `c`.
 * **Logical and `k`-WL consequences.** Whenever `B` is connected and admits a haven of order
-  `t ≥ 2 * d + 2`, any two twist functions `f, g : V → ZMod 2` yield CFI graphs with identical
+  `t ≥ 2 * d + 3`, any two twist functions `f, g : V → ZMod 2` yield CFI graphs with identical
   `d`-WL histograms in every round (`wlHistogram_cfiGraphOn_eq`), Duplicator's infinite bijective
   `(d + 1)`-pebble game win (`bijPebbleWinsForever_cfiGraphOn_empty`), and agreement on all
   `C^{d+1}` and `FO^{d+1}` sentences (`realize_countingFormula_cfiGraphOn_iff`,
@@ -53,15 +54,16 @@ of `CslibFrontier.Logics.FirstOrder.FiniteVariable.CFI` to arbitrary base graphs
 
 ## Main definitions
 
-* `SimpleGraph.Haven`: a Seymour–Thomas haven of order `t` in a simple graph `B`.
-* `SimpleGraph.Haven.top`: the canonical haven of order `t < Fintype.card V` on the complete graph
+* `SimpleGraph.Haven`: a Seymour-Thomas haven of order `t` in a simple graph `B`.
+* `SimpleGraph.Haven.top`: the canonical haven of order `t ≤ Fintype.card V` on the complete graph
   `⊤ : SimpleGraph V`.
 * `Cslib.Logic.FO.coloredGraphLanguage`, `Cslib.Logic.FO.coloredGraphStructure`: the first-order
   language and structure of vertex-colored simple graphs.
 
 ## Main results
 
-* `SimpleGraph.Haven.lt_card`: a haven of order `t` on a finite type forces `t < Fintype.card V`.
+* `Cslib.ForMathlib.SimpleGraph.Haven.le_card`: a haven of order `t` on a finite type forces
+  `t ≤ Fintype.card V`.
 * `Cslib.Logic.FO.partialIsoOn_coloredGraph_iff`,
   `Cslib.Logic.FO.bijPebbleWinsForever_graph_of_coloredGraph`: characterization of partial
   isomorphisms between vertex-colored graphs and color-forgetting reduction to `Language.graph`.
@@ -70,19 +72,21 @@ of `CslibFrontier.Logics.FirstOrder.FiniteVariable.CFI` to arbitrary base graphs
   `cfiGraphOn B (Pi.single u₀ 1)` colored by `CFIVertexOn.fiber`.
 * `Cslib.Logic.FO.bijPebbleWinsForever_cfiGraphOn_zero_single`: Duplicator wins the infinite
   `(d + 1)`-pebble bijective game between `cfiGraphOn B 0` and `cfiGraphOn B (Pi.single u₀ 1)`
-  whenever `B` has a haven of order `t ≥ 2 * d + 2` and `u₀ ∈ H.β ∅`.
+  whenever `B` has a haven of order `t ≥ 2 * d + 3` and `u₀ ∈ H.β ∅`.
 * `Cslib.Logic.FO.wlHistogram_cfiGraphOn_eq`,
   `Cslib.Logic.FO.bijPebbleWinsForever_cfiGraphOn_empty`,
   `Cslib.Logic.FO.realize_countingFormula_cfiGraphOn_iff`,
   `Cslib.Logic.FO.realize_formula_cfiGraphOn_iff`: `d`-WL, bijective game, `C^{d+1}`, and
   `FO^{d+1}` indistinguishability of `cfiGraphOn B f` and `cfiGraphOn B g`.
 * `Cslib.Logic.FO.exists_nonisomorphic_cfiGraphOn_of_haven`: packaging a connected graph `B` with a
-  haven of order `t ≥ 2 * d + 2` into a pair of non-isomorphic graphs on
+  haven of order `t ≥ 2 * d + 3` into a pair of non-isomorphic graphs on
   `Fin (Fintype.card (CFIVertexOn B 0))` that are indistinguishable by `(d + 1)`-pebble bijective
   games, `d`-WL, and `C^{d+1}`.
 
 ## References
 
+* P. D. Seymour and R. Thomas, *Graph searching and a min-max theorem for tree-width*, Journal of
+  Combinatorial Theory, Series B, 58(1):22-33, 1993.
 * [J.-Y. Cai, M. Fürer, N. Immerman, *An optimal lower bound on the number of variables for graph
   identification*][CaiFurerImmerman1992], Section 6.
 * [L. Hella, *Logical hierarchies in PTIME*][Hella1996].
@@ -92,51 +96,43 @@ public section
 
 namespace SimpleGraph
 
-/-- A Seymour–Thomas **haven** of order `t` in a simple graph `B`: for every separator
-`S : Finset V` of size at most `t`, `β S` is a nonempty connected component of `B - S`, and
-`β S' ⊆ β S` whenever `S ⊆ S'` and `S'.card ≤ t`. -/
+/-- A Seymour-Thomas **haven** of order `t` in a simple graph `B`: for every separator
+`S : Finset V` of size strictly less than `t`, `β S` is a nonempty connected component of `B - S`,
+and `β S' ⊆ β S` whenever `S ⊆ S'` and `S'.card < t`. -/
 structure Haven {V : Type*} (B : SimpleGraph V) (t : ℕ) where
-  /-- The distinguished connected component of `B - S` for separators `S` with `S.card ≤ t`. -/
+  /-- The distinguished connected component of `B - S` for separators `S` with `S.card < t`. -/
   β : Finset V → Set V
   /-- Every vertex in `β S` avoids the separator `S`. -/
-  disjoint : ∀ {S : Finset V}, S.card ≤ t → ∀ v ∈ β S, v ∉ S
-  /-- `β S` is nonempty whenever `S.card ≤ t`. -/
-  nonempty : ∀ {S : Finset V}, S.card ≤ t → (β S).Nonempty
+  disjoint : ∀ {S : Finset V}, S.card < t → ∀ v ∈ β S, v ∉ S
+  /-- `β S` is nonempty whenever `S.card < t`. -/
+  nonempty : ∀ {S : Finset V}, S.card < t → (β S).Nonempty
   /-- Any two vertices in `β S` are connected by a walk avoiding `S`. -/
-  connected : ∀ {S : Finset V}, S.card ≤ t →
+  connected : ∀ {S : Finset V}, S.card < t →
     ∀ u ∈ β S, ∀ v ∈ β S, ∃ p : B.Walk u v, ∀ x ∈ p.support, x ∉ S
   /-- `β S` is closed under edges to vertices outside `S` (making it a connected component of
   `B - S`). -/
-  closed : ∀ {S : Finset V}, S.card ≤ t →
+  closed : ∀ {S : Finset V}, S.card < t →
     ∀ {u v : V}, u ∈ β S → v ∉ S → B.Adj u v → v ∈ β S
   /-- Monotonicity (antitonicity in `S`): enlarging a separator shrinks the chosen component. -/
-  anti : ∀ {S S' : Finset V}, S ⊆ S' → S'.card ≤ t → β S' ⊆ β S
+  anti : ∀ {S S' : Finset V}, S ⊆ S' → S'.card < t → β S' ⊆ β S
 
 namespace Haven
 
 variable {V : Type*} {B : SimpleGraph V} {t : ℕ}
 
-/-- A haven of order `t` on a finite vertex type forces `t < Fintype.card V`. -/
-theorem lt_card [Fintype V] (H : B.Haven t) : t < Fintype.card V := by
-  by_contra hle
-  push Not at hle
-  have huniv : (Finset.univ : Finset V).card ≤ t := by rwa [Finset.card_univ]
-  obtain ⟨v, hv⟩ := H.nonempty huniv
-  exact H.disjoint huniv v hv (Finset.mem_univ v)
+/-- When `0 < t`, the empty separator yields a distinguished vertex in `H.β ∅`. -/
+theorem exists_mem_empty (H : B.Haven t) (ht : 0 < t) : ∃ u : V, u ∈ H.β ∅ :=
+  H.nonempty (by simpa only [Finset.card_empty] using ht)
 
-/-- The empty separator yields a distinguished vertex in `H.β ∅`. -/
-theorem exists_mem_empty (H : B.Haven t) : ∃ u : V, u ∈ H.β ∅ :=
-  H.nonempty (by simp)
-
-/-- The complete graph `⊤ : SimpleGraph V` admits a haven of every order `t < Fintype.card V`,
+/-- The complete graph `⊤ : SimpleGraph V` admits a haven of every order `t ≤ Fintype.card V`,
 sending each separator `S` to its complement `{v | v ∉ S}`. -/
-def top [Fintype V] (t : ℕ) (ht : t < Fintype.card V) : (⊤ : SimpleGraph V).Haven t where
+def top [Fintype V] (t : ℕ) (ht : t ≤ Fintype.card V) : (⊤ : SimpleGraph V).Haven t where
   β S := {v | v ∉ S}
   disjoint _ _ hv := hv
   nonempty {S} hS := by
     have hcard : S.card < (Finset.univ : Finset V).card := by
       rw [Finset.card_univ]
-      exact lt_of_le_of_lt hS ht
+      exact lt_of_lt_of_le hS ht
     obtain ⟨v, -, hv⟩ := Finset.exists_mem_notMem_of_card_lt_card hcard
     exact ⟨v, hv⟩
   connected _ u hu v hv := by
@@ -150,13 +146,26 @@ def top [Fintype V] (t : ℕ) (ht : t < Fintype.card V) : (⊤ : SimpleGraph V).
   anti hsub _ _ hv hS := hv (hsub hS)
 
 /-- Characterization of membership in `(Haven.top t ht).β S`. -/
-@[simp] theorem mem_top_β [Fintype V] {t : ℕ} (ht : t < Fintype.card V) (S : Finset V) (v : V) :
+@[simp] theorem mem_top_β [Fintype V] {t : ℕ} (ht : t ≤ Fintype.card V) (S : Finset V) (v : V) :
     v ∈ (Haven.top t ht).β S ↔ v ∉ S :=
   Iff.rfl
 
 end Haven
 
 end SimpleGraph
+
+namespace Cslib.ForMathlib.SimpleGraph.Haven
+
+/-- A haven of order `t` on a finite vertex type forces `t ≤ Fintype.card V`. -/
+theorem le_card {V : Type*} [Fintype V] {B : SimpleGraph V} {t : ℕ} (H : B.Haven t) :
+    t ≤ Fintype.card V := by
+  by_contra hlt
+  push Not at hlt
+  have huniv : (Finset.univ : Finset V).card < t := by rwa [Finset.card_univ]
+  obtain ⟨v, hv⟩ := H.nonempty huniv
+  exact H.disjoint huniv v hv (Finset.mem_univ v)
+
+end Cslib.ForMathlib.SimpleGraph.Haven
 
 open FirstOrder Language Structure SimpleGraph
 
@@ -408,7 +417,7 @@ private noncomputable def fiberWalkEquiv {u : V}
       rw [CFIVertexOn.castAway_castAway, RelIso.apply_symm_apply] }
 
 private theorem isBijPebbleBackAndForth_cfiHavenInvariant {d t : ℕ} (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) (u₀ : V) :
+    (ht : 2 * d + 3 ≤ t) (u₀ : V) :
     (letI := coloredGraphStructure (cfiGraphOn B 0) CFIVertexOn.fiber
      letI := coloredGraphStructure (cfiGraphOn B (Pi.single u₀ 1)) CFIVertexOn.fiber
      IsBijPebbleBackAndForth
@@ -418,7 +427,7 @@ private theorem isBijPebbleBackAndForth_cfiHavenInvariant {d t : ℕ} (H : B.Hav
   let := coloredGraphStructure (cfiGraphOn B (Pi.single u₀ 1)) CFIVertexOn.fiber
   refine ⟨fun {S a b} hI => ?_, fun {S a b} hI j => ?_⟩
   · obtain ⟨u, φ, hφ_fiber, hu_mem, hmap⟩ := hI
-    have hcardS : (baseSupport S a).card ≤ t := (card_baseSupport_le S a).trans (by omega)
+    have hcardS : (baseSupport S a).card < t := (card_baseSupport_le S a).trans_lt (by omega)
     have hsupp : ∀ i ∈ S, u ∉ (a i).support := fun i hi hu =>
       H.disjoint hcardS u hu_mem (support_subset_baseSupport hi hu)
     refine partialIsoOn_coloredGraph_iff.2 ⟨fun i hiS => ?_, fun i hiS j hjS => ?_⟩
@@ -428,13 +437,13 @@ private theorem isBijPebbleBackAndForth_cfiHavenInvariant {d t : ℕ} (H : B.Hav
       exact ⟨Iff.rfl, Iff.rfl⟩
   · obtain ⟨u, φ, hφ_fiber, hu_mem, hmap⟩ := hI
     let T : Finset V := baseSupport (S \ {j}) a
-    have hcardS : (baseSupport S a).card ≤ t := (card_baseSupport_le S a).trans (by omega)
+    have hcardS : (baseSupport S a).card < t := (card_baseSupport_le S a).trans_lt (by omega)
     have hcardT : T.card ≤ 2 * d := card_baseSupport_sdiff_singleton_le S a j
-    have hcardT_le : T.card ≤ t := hcardT.trans (by omega)
+    have hcardT_lt : T.card < t := hcardT.trans_lt (by omega)
     have huT : u ∈ H.β T := H.anti (baseSupport_mono Set.sdiff_subset a) hcardS hu_mem
     have hcard_f
         (fib : V ⊕ ({e : Sym2 V // e ∈ B.edgeSet} ⊕ {e : Sym2 V // e ∈ B.edgeSet})) :
-        (T ∪ fiberSupport fib).card ≤ t := by
+        (T ∪ fiberSupport fib).card < t := by
       have hle := card_fiberSupport_le_two fib
       have hun := Finset.card_union_le T (fiberSupport fib)
       omega
@@ -444,7 +453,7 @@ private theorem isBijPebbleBackAndForth_cfiHavenInvariant {d t : ℕ} (H : B.Hav
           u' ∈ H.β (T ∪ fiberSupport fib) ∧ ∀ x ∈ p.support, x ∉ T := by
       obtain ⟨u', hu'⟩ := H.nonempty (hcard_f fib)
       obtain ⟨p, hp⟩ :=
-        H.connected hcardT_le u' (H.anti Finset.subset_union_left (hcard_f fib) hu') u huT
+        H.connected hcardT_lt u' (H.anti Finset.subset_union_left (hcard_f fib) hu') u huT
       exact ⟨u', p, hu', hp⟩
     let uf fib : V := (hfib_spec fib).choose
     let pf fib : B.Walk (uf fib) u := (hfib_spec fib).choose_spec.choose
@@ -487,11 +496,11 @@ section MainResults
 variable {V : Type*} [Fintype V] [DecidableEq V] {B : SimpleGraph V} [DecidableRel B.Adj]
 
 /-- **Fiber-preserving haven-driven bijective pebble-game lower bound**: if `B` admits a
-Seymour–Thomas haven `H` of order `t ≥ 2 * d + 2` and `u₀ ∈ H.β ∅`, then Duplicator wins the
+Seymour-Thomas haven `H` of order `t ≥ 2 * d + 3` and `u₀ ∈ H.β ∅`, then Duplicator wins the
 infinite fiber-preserving `(d + 1)`-pebble bijective game from `∅` between `cfiGraphOn B 0` and
 `cfiGraphOn B (Pi.single u₀ 1)` colored by `CFIVertexOn.fiber`. -/
 theorem bijPebbleWinsForever_coloredGraph_cfiGraphOn_zero_single {d t : ℕ} (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) {u₀ : V} (hu₀ : u₀ ∈ H.β ∅)
+    (ht : 2 * d + 3 ≤ t) {u₀ : V} (hu₀ : u₀ ∈ H.β ∅)
     (a : Fin (d + 1) → CFIVertexOn B 0) (b : Fin (d + 1) → CFIVertexOn B (Pi.single u₀ 1)) :
     (letI := coloredGraphStructure (cfiGraphOn B 0) CFIVertexOn.fiber
      letI := coloredGraphStructure (cfiGraphOn B (Pi.single u₀ 1)) CFIVertexOn.fiber
@@ -504,11 +513,11 @@ theorem bijPebbleWinsForever_coloredGraph_cfiGraphOn_zero_single {d t : ℕ} (H 
     ⟨u₀, SimpleGraph.Iso.refl, fun _ => rfl, by rwa [baseSupport_empty],
       fun _ hi => False.elim hi⟩
 
-/-- **Haven-driven bijective pebble-game lower bound**: if `B` admits a Seymour–Thomas haven `H`
-of order `t ≥ 2 * d + 2` and `u₀ ∈ H.β ∅`, then Duplicator wins the infinite `(d + 1)`-pebble
+/-- **Haven-driven bijective pebble-game lower bound**: if `B` admits a Seymour-Thomas haven `H`
+of order `t ≥ 2 * d + 3` and `u₀ ∈ H.β ∅`, then Duplicator wins the infinite `(d + 1)`-pebble
 bijective game from `∅` between `cfiGraphOn B 0` and `cfiGraphOn B (Pi.single u₀ 1)`. -/
 theorem bijPebbleWinsForever_cfiGraphOn_zero_single {d t : ℕ} (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) {u₀ : V} (hu₀ : u₀ ∈ H.β ∅)
+    (ht : 2 * d + 3 ≤ t) {u₀ : V} (hu₀ : u₀ ∈ H.β ∅)
     (a : Fin (d + 1) → CFIVertexOn B 0) (b : Fin (d + 1) → CFIVertexOn B (Pi.single u₀ 1)) :
     (letI := (cfiGraphOn B 0).structure; letI := (cfiGraphOn B (Pi.single u₀ 1)).structure
       BijPebbleWinsForever Language.graph ∅ a b) :=
@@ -516,12 +525,12 @@ theorem bijPebbleWinsForever_cfiGraphOn_zero_single {d t : ℕ} (H : B.Haven t)
     (bijPebbleWinsForever_coloredGraph_cfiGraphOn_zero_single H ht hu₀ a b)
 
 private theorem wlHistogram_cfiGraphOn_eq_zero {d t : ℕ} (hB : B.Connected) (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) (f : V → ZMod 2) (n : ℕ) :
+    (ht : 2 * d + 3 ≤ t) (f : V → ZMod 2) (n : ℕ) :
     (cfiGraphOn B f).wlHistogram d n = (cfiGraphOn B 0).wlHistogram d n := by
   have hV : 3 ≤ Fintype.card V := by
-    have := H.lt_card
+    have := Cslib.ForMathlib.SimpleGraph.Haven.le_card H
     omega
-  obtain ⟨u₀, hu₀⟩ := H.exists_mem_empty
+  obtain ⟨u₀, hu₀⟩ := H.exists_mem_empty (by omega)
   obtain ⟨x₀⟩ := CFIVertexOn.nonempty_of_connected hB (by omega) (0 : V → ZMod 2)
   obtain ⟨x₁⟩ := CFIVertexOn.nonempty_of_connected hB (by omega) (Pi.single u₀ 1)
   have h01 : (cfiGraphOn B 0).wlHistogram d n = (cfiGraphOn B (Pi.single u₀ 1)).wlHistogram d n :=
@@ -537,27 +546,27 @@ private theorem wlHistogram_cfiGraphOn_eq_zero {d t : ℕ} (hB : B.Connected) (H
     exact (e.wlHistogram_eq d n).symm.trans h01.symm
 
 /-- **General CFI `d`-WL indistinguishability**: if `B` is connected and admits a haven of order
-`t ≥ 2 * d + 2`, then any two twist functions `f, g : V → ZMod 2` produce CFI graphs with identical
+`t ≥ 2 * d + 3`, then any two twist functions `f, g : V → ZMod 2` produce CFI graphs with identical
 `d`-WL histograms in every round `n`. -/
 theorem wlHistogram_cfiGraphOn_eq {d t : ℕ} (hB : B.Connected) (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) (f g : V → ZMod 2) (n : ℕ) :
+    (ht : 2 * d + 3 ≤ t) (f g : V → ZMod 2) (n : ℕ) :
     (cfiGraphOn B f).wlHistogram d n = (cfiGraphOn B g).wlHistogram d n :=
   (wlHistogram_cfiGraphOn_eq_zero hB H ht f n).trans
     (wlHistogram_cfiGraphOn_eq_zero hB H ht g n).symm
 
-/-- Whenever `B` is connected and admits a haven of order `t ≥ 2 * d + 2`, Duplicator wins the
+/-- Whenever `B` is connected and admits a haven of order `t ≥ 2 * d + 3`, Duplicator wins the
 infinite `(d + 1)`-pebble bijective game from `∅` between `cfiGraphOn B f` and `cfiGraphOn B g`. -/
 theorem bijPebbleWinsForever_cfiGraphOn_empty {d t : ℕ} (hB : B.Connected) (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) {f g : V → ZMod 2}
+    (ht : 2 * d + 3 ≤ t) {f g : V → ZMod 2}
     (a : Fin (d + 1) → CFIVertexOn B f) (b : Fin (d + 1) → CFIVertexOn B g) :
     (letI := (cfiGraphOn B f).structure; letI := (cfiGraphOn B g).structure
       BijPebbleWinsForever Language.graph ∅ a b) :=
   bijPebbleWinsForever_graph_empty_iff_wlHistogram_eq.2 (wlHistogram_cfiGraphOn_eq hB H ht f g)
 
-/-- Whenever `B` is connected and admits a haven of order `t ≥ 2 * d + 2`, `cfiGraphOn B f` and
+/-- Whenever `B` is connected and admits a haven of order `t ≥ 2 * d + 3`, `cfiGraphOn B f` and
 `cfiGraphOn B g` satisfy the same `C^{d+1}` sentences. -/
 theorem realize_countingFormula_cfiGraphOn_iff {d t : ℕ} (hB : B.Connected) (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) {f g : V → ZMod 2}
+    (ht : 2 * d + 3 ≤ t) {f g : V → ZMod 2}
     {φ : FiniteVariable.CountingFormula Language.graph (d + 1)} (hφ : φ.freeVars = ∅)
     (a : Fin (d + 1) → CFIVertexOn B f) (b : Fin (d + 1) → CFIVertexOn B g) :
     (letI := (cfiGraphOn B f).structure; φ.Realize a) ↔
@@ -565,10 +574,10 @@ theorem realize_countingFormula_cfiGraphOn_iff {d t : ℕ} (hB : B.Connected) (H
   realize_countingFormula_iff_of_wlHistogram_eq
     (wlHistogram_cfiGraphOn_eq hB H ht f g φ.quantifierRank) le_rfl hφ a b
 
-/-- Whenever `B` is connected and admits a haven of order `t ≥ 2 * d + 2`, `cfiGraphOn B f` and
+/-- Whenever `B` is connected and admits a haven of order `t ≥ 2 * d + 3`, `cfiGraphOn B f` and
 `cfiGraphOn B g` satisfy the same `FO^{d+1}` sentences. -/
 theorem realize_formula_cfiGraphOn_iff {d t : ℕ} (hB : B.Connected) (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) {f g : V → ZMod 2}
+    (ht : 2 * d + 3 ≤ t) {f g : V → ZMod 2}
     {φ : FiniteVariable.Formula Language.graph (d + 1)} (hφ : φ.freeVars = ∅)
     (a : Fin (d + 1) → CFIVertexOn B f) (b : Fin (d + 1) → CFIVertexOn B g) :
     (letI := (cfiGraphOn B f).structure; φ.Realize a) ↔
@@ -578,12 +587,12 @@ theorem realize_formula_cfiGraphOn_iff {d t : ℕ} (hB : B.Connected) (H : B.Hav
   exact (bijPebbleWinsForever_cfiGraphOn_empty hB H ht a b).pebbleWinsForever.realize_iff
     (by simp [hφ])
 
-/-- Packaging a connected base graph `B` with a haven of order `t ≥ 2 * d + 2` into two
+/-- Packaging a connected base graph `B` with a haven of order `t ≥ 2 * d + 3` into two
 non-isomorphic simple graphs on `Fin (Fintype.card (CFIVertexOn B 0))` that are indistinguishable
 by the infinite `(d + 1)`-pebble bijective game, `d`-WL in every round, and all `C^{d+1}`
 sentences. -/
 theorem exists_nonisomorphic_cfiGraphOn_of_haven {d t : ℕ} (hB : B.Connected) (H : B.Haven t)
-    (ht : 2 * d + 2 ≤ t) :
+    (ht : 2 * d + 3 ≤ t) :
     ∃ (G G' : SimpleGraph (Fin (Fintype.card (CFIVertexOn B 0)))),
       IsEmpty (G ≃g G') ∧
         (∀ a b : Fin (d + 1) → Fin (Fintype.card (CFIVertexOn B 0)),
@@ -594,12 +603,12 @@ theorem exists_nonisomorphic_cfiGraphOn_of_haven {d t : ℕ} (hB : B.Connected) 
             ∀ a b : Fin (d + 1) → Fin (Fintype.card (CFIVertexOn B 0)),
               ((letI := G.structure; φ.Realize a) ↔ (letI := G'.structure; φ.Realize b)) := by
   have hV : 3 ≤ Fintype.card V := by
-    have := H.lt_card
+    have := Cslib.ForMathlib.SimpleGraph.Haven.le_card H
     omega
   have hdeg : ∀ v : V, ∃ w : V, B.Adj v w := fun v => by
     have : Nontrivial V := Fintype.one_lt_card_iff_nontrivial.1 (by omega)
     exact B.mem_support.1 (hB.preconnected.support_eq_univ.symm ▸ Set.mem_univ v)
-  obtain ⟨u₀, hu₀⟩ := H.exists_mem_empty
+  obtain ⟨u₀, hu₀⟩ := H.exists_mem_empty (by omega)
   have hcard_eq :
       Fintype.card (CFIVertexOn B 0) = Fintype.card (CFIVertexOn B (Pi.single u₀ 1)) := by
     rw [card_cfiVertexOn_eq B hdeg, card_cfiVertexOn_eq B hdeg]

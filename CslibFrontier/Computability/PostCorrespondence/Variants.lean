@@ -539,7 +539,7 @@ private theorem scanWord_zero_iff_mem_kstar [DecidableEq α] {u : List α} (hu :
           exact hw
         rw [← List.take_append_drop u.length w, htake]
         exact (kstar_mul_kstar ({u} : Language α)).le
-          (Language.append_mem_mul (le_kstar (a := ({u} : Language α)) (Set.mem_singleton u))
+          (Language.append_mem_mul (le_kstar (a := ({u} : Language α)) (Set.mem_singleton_self u))
             (ih (w.drop u.length).length (by simp; omega) (w.drop u.length) rfl hdrop))
   · intro hw
     obtain ⟨L, rfl, hL⟩ := Language.mem_kstar.mp hw

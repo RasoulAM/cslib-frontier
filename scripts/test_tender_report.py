@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gh_records as gr  # noqa: E402
 import tender_report as tr  # noqa: E402
-from test_gh_records import OLD, REPO, T0, fake_github, permission, stamp  # noqa: E402
+from test_gh_records import OLD, REPO, T0, Page, fake_github, permission, stamp  # noqa: E402
 
 NOW = T0 + timedelta(hours=24)
 MAIN_REF = f"repos/{REPO}/git/ref/heads/main"
@@ -78,13 +78,13 @@ def routes(pulls: list[dict], timelines: dict[int, list[dict]], checks: dict[int
 
 class TenderReportTests(unittest.TestCase):
     def setUp(self):
-        held = "HOLD owner=rev until=2026-11-22T00:00Z reason=wait for #9"
+        held = "HOLD owner=rev until=2026-11-21T13:00Z reason=wait for #9"
         pulls = [pr(n) for n in (1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17)]
         pulls[3] = pr(4)
         pulls += [pr(5, base="feat/lower"), pr(11, draft=True), pr(13, base="feat/14")]
         timelines = {
             1: [approve(1)],
-            2: [approve(2), comment(held, 2)],
+            2: [approve(2), comment(held, 23)],
             3: [approve(3, extra="\n\nQueueing held until #7 lands.")],
             4: [approve(4, head=OLD)],
             5: [approve(5)],
@@ -312,7 +312,7 @@ class TenderReportTests(unittest.TestCase):
     def test_blocked_rows_name_their_reasons(self):
         reasons = {e["number"]: e["reasons"] for e in self.report["blocked"]}
         self.assertEqual(sorted(reasons), [2, 7, 13, 15, 16])
-        self.assertEqual(reasons[2], ["HOLD by `rev` until 2026-11-22T00:00Z: wait for #9"])
+        self.assertEqual(reasons[2], ["HOLD by `rev` until 2026-11-21T13:00Z: wait for #9"])
         self.assertEqual(reasons[7], ["required checks pending",
                                       "GitHub has not computed mergeability yet"])
         self.assertEqual(reasons[13], ["stacked on open #14"])
@@ -425,6 +425,105 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(status[2]["changed"])
         self.assertNotIn("ci", status[3])
         self.assertNotIn(41, status)
+
+
+class ForkCITests(unittest.TestCase):
+    def setUp(self):
+        self.pull = pr(1)
+        self.pull["head"]["repo"] = {"id": 11, "full_name": "fork/r", "fork": True}
+        self.commit = {"oid": sha(1), "committedDate": stamp(-50), "statusCheckRollup": None,
+                       "checkSuites": {"nodes": [{"conclusion": "ACTION_REQUIRED"}]}}
+        self.node = {"id": "N1", "state": "OPEN", "isDraft": False, "baseRefName": "main",
+                     "headRefOid": sha(1), "mergeable": "MERGEABLE", "mergeQueueEntry": None,
+                     "commits": {"nodes": [{"commit": self.commit}]}}
+        self.endpoint = (f"repos/{REPO}/actions/workflows/lean_action_ci.yml/runs"
+                         f"?event=pull_request&head_sha={sha(1)}&per_page=100")
+        self.run_data = {"event": "pull_request", "head_sha": sha(1), "head_branch": "feat/1",
+                         "head_repository": {"id": 11}, "pull_requests": [],
+                         "created_at": stamp(-47),
+                         "run_number": 1, "status": "completed", "conclusion": "action_required",
+                         "html_url": "https://github.com/o/r/actions/runs/99"}
+
+    def report(self, events=(), *, other=None, extra=None):
+        pulls = [self.pull] + ([other] if other else [])
+        gh = fake_github(routes(pulls, {1: list(events)}, checks={1: runs(None, "queued")},
+                                mergeable={1: {"mergeable": True}}, extra={
+                                    "graphql": {"data": {"nodes": [self.node]}},
+                                    self.endpoint: {"workflow_runs": [self.run_data]},
+                                    **(extra or {})}))
+        result = tr.build_report(gh, NOW, [1], actions=True)
+        self.calls = [endpoint for _, endpoint, _ in gh._run.calls]
+        return result
+
+    def test_jobless_fork_run_routes_inspection_without_changing_readiness(self):
+        report = self.report([approve(1)])
+        row, = report["actions"]
+        self.assertEqual((row["action"], row["owner"], row["ci"]),
+                         ("Inspect fork CI", "maintainer", "unknown"))
+        self.assertEqual(row["fork_ci_url"], self.run_data["html_url"])
+        self.assertIn(row["fork_ci_url"], tr.render_actions(report))
+        self.assertEqual(report["ready"], [])
+        self.assertEqual(report["blocked"][0]["reasons"], ["required checks pending"])
+        self.assertEqual(self.calls.count(self.endpoint), 1)
+
+    def test_fork_run_does_not_displace_review(self):
+        for body, action in [
+                (f"CLAIM review head={sha(1)} by=r until=2026-11-21T12:20Z", "Await verdict"),
+                (f"**REQUEST_CHANGES** at {sha(1)} by rev", "Answer review"),
+                ("HOLD owner=r until=2026-11-21T13:00Z reason=verify", "Check hold or stack")]:
+            with self.subTest(action):
+                row, = self.report([comment(body, 23.75)])["actions"]
+                self.assertEqual(row["action"], action)
+                self.assertIn("fork_ci_url", row)
+                self.assertIn("action_required", row["flags"][-1])
+
+    def test_skip_same_repository_and_successful_heads(self):
+        self.commit["statusCheckRollup"] = {"contexts": {
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [{"name": "ci-checks", "status": "COMPLETED", "conclusion": "SUCCESS",
+                       "checkSuite": {"app": {"databaseId": 15368}}}]}}
+        self.assertEqual(self.report()["actions"][0]["action"], "Review")
+        self.assertNotIn(self.endpoint, self.calls)
+        self.commit["statusCheckRollup"]["contexts"]["nodes"] = []
+        row, = self.report()["actions"]
+        self.assertEqual((row["ci"], row["action"]), ("pending", "Inspect fork CI"))
+        self.pull["head"] = pr(1)["head"]
+        self.assertNotIn("fork_ci_url", self.report()["actions"][0])
+        self.assertNotIn(self.endpoint, self.calls)
+
+    def test_unrelated_or_superseded_workflows_are_ignored(self):
+        for change in ({"event": "push"}, {"head_sha": OLD}, {"head_branch": "other"},
+                       {"head_repository": {"id": 12}}, {"head_repository": None},
+                       {"created_at": stamp(-49)}, {"pull_requests": [{"number": 2}]},
+                       {"conclusion": "success"}):
+            with self.subTest(change):
+                row, = self.report(extra={self.endpoint: {
+                    "workflow_runs": [self.run_data | change]}})["actions"]
+                self.assertNotIn("fork_ci_url", row)
+        newer = self.run_data | {"run_number": 2, "status": "in_progress", "conclusion": None}
+        row, = self.report(extra={self.endpoint: Page({"workflow_runs": [self.run_data]}, "next"),
+                                  "next": {"workflow_runs": [newer]}})["actions"]
+        self.assertNotIn("fork_ci_url", row)
+
+    def test_skip_ambiguous_moved_or_ordinary_heads(self):
+        other = pr(2, base="other")
+        other["head"] = self.pull["head"]
+        self.assertNotIn("fork_ci_url", self.report(other=other)["actions"][0])
+        self.assertNotIn(self.endpoint, self.calls)
+        self.node["headRefOid"] = OLD
+        self.assertEqual(self.report()["actions"][0]["action"], "Refresh PR")
+        self.assertNotIn(self.endpoint, self.calls)
+        self.node["headRefOid"] = sha(1)
+        self.commit["checkSuites"] = {"nodes": [{"conclusion": None}]}
+        self.assertEqual(self.report()["actions"][0]["action"], "Recheck CI and base")
+        self.assertNotIn(self.endpoint, self.calls)
+
+    def test_workflow_lookup_failure_keeps_advisory_report(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            row, = self.report(extra={self.endpoint: gr.GitHubError("unavailable")})["actions"]
+        self.assertIn("fork CI unavailable", err.getvalue())
+        self.assertEqual(row["action"], "Recheck CI and base")
+        self.assertNotIn("fork_ci_url", row)
 
 
 class ReviewIntakeTests(unittest.TestCase):
@@ -1062,7 +1161,7 @@ class SourceCheckQueueTests(unittest.TestCase):
                 self.assertFalse(tr.is_primary_source_hold(self._hold(reason, owner)))
 
     def test_source_check_queue_classification_ordering_and_backwards_compat(self):
-        future = "2026-11-22T00:00Z"
+        future = "2026-11-21T13:00Z"
         past = "2026-11-20T13:00Z"
         src_hold = (f'HOLD owner=rev-src until={future} reason="awaiting separate non-author '
                     'primary-source check of foo-entry against Bar2020"')
@@ -1083,43 +1182,43 @@ class SourceCheckQueueTests(unittest.TestCase):
 
         timelines = {
             # Approved at head, ONLY primary-source hold.
-            101: [approve(101), comment(src_hold, 2)],
+            101: [approve(101), comment(src_hold, 23)],
             # Approved at head, primary-source hold + open Depends-on.
-            102: [approve(102), comment(fleet_hold, 2)],
+            102: [approve(102), comment(fleet_hold, 23)],
             # Head moved since approval + active primary-source hold.
-            103: [approve(103, head=OLD), comment(src_hold, 2)],
+            103: [approve(103, head=OLD), comment(src_hold, 23)],
             # Approved at head, primary-source hold + another non-source hold.
-            104: [approve(104), comment(src_hold, 2),
-                  comment(f"HOLD owner=maint until={future} reason=maintainer sign-off", 3)],
+            104: [approve(104), comment(src_hold, 23),
+                  comment(f"HOLD owner=maint until={future} reason=maintainer sign-off", 23.5)],
             # Completed source check awaiting author update -> excluded.
             105: [approve(105), comment(
                 f'HOLD owner=rev-105 until={future} reason="source check posted in '
-                'issuecomment-1; awaiting author update to Entries/Laplace.lean"', 2)],
+                'issuecomment-1; awaiting author update to Entries/Laplace.lean"', 23)],
             # Maintainer workflow approval & CI -> excluded.
             106: [approve(106), comment(
                 f'HOLD owner=rev-106 until={future} reason="awaiting maintainer workflow '
-                'approval and source-checks/lean-checks"', 2)],
+                'approval and source-checks/lean-checks"', 23)],
             # Expired primary-source hold -> excluded.
             107: [approve(107), comment(
                 f'HOLD owner=rev-107 until={past} reason="awaiting separate non-author '
                 'primary-source check"', 0.5)],
             # Released primary-source hold -> excluded (ready instead).
-            108: [approve(108), comment(src_hold, 2),
-                  comment("HOLD-RELEASED by=rev-src reason=source check recorded", 3)],
+            108: [approve(108), comment(src_hold, 23),
+                  comment("HOLD-RELEASED by=rev-src reason=source check recorded", 23.5)],
             # Already in merge queue -> excluded.
-            109: [approve(109), comment(src_hold, 2),
-                  {"event": "added_to_merge_queue", "created_at": stamp(3)}],
+            109: [approve(109), comment(src_hold, 23),
+                  {"event": "added_to_merge_queue", "created_at": stamp(23.5)}],
             # Uncleared REQUEST_CHANGES at current head -> excluded.
-            110: [comment(src_hold, 1),
-                  comment(f"**REQUEST_CHANGES** at {sha(110)} by rev-110", 2)],
+            110: [comment(src_hold, 23),
+                  comment(f"**REQUEST_CHANGES** at {sha(110)} by rev-110", 23.5)],
             # Draft PR -> excluded.
-            111: [comment(src_hold, 2)],
+            111: [comment(src_hold, 23)],
             # Hold posted by non-writer -> excluded.
-            112: [approve(112), comment(src_hold, 2, login="outsider")],
+            112: [approve(112), comment(src_hold, 23, login="outsider")],
             # Multiple active primary-source holds -> deduplicated, uses latest.
-            113: [approve(113), comment(src_hold, 2),
+            113: [approve(113), comment(src_hold, 23),
                   comment(f'HOLD owner=rev-src2 until={future} reason="awaiting separate '
-                          'non-author primary-source check of updated Theorem 4.2"', 3)],
+                          'non-author primary-source check of updated Theorem 4.2"', 23.5)],
         }
         gh = fake_github(routes(
             pulls, timelines,
@@ -1140,7 +1239,7 @@ class SourceCheckQueueTests(unittest.TestCase):
         self.assertTrue(by_num[101]["approved_at_head"])
         self.assertEqual(by_num[101]["hold_owner"], "rev-src")
         self.assertEqual(by_num[101]["hold_until"], future)
-        self.assertEqual(by_num[101]["hold_url"], "https://x/c/2")
+        self.assertEqual(by_num[101]["hold_url"], "https://x/c/23")
         self.assertIn("foo-entry against Bar2020", by_num[101]["reason"])
         self.assertEqual(by_num[101]["other_blockers"], [])
 
@@ -1174,11 +1273,11 @@ class SourceCheckQueueTests(unittest.TestCase):
         self.assertIn("| PR | Author | Head | Hold owner | Until | Status | Reason |", rendered)
         self.assertIn("`alice`", rendered)
         self.assertIn("only blocker", rendered)
-        self.assertIn(f"[{future}](https://x/c/2)", rendered)
+        self.assertIn(f"[{future}](https://x/c/23)", rendered)
         self.assertIn("foo-entry against Bar2020", rendered)
 
     def test_source_check_stacked_retargeted_and_self_approval_blockers(self):
-        future = "2026-11-22T00:00Z"
+        future = "2026-11-21T13:00Z"
         src_hold = (f'HOLD owner=rev-src until={future} reason="awaiting separate non-author '
                     'primary-source check for entry"')
         pulls = [
@@ -1190,11 +1289,11 @@ class SourceCheckQueueTests(unittest.TestCase):
         pulls[3]["user"] = {"login": "self-author"}
         timelines = {
             200: [],
-            201: [approve(201), comment(src_hold, 2)],
+            201: [approve(201), comment(src_hold, 23)],
             202: [approve(202), {"event": "base_ref_changed", "created_at": stamp(2)},
-                  comment(src_hold, 3)],
+                  comment(src_hold, 23)],
             203: [comment(f"**APPROVE** at `{sha(203)}` by `self-author`", 1),
-                  comment(src_hold, 2)],
+                  comment(src_hold, 23)],
         }
         report = tr.build_report(fake_github(routes(pulls, timelines)), NOW, sleep=lambda s: None)
         by_num = {e["number"]: e for e in report["source_check_needed"]}
@@ -1207,7 +1306,7 @@ class SourceCheckQueueTests(unittest.TestCase):
         self.assertIn("names the PR author", by_num[203]["other_blockers"][0])
 
     def test_source_checks_cli_flag_markdown_json_and_rest_savings(self):
-        future = "2026-11-22T00:00Z"
+        future = "2026-11-21T13:00Z"
         src_hold = (f'HOLD owner=rev-src until={future} reason="awaiting separate non-author '
                     'primary-source check for entry-1"')
         p1 = pr(301)
@@ -1217,7 +1316,7 @@ class SourceCheckQueueTests(unittest.TestCase):
         p3 = pr(303, draft=True)
         run_routes = routes(
             [p1, p2, p3],
-            {301: [approve(301), comment(src_hold, 2)], 302: [approve(302)], 303: []},
+            {301: [approve(301), comment(src_hold, 23)], 302: [approve(302)], 303: []},
         )
         # Markdown mode: focused queue only, skipping bump/next, check-runs, mergeable, and drafts.
         gh_md = fake_github(run_routes)
@@ -1257,6 +1356,29 @@ class SourceCheckQueueTests(unittest.TestCase):
                 tr.main(["--source-checks", "--share"])
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn("--source-checks", err.getvalue())
+
+    def test_source_objection_moves_pr_to_needs_check_and_non_maintainer_hold_caps_at_2h(self):
+        p1 = pr(401)
+        p2 = pr(402)
+        timelines = {
+            401: [approve(401, hours=1),
+                  comment(f"SOURCE OBJECTION by=src-1 head={sha(401)} reason=mismatch", 2)],
+            402: [approve(402, hours=1),
+                  comment("HOLD owner=rev-402 until=2026-11-22T00:00Z reason=long hold", 1)],
+        }
+        gh = fake_github(routes(
+            [p1, p2], timelines,
+            checks={401: runs(), 402: runs()},
+            mergeable={401: {"mergeable": True}, 402: {"mergeable": True}},
+        ))
+        report = tr.build_report(gh, NOW, sleep=lambda s: None)
+        by_num = {e["number"]: e for e in report["needs_check"]}
+        self.assertEqual(sorted(by_num), [401, 402])
+        self.assertIn("SOURCE OBJECTION", by_num[401]["reasons"][0])
+        # Unswept expired hold (capped at 2h) appears in both expired_holds and needs_check.
+        self.assertEqual(report["blocked"], [])
+        self.assertEqual([(h["number"], h["until"]) for h in report["expired_holds"]],
+                         [(402, "2026-11-20T15:00Z")])
 
 
 if __name__ == "__main__":

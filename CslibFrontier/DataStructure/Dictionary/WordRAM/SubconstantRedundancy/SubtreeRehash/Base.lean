@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.StepCost
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.Exec
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.RebuildFrame
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.Ports
@@ -30,9 +31,10 @@ invariant-transport lemmas supporting subtree-rehash composition on `coreSig`:
    non-exposed `PMF` `subtreeSeedPMF` for every `lvl0 : ℕ` (with interface lemma
    `subtreeSeedPMF_apply`), matching `foldStepPMF` of `subtreeRowStepLaw` for
    `lvl0 ≤ P.depth + 1` and collapsing to `PMF.pure seeds₀` when `P.depth + 1 < lvl0`.
-2. **Hash-evaluation and component cost bounds (`§2`)**: defines the computable,
-   `(q_min, p_max)`-only constant `maxLevelStepCost`, proves `maxEdgeCost P ≤ maxLevelStepCost
-   q_min p_max` (covering every edge `0 ≤ j < P.depth`, including `j = 0`), establishes
+2. **Hash-evaluation and component cost bounds (`§2`)**: re-exports the computable,
+   `(q_min, p_max)`-only constant `maxLevelStepCost` from `StepCost`, proves
+   `maxEdgeCost P ≤ maxLevelStepCost q_min p_max` (covering every edge `0 ≤ j < P.depth`, including
+   `j = 0`), establishes
    `(P.depth + 1) ^ 2 ≤ P.nFloor ℓ₀`, and bounds subtree-sampling, pre-pass, and rebuild costs
    (`rebuildLvl1InitCost_le`, `rebuildLvl1OpCost_le`, `rebuildGe2AmortCost_le`) in terms of
    `maxLevelStepCost q_min p_max + 1` and `P.nFloor ℓ₀`.
@@ -54,8 +56,6 @@ invariant-transport lemmas supporting subtree-rehash composition on `coreSig`:
 
 * `SubtreeRehash.subtreeSeedPMF`: non-exposed `PMF P.SeedAssignment` with pointwise mass
   `subtreeSeedDensity P hcr S lvl0 u₀ seeds₀` (interface lemma `subtreeSeedPMF_apply`).
-* `SubtreeRehash.maxLevelStepCost`: computable, non-exposed `(q_min, p_max)`-only upper bound on a
-  single router round plus ID-compressor evaluation across `ValidRegime`.
 * `SubtreeRehash.sampleFp`, `SubtreeRehash.rehashLvl1Fp`: non-resizing `CoreRegion` footprints for
   primary-bank subtree seed sampling and level-`1` subtree rehashing.
 
@@ -100,15 +100,14 @@ public section
 
 namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRehash
 
-open Cslib.Probability (trinomialDeg_le_three_mul trinomialStep)
 open Cslib.WordRAM
 open Cslib.WordRAM.AddressSpace (CodeExecDist CodeExecPeak codeExecPeak_fixed_eq)
 open Cslib.DataStructure Cslib.DataStructure.WordRAM.AddressSpace
 open Cslib.DataStructure.Dictionary
 open Cslib.DataStructure.Dictionary.SubconstantRedundancy
-open Bitstream ClmulTabProg DeleteOps DfsCoordSpec DfsLevelDesc Layout
+open Bitstream DeleteOps DfsCoordSpec DfsLevelDesc Layout
 open Ops PathCheck RootPool RootStorage SeedSampleBase SubtreeHarvest
-open SubtreePrePass SubtreeRebuild SubtreeSample SubtreeSpace TrinomialEvalProg
+open SubtreePrePass SubtreeRebuild SubtreeSample SubtreeSpace
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm
 open scoped ENNReal
 
@@ -162,30 +161,6 @@ noncomputable def subtreeSeedPMF (P : TreeSchedule) (hcr : P.ConcentrationReady)
 
 /-! ## Section 2: Hash-Evaluation and Component Cost Bounds -/
 
-private def maxIdCompCost (p_max : ℕ) : ℕ :=
-  trinomialEvalCost (54 * (p_max + 2)) 2
-
-private def maxRouterCost (q_min p_max : ℕ) : ℕ :=
-  let ε := routerEpsInv p_max
-  let α := routerAlphaInv q_min
-  let c := FeistelPerm.childRouterChars ε
-  max ((2 * c + 2) * (2 * FeistelPerm.childRouterRep ε α * c))
-    (trinomialEvalCost (54 * (p_max + 2)) (smallRouterMaxDegree ε α))
-
-/-- Computable, capacity-independent upper bound (depending solely on `q_min` and `p_max`) on a
-single child-router round plus a single ID-compressor evaluation on `canonicalSchedule h`. -/
-def maxLevelStepCost (q_min p_max : ℕ) : ℕ :=
-  maxRouterCost q_min p_max + maxIdCompCost p_max
-
-private theorem trinomialEvalCost_mono {L₁ L₂ k₁ k₂ : ℕ} (hL : L₁ ≤ L₂) (hk : k₁ ≤ k₂) :
-    trinomialEvalCost L₁ k₁ ≤ trinomialEvalCost L₂ k₂ := by
-  dsimp only [trinomialEvalCost]
-  have h2 : 2 * L₁ ≤ 2 * L₂ := Nat.mul_le_mul_left 2 hL
-  exact Nat.add_le_add (Nat.mul_le_mul_left 6 h2)
-    (Nat.mul_le_mul
-      (Nat.add_le_add (Nat.add_le_add_left (Nat.mul_le_mul_left 30 h2) 2)
-        (Nat.mul_le_mul_left 14 (Nat.pow_le_pow_left h2 2))) hk)
-
 private theorem mul_sq_le_pow_nine {c s : ℕ} (hs : 256 ≤ s) (hc : c ≤ 256 ^ 2) :
     c * s ^ 2 ≤ s ^ 9 :=
   calc c * s ^ 2 ≤ s ^ 2 * s ^ 2 :=
@@ -205,87 +180,19 @@ section Costs
 
 variable {U V n R p_min q_min p_max q_max : ℕ}
 
-private theorem effHalfLimbs_trinomialStep_le
-    (h : ValidRegime U V n R p_min q_min p_max q_max) {T s : ℕ}
-    (hT : T ≤ (canonicalSchedule h).paddedUniv) (hs : s ≤ 8 * Nat.log 2 n) :
-    effHalfLimbs (canonicalSchedule h).cap (trinomialStep T s) ≤ 54 * (p_max + 2) := by
-  rw [canonicalSchedule_cap h]
-  set L := Nat.log 2 n
-  set t := trinomialStep T s
-  have hL4 : 4 ≤ L := h.four_le_log
-  have hn2 : 2 ≤ n := h.two_le_n
-  by_cases ht : t ≤ clmulChunkExp n
-  · dsimp only [effHalfLimbs, effLimbExp]
-    rw [Nat.min_eq_right ht, Nat.sub_self, Nat.pow_zero]
-    omega
-  · have hce : clmulChunkExp n ≤ t := Nat.le_of_not_ge ht
-    have hK_pos : 1 ≤ 2 * (p_max + 2) * L :=
-      Nat.mul_pos (by omega) (by omega)
-    have hclog : Nat.clog 2 (max T 2) ≤ 2 * (p_max + 2) * L :=
-      Nat.clog_le_of_le_pow (max_le (hT.trans (paddedUniv_le_two_pow_mul_log h))
-        (Nat.le_self_pow (by omega) 2))
-    have h24 : 2 * (p_max + 2) * L ≤ 4 * (p_max + 2) * L :=
-      Nat.mul_le_mul_right L (by omega)
-    have h84 : 8 * L ≤ 4 * (p_max + 2) * L :=
-      Nat.mul_le_mul_right L (by omega)
-    have hmax : max (Nat.clog 2 (max T 2)) (max s 1) ≤ 4 * (p_max + 2) * L :=
-      max_le (hclog.trans h24) (max_le (hs.trans h84) (by omega))
-    have hdeg : 2 * 3 ^ t ≤ 3 * (4 * (p_max + 2) * L) :=
-      (trinomialDeg_le_three_mul T s).trans (Nat.mul_le_mul_left 3 hmax)
-    have h12 : 3 * (4 * (p_max + 2) * L) = 2 * (6 * (p_max + 2) * L) := by ring
-    have h3t : 3 ^ t ≤ 6 * (p_max + 2) * L := by omega
-    have hdiv_lt : L / 3 < clmulChunkBits n * 3 := by
-      have hm : max 1 (Nat.log 2 (max n 2) / 3) = L / 3 := by
-        rw [max_eq_left hn2, show Nat.log 2 n = L from rfl, max_eq_right (by omega)]
-      have hlt := Nat.lt_pow_succ_log_self (by decide : 1 < 3) (max 1 (Nat.log 2 (max n 2) / 3))
-      change max 1 (Nat.log 2 (max n 2) / 3) < 3 ^ (clmulChunkExp n + 1) at hlt
-      rw [hm, Nat.pow_succ] at hlt
-      exact hlt
-    have hL9 : L ≤ 9 * clmulChunkBits n := by omega
-    have heff : effChunkBits n t = clmulChunkBits n := by
-      dsimp only [effChunkBits, effLimbExp, clmulChunkBits]
-      rw [Nat.min_eq_left hce]
-    refine Nat.le_of_mul_le_mul_right ?_ (clmulChunkBits_pos n)
-    calc effHalfLimbs n t * clmulChunkBits n
-        = 3 ^ t := by rw [← heff, effHalfLimbs_mul_effChunkBits]
-      _ ≤ 6 * (p_max + 2) * L := h3t
-      _ ≤ 6 * (p_max + 2) * (9 * clmulChunkBits n) := Nat.mul_le_mul_left _ hL9
-      _ = 54 * (p_max + 2) * clmulChunkBits n := by ring
-
-private theorem idCompressorCostBound_le_maxIdCompCost
+private theorem idCompressorCostBound_le_maxLevelStepCost
     (h : ValidRegime U V n R p_min q_min p_max q_max) {ℓ : ℕ}
     (hℓ : ℓ ≤ (canonicalSchedule h).depth) :
     idCompressorCostBound (canonicalSchedule h) ℓ (canonicalSchedule h).cap ≤
-      maxIdCompCost p_max := by
-  have hid : (canonicalSchedule h).idCompRightUniv ℓ ≤ (canonicalSchedule h).paddedUniv := by
-    by_cases h0 : ℓ = 0
-    · subst h0
-      have h1 := idCompRightUniv_le_paddedUniv (canonicalSchedule h) le_rfl
-        (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth)
-      dsimp only [TreeSchedule.idCompRightUniv] at h1 ⊢
-      rw [ite_eq_left (Nat.zero_le 1)]
-      rwa [ite_eq_left le_rfl] at h1
-    · exact idCompRightUniv_le_paddedUniv (canonicalSchedule h) (Nat.pos_of_ne_zero h0) hℓ
-  exact trinomialEvalCost_mono
-    (effHalfLimbs_trinomialStep_le h hid (canonical_idBits_le_mul_log h hℓ)) le_rfl
-
-private theorem routerRoundCostBound_le_maxRouterCost
-    (h : ValidRegime U V n R p_min q_min p_max q_max) {ℓ : ℕ}
-    (hℓ : ℓ < (canonicalSchedule h).depth) :
-    routerRoundCostBound (canonicalSchedule h) ℓ (canonicalSchedule h).cap ≤
-      maxRouterCost q_min p_max := by
-  dsimp only [routerRoundCostBound, maxRouterCost]
-  by_cases hdt : (canonicalSchedule h).usesDoubleTabRouter ℓ
-  · rw [ite_eq_left hdt, canonicalSchedule_epsInv h, canonicalSchedule_alphaInv h]
-    exact le_max_left _ _
-  · rw [ite_eq_right hdt]
-    refine (trinomialEvalCost_mono ?_ ?_).trans (le_max_right _ _)
-    · have hbb := canonical_branchBits_le_log h hℓ
-      exact effHalfLimbs_trinomialStep_le h
-        (routerRightUniv_le_paddedUniv (canonicalSchedule h) hℓ.le) (by omega)
-    · have hd := (canonicalSchedule h).smallRouterDegree_le
-        (canonicalSchedule_concentrationReady h) hℓ hdt
-      rwa [canonicalSchedule_epsInv h, canonicalSchedule_alphaInv h] at hd
+      maxLevelStepCost q_min p_max :=
+  idCompressorCostBound_le_maxLevelStepCost_of
+    (by
+      rw [canonicalSchedule_cap h]
+      exact paddedUniv_le_two_pow_mul_log h)
+    hℓ
+    (by
+      rw [canonicalSchedule_cap h]
+      exact (canonical_idBits_le_mul_log h hℓ).trans (Nat.mul_le_mul_right _ (by omega)))
 
 /-- Across `ValidRegime`, `maxEdgeCost (canonicalSchedule h)` is bounded by the
 `(q_min, p_max)`-only constant `maxLevelStepCost q_min p_max`. Combined with
@@ -294,12 +201,12 @@ idCompressorCostBound P (j + 1) P.cap` for every `0 ≤ j < P.depth`, including 
 `j = 0`. -/
 theorem maxEdgeCost_le_maxLevelStepCost
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
-    maxEdgeCost (canonicalSchedule h) ≤ maxLevelStepCost q_min p_max := by
-  dsimp only [maxEdgeCost, maxLevelStepCost]
-  refine Finset.sup_le fun j hj => ?_
-  have hjd : j < (canonicalSchedule h).depth := Finset.mem_range.mp hj
-  exact Nat.add_le_add (routerRoundCostBound_le_maxRouterCost h hjd)
-    (idCompressorCostBound_le_maxIdCompCost h hjd)
+    maxEdgeCost (canonicalSchedule h) ≤ maxLevelStepCost q_min p_max :=
+  maxEdgeCost_le_maxLevelStepCost_of (canonicalSchedule_concentrationReady h)
+    (by
+      rw [canonicalSchedule_cap h]
+      exact paddedUniv_le_two_pow_mul_log h)
+    (canonicalSchedule_epsInv h) (canonicalSchedule_alphaInv h)
 
 private theorem levelScale_pow_le_nFloor
     (h : ValidRegime U V n R p_min q_min p_max q_max) {j : ℕ}
@@ -431,7 +338,7 @@ private theorem nodeHashSeedBits_le_two_mul_nFloor
       have hclog : Nat.clog 2 (max ((canonicalSchedule h).idCompRightUniv 1) 2) ≤
           (Nat.log 2 U) ^ 2 :=
         Nat.clog_le_of_le_pow (max_le
-          (((idCompRightUniv_le_paddedUniv (canonicalSchedule h) le_rfl hj).trans
+          ((((canonicalSchedule h).idCompRightUniv_le_paddedUniv hj).trans
             (paddedUniv_le_two_pow_mul_log h)).trans (Nat.pow_le_pow_right Nat.two_pos hexp))
           (Nat.le_self_pow (by omega) 2))
       have hid1 : (canonicalSchedule h).idBits 1 ≤ (Nat.log 2 U) ^ 2 :=
@@ -459,22 +366,24 @@ private theorem subtreeNodeCost_le
     subtreeNodeCost (canonicalSchedule h) j ≤
       3 * (maxLevelStepCost q_min p_max + 1) * (canonicalSchedule h).nFloor j := by
   let P := canonicalSchedule h
+  have hM : maxEdgeCost P ≤ maxLevelStepCost q_min p_max := maxEdgeCost_le_maxLevelStepCost h
   have hrt : (if j < P.depth then routerRoundCostBound P j P.cap else 0) ≤
-      maxRouterCost q_min p_max := by
+      maxLevelStepCost q_min p_max := by
     split_ifs with hlt
-    · exact routerRoundCostBound_le_maxRouterCost h hlt
+    · exact (Nat.le_add_right _ _).trans ((edgeCost_le_maxEdgeCost P hlt).trans hM)
     · exact Nat.zero_le _
   have hstep : idCompressorCostBound P j P.cap +
       (if j < P.depth then routerRoundCostBound P j P.cap else 0) + 1 ≤
-      maxLevelStepCost q_min p_max + 1 :=
-    Nat.add_le_add_right ((Nat.add_le_add
-      (idCompressorCostBound_le_maxIdCompCost h hj) hrt).trans_eq (Nat.add_comm _ _)) 1
+      2 * maxLevelStepCost q_min p_max + 1 := by
+    have hic : idCompressorCostBound P j P.cap ≤ maxLevelStepCost q_min p_max :=
+      idCompressorCostBound_le_maxLevelStepCost h hj
+    omega
   dsimp only [subtreeNodeCost]
   calc P.nodeHashSeedBits j + P.nFloor j * (idCompressorCostBound P j P.cap +
           (if j < P.depth then routerRoundCostBound P j P.cap else 0) + 1)
-      ≤ 2 * P.nFloor j + P.nFloor j * (maxLevelStepCost q_min p_max + 1) :=
+      ≤ 2 * P.nFloor j + P.nFloor j * (2 * maxLevelStepCost q_min p_max + 1) :=
         Nat.add_le_add (nodeHashSeedBits_le_two_mul_nFloor h h1 hj) (Nat.mul_le_mul_left _ hstep)
-    _ = (maxLevelStepCost q_min p_max + 3) * P.nFloor j := by ring
+    _ = (2 * maxLevelStepCost q_min p_max + 3) * P.nFloor j := by ring
     _ ≤ 3 * (maxLevelStepCost q_min p_max + 1) * P.nFloor j := Nat.mul_le_mul_right _ (by omega)
 
 /-- Total subtree-sampling cost sum across levels `ℓ₀ .. depth` (`1 ≤ ℓ₀`; empty and equal to `0`
@@ -523,7 +432,7 @@ private theorem stepUpEmitCost_le
     dsimp only [K]
     omega
   have hic : idCompressorCostBound P ℓ₀ P.cap ≤ M :=
-    (idCompressorCostBound_le_maxIdCompCost h (h0j.trans hjd)).trans (Nat.le_add_left _ _)
+    idCompressorCostBound_le_maxLevelStepCost h (h0j.trans hjd)
   have htail : 120 + idCompressorCostBound P ℓ₀ P.cap ≤ 120 * K := by
     dsimp only [K]
     omega
@@ -643,7 +552,7 @@ theorem prePassLvl1Cost_le
     (Nat.mul_le_mul (show P.depth ≤ D from Nat.le_succ _)
       (show maxEdgeCost P + 104 ≤ 104 * K by omega)).trans_eq (by ring)
   have hic : idCompressorCostBound P 1 P.cap ≤ M :=
-    (idCompressorCostBound_le_maxIdCompCost h h1d).trans (Nat.le_add_left _ _)
+    idCompressorCostBound_le_maxLevelStepCost h h1d
   have hhr : harvestRootCost P tc ≤ 2 + 260 * (K * nf) := by
     dsimp only [harvestRootCost]
     exact Nat.add_le_add_left
@@ -696,7 +605,7 @@ theorem prePassGe2Cost_le
     rw [ite_eq_right (show ℓ₀ - 1 ≠ P.depth by omega)]
     omega
   have hic : idCompressorCostBound P ℓ₀ P.cap ≤ M :=
-    (idCompressorCostBound_le_maxIdCompCost h hℓ₀).trans (Nat.le_add_left _ _)
+    idCompressorCostBound_le_maxLevelStepCost h hℓ₀
   have hsd : drainStepDownCost P 1 ℓ₀ ≤ 96 * (K * D) := by
     have hcard : (Finset.Ico 1 ℓ₀).card ≤ D := by
       rw [Nat.card_Ico]

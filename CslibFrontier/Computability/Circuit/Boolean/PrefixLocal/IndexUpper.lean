@@ -96,7 +96,7 @@ private theorem add_layer {ι : Type} [Fintype ι] (w : ι → X → Bool)
     rw [card_insert_of_notMem hi]
     refine ⟨_, hT.snoc ((h i).mono hT.subset), fun j hj => ?_⟩
     rcases mem_insert.mp hj with rfl | hj
-    · exact Set.mem_insert _ _
+    · exact Set.mem_insert_self _ _
     · exact Set.mem_insert_of_mem _ (hw j hj)
 
 private theorem indicator_cons {m : ℕ} (u v : Fin (m + 1) → Bool) :

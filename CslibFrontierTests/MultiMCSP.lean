@@ -160,6 +160,24 @@ example (s : ℕ) (w : List Bool) : verifier (constInst s, w) = false := by
   exact constInst_not_mem s (mem_iff_exists_circuit.2
     (exists_circuit_of_verifier (Bool.not_eq_false _ ▸ h)))
 
+/-- `accepts` rejects an empty output-wire list when `m > 0`. -/
+example : accepts 1 2 [true, true, true, true] [] [] = false := by decide
+
+/-- `accepts` rejects a truncated output-wire list even when the leading component matches. -/
+example : accepts 1 2 [false, true, true, true] [] [0] = false := by decide
+
+/-- `accepts` rejects an oversized output-wire list even when all `m` components match. -/
+example : accepts 1 2 [false, true, false, true] [] [0, 0, 0] = false := by decide
+
+/-- `accepts` rejects non-empty output wires when `m = 0`. -/
+example : accepts 1 0 [] [] [0] = false := by decide
+
+/-- `accepts` accepts a valid output-wire list of exact length `m = 2`. -/
+example : accepts 1 2 [false, true, false, true] [] [0, 0] = true := by decide
+
+/-- `accepts` accepts a valid two-output circuit with one negation gate. -/
+example : accepts 1 2 twoInst.tableBits [(.not, [0])] [0, 1] = true := by decide
+
 end CslibFrontierTests.MultiMCSP
 
 namespace CslibFrontierTests.MultiMCSPReduction

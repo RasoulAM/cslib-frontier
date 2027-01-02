@@ -26,11 +26,13 @@ Here a projection is a property of a `FullTupleInterpretation`, whose universe i
 `ProjectionFormula.toOrdered` of a projection formula: a decision tree of numeric guards with
 input literals at the leaves, whose leaf cases are mutually exclusive
 (`ProjectionFormula.realize_iff_exists_case`). For first-order projections the guards are formulas
-of the canonical numeric vocabulary `numericLanguage` (`≤`, `BIT`, `0`, `1`, `max`); for
-quantifier-free projections they are quantifier-free formulas of `qfNumericLanguage` (`≤`,
-successor, `0`, `max`), translated by `toNumeric`. Projection maps are the images of
-positive-dimensional projections; they are first-order maps. Dimension zero is excluded, since
-its image has one element (`not_admissible_toDomainInterpretation_zero`).
+of the canonical numeric vocabulary `numericLanguage` (`≤`, `BIT`, `0`, `1`, `max`) and leaf
+literals may use free variables or those numeric constants; for quantifier-free projections the
+guards are quantifier-free formulas of `qfNumericLanguage` (`≤`, successor, `0`, `max`) and leaf
+literals may use free variables or `0` and `max`, translated by `toNumeric` and
+`qfNumericConstToNumeric`. Projection maps are the images of positive-dimensional projections;
+they are first-order maps. Dimension zero is excluded, since its image has one element
+(`not_admissible_toDomainInterpretation_zero`).
 
 No reducibility relation, transitivity or hardness result is stated here.
 
@@ -38,6 +40,8 @@ No reducibility relation, transitivity or hardness result is stated here.
 
 * `Cslib.Logic.FO.ProjectionFormula.toOrdered`: a projection formula with canonical numeric guards
   as a formula of the ordered vocabulary.
+* `Cslib.Logic.FO.Ordered.qfNumericConstToNumeric`: translation of `qfNumericLanguage` constants
+  (`0`, `max`) into `numericLanguage`.
 * `Cslib.Logic.FO.Ordered.FullTupleInterpretation.IsProjection`,
   `Cslib.Logic.FO.Ordered.FullTupleInterpretation.IsQFProjection`: first-order and
   quantifier-free projections.
@@ -97,24 +101,53 @@ end ProjectionFormula
 
 namespace Ordered
 
+/-- Translate each constant of `qfNumericLanguage` (`0`, `max`) to the same constant of
+`numericLanguage`. -/
+@[expose] def qfNumericConstToNumeric : qfNumericLanguage.Constants → numericLanguage.Constants
+  | .inl .zero => .zero
+  | .inl .max => .max
+  | .inr c => Empty.elim c
+
+/-- On `Fin n` with `2 ≤ n`, `qfNumericConstToNumeric` preserves canonical constant values. -/
+theorem constantMap_qfNumericConstToNumeric {n : ℕ} [Fact (2 ≤ n)]
+    (c : qfNumericLanguage.Constants) :
+    constantMap (L := numericLanguage) (M := Fin n) (qfNumericConstToNumeric c) =
+      constantMap (L := qfNumericLanguage) (M := Fin n) c := by
+  have hterm (t : qfNumericLanguage.Term Empty) (c₀ : qfNumericLanguage.Constants)
+      (ht : t = .func c₀ Fin.elim0) : t.realize default = constantMap (M := Fin n) c₀ := by
+    rw [ht]
+    exact congrArg (funMap c₀) (Subsingleton.elim _ _)
+  rcases c with (c | c)
+  · cases c with
+    | zero =>
+      exact Fin.ext ((QFNumeric.realize_zero_val (n := n) (default : Empty → Fin n)).symm.trans
+        (congrArg Fin.val (hterm QFNumeric.zero (.inl .zero) QFNumeric.zero_eq)))
+    | max =>
+      exact Fin.ext ((QFNumeric.realize_max_val (n := n) (default : Empty → Fin n)).symm.trans
+        (congrArg Fin.val (hterm QFNumeric.max (.inl .max) QFNumeric.max_eq)))
+  · exact Empty.elim c
+
 namespace FullTupleInterpretation
 
 variable {L L' : Language} {k : ℕ}
 
 /-- **First-order projections** [Immerman and Landau, Definition 3.6][ImmermanLandau1995]: each
 output relation is defined by a projection formula whose guards are canonical numeric formulas,
-`BIT` included. -/
+`BIT` included, and whose leaf literals may use free variables and numeric constants (`0`, `1`,
+`max`). -/
 @[expose] def IsProjection (I : FullTupleInterpretation L L' k) : Prop :=
   ∀ {r : ℕ} (R : L'.Relations r),
     ∃ p : ProjectionFormula numericLanguage L (Fin r × Fin k), I.rel R = p.toOrdered
 
 /-- **Quantifier-free projections** [Immerman and Landau, Definition 3.6][ImmermanLandau1995]:
 each output relation is defined by a projection formula whose guards are quantifier-free formulas
-of `≤`, successor, `0` and `max`, without `BIT`. -/
+of `≤`, successor, `0` and `max`, without `BIT`, and whose leaf literals may use free variables
+and the constants `0` and `max`. -/
 @[expose] def IsQFProjection (I : FullTupleInterpretation L L' k) : Prop :=
   ∀ {r : ℕ} (R : L'.Relations r),
     ∃ q : ProjectionFormula qfNumericLanguage L (Fin r × Fin k),
-      q.IsQF ∧ I.rel R = (q.subst toNumeric .leaf).toOrdered
+      q.IsQF ∧
+        I.rel R = (q.subst toNumeric fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered
 
 /-- The full-tuple interpretation defined by projection formulas with canonical numeric guards. -/
 def ofProjection
@@ -127,7 +160,7 @@ def ofProjection
 noncomputable def ofQFProjection
     (q : ∀ {r : ℕ}, L'.Relations r → ProjectionFormula qfNumericLanguage L (Fin r × Fin k)) :
     FullTupleInterpretation L L' k where
-  rel R := ((q R).subst toNumeric .leaf).toOrdered
+  rel R := ((q R).subst toNumeric fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered
 
 /-- The relation formulas of `ofProjection p`. -/
 @[simp]
@@ -141,7 +174,8 @@ theorem rel_ofProjection
 theorem rel_ofQFProjection
     (q : ∀ {r : ℕ}, L'.Relations r → ProjectionFormula qfNumericLanguage L (Fin r × Fin k))
     {r : ℕ} (R : L'.Relations r) :
-    (ofQFProjection q).rel R = ((q R).subst toNumeric .leaf).toOrdered := by
+    (ofQFProjection q).rel R =
+      ((q R).subst toNumeric fun l => .leaf (l.mapConst qfNumericConstToNumeric)).toOrdered := by
   dsimp only [ofQFProjection]
 
 /-- Projection formulas define a first-order projection. -/
@@ -161,7 +195,7 @@ theorem isQFProjection_ofQFProjection
 theorem IsQFProjection.isProjection {I : FullTupleInterpretation L L' k} (h : I.IsQFProjection) :
     I.IsProjection := fun R =>
   let ⟨q, _, hq⟩ := h R
-  ⟨q.subst toNumeric .leaf, hq⟩
+  ⟨q.subst toNumeric fun l => .leaf (l.mapConst qfNumericConstToNumeric), hq⟩
 
 /-- On `Fin n` with `2 ≤ n`, the relation formulas of `ofProjection p` hold exactly when the
 literal selected by the canonical numeric structure holds. -/
@@ -178,8 +212,10 @@ theorem realize_rel_ofQFProjection {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin 
     {r : ℕ} (R : L'.Relations r) (x : Fin r × Fin k → Fin n) :
     ((ofQFProjection q).rel R).Realize x ↔ ((q R).select x).Realize x := by
   rw [rel_ofQFProjection, ProjectionFormula.toOrdered, LHom.realize_onFormula,
-    ProjectionFormula.realize_subst toNumeric .leaf x x (fun g => realize_toNumeric_formula g x)
-      (fun l => ProjectionFormula.realize_toFormula_leaf l x),
+    ProjectionFormula.realize_subst toNumeric (fun l => .leaf (l.mapConst qfNumericConstToNumeric))
+      x x (fun g => realize_toNumeric_formula g x)
+      (fun l => (ProjectionFormula.realize_toFormula_leaf _ x).trans
+        (InputLiteral.realize_mapConst _ constantMap_qfNumericConstToNumeric l x)),
     ProjectionFormula.realize_toFormula]
 
 /-- On `Fin n` with `2 ≤ n`, the relation formulas of `ofQFProjection q` are realized by
@@ -193,11 +229,12 @@ theorem realize_rel_ofQFProjection_toFormula {n : ℕ} [Fact (2 ≤ n)] [L.Struc
 
 /-- **Each output bit is one input literal**
 [Immerman and Landau, Definition 3.6][ImmermanLandau1995]. For every output relation and every
-address, one literal of the input vocabulary, chosen before the input relations, has the truth
-value of the output bit under every interpretation of the input relations. -/
+address, one literal of the input vocabulary (with free-variable or numeric-constant arguments),
+chosen before the input relations, has the truth value of the output bit under every
+interpretation of the input relations. -/
 theorem IsProjection.exists_literal {I : FullTupleInterpretation L L' k} (h : I.IsProjection)
     {n : ℕ} [Fact (2 ≤ n)] {r : ℕ} (R : L'.Relations r) (x : Fin r × Fin k → Fin n) :
-    ∃ l : InputLiteral L (Fin r × Fin k),
+    ∃ l : InputLiteral numericLanguage L (Fin r × Fin k),
       ∀ _ : L.Structure (Fin n), (I.rel R).Realize x ↔ l.Realize x := by
   obtain ⟨p, hp⟩ := h R
   exact ⟨p.select x, fun _ => hp ▸ p.realize_toOrdered x⟩

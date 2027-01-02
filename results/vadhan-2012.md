@@ -6,20 +6,16 @@ Snapshot verified against `origin/main` commit `979cf21b13b7668c4f636d86fedee7f1
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 112 | 108 | 59 | 4 | 0 | 45 | 4 | 54.6% | 52.7% | 3.6% |
-| Theorem | 119 | 118 | 35 | 18 | 0 | 65 | 1 | 29.7% | 29.4% | 0.8% |
-| Lemma | 35 | 31 | 24 | 0 | 0 | 7 | 4 | 77.4% | 68.6% | 11.4% |
-| Exercise | 98 | 55 | 11 | 1 | 0 | 43 | 43 | 20.0% | 11.2% | 43.9% |
-| **Total** | **364** | **312** | **129** | **23** | **0** | **160** | **52** | **41.3%** | **35.4%** | **14.3%** |
+The [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=vadhan) computes
+coverage by kind from the item rows below. Update the rows here. The published totals reflect
+the latest site build.
 
 ### Rationale for non-reusable items
 
-Of the 364 numbered items across Chapters 2–8, **52 (14.3%)** are classified as **Not reusable** and excluded from the formalizable denominator (312 items):
+The following items are marked **Not reusable** and excluded from the formalizable denominator.
 
-1. **Unsolved Open Problems (36 items, classified under `Exercise`):** Vadhan explicitly numbers 36 `Open Problem` entries (e.g., `P = BPP`, `RL = L`, explicit optimal lossless expanders, explicit optimal extractors, derandomizing `#DNF`, explicit universal traversal sequences). Open conjectures are not proved theorems and cannot be formalized as library results.
-2. **Duplicate restatements, duplicate proof-exercises, Mathlib background reviews, and pedagogical examples (16 items):** Computational Problem 2.2 (trivial `f - g = 0` restatement of 2.1), Computational Problem 3.15 & Algorithm 3.16 (explicitly labeled rephrasings of 2.38 & 2.39), proof-exercises duplicating body theorems (`Ex. 2.1` = Lemma 2.4, `Ex. 2.3` = Fact 2.16, `Ex. 2.7` = Theorem 2.21, `Ex. 6.1` = Lemma 6.3/6.8, `Ex. 6.9` = Lemma 6.37), Mathlib linear-algebra reviews (Theorem 2.54 Spectral Theorem, Definition 4.32 tensor products, Remark 3.25 finite fields), proof-internal Claim 7.6, illustrative examples (Examples 3.6, 3.8), and recreational/model-sanity exercises (`Ex. 2.2`, `Ex. 5.7`).
+1. **Unsolved Open Problems (classified under `Exercise`):** Vadhan explicitly numbers 36 `Open Problem` entries (e.g., `P = BPP`, `RL = L`, explicit optimal lossless expanders, explicit optimal extractors, derandomizing `#DNF`, explicit universal traversal sequences). Open conjectures are not proved theorems and cannot be formalized as library results.
+2. **Duplicate restatements, duplicate proof-exercises, Mathlib background reviews, and pedagogical examples:** Computational Problem 2.2 (trivial `f - g = 0` restatement of 2.1), Computational Problem 3.15 & Algorithm 3.16 (explicitly labeled rephrasings of 2.38 & 2.39), proof-exercises duplicating body theorems (`Ex. 2.1` = Lemma 2.4, `Ex. 2.3` = Fact 2.16, `Ex. 2.7` = Theorem 2.21, `Ex. 6.1` = Lemma 6.3/6.8, `Ex. 6.9` = Lemma 6.37), Mathlib linear-algebra reviews (Theorem 2.54 Spectral Theorem, Definition 4.32 tensor products, Remark 3.25 finite fields), proof-internal Claim 7.6, illustrative examples (Examples 3.6, 3.8), and recreational/model-sanity exercises (`Ex. 2.2`, `Ex. 5.7`).
 
 ### Highlights of current `origin/main` coverage
 
@@ -32,6 +28,17 @@ Of the 364 numbered items across Chapters 2–8, **52 (14.3%)** are classified a
 Expository introduction outlining the survey, prerequisites, and notational conventions (printed pp. 2–9 / PDF pp. 5–12). Contains zero numbered definitions, theorems, lemmas, or exercises.
 
 ## Chapter 2: The Power of Randomness
+
+**Proposition 2.22 source check.** The independent agent `vadhan-222-source-check` compared the
+three declarations now linked in the
+[registry entry](../CslibFrontierResults/Entries/BPPErrorAmplification.lean) (library snapshot
+`7bcee7f990`) with the published PDF, pp. 17–23 (PDF pp. 20–26). The same language and
+worst-case polynomial-time verifier model are used throughout, with uniform fair bits split
+into independent blocks for repetitions. The quantifiers allow a different verifier for each
+exponent and take the inverse-gap polynomial to be positive. Lean uses natural-coefficient
+polynomials, allows the weak bound to start at a finite cutoff, and proves the equivalence in
+two stages rather than verifying the printed single-stage repetition count. The converse
+uses the admissible constant $q=6$, not equality for every positive $q$.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -56,7 +63,7 @@ Expository introduction outlining the survey, prerequisites, and notational conv
 | 2.19, Theorem 2.19 (Bipartite Perfect Matching is in RNC) | Theorem | 21 / 24 | **Not located.** Not located in `CslibFrontier/Computability/Complexity/` or `CslibFrontier/Probability/` on this snapshot. |
 | 2.20, Lemma 2.20 (Markov's Inequality) | Lemma | 22 / 25 | **Covered.** `Finset.card_filter_mul_le_sum` and `Finset.mul_card_filter_le_sum` in [Markov.lean](../CslibFrontier/Foundations/Data/Finset/Markov.lean) (and Mathlib `MeasureTheory.mul_meas_ge_le_lintegral₀`). |
 | 2.21, Theorem 2.21 (Chernoff / Hoeffding bound for average of [0,1] variables) | Theorem | 22 / 25 | **Covered.** `Cslib.Probability.HasBoundedDifferences.pi_abs_sub_mean_ge` in [BoundedDifferences.lean](../CslibFrontier/Probability/BoundedDifferences.lean) (additive Hoeffding `2 exp(-2 ε² t)` for `[0, 1]`-valued variables) and `Cslib.Probability.PMF.pi_sum_abs_sub_mean_ge_mul` in [Chernoff.lean](../CslibFrontier/Probability/Chernoff.lean). |
-| 2.22, Proposition 2.22 (BPP error amplification and robustness) | Theorem | 23 / 26 | **Partial.** `Cslib.Complexity.mem_BPP_iff_forall_decidesWithErrorExponent` and `Cslib.Complexity.PromiseProblem.SolvesWithBoundedError.repeatMajority` in [Amplification.lean](../CslibFrontier/Computability/Complexity/Classes/BPP/Amplification.lean) prove equivalence of `(1)` `BPP` and `(2)` error `2^{-p(n)}`; the `1/2 - 1/p(n)` weak-advantage equivalence `(3)` was not located as a standalone theorem. |
+| 2.22, Proposition 2.22 (BPP error amplification and robustness) | Theorem | 23 / 26 | **Covered.** [`Cslib.Complexity.mem_BPP_iff_forall_decidesWithErrorExponent`](../CslibFrontier/Computability/Complexity/Classes/BPP/Amplification.lean) equates `BPP` with attaining two-sided error at most $2^{-p(n)}$ for every polynomial $p$. [`Cslib.Complexity.BPPWithError_subset_BPP`](../CslibFrontier/Computability/Complexity/Classes/RelaxedError.lean) turns two-sided error at most $1/2-1/q(n)$ into `BPP` by taking the strict majority of $2q(n)^2$ independent trials. It even allows the bound to hold only at sufficiently large encoded input lengths. The converse is the constant polynomial $q=6$ in [`Cslib.Complexity.BPPWithError_eq_BPP`](../CslibFrontier/Computability/Complexity/Classes/RelaxedError.lean), since $1/2-1/6=1/3$. |
 | 2.23, Computational Problem 2.23 (Sampling / [+ε]-Approx Oracle Average) | Definition | 24 / 27 | **Not located.** Not located in `CslibFrontier/Computability/Complexity/` or `CslibFrontier/Probability/` on this snapshot. |
 | 2.24, Algorithm 2.24 ([+ε]-Approx Oracle Average) | Definition | 24 / 27 | **Not located.** Not located in `CslibFrontier/Computability/Complexity/` or `CslibFrontier/Probability/` on this snapshot. |
 | 2.25, Proposition 2.25 (Deterministic query lower bound 2^m / 2 for [+1/4]-Approx Oracle Average) | Theorem | 24 / 27 | **Not located.** Not located in `CslibFrontier/Computability/Complexity/` or `CslibFrontier/Probability/` on this snapshot. |

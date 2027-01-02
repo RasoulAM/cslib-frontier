@@ -32,14 +32,14 @@ and proves non-Hamiltonicity by reducing `grinberg_hamiltonian_face_identity` mo
 
 * `Cslib.Combinatorics.PlanarAndRotationSystems.grinberg46Graph`: E. J. Grinberg's `46`-vertex
   cubic planar graph on `Fin 46`.
-* `Cslib.Combinatorics.PlanarAndRotationSystems.grinberg46Rot`: explicit planar (`eulerGenus = 0`)
-  rotation system on `grinberg46Graph`.
+* `Cslib.Combinatorics.PlanarAndRotationSystems.grinberg46Rot`: explicit planar
+  (`orientableGenus = 0`) rotation system on `grinberg46Graph`.
 
 ## Main results
 
 * `PlanarAndRotationSystems.grinberg46_cubic_threeConnected_planar_not_hamiltonian`:
-  certifies connectedness, `3`-connectivity, `3`-regularity, `69` edges, `eulerGenus = 0`, `25`
-  faces (`21` pentagons, `3` octagons, `1` nonagon), `5`-colorability (via Heawood), and
+  certifies connectedness, `3`-connectivity, `3`-regularity, `69` edges, `orientableGenus = 0`,
+  `25` faces (`21` pentagons, `3` octagons, `1` nonagon), `5`-colorability (via Heawood), and
   non-Hamiltonicity (via Grinberg modulo `3`).
 
 ## Implementation notes
@@ -188,8 +188,8 @@ def grinberg46Graph : SimpleGraph (Fin 46) where
 @[no_expose] instance instDecidableRelGrinberg46GraphAdj : DecidableRel grinberg46Graph.Adj :=
   fun u v => inferInstanceAs (Decidable (v ∈ grinberg46Tbl u))
 
-/-- Explicit planar (`eulerGenus = 0`) combinatorial rotation system on `grinberg46Graph` with
-`25` faces (`21` pentagons, `3` octagons, and `1` nonagon). -/
+/-- Explicit planar (`orientableGenus = 0`, `eulerGenus = 0`) combinatorial rotation system on
+`grinberg46Graph` with `25` faces (`21` pentagons, `3` octagons, and `1` nonagon). -/
 def grinberg46Rot : GraphRotationSystem grinberg46Graph :=
   let hp := cubicTbl_props grinberg46Tbl grinberg46Tbl_valid
   rotOfNext (G := grinberg46Graph)
@@ -475,7 +475,7 @@ private lemma grinberg46_threeConnected (a b u v : Fin 46)
   exact (hux.trans (hcore_reach x y hxc hyc hxa hxb hya hyb)).trans hvy.symm
 
 /-- E. J. Grinberg's (1968) `46`-vertex graph is connected, `3`-connected, cubic (`degree = 3`),
-has `69` edges, is planar (`eulerGenus = 0`) with `25` faces (`21` pentagons, `3` octagons,
+has `69` edges, is planar (`orientableGenus = 0`) with `25` faces (`21` pentagons, `3` octagons,
 `1` nonagon), is `5`-colorable (via `heawood_planar_five_colorable`), and is NOT Hamiltonian
 (via `grinberg_hamiltonian_face_identity` modulo `3`). -/
 theorem grinberg46_cubic_threeConnected_planar_not_hamiltonian :
@@ -486,7 +486,7 @@ theorem grinberg46_cubic_threeConnected_planar_not_hamiltonian :
         ⟨u, ⟨hua, hub⟩⟩ ⟨v, ⟨hva, hvb⟩⟩) ∧
     (∀ v : Fin 46, grinberg46Graph.degree v = 3) ∧
     grinberg46Graph.edgeFinset.card = 69 ∧
-    eulerGenus grinberg46Rot = 0 ∧
+    orientableGenus grinberg46Rot = 0 ∧
     faceCount grinberg46Rot = 25 ∧
     ((dartFaceSet grinberg46Rot).filter fun O => O.card = 5).card = 21 ∧
     ((dartFaceSet grinberg46Rot).filter fun O => O.card = 8).card = 3 ∧
@@ -550,7 +550,7 @@ theorem grinberg46_cubic_threeConnected_planar_not_hamiltonian :
     rw [faceCount, hcov.orbit_count,
       isoCount_eq_zero_of_pos_degree grinberg46Graph fun u => hdeg u ▸ by decide]
     decide
-  have hg0 : eulerGenus grinberg46Rot = 0 := by
+  have hg0 : orientableGenus grinberg46Rot = 0 := by
     have heul := (euler_poincare_and_deleteEdge_laws grinberg46Rot).2.2.1
     rw [(rotationSystem_basic_and_bridge_laws grinberg46Graph).2.1.mpr hconn,
       Fintype.card_fin] at heul
@@ -589,6 +589,11 @@ theorem grinberg46_cubic_threeConnected_planar_not_hamiltonian :
   exact ⟨hconn, fun a b u v _ => grinberg46_threeConnected a b u v, hdeg, hE69, hg0, hF25,
     (hcov.card_filter_eq 5).trans (by decide), (hcov.card_filter_eq 8).trans (by decide), hf9,
     heawood_planar_five_colorable grinberg46Graph ⟨grinberg46Rot, hg0⟩, hnotHam⟩
+
+private example : orientableGenus grinberg46Rot = 0 ∧ eulerGenus grinberg46Rot = 0 := by
+  obtain ⟨_, _, _, _, hg0, _⟩ := grinberg46_cubic_threeConnected_planar_not_hamiltonian
+  obtain ⟨_, heg, _⟩ := euler_poincare_and_deleteEdge_laws grinberg46Rot
+  omega
 
 end Grinberg46
 

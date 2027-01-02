@@ -38,7 +38,7 @@ theorem contractibleSpace_insert_iUnion_range_of_paths
     ContractibleSpace ↥(insert a (⋃ i, range (p i))) := by
   classical
   let A := insert a (⋃ i, range (p i))
-  let center : ↥A := ⟨a, mem_insert a _⟩
+  let center : ↥A := ⟨a, mem_insert_self a _⟩
   let point (i : ι) (t : unitInterval) : ↥A :=
     ⟨p i t, mem_insert_of_mem _ (mem_iUnion.mpr ⟨i, mem_range_self t⟩)⟩
   have hpoint (i : ι) : point i 0 = center := Subtype.ext (p i).source

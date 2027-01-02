@@ -35,14 +35,20 @@ This module formalizes two components of quantum key distribution:
    *Security of Quantum Key Distribution*, PhD thesis, ETH Zurich, `arXiv:quant-ph/0512258v2`,
    Section 6.1.3, Definition 6.1.2 and Remark 6.1.3, printed p. 91 / PDF p. 93, and Section 6.4,
    Fig. 6.3 and Lemma 6.4.1, printed pp. 97-99 / PDF pp. 99-101):
-   composable correctness/secrecy composition (`qkd_composable_of_correct_secret`) and classical
+   composable correctness/secrecy composition (`qkd_composable_of_correct_secret` and the
+   `p_pass`-weighted abort-aware variant `qkd_composable_of_correct_secret_weighted`) and classical
    post-processing (error correction + privacy amplification) composable security
-   (`qkd_postProcessing_composable_security`) for normalized post-EC states conditioned on not
-   aborting, taking an explicit pre-EC smooth min-entropy bound `H_min^ε(X_A | E) ≥ h` and EC
-   correctness `IsQKDCorrect pAB ε_cor` as premises.
+   (`qkd_postProcessing_composable_security` and `qkd_postProcessing_composable_security_weighted`)
+   for normalized post-EC states conditioned on not aborting, taking as premises an explicit
+   post-EC, post-pass (pre-`ecLeak`) smooth min-entropy bound `H_min^ε(X_A | E)_{ρ|pass} ≥ h` on
+   the normalized conditional marginal `ρ_{X_A E | pass}` (not pre-EC/pre-abort smooth
+   min-entropy), deterministic one-way leakage `ecLeak : X → Fin (2 ^ leakEC)` of `X_A` (excluding
+   randomized, interactive, or `X_B`-dependent transcripts), and EC correctness
+   (`IsQKDCorrect pAB ε_cor` or `p_pass`-weighted `IsQKDCorrectWeighted p_pass pAB ε_cor`).
 
-The finite-key BB84 parameter-estimation bridge from empirical QBER to pre-EC smooth min-entropy
-(needed for an end-to-end `bb84_composable_security` theorem) is tracked in issue #18291.
+The finite-key BB84 parameter-estimation bridge from empirical QBER and pass probability `p_pass`
+to the post-pass smooth min-entropy bound `hent` (needed for an end-to-end
+`bb84_composable_security` theorem) is tracked in issue #18291.
 
 ## Main definitions
 
@@ -62,8 +68,13 @@ The finite-key BB84 parameter-estimation bridge from empirical QBER to pre-EC sm
   `Cslib.Crypto.Quantum.Information.qkdDisagreementProb`,
   `Cslib.Crypto.Quantum.Information.IsQKDCorrect`,
   `Cslib.Crypto.Quantum.Information.IsQKDSecret`,
-  `Cslib.Crypto.Quantum.Information.IsQKDComposableSecure`: Renner's composable correctness,
-  secrecy, and trace-distance QKD security definitions.
+  `Cslib.Crypto.Quantum.Information.IsQKDComposableSecure`,
+  `Cslib.Crypto.Quantum.Information.IsQKDCorrectWeighted`,
+  `Cslib.Crypto.Quantum.Information.IsQKDSecretWeighted`,
+  `Cslib.Crypto.Quantum.Information.IsQKDComposableSecureWeighted`: Renner's composable
+  correctness, secrecy, and trace-distance QKD security definitions for normalized non-aborting
+  states (no `p_pass = 1 - p_abort` factor or abort symbol `⊥`) together with their
+  `p_pass`-weighted abort-aware variants.
 * `Cslib.Crypto.Quantum.Information.paKeyPMF`,
   `Cslib.Crypto.Quantum.Information.paEveState`: post-error-correction and
   post-privacy-amplification key distribution and Eve's joint quantum–classical state
@@ -77,17 +88,24 @@ The finite-key BB84 parameter-estimation bridge from empirical QBER to pre-EC sm
   honest noiseless BB84 achieves `QBER = 0`.
 * `Cslib.Crypto.Quantum.Information.bb84_interceptResend_qber_eq_quarter`: negative attack
   witness showing that Eve's naive intercept-resend attack induces exact `QBER = 1 / 4`.
-* `Cslib.Crypto.Quantum.Information.qkd_composable_of_correct_secret`: Renner's composable
-  security composition (`ε_cor`-correctness + `ε_sec`-secrecy implies `(ε_cor + ε_sec)`-composable
-  security).
-* `Cslib.Crypto.Quantum.Information.qkd_postProcessing_composable_security`: Renner's
+* `Cslib.Crypto.Quantum.Information.qkd_composable_of_correct_secret`,
+  `Cslib.Crypto.Quantum.Information.qkd_composable_of_correct_secret_weighted`,
+  `Cslib.Crypto.Quantum.Information.isQKDComposableSecureWeighted_of_passProb_le`: Renner's
+  composable security composition (`ε_cor`-correctness + `ε_sec`-secrecy implies
+  `(ε_cor + ε_sec)`-composable security) for normalized and `p_pass`-weighted abort-aware states,
+  plus the small-`p_pass` trivial abort-branch bound.
+* `Cslib.Crypto.Quantum.Information.qkd_postProcessing_composable_security`,
+  `Cslib.Crypto.Quantum.Information.qkd_postProcessing_composable_security_weighted`: Renner's
   protocol-independent QKD post-processing (error correction + privacy amplification) composable
-  security theorem for normalized post-EC states conditioned on not aborting, combining EC
-  correctness `IsQKDCorrect pAB ε_cor`, an assumed pre-EC smooth min-entropy bound
-  `H_min^ε(X_A | E) ≥ h`, the EC leakage chain rule (`leakEC` bits), and the smooth Quantum
+  security theorems for normalized post-EC states conditioned on not aborting (and their
+  `p_pass`-weighted abort-aware corollary), combining EC correctness (`IsQKDCorrect pAB ε_cor` or
+  `IsQKDCorrectWeighted p_pass pAB ε_cor`), an assumed post-EC, post-pass (pre-`ecLeak`) smooth
+  min-entropy bound `H_min^ε(X_A | E)_{ρ|pass} ≥ h` on the normalized conditional marginal
+  `ρ_{X_A E | pass}`, deterministic one-way leakage `ecLeak : X → Fin (2 ^ leakEC)` of `X_A`
+  (excluding randomized, interactive, or `X_B`-dependent transcripts), and the smooth Quantum
   Leftover Hash Lemma to obtain composable security error
-  `≤ ε_cor + 2 * ε + (1 / 2) * √(2 ^ (m + leakEC - h))` (see #18291 for finite-key BB84 QBER
-  parameter estimation).
+  `≤ ε_cor + 2 * ε + (1 / 2) * √(2 ^ (m + leakEC - h))` (weighted by `p_pass` on the secrecy
+  term in the abort-aware corollary; see #18291 for finite-key BB84 QBER parameter estimation).
 
 ## References
 
@@ -374,27 +392,62 @@ theorem qkdIdealState_eq_blockDiagonal [Nonempty K] (q : PMF (K × K))
 @[expose] noncomputable def qkdDisagreementProb (q : PMF (K × K)) : ℝ :=
   ∑ ab : K × K, if ab.1 ≠ ab.2 then (q ab).toReal else 0
 
-/-- **ε-Correctness** of a QKD protocol (Renner 2005, Section 6.1.3, Remark 6.1.3, printed p. 91 /
-`arXiv:quant-ph/0512258v2` PDF p. 93): Alice and Bob output different keys with probability at most
-`ε_cor`. -/
+/-- **ε-Correctness** of a normalized, non-aborting QKD output state (Renner 2005, Section 6.1.3,
+Remark 6.1.3, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): Alice and Bob output different
+keys with probability at most `ε_cor`. Note that `q : PMF (K × K)` is normalized with no abort
+symbol `⊥` and no `p_pass = 1 - p_abort` weight; for aborting protocols use
+`IsQKDCorrectWeighted`. -/
 @[expose] def IsQKDCorrect (q : PMF (K × K)) (ε_cor : ℝ) : Prop :=
   qkdDisagreementProb q ≤ ε_cor
 
-/-- **ε-Secrecy** of a QKD protocol (Renner 2005, Section 6.1.3, Remark 6.1.3, printed p. 91 /
-`arXiv:quant-ph/0512258v2` PDF p. 93): Alice's key is within trace distance `ε_sec` of a uniform
-key independent of Eve's system. -/
+/-- **ε-Secrecy** of a normalized, non-aborting QKD output state (Renner 2005, Section 6.1.3,
+Remark 6.1.3, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): Alice's key is within trace
+distance `ε_sec` of a uniform key independent of Eve's system. Note that `(q, ρ)` is normalized
+with no abort symbol `⊥` and no `p_pass = 1 - p_abort` weight; for aborting protocols use
+`IsQKDSecretWeighted`. -/
 @[expose] def IsQKDSecret [Nonempty K] (q : PMF (K × K)) (ρ : K × K → Matrix ι ι ℂ)
     (ε_sec : ℝ) : Prop :=
   traceDistance (classicalQuantumState (q.map Prod.fst) (quantumMarginalGiven q ρ))
     (classicalQuantumState (PMF.uniformOfFintype K)
       (fun _ => partialTraceRight (classicalQuantumState q ρ))) ≤ ε_sec
 
-/-- **ε-Composable QKD Security** (Renner 2005, Section 6.1.3, Definition 6.1.2, printed p. 91 /
-`arXiv:quant-ph/0512258v2` PDF p. 93): the joint state of Alice's key, Bob's key, and Eve's
-register is within trace distance `ε` of the ideal state `ρ_E ⊗ τ_{K=K}`. -/
+/-- **ε-Composable QKD Security** of a normalized, non-aborting QKD output state (Renner 2005,
+Section 6.1.3, Definition 6.1.2, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): the joint
+state of Alice's key, Bob's key, and Eve's register is within trace distance `ε` of the ideal state
+`ρ_E ⊗ τ_{K=K}`. Note that `(q, ρ)` is normalized with no abort symbol `⊥` and no
+`p_pass = 1 - p_abort` weight; an aborting protocol cannot satisfy this unweighted predicate
+against a lucky eavesdropper with tiny `p_pass > 0`, so use `IsQKDComposableSecureWeighted`. -/
 @[expose] def IsQKDComposableSecure [Nonempty K] (q : PMF (K × K)) (ρ : K × K → Matrix ι ι ℂ)
     (ε : ℝ) : Prop :=
   traceDistance (qkdRealState q ρ) (qkdIdealState q ρ) ≤ ε
+
+/-- **`p_pass`-weighted `ε_cor`-Correctness** for an aborting QKD protocol (Renner 2005,
+Section 6.1.3, Remark 6.1.3, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): for pass
+probability `p_pass = 1 - p_abort` and normalized post-pass key distribution `q`, the joint
+probability of passing and outputting disagreeing keys satisfies
+`p_pass * Pr[K_A ≠ K_B | pass] ≤ ε_cor`. -/
+@[expose] def IsQKDCorrectWeighted (p_pass : ℝ) (q : PMF (K × K)) (ε_cor : ℝ) : Prop :=
+  p_pass * qkdDisagreementProb q ≤ ε_cor
+
+/-- **`p_pass`-weighted `ε_sec`-Secrecy** for an aborting QKD protocol (Renner 2005,
+Section 6.1.3, Remark 6.1.3, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): for pass
+probability `p_pass = 1 - p_abort` and normalized post-pass state `(q, ρ)`, the subnormalized
+trace distance between Alice's post-pass key state and the ideal uniform-key state is at most
+`ε_sec`. -/
+@[expose] def IsQKDSecretWeighted [Nonempty K] (p_pass : ℝ) (q : PMF (K × K))
+    (ρ : K × K → Matrix ι ι ℂ) (ε_sec : ℝ) : Prop :=
+  p_pass * traceDistance (classicalQuantumState (q.map Prod.fst) (quantumMarginalGiven q ρ))
+    (classicalQuantumState (PMF.uniformOfFintype K)
+      (fun _ => partialTraceRight (classicalQuantumState q ρ))) ≤ ε_sec
+
+/-- **`p_pass`-weighted `ε`-Composable QKD Security** for an aborting QKD protocol (Renner 2005,
+Section 6.1.3, Definition 6.1.2, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): when the
+real and ideal states match identically on the abort branch `⊥` (probability `1 - p_pass`) and
+carry normalized post-pass state `(q, ρ)` on the pass branch (probability `p_pass`), their total
+trace distance equals `p_pass * traceDistance (qkdRealState q ρ) (qkdIdealState q ρ) ≤ ε`. -/
+@[expose] def IsQKDComposableSecureWeighted [Nonempty K] (p_pass : ℝ) (q : PMF (K × K))
+    (ρ : K × K → Matrix ι ι ℂ) (ε : ℝ) : Prop :=
+  p_pass * traceDistance (qkdRealState q ρ) (qkdIdealState q ρ) ≤ ε
 
 /-- Exact trace distance between the real QKD state `ρ_{E, K_A, K_B}` and the hybrid state
 `ρ_{E, K_A, K_A}` equals the key disagreement probability `Pr[K_A ≠ K_B]`. -/
@@ -472,19 +525,81 @@ private theorem traceDistance_diagKeyState_qkdIdealState [Nonempty K] (q : PMF (
     (fun b _ hba => by simp only [Ne.symm hba, ite_false, traceDistance_self]) (by simp)]
   simp only [ite_true]
 
-/-- **Renner's composable QKD security composition** (Renner 2005, Section 6.1.3, Remark 6.1.3,
-printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93):
-`ε_cor`-correctness and `ε_sec`-secrecy together imply `(ε_cor + ε_sec)`-composable security. -/
-theorem qkd_composable_of_correct_secret [Nonempty K] (q : PMF (K × K))
-    {ρ : K × K → Matrix ι ι ℂ} (hρ : ∀ ab, IsDensityMatrix (ρ ab)) {ε_cor ε_sec : ℝ}
-    (hcor : IsQKDCorrect q ε_cor) (hsec : IsQKDSecret q ρ ε_sec) :
-    IsQKDComposableSecure q ρ (ε_cor + ε_sec) := by
-  unfold IsQKDComposableSecure
+/-- **`p_pass`-weighted composable QKD security composition** (abort-aware version of Renner 2005,
+Section 6.1.3, Remark 6.1.3, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93): for nonnegative
+pass probability `p_pass`, `p_pass`-weighted `ε_cor`-correctness and `ε_sec`-secrecy imply
+`p_pass`-weighted `(ε_cor + ε_sec)`-composable security. -/
+theorem qkd_composable_of_correct_secret_weighted [Nonempty K] {p_pass : ℝ}
+    (hp : 0 ≤ p_pass) (q : PMF (K × K)) {ρ : K × K → Matrix ι ι ℂ}
+    (hρ : ∀ ab, IsDensityMatrix (ρ ab)) {ε_cor ε_sec : ℝ}
+    (hcor : IsQKDCorrectWeighted p_pass q ε_cor) (hsec : IsQKDSecretWeighted p_pass q ρ ε_sec) :
+    IsQKDComposableSecureWeighted p_pass q ρ (ε_cor + ε_sec) := by
+  unfold IsQKDComposableSecureWeighted
   have htri := traceDistance_triangle (qkdRealState q ρ)
     (diagKeyState (q.map Prod.fst) (quantumMarginalGiven q ρ)) (qkdIdealState q ρ)
   rw [traceDistance_qkdRealState_diagKeyState q hρ,
     traceDistance_diagKeyState_qkdIdealState q ρ] at htri
-  exact htri.trans (add_le_add hcor hsec)
+  have hmul := mul_le_mul_of_nonneg_left htri hp
+  rw [mul_add] at hmul
+  exact hmul.trans (add_le_add hcor hsec)
+
+/-- **Renner's composable QKD security composition** for normalized, non-aborting states (Renner
+2005, Section 6.1.3, Remark 6.1.3, printed p. 91 / `arXiv:quant-ph/0512258v2` PDF p. 93):
+`ε_cor`-correctness and `ε_sec`-secrecy together imply `(ε_cor + ε_sec)`-composable security. For
+aborting protocols with pass probability `p_pass`, use
+`qkd_composable_of_correct_secret_weighted`. -/
+theorem qkd_composable_of_correct_secret [Nonempty K] (q : PMF (K × K))
+    {ρ : K × K → Matrix ι ι ℂ} (hρ : ∀ ab, IsDensityMatrix (ρ ab)) {ε_cor ε_sec : ℝ}
+    (hcor : IsQKDCorrect q ε_cor) (hsec : IsQKDSecret q ρ ε_sec) :
+    IsQKDComposableSecure q ρ (ε_cor + ε_sec) := by
+  have h := qkd_composable_of_correct_secret_weighted zero_le_one q hρ
+    (by simpa [IsQKDCorrectWeighted, IsQKDCorrect] using hcor)
+    (by simpa [IsQKDSecretWeighted, IsQKDSecret] using hsec)
+  simpa [IsQKDComposableSecureWeighted, IsQKDComposableSecure] using h
+
+omit [DecidableEq ι] in
+private theorem isDensityMatrix_qkdIdealState [Nonempty K] (q : PMF (K × K))
+    {ρ : K × K → Matrix ι ι ℂ} (hρ : ∀ ab, IsDensityMatrix (ρ ab)) :
+    IsDensityMatrix (qkdIdealState q ρ) := by
+  have heq : qkdIdealState q ρ =
+      classicalQuantumState ((PMF.uniformOfFintype K).map fun k => (k, k))
+        (fun _ => partialTraceRight (classicalQuantumState q ρ)) := by
+    rw [qkdIdealState_eq_blockDiagonal, classicalQuantumState]
+    congr 1
+    funext ⟨a, b⟩
+    by_cases hab : a = b
+    · subst hab
+      have hmap : ((PMF.uniformOfFintype K).map fun k => (k, k)) (a, a) =
+          PMF.uniformOfFintype K a := by
+        rw [PMF.map_apply, tsum_eq_single a]
+        · simp
+        · intro k hk
+          simp [hk.symm]
+      simp [hmap]
+    · have hmap : ((PMF.uniformOfFintype K).map fun k => (k, k)) (a, b) = 0 := by
+        rw [PMF.map_apply, tsum_eq_zero_iff.mpr]
+        intro k
+        have hne : (a, b) ≠ (k, k) := fun h =>
+          hab ((congrArg Prod.fst h).trans (congrArg Prod.snd h).symm)
+        simp [hne]
+      simp [hab, hmap]
+  rw [heq]
+  exact isDensityMatrix_classicalQuantumState _
+    fun _ => (isDensityMatrix_classicalQuantumState q hρ).partialTraceRight
+
+/-- **Small-pass-probability bound for aborting QKD protocols**: whenever `0 ≤ p_pass ≤ ε`, any
+normalized post-pass state `(q, ρ)` satisfies `IsQKDComposableSecureWeighted p_pass q ρ ε`
+(because trace distance between normalized density matrices is at most `1`), discharging the
+low-`p_pass` abort branch needed for #18291. -/
+theorem isQKDComposableSecureWeighted_of_passProb_le [Nonempty K] {p_pass ε : ℝ}
+    (hp : 0 ≤ p_pass) (hpε : p_pass ≤ ε) (q : PMF (K × K))
+    {ρ : K × K → Matrix ι ι ℂ} (hρ : ∀ ab, IsDensityMatrix (ρ ab)) :
+    IsQKDComposableSecureWeighted p_pass q ρ ε := by
+  unfold IsQKDComposableSecureWeighted
+  have hle1 : traceDistance (qkdRealState q ρ) (qkdIdealState q ρ) ≤ 1 :=
+    traceDistance_le_one (isDensityMatrix_classicalQuantumState q hρ)
+      (isDensityMatrix_qkdIdealState q hρ)
+  exact (mul_le_of_le_one_right hp hle1).trans hpε
 
 end ComposableQKD
 
@@ -566,17 +681,16 @@ theorem isDensityMatrix_paEveState [Fintype ι] [Fintype S] [DecidableEq S] [Fin
   exact ((hρ (xA, xB)).kronecker (isDensityMatrix_pureState (norm_ket _))).kronecker
     (isDensityMatrix_pureState (norm_ket _))
 
-/-- Privacy amplification preserves correctness: if `Pr[X_A ≠ X_B] ≤ ε_cor`, then
-`Pr[H s X_A ≠ H s X_B] ≤ ε_cor`. -/
-private theorem isQKDCorrect_paKeyPMF [Finite S] [Fintype X] [DecidableEq X] [Fintype Y]
-    [DecidableEq Y] (seed : PMF S) (H : S → X → Y) (pAB : PMF (X × X)) {ε_cor : ℝ}
-    (hcor : IsQKDCorrect pAB ε_cor) :
-    IsQKDCorrect (paKeyPMF seed H pAB) ε_cor := by
+/-- Privacy amplification does not increase key disagreement probability:
+`Pr[H s X_A ≠ H s X_B] ≤ Pr[X_A ≠ X_B]`. -/
+private theorem qkdDisagreementProb_paKeyPMF_le [Finite S] [Fintype X] [DecidableEq X] [Fintype Y]
+    [DecidableEq Y] (seed : PMF S) (H : S → X → Y) (pAB : PMF (X × X)) :
+    qkdDisagreementProb (paKeyPMF seed H pAB) ≤ qkdDisagreementProb pAB := by
   let _ := Fintype.ofFinite S
   have hscoreY : qkdDisagreementProb (paKeyPMF seed H pAB) =
       ∑ ab : Y × Y, (paKeyPMF seed H pAB ab).toReal * (if ab.1 ≠ ab.2 then 1 else 0) :=
     Finset.sum_congr rfl fun ab _ => by split_ifs <;> simp
-  rw [IsQKDCorrect, hscoreY, paKeyPMF_eq_bind, Cslib.Probability.PMF.sum_bind_mul]
+  rw [hscoreY, paKeyPMF_eq_bind, Cslib.Probability.PMF.sum_bind_mul]
   calc ∑ s : S, (seed s).toReal *
         ∑ kab : Y × Y, ((pAB.map fun (xA, xB) => (H s xA, H s xB)) kab).toReal *
           (if kab.1 ≠ kab.2 then (1 : ℝ) else 0)
@@ -595,7 +709,13 @@ private theorem isQKDCorrect_paKeyPMF [Finite S] [Fintype X] [DecidableEq X] [Fi
         · simp
     _ = qkdDisagreementProb pAB := by
         rw [← Finset.sum_mul, Cslib.Probability.PMF.sum_toReal seed, one_mul]
-    _ ≤ ε_cor := hcor
+
+/-- Privacy amplification preserves `p_pass`-weighted correctness. -/
+private theorem isQKDCorrectWeighted_paKeyPMF [Finite S] [Fintype X] [DecidableEq X] [Fintype Y]
+    [DecidableEq Y] {p_pass ε_cor : ℝ} (hp : 0 ≤ p_pass) (seed : PMF S) (H : S → X → Y)
+    (pAB : PMF (X × X)) (hcor : IsQKDCorrectWeighted p_pass pAB ε_cor) :
+    IsQKDCorrectWeighted p_pass (paKeyPMF seed H pAB) ε_cor :=
+  (mul_le_mul_of_nonneg_left (qkdDisagreementProb_paKeyPMF_le seed H pAB) hp).trans hcor
 
 private theorem kronecker_pureState_ket {α β : Type*} [DecidableEq β]
     (M : Matrix α α ℂ) (s : β) :
@@ -736,28 +856,28 @@ private theorem paIdealState_submatrix_eq_idealHashedCQState [Fintype S] [Decida
   simp only [idealHashedBlock, Pi.smul_apply, PMF.uniformOfFintype_apply, ENNReal.toReal_inv,
     ENNReal.toReal_natCast, smul_smul, mul_comm]
 
-/-- **Renner's Composable QKD Post-Processing Security Theorem** (Renner 2005, Section 6.4,
-Fig. 6.3 and Lemma 6.4.1, printed pp. 97-99 / `arXiv:quant-ph/0512258v2` PDF pp. 99-101):
-formalizes Renner's protocol-independent classical post-processing (error correction +
-privacy amplification) composable security reduction for normalized post-EC states conditioned on
-not aborting. Combining error-correction correctness `IsQKDCorrect pAB ε_cor`, an assumed pre-EC
-smooth min-entropy lower bound `h ≤ H_min^ε(X_A | E)`, classical EC leakage of `leakEC` bits
-(`ecLeak : X → Fin (2 ^ leakEC)`), and privacy amplification with a two-universal hash family
-`H : S → X → Y` (`|Y| = 2 ^ m`) yields composable QKD security with total trace-distance error at
-most `ε_cor + 2 * ε + (1 / 2) * √(2 ^ (m + leakEC - h))`.
-
-The finite-key BB84 parameter-estimation bridge from empirical QBER to `hent` (for end-to-end
-BB84 security) is tracked in issue #18291. -/
-theorem qkd_postProcessing_composable_security [Fintype ι] [DecidableEq ι] [Fintype S]
+/-- **`p_pass`-weighted Renner Composable QKD Post-Processing Security Theorem** (abort-aware
+corollary of Renner 2005, Section 6.4, Fig. 6.3 and Lemma 6.4.1, printed pp. 97-99 /
+`arXiv:quant-ph/0512258v2` PDF pp. 99-101, prepared for #18291): for nonnegative pass probability
+`p_pass = 1 - p_abort` and normalized post-EC, post-pass state `(pAB, ρ)`, combining
+`p_pass`-weighted EC correctness `IsQKDCorrectWeighted p_pass pAB ε_cor`, an assumed post-EC,
+post-pass (pre-`ecLeak`) smooth min-entropy bound `h ≤ H_min^ε(X_A | E)_{ρ|pass}` on the normalized
+conditional marginal `ρ_{X_A E | pass}` (not pre-EC/pre-abort smooth min-entropy), deterministic
+one-way leakage `ecLeak : X → Fin (2 ^ leakEC)` of `X_A` (excluding randomized, interactive, or
+`X_B`-dependent transcripts), and privacy amplification with a two-universal hash family
+`H : S → X → Y` (`|Y| = 2 ^ m`) yields `p_pass`-weighted composable security error at most
+`ε_cor + p_pass * (2 * ε + (1 / 2) * √(2 ^ (m + leakEC - h)))`. -/
+theorem qkd_postProcessing_composable_security_weighted [Fintype ι] [DecidableEq ι] [Fintype S]
     [DecidableEq S] [Fintype X] [DecidableEq X] [Fintype Y] [DecidableEq Y] [Nonempty Y]
     {m leakEC : ℕ} (hY : Fintype.card Y = 2 ^ m)
     {seed : PMF S} {H : S → X → Y} (hH : IsTwoUniversal seed H)
     (ecLeak : X → Fin (2 ^ leakEC)) (pAB : PMF (X × X)) {ρ : X × X → Matrix ι ι ℂ}
-    (hρ : ∀ ab, IsDensityMatrix (ρ ab)) {ε_cor ε h : ℝ} (hε : 0 ≤ ε)
-    (hcor : IsQKDCorrect pAB ε_cor)
+    (hρ : ∀ ab, IsDensityMatrix (ρ ab)) {p_pass ε_cor ε h : ℝ} (hp : 0 ≤ p_pass) (hε : 0 ≤ ε)
+    (hcor : IsQKDCorrectWeighted p_pass pAB ε_cor)
     (hent : h ≤ smoothMinEntropy ε (pAB.map Prod.fst) (quantumMarginalGiven pAB ρ)) :
-    IsQKDComposableSecure (paKeyPMF seed H pAB) (paEveState seed H ecLeak pAB ρ)
-      (ε_cor + 2 * ε + (1 / 2 : ℝ) * Real.sqrt ((2 : ℝ) ^ ((m : ℝ) + (leakEC : ℝ) - h))) := by
+    IsQKDComposableSecureWeighted p_pass (paKeyPMF seed H pAB) (paEveState seed H ecLeak pAB ρ)
+      (ε_cor + p_pass *
+        (2 * ε + (1 / 2 : ℝ) * Real.sqrt ((2 : ℝ) ^ ((m : ℝ) + (leakEC : ℝ) - h)))) := by
   have hmarg_dm := isDensityMatrix_quantumMarginalGiven pAB hρ
   have hchain : h - (leakEC : ℝ) ≤
       smoothMinEntropy ε (pAB.map Prod.fst) (leakState ecLeak (quantumMarginalGiven pAB ρ)) := by
@@ -778,10 +898,41 @@ theorem qkd_postProcessing_composable_security [Fintype ι] [DecidableEq ι] [Fi
         (m : ℝ) - smoothMinEntropy ε (pAB.map Prod.fst)
           (leakState ecLeak (quantumMarginalGiven pAB ρ)) ≤ (m : ℝ) + (leakEC : ℝ) - h))
     linarith
-  have hcomp := qkd_composable_of_correct_secret (paKeyPMF seed H pAB)
-    (isDensityMatrix_paEveState seed H ecLeak pAB hρ) (isQKDCorrect_paKeyPMF seed H pAB hcor)
-    hsec_pa
-  unfold IsQKDComposableSecure at hcomp ⊢
+  exact qkd_composable_of_correct_secret_weighted hp (paKeyPMF seed H pAB)
+    (isDensityMatrix_paEveState seed H ecLeak pAB hρ)
+    (isQKDCorrectWeighted_paKeyPMF hp seed H pAB hcor)
+    (mul_le_mul_of_nonneg_left hsec_pa hp)
+
+/-- **Renner's Composable QKD Post-Processing Security Theorem** (Renner 2005, Section 6.4,
+Fig. 6.3 and Lemma 6.4.1, printed pp. 97-99 / `arXiv:quant-ph/0512258v2` PDF pp. 99-101):
+formalizes Renner's protocol-independent classical post-processing (error correction +
+privacy amplification) composable security reduction for normalized, non-aborting post-EC states
+conditioned on not aborting (no `p_pass = 1 - p_abort` factor; for aborting protocols, use
+`qkd_postProcessing_composable_security_weighted`). Combining error-correction correctness
+`IsQKDCorrect pAB ε_cor`, an assumed post-EC, post-pass (pre-`ecLeak`) smooth min-entropy lower
+bound `h ≤ H_min^ε(X_A | E)_{ρ|pass}` on the normalized conditional marginal `ρ_{X_A E | pass}`
+(not pre-EC/pre-abort smooth min-entropy), deterministic one-way leakage
+`ecLeak : X → Fin (2 ^ leakEC)` of `X_A` (excluding randomized, interactive, or `X_B`-dependent
+transcripts), and privacy amplification with a two-universal hash family `H : S → X → Y`
+(`|Y| = 2 ^ m`) yields composable QKD security with total trace-distance error at most
+`ε_cor + 2 * ε + (1 / 2) * √(2 ^ (m + leakEC - h))`.
+
+The finite-key BB84 parameter-estimation bridge from empirical QBER and `p_pass` to `hent` (for
+end-to-end BB84 security) is tracked in issue #18291. -/
+theorem qkd_postProcessing_composable_security [Fintype ι] [DecidableEq ι] [Fintype S]
+    [DecidableEq S] [Fintype X] [DecidableEq X] [Fintype Y] [DecidableEq Y] [Nonempty Y]
+    {m leakEC : ℕ} (hY : Fintype.card Y = 2 ^ m)
+    {seed : PMF S} {H : S → X → Y} (hH : IsTwoUniversal seed H)
+    (ecLeak : X → Fin (2 ^ leakEC)) (pAB : PMF (X × X)) {ρ : X × X → Matrix ι ι ℂ}
+    (hρ : ∀ ab, IsDensityMatrix (ρ ab)) {ε_cor ε h : ℝ} (hε : 0 ≤ ε)
+    (hcor : IsQKDCorrect pAB ε_cor)
+    (hent : h ≤ smoothMinEntropy ε (pAB.map Prod.fst) (quantumMarginalGiven pAB ρ)) :
+    IsQKDComposableSecure (paKeyPMF seed H pAB) (paEveState seed H ecLeak pAB ρ)
+      (ε_cor + 2 * ε + (1 / 2 : ℝ) * Real.sqrt ((2 : ℝ) ^ ((m : ℝ) + (leakEC : ℝ) - h))) := by
+  have hsec := qkd_postProcessing_composable_security_weighted hY hH ecLeak pAB hρ zero_le_one hε
+    (by simpa [IsQKDCorrectWeighted, IsQKDCorrect] using hcor) hent
+  unfold IsQKDComposableSecureWeighted at hsec
+  unfold IsQKDComposableSecure
   linarith
 
 end QKDPostProcessing
@@ -858,5 +1009,177 @@ private example :
     rw [hpow, Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 1 / 8)]
     norm_num
   rwa [heval] at hsec
+
+/-- A deterministic agreeing pair `PMF.pure (x₀, x₀)` has zero key disagreement probability. -/
+private theorem qkdDisagreementProb_pure_diag {X : Type*} [Fintype X] [DecidableEq X] (x₀ : X) :
+    qkdDisagreementProb (PMF.pure (x₀, x₀)) = 0 := by
+  unfold qkdDisagreementProb
+  refine Finset.sum_eq_zero fun ⟨a, b⟩ _ => ?_
+  by_cases hab : a = b
+  · simp [hab]
+  · have hne : (a, b) ≠ (x₀, x₀) := fun h =>
+      hab ((congrArg Prod.fst h).trans (congrArg Prod.snd h).symm)
+    simp only [PMF.pure_apply, hab, ne_eq, not_false_eq_true, ↓reduceIte, hne, ENNReal.toReal_zero]
+
+/-- Exact trace distance `3 / 4` when conditioning on not aborting collapses `pAB` to a point mass
+`PMF.pure (x₀, x₀)` with a `4`-element output key space and trivial Eve state. -/
+private theorem traceDistance_pa_pure_eq_three_quarters {S X Y : Type*} [Fintype S]
+    [DecidableEq S] [Fintype X] [DecidableEq X] [Fintype Y] [DecidableEq Y] [Nonempty Y]
+    {leakEC : ℕ} (hY : Fintype.card Y = 4) (seed : PMF S) (H : S → X → Y)
+    (ecLeak : X → Fin (2 ^ leakEC)) (x₀ : X) :
+    let pAB : PMF (X × X) := PMF.pure (x₀, x₀)
+    let ρ : X × X → Matrix (Fin 2) (Fin 2) ℂ := fun _ => pureState (ket (0 : Fin 2))
+    traceDistance (qkdRealState (paKeyPMF seed H pAB) (paEveState seed H ecLeak pAB ρ))
+      (qkdIdealState (paKeyPMF seed H pAB) (paEveState seed H ecLeak pAB ρ)) = 3 / 4 := by
+  intro pAB ρ
+  let q := paKeyPMF seed H pAB
+  let ρE := paEveState seed H ecLeak pAB ρ
+  let D := diagKeyState (q.map Prod.fst) (quantumMarginalGiven q ρE)
+  let μ := leakState ecLeak (fun _ => pureState (ket (0 : Fin 2)))
+  have hρ : ∀ ab, IsDensityMatrix (ρ ab) :=
+    fun _ => isDensityMatrix_pureState (norm_ket (0 : Fin 2))
+  have hrd : traceDistance (qkdRealState q ρE) D = 0 := by
+    rw [traceDistance_qkdRealState_diagKeyState q (isDensityMatrix_paEveState seed H ecLeak pAB hρ)]
+    exact le_antisymm ((qkdDisagreementProb_paKeyPMF_le seed H pAB).trans_eq
+      (qkdDisagreementProb_pure_diag x₀))
+      (Finset.sum_nonneg fun _ _ => by split_ifs <;> positivity)
+  have hmarg : quantumMarginalGiven pAB ρ = fun _ => pureState (ket (0 : Fin 2)) := by
+    funext _
+    simp only [quantumMarginalGiven, partialTraceRight_classicalQuantumState, ρ, ← Finset.sum_smul,
+      Cslib.Probability.PMF.sum_toReal, one_smul]
+  have hσ_tn : (μ x₀).traceNorm = 1 := by
+    have hσ := isDensityMatrix_leakState ecLeak (fun _ => hρ (x₀, x₀)) x₀
+    rw [hσ.posSemidef.traceNorm_eq_trace_re, hσ.trace_eq_one, Complex.one_re]
+  rw [show traceDistance (qkdRealState q ρE) (qkdIdealState q ρE) =
+      traceDistance D (qkdIdealState q ρE) by
+      have h1 := traceDistance_triangle (qkdRealState q ρE) D (qkdIdealState q ρE)
+      have h2 := traceDistance_triangle D (qkdRealState q ρE) (qkdIdealState q ρE)
+      rw [traceDistance_comm D (qkdRealState q ρE)] at h2
+      linarith,
+    traceDistance_diagKeyState_qkdIdealState,
+    ← traceDistance_submatrix_equiv (Equiv.prodAssoc (Fin 2 × Fin (2 ^ leakEC)) S Y).symm,
+    paAliceState_submatrix_eq_hashedCQState, paIdealState_submatrix_eq_idealHashedCQState,
+    show pAB.map Prod.fst = PMF.pure x₀ by simp [pAB], hmarg, hashedCQState, idealHashedCQState,
+    traceDistance_blockDiagonal, Fintype.sum_prod_type]
+  have hblock (s : S) (y : Y) :
+      traceDistance (hashedBlock seed H (PMF.pure x₀) μ (s, y))
+        (idealHashedBlock (Y := Y) seed (PMF.pure x₀) μ (s, y)) =
+        (1 / 2 : ℝ) * (seed s).toReal * |(if H s x₀ = y then (1 : ℝ) else 0) - 1 / 4| := by
+    have hh : hashedBlock seed H (PMF.pure x₀) μ (s, y) =
+        ((seed s).toReal * if H s x₀ = y then (1 : ℝ) else 0) • μ x₀ := by
+      rw [hashedBlock, Finset.sum_filter, Finset.sum_eq_single x₀
+        (fun x _ hx => by simp [PMF.pure_apply, hx]) (by simp)]
+      by_cases hy : H s x₀ = y <;> simp [hy, PMF.pure_apply]
+    have hi : idealHashedBlock (Y := Y) seed (PMF.pure x₀) μ (s, y) =
+        ((seed s).toReal * (1 / 4 : ℝ)) • μ x₀ := by
+      rw [idealHashedBlock, partialTraceRight_classicalQuantumState,
+        Finset.sum_eq_single x₀ (fun x _ hx => by simp [PMF.pure_apply, hx]) (by simp)]
+      simp [hY, PMF.pure_apply, one_div]
+    rw [hh, hi, traceDistance, ← sub_smul, ← mul_sub, ← Complex.coe_smul, Matrix.traceNorm_smul,
+      Complex.norm_real, Real.norm_eq_abs, abs_mul, abs_of_nonneg ENNReal.toReal_nonneg, hσ_tn,
+      mul_one]
+    ring
+  calc ∑ s : S, ∑ y : Y, traceDistance (hashedBlock seed H (PMF.pure x₀) μ (s, y))
+        (idealHashedBlock (Y := Y) seed (PMF.pure x₀) μ (s, y))
+      = ∑ s : S, (3 / 4 : ℝ) * (seed s).toReal := Finset.sum_congr rfl fun s _ => by
+        simp_rw [hblock s]
+        rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ (H s x₀)),
+          Finset.sum_congr rfl (g := fun _ => (1 / 2 : ℝ) * (seed s).toReal * (1 / 4 : ℝ))
+            fun y hy => by simp [(Finset.mem_erase.mp hy).1.symm],
+          Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, hY]
+        simp only [ite_true, nsmul_eq_mul]
+        norm_num
+        ring
+    _ = 3 / 4 := by rw [← Finset.mul_sum, Cslib.Probability.PMF.sum_toReal seed, mul_one]
+
+/-- Negative abort-conditioning witness: when an aborting EC check collapses the normalized
+post-pass distribution to `pAB = PMF.pure (0, 0)`, post-pass `smoothMinEntropy 0` drops to `0`
+(even if pre-EC `X_A` was uniform on `10` bits), and unweighted `IsQKDComposableSecure` fails at
+tolerance `1 / 2` (exact trace distance `3 / 4`). -/
+private example :
+    let X := Fin 10 → ZMod 2
+    let S := Matrix (Fin 2) (Fin 10) (ZMod 2) × (Fin 2 → ZMod 2)
+    let seed : PMF S := PMF.uniformOfFintype S
+    let pAB : PMF (X × X) := PMF.pure (0, 0)
+    let ρ : X × X → Matrix (Fin 2) (Fin 2) ℂ := fun _ => pureState (ket (0 : Fin 2))
+    let ecLeak : X → Fin (2 ^ 2) := fun _ => 0
+    IsQKDCorrect pAB 0 ∧
+      smoothMinEntropy 0 (pAB.map Prod.fst) (quantumMarginalGiven pAB ρ) = 0 ∧
+      ¬ IsQKDComposableSecure (paKeyPMF seed affineHash pAB)
+          (paEveState seed affineHash ecLeak pAB ρ) (1 / 2) := by
+  intro X S seed pAB ρ ecLeak
+  let Y := Fin 2 → ZMod 2
+  have hcardY : Fintype.card Y = 4 := by
+    simp only [Y, Fintype.card_pi, ZMod.card, Finset.prod_const, Finset.card_univ, Fintype.card_fin]
+    norm_num
+  have hρ : ∀ ab, IsDensityMatrix (ρ ab) :=
+    fun _ => isDensityMatrix_pureState (norm_ket (0 : Fin 2))
+  have hcor : IsQKDCorrect pAB 0 := le_of_eq (qkdDisagreementProb_pure_diag (0 : X))
+  have hent0 : smoothMinEntropy 0 (pAB.map Prod.fst) (quantumMarginalGiven pAB ρ) = 0 := by
+    rw [smoothMinEntropy_zero _ (isDensityMatrix_quantumMarginalGiven pAB hρ)]
+    have hf : pAB.map Prod.fst = PMF.pure (0 : X) := by simp [pAB]
+    rw [hf, condMinEntropy_pure]
+    exact isDensityMatrix_quantumMarginalGiven pAB hρ
+  have htd := traceDistance_pa_pure_eq_three_quarters hcardY seed (affineHash : S → X → Y) ecLeak 0
+  refine ⟨hcor, hent0, ?_⟩
+  unfold IsQKDComposableSecure
+  linarith
+
+/-- Positive `p_pass`-weighted abort witness at `p_pass = 2 ^ (-10)` on the same collapsed post-pass
+state `pAB = PMF.pure (0, 0)`: exact weighted distance `3 / 4096`, small-`p_pass` abort-branch
+bound `1 / 1024` via `isQKDComposableSecureWeighted_of_passProb_le`, and post-processing corollary
+bound `1 / 512` via `qkd_postProcessing_composable_security_weighted` at `h = 0`. -/
+private example :
+    let X := Fin 10 → ZMod 2
+    let S := Matrix (Fin 2) (Fin 10) (ZMod 2) × (Fin 2 → ZMod 2)
+    let seed : PMF S := PMF.uniformOfFintype S
+    let pAB : PMF (X × X) := PMF.pure (0, 0)
+    let ρ : X × X → Matrix (Fin 2) (Fin 2) ℂ := fun _ => pureState (ket (0 : Fin 2))
+    let ecLeak : X → Fin (2 ^ 2) := fun _ => 0
+    let p_pass : ℝ := (2 : ℝ) ^ (-10 : ℤ)
+    IsQKDComposableSecureWeighted p_pass (paKeyPMF seed affineHash pAB)
+        (paEveState seed affineHash ecLeak pAB ρ) (3 / 4096) ∧
+      IsQKDComposableSecureWeighted p_pass (paKeyPMF seed affineHash pAB)
+        (paEveState seed affineHash ecLeak pAB ρ) (1 / 1024) ∧
+      IsQKDComposableSecureWeighted p_pass (paKeyPMF seed affineHash pAB)
+        (paEveState seed affineHash ecLeak pAB ρ) (1 / 512) := by
+  intro X S seed pAB ρ ecLeak p_pass
+  let Y := Fin 2 → ZMod 2
+  have : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  have hH : IsTwoUniversal seed (affineHash : S → X → Y) :=
+    (isPairwiseIndependentHash_affineHash (F := ZMod 2) (m := Fin 2) (n := Fin 10)).isTwoUniversal
+  have hcardY2 : Fintype.card Y = 2 ^ 2 := by
+    simp only [Y, Fintype.card_pi, ZMod.card, Finset.prod_const, Finset.card_univ, Fintype.card_fin]
+  have hρ : ∀ ab, IsDensityMatrix (ρ ab) :=
+    fun _ => isDensityMatrix_pureState (norm_ket (0 : Fin 2))
+  have hp_val : p_pass = 1 / 1024 := by
+    dsimp only [p_pass]
+    norm_num
+  have hp_nn : 0 ≤ p_pass := by
+    rw [hp_val]
+    norm_num
+  have htd := traceDistance_pa_pure_eq_three_quarters (by omega : Fintype.card Y = 4) seed
+    (affineHash : S → X → Y) ecLeak 0
+  have hcor : IsQKDCorrectWeighted p_pass pAB 0 := by
+    unfold IsQKDCorrectWeighted
+    rw [qkdDisagreementProb_pure_diag (0 : X), mul_zero]
+  have hent0 : (0 : ℝ) ≤ smoothMinEntropy 0 (pAB.map Prod.fst) (quantumMarginalGiven pAB ρ) := by
+    rw [smoothMinEntropy_zero _ (isDensityMatrix_quantumMarginalGiven pAB hρ)]
+    exact condMinEntropy_nonneg _ (isDensityMatrix_quantumMarginalGiven pAB hρ)
+  have hpp := qkd_postProcessing_composable_security_weighted (m := 2) (leakEC := 2) hcardY2 hH
+    ecLeak pAB hρ hp_nn le_rfl hcor hent0
+  have heval : 0 + p_pass *
+      (2 * 0 + (1 / 2 : ℝ) * Real.sqrt ((2 : ℝ) ^ (((2 : ℕ) : ℝ) + ((2 : ℕ) : ℝ) - 0))) =
+      1 / 512 := by
+    have hpow : (2 : ℝ) ^ (((2 : ℕ) : ℝ) + ((2 : ℕ) : ℝ) - 0) = (4 : ℝ) ^ 2 := by
+      rw [show ((2 : ℕ) : ℝ) + ((2 : ℕ) : ℝ) - 0 = ((4 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+      norm_num
+    rw [hpow, Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 4), hp_val]
+    norm_num
+  refine ⟨?_, isQKDComposableSecureWeighted_of_passProb_le hp_nn hp_val.le _
+    (isDensityMatrix_paEveState seed affineHash ecLeak pAB hρ), by rwa [heval] at hpp⟩
+  unfold IsQKDComposableSecureWeighted
+  rw [htd, hp_val]
+  norm_num
 
 end Cslib.Crypto.Quantum.Information

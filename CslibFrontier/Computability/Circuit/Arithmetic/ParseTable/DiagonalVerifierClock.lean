@@ -38,6 +38,13 @@ the layout, and a sixteenth covers `100000 * (wc + 1) ^ 4` times the advice term
   `wc ≥ 6`; below that there are at most `6` lanes, and the scaled advice term covers it, as it
   covers the advice part of the window bound and the copy.
 
+The same two clock premises place the memory map of `L` below the clock: tier 3 starts below
+`clock`, and the arena, charged with the window bound, ends below `2 * clock` past the sizes of
+the window and lane buffers (`diagonal_layout_bounds`). The window bound covers the actual
+windows: the charges of the window records of a vertex iteration, which
+`diagonal_orbit_windows_le` bounds, are at most `diagonalWindowBudget`
+(`diagonal_orbit_windows_le_budget`).
+
 ## Main definitions
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalWindowBudget`: the common bound
@@ -49,6 +56,10 @@ the layout, and a sixteenth covers `100000 * (wc + 1) ^ 4` times the advice term
   the admission and the directory check.
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonal_verifier_clock`: the clock bound
   in the shape of the premise `hClock` of `LocalGuardTail.completed_local_guard_job_column`.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonal_layout_bounds`: tier 3 and the
+  arena of the layout lie below the clock and the buffer sizes.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonal_orbit_windows_le_budget`: the
+  window charge of a vertex iteration is at most `diagonalWindowBudget`.
 -/
 
 public section
@@ -134,6 +145,18 @@ private theorem issue_numeric (baseMax haloMax wc deg qDir card digits : ℕ) :
     Nat.mul_succ card]
   omega
 
+/-- The arena takes at most `16` times the work, plus the window charge. -/
+private theorem arena_le_work (J E G Rc deg qDir baseMax haloMax wc card digits V step C
+    windows : ℕ) :
+    diagonalArenaBudget J E qDir Rc (diagonalSegmentOverhead baseMax wc card digits haloMax)
+        windows ≤
+      16 * diagonalWork J E G Rc deg qDir baseMax haloMax wc card digits V step C + windows := by
+  have := Nat.mul_left_comm J 12 _ ▸
+    Nat.mul_le_mul_left J (issue_numeric baseMax haloMax wc deg qDir card digits)
+  unfold diagonalArenaBudget diagonalWork
+  rw [Nat.mul_assoc 2 E]
+  omega
+
 /-- The tail, apart from `6` times its window charge and its entry test, takes at most `1000`
 times the work. -/
 private theorem diagonal_tail_clock_le
@@ -178,12 +201,7 @@ private theorem diagonal_tail_clock_le
     dsimp only [gather, diagonalGatherBudget]
     dsimp only [J, E] at hB hJ hout hEW hAll this ⊢
     omega
-  have hi : arena ≤ 20 * W + windows := by
-    have := Nat.mul_left_comm J 12 B ▸
-      Nat.mul_le_mul_left J (issue_numeric baseMax haloMax wc deg qDir card digits)
-    dsimp only [arena, diagonalArenaBudget, overhead]
-    rw [Nat.mul_assoc 2 E]
-    omega
+  have hi : arena ≤ 16 * W + windows := arena_le_work ..
   rw [Nat.mul_succ] at hK
   have hk₁ : (7 * digits + 9) * (card * J) ≤ 9 * W := by grind
   have hk₂ : card * (5 * J + 23) ≤ 28 * W := by grind
@@ -256,6 +274,21 @@ private theorem copy_clock_le (L : DiagonalLayout) (wc : ℕ) :
   simp only [Nat.add_mul, Nat.mul_add, Nat.mul_one, Nat.mul_assoc]
   omega
 
+/-- The work of a layout covers the volume `V * (wc + 1)`, the rows of column A, the arcs, the
+columns and the guard bits. -/
+private theorem layout_le_work (L : DiagonalLayout) (wc lanes baseMax haloMax digits step C : ℕ) :
+    L.Kcard * L.J + L.E + L.J + L.guardBits + lanes * 2 ^ lanes * (wc + 1) ≤
+      diagonalWork L.J L.E L.G L.Rc L.deg L.qDir baseMax haloMax wc L.Kcard digits
+        (lanes * 2 ^ lanes) step C := by
+  have hV := Nat.mul_le_mul_left (lanes * 2 ^ lanes) (by omega : wc + 1 ≤ step + C + wc + 1)
+  have hJ := Nat.mul_le_mul_left L.J (Nat.add_le_add
+    (Nat.le_mul_of_pos_right L.Kcard (Nat.succ_pos digits))
+    (Nat.le_mul_of_pos_right (L.deg + 1) (Nat.succ_pos L.qDir)))
+  rw [show L.guardBits = L.G + L.E * L.qDir + L.Rc from rfl,
+    show L.E = L.J * L.deg from Nat.mul_right_comm L.outB L.deg _, Nat.mul_comm L.Kcard]
+  simp only [diagonalWork, Nat.mul_add, Nat.mul_one] at hJ hV ⊢
+  omega
+
 /-- **The clock of the diagonal verifier.** Let a `DiagonalLayout` `L` have at least one output
 base and `2 ^ r` columns per base, with `r ≤ lanes ≤ wc + 1` for a number `lanes` of input lanes,
 and let `V = lanes * 2 ^ lanes`. Assume that the admission and the directory check take at most
@@ -283,19 +316,122 @@ theorem diagonal_verifier_clock (L : DiagonalLayout)
       7 * L.Rc + 59 →
     entryT + 1000 * (wc + 1) ^ 4 * W ≤ clock / 4 →
     100000 * (wc + 1) ^ 4 * ((6 * n + 144) * L.adviceLen) ≤ clock / 16 →
-    max (10 * (L.h + 2) + 3)
-      (PackedWords.ticks wc (NativeColumnGuess.words L.h) +
-        NativeColumnGuessCopy.ticks L.h L.copyLayout +
-        LocalGuardTail.tailClock digits L.Kcard L.J L.guardBits admT gather
-          (diagonalIssueBudget L.J arena) (LocalGuardTail.tallyClock L.Kcard L.J) entryT + 2) +
-      2 ≤ clock := by
+    NativeJobColumnSingleton.columnClock wc L.h L.copyLayout
+      (LocalGuardTail.tailClock digits L.Kcard L.J L.guardBits admT gather
+        (diagonalIssueBudget L.J arena) (LocalGuardTail.tallyClock L.Kcard L.J) entryT) ≤
+      clock := by
   intro V windows overhead arena gather W hadm hwork hadvice
-  have hv : V * (wc + 1) ≤ W := by
-    have := Nat.mul_le_mul_left V (by omega : wc + 1 ≤ step + C + wc + 1)
-    dsimp only [W, diagonalWork]
-    omega
+  have hv : V * (wc + 1) ≤ W := (Nat.le_add_left _ _).trans (layout_le_work ..)
   exact clock_arithmetic wc lanes n L.adviceLen L.h W entryT _ _ clock hh (Nat.le_add_left ..)
     hv (copy_clock_le L wc) (diagonal_tail_clock_le L.outB L.deg L.r lanes L.G L.Rc L.qDir baseMax
       haloMax wc L.Kcard digits step C admT windows entryT ho hr hh hadm) hwork hadvice
+
+/-- **The memory map of the diagonal verifier fits the clock.** Let a `DiagonalLayout` `L` have
+`lanes ≤ wc + 1` for a number `lanes` of input lanes, and let `V = lanes * 2 ^ lanes`. Assume that
+`1000 * (wc + 1) ^ 4` times the work `W = diagonalWork` of the layout is at most `clock / 4` and
+that `100000 * (wc + 1) ^ 4` times the advice term `(6 * n + 144) * adviceLen` is at most
+`clock / 16`, as in `diagonal_verifier_clock`. Then tier 3 starts at least `V * (wc + 1)` words
+below `clock`, and the arena, charged by `diagonalArenaBudget` with the window records charged by
+`diagonalWindowBudget`, ends at most at `L.winCap + L.laneCap + 2 * clock`, for the sizes
+`L.winCap` and `L.laneCap` of its window buffer and its lane buffer. -/
+theorem diagonal_layout_bounds (L : DiagonalLayout)
+    (wc lanes baseMax haloMax digits step C clock n : ℕ)
+    (hh : lanes ≤ wc + 1) :
+    let V := lanes * 2 ^ lanes
+    let windows := diagonalWindowBudget wc lanes n L.adviceLen L.h
+    let arena := diagonalArenaBudget L.J L.E L.qDir L.Rc
+      (diagonalSegmentOverhead baseMax wc L.Kcard digits haloMax) windows
+    let W := diagonalWork L.J L.E L.G L.Rc L.deg L.qDir baseMax haloMax wc L.Kcard digits V step C
+    1000 * (wc + 1) ^ 4 * W ≤ clock / 4 →
+    100000 * (wc + 1) ^ 4 * ((6 * n + 144) * L.adviceLen) ≤ clock / 16 →
+    L.tier3Base + V * (wc + 1) ≤ clock ∧
+      L.arenaBase + arena ≤ L.winCap + L.laneCap + 2 * clock := by
+  intro V windows arena W hwork hadvice
+  have hW : L.Kcard * L.J + L.E + L.J + L.guardBits + V * (wc + 1) ≤ W := layout_le_work ..
+  have hA : arena ≤ 16 * W + windows := arena_le_work ..
+  have hc := clock_arithmetic wc lanes n L.adviceLen L.h W 0 arena 0 clock hh
+    (Nat.le_add_left ..) ((Nat.le_add_left _ _).trans hW) (Nat.zero_le _) (by omega)
+    ((Nat.zero_add _).trans_le hwork) hadvice
+  clear_value V windows arena W
+  have hw : 1000 * W ≤ 1000 * (wc + 1) ^ 4 * W :=
+    Nat.mul_le_mul_right W (Nat.le_mul_of_pos_right 1000 (by positivity))
+  have ha : L.adviceLen ≤ 100000 * (wc + 1) ^ 4 * ((6 * n + 144) * L.adviceLen) :=
+    (Nat.le_mul_of_pos_left _ (by omega)).trans (Nat.le_mul_of_pos_left _ (by positivity))
+  have hq : L.h + 2 ≤ L.adviceLen := Nat.le_add_left ..
+  simp only [DiagonalLayout.arenaBase, DiagonalLayout.recsBase, DiagonalLayout.laneBuf,
+    DiagonalLayout.winBuf, DiagonalLayout.tier3Base, DiagonalLayout.startBase,
+    DiagonalLayout.widthBase, DiagonalLayout.cBBase, DiagonalLayout.cABase, DiagonalLayout.mBase,
+    DiagonalLayout.dest, NativeColumnGuess.words] at hc ⊢
+  omega
+
+/-- The window charge of `diagonal_orbit_windows_le`, for `0 < k ≤ 1000 * (wc + 1) ^ 2 * h`, is
+within the window budget: the `(k - 1) * 2 ^ h` entries without a window go into the volume
+term. -/
+private theorem window_charge_le_budget {wc h k n a q : ℕ} (hk0 : 0 < k)
+    (hk : k ≤ 1000 * (wc + 1) ^ 2 * h) :
+    (wc + 1) * ((2968 * (wc + 1) + 3372) * 2 ^ h + 562 * (n + 1) * a + 149 * q) +
+      (k - 1) * 2 ^ h * 28 ≤ diagonalWindowBudget wc h n a q := by
+  have hh : 0 < h := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hk; omega
+  have hu : wc + 1 ≤ (wc + 1) ^ 2 := Nat.le_self_pow two_ne_zero _
+  have hP : 2 ^ h ≤ h * 2 ^ h := Nat.le_mul_of_pos_left _ hh
+  have hk' : (k - 1) * 2 ^ h ≤ 1000 * ((wc + 1) ^ 2 * (h * 2 ^ h)) :=
+    (Nat.mul_le_mul_right (2 ^ h) (by omega : k - 1 ≤ 1000 * (wc + 1) ^ 2 * h)).trans_eq
+      (by ring)
+  have hA : 562 * (n + 1) * a ≤ 10000 * ((6 * n + 144) * a) := by
+    rw [← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right _ (by omega)
+  unfold diagonalWindowBudget
+  linarith [Nat.mul_le_mul hu hP, Nat.mul_le_mul_left ((wc + 1) ^ 2) hP, Nat.mul_le_mul hu hA,
+    Nat.mul_le_mul_right q hu, Nat.zero_le ((wc + 1) ^ 2 * (h * 2 ^ h)),
+    Nat.zero_le ((wc + 1) ^ 2 * q)]
+
+section Windows
+
+open Cslib.WordRAM.RegisterTrace.Compiler Cslib.WordRAM.RegisterTrace.Jobs
+open Cslib.WordRAM.Probe.NativeTraceCheck Cslib.Circuits.Arithmetic.ParseTable.RecordWords
+open Cslib.Circuits.Frontier.ShrinkPacking BlockTables
+
+/-- **The windows of a vertex iteration fit the window budget.** Under the premises of
+`diagonal_orbit_windows_le`, for a level with at most `1000 * (wc + 1) ^ 2 * h` cursors, where
+`h = T.inputLanes r depth`, the charges `diagonalWindowCost d pref` of the entries of
+`orbitLocalJobLane` at all terminal positions sum to at most the window bound
+`diagonalWindowBudget wc h n adviceV.length qSpan` that `diagonal_verifier_clock` charges, for
+`qSpan = counterSpan (n * 2) sz n` query literals. -/
+theorem diagonal_orbit_windows_le_budget {K D : Type} [CommSemiring K] [Fintype D]
+    [DecidableEq D] {T : BlockTables K D} {v : T.Valid} {card : ℕ} (scalar : Fin card → K)
+    {r depth k : ℕ} {L : Level k (2 ^ T.degrees.headD T.port) (T.inputLanes r depth)}
+    {N : L.Network K} {I : Type}
+    {F : I → Level (T.outputBases depth k) (2 ^ T.degrees.headD T.port) r}
+    {M : (i : I) → (F i).Network K} {paths : (i : I) → VertexIteration T r depth L (F i)}
+    {dec : SelectionDecoder (T.IterationTape r depth k) I}
+    (fixed : ∀ i, (paths i).MatchesGridWords T v N (M i) (dec.write i))
+    (emit : EventOutput.Family) (addr : PublicWiring.AddressFamily)
+    (sel : PublicWiring.SelectFamily) (cmp : RowAdjacency.Family)
+    (family : PublicControl.Family) (alu : ExactArithmetic.Family)
+    {rV : ℕ} (w n t : ℕ) (p : List (Instruction .exact rV)) (pc : ℕ)
+    (origStartRow : List ℕ) (adviceV : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (dst : Fin 23) (headLen R wc sz low clock mLit : ℕ) (ν : Param (n * 2) sz n →₀ ℕ) (j : I)
+    {d pref : ℕ} (hk : k ≤ 1000 * (wc + 1) ^ 2 * T.inputLanes r depth) (hlow : 2 ^ low ≤ t + 2)
+    (hr : rV ≤ wc) (hd : d ≤ wc + 1)
+    (hf : pref ≤ (freeWindowConstPrefix w n t pc origStartRow adviceV.length R sz wc).length)
+    (hwin : ∀ ℓ : Fin (2 ^ T.inputLanes r depth), DiagonalWindowSizes rV wc
+      (freeWindowForLane emit addr sel cmp family alu w n t p pc dst origStartRow adviceV headLen
+        R wc sz (T.inputLanes r depth) low clock mLit ν ℓ)) :
+    (∑ x : NumberedPosition (T.outputBases depth k) r,
+      ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu w n t p pc origStartRow
+        adviceV dst headLen R wc sz low clock mLit ν (paths j).layouts x).windowParams.map
+          (diagonalWindowCost d pref)).sum) ≤
+      diagonalWindowBudget wc (T.inputLanes r depth) n adviceV.length
+        (counterSpan (n * 2) sz n) := by
+  rcases Nat.eq_zero_or_pos k with rfl | hk0
+  · have : IsEmpty (Fin (T.outputBases depth 0)) := by
+      rw [T.outputBases_eq_mul_pow, Nat.zero_mul]
+      infer_instance
+    simp
+  exact (diagonal_orbit_windows_le scalar fixed emit addr sel cmp family alu w n t p pc
+    origStartRow adviceV dst headLen R wc sz low clock mLit ν j hlow hr hd hf hwin).trans
+    (window_charge_le_budget hk0 hk)
+
+end Windows
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob

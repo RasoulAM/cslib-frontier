@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.CircuitBootstrap
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -120,17 +121,6 @@ open Cslib Cslib.Negacyclic Cslib.Crypto.RLWE
 @[expose] def negacyclicHi (d q : ℕ) (f : ZMod (2 * d) → ZMod q) (x : ZMod (2 * d)) : ZMod q :=
   if x.val < d then -f (x + (d : ZMod (2 * d))) else f x
 
-private theorem val_add_half {d : ℕ} [NeZero d] (k : ZMod (2 * d)) :
-    (k + (d : ZMod (2 * d))).val = if k.val < d then k.val + d else k.val - d := by
-  have hd : 0 < d := NeZero.pos d
-  have : NeZero (2 * d) := ⟨by omega⟩
-  have hk : k.val < 2 * d := ZMod.val_lt k
-  rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
-  split_ifs with h
-  · exact Nat.mod_eq_of_lt (by omega)
-  · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-
 private theorem add_half_twice {d : ℕ} (k : ZMod (2 * d)) :
     k + (d : ZMod (2 * d)) + (d : ZMod (2 * d)) = k := by
   rw [add_assoc, ← two_mul,
@@ -144,7 +134,7 @@ theorem isNegacyclicLUT_negacyclicLo {d q : ℕ} [NeZero d] (f : ZMod (2 * d) �
   have hd : 0 < d := NeZero.pos d
   have : NeZero (2 * d) := ⟨by omega⟩
   have hk : k.val < 2 * d := ZMod.val_lt k
-  rw [val_add_half, add_half_twice]
+  rw [Cslib.ForMathlib.ZMod.val_add_half, add_half_twice]
   by_cases h : k.val < d
   · simp [h, show ¬ k.val + d < d by omega]
   · simp [h, show k.val - d < d by omega]
@@ -157,7 +147,7 @@ theorem isNegacyclicLUT_negacyclicHi {d q : ℕ} [NeZero d] (f : ZMod (2 * d) �
   have hd : 0 < d := NeZero.pos d
   have : NeZero (2 * d) := ⟨by omega⟩
   have hk : k.val < 2 * d := ZMod.val_lt k
-  rw [val_add_half, add_half_twice]
+  rw [Cslib.ForMathlib.ZMod.val_add_half, add_half_twice]
   by_cases h : k.val < d
   · simp [h, show ¬ k.val + d < d by omega]
   · simp [h, show k.val - d < d by omega]

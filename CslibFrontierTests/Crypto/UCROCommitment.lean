@@ -1984,7 +1984,7 @@ theorem roExecCut_feedbackEnv_separation (C : Finset (Fin 2)) :
       ((.inr (.inl (.commitMsg (some (2 ^ bound p)))) : ROCommitRoutedR), s) (by
         simp only [p, s, roCommitSim, StateT.run, Finset.notMem_empty, ↓reduceIte,
           ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure]
-        exact Set.mem_singleton _)
+        exact Set.mem_singleton_self _)
     have hlen := length_encNat_two_pow (bound p)
     change (true :: false :: true :: false :: true :: encNat (2 ^ bound p)).length ≤ bound p
       at hle

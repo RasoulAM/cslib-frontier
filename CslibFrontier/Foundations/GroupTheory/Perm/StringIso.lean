@@ -1124,7 +1124,7 @@ theorem branchSubgroup_append_singleton (τ₀ : Perm Ω) (cs : List (PermCoset 
        fun _ hpc => (List.mem_append.1 hpc).elim
         (fun h => Subgroup.mem_sup_left (Subgroup.mem_sup_left (hmemR h)))
         fun h => List.mem_singleton.1 h ▸
-          Subgroup.mem_sup_right (Subgroup.subset_closure (Set.mem_singleton _))⟩)
+          Subgroup.mem_sup_right (Subgroup.subset_closure (Set.mem_singleton_self _))⟩)
     (sup_le (sup_le (branchSubgroup_le_iff.2
         ⟨fun _ h _ hg => hmemG (List.mem_append_left _ h) hg,
          fun _ h => hmemR (List.mem_append_left _ h)⟩)
@@ -1375,7 +1375,7 @@ theorem iso_one_eq_of_restrict (hW : IsInvariant G W) (e : α ≃ W) {x y : Ω �
     · rintro ⟨l, hl, hlL, rfl⟩
       exact ⟨⟨l, hl⟩, hlL, rfl⟩
   have hH' : H' = (Subgroup.closure LG).map ρ := by
-    rw [MonoidHom.map_closure, himg, hL]
+    rw [Subgroup.map_closure, himg, hL]
   have hsub : G.subtype '' LG = L := by
     ext g
     constructor
@@ -1384,7 +1384,7 @@ theorem iso_one_eq_of_restrict (hW : IsInvariant G W) (e : α ≃ W) {x y : Ω �
     · intro hg
       exact ⟨⟨g, hLG hg⟩, hg, rfl⟩
   have hS : (H'.comap ρ).map G.subtype = Subgroup.closure L ⊔ pointwiseStab G W := by
-    rw [hH', Subgroup.comap_map_eq, Subgroup.map_sup, MonoidHom.map_closure, hsub,
+    rw [hH', Subgroup.comap_map_eq, Subgroup.map_sup, Subgroup.map_closure, hsub,
       map_ker_restrictHom]
   rw [← hS]
   ext g

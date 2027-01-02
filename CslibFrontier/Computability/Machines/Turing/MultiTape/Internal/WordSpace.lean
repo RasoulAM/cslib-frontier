@@ -33,7 +33,7 @@ theorem exists_writeWork {f : α → β}
     (hf : ComputableInSpaceWithOutput f encIn encOut fun a => (encIn a).length) :
     ∃ minTapes, ∀ K ≥ minTapes, ∀ V O : Fin K, V ≠ O →
       ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State) (time : α → ℕ) (c : ℕ),
-        ∀ a, TransformsTapes tm
+        ∀ a, TransformsInSpace tm
           (fun _ ws => ws = Function.update (fun _ => []) V (encIn a))
           (fun _ ws ws' e => ws' = Function.update ws O (encOut (f a)) ∧ e = [])
           (time a) (c * ((encIn a).length + 1)) := by
@@ -54,7 +54,7 @@ theorem exists_emitWork {f : α → List Bool}
     (hf : ComputableInSpaceWithOutput f encIn encBits fun a => (encIn a).length) :
     ∃ minTapes, ∀ K ≥ minTapes, ∀ V : Fin K,
       ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State) (time : α → ℕ) (c : ℕ),
-        ∀ a, TransformsTapes tm
+        ∀ a, TransformsInSpace tm
           (fun _ ws => ws = Function.update (fun _ => []) V (encIn a))
           (fun _ ws ws' e => ws' = ws ∧ e = f a) (time a) (c * ((encIn a).length + 1)) := by
   obtain ⟨T, hT⟩ := hf.exists_inO

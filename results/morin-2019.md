@@ -2,7 +2,7 @@
 
 Pat Morin, *Open Data Structures*, bibliography key `Morin2019ODS`. This audit paraphrases text from the [Open Data Structures project](https://opendatastructures.org/) under [CC BY 2.5 Canada](https://creativecommons.org/licenses/by/2.5/ca/). Each item links to the statement in the [pinned LaTeX source](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex). No program listings are reproduced.
 
-**Scope.** All 75 numbered results were checked firsthand against the December 8, 2019 source revision. Chapter 1 contains no numbered result. The inventory includes 43 theorems, 26 lemmas, five properties and one corollary. The [exercise audit](morin-2019-exercises.md) covers all 170 active exercise environments, including edition-specific prompts. Java Lemma 2.3 belongs to a non-pseudocode section. The [master file](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/ods.tex) orders the chapters and gives each kind its own counter, reset by chapter. A dash denotes an unlabeled environment. The sets of printed result and exercise numbers were checked against the published Java (0.1G) and pseudocode (0.1Gβ) editions. Java has all 75 numbered results. Pseudocode has 74. [Published ArrayStack section](https://opendatastructures.org/ods-python/2_1_ArrayStack_Fast_Stack_O.html) · [Published B-tree chapter](https://opendatastructures.org/newhtml/ods/latex/btree.html)
+**Scope.** Every numbered result was checked firsthand against the December 8, 2019 source revision. Chapter 1 contains no numbered result. The inventory covers every theorem, lemma, property and corollary. The [exercise audit](morin-2019-exercises.md) covers every active exercise environment, including edition-specific prompts. The [master file](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/ods.tex) orders the chapters and gives each kind its own counter, reset by chapter. A dash denotes an unlabeled environment. The sets of printed result and exercise numbers were checked against the published Java (0.1G) and pseudocode (0.1Gβ) editions. Java supplies the complete numbered-result inventory; the pseudocode edition omits Java Lemma 2.3, which belongs to a non-pseudocode section. [Published ArrayStack section](https://opendatastructures.org/ods-python/2_1_ArrayStack_Fast_Stack_O.html) · [Published B-tree chapter](https://opendatastructures.org/newhtml/ods/latex/btree.html)
 
 **Library snapshots.** The original numbered audit used cslib-frontier at `6644902ef4166226827cddad6a26ee735fa6bca5`, with targeted checks of the [pinned dependencies](../lake-manifest.json). Covered means the entire endpoint is present, possibly by a stated specialization or reversible change of representation. Partial means an identified declaration supplies part of the statement. Missing means the search found no corresponding result. Negative findings are limited to this inspection. The mappings were not elaborated and no Lean build or registry change was made.
 
@@ -10,45 +10,14 @@ Pat Morin, *Open Data Structures*, bibliography key `Morin2019ODS`. This audit p
 
 ## Numbered results by chapter
 
-| Chapter | Covered | Partial | Missing |
-|---|---:|---:|---:|
-| 1. Introduction | 0 | 0 | 0 |
-| 2. Array-Based Lists | 0 | 4 | 4 |
-| 3. Linked Lists | 0 | 2 | 2 |
-| 4. Skiplists | 0 | 1 | 8 |
-| 5. Hash Tables | 5 | 4 | 1 |
-| 6. Binary Trees | 0 | 1 | 0 |
-| 7. Random Binary Search Trees | 0 | 0 | 4 |
-| 8. Scapegoat Trees | 0 | 0 | 4 |
-| 9. Red-Black Trees | 2 | 2 | 5 |
-| 10. Heaps | 0 | 2 | 2 |
-| 11. Sorting Algorithms | 3 | 6 | 1 |
-| 12. Graphs | 0 | 5 | 0 |
-| 13. Data Structures for Integers | 0 | 1 | 3 |
-| 14. External Memory Searching | 0 | 2 | 1 |
-| **Total** | **10** | **30** | **35** |
+The dispositions live in the item rows below. [Derive this narrower breakdown from those rows](README.md#numbered-result-counts-by-chapter).
 
 ## Full inventory by chapter
 
-The table includes algorithms, definitions, prose claims, numbered results and exercises. A routine example or trace counts under **Not reusable**. A row whose primary obstacle is the printed specification counts under **Source issue**. The viewer excludes the 46 routine items from its coverage denominator, leaving 552 of the 598 entries. It groups algorithms under Definition and unnumbered claims under Lemma. The preceding table counts only the 75 numbered results.
-
-| Chapter | Covered | Partial | Missing | Not reusable | Source issue | Total |
-|---|---:|---:|---:|---:|---:|---:|
-| 1. Introduction | 10 | 10 | 5 | 7 | 0 | 32 |
-| 2. Array-Based Lists | 2 | 13 | 60 | 2 | 1 | 78 |
-| 3. Linked Lists | 0 | 12 | 37 | 3 | 1 | 53 |
-| 4. Skiplists | 0 | 1 | 37 | 5 | 0 | 43 |
-| 5. Hash Tables | 12 | 21 | 12 | 5 | 1 | 51 |
-| 6. Binary Trees | 6 | 16 | 20 | 2 | 0 | 44 |
-| 7. Random Binary Search Trees | 3 | 6 | 24 | 2 | 1 | 36 |
-| 8. Scapegoat Trees | 0 | 0 | 24 | 2 | 0 | 26 |
-| 9. Red-Black Trees | 3 | 10 | 29 | 5 | 1 | 48 |
-| 10. Heaps | 6 | 7 | 17 | 4 | 0 | 34 |
-| 11. Sorting Algorithms | 9 | 20 | 12 | 3 | 1 | 45 |
-| 12. Graphs | 3 | 22 | 14 | 3 | 1 | 43 |
-| 13. Data Structures for Integers | 0 | 6 | 19 | 0 | 1 | 26 |
-| 14. External Memory Searching | 1 | 21 | 14 | 3 | 0 | 39 |
-| **Total** | 55 | 165 | 324 | 46 | 8 | 598 |
+The [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=ods) groups the item rows and
+[exercises](morin-2019-exercises.md) by chapter. It groups algorithms under Definition and
+unnumbered claims under Lemma. Routine examples and traces (**Not reusable**) are excluded
+from the denominator. A problem with the printed specification counts as a **Source issue**.
 
 ## Chapter 1. Introduction
 
@@ -478,7 +447,7 @@ Chapter 1 supplies the contracts used to classify later results. Its two perform
 | [Theorem 11.3](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L272) | `thm:quicksort` | Quicksort takes expected $O(n \log n)$ time and at most $2n \ln  n+O(n)$ expected comparisons, including repeated keys. | **Partial.** [`quicksort_correct_and_bounds`](../CslibFrontier/Algorithms/WordRAM/Quicksort.lean) gives sorted permutation and expected instruction bound for fitting word inputs, including ties. The exact comparison theorem in 11.2 assumes distinct keys and concerns a separate query program. |
 | [Theorem 11.4](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L353) | — | Heap sort takes $O(n \log n)$ time and at most $2n \log n+O(n)$ comparisons. | **Missing.** No heap construction and extraction sort with the joint time and comparison bounds located. |
 | [Theorem 11.5](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L456) | `thm:deterministic-sorting-lower-bound` | For each $n≥1$, every deterministic comparison sort has a length-$n$ input requiring at least $\log (n!)=n \log n-O(n)$ comparisons. | **Covered.** [`IsSort.lowerBound_infinite`](https://github.com/leanprover/cslib/blob/25276c4f91decbefca686493af028a1319b293a0/Cslib/Algorithms/Lean/Query/Sort/LowerBound.lean) gives the integer ceiling of the factorial logarithm for arbitrary correct comparison-query programs on an infinite carrier. The witness chooses an order on $n$ distinguishable keys, equivalently a permutation of their ranks in the opaque-key comparison model. |
-| [Theorem 11.6](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L512) | `thm:randomized-sorting-lower-bound` | For any deterministic or randomized comparison sort, the uniform permutation of $n≥1$ distinct keys costs at least $\log (n!)=n \log n-O(n)$ comparisons in expectation. | **Partial.** [`IsSort.lowerBound_infinite`](https://github.com/leanprover/cslib/blob/25276c4f91decbefca686493af028a1319b293a0/Cslib/Algorithms/Lean/Query/Sort/LowerBound.lean) establishes a worst-case decision-tree lower bound. The prefix-code bound in Exercise 11.13 applies once leaf paths have been shown to encode the leaves injectively with prefix-free image. A sorting transcript must encode the permutation, and the randomized statement also averages over the internal choices. |
+| [Theorem 11.6](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L512) | `thm:randomized-sorting-lower-bound` | For any deterministic or randomized comparison sort, the uniform permutation of $n≥1$ distinct keys costs at least $\log (n!)=n \log n-O(n)$ comparisons in expectation. | **Covered.** [`log_factorial_le_expected_comparisons`](../CslibFrontier/Algorithms/Lean/Query/Sort/ExpectedComparisons.lean) bounds the mean reached cost over the independent uniform order and random tape of an exact comparison sort. [`log_factorial_error_isBigO`](../CslibFrontier/Algorithms/Lean/Query/Sort/ExpectedComparisons.lean) gives the linear error in base two. See the [position and rank correspondence](../manual/sources/comparison-sorting.md#morin2019ods). |
 | [Theorem 11.7](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L582) | — | Counting sort sorts $n$ integers from $[0,k)$ in $O(n+k)$ time. | **Covered.** [`countingSortProg_spec`](../CslibFrontier/Algorithms/WordRAM/CountingSort.lean) at stride one gives sorted output in a fresh block for at most $8n+3k+2$ memory units. [`realizes_countingSortProg`](../CslibFrontier/Algorithms/WordRAM/CountingSort.lean) supplies an exact-basis word-RAM emitter with zero extra work. Its [`Realizes.SpecWith`](../CslibFrontier/Computability/WordRAM/Realization/Basic.lean) contract bounds instructions by a fixed constant times the charge plus one, assuming valid word keys, input layout and room for the result and counts. |
 | [Theorem 11.8](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L634) | `thm:radix-sort` | With $d>0$, radix sort on $w$-bit words takes $O((w/d)(n+2^d))$ time. The text pads the width so $d$ divides it. | **Partial.** [`RadixSort.exec`](../CslibFrontier/Algorithms/WordRAM/RadixSort/Program.lean) sorts fitting keys by stable one-bit passes in at most $w(22n+15)+5$ instructions when all $w$ bits are used. No configurable $d$-bit pass bound located. |
 | [Corollary 11.1](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L642) | `cor:radix-sort-poly` | For integers in $[0,n^c)$, radix sort takes $O(cn)$ time. | **Partial.** [`RadixSort.exec`](../CslibFrontier/Algorithms/WordRAM/RadixSort/Program.lean) handles these keys in $O(cn \log n)$ by one-bit passes. The source uses digits of width $⌈\log n⌉$ to remove the extra logarithm. |
@@ -500,7 +469,7 @@ Chapter 1 supplies the contracts used to classify later results. Its two perform
 | Claim L11.6, Bottom-up heapification takes linear total work | **Missing.** The proof sums sift distances by node height. A per-operation logarithmic queue bound alone would give a weaker total. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L323) |
 | Algorithm A11.5, Bottom-up heap construction | **Missing.** Sift down internal nodes in reverse index order to build the initial heap in linear time. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L330) |
 | Definition D11.2, Comparison decision tree and leaf permutation | **Partial.** [`leafCount_le_two_pow_depth`](../CslibFrontier/Computability/DecisionTree/Leaves.lean) bounds distinguishable leaves by tree depth. Sorting further requires distinct outputs for all input permutations. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L375) |
-| Claim L11.7, Average-depth lower bound for randomized comparison sorting | **Partial.** [`entropy_le_expected_length_of_isPrefixFree`](../CslibFrontier/Probability/Coding/PrefixFreeEntropy.lean) and [`entropy_uniformOfFinset`](../CslibFrontier/Probability/Divergence.lean) give the average-depth bound on a prefix-free encoding of the input permutations. The reduction from randomized sorting transcripts remains to be connected. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L486) |
+| Claim L11.7, Average-depth lower bound for randomized comparison sorting | **Covered.** [`log_factorial_le_expected_comparisons`](../CslibFrontier/Algorithms/Lean/Query/Sort/ExpectedComparisons.lean) shows that completed comparison-answer records are a prefix-free code of the orders at each correct tape, then averages the code-length bound over tapes. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L486) |
 | Definition D11.3, Counting by key and cumulative counts | **Covered.** [`countingSortProg_spec`](../CslibFrontier/Algorithms/WordRAM/CountingSort.lean) places all bounded keys into a fresh output block using counts. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L537) |
 | Algorithm A11.6, Counting sort | **Covered.** [`countingSortProg_spec`](../CslibFrontier/Algorithms/WordRAM/CountingSort.lean) with the word-RAM realization in Theorem 11.7 implements bounded-integer sorting by counts in fresh storage. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L553) |
 | Claim L11.8, Counting sort preserves multiplicity and sorts by key | **Covered.** [`countingSortPure_perm`](../CslibFrontier/Algorithms/WordRAM/CountingSort.lean) proves permutation for keys in range and [`countingSortPure_pairwise_key`](../CslibFrontier/Algorithms/WordRAM/CountingSort.lean) gives nondecreasing key order. [ODS](https://github.com/patmorin/ods/blob/9d22c44906dda2017b2ef0c762025bee644b58aa/latex/sorting.tex#L558) |

@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.Lattice.SIVPFromDGS
 public import CslibFrontier.Foundations.Probability.Gaussian.RegevSample
 
 import CslibFrontier.Crypto.Computational.Lattice.RegevSingleWidth
-import CslibFrontier.Tactic.PolyTime
 
 /-!
 # Worst-Case Quantum `DGS`, `SIVP`, and `GapSVP` Reductions from Classical Prime Decision-LWE
@@ -139,38 +138,6 @@ private theorem searchGame_succProbability_ge_of_forall_fixedSecret {n m q : ℕ
           gcongr
           rw [ENNReal.ofReal_le_iff_le_toReal (PMF.apply_ne_top _ _)]
           simpa only [Game.coe_succProbability] using h s
-
-private theorem eventually_sivp_factor_of_omega {n m p : ℕ → ℕ} {alphaSq : ℕ → ℚ} {γ : ℕ → ℝ}
-    (hn_pt : ComputableInPolyTime n encUnary encUnary)
-    (hm_pt : ComputableInPolyTime m encUnary encUnary)
-    (hp_pt : ComputableInPolyTime p encUnary encUnary)
-    (hγ : ∀ C : ℝ, ∀ᶠ κ in atTop,
-      C * (n κ : ℝ) * √(Real.log ((κ : ℝ) + 2)) ≤ √(alphaSq κ : ℝ) * γ κ) :
-    ∀ᶠ κ in atTop,
-      16 * (n κ : ℝ) * √(Real.log ((n κ * (m κ + 1) * (p κ + 1) + 2 : ℕ) : ℝ)) ≤
-        √(alphaSq κ : ℝ) * γ κ := by
-  let V : ℕ → ℕ := fun κ => n κ * (m κ + 1) * (p κ + 1) + 2
-  have hV_pt : ComputableInPolyTime V encUnary encUnary := by polytime [V]
-  obtain ⟨c, d, hcd⟩ := hV_pt.polyBounded_length.exists_le
-  filter_upwards [hγ (16 * √((d + 1 : ℕ) : ℝ)), eventually_ge_atTop c] with κ hγκ hκc
-  have hV_nat : V κ ≤ (κ + 2) ^ (d + 1) := calc
-    V κ ≤ c * (κ + 1) ^ d := by simpa only [encUnary_apply, List.length_replicate] using hcd κ
-    _ ≤ (κ + 2) * (κ + 2) ^ d :=
-        Nat.mul_le_mul (by omega) (Nat.pow_le_pow_left (by omega) d)
-    _ = (κ + 2) ^ (d + 1) := by rw [pow_succ']
-  have hV_le : (V κ : ℝ) ≤ ((κ : ℝ) + 2) ^ (d + 1) := by exact_mod_cast hV_nat
-  have hlog : Real.log (V κ : ℝ) ≤ ((d + 1 : ℕ) : ℝ) * Real.log ((κ : ℝ) + 2) := by
-    have h := Real.log_le_log (by dsimp [V]; positivity) hV_le
-    rwa [Real.log_pow] at h
-  have hsqrt : √(Real.log (V κ : ℝ)) ≤ √((d + 1 : ℕ) : ℝ) * √(Real.log ((κ : ℝ) + 2)) := by
-    calc √(Real.log (V κ : ℝ))
-        ≤ √(((d + 1 : ℕ) : ℝ) * Real.log ((κ : ℝ) + 2)) := Real.sqrt_le_sqrt hlog
-      _ = √((d + 1 : ℕ) : ℝ) * √(Real.log ((κ : ℝ) + 2)) :=
-          Real.sqrt_mul (Nat.cast_nonneg _) _
-  calc 16 * (n κ : ℝ) * √(Real.log (V κ : ℝ))
-      ≤ 16 * (n κ : ℝ) * (√((d + 1 : ℕ) : ℝ) * √(Real.log ((κ : ℝ) + 2))) := by gcongr
-    _ = 16 * √((d + 1 : ℕ) : ℝ) * (n κ : ℝ) * √(Real.log ((κ : ℝ) + 2)) := by ring
-    _ ≤ √(alphaSq κ : ℝ) * γ κ := hγκ
 
 private theorem exists_poly_of_not_negligible_search {n m q : ℕ → ℕ}
     [∀ κ, Fact (Nat.Prime (q κ))] {noise : (κ : ℕ) → PMF (ZMod (q κ))}

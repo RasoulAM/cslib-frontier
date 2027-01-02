@@ -1058,8 +1058,8 @@ theorem freeVars_walkFormula_subset (d : ℕ) :
   | succ d _ =>
     intro i hi
     fin_cases i
-    · exact Set.mem_insert 0 {1}
-    · exact Set.mem_insert_of_mem 0 (Set.mem_singleton 1)
+    · exact Set.mem_insert_self 0 {1}
+    · exact Set.mem_insert_of_mem 0 (Set.mem_singleton_self 1)
     · simp only [walkFormula, Finset.mem_coe, GenFormula.freeVars_ex, Finset.mem_erase] at hi
       exact absurd rfl hi.1
 

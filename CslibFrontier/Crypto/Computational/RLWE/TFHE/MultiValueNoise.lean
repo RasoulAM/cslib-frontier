@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -584,26 +585,20 @@ theorem succProbability_mvPBSLinCombDecodeErrorGame_shift_eq_one {d q ℓ ℓ_ks
 
 /-! ### 4. Closed Non-Degenerate Witnesses -/
 
-private def witMVSign (b : Bool) : ℤ := if b then 1 else -1
-
-private theorem abs_witMVSign_le (b : Bool) : |witMVSign b| ≤ (1 : ℤ) := by
-  cases b <;> decide
-
-private noncomputable def witMVBitLaw : PMF ℤ :=
-  (PMF.uniformOfFintype Bool).map witMVSign
+open NoiseWitness
 
 private noncomputable def witMVSparseLaw : PMF (Fin 2 → Bool) :=
   (PMF.uniformOfFintype Bool).map fun b => if b then ![true, false] else ![false, true]
 
 private noncomputable def witMVPolyLaw : PMF (Negacyclic (ZMod 2147483643) 4) :=
   (PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map fun ω =>
-    castPoly (Negacyclic.ofCoeffs fun r => witMVSign (ω r))
+    castPoly (Negacyclic.ofCoeffs fun r => coinSign (ω r))
 
 private noncomputable def witMVBKLaw :=
-  bkErrLawOfCoeff (n := 2) (d := 4) (ℓ := 31) witMVSign (fun _ _ => PMF.uniformOfFintype Bool)
+  bkErrLawOfCoeff (n := 2) (d := 4) (ℓ := 31) coinSign (fun _ _ => PMF.uniformOfFintype Bool)
 
 private noncomputable def witMVKSKLaw : PMF (Fin 4 → Fin 31 → ℤ) :=
-  (PMF.pi fun _ : Fin 4 × Fin 31 => PMF.uniformOfFintype Bool).map fun ω j r => witMVSign (ω (j, r))
+  (PMF.pi fun _ : Fin 4 × Fin 31 => PMF.uniformOfFintype Bool).map fun ω j r => coinSign (ω (j, r))
 
 private def witMVLUTs : Fin 2 → ZMod (2 * 4) → ℤ :=
   ![fun x => if x.val < 4 then 1 else -1,
@@ -616,19 +611,15 @@ private theorem witMVSparse_wt {s : Fin 2 → Bool} (h : s ∈ witMVSparseLaw.su
   obtain ⟨b, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
   cases b <;> decide
 
-private theorem witMVBit_bd {e : ℤ} (h : e ∈ witMVBitLaw.support) : |e| ≤ (1 : ℤ) := by
-  obtain ⟨b, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact abs_witMVSign_le b
-
 private theorem witMVBK_bd {err} (h : err ∈ witMVBKLaw.support) (i : Fin 2) (j : Fin 31)
     (r : Fin 4) : |(err.1 i j).coeffs r| ≤ (1 : ℤ) ∧ |(err.2 i j).coeffs r| ≤ (1 : ℤ) := by
   obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact ⟨abs_witMVSign_le _, abs_witMVSign_le _⟩
+  exact ⟨abs_coinSign_le _, abs_coinSign_le _⟩
 
 private theorem witMVKSK_bd {err} (h : err ∈ witMVKSKLaw.support) (j : Fin 4) (r : Fin 31) :
     |err j r| ≤ (1 : ℤ) := by
   obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact abs_witMVSign_le _
+  exact abs_coinSign_le _
 
 private theorem witMVLUTs_flat (r : Fin 2) {tol : ℚ} (htol : tol < 2) {δ : ℤ}
     (hδ : |(δ : ℚ)| ≤ tol) :
@@ -664,26 +655,26 @@ private theorem witMV_tail_lt_one :
 -- `mvPBSLinCombDecodeErrorGame` at `n = 2, d = 4, k = 2, p = 3, q = 2147483643`, fair `±1` coins,
 -- weight-1 sparse `s_in`, and non-degenerate `w · gs(6) = 1 ≠ -1` in `ZMod 3`.
 private example :
-    (mvPBSLinCombDecodeErrorGame 1 1 witMVSparseLaw witMVPolyLaw witMVBitLaw
+    (mvPBSLinCombDecodeErrorGame 1 1 witMVSparseLaw witMVPolyLaw coinLaw
       witMVBKLaw witMVKSKLaw witMVLUTs witMVWeights 6 (1 : ZMod 3)).succProbability < 1 ∧
     (mvPBSLinCombDecodeErrorGame 1 1 witMVSparseLaw witMVPolyLaw
-      (witMVBitLaw.map (· + ((2147483643 / 2 : ℕ) : ℤ)))
+      (coinLaw.map (· + ((2147483643 / 2 : ℕ) : ℤ)))
       witMVBKLaw witMVKSKLaw witMVLUTs witMVWeights 6 (1 : ZMod 3)).succProbability = 1 := by
   have hs : witMVSparseLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ 1} ≤ (0 : ℝ≥0) :=
     (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
       fun _ hx => not_not.mpr (witMVSparse_wt hx)).le
-  have hin : witMVBitLaw.toOuterMeasure {e | ¬ |e| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
+  have hin : coinLaw.toOuterMeasure {e | ¬ |e| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
     (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-      fun _ hx => not_not.mpr (witMVBit_bd hx)).le
+      fun _ hx => not_not.mpr (abs_le_of_mem_coinLaw hx)).le
   have hneg : ∀ r : Fin 2, IsNegacyclicIntLUT 4 (witMVLUTs r) := by
     dsimp only [IsNegacyclicIntLUT]
     decide
   refine ⟨?_, ?_⟩
   · have hle := succProbability_mvPBSLinCombDecodeErrorGame_le_of_subgaussian
       (n := 2) (d := 4) (q := 2147483643) (ℓ := 31) (ℓ_ks := 31) (k := 2) (p := 3)
-      1 1 1 1 89 89 witMVSparseLaw witMVPolyLaw witMVBitLaw
-      witMVSign (fun _ _ => PMF.uniformOfFintype Bool) 1
-      witMVSign (fun _ => PMF.uniformOfFintype Bool) 1
+      1 1 1 1 89 89 witMVSparseLaw witMVPolyLaw coinLaw
+      coinSign (fun _ _ => PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ => PMF.uniformOfFintype Bool) 1
       witMVLUTs witMVWeights 6 (1 : ZMod 3) 0 0
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -699,9 +690,10 @@ private example :
     · exact absurd ⟨⟨0, by decide⟩, by decide⟩ hact
   · exact succProbability_mvPBSLinCombDecodeErrorGame_shift_eq_one
       (n := 2) (d := 4) (q := 2147483643) (ℓ := 31) (ℓ_ks := 31) (k := 2) (p := 3)
-      1 1 1 1 1 1 witMVSparseLaw witMVPolyLaw witMVBitLaw witMVBKLaw witMVKSKLaw
+      1 1 1 1 1 1 witMVSparseLaw witMVPolyLaw coinLaw witMVBKLaw witMVKSKLaw
       ⟨1073741821, by decide⟩ ⟨715827881, by decide⟩ (by norm_num) (by norm_num)
-      (fun _ => witMVSparse_wt) (fun _ => witMVBit_bd) (fun _ => witMVBK_bd) (fun _ => witMVKSK_bd)
+      (fun _ => witMVSparse_wt) (fun _ => abs_le_of_mem_coinLaw)
+      (fun _ => witMVBK_bd) (fun _ => witMVKSK_bd)
       witMVLUTs witMVWeights (fun r _ => hneg r) 6 (1 : ZMod 3) (by decide) (by decide)
       (fun r _ _ hδ => witMVLUTs_flat r
         (by norm_num [show (6 : ZMod (2 * 4)).val = 6 by decide]) hδ)
@@ -711,14 +703,15 @@ private example :
 -- slot `r₀ = 0`; slot `1` holds a non-negacyclic dummy LUT `fun _ => 7`.
 private example :
     (mvPBSDecodeErrorGame 1 1 witMVSparseLaw witMVPolyLaw
-      (witMVBitLaw.map (· + ((2147483643 / 2 : ℕ) : ℤ)))
+      (coinLaw.map (· + ((2147483643 / 2 : ℕ) : ℤ)))
       witMVBKLaw witMVKSKLaw ![witMVLUTs 0, fun _ => 7] 6
       (![2, 0] : Fin 2 → ZMod 3)).succProbability = 1 :=
   succProbability_mvPBSDecodeErrorGame_shift_eq_one
     (n := 2) (d := 4) (q := 2147483643) (ℓ := 31) (ℓ_ks := 31) (k := 2) (p := 3)
-    1 1 1 1 1 1 witMVSparseLaw witMVPolyLaw witMVBitLaw witMVBKLaw witMVKSKLaw
+    1 1 1 1 1 1 witMVSparseLaw witMVPolyLaw coinLaw witMVBKLaw witMVKSKLaw
     ⟨1073741821, by decide⟩ ⟨715827881, by decide⟩ (by norm_num) (by norm_num)
-    (fun _ => witMVSparse_wt) (fun _ => witMVBit_bd) (fun _ => witMVBK_bd) (fun _ => witMVKSK_bd)
+    (fun _ => witMVSparse_wt) (fun _ => abs_le_of_mem_coinLaw)
+    (fun _ => witMVBK_bd) (fun _ => witMVKSK_bd)
     ![witMVLUTs 0, fun _ => 7] 6 (![2, 0] : Fin 2 → ZMod 3) 0
     (by
       dsimp only [IsNegacyclicIntLUT]

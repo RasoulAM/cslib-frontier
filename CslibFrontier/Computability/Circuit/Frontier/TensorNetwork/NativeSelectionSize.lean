@@ -15,7 +15,9 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryS
 
 `guessSize` and `indexSize` accumulate the two lengths in the order used
 by the decoder. `selectionSize_le` bounds their sum independently of the
-number of blocks once each block reduces the position count by at least half.
+number of blocks once each block reduces the position count by at least half;
+`selectionSize_le_mul_depth` bounds it by the number of blocks times the initial volume without
+that assumption.
 The layout bound `inputEnd_le` also includes a fixed number of public words per visit.
 -/
 
@@ -63,6 +65,33 @@ theorem selectionSize_le {d : ℕ} (degree : ∀ j ∈ T.degrees, 2 ^ j ≤ d)
       _ = volume * (8 * d) + child * 2 * (8 * d + Fintype.card D) := by ring
       _ ≤ volume * (8 * d) + volume * (8 * d + Fintype.card D) :=
         Nat.add_le_add_left (Nat.mul_le_mul_right _ half) _
+      _ = _ := by dsimp only [volume, suffix]; ring
+
+/-- If every block degree `2 ^ j` is at most `d`, the two private input tapes of `depth` visits are
+at most `depth` times the initial volume times `8 * d + Fintype.card D`. Unlike `selectionSize_le`,
+this needs no lower bound on the divisor. -/
+theorem selectionSize_le_mul_depth {d : ℕ} (degree : ∀ j ∈ T.degrees, 2 ^ j ≤ d) (depth n : ℕ) :
+    guessSize T r depth n + indexSize T r depth n ≤
+      depth * (n * 2 ^ T.inputLanes r depth) * (8 * d + Fintype.card D) := by
+  induction depth generalizing n with
+  | zero => simp [guessSize, indexSize]
+  | succ k ih =>
+    let suffix := T.inputLanes r k
+    let volume := n * 2 ^ laneBits T.port suffix T.degrees
+    have child : T.nextBases n * 2 ^ suffix ≤ volume :=
+      (Nat.le_mul_of_pos_right _ (divisor_pos _)).trans_eq (T.positions_eq n suffix).symm
+    have first : guessRows T.port suffix T.degrees n * 8 ≤ volume * (8 * d) := by
+      apply (Nat.mul_le_mul_right 8 (guessRows_le T.port suffix n d T.degrees degree)).trans_eq
+      dsimp only [volume]
+      ac_rfl
+    have tail := (ih (T.nextBases n)).trans
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left k child))
+    rw [guessSize, indexSize, BlockTables.inputLanes]
+    calc
+      _ ≤ volume * (8 * d) + volume * Fintype.card D +
+          k * volume * (8 * d + Fintype.card D) := by
+        rw [Nat.add_add_add_comm]
+        exact Nat.add_le_add (Nat.add_le_add first (Nat.mul_le_mul_right _ child)) tail
       _ = _ := by dsimp only [volume, suffix]; ring
 
 /-- End of a contiguous layout of public schedule rows, shrinking guesses and raw indices. -/

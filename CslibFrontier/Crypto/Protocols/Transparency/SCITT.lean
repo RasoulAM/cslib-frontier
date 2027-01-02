@@ -11,12 +11,14 @@ public import CslibFrontier.Crypto.Protocols.Transparency.Common
 import Mathlib.Data.List.GetD
 
 /-!
-# RFC 9942 SCITT Merkle Mountain Range (MMR) Receipts & Peak-Bagging Counterexample
+# SCITT-Inspired Merkle Mountain Range (MMR) Receipts & Peak-Bagging Counterexample
 
 This module formalizes an original clean-core append-only Merkle Mountain Range (MMR) verifiable
-data structure and receipt model inspired by IETF SCITT / COSE Receipts (`RFC 9942`, exact wire
-format / CBOR-COSE section numbers: locator not verified), rather than a wire-format transcription
-of CBOR/COSE envelopes. It defines and proves:
+data structure and receipt model inspired by the IETF SCITT architecture (RFC 9943, Sections
+5.1.3 and 7), COSE Receipts (RFC 9942, Sections 4-5, which defines the COSE receipt envelope and
+only the `RFC9162_SHA256` binary Merkle tree profile rather than an MMR profile), and COSE
+Receipts for MMRs (`draft-bryce-cose-receipts-mmr-profile-05`, Sections 3-7), rather than a
+wire-format transcription of CBOR/COSE envelopes. It defines and proves:
 
 1. **Domain- and height-separated MMR hashing:**
    * Empty MMR: `H []`
@@ -32,9 +34,9 @@ of CBOR/COSE envelopes. It defines and proves:
    (`mmrPeaks_strictlyDecreasing`, `mmrPeakSize_mmrPeaks`, `mmrPeaks_digest_eq_perfectRoot`).
 3. **Inclusion and consistency receipts (`MMRInclusionReceipt`, `verifyMMRInclusion`,
    `MMRConsistencyReceipt`, `verifyMMRConsistency`):** complete receipt generation and verification
-   for both single-leaf inclusion into bagged MMR roots (`verifyMMRInclusion_mmrInclusionReceipt`)
-   and append-only prefix consistency between two bagged MMR roots
-   (`verifyMMRConsistency_mmrConsistencyReceipt`).
+   enforcing fixed digest-width validation across all peak digests, ascent/mountain siblings, and
+   claimed roots (`verifyMMRInclusion_mmrInclusionReceipt`,
+   `verifyMMRConsistency_mmrConsistencyReceipt`).
 4. **Defensive counterexample (`unequalHeightPeakBagging_equivocation_counterexample`):** proves
    universally for *every* hash function `H` (including injective `H`, requiring zero collisions)
    that bagging MMR peaks with untagged internal hashing (`unsafeBagPeaks`, omitting height and
@@ -99,14 +101,20 @@ of CBOR/COSE envelopes. It defines and proves:
   separation.
 * `Cslib.Crypto.Protocols.Transparency.extractMMRBagCollision_spec`,
   `Cslib.Crypto.Protocols.Transparency.extractMMRInclusionCollision_spec`,
-  `Cslib.Crypto.Protocols.Transparency.extractMMRConsistencyCollision_spec`: deterministic
-  collision-extraction soundness for peak bagging, inclusion receipts, and consistency receipts.
+  `Cslib.Crypto.Protocols.Transparency.extractMMRConsistencyCollision_spec`,
+  `Cslib.Crypto.Protocols.Transparency.verifyMMRConsistency_exists_collision_of_root_ne`:
+  deterministic collision-extraction and root-level split-view soundness for peak bagging,
+  inclusion receipts, and consistency receipts.
 
 ## References
 
-* H. Birkholz, A. Delignat-Lavaud, C. Fournet, A. Deshpande, S. Lasker, *An Architecture for
-  Trustworthy and Transparent Digital Supply Chains* / *COSE Receipts* (IETF SCITT / RFC 9942,
-  locator not verified).
+* H. Birkholz, A. Delignat-Lavaud, C. Fournet, Y. Deshpande, S. Lasker, *An Architecture for
+  Trustworthy and Transparent Digital Supply Chains*, RFC 9943 (June 2026), Sections 5.1.3 and 7.
+* O. Steele, H. Birkholz, A. Delignat-Lavaud, C. Fournet, *CBOR Object Signing and Encryption
+  (COSE) Receipts*, RFC 9942 (June 2026), Sections 4-5 (COSE receipt framework and
+  `RFC9162_SHA256` profile; does not specify an MMR profile).
+* R. Bryce, J. Geater, *COSE Receipts for MMRs*, Internet-Draft
+  `draft-bryce-cose-receipts-mmr-profile-05` (November 2026), Sections 3-7.
 -/
 
 public section
@@ -298,6 +306,23 @@ theorem length_mmrPerfectSubtreePath {D : Type} (H : List UInt8 → D) (toBytes 
     · rw [ite_eq_right hle]
       dsimp only
       split_ifs <;> simp only [List.length_append, List.length_singleton, ih] <;> omega
+
+private theorem mem_mmrPerfectSubtreePath_is_hash {D : Type} (H : List UInt8 → D)
+    (toBytes : D → List UInt8) :
+    ∀ (peakH targetH subIdx : ℕ) (xs : List (List UInt8)) {s : D},
+      s ∈ mmrPerfectSubtreePath H toBytes peakH targetH subIdx xs → ∃ w, s = H w
+  | 0, _, _, _, _, hs => by simp [mmrPerfectSubtreePath] at hs
+  | peakH + 1, targetH, subIdx, xs, s, hs => by
+    unfold mmrPerfectSubtreePath at hs
+    dsimp only at hs
+    split_ifs at hs
+    · simp at hs
+    · rcases List.mem_append.mp hs with h | h
+      · exact mem_mmrPerfectSubtreePath_is_hash H toBytes peakH targetH subIdx _ h
+      · exact (List.mem_singleton.mp h) ▸ mmrPerfectRoot_is_hash H toBytes peakH _
+    · rcases List.mem_append.mp hs with h | h
+      · exact mem_mmrPerfectSubtreePath_is_hash H toBytes peakH targetH _ _ h
+      · exact (List.mem_singleton.mp h) ▸ mmrPerfectRoot_is_hash H toBytes peakH _
 
 private theorem mmrFoldAscent_mod_eq {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8) :
     ∀ (k h0 a b : ℕ) (c : D) (ps : List D),
@@ -824,6 +849,13 @@ theorem mmrPeaks_digest_eq_perfectRoot {D : Type} (H : List UInt8 → D) (toByte
           (2 ^ (mmrPeaks H toBytes leaves)[j].height)) :=
   (mmrPeaks_match H toBytes leaves).2.2 j hj
 
+private theorem mem_mmrPeaks_is_hash {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (leaves : List (List UInt8)) {p : MMRPeak D} (hp : p ∈ mmrPeaks H toBytes leaves) :
+    ∃ w, p.digest = H w := by
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hp
+  rw [mmrPeaks_digest_eq_perfectRoot H toBytes leaves hj]
+  exact mmrPerfectRoot_is_hash H toBytes _ _
+
 /-! ### SCITT MMR inclusion receipts and completeness -/
 
 /-- A SCITT MMR inclusion receipt binding a leaf at global position `index` to a bagged MMR root:
@@ -840,12 +872,16 @@ structure MMRInclusionReceipt (D : Type) where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Verify a SCITT MMR inclusion receipt binding `leaf` at zero-based position `index` in an MMR of
-`size` leaves to the height- and domain-separated bagged root `root`. -/
+`size` leaves to the height- and domain-separated bagged root `root`, validating that every peak
+digest and mountain sibling matches `(toBytes root).length`. -/
 @[expose] def verifyMMRInclusion {D : Type} [DecidableEq D] (H : List UInt8 → D)
     (toBytes : D → List UInt8) (index size : ℕ) (leaf : List UInt8)
     (receipt : MMRInclusionReceipt D) (root : D) : Bool :=
+  let digestLen := (toBytes root).length
   strictlyDecreasingHeights receipt.peaks &&
     (mmrPeakSize receipt.peaks == size) &&
+    receipt.peaks.all (fun p => (toBytes p.digest).length == digestLen) &&
+    receipt.mountainPath.all (fun s => (toBytes s).length == digestLen) &&
     if hp : receipt.peakIndex < receipt.peaks.length then
       let pk := receipt.peaks[receipt.peakIndex]
       let off := mmrPeakOffset receipt.peaks receipt.peakIndex
@@ -940,34 +976,46 @@ private theorem mmrPeak_leaf_ascent {D : Type} (H : List UInt8 → D) (toBytes :
     ← mmrPeaks_digest_eq_perfectRoot H toBytes leaves hp] at hasc
 
 /-- **Completeness of SCITT MMR inclusion receipts**: for every log `leaves` and valid index
-`index < leaves.length`, `mmrInclusionReceipt` verifies against `mmrRoot H toBytes leaves`. -/
+`index < leaves.length`, whenever every `H`-output has the same serialized byte length,
+`mmrInclusionReceipt` verifies against `mmrRoot H toBytes leaves`. -/
 theorem verifyMMRInclusion_mmrInclusionReceipt {D : Type} [DecidableEq D] [Inhabited D]
-    (H : List UInt8 → D) (toBytes : D → List UInt8) (leaves : List (List UInt8)) {index : ℕ}
-    (hi : index < leaves.length) :
+    (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (hlen : ∃ ℓ, ∀ x, (toBytes (H x)).length = ℓ)
+    (leaves : List (List UInt8)) {index : ℕ} (hi : index < leaves.length) :
     verifyMMRInclusion H toBytes index leaves.length leaves[index]
       (mmrInclusionReceipt H toBytes leaves index) (mmrRoot H toBytes leaves) = true := by
+  obtain ⟨ℓ, hℓ⟩ := hlen
   set peaks := mmrPeaks H toBytes leaves
   have hsz : mmrPeakSize peaks = leaves.length := mmrPeakSize_mmrPeaks H toBytes leaves
+  have hdec : strictlyDecreasingHeights peaks = true := mmrPeaks_strictlyDecreasing H toBytes leaves
   set pIdx := mmrFindPeakIndex peaks index 0
-  have hfind := mmrFindPeakIndex_spec peaks index 0 (hsz.symm ▸ hi)
-  dsimp only [Nat.sub_zero] at hfind
-  obtain ⟨_, hp_lt, hoff_le, hoff_gt⟩ := hfind
+  obtain ⟨_, hp_lt, hoff_le, hoff_gt⟩ := by
+    simpa only [Nat.sub_zero] using mmrFindPeakIndex_spec peaks index 0 (hsz.symm ▸ hi)
   change pIdx < peaks.length at hp_lt
   change mmrPeakOffset peaks pIdx ≤ index at hoff_le
   change index < mmrPeakOffset peaks pIdx + 2 ^ peaks[pIdx].height at hoff_gt
-  have hasc : mmrFoldAscent H toBytes 0 (index - mmrPeakOffset peaks pIdx)
-      (leafHash H leaves[index])
-      (mmrPerfectSubtreePath H toBytes peaks[pIdx].height 0 (index - mmrPeakOffset peaks pIdx)
-        ((leaves.drop (mmrPeakOffset peaks pIdx)).take (2 ^ peaks[pIdx].height))) =
-      peaks[pIdx].digest := mmrPeak_leaf_ascent H toBytes leaves hp_lt hoff_le hoff_gt hi
-  have hdec : strictlyDecreasingHeights peaks = true := mmrPeaks_strictlyDecreasing H toBytes leaves
+  have hasc := mmrPeak_leaf_ascent H toBytes leaves hp_lt hoff_le hoff_gt hi
+  have hrootLen : (toBytes (mmrBagPeaks H toBytes peaks)).length = ℓ := by
+    rw [← hash_mmrBagInput H toBytes peaks, hℓ]
+  have hpLen : peaks.all (fun p => (toBytes p.digest).length ==
+      (toBytes (mmrBagPeaks H toBytes peaks)).length) = true :=
+    List.all_eq_true.mpr fun p hp => beq_iff_eq.mpr <| by
+      obtain ⟨w, hw⟩ := mem_mmrPeaks_is_hash H toBytes leaves hp
+      rw [hw, hℓ, hrootLen]
+  have hmLen : (mmrPerfectSubtreePath H toBytes peaks[pIdx].height 0
+      (index - mmrPeakOffset peaks pIdx)
+      ((leaves.drop (mmrPeakOffset peaks pIdx)).take (2 ^ peaks[pIdx].height))).all
+        (fun s => (toBytes s).length == (toBytes (mmrBagPeaks H toBytes peaks)).length) = true :=
+    List.all_eq_true.mpr fun s hs => beq_iff_eq.mpr <| by
+      obtain ⟨w, rfl⟩ := mem_mmrPerfectSubtreePath_is_hash H toBytes _ _ _ _ hs
+      rw [hℓ, hrootLen]
   unfold verifyMMRInclusion mmrInclusionReceipt mmrRoot
   dsimp only
   simp only [show mmrPeaks H toBytes leaves = peaks from rfl,
     show mmrFindPeakIndex peaks index 0 = pIdx from rfl,
-    hdec, hsz, beq_self_eq_true, Bool.true_and, Bool.and_true, hp_lt, ↓reduceDIte,
-    List.getD_eq_getElem peaks default hp_lt, decide_eq_true (And.intro hoff_le hoff_gt),
-    length_mmrPerfectSubtreePath, Nat.sub_zero]
+    hdec, hsz, hpLen, beq_self_eq_true, Bool.true_and, Bool.and_true, hp_lt, ↓reduceDIte,
+    List.getD_eq_getElem peaks default hp_lt, hmLen,
+    decide_eq_true (And.intro hoff_le hoff_gt), length_mmrPerfectSubtreePath, Nat.sub_zero]
   exact beq_iff_eq.mpr hasc
 
 /-! ### SCITT MMR append-only consistency receipts and completeness -/
@@ -995,32 +1043,41 @@ structure MMRConsistencyReceipt (D : Type) where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Verify one old-peak ascent proof `asc` for old peak `oldPk` at leaf offset `oldOff` inside
-`newPeaks`. -/
+`newPeaks`, checking that `oldPk.digest` and every sibling in `asc.path` match
+`(toBytes newPk.digest).length`. -/
 @[expose] def verifyMMRPeakAscent {D : Type} [DecidableEq D] (H : List UInt8 → D)
     (toBytes : D → List UInt8) (newPeaks : List (MMRPeak D))
     (oldOff : ℕ) (oldPk : MMRPeak D) (asc : MMRPeakAscent D) : Bool :=
   if hq : asc.targetPeakIndex < newPeaks.length then
     let newPk := newPeaks[asc.targetPeakIndex]
     let newOff := mmrPeakOffset newPeaks asc.targetPeakIndex
+    let digestLen := (toBytes newPk.digest).length
     decide (oldPk.height ≤ newPk.height ∧
       newOff ≤ oldOff ∧
       oldOff + 2 ^ oldPk.height ≤ newOff + 2 ^ newPk.height ∧
       (oldOff - newOff) % 2 ^ oldPk.height = 0) &&
+      ((toBytes oldPk.digest).length == digestLen) &&
       (asc.path.length == newPk.height - oldPk.height) &&
+      asc.path.all (fun s => (toBytes s).length == digestLen) &&
       (mmrFoldAscent H toBytes oldPk.height ((oldOff - newOff) / 2 ^ oldPk.height)
         oldPk.digest asc.path == newPk.digest)
   else false
 
 /-- Verify a SCITT MMR append-only consistency receipt between `(oldSize, oldRoot)` and
-`(newSize, newRoot)`. -/
+`(newSize, newRoot)`, checking that `oldRoot`, every peak digest in `oldPeaks`/`newPeaks`, and
+every ascent sibling match `(toBytes newRoot).length`. -/
 @[expose] def verifyMMRConsistency {D : Type} [DecidableEq D] (H : List UInt8 → D)
     (toBytes : D → List UInt8) (oldSize newSize : ℕ) (oldRoot newRoot : D)
     (receipt : MMRConsistencyReceipt D) : Bool :=
+  let digestLen := (toBytes newRoot).length
   decide (oldSize ≤ newSize) &&
     strictlyDecreasingHeights receipt.oldPeaks &&
     strictlyDecreasingHeights receipt.newPeaks &&
     (mmrPeakSize receipt.oldPeaks == oldSize) &&
     (mmrPeakSize receipt.newPeaks == newSize) &&
+    ((toBytes oldRoot).length == digestLen) &&
+    receipt.oldPeaks.all (fun p => (toBytes p.digest).length == digestLen) &&
+    receipt.newPeaks.all (fun p => (toBytes p.digest).length == digestLen) &&
     (mmrBagPeaks H toBytes receipt.oldPeaks == oldRoot) &&
     (mmrBagPeaks H toBytes receipt.newPeaks == newRoot) &&
     (receipt.ascentPaths.length == receipt.oldPeaks.length) &&
@@ -1187,65 +1244,60 @@ private theorem oldPeak_contained_in_newPeak {D : Type} {oldPeaks newPeaks : Lis
   exact ⟨hle_h, hnewOff_le, hend, hmod0⟩
 
 /-- **Completeness of SCITT MMR consistency receipts**: for every append-only extension
-`oldLeaves <+: newLeaves`, `mmrConsistencyReceipt` verifies between `mmrRoot oldLeaves` and
-`mmrRoot newLeaves`. -/
+`oldLeaves <+: newLeaves`, whenever every `H`-output has the same serialized byte length,
+`mmrConsistencyReceipt` verifies between `mmrRoot oldLeaves` and `mmrRoot newLeaves`. -/
 theorem verifyMMRConsistency_mmrConsistencyReceipt {D : Type} [DecidableEq D] [Inhabited D]
-    (H : List UInt8 → D) (toBytes : D → List UInt8) {oldLeaves newLeaves : List (List UInt8)}
-    (hpre : oldLeaves <+: newLeaves) :
+    (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (hlen : ∃ ℓ, ∀ x, (toBytes (H x)).length = ℓ)
+    {oldLeaves newLeaves : List (List UInt8)} (hpre : oldLeaves <+: newLeaves) :
     verifyMMRConsistency H toBytes oldLeaves.length newLeaves.length
       (mmrRoot H toBytes oldLeaves) (mmrRoot H toBytes newLeaves)
       (mmrConsistencyReceipt H toBytes oldLeaves newLeaves) = true := by
+  obtain ⟨ℓ, hℓ⟩ := hlen
   set oldPeaks := mmrPeaks H toBytes oldLeaves
   set newPeaks := mmrPeaks H toBytes newLeaves
   have hszOld : mmrPeakSize oldPeaks = oldLeaves.length := mmrPeakSize_mmrPeaks H toBytes oldLeaves
   have hszNew : mmrPeakSize newPeaks = newLeaves.length := mmrPeakSize_mmrPeaks H toBytes newLeaves
-  have hdecOld : strictlyDecreasingHeights oldPeaks = true :=
-    mmrPeaks_strictlyDecreasing H toBytes oldLeaves
-  have hdecNew : strictlyDecreasingHeights newPeaks = true :=
-    mmrPeaks_strictlyDecreasing H toBytes newLeaves
+  have hPeaksLen : ∀ ls, (mmrPeaks H toBytes ls).all
+      (fun p => (toBytes p.digest).length == ℓ) = true := fun ls =>
+    List.all_eq_true.mpr fun p hp => beq_iff_eq.mpr <| by
+      obtain ⟨w, hw⟩ := mem_mmrPeaks_is_hash H toBytes ls hp
+      rw [hw, hℓ]
   unfold verifyMMRConsistency mmrConsistencyReceipt mmrRoot
   dsimp only
   simp only [show mmrPeaks H toBytes oldLeaves = oldPeaks from rfl,
-    show mmrPeaks H toBytes newLeaves = newPeaks from rfl,
-    decide_eq_true hpre.length_le, hdecOld, hdecNew, hszOld, hszNew, beq_self_eq_true,
-    List.length_map, List.length_range, Bool.true_and, List.all_eq_true, List.mem_range]
+    show mmrPeaks H toBytes newLeaves = newPeaks from rfl, decide_eq_true hpre.length_le,
+    show strictlyDecreasingHeights oldPeaks = true from mmrPeaks_strictlyDecreasing H toBytes _,
+    show strictlyDecreasingHeights newPeaks = true from mmrPeaks_strictlyDecreasing H toBytes _,
+    hszOld, hszNew, ← hash_mmrBagInput, hℓ, show oldPeaks.all _ = true from hPeaksLen oldLeaves,
+    show newPeaks.all _ = true from hPeaksLen newLeaves, beq_self_eq_true, List.length_map,
+    List.length_range, Bool.true_and, List.all_eq_true, List.mem_range]
   intro j hj
   simp only [hj, ↓reduceDIte, List.getElem_map, List.getElem_range]
-  set oldOff := mmrPeakOffset oldPeaks j
-  set tIdx := mmrFindPeakIndex newPeaks oldOff 0
-  obtain ⟨ht, hle_h, hoff_le, hend, hmod0⟩ :=
-    oldPeak_contained_in_newPeak hdecOld hdecNew
-      (by rw [hszOld, hszNew]; exact hpre.length_le) hj
-  change tIdx < newPeaks.length at ht
-  change oldPeaks[j].height ≤ newPeaks[tIdx].height at hle_h
-  change mmrPeakOffset newPeaks tIdx ≤ oldOff at hoff_le
-  change oldOff + 2 ^ oldPeaks[j].height ≤
-    mmrPeakOffset newPeaks tIdx + 2 ^ newPeaks[tIdx].height at hend
-  change (oldOff - mmrPeakOffset newPeaks tIdx) % 2 ^ oldPeaks[j].height = 0 at hmod0
-  have hslice_eq : (newLeaves.drop oldOff).take (2 ^ oldPeaks[j].height) =
-      (oldLeaves.drop oldOff).take (2 ^ oldPeaks[j].height) := by
+  obtain ⟨ht, hle_h, hoff_le, hend, hmod0⟩ := oldPeak_contained_in_newPeak
+    (oldPeaks := oldPeaks) (newPeaks := newPeaks)
+    (mmrPeaks_strictlyDecreasing H toBytes oldLeaves)
+    (mmrPeaks_strictlyDecreasing H toBytes newLeaves) (hszOld ▸ hszNew ▸ hpre.length_le) hj
+  have hslice_eq : (newLeaves.drop (mmrPeakOffset oldPeaks j)).take (2 ^ oldPeaks[j].height) =
+      (oldLeaves.drop (mmrPeakOffset oldPeaks j)).take (2 ^ oldPeaks[j].height) := by
     obtain ⟨suffix, rfl⟩ := hpre
-    have hold_end : oldOff + 2 ^ oldPeaks[j].height ≤ oldLeaves.length :=
-      hszOld ▸ mmrPeakOffset_add_pow_le oldPeaks hj
+    have hold_end := hszOld ▸ mmrPeakOffset_add_pow_le oldPeaks hj
     rw [List.drop_append_of_le_length (Nat.le_of_add_right_le hold_end),
       List.take_append_of_le_length (by rw [List.length_drop]; omega)]
-  have hasc : mmrFoldAscent H toBytes oldPeaks[j].height
-      ((oldOff - mmrPeakOffset newPeaks tIdx) / 2 ^ oldPeaks[j].height)
-      (mmrPerfectRoot H toBytes oldPeaks[j].height
-        ((newLeaves.drop oldOff).take (2 ^ oldPeaks[j].height)))
-      (mmrPerfectSubtreePath H toBytes newPeaks[tIdx].height oldPeaks[j].height
-        ((oldOff - mmrPeakOffset newPeaks tIdx) / 2 ^ oldPeaks[j].height)
-        ((newLeaves.drop (mmrPeakOffset newPeaks tIdx)).take (2 ^ newPeaks[tIdx].height))) =
-      newPeaks[tIdx].digest :=
-    mmrPeak_subslice_ascent H toBytes newLeaves ht hle_h hoff_le hend hmod0
+  have hasc := mmrPeak_subslice_ascent H toBytes newLeaves ht hle_h hoff_le hend hmod0
   rw [hslice_eq, ← mmrPeaks_digest_eq_perfectRoot H toBytes oldLeaves hj] at hasc
+  obtain ⟨wOld, hwOld⟩ := mem_mmrPeaks_is_hash H toBytes oldLeaves (List.getElem_mem hj)
+  obtain ⟨wNew, hwNew⟩ := mem_mmrPeaks_is_hash H toBytes newLeaves (List.getElem_mem ht)
   unfold verifyMMRPeakAscent
   dsimp only
   simp only [List.getD_eq_getElem oldPeaks default hj, ht, ↓reduceDIte,
     List.getD_eq_getElem newPeaks default ht,
     decide_eq_true (And.intro hle_h (And.intro hoff_le (And.intro hend hmod0))),
-    length_mmrPerfectSubtreePath, beq_self_eq_true, Bool.true_and]
-  exact beq_iff_eq.mpr hasc
+    length_mmrPerfectSubtreePath, beq_self_eq_true, Bool.true_and, Bool.and_true, Bool.and_eq_true,
+    List.all_eq_true, beq_iff_eq]
+  exact ⟨⟨by rw [hwOld, hwNew, hℓ, hℓ], fun s hs => by
+    obtain ⟨ws, rfl⟩ := mem_mmrPerfectSubtreePath_is_hash H toBytes _ _ _ _ hs
+    rw [hwNew, hℓ, hℓ]⟩, hasc⟩
 
 /-! ### Defensive counterexample: the unequal-height MMR peak-bagging trap -/
 
@@ -1437,13 +1489,14 @@ private theorem foldl_ascentColStep_found_some {D : Type} [DecidableEq D] (H : L
     exact ih _ h
 
 /-- **Soundness of `extractMMRAscentCollision`**: if two equal-length sibling paths climb from
-distinct `H`-outputs `d₁ ≠ d₂` at `(startH, idx)` to the same peak digest, then
-`extractMMRAscentCollision` explicitly returns an `H`-collision. -/
+distinct digests `d₁ ≠ d₂` whose serialized lengths match `H`-outputs at `(startH, idx)` to the
+same peak digest, then `extractMMRAscentCollision` explicitly returns an `H`-collision. -/
 theorem extractMMRAscentCollision_spec {D : Type} [DecidableEq D] {H : List UInt8 → D}
     {toBytes : D → List UInt8} (hpair : DigestPairInjective H toBytes) :
     ∀ (p₁ p₂ : List D) (h idx : ℕ) (d₁ d₂ : D),
       p₁.length = p₂.length →
-      (∃ w₁, d₁ = H w₁) → (∃ w₂, d₂ = H w₂) → d₁ ≠ d₂ →
+      (∃ w₁, (toBytes d₁).length = (toBytes (H w₁)).length) →
+      (∃ w₂, (toBytes d₂).length = (toBytes (H w₂)).length) → d₁ ≠ d₂ →
       mmrFoldAscent H toBytes h idx d₁ p₁ = mmrFoldAscent H toBytes h idx d₂ p₂ →
       ∃ u v, extractMMRAscentCollision H toBytes h idx d₁ d₂ p₁ p₂ = some (u, v) ∧
         u ≠ v ∧ H u = H v
@@ -1462,13 +1515,9 @@ theorem extractMMRAscentCollision_spec {D : Type} [DecidableEq D] {H : List UInt
     have hu_ne : u₁ ≠ u₂ := by
       by_cases heven : idx % 2 = 0
       · simp only [u₁, u₂, heven, ↓reduceIte]
-        exact fun hEq => hne (mmrNodeInput_inj hpair
-          (Or.inl ⟨⟨w₁, congrArg (List.length ∘ toBytes) hw₁⟩,
-            ⟨w₂, congrArg (List.length ∘ toBytes) hw₂⟩⟩) hEq).2.1
+        exact fun hEq => hne (mmrNodeInput_inj hpair (Or.inl ⟨⟨w₁, hw₁⟩, ⟨w₂, hw₂⟩⟩) hEq).2.1
       · simp only [u₁, u₂, heven, ↓reduceIte]
-        exact fun hEq => hne (mmrNodeInput_inj hpair
-          (Or.inr ⟨⟨w₁, congrArg (List.length ∘ toBytes) hw₁⟩,
-            ⟨w₂, congrArg (List.length ∘ toBytes) hw₂⟩⟩) hEq).2.2
+        exact fun hEq => hne (mmrNodeInput_inj hpair (Or.inr ⟨⟨w₁, hw₁⟩, ⟨w₂, hw₂⟩⟩) hEq).2.2
     have heq' : mmrFoldAscent H toBytes (h + 1) (idx / 2) (H u₁) t₁ =
         mmrFoldAscent H toBytes (h + 1) (idx / 2) (H u₂) t₂ := by
       by_cases heven : idx % 2 = 0 <;>
@@ -1596,7 +1645,7 @@ theorem extractMMRInclusionCollision_spec {D : Type} [DecidableEq D] [Inhabited 
       some (u, v) ∧ u ≠ v ∧ H u = H v := by
   unfold verifyMMRInclusion mmrRoot at hver
   simp only [Bool.and_eq_true, beq_iff_eq] at hver
-  obtain ⟨⟨_, _⟩, hbody⟩ := hver
+  obtain ⟨⟨⟨⟨_, _⟩, _⟩, _⟩, hbody⟩ := hver
   split_ifs at hbody with hp
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hbody
   obtain ⟨⟨⟨⟨hoff_le, hoff_gt⟩, hplen⟩, hasc⟩, hbag⟩ := hbody
@@ -1768,29 +1817,23 @@ private theorem mmrConsistency_peak_collision {D : Type} [DecidableEq D] [Inhabi
     unfold verifyMMRPeakAscent at hasc_ok
     split_ifs at hasc_ok with hq
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hasc_ok
-    obtain ⟨⟨⟨hle_h, hoff_le, hend, hmod0⟩, hplen⟩, hfold⟩ := hasc_ok
+    obtain ⟨⟨⟨⟨⟨hle_h, hoff_le, hend, hmod0⟩, _⟩, hplen⟩, _⟩, hfold⟩ := hasc_ok
     set asc := receipt.ascentPaths[j]'(halen.symm ▸ hj)
     have hgetNew : p₂.getD asc.targetPeakIndex default = p₂[asc.targetPeakIndex] :=
       List.getD_eq_getElem p₂ default hq
     rw [hgetAsc, ite_eq_left hq, hgetNew]
     set newPk := p₂[asc.targetPeakIndex]
     set newOff := mmrPeakOffset p₂ asc.targetPeakIndex
-    have hle_h' : oldPk.height ≤ newPk.height := hgetOld ▸ hle_h
-    have hend' : oldOff + 2 ^ oldPk.height ≤ newOff + 2 ^ newPk.height := hgetOld ▸ hend
-    have hmod0' : (oldOff - newOff) % 2 ^ oldPk.height = 0 := hgetOld ▸ hmod0
-    rw [ite_eq_left ⟨hle_h', hoff_le, hend'⟩]
-    have hhonest := mmrPeak_subslice_ascent H toBytes L₂ hq hle_h' hoff_le hend' hmod0'
-    have hfold' : mmrFoldAscent H toBytes oldPk.height ((oldOff - newOff) / 2 ^ oldPk.height)
-        oldPk.digest asc.path = newPk.digest := by
-      simpa only [hgetOld] using hfold
-    have hplen' : asc.path.length = newPk.height - oldPk.height := by
-      simpa only [hgetOld] using hplen
+    rw [ite_eq_left ⟨hgetOld ▸ hle_h, hoff_le, hgetOld ▸ hend⟩]
+    have hhonest := mmrPeak_subslice_ascent H toBytes L₂ hq (hgetOld ▸ hle_h) hoff_le
+      (hgetOld ▸ hend) (hgetOld ▸ hmod0)
+    obtain ⟨w₁, hw₁⟩ := hdig1 ▸ mmrPerfectRoot_is_hash H toBytes oldPk.height s₁
+    obtain ⟨w₂, hw₂⟩ := mmrPerfectRoot_is_hash H toBytes oldPk.height s₂
     exact extractMMRAscentCollision_spec hpair asc.path _ oldPk.height
       ((oldOff - newOff) / 2 ^ oldPk.height) oldPk.digest (mmrPerfectRoot H toBytes oldPk.height s₂)
-      (by rw [hplen', length_mmrPerfectSubtreePath])
-      (hdig1 ▸ mmrPerfectRoot_is_hash H toBytes oldPk.height s₁)
-      (mmrPerfectRoot_is_hash H toBytes oldPk.height s₂)
-      hroot_eq (hfold'.trans hhonest.symm)
+      (by simpa only [hgetOld, length_mmrPerfectSubtreePath] using hplen)
+      ⟨w₁, congrArg (List.length ∘ toBytes) hw₁⟩ ⟨w₂, congrArg (List.length ∘ toBytes) hw₂⟩
+      hroot_eq ((hgetOld ▸ hfold).trans hhonest.symm)
 
 /-- **Soundness of SCITT MMR consistency receipts**: any verified MMR consistency receipt between
 `L₁` and `L₂` when `L₁ ≠ L₂.take L₁.length` explicitly yields an `H`-collision. -/
@@ -1805,7 +1848,7 @@ theorem extractMMRConsistencyCollision_spec {D : Type} [DecidableEq D] [Inhabite
   unfold verifyMMRConsistency mmrRoot at hver
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true,
     List.mem_range] at hver
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hle, _⟩, _⟩, _⟩, _⟩, hbag₁⟩, hbag₂⟩, halen⟩, hall⟩ := hver
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hle, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, hbag₁⟩, hbag₂⟩, halen⟩, hall⟩ := hver
   unfold extractMMRConsistencyCollision
   rw [ite_eq_right (by omega : ¬ L₂.length < L₁.length)]
   dsimp only
@@ -1823,37 +1866,15 @@ theorem extractMMRConsistencyCollision_spec {D : Type} [DecidableEq D] [Inhabite
       have hp2 : receipt.newPeaks = p₂ := not_not.mp hp2_ne
       have halen' : receipt.ascentPaths.length = p₁.length := hp1 ▸ halen
       let f := mmrConsistencyPeakCheck H toBytes L₁ L₂ p₁ p₂ receipt
-      have hf_spec : ∀ j < p₁.length,
-          ∀ uv, f j = some uv → uv.1 ≠ uv.2 ∧ H uv.1 = H uv.2 := by
-        intro j hj uv hfj
-        have hdiff : (L₁.drop (mmrPeakOffset p₁ j)).take (2 ^ (p₁.getD j default).height) ≠
-            (L₂.drop (mmrPeakOffset p₁ j)).take (2 ^ (p₁.getD j default).height) := by
-          intro heq
-          dsimp only [f, mmrConsistencyPeakCheck] at hfj
-          rw [ite_eq_left heq] at hfj
-          simp at hfj
-        have hasc_ok : verifyMMRPeakAscent H toBytes p₂ (mmrPeakOffset p₁ j) p₁[j]
-            (receipt.ascentPaths[j]'(halen'.symm ▸ hj)) = true := by
-          have h1 := hall j (hp1.symm ▸ hj)
-          simp only [hp1, hp2, halen'] at h1
-          simp only [hj, ↓reduceDIte] at h1
-          exact h1
-        obtain ⟨u, v, huv, hne', hH'⟩ :=
-          mmrConsistency_peak_collision hpair hle halen' hj hasc_ok hdiff
-        change f j = some (u, v) at huv
-        rw [huv] at hfj
-        cases hfj
-        exact ⟨hne', hH'⟩
-      obtain ⟨j₀, hj₀, hdiff₀⟩ := exists_differing_peak_slice H toBytes hle hne
-      change j₀ < p₁.length at hj₀
-      have hasc₀ : verifyMMRPeakAscent H toBytes p₂ (mmrPeakOffset p₁ j₀) p₁[j₀]
-          (receipt.ascentPaths[j₀]'(halen'.symm ▸ hj₀)) = true := by
-        have h1 := hall j₀ (hp1.symm ▸ hj₀)
-        simp only [hp1, hp2, halen'] at h1
-        simp only [hj₀, ↓reduceDIte] at h1
+      have hasc_at : ∀ j (hj : j < p₁.length), verifyMMRPeakAscent H toBytes p₂
+          (mmrPeakOffset p₁ j) p₁[j] (receipt.ascentPaths[j]'(halen'.symm ▸ hj)) = true := by
+        intro j hj
+        have h1 := hall j (hp1.symm ▸ hj)
+        simp only [hp1, hp2, halen', hj, ↓reduceDIte] at h1
         exact h1
+      obtain ⟨j₀, hj₀, hdiff₀⟩ := exists_differing_peak_slice H toBytes hle hne
       obtain ⟨u₀, v₀, hf₀, _, _⟩ :=
-        mmrConsistency_peak_collision hpair hle halen' hj₀ hasc₀ hdiff₀
+        mmrConsistency_peak_collision hpair hle halen' hj₀ (hasc_at j₀ hj₀) hdiff₀
       cases hres : (List.range p₁.length).findSome? f with
       | none =>
         have hnone := List.findSome?_eq_none_iff.mp hres j₀ (List.mem_range.mpr hj₀)
@@ -1862,7 +1883,90 @@ theorem extractMMRConsistencyCollision_spec {D : Type} [DecidableEq D] [Inhabite
         simp at hnone
       | some uv =>
         obtain ⟨j, hj_mem, hfj⟩ := List.exists_of_findSome?_eq_some hres
-        obtain ⟨hne', hH'⟩ := hf_spec j (List.mem_range.mp hj_mem) uv hfj
-        exact ⟨uv.1, uv.2, rfl, hne', hH'⟩
+        have hj : j < p₁.length := List.mem_range.mp hj_mem
+        have hdiff : (L₁.drop (mmrPeakOffset p₁ j)).take (2 ^ (p₁.getD j default).height) ≠
+            (L₂.drop (mmrPeakOffset p₁ j)).take (2 ^ (p₁.getD j default).height) := by
+          intro heq
+          dsimp only [f, mmrConsistencyPeakCheck] at hfj
+          rw [ite_eq_left heq] at hfj
+          simp at hfj
+        obtain ⟨u, v, huv, hne', hH'⟩ :=
+          mmrConsistency_peak_collision hpair hle halen' hj (hasc_at j hj) hdiff
+        change f j = some (u, v) at huv
+        rw [huv] at hfj
+        cases hfj
+        exact ⟨u, v, rfl, hne', hH'⟩
+
+/-- **Root-level split-view soundness of SCITT MMR consistency receipts**: under
+`DigestPairInjective H toBytes`, fixed digest-width validation in `verifyMMRConsistency` ensures
+that any verified consistency receipt from an arbitrary claimed `(oldSize, oldRoot)` to an honest
+`(L₂.length, mmrRoot H toBytes L₂)` with `oldRoot ≠ mmrRoot H toBytes (L₂.take oldSize)` yields an
+explicit `H`-collision `(u, v)` (`u ≠ v ∧ H u = H v`). -/
+theorem verifyMMRConsistency_exists_collision_of_root_ne {D : Type} [DecidableEq D]
+    {H : List UInt8 → D} {toBytes : D → List UInt8} (hpair : DigestPairInjective H toBytes)
+    {L₂ : List (List UInt8)} {oldSize : ℕ} {oldRoot : D} {receipt : MMRConsistencyReceipt D}
+    (hver : verifyMMRConsistency H toBytes oldSize L₂.length oldRoot
+      (mmrRoot H toBytes L₂) receipt = true)
+    (hne : oldRoot ≠ mmrRoot H toBytes (L₂.take oldSize)) :
+    ∃ u v, u ≠ v ∧ H u = H v := by
+  unfold verifyMMRConsistency mmrRoot at hver
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true,
+    List.mem_range] at hver
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hle, hdecOld⟩, _⟩, hszOld⟩, _⟩, _⟩, holdLen⟩, _⟩, hbag₁⟩, hbag₂⟩, halen⟩,
+    hall⟩ := hver
+  set p₁ := mmrPeaks H toBytes (L₂.take oldSize)
+  set p₂ := mmrPeaks H toBytes L₂
+  by_cases hp2_ne : receipt.newPeaks ≠ p₂
+  · obtain ⟨u, v, _, huv, hHuv⟩ := extractMMRBagCollision_spec hpair hp2_ne hbag₂
+    exact ⟨u, v, huv, hHuv⟩
+  · have hp2 : receipt.newPeaks = p₂ := not_not.mp hp2_ne
+    have hmapH : receipt.oldPeaks.map MMRPeak.height = p₁.map MMRPeak.height :=
+      heights_eq_of_strictlyDecreasing_size hdecOld (mmrPeaks_strictlyDecreasing H toBytes _)
+        (by rw [hszOld, mmrPeakSize_mmrPeaks, List.length_take, Nat.min_eq_left hle])
+    have hlenEq : receipt.oldPeaks.length = p₁.length := by
+      simpa only [List.length_map] using congrArg List.length hmapH
+    have hhAt : ∀ k (hk₁ : k < receipt.oldPeaks.length) (hk₂ : k < p₁.length),
+        receipt.oldPeaks[k].height = p₁[k].height := fun k hk₁ hk₂ => by
+      simpa [hk₁, hk₂] using congrArg (fun l => l[k]?) hmapH
+    have hp1_ne : receipt.oldPeaks ≠ p₁ := fun h => hne (by rw [← hbag₁, h]; rfl)
+    have hex : ∃ j, ∃ hj : j < receipt.oldPeaks.length,
+        receipt.oldPeaks[j].digest ≠ (p₁[j]'(hlenEq ▸ hj)).digest := by
+      by_contra hall_eq
+      push Not at hall_eq
+      exact hp1_ne (List.ext_getElem hlenEq fun k hk₁ hk₂ =>
+        MMRPeak.ext (hhAt k hk₁ hk₂) (hall_eq k hk₁))
+    obtain ⟨j, hj, hdigNe⟩ := hex
+    have hj₁ : j < p₁.length := hlenEq ▸ hj
+    have hhEq := hhAt j hj hj₁
+    have hoffEq : mmrPeakOffset receipt.oldPeaks j = mmrPeakOffset p₁ j := by
+      unfold mmrPeakOffset mmrPeakSize
+      rw [← List.foldl_map (f := MMRPeak.height) (g := fun acc h => acc + 2 ^ h),
+        ← List.foldl_map (f := MMRPeak.height) (g := fun acc h => acc + 2 ^ h),
+        List.map_take, List.map_take, hmapH]
+    have hasc := hall j hj
+    simp only [hj, halen.symm ▸ hj, hp2, ↓reduceDIte, verifyMMRPeakAscent] at hasc
+    split_ifs at hasc with hq
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hasc
+    obtain ⟨⟨⟨⟨⟨hle_h, hoff_le, hend, hmod0⟩, _⟩, hplen⟩, _⟩, hfold⟩ := hasc
+    have hslice : ((L₂.take oldSize).drop (mmrPeakOffset p₁ j)).take (2 ^ p₁[j].height) =
+        (L₂.drop (mmrPeakOffset p₁ j)).take (2 ^ p₁[j].height) := by
+      have hb := mmrPeakOffset_add_pow_le p₁ hj₁
+      rw [mmrPeakSize_mmrPeaks, List.length_take, Nat.min_eq_left hle] at hb
+      rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+    have hhonest := mmrPeak_subslice_ascent H toBytes L₂ hq (hhEq ▸ hle_h) (hoffEq ▸ hoff_le)
+      (hhEq ▸ hoffEq ▸ hend) (hhEq ▸ hoffEq ▸ hmod0)
+    rw [← hslice, ← mmrPeaks_digest_eq_perfectRoot H toBytes (L₂.take oldSize) hj₁] at hhonest
+    have hw₁ : ∃ w, (toBytes receipt.oldPeaks[j].digest).length = (toBytes (H w)).length :=
+      ⟨mmrBagInput H toBytes p₂, by
+        rw [holdLen _ (List.getElem_mem hj), ← hash_mmrBagInput H toBytes p₂]⟩
+    obtain ⟨w₂, hw₂⟩ := mem_mmrPeaks_is_hash H toBytes (L₂.take oldSize) (List.getElem_mem hj₁)
+    obtain ⟨u, v, _, huv, hHuv⟩ := extractMMRAscentCollision_spec hpair
+      (receipt.ascentPaths[j]'(halen.symm ▸ hj)).path _ p₁[j].height
+      ((mmrPeakOffset p₁ j - mmrPeakOffset p₂ _) / 2 ^ p₁[j].height)
+      receipt.oldPeaks[j].digest p₁[j].digest
+      (by rw [hplen, hhEq, length_mmrPerfectSubtreePath]) hw₁
+      ⟨w₂, congrArg (List.length ∘ toBytes) hw₂⟩ hdigNe
+      ((hhEq ▸ hoffEq ▸ hfold).trans hhonest.symm)
+    exact ⟨u, v, huv, hHuv⟩
 
 end Cslib.Crypto.Protocols.Transparency

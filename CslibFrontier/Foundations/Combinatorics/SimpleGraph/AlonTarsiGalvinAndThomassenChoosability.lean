@@ -23,7 +23,7 @@ It also proves independent array list selection with one color per cell and dist
 within each row and column, motivated by Dinitz's problem. The module re-exports the developments
 listed below. The `assert_not_exists Real` guard checks that the module has no `Real` dependency.
 
-* `AlonTarsi`: `IsProperListColoring`, `IsSizeChoosable`, `IsChoosable`, `GraphOrientation`,
+* `AlonTarsi`: `IsProperListColoring`, `IsSizeChoosable`, `IsChoosable`,
   `orientationPoly`, `eulerianSubdigraphs`, `evenEulerianCount`, `oddEulerianCount`,
   `coeff_arcOutdeg_orientationPoly`, `alon_tarsi_isSizeChoosable`,
   `bipartite_oddEulerianCount_eq_zero_and_choosable`, `isChoosable_of_degenerate`,
@@ -31,7 +31,8 @@ listed below. The `assert_not_exists Real` guard checks that the module has no `
 * `ErdosRubinTaylor`: `bipCompleteGraph_isChoosable_iff_lt_pow`,
   `erdos_rubin_taylor_choose_not_isChoosable`, and
   `bipCompleteGraph_two_four_and_three_three_exact`.
-* `KonigAndKernels`: `GraphOrientation.IsKernel`, `GraphOrientation.IsKernelPerfect`,
+* `KonigAndKernels`: `Cslib.ForMathlib.SimpleGraph.GraphOrientation.IsKernel`,
+  `Cslib.ForMathlib.SimpleGraph.GraphOrientation.IsKernelPerfect`,
   `isSizeChoosable_of_isKernelPerfect`, `bipMaxDegree`, and `konig_bipartite_edgeColoring`.
 * `Thomassen`: `IsThomassenReducible`, `thomassen_reducible_list_colorable`,
   `isChoosable_five_and_boundary_three_of_isThomassenReducible`, `wheelGraph`, `octahedronGraph`,

@@ -138,7 +138,7 @@ example :
   let e0 : Fin 4 → ZMod 3 := ![1, 0, 0, 0]
   let e2 : Fin 4 → ZMod 3 := ![0, 0, 1, 0]
   let U : Submodule (ZMod 3) (Fin 4 → ZMod 3) := Submodule.span (ZMod 3) {e0}
-  have he0_mem : e0 ∈ U := Submodule.subset_span (Set.mem_singleton e0)
+  have he0_mem : e0 ∈ U := Submodule.subset_span (Set.mem_singleton_self e0)
   let swap02 : (Fin 4 → ZMod 3) →ₗ[ZMod 3] (Fin 4 → ZMod 3) :=
     { toFun := fun x => ![x 2, x 3, x 0, x 1]
       map_add' := fun x y => by ext i; fin_cases i <;> rfl

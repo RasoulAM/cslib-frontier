@@ -1,14 +1,13 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Christian Reitwiessner
 -/
 
 module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Data.BitString.List.Operations
 public import CslibFrontier.Probability.BitString.AffineHash
 
 import CslibFrontier.Foundations.Data.BitString.WordCount
@@ -52,6 +51,8 @@ certificates for `wordAffineHash` and `hashZero` are proved in
 * `Cslib.BitString.LinearHash.hashZero_eq_true_iff`,
   `Cslib.BitString.LinearHash.hashZero_ofFn`: exact agreement between `hashZero` and the kernel test
   `affineHash s x = 0`.
+* `Cslib.BitString.LinearHash.three_mul_two_pow_le_card_isolatingSeed`: the Valiant–Vazirani
+  isolation bound for words that supply at least the bits read by the affine hash.
 
 ## References
 
@@ -76,6 +77,12 @@ missing bits with `false` and ignoring extra trailing bits. -/
 def unpackAffineSeed (k n : ℕ) (seed : List Bool) :
     (Fin k → BitString n) × BitString k :=
   (block (ofList (k * n) (seed.take (k * n))), ofList k (seed.drop (k * n)))
+
+/-- The first `k * n` bits give the coefficient blocks; the next `k` bits give the offset.
+Both fixed-width reads pad missing bits with `false`. -/
+theorem unpackAffineSeed_eq_ofList (k n : ℕ) (seed : List Bool) :
+    unpackAffineSeed k n seed = (block (ofList (k * n) seed), ofList k (seed.drop (k * n))) := by
+  rw [unpackAffineSeed, ofList_take]
 
 @[simp] theorem length_packAffineSeed {k n : ℕ} (s : (Fin k → BitString n) × BitString k) :
     (packAffineSeed s).length = k * n + k := by
@@ -132,6 +139,46 @@ def affineSeedEquiv (k n : ℕ) : BitString (k * n + k) ≃ (Fin k → BitString
 @[simp] theorem ofFn_affineSeedEquiv_symm {k n : ℕ} (s : (Fin k → BitString n) × BitString k) :
     List.ofFn ((affineSeedEquiv k n).symm s) = packAffineSeed s := by
   exact ofFn_ofList (length_packAffineSeed s)
+
+private theorem unpackAffineSeed_take (k n : ℕ) (w : List Bool) :
+    unpackAffineSeed k n (w.take (k * n + k)) = unpackAffineSeed k n w := by
+  refine Prod.ext (funext fun i => List.ofFn_injective ?_) (List.ofFn_injective ?_)
+  · rw [ofFn_unpackAffineSeed_fst, ofFn_unpackAffineSeed_fst, List.take_take,
+      min_eq_left (Nat.le_add_right _ _)]
+  · rw [ofFn_unpackAffineSeed_snd, ofFn_unpackAffineSeed_snd, List.drop_take,
+      Nat.add_sub_cancel_left, listRow_zero, listRow_zero, ofList_take]
+
+/-- Reading a seed from the first `k * n + k` of `m ≥ k * n + k` uniform bits gives a
+uniform affine seed. -/
+theorem dens_filter_unpackAffineSeed {k n m : ℕ} (h : k * n + k ≤ m)
+    (g : (Fin k → BitString n) × BitString k → Prop) [DecidablePred g] :
+    Finset.dens {r : BitString m | g (unpackAffineSeed k n (List.ofFn r))} =
+      Finset.dens {r : BitString (k * n + k) | g (affineSeedEquiv k n r)} := by
+  have hcard := card_filter_take h fun w => g (unpackAffineSeed k n w)
+  simp only [unpackAffineSeed_take] at hcard
+  simp only [Finset.dens, affineSeedEquiv_apply, Fintype.card_fun, Fintype.card_bool,
+    Fintype.card_fin, hcard, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]
+  rw [← Nat.sub_add_cancel h, pow_add, Nat.add_sub_cancel, mul_div_mul_left _ _ (by positivity)]
+
+open Classical in
+/-- If the `k`-bit output space has size between `2 * #S` and `4 * #S`, at least `3 / 16` of the
+`m`-bit words that supply a full affine seed leave exactly one element of `S` hashing to zero. -/
+theorem three_mul_two_pow_le_card_isolatingSeed {n k m : ℕ} {S : Finset (BitString n)}
+    (hlo : 2 * S.card ≤ 2 ^ k) (hhi : 2 ^ k ≤ 4 * S.card) (hm : k * n + k ≤ m) :
+    3 * 2 ^ m ≤ 16 * (Finset.univ.filter fun r : BitString m =>
+      (S.filter fun w => affineHash (unpackAffineSeed k n (List.ofFn r)) w = 0).card = 1).card := by
+  let U (s : (Fin k → BitString n) × BitString k) :=
+    (S.filter fun w => affineHash s w = 0).card = 1
+  have hhash := (isPairwiseIndependentHash_affineHash k n).comp_seedEquiv (affineSeedEquiv k n)
+  have hdens := hhash.three_sixteenths_le_dens_filter_card_filter_eq_one (S := S) 0
+    (by simpa using hhi) (by simpa using hlo)
+  change (3 : ℚ≥0) / 16 ≤ Finset.dens {r : BitString (k * n + k) | U (affineSeedEquiv k n r)}
+    at hdens
+  rw [← dens_filter_unpackAffineSeed hm U, Finset.dens, Fintype.card_fun, Fintype.card_bool,
+    Fintype.card_fin, div_le_div_iff₀ (by positivity) (by positivity)] at hdens
+  change 3 * 2 ^ m ≤ 16 * (Finset.univ.filter fun r : BitString m =>
+    U (unpackAffineSeed k n (List.ofFn r))).card
+  exact_mod_cast hdens.trans_eq (mul_comm _ _)
 
 /-- Word-level Boolean affine hash `x ↦ A x + b`, reading `k * input.length` matrix bits followed
 by `k` shift bits. -/

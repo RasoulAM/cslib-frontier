@@ -723,6 +723,45 @@ class WorkflowHardeningTests(unittest.TestCase):
                 ["a/action.yml", "b/action.yaml"],
             )
 
+    def test_parallel_defs_advisory_guards_against_silent_timeout(self):
+        ci = (WORKFLOWS_DIR / "lean_action_ci.yml").read_text(encoding="utf-8")
+        marker = "### Parallel-definition and duplicate-statement notices (incomplete)"
+        self.assertIn("id: parallel-defs-advisory", ci)
+        self.assertIn('SCAN_TIMEOUT_SEC="${PARALLEL_DEFS_TIMEOUT_SEC:-480}"', ci)
+        self.assertIn(
+            'timeout -k 30 "$SCAN_TIMEOUT_SEC" python3 -B scripts/parallel_defs.py --theorems',
+            ci,
+        )
+        self.assertIn(
+            'timeout -k 30 "$SCAN_TIMEOUT_SEC" python3 -B scripts/parallel_defs.py --both',
+            ci,
+        )
+        self.assertIn(
+            "steps.parallel-defs-advisory.outcome == 'failure'",
+            ci,
+        )
+        self.assertGreaterEqual(ci.count(marker), 4)
+        if yaml is not None:
+            data = yaml.safe_load(ci)
+            steps = data["jobs"]["lean-checks"]["steps"]
+            advisory_idx = next(
+                i for i, s in enumerate(steps) if s.get("id") == "parallel-defs-advisory"
+            )
+            fallback_idx = next(
+                i
+                for i, s in enumerate(steps)
+                if s.get("name") == "Record interrupted duplication advisory"
+            )
+            upload_idx = next(
+                i
+                for i, s in enumerate(steps)
+                if s.get("name") == "Upload early Lean advisory notices"
+            )
+            self.assertEqual(steps[advisory_idx].get("timeout-minutes"), 10)
+            self.assertLess(advisory_idx, fallback_idx)
+            self.assertLess(fallback_idx, upload_idx)
+            self.assertTrue(steps[fallback_idx].get("continue-on-error"))
+
 
 if __name__ == "__main__":
     unittest.main()

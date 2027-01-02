@@ -9,14 +9,11 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Space
 public import CslibFrontier.Computability.Complexity.Classes.Space.Closure
+public import CslibFrontier.Computability.Complexity.Problems.SAT.DistinctVerifier
 public import CslibFrontier.Computability.Complexity.Problems.SharpSAT
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 
 /-!
 # SAT, UNSAT, USAT, and #SAT in polynomial space
@@ -33,18 +30,11 @@ matching the `2 ^ φ.numVars` enumeration bound. Testing positivity (`0 < #SAT`)
 (`#SAT = 1`) on the resulting binary count places `SAT`, `UNSAT`, and `USAT` in `PSPACE encCNF`
 directly by deterministic space-bounded enumeration.
 
-## Main definitions
-
-* `Cslib.Complexity.SAT.distinctVerifier`: evaluate a CNF formula on a certificate indexed by
-  `φ.distinctVars`.
-
 ## Main results
 
 * `Cslib.Complexity.SAT.acceptCount_distinctVerifier`,
   `Cslib.Complexity.SAT.streamAcceptCount_distinctVerifier_eq`: enumerating `2 ^ φ.numVars`
   binary assignments via `distinctVerifier` computes `SharpSAT φ`.
-* `Cslib.Complexity.SAT.computableInPolyTime_distinctVerifier`: `distinctVerifier` is
-  polynomial-time.
 * `Cslib.Complexity.SharpSAT.computableInPolySpace_numVars`,
   `Cslib.Complexity.SharpSAT.exists_computableInSpace_numVars`: `#SAT` is computable in
   polynomial space.
@@ -61,12 +51,6 @@ namespace Cslib.Complexity
 open Cslib.Logic.PL Turing.MultiTapeTM
 
 namespace SAT
-
-/-- The distinct-variable verifier for `SAT` and `#SAT`: read each variable's Boolean value from
-the bit of the certificate `w` at its index in `φ.distinctVars`. On `φ.numVars`-bit
-certificates, each satisfying assignment corresponds to a unique certificate. -/
-@[expose] def distinctVerifier (x : CNF ℕ × List Bool) : Bool :=
-  x.1.eval fun v => x.2.getD (x.1.distinctVars.idxOf v) false
 
 /-- Enumerating `φ.numVars`-bit certificates against `distinctVerifier` counts the satisfying
 assignments `SharpSAT φ`. -/
@@ -89,10 +73,9 @@ theorem acceptCount_distinctVerifier (φ : CNF ℕ) :
       exact List.idxOf_lt_length_iff.2 hmem
     have hcon := congrFun h ⟨vs.idxOf v, hlt⟩
     simpa only [List.getElem_idxOf] using hcon
-  · refine ⟨fun v => (List.ofFn w).getD (vs.idxOf v) false, hw, funext fun i => ?_⟩
+  · refine ⟨readAssignment vs (List.ofFn w), hw, funext fun i => ?_⟩
     have hlt : i.val < vs.length := by rw [hlen]; exact i.isLt
-    dsimp only
-    rw [hnd.idxOf_getElem i.val hlt]
+    rw [readAssignment, hnd.idxOf_getElem i.val hlt]
     simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, i.isLt, ↓reduceDIte,
         Option.getD_some]
   · rintro ⟨σ, hσ, rfl⟩
@@ -101,7 +84,7 @@ theorem acceptCount_distinctVerifier (φ : CNF ℕ) :
     have hltvs : vs.idxOf v < vs.length := List.idxOf_lt_length_iff.2 hmem
     have hlt : φ.distinctVars.idxOf v < φ.numVars := by rwa [← hlen]
     dsimp only
-    rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn]
+    rw [readAssignment, List.getD_eq_getElem?_getD, List.getElem?_ofFn]
     simp only [hlt, ↓reduceDIte, Option.getD_some]
     exact congrArg σ (List.getElem_idxOf hltvs)
 
@@ -110,12 +93,6 @@ theorem streamAcceptCount_distinctVerifier_eq (φ : CNF ℕ) :
     streamAcceptCount distinctVerifier φ φ.numVars = SharpSAT φ :=
   (streamAcceptCount_eq_acceptCount distinctVerifier φ φ.numVars).trans
     (acceptCount_distinctVerifier φ)
-
-/-- `distinctVerifier` is computable in polynomial time on encoded formulas and certificates. -/
-@[fun_prop]
-theorem computableInPolyTime_distinctVerifier :
-    ComputableInPolyTime distinctVerifier (encProd encCNF encBits) encBool := by
-  fun_prop [distinctVerifier]
 
 end SAT
 

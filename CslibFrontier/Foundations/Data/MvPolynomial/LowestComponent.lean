@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Aviv Bar Natan, Vincent Liew. All rights reserved.
+Copyright (c) 2026 Aviv Bar Natan, Vincent Liew, Karn Seth, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Aviv Bar Natan, Vincent Liew, Edward Lockhart
+Authors: Aviv Bar Natan, Vincent Liew, Edward Lockhart, Karn Seth, Samuel Schlesinger
 -/
 
 module
@@ -55,8 +55,8 @@ polynomial.
   when `P` is homogeneous of degree `r`.
 * `MvPolynomial.homogeneousComponent_prod_one_add`: degree-`k` component of `∏ j, (1 + g j)` for
   degree-`1` homogeneous polynomials `g j`.
-* `Cslib.ForMathlib.MvPolynomial.homogeneousComponent_totalDegree_ne_zero`: the top-degree
-  homogeneous component of a nonzero polynomial is nonzero.
+* `Cslib.ForMathlib.MvPolynomial.eq_sum_C_mul_X_of_isHomogeneous_one`: a degree-`1` homogeneous
+  polynomial over a finite variable type is the linear combination of its variables.
 -/
 
 public section
@@ -343,17 +343,36 @@ namespace Cslib.ForMathlib.MvPolynomial
 
 open _root_.MvPolynomial
 
-/-- The top-degree homogeneous component of a nonzero polynomial is nonzero. -/
-theorem homogeneousComponent_totalDegree_ne_zero {σ R : Type*} [CommSemiring R]
-    {P : MvPolynomial σ R} (hP : P ≠ 0) :
-    homogeneousComponent P.totalDegree P ≠ 0 := by
+/-- A homogeneous polynomial of degree `1` in finitely many variables equals the linear
+combination of the variables `X i` with coefficients `p.coeff (Finsupp.single i 1)`. -/
+theorem eq_sum_C_mul_X_of_isHomogeneous_one {σ R : Type*} [CommSemiring R] [Fintype σ]
+    {p : MvPolynomial σ R} (hp : p.IsHomogeneous 1) :
+    p = ∑ i : σ, C (p.coeff (Finsupp.single i 1)) * X i := by
   classical
-  obtain ⟨u, hu, hu_sup⟩ := Finset.exists_mem_eq_sup P.support (support_nonempty.mpr hP)
-    fun v => v.sum fun _ e => e
-  intro h0
-  have hc : (homogeneousComponent P.totalDegree P).coeff u = 0 := by simp [h0]
-  rw [coeff_homogeneousComponent,
-    ite_eq_left (show u.degree = P.totalDegree from hu_sup.symm)] at hc
-  exact mem_support_iff.mp hu hc
+  ext e
+  rw [coeff_sum]
+  by_cases hd : e.degree = 1
+  · obtain ⟨i, hi⟩ : e.support.Nonempty := Finset.ne_empty_iff_nonempty.mp fun h => by
+      simp only [Finsupp.degree_apply, h, Finset.sum_empty, zero_ne_one] at hd
+    have hsplit : e i + ∑ j ∈ e.support.erase i, e j = 1 :=
+      (Finset.add_sum_erase e.support e hi).trans (Finsupp.degree_apply e ▸ hd)
+    have hei : e i ≠ 0 := Finsupp.mem_support_iff.mp hi
+    have hrest : ∀ j ∈ e.support.erase i, e j = 0 := Finset.sum_eq_zero_iff.mp (by omega)
+    have he_eq : e = Finsupp.single i 1 := Finsupp.ext fun j => by
+      by_cases hji : j = i
+      · subst hji
+        simp only [Finsupp.single_eq_same]
+        omega
+      · rw [Finsupp.single_eq_of_ne hji]
+        by_cases hj : j ∈ e.support
+        · exact hrest j (Finset.mem_erase.mpr ⟨hji, hj⟩)
+        · exact Finsupp.notMem_support_iff.mp hj
+    rw [he_eq, Finset.sum_eq_single i]
+    · simp [coeff_X]
+    · exact fun j _ hji => by simp [coeff_X, Finsupp.single_eq_single_iff, hji.symm]
+    · simp
+  · rw [hp.coeff_eq_zero hd]
+    refine (Finset.sum_eq_zero fun i _ => ?_).symm
+    simp [coeff_X, show e ≠ Finsupp.single i 1 from fun h => hd (by simp [h])]
 
 end Cslib.ForMathlib.MvPolynomial

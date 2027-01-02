@@ -9,6 +9,7 @@ module
 public import CslibFrontier.Crypto.Protocols.PIR.SelectiveFailure
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 public import CslibFrontier.Crypto.Protocols.SelectiveFailure
+import CslibFrontier.Foundations.GroupTheory.SL2F4
 
 /-!
 # Tests: selective failure attacks across protocols and PIR
@@ -40,15 +41,24 @@ public import CslibFrontier.Crypto.Protocols.SelectiveFailure
     selective-failure free (`not_isSelectiveFailureFree_cubeThree`,
     `not_isSelectiveFailureFree_cubeFour`), and `coverFlipAttack` achieves
     `selectiveFailureAdvantage = 1` on **every** database `x`.
-* Vulnerability of polynomial Shamir `t`-private PIR (`PIR.shamir` and `PIR.shamirCube`):
-  - Over `ZMod 5`, `shamir (Fin 4) params2_3` (`t = 2, k = 3`) is `2`-private against passive
-    coalitions (`isTPrivate_shamir`) yet vulnerable to a **single** server's additive shift attack
-    `lagrangeShiftAttack` with `Δ = 2` (`not_isSelectiveFailureFree_shamir`,
-    `selectiveFailureAdvantage_shamir_eq_one = 1`).
-  - Over `ZMod 5`, `shamirCube (Fin 2) (Fin 3) params1_3` (`d = 2, t = 1, k = 3`) is `1`-private
-    against passive servers (`isTPrivate_shamirCube`) yet vulnerable to a single server's additive
-    shift attack (`not_isSelectiveFailureFree_shamirCube`,
-    `selectiveFailureAdvantage_shamirCube_eq_one = 1`).
+* Indicator-decoded vs. shift-invariant polynomial Shamir PIR (`PIR.shamir` and `PIR.shamirCube`):
+  - Over `ZMod 5`, the non-aborting `decide (· = 1)` totalization of `shamir (Fin 4) params2_3`
+    (`t = 2, k = 3`) is `2`-private against passive coalitions (`isTPrivate_shamir`) yet vulnerable
+    to a **single** server's additive shift attack `lagrangeShiftAttack` with `Δ = 2`
+    (`not_isSelectiveFailureFree_shamir`, `selectiveFailureAdvantage_shamir_eq_one = 1`).
+  - Over `ZMod 5`, the non-aborting `decide (· = 1)` totalization of
+    `shamirCube (Fin 2) (Fin 3) params1_3` (`d = 2, t = 1, k = 3`) is `1`-private against passive
+    servers (`isTPrivate_shamirCube`) yet vulnerable to a single server's additive shift attack
+    (`not_isSelectiveFailureFree_shamirCube`, `selectiveFailureAdvantage_shamirCube_eq_one = 1`).
+  - On the exact same `ZMod 5` parameters (`params2_3`, `Δ = 2`), replacing `decide (· = 1)` with
+    field-valued decoding (`isSelectiveFailureFree_shamir_field`) or aborting `Option Bool` decoding
+    (`isSelectiveFailureFree_shamir_optionBool`) eliminates the selective-failure advantage (`= 0`)
+    under `out ≠ target`.
+  - Over `GF4` (`𝔽₄`, `t = 1, k = 2`, points `1, ω`), the `decide (· = 1)` totalization of
+    `shamir (Fin 4) paramsGF4` is vulnerable at `Δ = GF4.omega` (advantage `1`), whereas replacing
+    the decoder with the `𝔽₂`-linear total `Bool` map `gf4LinearBit` preserves perfect correctness
+    and `1`-privacy while achieving full `IsSelectiveFailureFree` with no abort symbol
+    (`IndexedScheme.isSelectiveFailureFree_of_lagrangeAdditiveBool`).
 -/
 
 public section
@@ -143,7 +153,7 @@ example (x : (Fin 3 → Fin 4) → Bool) :
   RadiusOneCover.cubeThree.selectiveFailureAdvantage_scheme_eq_one x
     (w₀ := ![true, false, false]) rfl 0 rfl (by decide)
 
-/-! ### 5. Polynomial Shamir `t`-private PIR (`shamir` and `shamirCube`) is vulnerable -/
+/-! ### 5. Indicator-decoded vs. shift-invariant polynomial Shamir PIR -/
 
 local instance : Fact (Nat.Prime 5) := ⟨by decide⟩
 
@@ -161,17 +171,24 @@ private theorem threshold_params2_3 : params2_3.threshold = 2 :=
 private theorem threshold_params1_3 : params1_3.threshold = 1 :=
   SecretSharing.Shamir.threshold_zmodShamirParams (t := 1) (k := 3) (p := 5) (by decide) (by decide)
 
-/-- Separation between passive `t`-privacy and active selective-failure security:
-`shamir (Fin 4) params2_3` is `2`-private against passive coalitions of size `2`, yet is NOT
-selective-failure free against a single server. -/
+/-- Separation between passive `t`-privacy and active selective-failure security for the
+non-aborting `decide (· = 1)` totalization of `PIR.shamir`: `shamir (Fin 4) params2_3` satisfies
+`HasLagrangeIndicatorReconstruct` and is `2`-private against passive coalitions of size `2`, yet
+is NOT selective-failure free against a single server under `decide (· = 1)`. -/
 example :
-    (shamir (Fin 4) params2_3).IsTPrivate 2 ∧
-      ¬ (shamir (Fin 4) params2_3).IsSelectiveFailureFree :=
-  ⟨threshold_params2_3 ▸ isTPrivate_shamir params2_3,
-    not_isSelectiveFailureFree_shamir params2_3 (by rw [threshold_params2_3]; decide)⟩
+    (shamir (Fin 4) params2_3).HasLagrangeIndicatorReconstruct params2_3 ∧
+      (shamir (Fin 4) params2_3).IsTPrivate 2 ∧
+      ¬ (shamir (Fin 4) params2_3).IsSelectiveFailureFree := by
+  have ht : 0 < params2_3.threshold := by
+    rw [threshold_params2_3]
+    decide
+  exact ⟨hasLagrangeIndicatorReconstruct_shamir params2_3,
+    threshold_params2_3 ▸ isTPrivate_shamir params2_3,
+    not_isSelectiveFailureFree_shamir params2_3 ht⟩
 
-/-- On the point database `x i = decide (i = 0)`, a single server `0` in `2`-private `shamir`
-distinguishes `i₀ = 0` from `i₁ = 1` with selective-failure advantage `1` using shift `Δ = 2`. -/
+/-- On the point database `x i = decide (i = 0)`, a single server `0` in the `decide (· = 1)`
+totalization of `2`-private `shamir` distinguishes `i₀ = 0` from `i₁ = 1` with selective-failure
+advantage `1` using shift `Δ = 2`. -/
 example :
     let x : Fin 4 → Bool := fun i => decide (i = 0)
     (shamir (Fin 4) params2_3).selectiveFailureAdvantage x 0
@@ -179,24 +196,112 @@ example :
   selectiveFailureAdvantage_shamir_eq_one params2_3 (fun i => decide (i = 0)) 0
     (by decide) (by decide) (by decide)
 
-/-- Degree-`2` polynomial PIR `shamirCube (Fin 2) (Fin 3) params1_3` is `1`-private against passive
-servers yet is NOT selective-failure free. -/
+/-- Contrast on the exact same `ZMod 5` parameters (`params2_3`, `Δ = 2`): under field-valued
+decoding (`target i = if x i then 1 else 0`) and aborting `Option Bool` decoding
+(`target i = some (x i)`), `shamir (Fin 4) params2_3` is selective-failure free, giving advantage
+`0` against `lagrangeShiftAttack` with `Δ = 2`. -/
+example :
+    let x : Fin 4 → Bool := fun i => decide (i = 0)
+    let dev : Fin 3 × ((Fin 4 → ZMod 5) → ZMod 5) :=
+      (0, (shamir (Fin 4) params2_3).lagrangeShiftAttack params2_3 x 0 (2 : ZMod 5))
+    ((shamir (Fin 4) params2_3).lagrangeDecodedModel params2_3 id
+      (fun b => if b then (1 : ZMod 5) else 0) x).advantage dev 0 1 = 0 ∧
+    ((shamir (Fin 4) params2_3).lagrangeDecodedModel params2_3
+      IndexedScheme.lagrangeDecodeOptionBool some x).advantage dev 0 1 = 0 := by
+  have ht : 0 < params2_3.threshold := by
+    rw [threshold_params2_3]
+    decide
+  exact ⟨isSelectiveFailureFree_shamir_field params2_3 ht _ _ 0 1,
+    isSelectiveFailureFree_shamir_optionBool params2_3 ht _ _ 0 1⟩
+
+/-- The non-aborting `decide (· = 1)` totalization of `shamirCube (Fin 2) (Fin 3) params1_3` is
+`1`-private against passive servers yet is NOT selective-failure free. -/
 example :
     (shamirCube (Fin 2) (Fin 3) params1_3).IsTPrivate 1 ∧
-      ¬ (shamirCube (Fin 2) (Fin 3) params1_3).IsSelectiveFailureFree :=
-  ⟨threshold_params1_3 ▸ isTPrivate_shamirCube params1_3,
-    not_isSelectiveFailureFree_shamirCube params1_3
-      (by rw [threshold_params1_3]; decide) (by rw [threshold_params1_3]; decide)⟩
+      ¬ (shamirCube (Fin 2) (Fin 3) params1_3).IsSelectiveFailureFree := by
+  have hdeg : Fintype.card (Fin 2) * params1_3.threshold < Fintype.card (Fin 3) := by
+    rw [threshold_params1_3]
+    decide
+  have ht : 0 < params1_3.threshold := by
+    rw [threshold_params1_3]
+    decide
+  exact ⟨threshold_params1_3 ▸ isTPrivate_shamirCube params1_3,
+    not_isSelectiveFailureFree_shamirCube params1_3 hdeg ht⟩
 
-/-- Single-server selective-failure advantage `1` on `shamirCube (Fin 2) (Fin 3) params1_3` between
-`fun _ => 0` and `fun _ => 1` on the point database `x i = decide (i = fun _ => 0)`. -/
+/-- Single-server selective-failure advantage `1` on the non-aborting `decide (· = 1)` totalization
+of `shamirCube (Fin 2) (Fin 3) params1_3` between `fun _ => 0` and `fun _ => 1` on the point
+database `x i = decide (i = fun _ => 0)`. -/
 example :
     let x : (Fin 2 → Fin 3) → Bool := fun i => decide (i = fun _ => 0)
     (shamirCube (Fin 2) (Fin 3) params1_3).selectiveFailureAdvantage x 0
       ((shamirCube (Fin 2) (Fin 3) params1_3).lagrangeShiftAttack params1_3 x 0 (2 : ZMod 5))
-      (fun _ => 0) (fun _ => 1) = 1 :=
-  selectiveFailureAdvantage_shamirCube_eq_one params1_3
-    (by rw [threshold_params1_3]; decide)
+      (fun _ => 0) (fun _ => 1) = 1 := by
+  have hdeg : Fintype.card (Fin 2) * params1_3.threshold < Fintype.card (Fin 3) := by
+    rw [threshold_params1_3]
+    decide
+  exact selectiveFailureAdvantage_shamirCube_eq_one params1_3 hdeg
     (fun i => decide (i = fun _ => 0)) 0 (by decide) (by decide) (by decide)
+
+/-- `𝔽₂`-linear projection `c + d · ω ↦ c` on `GF4`. -/
+private def gf4LinearBit : GF4 → Bool
+  | GF4.zero => false
+  | GF4.one => true
+  | GF4.omega => false
+  | GF4.omegaSq => true
+
+/-- `1`-private `2`-server Shamir parameters over `GF4` with evaluation points `![1, ω]`. -/
+private def paramsGF4 : Shamir.Params GF4 (Fin 2) where
+  threshold := 1
+  threshold_lt_card := by decide
+  point s := if s = 0 then GF4.one else GF4.omega
+  point_injective := by
+    intro s₁ s₂ h
+    fin_cases s₁ <;> fin_cases s₂ <;> simp_all
+  point_nonzero := by
+    intro s
+    fin_cases s <;> decide
+
+/-- `GF4` Shamir PIR with the exact same queries and answers as `PIR.shamir (Fin 4) paramsGF4`,
+replacing `decide (· = 1)` with the total `𝔽₂`-linear `Bool` decoder `gf4LinearBit` (no abort). -/
+private noncomputable def shamirGF4Linear : Scheme (Fin 4) (Fin 2) Unit (Fin 4 → GF4) GF4 where
+  query := (shamir (Fin 4) paramsGF4).query
+  answer := (shamir (Fin 4) paramsGF4).answer
+  reconstruct _ _ ans := gf4LinearBit (Shamir.Polynomial.reconstruct paramsGF4.point ans)
+
+/-- Concrete `GF4` separation witnessing the `decide (· = 1)` artifact: `shamir (Fin 4) paramsGF4`
+(using `decide (· = 1)`) fails `IsSelectiveFailureFree` at `Δ = GF4.omega` (advantage `1`), whereas
+`shamirGF4Linear` (same queries/answers, total `𝔽₂`-linear `Bool` decoder with no abort) is
+simultaneously perfectly correct, `1`-private, and `IsSelectiveFailureFree`. -/
+example :
+    ¬ (shamir (Fin 4) paramsGF4).IsSelectiveFailureFree ∧
+      (let x : Fin 4 → Bool := fun i => decide (i = 0)
+       (shamir (Fin 4) paramsGF4).selectiveFailureAdvantage x 0
+         ((shamir (Fin 4) paramsGF4).lagrangeShiftAttack paramsGF4 x 0 GF4.omega) 0 1 = 1) ∧
+      shamirGF4Linear.IsCorrect ∧
+      shamirGF4Linear.IsTPrivate 1 ∧
+      shamirGF4Linear.IsSelectiveFailureFree := by
+  have hpriv1 : shamirGF4Linear.IsTPrivate 1 :=
+    (IndexedScheme.isTPrivate_iff _ _).2 fun T hT i i' => by
+      rw [IndexedScheme.eval_coalitionQuery, IndexedScheme.eval_coalitionQuery]
+      exact (IndexedScheme.eval_coalitionQuery (shamir (Fin 4) paramsGF4) T i).symm.trans
+        (((isTPrivate_shamir paramsGF4).eval_coalitionQuery_eq T hT i i').trans
+          (IndexedScheme.eval_coalitionQuery (shamir (Fin 4) paramsGF4) T i'))
+  have hcorr : shamirGF4Linear.IsCorrect :=
+    (IndexedScheme.isCorrect_iff _).2 fun x i r q hrq => by
+      change gf4LinearBit (Shamir.Polynomial.reconstruct paramsGF4.point
+        (fun s => (shamir (Fin 4) paramsGF4).answer s x (q s))) = x i
+      rw [reconstruct_answer_shamir paramsGF4 x i hrq]
+      cases x i <;> rfl
+  have hsff : shamirGF4Linear.IsSelectiveFailureFree :=
+    IndexedScheme.isSelectiveFailureFree_of_lagrangeAdditiveBool
+      (params := paramsGF4) gf4LinearBit rfl
+      (fun a b => by cases a <;> cases b <;> rfl)
+      (IndexedScheme.isTPrivate_one_iff.mp hpriv1)
+      (fun _ _ _ => rfl)
+      (fun x i _ _ hrq => reconstruct_answer_shamir paramsGF4 x i hrq)
+  exact ⟨not_isSelectiveFailureFree_shamir paramsGF4 (by decide),
+    selectiveFailureAdvantage_shamir_eq_one paramsGF4 (fun i => decide (i = 0)) 0
+      (by decide) (by decide) (by decide),
+    hcorr, hpriv1, hsff⟩
 
 end CslibFrontierTests.Crypto.SelectiveFailure

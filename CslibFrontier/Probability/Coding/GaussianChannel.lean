@@ -11,12 +11,11 @@ public import CslibFrontier.Init
 public import Mathlib.MeasureTheory.Constructions.Pi
 public import Mathlib.Probability.Distributions.Gaussian.Real
 import CslibFrontier.Probability.ChangeOfMeasure
+import CslibFrontier.Probability.Coding.GaussianNoise
 import CslibFrontier.Probability.Divergence.Gaussian
 import CslibFrontier.Probability.Divergence.Information
 import CslibFrontier.Probability.Divergence.Mixture
-import Mathlib.InformationTheory.KullbackLeibler.ChainRule
 import Mathlib.InformationTheory.KullbackLeibler.DataProcessing
-import Mathlib.Probability.UniformOn
 
 /-!
 # The Gaussian channel with feedback: converse bounds
@@ -240,34 +239,20 @@ theorem jointLaw_eq_map {x : ℕ → α → ℝ} : ∀ {n : ℕ}, (∀ i < n, Me
 
 /-! ### One channel use as a kernel -/
 
-/-- The law of an output, given the message and the earlier outputs, for the input `x`. -/
-private noncomputable def useKernel (v : ℝ≥0) {n : ℕ} (x : α × (Fin n → ℝ) → ℝ)
-    (hx : Measurable x) : Kernel (α × (Fin n → ℝ)) ℝ :=
-  ((Kernel.deterministic x hx) ×ₖ (Kernel.const _ (gaussianReal 0 v))).map fun p => p.1 + p.2
-
-private instance {n : ℕ} (x : α × (Fin n → ℝ) → ℝ) (hx : Measurable x) :
-    IsMarkovKernel (useKernel v x hx) :=
-  Kernel.IsMarkovKernel.map _ measurable_add
-
-private theorem useKernel_apply {n : ℕ} {x : α × (Fin n → ℝ) → ℝ} (hx : Measurable x)
-    (p : α × (Fin n → ℝ)) : useKernel v x hx p = gaussianReal (x p) v := by
-  rw [useKernel, Kernel.map_apply _ measurable_add, Kernel.prod_apply, Kernel.deterministic_apply,
-    Kernel.const_apply, Measure.dirac_prod, Measure.map_map measurable_add (by fun_prop)]
-  exact (gaussianReal_map_const_add (x p)).trans (by rw [zero_add])
-
 private theorem jointLaw_succ {n : ℕ}
     (hX : Measurable fun p : α × (Fin n → ℝ) => X n p.1 p.2) :
-    jointLaw π v X (n + 1) = (jointLaw π v X n ⊗ₘ useKernel v _ hX).map
+    jointLaw π v X (n + 1) = (jointLaw π v X n ⊗ₘ (gaussianNoise v).comap _ hX).map
       fun p => (p.1.1, Fin.snoc (α := fun _ => ℝ) p.1.2 p.2) := by
   have hm : Measurable fun p : (α × (Fin n → ℝ)) × ℝ => (p.1, X n p.1.1 p.1.2 + p.2) :=
     measurable_fst.prodMk ((hX.comp measurable_fst).add measurable_snd)
-  have h : jointLaw π v X n ⊗ₘ useKernel v _ hX =
+  have h : jointLaw π v X n ⊗ₘ (gaussianNoise v).comap _ hX =
       ((jointLaw π v X n).prod (gaussianReal 0 v)).map
         fun p => (p.1, X n p.1.1 p.1.2 + p.2) := by
     ext s hs
     rw [Measure.compProd_apply hs, Measure.map_apply hm hs, Measure.prod_apply (hm hs)]
     refine lintegral_congr fun p => ?_
-    rw [useKernel_apply, ← zero_add (X n p.1 p.2), ← gaussianReal_map_const_add,
+    rw [Kernel.comap_apply, gaussianNoise_apply, ← zero_add (X n p.1 p.2),
+      ← gaussianReal_map_const_add,
       Measure.map_apply (by fun_prop) (measurable_prodMk_left hs)]
     rfl
   rw [h, Measure.map_map measurable_append hm, jointLaw]
@@ -281,7 +266,7 @@ private theorem lintegral_jointLaw_succ {n : ℕ}
       ∂gaussianReal (X n p.1 p.2) v ∂jointLaw π v X n := by
   rw [jointLaw_succ hX, lintegral_map hF measurable_append]
   refine (Measure.lintegral_compProd (hF.comp measurable_append)).trans ?_
-  simp only [useKernel_apply]
+  simp only [Kernel.comap_apply, gaussianNoise_apply]
   rfl
 
 /-! ### Outputs without a message
@@ -360,8 +345,9 @@ private theorem klDiv_jointLaw_le (hv : v ≠ 0) : ∀ {n : ℕ} {w : Fin n → 
       lintegral_const, measure_univ, mul_one]
     rw [lintegral_add_right _ hx, jointLaw_succ hXn, prod_pi_succ, ← Measure.compProd_const]
     refine (klDiv_map_le _ _ measurable_append).trans ?_
-    rw [klDiv_compProd_eq_add, klDiv_compProd_right_eq_lintegral]
-    simp only [useKernel_apply, Kernel.const_apply, klDiv_gaussianReal_zero hv (hw _)]
+    rw [klDiv_compProd_eq_add_lintegral]
+    simp only [Kernel.comap_apply, gaussianNoise_apply, Kernel.const_apply,
+      klDiv_gaussianReal_zero hv (hw _)]
     rw [lintegral_add_left measurable_const, lintegral_const, measure_univ, mul_one]
     refine (add_le_add_left (klDiv_jointLaw_le hv (fun i => hw i.castSucc)
       fun i hi => hX i (hi.trans n.lt_succ_self)) _).trans_eq ?_

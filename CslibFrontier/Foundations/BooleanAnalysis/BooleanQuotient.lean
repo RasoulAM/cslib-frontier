@@ -104,7 +104,7 @@ theorem boolIdeal_le_ker_evalCubeHom : boolIdeal ι R ≤ RingHom.ker (evalCubeH
   refine Ideal.span_le.mpr ?_
   rintro _ ⟨i, rfl⟩
   funext x
-  simp only [AlgHom.toRingHom_eq_coe, RingHom.coe_coe, map_sub, map_pow, Pi.sub_apply,
+  simp only [AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, map_sub, map_pow, Pi.sub_apply,
     Pi.pow_apply, Pi.zero_apply, evalCubeHom_apply, eval_X, bitPoint, bitVal_pow _ two_ne_zero,
     sub_self]
 
@@ -209,8 +209,8 @@ theorem ker_evalCubeHom : RingHom.ker (evalCubeHom ι R).toRingHom = boolIdeal �
 `{0, 1} ^ ι`. -/
 theorem mem_boolIdeal_iff_forall_eval_bitPoint {p : MvPolynomial ι R} :
     p ∈ boolIdeal ι R ↔ ∀ x : ι → Bool, eval (bitPoint x) p = 0 := by
-  simp only [← ker_evalCubeHom, RingHom.mem_ker, funext_iff, AlgHom.toRingHom_eq_coe,
-    RingHom.coe_coe, evalCubeHom_apply, Pi.zero_apply]
+  simp only [← ker_evalCubeHom, RingHom.mem_ker, funext_iff, AlgHom.toRingHom_eq_ofClass,
+    RingHom.coe_ofClass, evalCubeHom_apply, Pi.zero_apply]
 
 /-- Every polynomial has a unique multilinear representative modulo `boolIdeal ι R`. -/
 theorem existsUnique_mem_restrictDegree_sub_mem_boolIdeal (p : MvPolynomial ι R) :

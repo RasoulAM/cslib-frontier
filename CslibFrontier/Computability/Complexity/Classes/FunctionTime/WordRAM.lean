@@ -27,9 +27,13 @@ comes from the association-list memory of the simulator, whose scans are cubic i
 state; it is not a property of the word-RAM model.
 
 The input convention is that of `CslibFrontier.Computability.WordRAM.Invariance`: the words are the
-bits of `encIn a`, and the size is `|encIn a|`. Together with the converse simulations of
-`CslibFrontier.Computability.WordRAM.OfTuring`, this transfers word-RAM running times to the time
-classes beyond `P`.
+bits of `encIn a`, and the size is `|encIn a|`. Because the word-size threshold `logWidth k n`
+depends only on the input length `n` (and not on `T n`), addressable memory at `w = logWidth k n`
+is capped at `2 ^ w = poly(n)` words (`O(n ^ k log n)` bits of configuration state). Together with
+the converse simulations of `CslibFrontier.Computability.WordRAM.OfTuring`, this transfers
+word-RAM running times in the `O(log n)`-word / polynomial-space regime (matching
+`Ω(log(n + T n))`-bit word RAMs for polynomially bounded `T`, but trapped inside `PSPACE` for
+superpolynomial `T`, unlike the unbounded-register RAM model of [CookReckhow1973]).
 
 ## Main results
 

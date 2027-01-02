@@ -244,7 +244,7 @@ theorem summable_sample_of_bandLimited {W : ℝ} (hT : T ≠ 0) (hc : Continuous
     rfl
   have hC₀ : 0 ≤ C := by simpa using (norm_nonneg _).trans (hC 0)
   have bound (t s : ℝ) : ‖𝓕⁻ (Φ : ℝ → ℂ) (t - s)‖ ≤ C * (1 / (1 + (t - s) ^ 2)) := by
-    rw [← SchwartzMap.fourierInv_coe]
+    rw [SchwartzMap.fourierInv_coe]
     exact hC _
   have dom (t : ℝ) : Integrable fun s => ‖g s‖ * (C * (1 / (1 + (t - s) ^ 2))) := by
     refine hg.norm.mul_bdd (c := C) (Continuous.aestronglyMeasurable ?_) (ae_of_all _ fun s => ?_)

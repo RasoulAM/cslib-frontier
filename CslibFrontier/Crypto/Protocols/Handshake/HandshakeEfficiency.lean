@@ -515,11 +515,14 @@ abbrev TLS13EncCtx.encPhase1In (ctx : TLS13EncCtx F S St₁ St₂) :=
 /-- MITM phase-1 output `(ch', st₁)` encoding at `p`. -/
 abbrev TLS13EncCtx.encPhase1Out (ctx : TLS13EncCtx F S St₁ St₂) (p : HandshakeParam F) :=
   encProd (ctx.encCH p) (ctx.encSt₁ p)
-/-- Parameter-indexed MITM phase-2 input `(1^n, d, (st₁, fl))`. -/
+/-- Parameter-indexed MITM phase-2 input `(1^n, d, (st₁, flOpt))`: frames `(1^n, d)`, then `st₁`,
+followed by `encOption (ctx.encFl p)` (`encSilentOption` framing: `none` as `[]`, `some fl` as
+`true :: ctx.encFl p fl`). -/
 abbrev TLS13EncCtx.encPhase2In (ctx : TLS13EncCtx F S St₁ St₂) :=
   encParamInput F
-    (fun p => St₁ p × TLS13ServerFlight (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p) (K p))
-    (fun p => encProd (ctx.encSt₁ p) (ctx.encFl p))
+    (fun p => St₁ p ×
+      Option (TLS13ServerFlight (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p) (K p)))
+    (fun p => encProd (ctx.encSt₁ p) (encOption (ctx.encFl p)))
 /-- MITM phase-2 output `(fl', st₂)` encoding at `p`. -/
 abbrev TLS13EncCtx.encPhase2Out (ctx : TLS13EncCtx F S St₁ St₂) (p : HandshakeParam F) :=
   encProd (ctx.encFl p) (ctx.encSt₂ p)
@@ -1045,7 +1048,7 @@ private theorem isPPTOn_tls13RunMatchedInput
       (ctx.hFinHash.comp (computable_encParamInput_mk hp2 htFinS2))))
   have hflS2 := computable_tls13ServerFlight ctx hp2 (hsh1.comp s2) hsig2 hfin2
   refine IsPPTOn.dbind (hP2.preprocess
-    (computable_encParamInput_mk hp2 (encProd_mk (hst₁1.comp s2) hflS2)))
+    (computable_encParamInput_mk hp2 (encProd_mk (hst₁1.comp s2) (encSilentOption_some hflS2))))
     fun s3 hv3 => ?_
   have hp3 := hp2.comp s3
   obtain ⟨hpk3, hsk3, _, _, _, _, hfk3, hdhs3⟩ :=
@@ -1065,10 +1068,11 @@ private theorem isPPTOn_tls13RunMatchedInput
     ⟨u.2.2, u.1.1.1.val.sk, ⟨_, _⟩, ⟨⟨_, u.2.1.certVerify⟩, u.2.1.finished⟩,
       (S u.1.1.1.param).sigVerify u.1.1.1.val.pk ((S u.1.1.1.param).cvSignMsg _) u.2.1.certVerify,
       u.1.1.1.val.fk, u.1.1.1.val.dHS⟩) fun _ => rfl
-  simp only [apply_ite (Functor.map _), map_pure]
-  refine IsPPTOn.ite (decide_ne_of_enc hcvC3 (hcvS2.comp s3))
-    (encSilentOption_none (encA := fun u => ctx.encMI u.1.1.1.param)).isPPTOn
+  simp only [apply_ite (Functor.map _), map_pure, encOption_none]
+  refine IsPPTOn.ite (decide_ne_of_enc hcvC3 (hcvS2.comp s3)) ?_
     (encSilentOption_some hmiSome).isPPTOn
+  clear * -
+  realize_ppt
 
 private theorem isPPTOn_tls13RunMatchedStage_env
     [∀ d, DecidableEq (F.Carrier d)] [∀ p, DecidableEq (R p)]
@@ -1425,9 +1429,38 @@ theorem isOraclePPTOn_tls13FSToApExpandPRF
       simp only [apply_ite ((c p).toWord _ _), OracleCodec.toWord_bind, OracleCodec.toWord_query,
         OracleCodec.toWord_sample])
 
+private theorem computable_tls13ServerDHBad [∀ d, DecidableEq (F.Carrier d)]
+    {α : Type} {enc : α ↪ List Bool} {p : α → HandshakeParam F}
+    {y : ∀ a, ZMod (F.order (p a).groupParameters)}
+    {ch' : ∀ a, TLS13ClientHello (F.Carrier (p a).groupParameters) (R (p a))}
+    (hp : ComputableInPolyTime p enc (encHandshakeParam F))
+    (hy : ComputableInPolyTime (fun a => ctx.encExp (p a) (y a)) enc encBits)
+    (hch' : ComputableInPolyTime (fun a => ctx.encCH (p a) (ch' a)) enc encBits) :
+    ComputableInPolyTime (fun a =>
+      decide ((ch' a).ephemeralShare = 0 ∨ y a • (S (p a)).g = 0 ∨
+        y a • (ch' a).ephemeralShare = 0))
+      enc encBool := by
+  have hzero : ComputableInPolyTime
+      (fun a => ctx.encG (p a) (0 : F.Carrier (p a).groupParameters)) enc encBits :=
+    PrimeOrderGroupFamily.computableInPolyTime_encode_zero (computable_param_desc.comp hp)
+  have hshC : ComputableInPolyTime (fun a => ctx.encG (p a) (ch' a).ephemeralShare) enc encBits :=
+    encProd_snd (hch'.of_enc_eq fun _ => rfl)
+  have hshS := computable_tls13GenSmul ctx hp hy
+  have hdh := PrimeOrderGroupFamily.computableInPolyTime_encodeEmbedding_smul
+    (computable_param_desc.comp hp) hy hshC
+  have h1 := decide_eq_of_enc hshC hzero
+  have h2 := decide_eq_of_enc hshS hzero
+  have h3 := decide_eq_of_enc hdh hzero
+  exact ((by realize_ppt : ComputableInPolyTime
+    (fun a => decide ((ch' a).ephemeralShare = 0) ||
+      (decide (y a • (S (p a)).g = 0) || decide (y a • (ch' a).ephemeralShare = 0)))
+    enc encBool).of_enc_eq fun _ =>
+    congrArg encBool (Bool.eq_iff_iff.mpr (by
+      simp only [Bool.or_eq_true, decide_eq_true_eq])))
+
 /-- **Uniform `(1^n, d)` strict oracle-PPT certificate for `tls13ToSigForger`** via
 `Cslib.OracleCodec.toWord` with a unary-polynomial reply cap. -/
-theorem isOraclePPTOn_tls13ToSigForger
+theorem isOraclePPTOn_tls13ToSigForger [∀ d, DecidableEq (F.Carrier d)]
     (M : ∀ p, TLS13Scheme.TLS13Mitm (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p)
       (K p) (PK p) (St₁ p) (St₂ p))
     (hP1 : IsPPTOn ctx.encPhase1In encBits
@@ -1451,81 +1484,95 @@ theorem isOraclePPTOn_tls13ToSigForger
             (F.familySampleExp x.param.secParam x.param.groupParameters) (M x.param) x.val)) := by
   have hQ := IsOraclePPTOn.queryWord_family ParamInput.param ParamInput.val sparam
     c hEncQ decSig hDecSig maxReply hMaxReply
-  have hProg : IsOraclePPTOn ctx.encPKIn encBits (fun x => do
+  let mkOut (x : ParamInput F PK) (ch : TLS13ClientHello (F.Carrier x.param.groupParameters)
+      (R x.param)) (flC : TLS13ServerFlight (F.Carrier x.param.groupParameters) (R x.param)
+      (Aux x.param) (Sig x.param) (K x.param)) :=
+    encProd encByteList (ctx.encSig x.param)
+      ((S x.param).cvSignMsg ⟨ch, flC.sh, flC.ee, flC.cert⟩, flC.certVerify)
+  refine (?_ : IsOraclePPTOn ctx.encPKIn encBits (fun x => do
       let (xe, ye, rC, rS) ← ProbOracleComp.sample (tls13NonceDraws F R x.param)
       let ch : TLS13ClientHello _ _ := ⟨rC, xe • (S x.param).g⟩
       let (ch', st₁) ← ProbOracleComp.sample ((M x.param).phase1 x.val ch)
-      let sh : TLS13ServerHello _ _ := ⟨rS, ye • (S x.param).g⟩
-      let tCV_S : TLS13CVTranscript _ _ _ := ⟨ch', sh, (S x.param).serverEE, (S x.param).serverCert⟩
-      let sig ← (c x.param).queryWord (fun _ => maxReply x.param) (fun _ => decSig x.param)
-        ((S x.param).cvSignMsg tCV_S)
-      let hs := (S x.param).extractDH (S x.param).derivedEarly (ye • ch'.ephemeralShare)
-      let sHTS := (S x.param).expand hs .sHsTraffic ((S x.param).hsHash ch' sh)
-      let fin := (S x.param).mac ((S x.param).deriveFinishedKey sHTS)
-        ((S x.param).finHash ⟨tCV_S, sig⟩)
-      let (flightC, _) ← ProbOracleComp.sample ((M x.param).phase2 st₁
-        ⟨sh, (S x.param).serverEE, (S x.param).serverCert, sig, fin⟩)
-      return encProd encByteList (ctx.encSig x.param)
-        ((S x.param).cvSignMsg ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩,
-          flightC.certVerify)) := by
-    refine IsOraclePPTOn.dsample_param sparam
-      (isPPTOn_tls13NonceDraws F ctx.encR ctx.hUnifR) fun s1 hv1 => ?_
-    have hp1 := (sparam (F := F) (encV := ctx.encPK)).comp s1
-    have hx1 := encProd_fst hv1
-    have hr1 := encProd_snd hv1
-    have hy1 := encProd_fst hr1
-    have hch1 := (encProd_mk (encProd_fst (encProd_snd hr1))
-      (computable_tls13GenSmul ctx hp1 hx1)).of_enc_eq (g := fun z =>
-      ctx.encCH z.1.param ⟨z.2.2.2.1, z.2.1 • (S z.1.param).g⟩) fun _ => rfl
-    refine IsOraclePPTOn.dsample (hP1.preprocess (computable_encParamInput_mk hp1
-      (encProd_mk ((computable_paramInput_val (F := F) (encV := ctx.encPK)).comp s1)
-        hch1))) fun s2 hv2 => ?_
-    have hp2 := hp1.comp s2
-    have hy2 := hy1.comp s2
-    have hch'2 := encProd_fst hv2
-    have hst₁2 := encProd_snd hv2
-    have hsh2 := (encProd_mk
-      ((encProd_snd (encProd_snd hr1)).comp s2)
+      if ch'.ephemeralShare = 0 ∨ ye • (S x.param).g = 0 ∨ ye • ch'.ephemeralShare = 0 then do
+        let (flC, _) ← ProbOracleComp.sample ((M x.param).phase2 st₁ none)
+        return mkOut x ch flC
+      else do
+        let sh : TLS13ServerHello _ _ := ⟨rS, ye • (S x.param).g⟩
+        let tCV : TLS13CVTranscript _ _ _ := ⟨ch', sh, (S x.param).serverEE, (S x.param).serverCert⟩
+        let sig ← (c x.param).queryWord (fun _ => maxReply x.param) (fun _ => decSig x.param)
+          ((S x.param).cvSignMsg tCV)
+        let fin := (S x.param).mac ((S x.param).deriveFinishedKey ((S x.param).expand
+          ((S x.param).extractDH (S x.param).derivedEarly (ye • ch'.ephemeralShare)) .sHsTraffic
+          ((S x.param).hsHash ch' sh))) ((S x.param).finHash ⟨tCV, sig⟩)
+        let (flC, _) ← ProbOracleComp.sample ((M x.param).phase2 st₁
+          (some ⟨sh, (S x.param).serverEE, (S x.param).serverCert, sig, fin⟩))
+        return mkOut x ch flC)).congr
+    fun x _ oracle s => congrArg (fun prog => ProbOracleComp.runWith oracle prog s) <| by
+      simp only [TLS13Scheme.tls13ToSigForger, TLS13Scheme.clientInit, tls13NonceDraws, mkOut,
+        OracleCodec.toWord_bind, OracleCodec.toWord_sample, ProbOracleComp.sample_bind,
+        ProbOracleComp.sample_pure, map_bind, bind_assoc, pure_bind]
+      iterate 5 refine congrArg (Bind.bind _) (funext fun _ => ?_)
+      split_ifs <;> simp only [OracleCodec.toWord_bind, OracleCodec.toWord_sample,
+        OracleCodec.toWord_query, OracleCodec.toWord_pure, map_bind, map_pure]
+  refine IsOraclePPTOn.dsample_param sparam
+    (isPPTOn_tls13NonceDraws F ctx.encR ctx.hUnifR) fun s1 hv1 => ?_
+  have hp1 := (sparam (F := F) (encV := ctx.encPK)).comp s1
+  have hr1 := encProd_snd hv1
+  have hch1 := (encProd_mk (encProd_fst (encProd_snd hr1))
+    (computable_tls13GenSmul ctx hp1 (encProd_fst hv1))).of_enc_eq (g := fun z =>
+    ctx.encCH z.1.param ⟨z.2.2.2.1, z.2.1 • (S z.1.param).g⟩) fun _ => rfl
+  refine IsOraclePPTOn.dsample (hP1.preprocess (computable_encParamInput_mk hp1 (encProd_mk
+    ((computable_paramInput_val (F := F) (encV := ctx.encPK)).comp s1) hch1))) fun s2 hv2 => ?_
+  have hp2 := hp1.comp s2
+  have hy2 := (encProd_fst hr1).comp s2
+  refine IsOraclePPTOn.ite (computable_tls13ServerDHBad ctx hp2 hy2 (encProd_fst hv2)) ?_ ?_
+  · refine IsOraclePPTOn.dsample (hP2.preprocess (computable_encParamInput_mk hp2
+      (encProd_mk (encProd_snd hv2) ?_))) fun s3 hv3 => ?_
+    · simp only [encOption_none]
+      clear * -
+      realize_ppt
+    · obtain ⟨hshC, heeC, hcertC, hsigC, _⟩ := computable_tls13Flight_fields ctx (encProd_fst hv3)
+      exact (encProd_mk (computable_tls13CVSignMsg_bits ctx (hp2.comp s3)
+        (computable_tls13CV ctx (hch1.comp (s2.comp s3)) hshC heeC hcertC)) hsigC).isOraclePPTOn
+  · have hsh2 := (encProd_mk ((encProd_snd (encProd_snd hr1)).comp s2)
       (computable_tls13GenSmul ctx hp2 hy2)).of_enc_eq (g := fun w =>
       ctx.encSH w.1.1.param ⟨w.1.2.2.2.2, w.1.2.2.1 • (S w.1.1.param).g⟩) fun _ => rfl
-    have hcvS2 := computable_tls13ServerCV ctx hp2 hch'2 hsh2
+    have hcvS2 := computable_tls13ServerCV ctx hp2 (encProd_fst hv2) hsh2
     refine IsOraclePPTOn.dbind (hQ.preprocess (computable_encParamInput_mk hp2
       (computable_tls13CVSignMsg_bits ctx hp2 hcvS2))) fun s3 hsig3 => ?_
     have hp3 := hp2.comp s3
-    have hfin := computable_tls13ServerFinTag ctx hp3 (hch'2.comp s3) (hsh2.comp s3)
-      (hy2.comp s3) (hcvS2.comp s3) hsig3
-    have hflS := computable_tls13ServerFlight ctx hp3 (hsh2.comp s3) hsig3 hfin
+    have hflS := computable_tls13ServerFlight ctx hp3 (hsh2.comp s3) hsig3
+      (computable_tls13ServerFinTag ctx hp3 ((encProd_fst hv2).comp s3) (hsh2.comp s3)
+        (hy2.comp s3) (hcvS2.comp s3) hsig3)
     refine IsOraclePPTOn.dsample (hP2.preprocess (computable_encParamInput_mk hp3
-      (encProd_mk (hst₁2.comp s3) hflS))) fun s4 hv4 => ?_
-    obtain ⟨hshC, heeC, hcertC, hsigC, _⟩ :=
-      computable_tls13Flight_fields ctx (encProd_fst hv4)
-    have hcvC := computable_tls13CV ctx (hch1.comp (s2.comp (s3.comp s4))) hshC heeC hcertC
-    exact (encProd_mk
-      (computable_tls13CVSignMsg_bits ctx (hp3.comp s4) hcvC) hsigC).isOraclePPTOn
-  refine hProg.congr fun x State oracle s => ?_
-  simp only [TLS13Scheme.tls13ToSigForger, TLS13Scheme.clientInit, tls13NonceDraws,
-    OracleCodec.toWord_bind, OracleCodec.toWord_sample, OracleCodec.toWord_query,
-    OracleCodec.toWord_pure, ProbOracleComp.sample_bind, ProbOracleComp.sample_pure, map_bind,
-    map_pure, bind_assoc, pure_bind]
+      (encProd_mk ((encProd_snd hv2).comp s3) (encSilentOption_some hflS)))) fun s4 hv4 => ?_
+    obtain ⟨hshC, heeC, hcertC, hsigC, _⟩ := computable_tls13Flight_fields ctx (encProd_fst hv4)
+    exact (encProd_mk (computable_tls13CVSignMsg_bits ctx (hp3.comp s4)
+      (computable_tls13CV ctx (hch1.comp (s2.comp (s3.comp s4))) hshC heeC hcertC))
+      hsigC).isOraclePPTOn
 
-private noncomputable def serverRespondPair (p : HandshakeParam F)
+private noncomputable def serverRespondPair [∀ d, DecidableEq (F.Carrier d)]
+    (p : HandshakeParam F)
     (S : ∀ p : HandshakeParam F,
       TLS13Scheme (F.Carrier p.groupParameters) (F.order p.groupParameters)
         (R p) (Aux p) (K p) (D p) (PK p) (SK p) (Sig p))
     (sk : SK p) (rS : R p) (y : ZMod (F.order p.groupParameters))
     (ch' : TLS13ClientHello (F.Carrier p.groupParameters) (R p)) :
-    ProbComp (TLS13ServerFlight (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p) (K p) ×
-      TLS13FullTranscript (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p) (K p)) := do
-  let sh : TLS13ServerHello _ _ := ⟨rS, y • (S p).g⟩
-  let tCV : TLS13CVTranscript _ _ _ := ⟨ch', sh, (S p).serverEE, (S p).serverCert⟩
-  let sig ← (S p).sigSign sk ((S p).cvSignMsg tCV)
-  let tFin : TLS13FinTranscript _ _ _ _ := ⟨tCV, sig⟩
-  let hs := (S p).extractDH (S p).derivedEarly (y • ch'.ephemeralShare)
-  let sHTS := (S p).expand hs .sHsTraffic ((S p).hsHash ch' sh)
-  let fin := (S p).mac ((S p).deriveFinishedKey sHTS) ((S p).finHash tFin)
-  return (⟨sh, (S p).serverEE, (S p).serverCert, sig, fin⟩, ⟨tFin, fin⟩)
+    ProbComp (Option (TLS13ServerFlight (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p) (K p) ×
+      TLS13FullTranscript (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p) (K p))) :=
+  if ch'.ephemeralShare = 0 ∨ y • (S p).g = 0 ∨ y • ch'.ephemeralShare = 0 then
+    pure none
+  else do
+    let sh : TLS13ServerHello _ _ := ⟨rS, y • (S p).g⟩
+    let tCV : TLS13CVTranscript _ _ _ := ⟨ch', sh, (S p).serverEE, (S p).serverCert⟩
+    let sig ← (S p).sigSign sk ((S p).cvSignMsg tCV)
+    let tFin : TLS13FinTranscript _ _ _ _ := ⟨tCV, sig⟩
+    let hs := (S p).extractDH (S p).derivedEarly (y • ch'.ephemeralShare)
+    let sHTS := (S p).expand hs .sHsTraffic ((S p).hsHash ch' sh)
+    let fin := (S p).mac ((S p).deriveFinishedKey sHTS) ((S p).finHash tFin)
+    return some (⟨sh, (S p).serverEE, (S p).serverCert, sig, fin⟩, ⟨tFin, fin⟩)
 
-private theorem isPPTOn_serverRespondPair :
+private theorem isPPTOn_serverRespondPair [∀ d, DecidableEq (F.Carrier d)] :
     IsPPTOn
       (encParamInput F
         (fun p => SK p × R p × ZMod (F.order p.groupParameters) ×
@@ -1535,32 +1582,33 @@ private theorem isPPTOn_serverRespondPair :
       encBits
       (fun x =>
         let (sk, rS, y, ch') := x.val
-        encProd (ctx.encFl x.param) (encTLS13FullTranscript (ctx.encG x.param) (ctx.encR x.param)
-          (ctx.encAux x.param) (ctx.encSig x.param) (ctx.encK x.param)) <$>
+        encOption (encProd (ctx.encFl x.param) (encTLS13FullTranscript (ctx.encG x.param)
+          (ctx.encR x.param) (ctx.encAux x.param) (ctx.encSig x.param) (ctx.encK x.param))) <$>
           serverRespondPair x.param S sk rS y ch') := by
   have hp0 := sparam (F := F) (encV := fun p =>
     encProd (ctx.encSK p) (encProd (ctx.encR p) (encProd (ctx.encExp p) (ctx.encCH p))))
   have hv0 := computable_paramInput_val (F := F) (encV := fun p =>
     encProd (ctx.encSK p) (encProd (ctx.encR p) (encProd (ctx.encExp p) (ctx.encCH p))))
-  have hsk0 := encProd_fst hv0
-  have hr0 := encProd_snd hv0
-  have hy0 := encProd_fst (encProd_snd hr0)
-  have hch'0 := encProd_snd (encProd_snd hr0)
-  have hsh0 := (encProd_mk (encProd_fst hr0)
+  have hy0 := encProd_fst (encProd_snd (encProd_snd hv0))
+  have hch'0 := encProd_snd (encProd_snd (encProd_snd hv0))
+  have hsh0 := (encProd_mk (encProd_fst (encProd_snd hv0))
     (computable_tls13GenSmul ctx hp0 hy0)).of_enc_eq (g := fun x =>
     ctx.encSH x.param ⟨x.val.2.1, x.val.2.2.1 • (S x.param).g⟩) fun _ => rfl
   have hcv0 := computable_tls13ServerCV ctx hp0 hch'0 hsh0
   unfold serverRespondPair
-  simp only [map_bind, map_pure]
-  refine IsPPTOn.dbind (ctx.hSigSign.preprocess (computable_encParamInput_mk hp0
-    (encProd_mk hsk0 (computable_tls13CVSignMsg_bits ctx hp0 hcv0))))
-    fun s1 hsig1 => ?_
-  have hp1 := hp0.comp s1
-  have hfin := computable_tls13ServerFinTag ctx hp1 (hch'0.comp s1) (hsh0.comp s1)
-    (hy0.comp s1) (hcv0.comp s1) hsig1
-  have hfl := computable_tls13ServerFlight ctx hp1 (hsh0.comp s1) hsig1 hfin
-  have htFull := computable_tls13Full ctx (computable_tls13Fin ctx (hcv0.comp s1) hsig1) hfin
-  exact (encProd_mk hfl htFull).isPPTOn
+  simp only [apply_ite (Functor.map _), map_bind, map_pure, encOption_none]
+  refine IsPPTOn.ite (computable_tls13ServerDHBad ctx hp0 hy0 hch'0) ?_ ?_
+  · clear * -
+    realize_ppt
+  · refine IsPPTOn.dbind (ctx.hSigSign.preprocess (computable_encParamInput_mk hp0
+      (encProd_mk (encProd_fst hv0) (computable_tls13CVSignMsg_bits ctx hp0 hcv0))))
+      fun s1 hsig1 => ?_
+    have hp1 := hp0.comp s1
+    have hfin := computable_tls13ServerFinTag ctx hp1 (hch'0.comp s1) (hsh0.comp s1)
+      (hy0.comp s1) (hcv0.comp s1) hsig1
+    exact (encSilentOption_some (encProd_mk
+      (computable_tls13ServerFlight ctx hp1 (hsh0.comp s1) hsig1 hfin)
+      (computable_tls13Full ctx (computable_tls13Fin ctx (hcv0.comp s1) hsig1) hfin))).isPPTOn
 
 private abbrev encCRHFIn :=
   encParamInput F
@@ -1601,7 +1649,7 @@ private theorem isPPTOn_tls13Phase1Draws
     (computable_encParamInput_mk s1 (encProd_mk hpk1 hch1))) fun s2 hv2 => ?_
   exact (encProd_mk (hdraws.comp s2) hv2).isPPTOn
 
-private theorem isPPTOn_tls13CRHF_aux
+private theorem isPPTOn_tls13CRHF_aux [∀ d, DecidableEq (F.Carrier d)]
     (M : ∀ p, TLS13Scheme.TLS13Mitm (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p)
       (K p) (PK p) (St₁ p) (St₂ p))
     (hP1 : IsPPTOn ctx.encPhase1In encBits
@@ -1618,10 +1666,14 @@ private theorem isPPTOn_tls13CRHF_aux
     IsPPTOn (encHandshakeParam F) (encProd encByteList encByteList) (fun p => do
       let (b, ch', st₁) ← tls13Phase1Draws S M p
       let ch : TLS13ClientHello _ _ := ⟨b.rC, b.x • (S p).g⟩
-      let (flightS, tS) ← serverRespondPair p S b.sk b.rS b.y ch'
-      let (flightC, _) ← (M p).phase2 st₁ flightS
-      let tCV_C : TLS13CVTranscript _ _ _ := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
-      return out p tCV_C ⟨tCV_C, flightC.certVerify⟩ tS) := by
+      match ← serverRespondPair p S b.sk b.rS b.y ch' with
+      | none =>
+        let _ ← (M p).phase2 st₁ none
+        return ([], [])
+      | some (flightS, tS) =>
+        let (flightC, _) ← (M p).phase2 st₁ (some flightS)
+        let tCV_C : TLS13CVTranscript _ _ _ := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
+        return out p tCV_C ⟨tCV_C, flightC.certVerify⟩ tS) := by
   refine IsPPTOn.dbind_param ComputableInPolyTime.id' (isPPTOn_tls13Phase1Draws ctx M hP1)
     fun s1 h1 => ?_
   have hdraws1 := encProd_fst h1
@@ -1629,19 +1681,34 @@ private theorem isPPTOn_tls13CRHF_aux
   obtain ⟨_, hsk1, _, hy1, _, hrS1⟩ := computable_tls13Draws_fields ctx hdraws1
   obtain ⟨hch1, _⟩ := computable_tls13Draws_hellos ctx s1 hdraws1
   have hst₁1 := encProd_snd hv1
-  refine IsPPTOn.dbind ((isPPTOn_serverRespondPair ctx).preprocess (computable_encParamInput_mk s1
-    (encProd_mk hsk1 (encProd_mk hrS1
-      (encProd_mk hy1 (encProd_fst hv1)))))) fun s2 hv2 => ?_
-  have hp2 := s1.comp s2
-  have htS2 := encProd_snd hv2
-  refine IsPPTOn.dbind (hP2.preprocess (computable_encParamInput_mk hp2
-    (encProd_mk (hst₁1.comp s2) (encProd_fst hv2)))) fun s3 hv3 => ?_
-  obtain ⟨hshC, heeC, hcertC, hsigC, _⟩ :=
-    computable_tls13Flight_fields ctx (encProd_fst hv3)
-  have hcvC := computable_tls13CV ctx (hch1.comp (s2.comp s3)) hshC heeC hcertC
-  have hfinC := computable_tls13Fin ctx hcvC hsigC
-  exact (hOut.comp (computable_encParamInput_mk (hp2.comp s3)
-    (encProd_mk hcvC (encProd_mk hfinC (htS2.comp s3))))).isPPTOn
+  have hSrv := (isPPTOn_serverRespondPair ctx).preprocess (computable_encParamInput_mk s1
+    (encProd_mk hsk1 (encProd_mk hrS1 (encProd_mk hy1 (encProd_fst hv1)))))
+  refine (IsPPTOn.dbind_option
+    (onNone := fun z => do
+      let _ ← (M z.1).phase2 z.2.2.2 none
+      return ([], []))
+    (onSome := fun z srv => do
+      let (flightC, _) ← (M z.1).phase2 z.2.2.2 (some srv.1)
+      let ch : TLS13ClientHello _ _ := ⟨z.2.1.rC, z.2.1.x • (S z.1).g⟩
+      let tCV_C : TLS13CVTranscript _ _ _ := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
+      return out z.1 tCV_C ⟨tCV_C, flightC.certVerify⟩ srv.2)
+    hSrv ?_ ?_).congr fun z => by
+      simp only [ProbComp.eval_bind]
+      exact congrArg (PMF.bind _) (funext fun o => by cases o <;> rfl)
+  · refine IsPPTOn.dbind (hP2.preprocess (computable_encParamInput_mk s1
+      (encProd_mk hst₁1 encSilentOption_none))) fun _ _ => ?_
+    clear * -
+    realize_ppt
+  · intro s2 hv2
+    have hp2 := s1.comp s2
+    refine IsPPTOn.dbind (hP2.preprocess (computable_encParamInput_mk hp2
+      (encProd_mk (hst₁1.comp s2) (encSilentOption_some (encProd_fst hv2))))) fun s3 hv3 => ?_
+    obtain ⟨hshC, heeC, hcertC, hsigC, _⟩ :=
+      computable_tls13Flight_fields ctx (encProd_fst hv3)
+    have hcvC := computable_tls13CV ctx (hch1.comp (s2.comp s3)) hshC heeC hcertC
+    exact (hOut.comp (computable_encParamInput_mk (hp2.comp s3)
+      (encProd_mk hcvC (encProd_mk (computable_tls13Fin ctx hcvC hsigC)
+        ((encProd_snd hv2).comp s3))))).isPPTOn
 
 private theorem computable_tls13Fin_cv {α : Type} {enc : α ↪ List Bool}
     {p : α → HandshakeParam F}
@@ -1654,7 +1721,7 @@ private theorem computable_tls13Fin_cv {α : Type} {enc : α ↪ List Bool}
   encProd_fst (h.of_enc_eq fun _ => rfl)
 
 /-- **Uniform `(1^n, d)` strict-PPT certificate for `tls13ToCVCRHF`**. -/
-theorem isPPTOn_tls13ToCVCRHF
+theorem isPPTOn_tls13ToCVCRHF [∀ d, DecidableEq (F.Carrier d)]
     (M : ∀ p, TLS13Scheme.TLS13Mitm (F.Carrier p.groupParameters) (R p) (Aux p) (Sig p)
       (K p) (PK p) (St₁ p) (St₂ p))
     (hP1 : IsPPTOn ctx.encPhase1In encBits
@@ -1678,6 +1745,8 @@ theorem isPPTOn_tls13ToCVCRHF
   simp only [TLS13Scheme.tls13ToCVCRHF, TLS13Scheme.serverRespond, TLS13Scheme.clientInit,
     TLS13Scheme.deriveKeySchedule, tls13Phase1Draws, tls13BaseDraws, serverRespondPair,
     ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+  iterate 6 refine congrArg (PMF.bind _) (funext fun _ => ?_)
+  split_ifs <;> simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
 
 /-- **Uniform `(1^n, d)` strict-PPT certificate for `tls13ToBindCRHF`**. -/
 theorem isPPTOn_tls13ToBindCRHF
@@ -1721,9 +1790,14 @@ theorem isPPTOn_tls13ToBindCRHF
     fun _ => ?_
   simp only [TLS13Scheme.tls13ToBindCRHF, TLS13Scheme.serverRespond, TLS13Scheme.clientInit,
     TLS13Scheme.deriveKeySchedule, tls13Phase1Draws, tls13BaseDraws, serverRespondPair,
-    ProbComp.eval_bind, ProbComp.eval_pure, apply_ite PMF.pure, PMF.bind_bind, PMF.pure_bind]
-  congr!
-  exact ite_eval_pure_eq _ _ _ _ _
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+  iterate 6 refine congrArg (PMF.bind _) (funext fun _ => ?_)
+  split_ifs
+  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, apply_ite PMF.pure, PMF.bind_bind,
+      PMF.pure_bind]
+    iterate 2 refine congrArg (PMF.bind _) (funext fun _ => ?_)
+    exact ite_eval_pure_eq _ _ _ _ _
 
 /-- **Uniform `(1^n, d)` strict-PPT certificate for `tls13BindToFkKDF`**. -/
 theorem isPPTOn_tls13BindToFkKDF
@@ -1821,7 +1895,8 @@ theorem isPPTOn_tls13BindToMACGuess
   unfold TLS13Scheme.tls13BindToMACGuess
   simp only [map_bind, map_pure]
   refine IsPPTOn.dbind (hP2.preprocess
-    (computable_encParamInput_mk hp0 (encProd_mk hst₁0 hflS0))) fun s1 hv1 => ?_
+    (computable_encParamInput_mk hp0
+      (encProd_mk hst₁0 (encSilentOption_some hflS0)))) fun s1 hv1 => ?_
   obtain ⟨hshC, heeC, hcertC, hsigC, hfinC⟩ :=
     computable_tls13Flight_fields ctx (encProd_fst hv1)
   have hfinT := computable_tls13Fin ctx

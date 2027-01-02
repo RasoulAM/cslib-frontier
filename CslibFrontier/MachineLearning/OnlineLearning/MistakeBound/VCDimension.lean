@@ -78,11 +78,11 @@ theorem hasMistakeTree_of_natarajanShatters {C : ConceptClass α β} (W : Finset
   | insert a W ha ih =>
     rw [Finset.card_insert_of_notMem ha]
     obtain ⟨f₀, f₁, hne, h⟩ := Finset.coe_insert a W ▸ hW
-    have ha_mem : a ∈ insert a (W : Set α) := Set.mem_insert a _
+    have ha_mem : a ∈ insert a (W : Set α) := Set.mem_insert_self a _
     refine ⟨a, f₀ a, f₁ a, hne a ha_mem, ih ?_, ih ?_⟩
     · refine ⟨f₀, f₁, fun x hx => hne x (Set.mem_insert_of_mem a hx), fun B hB => ?_⟩
       obtain ⟨c, hc, h₀, h₁⟩ := h (insert a B) (Set.insert_subset_insert hB)
-      refine ⟨c, mem_versionSpace_singleton.mpr ⟨hc, h₀ a (Set.mem_insert a B)⟩,
+      refine ⟨c, mem_versionSpace_singleton.mpr ⟨hc, h₀ a (Set.mem_insert_self a B)⟩,
         fun x hx => h₀ x (Set.mem_insert_of_mem a hx), fun x hx => ?_⟩
       have hxa : x ≠ a := fun hxeq => ha (Finset.mem_coe.mp (hxeq ▸ hx.1))
       exact h₁ x ⟨Set.mem_insert_of_mem a hx.1, fun hx' =>

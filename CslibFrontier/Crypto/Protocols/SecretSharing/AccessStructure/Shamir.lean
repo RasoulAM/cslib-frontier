@@ -165,7 +165,8 @@ theorem shamirUniform_mutualInfo_eq_zero [Fintype F] [Nonempty F]
     (hs : ¬ (shamirUniformAccessScheme params).access.authorized s) (secretDist : PMF F) :
     mutualInfo (jointSecretView (uniformOfFintype (Shamir.Randomness params))
       (shamirUniformAccessScheme params).share s secretDist) = 0 :=
-  (shamirUniformAccessScheme params).mutualInfo_view_eq_zero (Set.mem_singleton _) hs secretDist
+  (shamirUniformAccessScheme params).mutualInfo_view_eq_zero
+    (Set.mem_singleton_self _) hs secretDist
 
 /-- Auxiliary-key-padded sources for Shamir sharing: pairs `(r, aux)` whose tail-coefficient
 marginal `P.map Prod.fst` is translation-invariant (uniform when `F` is finite), paired with

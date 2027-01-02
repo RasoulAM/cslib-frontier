@@ -97,9 +97,10 @@ No `CslibFrontierResults/` entry is claimed.
   computable `ℓ_∞` noise bounds for packed SIMD BFV bootstrapping.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith`,
   `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrap`,
-  `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapChenHan`: generic (unexposed) and `@[expose]`
-  Beigel–Tarui and Chen–Han packed SIMD BFV bootstrapping pipelines sharing one unscaled
-  rotation-key tuple across `C2S` and `S2C`.
+  `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapChenHan`: generic (unexposed, with unfolding equation
+  `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith_def`) and `@[expose]` Beigel–Tarui and Chen–Han
+  packed SIMD BFV bootstrapping pipelines sharing one unscaled rotation-key tuple across `C2S` and
+  `S2C`.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapKeyLaw`: joint sampling law over the shared
   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
   keys, `swapKey`, and `bk` (filling unused slot-`0` rotation keys with zero).
@@ -703,6 +704,42 @@ noncomputable def bfvPackedBootstrapWith (liftPoly : ℕ → Polynomial ℤ)
       (fun row => M_s2c row row.rev))
   SlotBatching.fullLinear P.b P.ksLen n₁ n₂ babyKeys giantKeys swapKey
     dSameS2C dCrossS2C ct_I_slots
+
+/-- Explicit unfolding equation for `bfvPackedBootstrapWith`. -/
+theorem bfvPackedBootstrapWith_def (liftPoly : ℕ → Polynomial ℤ)
+    {m p q_in Q : ℕ} (hm : 1 ≤ m) (hp : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
+    (e r n₁ n₂ : ℕ) (P : LeveledParams Q)
+    (rlk : KeySwitchKey (2 ^ m) Q P.ksLen)
+    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) Q P.ksLen)
+    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) Q P.ksLen)
+    (swapKey : KeySwitchKey (2 ^ m) Q P.ksLen)
+    (bk_s : Ciphertext (2 ^ m) Q)
+    (ct_in : Ciphertext (2 ^ m) q_in) :
+    let T_bk := p ^ (e + r)
+    let ct_ms := ciphertextModSwitch T_bk ct_in
+    let ct_z' := bfvPackedHomPhase p e r bk_s ct_ms
+    let M_c2s := SlotBatching.slotBlockMat hm
+      (negacyclicInvEvalMat (henselLiftRoot p (e + r) ζ₀) (twoPowInvMod m p (e + r)))
+    let dSameC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
+      centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun row => M_c2s row row))
+    let dCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
+      centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val
+        (fun row => M_c2s row row.rev))
+    let ct_c2s := SlotBatching.fullLinear P.b P.ksLen n₁ n₂ babyKeys giantKeys swapKey
+      dSameC2S dCrossC2S ct_z'
+    let ct_I_slots := bfvDigitExtractWith liftPoly (2 ^ m) Q p e r P rlk ct_c2s
+    let M_s2c := SlotBatching.slotBlockMat hm (negacyclicEvalMat (henselLiftRoot p e ζ₀))
+    let dSameS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
+      centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun row => M_s2c row row))
+    let dCrossS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
+      centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val
+        (fun row => M_s2c row row.rev))
+    bfvPackedBootstrapWith liftPoly hm hp ζ₀ hζ₀ e r n₁ n₂ P
+        rlk babyKeys giantKeys swapKey bk_s ct_in =
+      SlotBatching.fullLinear P.b P.ksLen n₁ n₂ babyKeys giantKeys swapKey
+        dSameS2C dCrossS2C ct_I_slots := by
+  unfold bfvPackedBootstrapWith
+  rfl
 
 /-- Packed SIMD BFV bootstrapping instantiated with `digitLiftPoly`. -/
 @[expose] noncomputable def bfvPackedBootstrap

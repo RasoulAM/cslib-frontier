@@ -445,10 +445,10 @@ private theorem synthesis_affineLabel
     simpa [Finset.sum_const, smul_eq_mul, mul_comm] using
       Synthesis.arith_sum Finset.univ (fun i x => C (l.coeff i) * x i) (fun _ => 2) hzero
         fun i _ => ((Synthesis.arith_const (l.coeff i)).combine (Synthesis.of_mem (hin ⟨i, rfl⟩))
-          (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))).mono
+          (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))).mono
           Set.Subset.rfl Set.Subset.rfl (by omega)
   have hfull := (Synthesis.arith_const l.const).combine hsum
-    (Synthesis.arith_add (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+    (Synthesis.arith_add (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
   refine hfull.mono Set.Subset.rfl ?_ (by omega)
   simp only [Set.singleton_subset_iff, Set.mem_singleton_iff]
   funext x
@@ -474,13 +474,14 @@ private theorem synthesis_affineABP_aux {m : ℕ} (P : AffineABP K n m) :
         (edges.length * (3 * n + 4)) := by
       have hfold := Synthesis.foldr (I := arithInterpretationWith K C) (s := S₀ ∪ prevSet)
         (cost := fun _ => 3 * n + 3) (· + ·) 1
-        (fun _ _ => Synthesis.arith_add (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
-        edges (Synthesis.of_mem (Set.mem_union_left _ (Set.mem_union_right _ (Set.mem_insert _ _))))
+        (fun _ _ => Synthesis.arith_add (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
+        edges (Synthesis.of_mem (Set.mem_union_left _
+          (Set.mem_union_right _ (Set.mem_insert_self _ _))))
         fun e _ => ((synthesis_affineLabel (s := S₀ ∪ prevSet)
           (Set.subset_union_left.trans Set.subset_union_left)
-          (Set.mem_union_left _ (Set.mem_union_right _ (Set.mem_insert _ _))) e.1).combine
+          (Set.mem_union_left _ (Set.mem_union_right _ (Set.mem_insert_self _ _))) e.1).combine
           (Synthesis.of_mem (Set.mem_union_right _ ⟨e.2, rfl⟩))
-          (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))).mono
+          (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))).mono
           Set.Subset.rfl Set.Subset.rfl (by omega)
       refine hfold.mono Set.Subset.rfl ?_ (by simp [List.map_const'])
       simp only [Set.singleton_subset_iff, Set.mem_singleton_iff]

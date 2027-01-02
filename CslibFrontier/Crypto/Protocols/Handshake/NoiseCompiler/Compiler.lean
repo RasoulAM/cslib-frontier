@@ -222,6 +222,28 @@ structure HandshakeDHInputs (G PSK : Type) where
   dhSS := (keys.sI * keys.sR) • g
   psk := keys.psk
 
+/-- All four public keys and all four DH shared secrets in `inp` are non-identity (`≠ 0`),
+satisfying Noise Protocol Framework Rev. 34 Section 4.1 and RFC 7748 Section 6.1 non-zero
+validation across every pattern. -/
+@[expose] def HandshakeDHInputs.AllNonZero {G PSK : Type} [Zero G]
+    (inp : HandshakeDHInputs G PSK) : Prop :=
+  inp.sIPub ≠ 0 ∧ inp.sRPub ≠ 0 ∧ inp.eIPub ≠ 0 ∧ inp.eRPub ≠ 0 ∧
+  inp.dhEE ≠ 0 ∧ inp.dhES ≠ 0 ∧ inp.dhSE ≠ 0 ∧ inp.dhSS ≠ 0
+
+/-- Honest unit scalars `(sI, sR, eI, eR) ∈ (ZMod q)ˣ` over any nonzero generator `g ≠ 0` yield
+non-identity public keys and nonzero DH outputs for every pattern. -/
+theorem HandshakeDHInputs.allNonZero_ofScalars_units {G PSK : Type} {q : ℕ}
+    [AddCommGroup G] [Module (ZMod q) G] {g : G} (hg : g ≠ 0)
+    (sI sR eI eR : (ZMod q)ˣ) (psk : PSK) :
+    (HandshakeDHInputs.ofScalars g
+      ⟨(sI : ZMod q), (sR : ZMod q), (eI : ZMod q), (eR : ZMod q), psk⟩).AllNonZero :=
+  ⟨sI.isUnit.smul_eq_zero.not.mpr hg, sR.isUnit.smul_eq_zero.not.mpr hg,
+   eI.isUnit.smul_eq_zero.not.mpr hg, eR.isUnit.smul_eq_zero.not.mpr hg,
+   (eI.isUnit.mul eR.isUnit).smul_eq_zero.not.mpr hg,
+   (eI.isUnit.mul sR.isUnit).smul_eq_zero.not.mpr hg,
+   (sI.isUnit.mul eR.isUnit).smul_eq_zero.not.mpr hg,
+   (sI.isUnit.mul sR.isUnit).smul_eq_zero.not.mpr hg⟩
+
 /-- Extract the group-element input corresponding to a non-PSK `MixEvent`. -/
 @[expose] def HandshakeDHInputs.mixGroupInput {G PSK : Type} (inp : HandshakeDHInputs G PSK) :
     MixEvent → G
@@ -463,34 +485,59 @@ section InteractiveCompiler
 variable {G K D PSK CTStatic CTEmpty : Type} {q : ℕ} [AddCommGroup G] [Module (ZMod q) G]
   (S : NoiseCompilerScheme G q K D PSK CTStatic CTEmpty)
 
-/-- Sender-side compilation of one `NoiseToken`, emitting wire tokens (if any) and updating the
+/-- Checked DH mixing step (Noise Rev. 34 Section 4.1, RFC 7748 Section 6.1): requires a present
+non-identity peer public key `peerPub ≠ 0` and nonzero DH output `priv • peerPub ≠ 0`, returning
+`none` on failure. -/
+@[expose] def checkedMixKey [DecidableEq G] (st : CompilerSymmetricState K D)
+    (priv : ZMod q) (peerPub? : Option G) : Option (CompilerSymmetricState K D) :=
+  peerPub?.bind fun peerPub =>
+    let dh := priv • peerPub
+    if peerPub = 0 ∨ dh = 0 then none else some (S.mixKey st dh)
+
+/-- `checkedMixKey` rejects identity peer public keys or zero DH outputs. -/
+theorem checkedMixKey_eq_none_of_zero [DecidableEq G] (st : CompilerSymmetricState K D)
+    (priv : ZMod q) (peerPub : G) (h : peerPub = 0 ∨ priv • peerPub = 0) :
+    S.checkedMixKey st priv (some peerPub) = none := by
+  simp [checkedMixKey, h]
+
+/-- Sender-side compilation of one `NoiseToken`, rejecting identity public keys and zero DH outputs
+(Noise Rev. 34 Section 4.1, RFC 7748 Section 6.1), emitting wire tokens (if any), and updating the
 sender's `CompilerSymmetricState`. -/
-@[expose] def writeToken (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
+@[expose] def writeToken [DecidableEq G] (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
     (ks : PartyKeyState G q) (st : CompilerSymmetricState K D) :
     NoiseToken → Option (List (WireToken G CTStatic) × CompilerSymmetricState K D)
   | .e =>
     let ePub := ks.ePriv • S.g
-    let st₁ := S.mixHash st (S.encodeGroup ePub)
-    let st₂ := if isPSK then S.mixKey st₁ ePub else st₁
-    some ([.ephemeral ePub], st₂)
+    if ePub = 0 then
+      none
+    else
+      let st₁ := S.mixHash st (S.encodeGroup ePub)
+      let st₂ := if isPSK then S.mixKey st₁ ePub else st₁
+      some ([.ephemeral ePub], st₂)
   | .s =>
-    let (wt, st') := S.encryptAndHashStatic st (ks.sPriv • S.g)
-    some ([wt], st')
-  | .ee => ks.rePub.map fun re => ([], S.mixKey st (ks.ePriv • re))
+    let sPub := ks.sPriv • S.g
+    if sPub = 0 then
+      none
+    else
+      let (wt, st') := S.encryptAndHashStatic st sPub
+      some ([wt], st')
+  | .ee => (S.checkedMixKey st ks.ePriv ks.rePub).map fun st' => ([], st')
   | .es =>
     match sender with
-    | .initiator => ks.rsPub.map fun rs => ([], S.mixKey st (ks.ePriv • rs))
-    | .responder => ks.rePub.map fun re => ([], S.mixKey st (ks.sPriv • re))
+    | .initiator => (S.checkedMixKey st ks.ePriv ks.rsPub).map fun st' => ([], st')
+    | .responder => (S.checkedMixKey st ks.sPriv ks.rePub).map fun st' => ([], st')
   | .se =>
     match sender with
-    | .initiator => ks.rePub.map fun re => ([], S.mixKey st (ks.sPriv • re))
-    | .responder => ks.rsPub.map fun rs => ([], S.mixKey st (ks.ePriv • rs))
-  | .ss => ks.rsPub.map fun rs => ([], S.mixKey st (ks.sPriv • rs))
+    | .initiator => (S.checkedMixKey st ks.sPriv ks.rePub).map fun st' => ([], st')
+    | .responder => (S.checkedMixKey st ks.ePriv ks.rsPub).map fun st' => ([], st')
+  | .ss => (S.checkedMixKey st ks.sPriv ks.rsPub).map fun st' => ([], st')
   | .psk => some ([], S.mixKeyAndHash st psk)
 
-/-- Receiver-side processing of one `NoiseToken`, consuming wire elements in token order, updating
-remote key slots and `CompilerSymmetricState`, and returning `none` on wire or AEAD failure. -/
-@[expose] def readToken (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
+/-- Receiver-side processing of one `NoiseToken`, consuming wire elements in token order, rejecting
+identity peer ephemeral/static keys and zero DH outputs (Noise Rev. 34 Section 4.1, RFC 7748
+Section 6.1), updating remote key slots and `CompilerSymmetricState`, and returning `none` on wire,
+validation, or AEAD failure. -/
+@[expose] def readToken [DecidableEq G] (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
     (ks : PartyKeyState G q) (st : CompilerSymmetricState K D)
     (wire : List (WireToken G CTStatic)) :
     NoiseToken → Option (List (WireToken G CTStatic) × PartyKeyState G q ×
@@ -498,30 +545,48 @@ remote key slots and `CompilerSymmetricState`, and returning `none` on wire or A
   | .e =>
     match wire with
     | .ephemeral re :: rest =>
-      let st₁ := S.mixHash st (S.encodeGroup re)
-      let st₂ := if isPSK then S.mixKey st₁ re else st₁
-      some (rest, { ks with rePub := some re }, st₂)
+      if re = 0 then
+        none
+      else
+        let st₁ := S.mixHash st (S.encodeGroup re)
+        let st₂ := if isPSK then S.mixKey st₁ re else st₁
+        some (rest, { ks with rePub := some re }, st₂)
     | _ => none
   | .s =>
     match wire with
     | wt :: rest =>
-      (S.decryptAndHashStatic st wt).map fun (rs, st') =>
-        (rest, { ks with rsPub := some rs }, st')
+      (S.decryptAndHashStatic st wt).bind fun (rs, st') =>
+        if rs = 0 then none else some (rest, { ks with rsPub := some rs }, st')
     | [] => none
-  | .ee => ks.rePub.map fun re => (wire, ks, S.mixKey st (ks.ePriv • re))
+  | .ee => (S.checkedMixKey st ks.ePriv ks.rePub).map fun st' => (wire, ks, st')
   | .es =>
     match sender with
-    | .initiator => ks.rePub.map fun re => (wire, ks, S.mixKey st (ks.sPriv • re))
-    | .responder => ks.rsPub.map fun rs => (wire, ks, S.mixKey st (ks.ePriv • rs))
+    | .initiator => (S.checkedMixKey st ks.sPriv ks.rePub).map fun st' => (wire, ks, st')
+    | .responder => (S.checkedMixKey st ks.ePriv ks.rsPub).map fun st' => (wire, ks, st')
   | .se =>
     match sender with
-    | .initiator => ks.rsPub.map fun rs => (wire, ks, S.mixKey st (ks.ePriv • rs))
-    | .responder => ks.rePub.map fun re => (wire, ks, S.mixKey st (ks.sPriv • re))
-  | .ss => ks.rsPub.map fun rs => (wire, ks, S.mixKey st (ks.sPriv • rs))
+    | .initiator => (S.checkedMixKey st ks.ePriv ks.rsPub).map fun st' => (wire, ks, st')
+    | .responder => (S.checkedMixKey st ks.sPriv ks.rePub).map fun st' => (wire, ks, st')
+  | .ss => (S.checkedMixKey st ks.sPriv ks.rsPub).map fun st' => (wire, ks, st')
   | .psk => some (wire, ks, S.mixKeyAndHash st psk)
 
+/-- `readToken` rejects an identity ephemeral key `.ephemeral 0` on token `.e`. -/
+theorem readToken_e_zero [DecidableEq G] (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
+    (ks : PartyKeyState G q) (st : CompilerSymmetricState K D)
+    (rest : List (WireToken G CTStatic)) :
+    S.readToken isPSK sender psk ks st (.ephemeral 0 :: rest) .e = none := by
+  simp [readToken]
+
+/-- `readToken` rejects any static-key wire token whose decrypted public key is `0`. -/
+theorem readToken_s_zero [DecidableEq G] (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
+    (ks : PartyKeyState G q) (st st' : CompilerSymmetricState K D)
+    (wt : WireToken G CTStatic) (rest : List (WireToken G CTStatic))
+    (hdec : S.decryptAndHashStatic st wt = some (0, st')) :
+    S.readToken isPSK sender psk ks st (wt :: rest) .s = none := by
+  simp [readToken, hdec]
+
 /-- Sender-side token-list fold for a single flight. -/
-@[expose] def writeTokens (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
+@[expose] def writeTokens [DecidableEq G] (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
     (ks : PartyKeyState G q) (st : CompilerSymmetricState K D) :
     List NoiseToken → Option (List (WireToken G CTStatic) × CompilerSymmetricState K D)
   | [] => some ([], st)
@@ -531,7 +596,7 @@ remote key slots and `CompilerSymmetricState`, and returning `none` on wire or A
         (w₁ ++ w₂, st₂)
 
 /-- Receiver-side token-list fold for a single flight. -/
-@[expose] def readTokens (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
+@[expose] def readTokens [DecidableEq G] (isPSK : Bool) (sender : HandshakeRole) (psk : PSK)
     (ks : PartyKeyState G q) (st : CompilerSymmetricState K D)
     (wire : List (WireToken G CTStatic)) :
     List NoiseToken → Option (List (WireToken G CTStatic) × PartyKeyState G q ×
@@ -542,7 +607,7 @@ remote key slots and `CompilerSymmetricState`, and returning `none` on wire or A
       readTokens isPSK sender psk ks₁ st₁ wire₁ ts
 
 /-- Compile and emit one complete handshake message `m` (tokens followed by empty payload). -/
-@[expose] def writeMessage (isPSK : Bool) (psk : PSK) (m : MessagePattern)
+@[expose] def writeMessage [DecidableEq G] (isPSK : Bool) (psk : PSK) (m : MessagePattern)
     (ks : PartyKeyState G q) (st : CompilerSymmetricState K D) :
     Option (CompiledMessage G CTStatic CTEmpty × CompilerSymmetricState K D) :=
   (S.writeTokens isPSK m.sender psk ks st m.tokens).map fun (wire, st₁) =>
@@ -551,7 +616,7 @@ remote key slots and `CompilerSymmetricState`, and returning `none` on wire or A
 
 /-- Process and authenticate one complete handshake message `m` (exact wire consumption plus empty
 payload verification). -/
-@[expose] def readMessage (isPSK : Bool) (psk : PSK) (m : MessagePattern)
+@[expose] def readMessage [DecidableEq G] (isPSK : Bool) (psk : PSK) (m : MessagePattern)
     (ks : PartyKeyState G q) (st : CompilerSymmetricState K D)
     (msg : CompiledMessage G CTStatic CTEmpty) :
     Option (PartyKeyState G q × CompilerSymmetricState K D) :=
@@ -562,7 +627,7 @@ payload verification). -/
       none
 
 /-- Execute a list of alternating handshake messages between initiator and responder. -/
-@[expose] def runMessages (isPSK : Bool) (psk : PSK) :
+@[expose] def runMessages [DecidableEq G] (isPSK : Bool) (psk : PSK) :
     List MessagePattern → PartyKeyState G q → CompilerSymmetricState K D →
     PartyKeyState G q → CompilerSymmetricState K D →
     Option (List (CompiledMessage G CTStatic CTEmpty) ×
@@ -584,35 +649,47 @@ payload verification). -/
             fun (tr, ksIf, stIf, ksRf, stRf) =>
               (msg :: tr, ksIf, stIf, ksRf, stRf)
 
-/-- Full interactive execution of any `HandshakePattern` `p` on honest key bundle `keys`. -/
-@[expose] def runPattern (p : HandshakePattern) (keys : HandshakeKeyBundle q PSK) :
+/-- Full interactive execution of any `HandshakePattern` `p` on honest key bundle `keys`,
+validating that any pre-message public keys declared by `p` are nonzero before running flights. -/
+@[expose] def runPattern [DecidableEq G] (p : HandshakePattern)
+    (keys : HandshakeKeyBundle q PSK) :
     CompiledRunOutcome G K D CTStatic CTEmpty :=
   let inp := HandshakeDHInputs.ofScalars S.g keys
-  let st₀ := S.initPreMessagesState p inp
-  let ksI₀ : PartyKeyState G q :=
-    ⟨keys.sI, keys.eI,
-      if p.respPreMessages.contains .s then some inp.sRPub else none,
-      if p.respPreMessages.contains .e then some inp.eRPub else none⟩
-  let ksR₀ : PartyKeyState G q :=
-    ⟨keys.sR, keys.eR,
-      if p.initPreMessages.contains .s then some inp.sIPub else none,
-      if p.initPreMessages.contains .e then some inp.eIPub else none⟩
-  match S.runMessages p.isPSK keys.psk p.messages ksI₀ st₀ ksR₀ st₀ with
-  | none => ⟨none, none, []⟩
-  | some (tr, ksIf, stIf, ksRf, stRf) =>
-    ⟨some ⟨ksIf.rsPub, ksIf.rePub, stIf.core.chainingKey, stIf.core.handshakeHash, S.split stIf⟩,
-     some ⟨ksRf.rsPub, ksRf.rePub, stRf.core.chainingKey, stRf.core.handshakeHash, S.split stRf⟩,
-     tr⟩
+  let preValid : Bool :=
+    (!p.initPreMessages.contains .e || decide (inp.eIPub ≠ 0)) &&
+    (!p.initPreMessages.contains .s || decide (inp.sIPub ≠ 0)) &&
+    (!p.respPreMessages.contains .e || decide (inp.eRPub ≠ 0)) &&
+    (!p.respPreMessages.contains .s || decide (inp.sRPub ≠ 0))
+  if !preValid then
+    ⟨none, none, []⟩
+  else
+    let st₀ := S.initPreMessagesState p inp
+    let ksI₀ : PartyKeyState G q :=
+      ⟨keys.sI, keys.eI,
+        if p.respPreMessages.contains .s then some inp.sRPub else none,
+        if p.respPreMessages.contains .e then some inp.eRPub else none⟩
+    let ksR₀ : PartyKeyState G q :=
+      ⟨keys.sR, keys.eR,
+        if p.initPreMessages.contains .s then some inp.sIPub else none,
+        if p.initPreMessages.contains .e then some inp.eIPub else none⟩
+    match S.runMessages p.isPSK keys.psk p.messages ksI₀ st₀ ksR₀ st₀ with
+    | none => ⟨none, none, []⟩
+    | some (tr, ksIf, stIf, ksRf, stRf) =>
+      ⟨some ⟨ksIf.rsPub, ksIf.rePub, stIf.core.chainingKey, stIf.core.handshakeHash, S.split stIf⟩,
+       some ⟨ksRf.rsPub, ksRf.rePub, stRf.core.chainingKey, stRf.core.handshakeHash, S.split stRf⟩,
+       tr⟩
 
 /-- **Exact linkage to `NoiseXXScheme` (`runPattern_noiseXX_eq_noiseXXScheme`)**: executing the
-parametric compiler on `NoiseCompilerScheme.ofNoiseXXScheme S` and `noisePatternXX` derives the
-exact same initiator/responder peer static keys, final handshake hash, and split transport keys as
+parametric compiler on `NoiseCompilerScheme.ofNoiseXXScheme S` and `noisePatternXX` with nonzero
+DH outputs `ee`, `es`, `se` (which imply all four public keys are nonzero) derives the exact same
+initiator/responder peer static keys, final handshake hash, and split transport keys as
 `NoiseXXScheme.honestExec` in `CslibFrontier.Crypto.Protocols.Handshake.NoiseXX`. -/
 theorem runPattern_noiseXX_eq_noiseXXScheme {G K D CTStatic CTEmpty : Type} {q : ℕ}
-    [AddCommGroup G] [Module (ZMod q) G]
+    [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (S : NoiseXXScheme G q K D CTStatic CTEmpty)
     (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
-    (sI sR eI eR : ZMod q) :
+    {sI sR eI eR : ZMod q}
+    (hee : (eI * eR) • S.g ≠ 0) (hes : (eI * sR) • S.g ≠ 0) (hse : (sI * eR) • S.g ≠ 0) :
     let comp := (NoiseCompilerScheme.ofNoiseXXScheme S).runPattern noisePatternXX
       ⟨sI, sR, eI, eR, ()⟩
     let orig := S.honestExec sI sR eI eR
@@ -625,17 +702,19 @@ theorem runPattern_noiseXX_eq_noiseXXScheme {G K D CTStatic CTEmpty : Type} {q :
       cR.peerStatic = some oR.peerStatic ∧
       cI.handshakeHash = oI.handshakeHash ∧
       cI.transportKeys = oI.transportKeys := by
-  have hcomm (a b : ZMod q) : a • (b • S.g) = b • (a • S.g) := by
-    rw [smul_smul, smul_smul, mul_comm]
+  have hne {a b : ZMod q} (hab : (a * b) • S.g ≠ 0) : a • S.g ≠ 0 ∧ b • S.g ≠ 0 :=
+    ⟨fun h => hab (by rw [mul_comm, mul_smul, h, smul_zero]),
+     fun h => hab (by rw [mul_smul, h, smul_zero])⟩
   dsimp only [NonceCipher.Correct] at hS hE
   simp [runPattern, NoiseCompilerScheme.ofNoiseXXScheme, noisePatternXX,
     initPreMessagesState, initState, runMessages, writeMessage, readMessage, writeTokens,
-    readTokens, writeToken, readToken, encryptAndHashStatic, decryptAndHashStatic,
+    readTokens, writeToken, readToken, checkedMixKey, encryptAndHashStatic, decryptAndHashStatic,
     encryptAndHashPayload, decryptAndHashPayload, mixHash, mixKey, split,
     NoiseXXScheme.honestExec, NoiseXXScheme.init1, NoiseXXScheme.resp1, NoiseXXScheme.init2,
     NoiseXXScheme.resp2, NoiseXXScheme.mixHash, NoiseXXScheme.mixKey, NoiseXXScheme.split,
-    NoiseXXScheme.initState, HandshakeDHInputs.ofScalars, hcomm eI eR, hcomm eI sR, hcomm eR sI,
-    hS, hE]
+    NoiseXXScheme.initState, HandshakeDHInputs.ofScalars, smul_smul, mul_comm eR eI,
+    mul_comm sR eI, mul_comm eR sI, (hne hse).1, (hne hes).2, (hne hee).1, (hne hee).2,
+    hee, hes, hse, hS, hE]
 
 end InteractiveCompiler
 

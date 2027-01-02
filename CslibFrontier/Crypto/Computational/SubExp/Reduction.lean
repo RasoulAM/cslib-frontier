@@ -30,6 +30,9 @@ Provides domain-independent reduction combinators for `Cslib.Crypto.CircuitIndis
 
 ## Main results
 
+* `Cslib.Crypto.subexp_budget_absorb`: pure `ℕ`/`ℝ≥0` budget-absorption inequality absorbing
+  additive circuit overhead and multiplicative advantage loss bounded by `2 ^ r` into
+  `2 ^ (2 * r + 2)`.
 * `Cslib.Crypto.circuitIndistinguishableAt_of_forall_advantage_le`: lift a universal
   `Game.advantage` bound across all Boolean maps `List Bool → Bool` to
   `CircuitIndistinguishableAt` for every circuit size bound.
@@ -45,6 +48,10 @@ Provides domain-independent reduction combinators for `Cslib.Crypto.CircuitIndis
 * [S. Arora, B. Barak, *Computational Complexity: A Modern Approach*][AroraBarak09], Section 9.3.
 * [O. Goldreich, *Foundations of Cryptography, Volume 1*][Goldreich2001], Section 3.2.
 * [A. A. Razborov, S. Rudich, *Natural proofs*][RazborovRudich1997], Section 4.
+
+Built on `CslibFrontier/Foundations/Data/Nat/NthRootGrowth.lean` (Samuel Schlesinger, Olivia
+Daniels) and `CslibFrontier/Probability/PMF/Bind.lean` (Josha Dekker, Devon Tuma, Kexing Ying,
+Karn Seth, Samuel Schlesinger).
 -/
 
 public section
@@ -54,6 +61,35 @@ namespace Cslib.Crypto
 open Cslib.Circuits Cslib.Circuits.Boolean
 open Cslib.Probability Turing.MultiTapeTM Filter
 open scoped ENNReal NNReal
+
+/-- Pure `ℕ`/`ℝ≥0` budget-absorption inequality: whenever `m ≤ r`, `overhead ≤ 2 ^ r`, and
+`loss ≤ 2 ^ r`, the inner budget `2 ^ (2 * r + 2)` simultaneously absorbs `2 ^ m + overhead` and
+reduces `loss * (2 ^ (2 * r + 2))⁻¹` to at most `(2 ^ m)⁻¹`. -/
+theorem subexp_budget_absorb {m r overhead loss : ℕ}
+    (hmr : m ≤ r) (hov : overhead ≤ 2 ^ r) (hloss : loss ≤ 2 ^ r) :
+    2 ^ m + overhead ≤ 2 ^ (2 * r + 2) ∧
+      (loss : ℝ≥0) * ((2 : ℝ≥0) ^ (2 * r + 2))⁻¹ ≤ ((2 : ℝ≥0) ^ m)⁻¹ := by
+  constructor
+  · have h1 : 2 ^ m ≤ 2 ^ r := Nat.pow_le_pow_right (by omega) hmr
+    calc 2 ^ m + overhead ≤ 2 ^ r + 2 ^ r := Nat.add_le_add h1 hov
+      _ = 2 ^ (r + 1) := by rw [← two_mul, pow_succ']
+      _ ≤ 2 ^ (2 * r + 2) := Nat.pow_le_pow_right (by omega) (by omega)
+  · have hsplit : ((2 : ℝ≥0) ^ (2 * r + 2)) =
+        (2 : ℝ≥0) ^ r * (2 : ℝ≥0) ^ r * (2 : ℝ≥0) ^ 2 := by
+      rw [← pow_add, ← pow_add, show r + r + 2 = 2 * r + 2 by omega]
+    have hloss' : (loss : ℝ≥0) ≤ (2 : ℝ≥0) ^ r := by exact_mod_cast hloss
+    have hinv : ((2 : ℝ≥0) ^ r * (2 : ℝ≥0) ^ 2)⁻¹ ≤ ((2 : ℝ≥0) ^ m)⁻¹ := by
+      refine inv_anti₀ (by positivity) ?_
+      have hmr' : (2 : ℝ≥0) ^ m ≤ (2 : ℝ≥0) ^ r := by
+        exact_mod_cast Nat.pow_le_pow_right (by omega : 0 < 2) hmr
+      simpa only [mul_one] using mul_le_mul' hmr' (by norm_num : (1 : ℝ≥0) ≤ (2 : ℝ≥0) ^ 2)
+    calc (loss : ℝ≥0) * ((2 : ℝ≥0) ^ (2 * r + 2))⁻¹
+        ≤ (2 : ℝ≥0) ^ r * ((2 : ℝ≥0) ^ r * ((2 : ℝ≥0) ^ r * (2 : ℝ≥0) ^ 2))⁻¹ := by
+          rw [hsplit, mul_assoc]
+          exact mul_le_mul_left hloss' _
+      _ = ((2 : ℝ≥0) ^ r * (2 : ℝ≥0) ^ 2)⁻¹ := by
+          rw [mul_inv, ← mul_assoc, mul_inv_cancel₀ (by positivity), one_mul]
+      _ ≤ ((2 : ℝ≥0) ^ m)⁻¹ := hinv
 
 /-- Lift a universal `Game.advantage` bound across all Boolean maps `List Bool → Bool` to
 `CircuitIndistinguishableAt` for every circuit size bound `sizeBound`. -/

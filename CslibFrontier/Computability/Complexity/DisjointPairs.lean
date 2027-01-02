@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Complexity.Reduction.BitHard
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 import Cslib.Foundations.Data.Polynomial.Monotone
+import CslibFrontier.Computability.Complexity.Classes.NP.Image
 import CslibFrontier.Computability.Complexity.Classes.NP.Witness
 import CslibFrontier.Computability.Complexity.Classes.P.Complement
 import CslibFrontier.Computability.Complexity.Classes.P.Finite
@@ -38,7 +39,9 @@ reduction property (matching why `PromiseProblem.NPHard` quantifies over decisio
 `Cslib.Complexity.DisjointNPHard`, `Cslib.Complexity.DisjointNPComplete`,
 `Cslib.Complexity.DisjointCoNPHard`, and `Cslib.Complexity.DisjointCoNPComplete` specialize
 `Cslib.Complexity.BitPromiseHard` and `Cslib.Complexity.BitPromiseComplete` to bit-string pairs
-(`DisjointNP encBits`, `DisjointCoNP encBits`), while
+(`DisjointNP encBits`, `DisjointCoNP encBits`) while requiring `Set.range encB ∈ P encBits` on the
+target encoding (ruling out uncheckable promise-subtype targets; satisfied by `encBits` and by any
+`Decoder`-equipped encoding via `Decoder.range_mem_P`). Meanwhile,
 `Cslib.Complexity.DisjointNPHard.polyTimeReducible_of_decoder` and
 `Cslib.Complexity.DisjointCoNPHard.polyTimeReducible_of_decoder` transfer hardness automatically to
 every instance type equipped with a polynomial-time `Decoder`.
@@ -138,7 +141,9 @@ theorem DisjointNP.mem_PromiseP_of_P_eq_NP {enc : α ↪ List Bool} {Q : Promise
 @[expose] def DisjointNPHard (encB : β ↪ List Bool) (Y : PromiseProblem β) : Prop :=
   BitPromiseHard @DisjointNP encB Y
 
-/-- Completeness of `Y` for disjoint `NP` pairs [Razborov1994], [Pudlak2017]. -/
+/-- Completeness of `Y` for disjoint `NP` pairs [Razborov1994], [Pudlak2017]: `Y ∈ DisjointNP
+encB`, every bit-string disjoint `NP` pair reduces to `Y`, and `Set.range encB ∈ P encBits` (ruling
+out uncheckable promise-subtype targets). -/
 @[expose] def DisjointNPComplete (encB : β ↪ List Bool) (Y : PromiseProblem β) : Prop :=
   BitPromiseComplete @DisjointNP encB Y
 
@@ -147,7 +152,9 @@ theorem DisjointNP.mem_PromiseP_of_P_eq_NP {enc : α ↪ List Bool} {Q : Promise
 @[expose] def DisjointCoNPHard (encB : β ↪ List Bool) (Y : PromiseProblem β) : Prop :=
   BitPromiseHard @DisjointCoNP encB Y
 
-/-- Completeness of `Y` for disjoint `coNP` pairs [Pudlak2017]. -/
+/-- Completeness of `Y` for disjoint `coNP` pairs [Pudlak2017]: `Y ∈ DisjointCoNP encB`, every
+bit-string disjoint `coNP` pair reduces to `Y`, and `Set.range encB ∈ P encBits` (ruling out
+uncheckable promise-subtype targets). -/
 @[expose] def DisjointCoNPComplete (encB : β ↪ List Bool) (Y : PromiseProblem β) : Prop :=
   BitPromiseComplete @DisjointCoNP encB Y
 
@@ -206,13 +213,14 @@ theorem twoPoint_disjointNPComplete_of_P_eq_NP (hPNP : P encBits = NP encBits) :
   ⟨⟨P_subset_NP (Set.finite_singleton [false]).mem_P,
       P_subset_NP (Set.finite_singleton [true]).mem_P⟩,
     fun _ hX =>
-      polyTimeReducible_twoPoint_of_mem_PromiseP (DisjointNP.mem_PromiseP_of_P_eq_NP hX hPNP)⟩
+      polyTimeReducible_twoPoint_of_mem_PromiseP (DisjointNP.mem_PromiseP_of_P_eq_NP hX hPNP),
+    Decoder.bits.range_mem_P⟩
 
 /-- If `P encBits = NP encBits`, then `twoPoint` is complete for disjoint `coNP` pairs. -/
 theorem twoPoint_disjointCoNPComplete_of_P_eq_NP (hPNP : P encBits = NP encBits) :
     DisjointCoNPComplete encBits twoPoint := by
   refine ⟨⟨P_subset_coNP (Set.finite_singleton [false]).mem_P,
-      P_subset_coNP (Set.finite_singleton [true]).mem_P⟩, fun X hX => ?_⟩
+      P_subset_coNP (Set.finite_singleton [true]).mem_P⟩, fun X hX => ?_, Decoder.bits.range_mem_P⟩
   have hXyes : X.yes ∈ P encBits := by
     have hcompl : X.yesᶜ ∈ P encBits := hPNP ▸ hX.1
     simpa only [compl_compl] using compl_mem_P hcompl

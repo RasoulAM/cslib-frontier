@@ -1237,7 +1237,7 @@ private theorem interpret_pure_bdnPassWeightOracle_eq (P : BiDecodablePairingGro
       rw [(OracleComp.map_run_interpret
         (OracleComp.isMonadHom_evalWith (h := fun k => PMF.pure (table k).val)) ..).symm.trans
         (by simpa only [← OracleComp.evalWith_eq_interpret] using hrepEq), PMF.support_pure]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
   set forged := decWordPlainForgery.decode r₀.1.1
   set typedPks := forged.pks.map fun w => (P.decode₁ d w).getD 0
   set tab0Res := bdnStepTab₀ P.toPairingGroupFamily d (P.G₀.encode d u₀) (P.G₀.encode d v₀)

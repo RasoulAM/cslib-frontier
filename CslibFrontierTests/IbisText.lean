@@ -231,4 +231,13 @@ example : errorOf ("[IBIS Ver] 8.0\n[Comment Char] #_char| inline\n[Model] m\n" 
 example : errorOf "[IBIS Ver] 8.0\n[Comment Char] #_charx\n[End]\n" =
     some "malformed [Comment Char]" := by decide +kernel
 
+/-- `R_load = 50`, `R_fixture = 50`, and `V_fixture = 0` are accepted with `=` separated by
+spaces, while unspaced `R_fixture=50` is rejected. -/
+example :
+    errorOf (withLine "[Ramp]\nR_load = 50\n[Rising Waveform]\nR_fixture = 50\nV_fixture = 0\n") =
+      none ∧
+    errorOf (withLine "[Rising Waveform]\nR_fixture=50\nV_fixture = 0\n 0 0 NA NA\n") =
+      some "malformed waveform fixture" := by
+  decide +kernel
+
 end CslibFrontierTests.IbisText

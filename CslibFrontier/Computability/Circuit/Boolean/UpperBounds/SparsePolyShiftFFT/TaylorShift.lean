@@ -71,7 +71,7 @@ open Polynomial Finset
 
 private theorem X_add_one_pow_two_pow (r : ℕ) :
     (Polynomial.X + 1 : (ZMod 2)[X]) ^ 2 ^ r = Polynomial.X ^ 2 ^ r + 1 := by
-  have h := add_pow_char_pow (R := (ZMod 2)[X]) (p := 2) Polynomial.X 1 r
+  have h := add_pow_char_pow (R := (ZMod 2)[X]) (p := 2) r Polynomial.X 1
   simpa only [one_pow] using h
 
 private theorem comp_X_add_one_involutive (p : (ZMod 2)[X]) :

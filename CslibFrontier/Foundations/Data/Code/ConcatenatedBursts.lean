@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.LinearConcatenation
+public import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonCode
 public import CslibFrontier.Foundations.Data.Code.Basic
+public import Mathlib.Algebra.Field.ZMod
+import CslibFrontier.Foundations.Data.Code.Linear
 
 /-!
 # Burst correction for concatenated codes
@@ -18,6 +21,11 @@ A disagreement between two outer words forces at least the inner distance
 many disagreements in that block. Two candidate transmitted words cannot
 both explain a received word if the union of their two burst windows
 contains enough positions in fewer blocks than the outer distance.
+
+`Cslib.Code.concatenated_burst_code_parameters` treats the three codes of the source: a
+`[15, 11]` GRS outer code over the field with sixteen elements and any binary inner code with
+parameters `[4, 4, 1]`, `[7, 4, 3]` or `[8, 4, 4]`. `Cslib.Code.exists_burst_inner_encoder` gives
+encoders for the inner codes, the last two from Hamming and extended Hamming generator matrices.
 
 * [R. M. Roth, *Introduction to Coding Theory*, Problems 5.20–5.22, pp. 173–174][Roth2006]
 -/
@@ -180,6 +188,43 @@ private theorem card_potentiallyChangedBlocks_lt_of_check {b d width : ℕ}
   have ht := List.all_eq_true.mp hs t (List.mem_finRange t)
   exact (card_potentiallyChangedBlocks_le 15 b width d s t).trans_lt (of_decide_eq_true ht)
 
+/-- A matrix whose nonzero combinations of rows all have weight at least `d` gives an injective
+encoder of a space of dimension `k`. -/
+private theorem exists_encoder_of_matrix {F E : Type*} [Field F] [DecidableEq F] [Field E]
+    [Algebra F E] {k b d : ℕ} [Module.Finite F E] (hE : Module.finrank F E = k) (hd : 0 < d)
+    (A : Matrix (Fin k) (Fin b) F)
+    (hA : ∀ u, u ≠ 0 → d ≤ hammingNorm (Matrix.vecMul u A)) :
+    ∃ enc : E →ₗ[F] (Fin b → F), Function.Injective enc ∧
+      (d : ℕ∞) ≤ minDist (LinearMap.range enc : Set (Fin b → F)) := by
+  let e : E ≃ₗ[F] (Fin k → F) := (Module.finBasisOfFinrankEq F E hE).equivFun
+  let enc := A.vecMulLinear.comp e.toLinearMap
+  have h (z : E) (hz : enc z = 0) : z = 0 := by
+    by_contra hne
+    have := hA (e z) (by simpa using hne)
+    rw [show Matrix.vecMul (e z) A = 0 from hz, hammingNorm_zero] at this
+    omega
+  refine ⟨enc, (injective_iff_map_eq_zero enc).mpr h, (le_minDist_iff_hammingNorm _).mpr ?_⟩
+  rintro _ ⟨z, rfl⟩ hne
+  exact Nat.cast_le.mpr (hA (e z) fun h0 => hne (by
+    change Matrix.vecMul (e z) A = 0
+    rw [h0, Matrix.zero_vecMul]))
+
+/-- Every extension of `GF(2)` of degree four has an injective binary encoder of length 4, 7 or 8
+and distance at least 1, 3 or 4. The proof uses the identity matrix and generator matrices of the
+`[7, 4, 3]` Hamming and `[8, 4, 4]` extended Hamming codes [Roth2006], Problems 5.20–5.22. -/
+theorem exists_burst_inner_encoder {E : Type*} [Field E] [Algebra (ZMod 2) E]
+    (hE : Module.finrank (ZMod 2) E = 4) {b d : ℕ}
+    (h : (b = 4 ∧ d = 1) ∨ (b = 7 ∧ d = 3) ∨ (b = 8 ∧ d = 4)) :
+    ∃ enc : E →ₗ[ZMod 2] (Fin b → ZMod 2), Function.Injective enc ∧
+      (d : ℕ∞) ≤ minDist (LinearMap.range enc : Set (Fin b → ZMod 2)) := by
+  have : Module.Finite (ZMod 2) E := Module.finite_of_finrank_pos (by omega)
+  obtain ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ := h
+  · exact exists_encoder_of_matrix hE (by decide) 1 (by decide +kernel)
+  · exact exists_encoder_of_matrix hE (by decide)
+      !![1,0,0,0,0,1,1; 0,1,0,0,1,0,1; 0,0,1,0,1,1,0; 0,0,0,1,1,1,1] (by decide +kernel)
+  · exact exists_encoder_of_matrix hE (by decide)
+      !![1,0,0,0,0,1,1,1; 0,1,0,0,1,0,1,1; 0,0,1,0,1,1,0,1; 0,0,0,1,1,1,1,0] (by decide +kernel)
+
 /-- Fifteen outer blocks of distance at least five correct the stated burst
 widths when inner length and distance satisfy one of the three cases
 in [Roth2006], Problems 5.20–5.22. -/
@@ -197,5 +242,31 @@ theorem exists_decode_concatenated_burst [DecidableEq F] [DecidableEq E]
   · exact card_potentiallyChangedBlocks_lt_of_check (by decide +kernel)
   · exact card_potentiallyChangedBlocks_lt_of_check (by decide +kernel)
   · exact card_potentiallyChangedBlocks_lt_of_check (by decide +kernel)
+
+/-- The concatenated codes of [Roth2006], Problems 5.20–5.22. Take a `[15, 11]` GRS outer code over
+the field with sixteen elements and any binary inner code with parameters `[4, 4, ≥ 1]`,
+`[7, 4, ≥ 3]` or `[8, 4, ≥ 4]`. The concatenated code has length `15 * b`, dimension 44 and minimum
+distance at least `5 * d`, and a decoder corrects every burst of length 5, 11 or 13. -/
+theorem concatenated_burst_code_parameters [Algebra (ZMod 2) E]
+    (hE : Module.finrank (ZMod 2) E = 4)
+    {α v : Fin 15 → E} (hα : Function.Injective α) (hv : ∀ i, v i ≠ 0)
+    {b d width : ℕ}
+    (hParams : (b = 4 ∧ d = 1 ∧ width = 5) ∨ (b = 7 ∧ d = 3 ∧ width = 11) ∨
+      (b = 8 ∧ d = 4 ∧ width = 13))
+    {enc : E →ₗ[ZMod 2] (Fin b → ZMod 2)} (hinj : Function.Injective enc)
+    (hd : (d : ℕ∞) ≤ minDist (LinearMap.range enc : Set (Fin b → ZMod 2))) :
+    let C := linearConcatCode (fun _ : Fin 15 => enc) (generalizedReedSolomon α v 11)
+    Module.finrank (ZMod 2) C = 44 ∧
+      ((5 * d : ℕ) : ℕ∞) ≤ minDist (C : Set (Fin 15 × Fin b → ZMod 2)) ∧
+      ∃ dec : (Fin 15 × Fin b → ZMod 2) → (Fin 15 × Fin b → ZMod 2),
+        ∀ x ∈ C, ∀ y, agreesOutsideBurstWindow width y x → dec y = x := by
+  classical
+  have hOuter : (5 : ℕ∞) ≤ minDist (generalizedReedSolomon α v 11 : Set (Fin 15 → E)) := by
+    rw [minDist_generalizedReedSolomon hv]
+    exact le_minDist_reedSolomon hα 11
+  refine ⟨?_, le_minDist_linearConcatCode hinj hOuter hd,
+    exists_decode_concatenated_burst enc hinj _ hOuter hd hParams⟩
+  rw [finrank_linearConcatCode fun _ => hinj, hE, finrank_generalizedReedSolomon hv,
+    finrank_reedSolomon hα (by simp)]
 
 end Cslib.Code

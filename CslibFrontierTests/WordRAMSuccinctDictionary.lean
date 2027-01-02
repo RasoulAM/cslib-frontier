@@ -35,7 +35,10 @@ Exercises:
    - in the multi-bucket regime (`(U, V, w, n_max, base) = (2 ^ 32, 2 ^ 16, 64, 2 ^ 16, 100)`,
      where `numBuckets (2 ^ 16) = 16`): concrete evaluations of `slabSize`, `maxFullSlabs`,
      `maxTailItems`, `reducedTrinomialStep`, `hashSpace`, and `space`, plus verification of
-     `space_le_succinctWords`, `impl`, and `seq_expected_amortized` on `sampleDictOps`.
+     `space_le_succinctWords`, `impl`, and `seq_expected_amortized` on `sampleDictOps`;
+   - strict output-register decoding (`decode`): positive checks on canonical `(0, 0)` and
+     `(1, val)` register banks and negative rejection (`none`) on non-boolean tags `≥ 2`,
+     malformed `(0, nonZero)` query outputs, and nonzero output registers on `.insert` / `.delete`.
 -/
 
 @[expose] public section
@@ -404,5 +407,52 @@ theorem deleteFinishArgsWords_eq_tuple (base bucket found idx phys micro microLa
         (((((base, bucket), (found, idx)), phys), micro), microLast) := by
   funext i
   fin_cases i <;> rfl
+
+/-! ## 7. Strict Output-Register Decoding (`decode`) -/
+
+example :
+    let regs (tag val : ℕ) : Fin rSuccinct → ℕ :=
+      Function.update (Function.update (fun _ => 0) resTagReg tag) resValReg val
+    decode (.query key3) (regs 0 0) = some none ∧
+    decode (.query key3) (regs 1 42) = some (some 42) ∧
+    decode (.insert key3 100) (regs 0 0) = some () ∧
+    decode (.delete key3) (regs 0 0) = some () := by
+  simp [decode]
+
+example :
+    let regs (tag val : ℕ) : Fin rSuccinct → ℕ :=
+      Function.update (Function.update (fun _ => 0) resTagReg tag) resValReg val
+    decode (.query key3) (regs 2 42) = none ∧
+    decode (.query key3) (regs 99 7) = none ∧
+    decode (.query key3) (regs 0 1) = none ∧
+    decode (.insert key3 100) (regs 1 0) = none ∧
+    decode (.insert key3 100) (regs 0 1) = none ∧
+    decode (.insert key3 100) (regs 2 7) = none ∧
+    decode (.delete key3) (regs 1 0) = none ∧
+    decode (.delete key3) (regs 0 1) = none ∧
+    decode (.delete key3) (regs 2 7) = none := by
+  simp [decode]
+
+example (t v : ℕ) (ht : 2 ≤ t) :
+    decode (.query key3)
+      (Function.update (Function.update (fun _ => 0) resTagReg t) resValReg v) = none := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' ht
+  simp [decode]
+
+example (v : ℕ) (hv : v ≠ 0) :
+    decode (.query key3)
+      (Function.update (Function.update (fun _ => 0) resTagReg 0) resValReg v) = none := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hv
+  simp [decode]
+
+example (t v : ℕ) (h : t ≠ 0 ∨ v ≠ 0) :
+    let regs := Function.update (Function.update (fun _ => 0) resTagReg t) resValReg v
+    decode (.insert key3 100) regs = none ∧
+    decode (.delete key3) regs = none := by
+  rcases h with ht | hv
+  · obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero ht
+    simp [decode]
+  · obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hv
+    cases t <;> simp [decode]
 
 end CslibFrontierTests.WordRAMSuccinctDictionary

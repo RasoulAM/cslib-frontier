@@ -100,6 +100,20 @@ class TreeTests(unittest.TestCase):
         self.assertTrue((self.tree / "build.out").exists())
         self.assertTrue((self.tree / "b.txt").exists())
 
+    def test_reuse_with_a_lake_package_checkout(self) -> None:
+        self.prepare(self.base0)
+        package = self.tree / ".lake/packages/dep"
+        self.git("clone", "--quiet", str(self.root), str(package))
+        (package / "Dep.lean").write_text("-- dependency source\n")
+        self.prepare(self.base1)
+        self.assertTrue((package / "Dep.lean").exists())
+
+        # A nested .lake outside the root cache must not hide a Lean source.
+        extra = self.tree / "scratch/.lake/packages/dep/Extra.lean"
+        extra.parent.mkdir(parents=True)
+        extra.write_text("-- not a cached dependency\n")
+        self.assertEqual(validate_bump.untracked(self.tree), [str(extra.relative_to(self.tree))])
+
     def test_a_tree_it_did_not_create_is_refused_untouched(self) -> None:
         self.git("worktree", "add", "--quiet", "--detach", str(self.tree), self.base0)
         (self.tree / "a.txt").write_text("someone's work\n")

@@ -17,8 +17,9 @@ Concrete boundary witnesses for:
 - `Matrix.activeSquare` on an asymmetric `2 × 5` Boolean matrix `asymMatrix` (`activeSquare = 5`,
   whereas strict `< Nat.log 2 m` would give `2`, column-log `Nat.log 2 n = 2` would give `8`, and
   the transpose `asymMatrixᵀ` has `activeSquare = 4`).
-- `Additive.exists_circuit_matrix_le_bound` over `ℕ` and `Bool` with `s ∤ n` (`n = 5, s = 2`) and an
-  all-zero row.
+- `Additive.exists_circuit_matrix_le_bound` over `ℕ` with `s ∤ n` (`n = 5, s = 2`) on an all-zero
+  row (`zeroRowMatrix`), a positive nonzero-row witness certifying `c.program.cost zeroCost = 0`
+  (`nonzeroRowMatrix`), and a negative `Op.zero` circuit witness with `cost zeroCost = 1`.
 - `Boolean.Zhegalkin` evaluation, `andCost`, `multiplicativeComplexity = 1`, and
   `exists_circuit_of_andCost_le_bound` on `f(x₀, x₁, x₂) = (x₀ ⊕ 1) ∧ (x₁ ⊕ x₂) ⊕ x₀`.
 - `SectionPeer`, `sectionPeerFinset`, and `activeRows` horizontal-section pairing on a `5 × 3`
@@ -58,8 +59,61 @@ example :
     ∃ c : Circuit Additive.signature 5 3,
       c.Computes (Additive.interpretation ℕ)
         (fun x i => ∑ j : Fin 5, if zeroRowMatrix i j then x j else 0) ∧
-      c.size ≤ Additive.matrixBound zeroRowMatrix 2 2 :=
-  Additive.exists_circuit_matrix_le_bound ℕ zeroRowMatrix (by decide) (by decide) (by decide)
+      c.size ≤ Additive.matrixBound zeroRowMatrix 2 2 := by
+  obtain ⟨c, hc, hsize, -⟩ :=
+    Additive.exists_circuit_matrix_le_bound ℕ zeroRowMatrix (s := 2) (p := 2)
+      (by decide) (by decide) (by decide)
+  exact ⟨c, hc, hsize⟩
+
+/-- `2 × 3` matrix where every row has a `true` entry, exercising the certified
+`c.program.cost Additive.zeroCost = 0` (`{+}`-only) conjunct of
+`Additive.exists_circuit_matrix_le_bound`. -/
+private def nonzeroRowMatrix : Matrix (Fin 2) (Fin 3) Bool :=
+  Matrix.of fun i j =>
+    (i.val = 0 && (j.val = 0 || j.val = 2)) || (i.val = 1 && j.val = 1)
+
+/-- Positive nonzero-row witness: `Additive.exists_circuit_matrix_le_bound` certifies a circuit
+computing `nonzeroRowMatrix` within `matrixBound` using zero `Op.zero` gates. -/
+example :
+    ∃ c : Circuit Additive.signature 3 2,
+      c.Computes (Additive.interpretation ℕ)
+        (fun x i => ∑ j : Fin 3, if nonzeroRowMatrix i j then x j else 0) ∧
+      c.size ≤ Additive.matrixBound nonzeroRowMatrix 1 1 ∧
+      c.program.cost Additive.zeroCost = 0 := by
+  obtain ⟨c, hc, hsize, hzero⟩ :=
+    Additive.exists_circuit_matrix_le_bound ℕ nonzeroRowMatrix (s := 1) (p := 1)
+      (by decide) (by decide) (by decide)
+  exact ⟨c, hc, hsize, hzero fun i => by fin_cases i <;> decide⟩
+
+/-- Negative regression witness: on `A = !![true]` (`m = 1, n = 1, s = 1, p = 1`), the 2-gate
+circuit `g₀ = Op.zero`, `g₁ = Op.add (.input 0, .gate 0)` computes `x 0 + 0 = x 0` within
+`matrixBound A 1 1 = 5`, yet fails the `Op.zero`-freeness condition (`cost zeroCost = 1 ≠ 0`). -/
+example :
+    let A : Matrix (Fin 1) (Fin 1) Bool := Matrix.of fun _ _ => true
+    let p₀ : Program Additive.signature 1 1 :=
+      (Program.empty : Program Additive.signature 1 0).gate ⟨.zero, Fin.elim0⟩
+    let p : Program Additive.signature 1 2 := p₀.gate ⟨.add, ![.input 0, .gate 0]⟩
+    let c : Circuit Additive.signature 1 1 := ⟨p, fun _ => .gate 1⟩
+    c.Computes (Additive.interpretation ℕ)
+      (fun x i => ∑ j : Fin 1, if A i j then x j else 0) ∧
+    c.size ≤ Additive.matrixBound A 1 1 ∧
+    c.program.cost Additive.zeroCost = 1 ∧
+    c.program.cost Additive.zeroCost ≠ 0 := by
+  intro A p₀ p c
+  have hcost : c.program.cost Additive.zeroCost = 1 := by
+    simp [c, p, p₀, Program.cost_gate, Additive.zeroCost_zero, Additive.zeroCost_add]
+  refine ⟨fun x => funext fun i => ?_, by decide, hcost, by omega⟩
+  fin_cases i
+  have h0 : p₀.eval (Additive.interpretation ℕ) x (Fin.last 0) = 0 := by
+    dsimp only [p₀]
+    rw [Program.eval_gate_last]
+    rfl
+  have h1 : c.eval (Additive.interpretation ℕ) x 0 = x 0 + 0 := by
+    change (p₀.gate ⟨.add, ![.input 0, .gate 0]⟩).eval (Additive.interpretation ℕ) x (Fin.last 1) =
+      x 0 + 0
+    rw [Program.eval_gate_last]
+    exact congrArg (x 0 + ·) h0
+  simpa [A] using h1.trans (add_zero (x 0))
 
 /-- Concrete `{⊕, ∧, 1}`-circuit on `3` inputs with `1` conjunction gate computing
 `targetFn x = ((x 0 ^^ true) && (x 1 ^^ x 2)) ^^ x 0`:

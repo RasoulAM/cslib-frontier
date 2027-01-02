@@ -292,15 +292,18 @@ theorem succProbability_indexedEufCmaGame_oneQueryLeafZeroPkForger (S : Signatur
       rcases otsKeys with _ | ⟨hd, tl⟩
       · exact absurd hotsLen (Nat.ne_of_lt Nat.one_le_two_pow)
       · exact hotsMem hd List.mem_cons_self
+    have hver0' := hver0
+    simp only [verify, Bool.and_eq_true, encodeSignature, signatureDecoder.decode_enc,
+      hkeq] at hver0'
+    have hpk : (encProd encBits encBits (k, dropDelimited keys.1) == keys.1) = true :=
+      hver0'.1.1.1
     have hmerkle : merkleVerify H k (depth k.length) (dropDelimited keys.1) 0
-        (otsKeys.getD 0 ([], [])).1 (merklePath H k (otsKeys.map Prod.fst) 0) = true := by
-      simp only [verify, Bool.and_eq_true, encodeSignature, signatureDecoder.decode_enc,
-        hkeq] at hver0
-      exact hver0.1
+        (otsKeys.getD 0 ([], [])).1 (merklePath H k (otsKeys.map Prod.fst) 0) = true :=
+      hver0'.1.2
     have hnot : (0, m₁) ≠ (0, m₀) := fun h => hne (congrArg Prod.snd h).symm
     simp only [verify, encodeSignature, signatureDecoder.decode_enc, decide_true,
       List.contains_cons, List.contains_nil, Bool.or_false, beq_eq_false_iff_ne.mpr hnot,
-      Bool.not_false, hkeq, hmerkle, hots k hk _ hmem0, Bool.and_self]
+      Bool.not_false, hkeq, hpk, beq_self_eq_true, hmerkle, hots k hk _ hmem0, Bool.and_self]
   simp only [Game.succProbability, hone, PMF.pure_apply, ↓reduceIte, ENNReal.toNNReal_one]
 
 /-- Support helper: in `plantKeys S depth n i vk` with `i ≥ 1`, every leaf-`0` key pair `(front ++

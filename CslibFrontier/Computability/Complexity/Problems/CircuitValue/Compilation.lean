@@ -9,25 +9,31 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Completeness
 public import CslibFrontier.Computability.Circuit.Boolean.CodeSubstitution
+import CslibFrontier.Computability.Circuit.Boolean.Encoding.PrefixLogSpace
+import CslibFrontier.Computability.Circuit.Encoding.RewireLogSpace
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD
 
 /-!
 # Uniform circuit compilation for polynomial-time function families
 
-The Boolean tableau compiler is applied to a fixed output-bit selector. Hardwiring its instance
-and selector inputs, and combining its outputs, gives circuit codes for fixed-length function
-families. Construction time is certified separately from circuit semantics.
+Given an instance `a`, print a circuit before knowing any of the `n a` input bits `x`.
+It returns the first `m a` bits of `F (a, x)`, padding on the right with `false` if needed.
+The printer works in logarithmic space when it can print both widths in unary in that space.
+The function `F` itself need only be polynomial-time. The printer does not evaluate it.
 
-The selector has a fixed length equal to the output width. All output-bit circuits therefore
-have equal gate counts and can be bundled by fixed offsets. The construction repeats the
-computation for each output; it establishes polynomial construction time without an optimized
-gate count. Arbitrary instance encodings need no decoder, and correctness concerns their image.
+Apply the Boolean tableau compiler to the question “is bit `j` of `F (a, x)` true?”.
+Hardwire the encoded pair `(a, j)` and leave `x` free. Different positions can give different
+gate counts. Recounting the gates of earlier blocks gives the offset without saving the blocks.
+No decoder for the instance encoding is needed.
 
 ## Main results
 
+* `Cslib.Complexity.CircuitValue.exists_logspaceUniformCircuitFamily`: print the full gate
+  and output lists in logarithmic space with instance-dependent input and output widths.
 * `Cslib.Complexity.CircuitValue.exists_uniformCircuitFamily`: one polynomial-time circuit-code
-  constructor for an entire polynomial-time family, with separately prescribed unary widths.
+  constructor when the unary widths are only known to be computable in polynomial time.
 * `Cslib.Complexity.CircuitValue.exists_uniformCircuitFamily_exact`: specialization to fixed-width
   function families returning well-formed De Morgan circuits with exact widths `n a` and `m a`, a
   polynomial-time code constructor, an explicit polynomial gate-count bound, and exact evaluation
@@ -35,101 +41,78 @@ gate count. Arbitrary instance encodings need no decoder, and correctness concer
 
 ## References
 
-* [S. Arora, B. Barak, *Computational Complexity: A Modern Approach*, Section 6.1][AroraBarak09]
+This is a direct argument. For comparison, [Arora and Barak, January 2007 draft, §6.1,
+Definition 6.5 and Theorem 6.7, p. 104][AroraBarak07] treat language recognition using
+implicit access to a circuit description. Their proof of Lemma 6.31 (p. 112) fixes an
+instance and leaves witness bits free for a single output. Here the instance determines
+both widths, and the printer writes the full topological code with binary wire numbers.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Complexity.CircuitValue
 
 open Turing.MultiTapeTM Cslib.Circuits Cslib.Circuits.Boolean
 
-private def selector (width index : ℕ) : List Bool :=
-  List.replicate index true ++ List.replicate (width - index) false
-
-private theorem length_selector {width index : ℕ} (h : index ≤ width) :
-    (selector width index).length = width := by
-  simp only [selector, List.length_append, List.length_replicate]
-  omega
-
-private theorem count_selector (width index : ℕ) : (selector width index).count true = index := by
-  have hz : (List.replicate (width - index) false).count true = 0 := by grind
-  simp [selector, hz]
-
-private def bitPrefix {α : Type} (enc : α ↪ List Bool) (m : α → ℕ) (a : α) (j : ℕ) :
-    List Bool := delimit (enc a) ++ delimit (selector (m a) j)
-
-private theorem length_bitPrefix {α : Type} (enc : α ↪ List Bool) (m : α → ℕ)
-    (a : α) {j : ℕ} (hj : j ≤ m a) :
-    (bitPrefix enc m a j).length = 2 * (enc a).length + 2 * m a + 2 := by
-  simp only [bitPrefix, List.length_append, length_delimit, length_selector hj]
-  omega
-
-private theorem polytime_bitPrefix {α : Type} {enc : α ↪ List Bool} {m : α → ℕ}
-    (hm : ComputableInPolyTime m enc encUnary) :
-    ComputableInPolyTime (fun p : α × ℕ => bitPrefix enc m p.1 p.2)
-      (encProd enc encUnary) encBits := by
-  polytime [bitPrefix, selector]
-
-private theorem polytime_outputBit {α : Type} {enc : α ↪ List Bool}
-    {F : α × List Bool → List Bool}
-    (hF : ComputableInPolyTime F (encProd enc encBits) encBits) :
-    ComputableInPolyTime
-      (fun p : α × (List Bool × List Bool) => (F (p.1, p.2.2)).getD (p.2.1.count true) false)
-      (encProd enc (encProd encBits encBits)) encBool := by
-  fun_prop
-
 private theorem exists_uniformOutputBits {α : Type} {enc : α ↪ List Bool}
-    {n m : α → ℕ} {F : α × List Bool → List Bool}
-    (hn : ComputableInPolyTime n enc encUnary)
-    (hm : ComputableInPolyTime m enc encUnary)
+    {n : α → ℕ} {F : α × List Bool → List Bool}
+    (hn : ComputableInLogSpace n enc encUnary)
     (hF : ComputableInPolyTime F (encProd enc encBits) encBits) :
     ∃ cs : (a : α) → ℕ → Circuit signature (n a) 1,
-      ComputableInPolyTime (fun p : α × ℕ => (cs p.1 p.2).code)
+      ComputableInLogSpace (fun p : α × ℕ => (cs p.1 p.2).code)
         (encProd enc encUnary) encCode ∧
-      (∀ a j, j ≤ m a → (cs a j).size = (cs a 0).size) ∧
       ∀ a j (x : Fin (n a) → Bool),
         (cs a j).eval interpretation x 0 = (F (a, List.ofFn x)).getD j false := by
-  obtain ⟨circuits, hcode, hcorrect⟩ := exists_uniformCircuits (polytime_outputBit hF)
+  have hbit : ComputableInPolyTime
+      (fun p : (α × ℕ) × List Bool => (F (p.1.1, p.2)).getD p.1.2 false)
+      (encProd (encProd enc encUnary) encBits) encBool := by fun_prop
+  obtain ⟨circuits, hcode, hcorrect⟩ := exists_logspaceUniformCircuits hbit
+  let pre (p : α × ℕ) := delimit (encProd enc encUnary p)
   let cs (a : α) (j : ℕ) : Circuit signature (n a) 1 :=
-    prefixCircuit (bitPrefix enc m a j)
-      (circuits ((bitPrefix enc m a j).length + n a))
-  have hprefix := polytime_bitPrefix hm
-  have hlength : ComputableInPolyTime
-      (fun p : α × ℕ => (bitPrefix enc m p.1 p.2).length + n p.1)
-      (encProd enc encUnary) encUnary := by
-    fun_prop
-  refine ⟨cs, ?_, ?_, ?_⟩
-  · have h := computableInPolyTime_prefixCode hprefix
-      (ComputableInPolyTime.unary_to_binary.comp (hn.comp (ComputableInPolyTime.fst enc encUnary)))
-      (hcode.comp hlength)
-    exact h.of_enc_eq fun p => by
-      rw [show (cs p.1 p.2).code = _ from code_prefixCircuit _ _]
-      rfl
-  · intro a j hj
-    simp only [cs, size_prefixCircuit]
-    rw [length_bitPrefix enc m a hj, length_bitPrefix enc m a (Nat.zero_le _)]
+    prefixCircuit (pre (a, j)) (circuits ((pre (a, j)).length + n a))
+  have hprefix : ComputableInLogSpace pre (encProd enc encUnary) encBits :=
+    (computableInLogSpace_delimit (encProd enc encUnary)).congr fun _ => rfl
+  have hwidth := hn.comp' (ComputableInLogSpace.fst enc encUnary)
+  have hlength := (ComputableInLogSpace.bitsLength.comp' hprefix).unaryAdd hwidth
+  refine ⟨cs, ?_, ?_⟩
+  · exact computableInLogSpace_code_prefixCircuit (m := fun _ => 1)
+      (c := fun p : α × ℕ => circuits ((pre p).length + n p.1))
+      hprefix hwidth (hcode.comp' hlength)
   · intro a j x
-    have hcorrectOfFn (p : α × (List Bool × List Bool)) (N : ℕ) (y : Fin N → Bool)
-        (hy : encProd enc (encProd encBits encBits) p = List.ofFn y) :
-        (circuits N).eval interpretation y 0 =
-          (F (p.1, p.2.2)).getD (p.2.1.count true) false := by
-      obtain rfl : N = (encProd enc (encProd encBits encBits) p).length := by
+    let word := encProd (encProd enc encUnary) encBits ((a, j), List.ofFn x)
+    have hcorrectOfFn (N : ℕ) (y : Fin N → Bool) (hy : word = List.ofFn y) :
+        (circuits N).eval interpretation y 0 = (F (a, List.ofFn x)).getD j false := by
+      obtain rfl : N = word.length := by
         simpa using (congrArg List.length hy).symm
-      have hw : (fun i : Fin (encProd enc (encProd encBits encBits) p).length =>
-          (encProd enc (encProd encBits encBits) p)[i]) = y :=
+      have hw : (fun i : Fin word.length => word[i]) = y :=
         List.ofFn_injective (List.ofFn_getElem.trans hy)
-      exact hw ▸ hcorrect p
-    let r := bitPrefix enc m a j
-    let u := List.ofFn x
-    have hin : encProd enc (encProd encBits encBits) (a, (selector (m a) j, u)) = r ++ u := by
-      simp [encProd_apply, encBits_apply, r, bitPrefix, List.append_assoc]
-    have hw : List.ofFn (Fin.append (fun i : Fin r.length => r[i.val]) x) = r ++ u := by
-      rw [List.ofFn_fin_append, List.ofFn_getElem]
-    change (prefixCircuit r (circuits (r.length + n a))).eval interpretation x 0 = _
+      rw [← hw]
+      exact hcorrect ((a, j), List.ofFn x)
+    unfold cs
     rw [eval_prefixCircuit]
-    simpa only [count_selector, u] using
-      hcorrectOfFn (a, (selector (m a) j, u)) _ _ (hin.trans hw.symm)
+    apply hcorrectOfFn
+    rw [List.ofFn_fin_append, List.ofFn_getElem]
+    rfl
+
+/-- Print a De Morgan circuit for `x ↦ F (a, x)` in deterministic logarithmic space from
+`enc a` alone. Both widths are computed in unary and may be zero. For every assignment to
+the free inputs the circuit returns the first `m a` bits, padding with `false` if necessary.
+This concerns printing the complete code, not evaluating the circuit in logarithmic space. -/
+theorem exists_logspaceUniformCircuitFamily {α : Type} {enc : α ↪ List Bool}
+    {n m : α → ℕ} {F : α × List Bool → List Bool}
+    (hn : ComputableInLogSpace n enc encUnary)
+    (hm : ComputableInLogSpace m enc encUnary)
+    (hF : ComputableInPolyTime F (encProd enc encBits) encBits) :
+    ∃ circuits : (a : α) → Circuit signature (n a) (m a),
+      ComputableInLogSpace (fun a => (circuits a).code) enc encCode ∧
+      ∀ a (x : Fin (n a) → Bool) (j : Fin (m a)),
+        (circuits a).eval interpretation x j = (F (a, List.ofFn x)).getD j.val false := by
+  obtain ⟨bits, hbits, hsem⟩ := exists_uniformOutputBits hn hF
+  have print := Circuit.computableInLogSpace_code_pi (σ := signature) (src := encOp)
+    (enc := enc) (n := n) (m := m) (cs := bits) hn hm hbits
+  refine ⟨fun a => Circuit.pi (fun j : Fin (m a) => bits a j.val), print, fun a x j => ?_⟩
+  rw [Circuit.eval_pi]
+  exact hsem a j.val x
 
 /-- Compile a polynomial-time function family into circuits with prescribed input and output
 widths. One polynomial-time constructor outputs the code for every instance. Output `j` is the
@@ -143,25 +126,14 @@ theorem exists_uniformCircuitFamily {α : Type} {enc : α ↪ List Bool}
       ComputableInPolyTime (fun a => (circuits a).code) enc encCode ∧
       ∀ a (x : Fin (n a) → Bool) (j : Fin (m a)),
         (circuits a).eval interpretation x j = (F (a, List.ofFn x)).getD j.val false := by
-  obtain ⟨bits, hbits, hsize, hsem⟩ := exists_uniformOutputBits hn hm hF
-  let circuits (a : α) : Circuit signature (n a) (m a) :=
-    Circuit.pi (fun j : Fin (m a) => bits a j.val)
-  have hzero : ComputableInPolyTime (fun a => (bits a 0).code) enc encCode := by polytime
-  have hblock : ComputableInPolyTime (fun a => (bits a 0).size) enc encNat := by
-    convert (ComputableInPolyTime.length_list_binary encGate).comp hzero.fst' using 1
-    exact funext fun a => (Circuit.length_code_fst (bits a 0)).symm
-  have hcompiled := computableInPolyTime_bundleCode (ComputableInPolyTime.unary_to_binary.comp hn)
-    hblock (ComputableInPolyTime.mapWithInput (f := fun a j => (bits a j).code)
-      (ComputableInPolyTime.range.comp hm) hbits)
-  have hlistEq (a : α) : (List.range (m a)).map (fun j => (bits a j).code) =
-      List.ofFn (fun j : Fin (m a) => (bits a j.val).code) := by
-    refine List.ext_getElem (by simp) fun _ _ _ => ?_
-    simp
-  refine ⟨circuits, hcompiled.of_enc_eq (fun a => ?_), fun a x j => ?_⟩
-  · change encCode (circuits a).code = encCode
-      (bundleCode (n a) (bits a 0).size ((List.range (m a)).map (fun j => (bits a j).code)))
-    rw [hlistEq, bundleCode_code _ _ (fun j => hsize a j.val j.isLt.le)]
-  · exact (congrFun (Circuit.eval_pi _ x) j).trans (hsem a j.val x)
+  -- Supply the widths as unary parameters. Only this preprocessing needs polynomial time.
+  have widths := ComputableInLogSpace.fst (encProd encUnary encUnary) enc
+  have forget := (ComputableInPolyTime.fst (encProd (encProd encUnary encUnary) enc) encBits).snd'
+  obtain ⟨circuits, hcode, hsem⟩ := exists_logspaceUniformCircuitFamily widths.fst' widths.snd'
+    (hF.comp' (forget.prod (ComputableInPolyTime.snd _ _)))
+  exact ⟨fun a => circuits ((n a, m a), a),
+    hcode.computableInPolyTime.comp' ((hn.prod hm).prod .id'),
+    fun a x j => hsem ((n a, m a), a) x j⟩
 
 /-- Compile fixed-width function families into well-formed De Morgan circuits with exact input and
 output widths `n a` and `m a`, a polynomial-time code constructor, an explicit polynomial

@@ -12,7 +12,6 @@ public import CslibFrontier.Computability.Complexity.Reduction
 import CslibFrontier.Computability.Complexity.Classes.NP.Witness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.OutputLength
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Basic
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 import Cslib.Foundations.Data.Polynomial.Monotone
@@ -22,12 +21,12 @@ import Cslib.Foundations.Data.Polynomial.Monotone
 
 A total `FNP` search problem (`Cslib.Complexity.TFNP`) is unlikely to be `NP`-hard, because any
 polynomial-time reduction from an `NP`-hard decision problem to a `TFNP` relation collapses `NP` to
-`coNP` ([MegiddoPapadimitriou1991]; [Papadimitriou2007], Section 2.2, p. 32).
+`coNP` ([MegiddoPapadimitriou1991]; [Papadimitriou2007], Section 2.2, pp. 31-33).
 
 This module formalizes this barrier at three levels of generality:
 
-1. **Universal-property reductions** ([Papadimitriou2007], Section 2.2, p. 32): if `R ∈ FNP encB`
-   (in particular `R ∈ TFNP encB`) and polynomial-time maps `f : α → β` and
+1. **Universal-property reductions** ([Papadimitriou2007], Section 2.2, pp. 31-32): if
+   `R ∈ FNP encB` (in particular `R ∈ TFNP encB`) and polynomial-time maps `f : α → β` and
    `P : α × List Bool → Bool` satisfy
    `∀ a, a ∈ A ↔ ∀ w, R (f a) w → P (a, w) = true`,
    then `A ∈ coNP encA` (`mem_coNP_of_forall_rel_iff`), because an existential witness `w` with
@@ -64,7 +63,7 @@ For the specialization of these barriers to two-player rational Nash equilibria
 * `Cslib.Complexity.mem_coNP_of_forall_rel_iff`,
   `Cslib.Complexity.NP_eq_coNP_of_NPHard_forall_rel_iff`: universal-property reductions to `FNP` /
   `TFNP` place `A` in `coNP` and collapse `NP = coNP` when `A` is `NP`-hard ([Papadimitriou2007],
-  Section 2.2, p. 32).
+  Section 2.2, pp. 31-32).
 * `Cslib.Complexity.mem_NP_inter_coNP_of_total_search_decides`,
   `Cslib.Complexity.NP_eq_coNP_of_NPHard_total_search_decides`: single-query decision reductions
   to `TFNP` place `A` in `NP ∩ coNP`.
@@ -78,7 +77,7 @@ For the specialization of these barriers to two-player rational Nash equilibria
 * [N. Megiddo and C. H. Papadimitriou, *On Total Functions, Existence Theorems and Computational
   Complexity*][MegiddoPapadimitriou1991]
 * [C. H. Papadimitriou, *The Complexity of Finding Nash Equilibria*][Papadimitriou2007],
-  Section 2.2, p. 32
+  Section 2.2, pp. 31-33
 -/
 
 public section
@@ -104,8 +103,8 @@ theorem NP_eq_coNP_of_NPHard_mem_coNP {encA : α ↪ List Bool} {A : Set α}
 /-! ### Universal-property and single-query reductions to `TFNP` -/
 
 /-- **Universal-property reduction into `FNP` / `TFNP` puts `A` in `coNP`**
-([Papadimitriou2007], Section 2.2, p. 32): if `R ∈ FNP encB` and polynomial-time maps `f` and `P`
-satisfy `∀ a, a ∈ A ↔ ∀ w, R (f a) w → P (a, w) = true`, then `A ∈ coNP encA`. -/
+([Papadimitriou2007], Section 2.2, pp. 31-32): if `R ∈ FNP encB` and polynomial-time maps `f`
+and `P` satisfy `∀ a, a ∈ A ↔ ∀ w, R (f a) w → P (a, w) = true`, then `A ∈ coNP encA`. -/
 theorem mem_coNP_of_forall_rel_iff {encA : α ↪ List Bool} {encB : β ↪ List Bool}
     {A : Set α} {R : β → List Bool → Prop} (hR : R ∈ FNP encB)
     {f : α → β} (hf : ComputableInPolyTime f encA encB)
@@ -129,7 +128,7 @@ theorem mem_coNP_of_forall_rel_iff {encA : α ↪ List Bool} {encB : β ↪ List
   exact searchDomain_mem_NP hS_FNP
 
 /-- **If an `NP`-hard problem reduces via a universal property to an `FNP` (in particular `TFNP`)
-search problem, then `NP = coNP`** ([Papadimitriou2007], Section 2.2, p. 32). -/
+search problem, then `NP = coNP`** ([Papadimitriou2007], Section 2.2, pp. 31-32). -/
 theorem NP_eq_coNP_of_NPHard_forall_rel_iff {encA : α ↪ List Bool} {encB : β ↪ List Bool}
     {A : Set α} {R : β → List Bool → Prop} (hHard : NPHard encA A) (hR : R ∈ FNP encB)
     {f : α → β} (hf : ComputableInPolyTime f encA encB)

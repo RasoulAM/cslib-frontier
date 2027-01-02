@@ -140,10 +140,9 @@ private theorem value?_intToDecimal (a : ℤ) : value? (Int.toDecimal a) = some 
 
 private theorem maxPowDvdDiv_spec {p n e q : ℕ} (hp : 1 < p) (hn : n ≠ 0)
     (h : Nat.maxPowDvdDiv p n = (e, q)) : q * p ^ e = n ∧ ¬p ∣ q := by
-  have h1 := Nat.divMaxPow_mul_pow_padicValNat p n
+  have h1 := Nat.divMaxPow_mul_pow_fst_maxPowDvdDiv p n
   have h2 := Nat.not_dvd_divMaxPow hp hn
-  unfold Nat.divMaxPow padicValNat at h1
-  unfold Nat.divMaxPow at h2
+  unfold Nat.divMaxPow at h1 h2
   rw [h] at h1 h2
   exact ⟨h1, h2⟩
 

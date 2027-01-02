@@ -136,7 +136,7 @@ instance : FiniteDimensional ℝ (MetricVec hM) :=
   conj_inner_symm x y := by
     simp only [starRingEnd_apply, star_trivial]
     rw [_root_.Matrix.dotProduct_mulVec, ← _root_.Matrix.mulVec_transpose,
-      show Mᵀ = M from by simpa [_root_.Matrix.IsHermitian] using hM.isHermitian, dotProduct_comm]
+      hM.isHermitian.isSymm.eq, dotProduct_comm]
   re_inner_nonneg x := by
     simpa using hM.posSemidef.dotProduct_mulVec_nonneg x.val
   definite x hx := by

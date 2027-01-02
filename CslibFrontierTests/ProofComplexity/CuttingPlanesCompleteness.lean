@@ -36,7 +36,7 @@ does, so cutting planes refute them. -/
 example : ∃ s, RefutableInSize
     {(⟨Finsupp.single () 2, 1⟩ : Ineq Unit), ⟨Finsupp.single () (-2), -1⟩} s := by
   refine exists_refutableInSize_of_not_exists_holds fun ⟨σ, hσ⟩ => ?_
-  have h₁ := hσ _ (Set.mem_insert _ _)
+  have h₁ := hσ _ (Set.mem_insert_self _ _)
   have h₂ := hσ _ (Set.mem_insert_of_mem _ rfl)
   simp only [Ineq.Holds, Ineq.lhs_mk_single] at h₁ h₂
   revert h₁ h₂
@@ -87,7 +87,7 @@ example : ∃ s, DerivableInSize
       ⟨Finsupp.single 0 (-1) + Finsupp.single 1 1, 0⟩}
     ⟨Finsupp.single 1 1, 1⟩ s := by
   refine exists_derivableInSize_of_forall_holds fun σ hσ => ?_
-  have h₁ := hσ _ (Set.mem_insert _ _)
+  have h₁ := hσ _ (Set.mem_insert_self _ _)
   have h₂ := hσ _ (Set.mem_insert_of_mem _ rfl)
   simp only [Ineq.Holds, Ineq.lhs_eq_sum, Fin.sum_univ_two, add_apply,
     Finsupp.single_apply] at h₁ h₂ ⊢
@@ -101,8 +101,8 @@ example : ∃ s, DerivableInSize
       ⟨Finsupp.single 1 1 + Finsupp.single 2 1, 1⟩, ⟨Finsupp.single 0 1 + Finsupp.single 2 1, 1⟩}
     ⟨Finsupp.single 0 3 + Finsupp.single 1 2 + Finsupp.single 2 2, 4⟩ s := by
   refine exists_derivableInSize_of_forall_holds fun σ hσ => ?_
-  have h₁ := hσ _ (Set.mem_insert _ _)
-  have h₂ := hσ _ (Set.mem_insert_of_mem _ (Set.mem_insert _ _))
+  have h₁ := hσ _ (Set.mem_insert_self _ _)
+  have h₂ := hσ _ (Set.mem_insert_of_mem _ (Set.mem_insert_self _ _))
   have h₃ := hσ _ (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ rfl))
   simp only [Ineq.Holds, Ineq.lhs_eq_sum, Fin.sum_univ_three, add_apply,
     Finsupp.single_apply] at h₁ h₂ h₃ ⊢

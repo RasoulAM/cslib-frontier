@@ -381,9 +381,7 @@ private theorem mkCKKSDecrypt_q_eq_one {n d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
     mkCKKSDecrypt hd Δ ct shares r = 0 := by
   rw [mkCKKSDecrypt_eq,
     show mkCombine ct shares = 0 from Negacyclic.ext (funext fun _ => Subsingleton.elim _ _),
-    show centerLiftPoly (0 : Negacyclic (ZMod 1) d) = 0 from
-      Negacyclic.ext (funext fun l => by simp [centerLiftPoly]),
-    decode_apply, map_zero, map_zero, Pi.zero_apply, mul_zero]
+    centerLiftPoly_zero, decode_apply, map_zero, map_zero, Pi.zero_apply, mul_zero]
 
 private theorem mkBsgs_ckks_q_one_bound {n m n₁ n₂ b ℓ B_ksk B_diag B_e B_sm : ℕ}
     (hn : n₂ * n₁ = 2 ^ m / 2)

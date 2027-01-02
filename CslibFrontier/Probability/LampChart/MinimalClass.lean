@@ -152,11 +152,12 @@ theorem exists_minimal_noPorts (M : HadamardClass) (hi : M.IsometryInvariant)
   intro F hF hchain
   rcases F.eq_empty_or_nonempty with rfl | hne
   · exact ⟨M, ⟨le_rfl, hi, hu, hno⟩, fun _ h => False.elim h⟩
+  have hdesc : IsChain (· ≥ ·) F := hchain.symm
   have iso : ∀ C ∈ F, IsometryInvariant C := fun _ hC => (hF hC).isometry
   have ult : ∀ C ∈ F, ClosedUnderUltralimits C := fun _ hC => (hF hC).ultralimits
   exact ⟨intersection F hne, ⟨(intersection_le hne hne.choose_spec).trans (hF hne.choose_spec).le,
     isometryInvariant_intersection hne iso, closedUnderUltralimits_intersection hne ult,
-    not_hasPorts_intersection hne hchain.directedOn iso ult (fun _ hC => (hF hC).noPorts)⟩,
+    not_hasPorts_intersection hne hdesc.directedOn iso ult (fun _ hC => (hF hC).noPorts)⟩,
     fun C hC => intersection_le hne hC⟩
 
 /-- Every allowed finite table in a minimal subclass without ports is power-realizable there. -/

@@ -28,6 +28,9 @@ completion in `BPTIME`.
 
 The characterization by sample-and-verify and coin replay at the same clock, up to constant
 factors, is in `CslibFrontier.Computability.Complexity.Classes.Promise.Time.Verifier`.
+`Cslib.Complexity.mem_PromiseBPTIME_of_promise_halts` in
+`CslibFrontier.Computability.Complexity.Classes.Promise.Time.Clock` admits native solvers with
+halting required only on the promise at time-constructible bounds.
 
 ## Main definitions
 

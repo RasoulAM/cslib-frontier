@@ -34,7 +34,7 @@ theorem clear_register (V N : Fin K) (hVN : V ≠ N) (v n x : List Bool) (p : �
       (registers V N v n) (Function.update (fun _ => []) V v) []
       (3 * (n.length + 1)) (n.length + 1 + K) := by
   apply TransformsWords.freezeInput
-  apply (transformsTapes_clearWork_tapeEmb N n).words (fun _ => by simp [registers])
+  apply (transformsInSpace_clearWork_tapeEmb N n).words (fun _ => by simp [registers])
   rintro _ _ _ ⟨rfl, rfl⟩
   refine ⟨?_, rfl⟩
   funext i

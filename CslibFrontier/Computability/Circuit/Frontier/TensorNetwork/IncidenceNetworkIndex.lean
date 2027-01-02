@@ -113,7 +113,7 @@ theorem polyContraction_network_of_lt_degree {P ℓ J K s n g h : ℕ}
       rw [rowEntry_of_not_valid, Polynomial.ofCoeffList_nil]
       by_contra! hv
       have hv' : validIndices blocks (blockIndices blocks bs) = true := by simpa using hv
-      have hall := List.all_eq_true.mp hv'
+      have hall := List.all_eq_true.mp (Bool.and_eq_true _ _ |>.mp hv').2
       have hh' : h < (blocks.zip (blockIndices blocks bs)).length := by
         simpa [blocks, rowBlocks, length_blockIndices] using hh
       have hbound := hall _ (List.getElem_mem hh')

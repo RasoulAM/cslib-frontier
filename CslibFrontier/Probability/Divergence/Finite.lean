@@ -16,7 +16,6 @@ import CslibFrontier.Probability.PMF.ExpectCalculus
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToReal
-import Mathlib.InformationTheory.KullbackLeibler.ChainRule
 
 /-!
 # The Kullback–Leibler divergence of finite distributions in real form
@@ -76,9 +75,8 @@ theorem toReal_efDiv_klFun_map_le [Finite α] (h : p.support ⊆ q.support) (f :
     simpa only [PMF.bind_pure_comp] using efDiv_bind_le isFDivGen_klFun p q (PMF.pure ∘ f))
 
 /-- **The chain rule** for two-step experiments: the divergence of the pairs is that of the first
-steps plus the mean divergence of the second steps. This is Mathlib's
-`InformationTheory.klDiv_compProd_eq_add`, with the conditional term averaged by
-`Cslib.Probability.klDiv_compProd_right_eq_lintegral`. -/
+steps plus the mean divergence of the second steps. This specializes
+`Cslib.Probability.klDiv_compProd_eq_add_lintegral`. -/
 theorem toReal_efDiv_klFun_bind_pair [Fintype α] [Finite β] {K L : α → PMF β}
     (h : p.support ⊆ q.support)
     (hK : ∀ a ∈ p.support, (K a).support ⊆ (L a).support) :
@@ -116,8 +114,8 @@ theorem toReal_efDiv_klFun_bind_pair [Fintype α] [Finite β] {K L : α → PMF 
   have chain : efDiv klFun ⊤ (p.bind fun a => (K a).map (a, ·))
       (q.bind fun a => (L a).map (a, ·)) =
         efDiv klFun ⊤ p q + ∑ a, p a * efDiv klFun ⊤ (K a) (L a) := by
-    rw [← klDiv_toMeasure_eq_efDiv, joint, joint, klDiv_compProd_eq_add,
-      klDiv_compProd_right_eq_lintegral, conditional, klDiv_toMeasure_eq_efDiv]
+    rw [← klDiv_toMeasure_eq_efDiv, joint, joint, klDiv_compProd_eq_add_lintegral,
+      conditional, klDiv_toMeasure_eq_efDiv]
   have := efDiv_klFun_ne_top_iff.2 h
   rw [chain]
   ennreal_to_real

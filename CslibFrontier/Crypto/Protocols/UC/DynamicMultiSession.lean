@@ -89,12 +89,14 @@ budget `2 * pD + 1`, a single simulator serves every environment budget `pZ` uni
   any pre-chosen session count.
 * `Cslib.Crypto.Protocols.UC.exec_composeDyn_dummy`: running `composeDyn ρ π` with the dummy
   adversary equals running `dynSessionRouter` against `absorbDynHybrid`.
-* `Cslib.Crypto.Protocols.UC.eval_exec_composeDyn_dynHybridSim_eq_parFin`: running `composeDyn ρ φ`
+* `Cslib.Crypto.Protocols.UC.eval_exec_composeDyn_dynHybridSim_eq_parFin_of_costBounded`,
+  `Cslib.Crypto.Protocols.UC.eval_exec_composeDyn_dynHybridSim_eq_parFin`: running `composeDyn ρ φ`
   with `dynHybridSim S` agrees in distribution with eager `SSP.parFin` over `Fin (b + 1)` via
-  `SSP.allocMachine`.
-* `Cslib.Crypto.Protocols.UC.advantage_composeDyn_le_sum`: telescoping hybrid bound reducing the
+  `SSP.allocMachine` (under an external-query cost bound or a total-call bound).
+* `Cslib.Crypto.Protocols.UC.advantage_composeDyn_le_sum_of_costBounded`,
+  `Cslib.Crypto.Protocols.UC.advantage_composeDyn_le_sum`: telescoping hybrid bound reducing the
   dynamic-SID distinguishing advantage to a sum over `Fin (b + 1)` of single-session advantages
-  against `dynSessionHopEnv`.
+  against `dynSessionHopEnv` (under an external-query cost bound or a total-call bound).
 * `Cslib.Crypto.Protocols.UC.eval_run_corruptRouter_composeDyn_eq_eager`: lazy-to-eager reduction
   for `composeDyn ρ F.toProtocol` when `F` has pure transitions.
 * `Cslib.Crypto.Protocols.UC.EmulatesDummyWithin.composeDyn`,
@@ -770,12 +772,12 @@ private theorem eval_run_parFin_congr {m : ℕ} {ιE : Type} {E : ιE → Type} 
         Game.update_hybridFamily_ideal M₀ M₁ j₀]
   simpa only [Game.hybridFamily_zero, Game.hybridFamily_self] using hstep m le_rfl
 
-/-- Running `composeDyn ρ φ` with `dynHybridSim S` against an environment whose absorbed program
-`absorbDynHybrid C ρ Z κ z` is `b`-query-bounded has the same output distribution as running
-`b + 1` eager parallel ideal-world executions `execMachine φ S κ C` against the first-touch
-reindexed program `(SSP.allocMachine SID b _).link (absorbDynHybrid C ρ Z κ z)`. -/
-theorem eval_exec_composeDyn_dynHybridSim_eq_parFin {SID : Type} [DecidableEq SID] {n : ℕ}
-    {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
+/-- Variant of `eval_exec_composeDyn_dynHybridSim_eq_parFin` requiring only a cost bound on
+non-coin oracle queries (`Sum.elim (fun _ => 0) (fun _ => 1)`, matching
+`SSP.eval_run_parFinLazy_eq_parFin_alloc_of_costBounded` and definitionally equal to
+`ProbOracleComp.IsQueryBounded`). -/
+theorem eval_exec_composeDyn_dynHybridSim_eq_parFin_of_costBounded {SID : Type} [DecidableEq SID]
+    {n : ℕ} {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
     (ρ : DynHybridProtocol SID n In Out NetQ NetR SubIn SubOut)
     (φ : Protocol n SubIn SubOut NQ₂ NR₂)
     (S : Adversary n (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)
@@ -784,13 +786,15 @@ theorem eval_exec_composeDyn_dynHybridSim_eq_parFin {SID : Type} [DecidableEq SI
     (Z : Environment n In Out
       (RoutedNetQ n In (DynNetQ SID NetQ (RoutedNetQ n SubIn NQ₁)))
       (RoutedNetR Out (NetR ⊕ RoutedNetR SubOut NR₁)))
-    (κ : ℕ) (z : List Bool) {b : ℕ} (hb : OracleComp.IsQueryBounded (absorbDynHybrid C ρ Z κ z) b) :
+    (κ : ℕ) (z : List Bool) {b : ℕ}
+    (hb : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 1))
+      (absorbDynHybrid C ρ Z κ z) b) :
     (exec (composeDyn ρ φ) (dynHybridSim S) C Z κ z).eval =
       ((SSP.parFin fun _ : Fin (b + 1) => execMachine φ S κ C).run
         ((SSP.allocMachine SID b _).link (absorbDynHybrid C ρ Z κ z))).eval := by
   rw [eval_exec_composeDyn_dynHybridSim_swapped,
     eval_run_dynParLiftAdversary_comp_eq_parFinLazy_lazyExec,
-    SSP.eval_run_parFinLazy_eq_parFin_alloc _ b hb]
+    SSP.eval_run_parFinLazy_eq_parFin_alloc_of_costBounded _ b hb]
   refine (eval_run_parFin_congr _ (fun _ : Fin (b + 1) =>
       (liftAdversary (lazyInit (S κ C))).comp (corruptRouter C (φ κ C))) (fun _ p => ?_) _).trans
     (eval_run_parFin_congr _ _ (fun _ p => ?_) _)
@@ -821,6 +825,66 @@ theorem eval_exec_composeDyn_dynHybridSim_eq_parFin {SID : Type} [DecidableEq SI
             uc_norm [execMachine, Machine.comp, liftAdversary, Machine.liftRight, lazyInit,
               StateT.run])) p
 
+/-- Running `composeDyn ρ φ` with `dynHybridSim S` against an environment whose absorbed program
+`absorbDynHybrid C ρ Z κ z` is `b`-query-bounded has the same output distribution as running
+`b + 1` eager parallel ideal-world executions `execMachine φ S κ C` against the first-touch
+reindexed program `(SSP.allocMachine SID b _).link (absorbDynHybrid C ρ Z κ z)`. -/
+theorem eval_exec_composeDyn_dynHybridSim_eq_parFin {SID : Type} [DecidableEq SID] {n : ℕ}
+    {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (ρ : DynHybridProtocol SID n In Out NetQ NetR SubIn SubOut)
+    (φ : Protocol n SubIn SubOut NQ₂ NR₂)
+    (S : Adversary n (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)
+      (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂))
+    (C : Finset (Fin n))
+    (Z : Environment n In Out
+      (RoutedNetQ n In (DynNetQ SID NetQ (RoutedNetQ n SubIn NQ₁)))
+      (RoutedNetR Out (NetR ⊕ RoutedNetR SubOut NR₁)))
+    (κ : ℕ) (z : List Bool) {b : ℕ} (hb : OracleComp.IsQueryBounded (absorbDynHybrid C ρ Z κ z) b) :
+    (exec (composeDyn ρ φ) (dynHybridSim S) C Z κ z).eval =
+      ((SSP.parFin fun _ : Fin (b + 1) => execMachine φ S κ C).run
+        ((SSP.allocMachine SID b _).link (absorbDynHybrid C ρ Z κ z))).eval :=
+  eval_exec_composeDyn_dynHybridSim_eq_parFin_of_costBounded ρ φ S C Z κ z
+    (hb.of_le fun q => by cases q <;> simp)
+
+/-- Variant of `advantage_composeDyn_le_sum` requiring only a cost bound on non-coin oracle queries
+(`Sum.elim (fun _ => 0) (fun _ => 1)`, matching
+`SSP.eval_run_parFinLazy_eq_parFin_alloc_of_costBounded` and definitionally equal to
+`ProbOracleComp.IsQueryBounded`). -/
+theorem advantage_composeDyn_le_sum_of_costBounded {SID : Type} [DecidableEq SID] {n : ℕ}
+    {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (ρ : DynHybridProtocol SID n In Out NetQ NetR SubIn SubOut)
+    (π : Protocol n SubIn SubOut NQ₁ NR₁)
+    (φ : Protocol n SubIn SubOut NQ₂ NR₂)
+    (S : Adversary n (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)
+      (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂))
+    (C : Finset (Fin n))
+    (Z : Environment n In Out
+      (RoutedNetQ n In (DynNetQ SID NetQ (RoutedNetQ n SubIn NQ₁)))
+      (RoutedNetR Out (NetR ⊕ RoutedNetR SubOut NR₁)))
+    (κ : ℕ) (z : List Bool) {b : ℕ}
+    (hb : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 1))
+      (absorbDynHybrid C ρ Z κ z) b) :
+    advantage (composeDyn ρ π) (composeDyn ρ φ)
+        (dummyAdversary n _ _) (dynHybridSim S) C Z κ z ≤
+      ∑ j : Fin (b + 1),
+        advantage π φ (dummyAdversary n _ _) S C
+          (dynSessionHopEnv C ρ π φ S Z κ z b j) κ z := by
+  have hcongr :
+      advantage (composeDyn ρ π) (composeDyn ρ φ)
+          (dummyAdversary n _ _) (dynHybridSim S) C Z κ z =
+        SSP.advantage ((SSP.allocMachine SID b _).link (absorbDynHybrid C ρ Z κ z))
+          (SSP.parFin fun _ : Fin (b + 1) => corruptRouter C (π κ C))
+          (SSP.parFin fun _ : Fin (b + 1) => execMachine φ S κ C) := by
+    simp only [advantage, SSP.advantage, exec_composeDyn_dummy, dynSessionRouter,
+      SSP.eval_run_parFinLazy_eq_parFin_alloc_of_costBounded _ b hb,
+      eval_exec_composeDyn_dynHybridSim_eq_parFin_of_costBounded ρ φ S C Z κ z hb]
+  rw [hcongr]
+  refine (SSP.advantage_parFin_le_sum (fun _ => corruptRouter C (π κ C))
+    (fun _ => execMachine φ S κ C) _).trans_eq (Finset.sum_congr rfl fun j _ => ?_)
+  simp only [advantage, SSP.advantage, dynSessionHopEnv, exec, execMachine,
+    dummyAdversary, Machine.liftRight_id, Machine.run_comp, Machine.link_id, ↓reduceIte,
+    and_self]
+
 /-- Hybrid telescoping bound for dynamic-SID sessions: for any `b`-query-bounded absorbed
 environment `absorbDynHybrid C ρ Z κ z`, the dummy-adversary distinguishing advantage between
 `composeDyn ρ π` and `composeDyn ρ φ` (under `dynHybridSim S`) is at most the sum over
@@ -842,22 +906,9 @@ theorem advantage_composeDyn_le_sum {SID : Type} [DecidableEq SID] {n : ℕ}
         (dummyAdversary n _ _) (dynHybridSim S) C Z κ z ≤
       ∑ j : Fin (b + 1),
         advantage π φ (dummyAdversary n _ _) S C
-          (dynSessionHopEnv C ρ π φ S Z κ z b j) κ z := by
-  have hcongr :
-      advantage (composeDyn ρ π) (composeDyn ρ φ)
-          (dummyAdversary n _ _) (dynHybridSim S) C Z κ z =
-        SSP.advantage ((SSP.allocMachine SID b _).link (absorbDynHybrid C ρ Z κ z))
-          (SSP.parFin fun _ : Fin (b + 1) => corruptRouter C (π κ C))
-          (SSP.parFin fun _ : Fin (b + 1) => execMachine φ S κ C) := by
-    simp only [advantage, SSP.advantage, exec_composeDyn_dummy, dynSessionRouter,
-      SSP.eval_run_parFinLazy_eq_parFin_alloc _ b hb,
-      eval_exec_composeDyn_dynHybridSim_eq_parFin ρ φ S C Z κ z hb]
-  rw [hcongr]
-  refine (SSP.advantage_parFin_le_sum (fun _ => corruptRouter C (π κ C))
-    (fun _ => execMachine φ S κ C) _).trans_eq (Finset.sum_congr rfl fun j _ => ?_)
-  simp only [advantage, SSP.advantage, dynSessionHopEnv, exec, execMachine,
-    dummyAdversary, Machine.liftRight_id, Machine.run_comp, Machine.link_id, ↓reduceIte,
-    and_self]
+          (dynSessionHopEnv C ρ π φ S Z κ z b j) κ z :=
+  advantage_composeDyn_le_sum_of_costBounded ρ π φ S C Z κ z
+    (hb.of_le fun q => by cases q <;> simp)
 
 end ExecutionBridge
 

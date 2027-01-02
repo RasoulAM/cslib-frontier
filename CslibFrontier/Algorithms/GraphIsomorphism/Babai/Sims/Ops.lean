@@ -1119,7 +1119,7 @@ theorem toSubgroupAt_map_eq_range {n m : ℕ} {G : PermGroupGen}
     σ = g.toPermAt ((hG g hg).1.trans hG_deg) (hG g hg).2}
   have htop : Subgroup.closure (((↑) : G.toSubgroupAt hG_deg hG → Perm (Fin n)) ⁻¹' S) = ⊤ :=
     (G.toSubgroupAt_eq_closure hG_deg hG).symm ▸ Subgroup.closure_closure_coe_preimage
-  rw [MonoidHom.range_eq_map, ← htop, MonoidHom.map_closure]
+  rw [MonoidHom.range_eq_map, ← htop, Subgroup.map_closure]
   refine congrArg Subgroup.closure (Set.ext fun π => ?_)
   simp only [Set.mem_ofPred_eq, Set.mem_image, Set.mem_preimage]
   exact ⟨fun ⟨_, hg', h⟩ => let ⟨g, hg, he⟩ := List.mem_map.1 hg'

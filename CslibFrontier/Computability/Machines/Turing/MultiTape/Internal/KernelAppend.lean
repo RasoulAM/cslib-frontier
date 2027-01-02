@@ -42,7 +42,10 @@ theorem computesTidilyInTimeAndSpace_append
     (first.append second).toTM.ComputesTidilyInTimeAndSpace input (output₁ ++ output₂)
       (time₁ + time₂) (space₁ + space₂ + 2 * max k₁ k₂) := by
   rw [append, toTM_seq, toTM_extendTapes, toTM_extendTapes]
-  exact (MultiTapeTM.transformsTapes_seq (h₁.extendTapes _) (h₂.extendTapes _)
+  rw [MultiTapeTM.computesTidily_iff_transformsInSpace]
+  exact (MultiTapeTM.transformsInSpace_seq
+    (Turing.MultiTapeTM.computesTidily_iff_transformsInSpace.mp (h₁.extendTapes _))
+    (Turing.MultiTapeTM.computesTidily_iff_transformsInSpace.mp (h₂.extendTapes _))
     fun _ _ _ _ hfirst hsecond => ⟨hfirst.1, hsecond.1⟩).imp (fun _ _ h => h)
     (by
       rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨htapes, rfl⟩, rfl⟩
@@ -71,7 +74,10 @@ public theorem ComputesTidilyInTimeAndSpace.append {tm₁ : MultiTapeTM k₁ Sym
     (h₂ : tm₂.ComputesTidilyInTimeAndSpace x y₂ t₂ s₂) :
     (appendTM tm₁ tm₂).ComputesTidilyInTimeAndSpace x (y₁ ++ y₂) (t₁ + t₂)
       (s₁ + s₂ + 2 * max k₁ k₂) :=
-  (transformsTapes_seq (h₁.extendTapes _) (h₂.extendTapes _)
+  computesTidily_iff_transformsInSpace.mpr <|
+  (transformsInSpace_seq
+    (Turing.MultiTapeTM.computesTidily_iff_transformsInSpace.mp (h₁.extendTapes _))
+    (Turing.MultiTapeTM.computesTidily_iff_transformsInSpace.mp (h₂.extendTapes _))
     fun _ _ _ _ hP hQ => ⟨hP.1, hQ.1⟩).imp (fun _ _ h => h)
     (by rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨hws, rfl⟩, rfl⟩; exact ⟨hws, rfl⟩) le_rfl
     (by omega)

@@ -38,13 +38,16 @@ sort satisfy it.
 * `Cslib.BitonicSort.swapLayer`: exchanges at distance `2 ^ e` controlled by flags.
 * `Cslib.BitonicSort.schedule`: the merge levels and exponents of the layers.
 * `Cslib.BitonicSort.stage`: the positions after the first `ℓ` layers, with given flags.
-* `Cslib.BitonicSort.cmpFlag`, `Cslib.BitonicSort.cmpRun`: comparison flags and the network
-  they drive.
+* `Cslib.BitonicSort.cmpFlag`, `Cslib.BitonicSort.cmpRun`, `Cslib.BitonicSort.cmpRunImpl`:
+  comparison flags, the network they drive, and its block-materialized compiler implementation.
 
 ## Main results
 
 * `Cslib.BitonicSort.exists_perm_stage`: every stage is a permutation of the input.
+* `Cslib.BitonicSort.cmpRun_eq_cmpRunImpl`: proved compiler replacement of `cmpRun` by
+  `cmpRunImpl`.
 * `Cslib.BitonicSort.cmpRun_schedule`: the comparator network is Batcher's sorter.
+* `Cslib.BitonicSort.length_schedule`: the schedule has `numBitonicLayers τ` layers.
 * `Cslib.BitonicSort.stage_cmpFlags`: the comparator network is a stage of the switching network.
 
 ## References
@@ -297,6 +300,223 @@ private theorem cmpRun_shift [LinearOrder κ] (key : α → κ) {m : ℕ} {sch :
       Nat.add_right_comm (low p.2 v) (2 ^ m) (2 ^ p.2)]
     split_ifs <;> rfl
 
+/-- Strict upper bound on all layer exponents in `sch`, so every swap stays within aligned
+`2 ^ schMaxBound sch` blocks. -/
+private def schMaxBound (sch : List (ℕ × ℕ)) : ℕ :=
+  sch.foldl (fun m p => max m (p.2 + 1)) 0
+
+/-- Tail-recursive block initialization filling indices `0 .. size - 1` from `A (base + ·)` into
+a pre-allocated `Array` with zero closure allocations. -/
+private def initBlockLoop (base size : ℕ) (A : ℕ → α) :
+    (rem i : ℕ) → i + rem = size → (acc : Array α) → acc.size = i → Vector α size
+  | 0, _, hEq, acc, hsz => ⟨acc, hsz.trans (by omega)⟩
+  | rem + 1, i, hEq, acc, hsz =>
+    initBlockLoop base size A rem (i + 1) (by omega) (acc.push (A (base + i)))
+      (by rw [Array.size_push, hsz])
+
+/-- Tail-recursive in-place sweep over positions `i, i + 1, ..., i + rem - 1` of a `2 ^ bound`
+block, swapping pairs `(j, j + step)` with bit `e` clear when out of order. -/
+private def cmpLayerLoop [LT κ] (decLt : ∀ a b : κ, Decidable (a < b)) (key : α → κ)
+    (dir : ℕ → ℕ → Bool) (d e base step bound : ℕ) :
+    (rem i : ℕ) → i + rem + step ≤ 2 ^ bound → Vector α (2 ^ bound) → Vector α (2 ^ bound)
+  | 0, _, _, acc => acc
+  | rem + 1, i, hle, acc =>
+    let acc' :=
+      if i.testBit e then
+        acc
+      else
+        have hhi : i + step < 2 ^ bound := by omega
+        have hlo : i < 2 ^ bound := by omega
+        let loVal := acc[i]
+        let hiVal := acc[i + step]
+        let lt := @decide (key hiVal < key loVal) (decLt (key hiVal) (key loVal))
+        if (if dir d (base + i) then lt else !lt) then
+          acc.swap i (i + step)
+        else
+          acc
+    cmpLayerLoop decLt key dir d e base step bound rem (i + 1) (by omega) acc'
+
+/-- Tail-recursive layer runner applying each `(d, e)` in `sch` in place to `v`. -/
+private def cmpRunBlockLoop [LT κ] (decLt : ∀ a b : κ, Decidable (a < b)) (key : α → κ)
+    (dir : ℕ → ℕ → Bool) (base bound : ℕ) :
+    List (ℕ × ℕ) → Vector α (2 ^ bound) → Vector α (2 ^ bound)
+  | [], v => v
+  | (d, e) :: rest, v =>
+    let step := 1 <<< e
+    let v' :=
+      if hstep : step ≤ 2 ^ bound then
+        cmpLayerLoop decLt key dir d e base step bound (2 ^ bound - step) 0 (by omega) v
+      else
+        v
+    cmpRunBlockLoop decLt key dir base bound rest v'
+
+/-- Materialize the `2 ^ bound`-element block starting at `base` and run every layer of `sch`
+in place. -/
+private def cmpRunBlock [LinearOrder κ] (key : α → κ) (dir : ℕ → ℕ → Bool)
+    (sch : List (ℕ × ℕ)) (bound base : ℕ) (A : ℕ → α) : Vector α (2 ^ bound) :=
+  let size := 2 ^ bound
+  let init := initBlockLoop base size A size 0 (Nat.zero_add size)
+    (Array.emptyWithCapacity size) rfl
+  cmpRunBlockLoop (inferInstanceAs (DecidableRel ((· < ·) : κ → κ → Prop)))
+    key dir base bound sch init
+
+/-- Block-materialized compiler implementation of `cmpRun`. For non-empty schedules whose strict
+exponent bound `B := schMaxBound sch` satisfies `B ≤ 20`, materializes the single `2 ^ B`-aligned
+block containing `w` and runs every layer of `sch` in place on that `Vector`, avoiding the
+`3 ^ |sch|` recursive call blowup of nested `swapLayer` closures. Larger exponents fall back to
+`cmpRun` to avoid oversized allocations. Because Lean's compiler eta-expands top-level functions
+returning `ℕ → α`, each executed lookup at `w` runs on the block containing `w`. -/
+@[no_expose] def cmpRunImpl [LinearOrder κ] (key : α → κ) (dir : ℕ → ℕ → Bool)
+    (sch : List (ℕ × ℕ)) (A : ℕ → α) (w : ℕ) : α :=
+  match sch with
+  | [] => A w
+  | _ :: _ =>
+    let bound := schMaxBound sch
+    if bound ≤ 20 then
+      let size := 2 ^ bound
+      let base := (w / size) * size
+      (cmpRunBlock key dir sch bound base A)[w % size]'(Nat.mod_lt w (Nat.two_pow_pos bound))
+    else
+      cmpRun key dir sch A w
+
+/-- `schMaxBound` is monotone in its accumulator and strictly exceeds every exponent in `sch`. -/
+private theorem le_foldl_max_exp (sch : List (ℕ × ℕ)) (init : ℕ) :
+    init ≤ sch.foldl (fun m p => max m (p.2 + 1)) init ∧
+      ∀ p ∈ sch, p.2 < sch.foldl (fun m p => max m (p.2 + 1)) init := by
+  induction sch generalizing init with
+  | nil => exact ⟨le_rfl, fun _ h => nomatch h⟩
+  | cons p rest ih =>
+    obtain ⟨h1, h2⟩ := ih (max init (p.2 + 1))
+    refine ⟨(le_max_left _ _).trans h1, fun q hq => ?_⟩
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact Nat.lt_of_succ_le ((le_max_right _ _).trans h1)
+    · exact h2 q hq
+
+/-- Shifting by any multiple of `2 ^ m` commutes with `cmpRun`, when every exponent is below
+`m`. -/
+private theorem cmpRun_shift_mul [LinearOrder κ] (key : α → κ) {m : ℕ} {sch : List (ℕ × ℕ)}
+    (hsch : ∀ p ∈ sch, p.2 < m) (dir : ℕ → ℕ → Bool) (A : ℕ → α) (k w : ℕ) :
+    cmpRun key dir sch A (k * 2 ^ m + w) =
+      cmpRun key (fun d v => dir d (k * 2 ^ m + v)) sch (fun v => A (k * 2 ^ m + v)) w := by
+  induction k generalizing dir A with
+  | zero => simp only [Nat.zero_mul, Nat.zero_add]
+  | succ k ih =>
+    have hadd (v : ℕ) : (k + 1) * 2 ^ m + v = (k * 2 ^ m + v) + 2 ^ m := by
+      rw [Nat.add_mul, Nat.one_mul, Nat.add_right_comm]
+    simp only [hadd, cmpRun_shift key hsch]
+    exact ih _ _
+
+/-- `initBlockLoop` initializes every index `w < size` to `A (base + w)`. -/
+private theorem initBlockLoop_getElem (base size : ℕ) (A : ℕ → α) :
+    ∀ (rem i : ℕ) (hEq : i + rem = size) (acc : Array α) (hsz : acc.size = i),
+      (∀ j (hj : j < i), acc[j]'(hsz ▸ hj) = A (base + j)) →
+      ∀ w (hw : w < size), (initBlockLoop base size A rem i hEq acc hsz)[w] = A (base + w)
+  | 0, _, _, _, _, hacc, w, hw => hacc w (by omega)
+  | rem + 1, i, hEq, acc, hsz, hacc, w, hw =>
+    initBlockLoop_getElem base size A rem (i + 1) (by omega) (acc.push (A (base + i)))
+      (by rw [Array.size_push, hsz]) (fun j hj => by
+        by_cases hji : j < i
+        · exact (Array.getElem_push_lt (hsz ▸ hji)).trans (hacc j hji)
+        · obtain rfl : j = i := by omega
+          simpa only [hsz] using Array.getElem_push_eq (xs := acc) (x := A (base + j))) w hw
+
+/-- `cmpLayerLoop` advances the prefix invariant `low e w < i` by `rem` steps. -/
+private theorem cmpLayerLoop_getElem [LinearOrder κ] (key : α → κ) (dir : ℕ → ℕ → Bool)
+    {d e base bound : ℕ} (A : ℕ → α) :
+    let dir' := fun d' v' => dir d' (base + v')
+    let A' := swapLayer e (cmpFlag key dir' d e A) A
+    ∀ (rem i : ℕ) (hle : i + rem + (1 <<< e) ≤ 2 ^ bound) (acc : Vector α (2 ^ bound)),
+      (∀ w (hw : w < 2 ^ bound), acc[w] = if low e w < i then A' w else A w) →
+      ∀ w (hw : w < 2 ^ bound),
+        (cmpLayerLoop (inferInstanceAs (DecidableRel ((· < ·) : κ → κ → Prop)))
+          key dir d e base (1 <<< e) bound rem i hle acc)[w] =
+          if low e w < i + rem then A' w else A w
+  | 0, _, _, _, hacc, w, hw => hacc w hw
+  | rem + 1, i, hle, acc, hacc, w, hw => by
+    have hstep : 1 <<< e = 2 ^ e := by simp only [Nat.shiftLeft_eq, Nat.one_mul]
+    rw [cmpLayerLoop, show i + (rem + 1) = (i + 1) + rem by omega]
+    refine cmpLayerLoop_getElem key dir A rem (i + 1) (by omega) _ (fun u hu => ?_) w hw
+    by_cases hib : i.testBit e
+    · have hne : low e u ≠ i := fun h => by cases hib.symm.trans (h ▸ testBit_low e u)
+      rw [ite_eq_left hib, hacc u hu]
+      simp only [show (low e u < i + 1) ↔ (low e u < i) by omega]
+    · have hibf : i.testBit e = false := Bool.eq_false_iff.mpr hib
+      have hpos : 0 < 2 ^ e := Nat.two_pow_pos e
+      have hlo_lt : i < 2 ^ bound := by omega
+      have hhi_lt : i + (1 <<< e) < 2 ^ bound := by omega
+      have hlo_i : low e i = i := by simp only [low, hibf, Bool.false_eq_true, ↓reduceIte]
+      have hhi_tb : (i + 2 ^ e).testBit e = true := testBit_add_two_pow_self hibf
+      have hlo_hi : low e (i + 2 ^ e) = i := by
+        simp only [low, hhi_tb, ↓reduceIte, Nat.add_sub_cancel]
+      have hlo_v : acc[i]'hlo_lt = A i := by rw [hacc i hlo_lt, hlo_i, ite_eq_right (by omega)]
+      have hhi_v : acc[i + (1 <<< e)]'hhi_lt = A (i + 2 ^ e) := by
+        rw [hacc (i + (1 <<< e)) hhi_lt, hstep, hlo_hi, ite_eq_right (by omega)]
+      rw [ite_eq_right hib]
+      dsimp only
+      rw [hlo_v, hhi_v]
+      change (if cmpFlag key (fun d' v' => dir d' (base + v')) d e A i = true then
+          acc.swap i (i + (1 <<< e)) hlo_lt hhi_lt else acc)[u] = _
+      by_cases hui : u = i
+      · subst hui
+        cases hfl : cmpFlag key (fun d' v' => dir d' (base + v')) d e A u <;>
+          simp only [hfl, Bool.false_eq_true, ↓reduceIte, Vector.getElem_swap, hlo_v, hhi_v,
+            swapLayer, swapSource, hlo_i, partner, hibf, Nat.lt_succ_self]
+      · by_cases huhi : u = i + (1 <<< e)
+        · subst huhi
+          have hne_pair : i + 2 ^ e ≠ i := by omega
+          simp only [hstep] at hhi_v
+          cases hfl : cmpFlag key (fun d' v' => dir d' (base + v')) d e A i <;>
+            simp only [hfl, Bool.false_eq_true, ↓reduceIte, Vector.getElem_swap, hstep, hne_pair,
+              hlo_v, hhi_v, swapLayer, swapSource, hlo_hi, partner, hhi_tb, Nat.add_sub_cancel,
+              Nat.lt_succ_self]
+        · have hlow_ne : low e u ≠ i := by
+            unfold low
+            split_ifs with hub
+            · have := Nat.ge_two_pow_of_testBit hub
+              omega
+            · exact hui
+          cases hfl : cmpFlag key (fun d' v' => dir d' (base + v')) d e A i <;>
+            simp only [Bool.false_eq_true, ↓reduceIte, Vector.getElem_swap, hui, huhi,
+              hacc u hu, show (low e u < i + 1) ↔ (low e u < i) by omega]
+
+/-- `cmpRunBlockLoop` agrees pointwise with shifted `cmpRun` on every index below `2 ^ bound`. -/
+private theorem cmpRunBlockLoop_getElem [LinearOrder κ] (key : α → κ) (dir : ℕ → ℕ → Bool)
+    {base bound : ℕ} :
+    ∀ (ls : List (ℕ × ℕ)) (v : Vector α (2 ^ bound)) (B : ℕ → α),
+      (∀ p ∈ ls, p.2 < bound) → (∀ w (hw : w < 2 ^ bound), v[w] = B w) →
+      ∀ w (hw : w < 2 ^ bound),
+        (cmpRunBlockLoop (inferInstanceAs (DecidableRel ((· < ·) : κ → κ → Prop)))
+          key dir base bound ls v)[w] =
+          cmpRun key (fun d u => dir d (base + u)) ls B w
+  | [], _, _, _, hv, w, hw => hv w hw
+  | (d, e) :: rest, v, B, hls, hv, w, hw => by
+    have he : e < bound := hls (d, e) List.mem_cons_self
+    have hstep : 1 <<< e = 2 ^ e := by simp only [Nat.shiftLeft_eq, Nat.one_mul]
+    have hle : 1 <<< e ≤ 2 ^ bound := hstep ▸ Nat.pow_le_pow_right (by omega) (Nat.le_of_lt he)
+    simp only [cmpRunBlockLoop, dite_eq_left hle]
+    refine cmpRunBlockLoop_getElem key dir rest _ _
+      (fun q hq => hls q (List.mem_cons_of_mem _ hq)) (fun u hu => ?_) w hw
+    have hlt : low e u < 2 ^ bound - (1 <<< e) := Nat.lt_sub_of_add_lt (hstep ▸ low_add_lt he hu)
+    simpa only [Nat.zero_add, hlt, ↓reduceIte] using
+      cmpLayerLoop_getElem key dir (d := d) (e := e) (base := base) (bound := bound) B
+        (2 ^ bound - (1 <<< e)) 0 (by omega) v
+        (fun j hj => by simpa only [Nat.not_lt_zero, ↓reduceIte] using hv j hj) u hu
+
+/-- Proved compiler replacement of `cmpRun` by `cmpRunImpl`. -/
+@[csimp] theorem cmpRun_eq_cmpRunImpl : @cmpRun = @cmpRunImpl := by
+  funext α κ _ key dir sch A w
+  cases sch with
+  | nil => rfl
+  | cons p rest =>
+    dsimp only [cmpRunImpl, cmpRunBlock]
+    split_ifs with hle
+    · have hsch : ∀ q ∈ p :: rest, q.2 < schMaxBound (p :: rest) := (le_foldl_max_exp _ 0).2
+      rw [cmpRunBlockLoop_getElem key dir (p :: rest) _ _ hsch
+        (initBlockLoop_getElem _ _ A _ 0 (Nat.zero_add _) (Array.emptyWithCapacity _) rfl
+          fun _ hj => nomatch hj) _ (Nat.mod_lt w (Nat.two_pow_pos _)),
+        ← cmpRun_shift_mul key hsch dir A (w / _), Nat.mul_comm, Nat.div_add_mod]
+    · rfl
+
 /-! ### The comparator network is Batcher's sorter -/
 
 /-- The first `n + n` positions are the first `n` positions followed by the first `n` positions
@@ -332,6 +552,14 @@ private theorem mem_mergeLayers {D m : ℕ} {p : ℕ × ℕ} (hp : p ∈ mergeLa
 theorem schedule_succ (τ : ℕ) :
     schedule (τ + 1) = schedule τ ++ mergeLayers (τ + 1) (τ + 1) :=
   rfl
+
+/-- `schedule τ` contains exactly `Cslib.BitonicSort.numBitonicLayers τ` layers. -/
+theorem length_schedule (τ : ℕ) : (schedule τ).length = numBitonicLayers τ := by
+  induction τ with
+  | zero => rfl
+  | succ τ ih =>
+    rw [schedule_succ, List.length_append, ih, mergeLayers, List.length_map,
+      List.length_reverse, List.length_range, numBitonicLayers_succ]
 
 /-- Every layer of the schedule has exponent below its merge level, at most `τ`. -/
 theorem mem_schedule {τ : ℕ} {p : ℕ × ℕ} (hp : p ∈ schedule τ) : p.2 < p.1 ∧ p.1 ≤ τ := by

@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Crypto.Protocols.OPRF.RFC9497.BatchedDLEQ
 import CslibFrontier.Crypto.Protocols.OPRF.RFC9497.WordPPT
 import CslibFrontier.Crypto.Protocols.OPRF.Security
 import CslibFrontier.Crypto.Computational.DiffieHellman.WordControlConcrete
@@ -20,6 +21,7 @@ import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.NormNum.Prime
+meta import CslibFrontier.Crypto.Protocols.OPRF.RFC9497.BatchedDLEQ
 
 /-!
 # Client tests for word-level Diffie–Hellman OPRF1, OPRF2, and RFC 9497 operations
@@ -44,7 +46,9 @@ Exercises `CslibFrontier.Crypto.Protocols.OPRF.Scheme`,
   for `CslibFrontier.Crypto.Protocols.OPRF.RFC9497.WordPPT` (`wordCheckNonzero`,
   `wordCheckKeyPair`, `wordBlind`, `wordBlindEvaluate`, `wordUnblind`, `wordPoprfTweakedKey`,
   `wordPoprfTweakedPK`, `wordPoprfBlindEvaluate`, `wordComputeComposites`, `wordDleqCommit`,
-  `wordDleqRespond`, `wordDleqReconstruct`, `wordDleqVerify`, `wordDleqSimulate`).
+  `wordDleqRespond`, `wordDleqReconstruct`, `wordDleqVerify`, `wordDleqSimulate`), plus a compiled
+  runtime `#guard` batch test for linear-time `DLEQHashes.weights` and `computeComposites` in
+  `CslibFrontier.Crypto.Protocols.OPRF.RFC9497.BatchedDLEQ`.
 -/
 
 -- Regression client module exercising ordinary imports; exports no test fixtures.
@@ -157,10 +161,18 @@ example (n : ℕ) :
     oprfUnblind2Word schnorrDecodableGroups d23 pkWord 0 7 wValid = none ∧
     oprfUnblind2Word schnorrDecodableGroups d23 pkWord 6 7 torsion = none ∧
     oprfUnblind2Word schnorrDecodableGroups d23 pkWord 6 7 shifted = none ∧
-    oprfUnblind2Word schnorrDecodableGroups d23 torsion 6 2 wValid = none := by
+    oprfUnblind2Word schnorrDecodableGroups d23 pkWord 5 7 [] = none ∧
+    oprfUnblind2Word schnorrDecodableGroups d23 pkWord 5 7 (5 : ℕ).bits = none ∧
+    oprfUnblind2Word schnorrDecodableGroups d23 pkWord 5 7 (23 - 18 : ℕ).bits = none ∧
+    oprfUnblind2Word schnorrDecodableGroups d23 torsion 6 2 wValid = none ∧
+    oprfUnblind2Word schnorrDecodableGroups d23 [] 5 7 wValid = none := by
   have ht : schnorrDecodableGroups.isElem (d23, (22 : ℕ).bits) = false :=
     (schnorrDecodableGroups_isElem _).trans (by decide)
   have hs : schnorrDecodableGroups.isElem (d23, (19 : ℕ).bits) = false :=
+    (schnorrDecodableGroups_isElem _).trans (by decide)
+  have hnil : schnorrDecodableGroups.isElem (d23, []) = false :=
+    (schnorrDecodableGroups_isElem _).trans (by decide)
+  have h5 : schnorrDecodableGroups.isElem (d23, (5 : ℕ).bits) = false :=
     (schnorrDecodableGroups_isElem _).trans (by decide)
   have h11 : 11 % schnorrDecodableGroups.order d23 = 0 := by
     change 11 % 11 = 0
@@ -176,7 +188,102 @@ example (n : ℕ) :
       (Or.inr (Or.inr (Nat.zero_mod _))),
     (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 6 7 _).mpr (Or.inr (Or.inl ht)),
     (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 6 7 _).mpr (Or.inr (Or.inl hs)),
-    (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 6 2 _).mpr (Or.inl ht)⟩
+    (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 5 7 _).mpr (Or.inr (Or.inl hnil)),
+    (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 5 7 _).mpr (Or.inr (Or.inl h5)),
+    (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 5 7 _).mpr (Or.inr (Or.inl h5)),
+    (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 6 2 _).mpr (Or.inl ht),
+    (oprfUnblind2Word_eq_none_iff schnorrDecodableGroups d23 _ 5 7 _).mpr (Or.inl hnil)⟩
+
+-- Positive and malformed/selective-reply word-level witnesses for the lifted `OPRF2`
+-- deviating-sender theorems on `d23`: exercises `oprf2_deviating_sender_joint`,
+-- `oprf2_deviating_sender_hit_le`, and `closeTo_oprf2_deviating_sender_rom_eval` with a
+-- `vWord`-adaptive cache of length `≤ 1`, a selective word-level sender that returns honest,
+-- invalid (`[]` and `(23 - 18).bits = (5 : ℕ).bits`), and deviating subgroup words, and a concrete
+-- `< 1` statistical distance `1 / 10 + 2 / 2 ^ 10 < 1`.
+section DeviatingSenderD23
+
+local instance : NeZero (schnorrDecodableGroups.order d23) :=
+  ⟨(schnorrDecodableGroups.prime_order d23).ne_zero⟩
+
+local instance : AddCommGroup (schnorrDecodableGroups.Carrier d23) :=
+  schnorrDecodableGroups.addCommGroup d23
+
+local instance :
+    Module (ZMod (schnorrDecodableGroups.order d23)) (schnorrDecodableGroups.Carrier d23) :=
+  schnorrDecodableGroups.module d23
+
+example :
+    let h := schnorrDecodableGroups.generator d23
+    let k : ZMod (schnorrDecodableGroups.order d23) := 3
+    let xWord := (1 : ℕ).bits
+    let senderReply : List Bool → List Bool := fun vWord =>
+      if vWord = (2 : ℕ).bits then (8 : ℕ).bits
+      else if vWord = (4 : ℕ).bits then []
+      else (2 : ℕ).bits
+    let adaptiveCache : List Bool → List (List Bool × List Bool) := fun vWord =>
+      [(encProd encBits encBits (xWord, vWord), [false])]
+    ((ProbComp.eval (oprfBlind2Word schnorrDecodableGroups 10 d23
+      (schnorrDecodableGroups.encode d23 h))).map
+      (Option.map fun st =>
+        (st.requestWord,
+          oprfUnblind2Word schnorrDecodableGroups d23
+            (schnorrDecodableGroups.encode d23 (k • schnorrDecodableGroups.generator d23))
+            st.blindExp st.maskExp (senderReply st.requestWord)))).toOuterMeasure
+      {p | ∃ vWord uWord, p = some (vWord, some uWord) ∧
+        uWord ≠ schnorrDecodableGroups.encode d23 (k • h) ∧
+        encProd encBits encBits (xWord, uWord) ∈ (adaptiveCache vWord).map Prod.fst} ≤
+      ((1 : ℝ≥0∞) / (schnorrDecodableGroups.order d23 - 1 : ℕ)) +
+        ((2 / 2 ^ 10 : ℝ≥0) : ℝ≥0∞) ∧
+    CloseTo
+      ((ProbComp.eval (oprfBlind2Word schnorrDecodableGroups 10 d23
+        (schnorrDecodableGroups.encode d23 h))).bind fun opt =>
+          match opt with
+          | none => PMF.pure none
+          | some st =>
+            match oprfUnblind2Word schnorrDecodableGroups d23
+                (schnorrDecodableGroups.encode d23 (k • schnorrDecodableGroups.generator d23))
+                st.blindExp st.maskExp (senderReply st.requestWord) with
+            | none => PMF.pure (some (st.requestWord, none))
+            | some uWord =>
+              (RandomOracle.answer (fun _ => BitString.uniformList 1)
+                (encProd encBits encBits (xWord, uWord))
+                (RandomOracle.ofList (adaptiveCache st.requestWord))).map
+                (fun p => some (st.requestWord, some p.1)))
+      ((PMF.uniformOfFintype (ZMod (schnorrDecodableGroups.order d23))).bind fun τ =>
+        let v := τ • schnorrDecodableGroups.generator d23
+        let vWord := schnorrDecodableGroups.encode d23 v
+        let wWord := senderReply vWord
+        if !schnorrDecodableGroups.isElem (d23, wWord) then
+          PMF.pure (some (vWord, none))
+        else if wWord = schnorrDecodableGroups.encode d23 (k • v) then
+          (RandomOracle.answer (fun _ => BitString.uniformList 1)
+            (encProd encBits encBits (xWord, schnorrDecodableGroups.encode d23 (k • h)))
+            (RandomOracle.ofList (adaptiveCache vWord))).map
+            (fun p => some (vWord, some p.1))
+        else
+          (BitString.uniformList 1).map fun y => some (vWord, some y))
+      (((1 : ℝ≥0∞) / (schnorrDecodableGroups.order d23 - 1 : ℕ)) +
+        ((2 / 2 ^ 10 : ℝ≥0) : ℝ≥0∞)) ∧
+    (((1 : ℝ≥0∞) / (schnorrDecodableGroups.order d23 - 1 : ℕ)) +
+      ((2 / 2 ^ 10 : ℝ≥0) : ℝ≥0∞)) < 1 := by
+  intro h k xWord senderReply adaptiveCache
+  refine ⟨?_, ?_, ?_⟩
+  · simpa only [Nat.cast_one] using
+      oprf2_deviating_sender_hit_le schnorrDecodableGroups 10 1 d23 k h senderReply xWord
+        (fun vWord => (adaptiveCache vWord).map Prod.fst) (fun _ => le_rfl)
+  · convert
+      closeTo_oprf2_deviating_sender_rom_eval schnorrDecodableGroups 10 1 1 d23 k h senderReply
+        xWord adaptiveCache (fun _ => le_rfl)
+    · rfl
+    · exact Nat.cast_one.symm
+  · have hord : (schnorrDecodableGroups.order d23 - 1 : ℕ) = 10 := rfl
+    have h10 : ((1 : ℝ≥0∞) / (10 : ℕ)) = (((1 / 10 : ℝ≥0) : ℝ≥0∞)) := by
+      rw [ENNReal.coe_div (by norm_num)]
+      norm_num
+    rw [hord, h10, ← ENNReal.coe_add, ← ENNReal.coe_one, ENNReal.coe_lt_coe]
+    norm_num
+
+end DeviatingSenderD23
 
 -- Universal negative boundary witness across every `DecodablePrimeOrderGroupFamily`:
 -- `oprfKeyGenWord` excludes `⟨0, encode d 0⟩`, `oprfSenderEvalWord` rejects `k = 0`, and
@@ -708,26 +815,28 @@ example :
   rw [modInv_5_11]
   decide
 
--- POPRF honest run (`sk = 3`, `h3 = 4`, `tk = 7`, `tweakedPK = 13`, `blind = 5`, `blinded = 9`):
--- `evaluated = 7⁻¹•9 = 13`, `unblinded = 5⁻¹•13 = 3 = 7⁻¹•2`;
+-- POPRF honest run (`sk = 3`, `h3 = 4`, `tk = 7`, `tweakedPK = some 13`, `blind = 5`,
+-- `blinded = 9`): `evaluated = 7⁻¹•9 = 13`, `unblinded = 5⁻¹•13 = 3 = 7⁻¹•2`;
 -- zero-key/order-multiple abort (`sk = 0, 11` even when `tk = 4 ≠ 0`);
--- zero-tweak abort (`sk = 3`, `h3 = 8`, `tk = 0`, `tweakedPK = 1`);
+-- zero-tweak abort (`sk = 3`, `h3 = 8`, `tk = 0`, `tweakedPK = none`);
+-- invalid/identity/non-subgroup/torsion/empty `pkWord` rejection in `wordPoprfTweakedPK`;
 -- and identity-input abort (`blinded = 1`) even when the key and tweak are nonzero.
 example :
     wordPoprfTweakedKey schnorrDecodableGroups.toPrimeOrderGroupFamily d23 3 4 = 7 ∧
-    wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23 (8 : ℕ).bits 4 =
-      (13 : ℕ).bits ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 (8 : ℕ).bits 4 = some (13 : ℕ).bits ∧
     (do
       let evalWord ← wordPoprfBlindEvaluate schnorrDecodableGroups d23 3 4 (9 : ℕ).bits
       wordUnblind schnorrDecodableGroups d23 5 evalWord) = some (3 : ℕ).bits ∧
     wordPoprfBlindEvaluate schnorrDecodableGroups d23 0 4 (9 : ℕ).bits = none ∧
     wordPoprfBlindEvaluate schnorrDecodableGroups d23 11 4 (9 : ℕ).bits = none ∧
     wordPoprfTweakedKey schnorrDecodableGroups.toPrimeOrderGroupFamily d23 3 8 = 0 ∧
-    wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23 (8 : ℕ).bits 8 =
-      (1 : ℕ).bits ∧
-    wordCheckNonzero schnorrDecodableGroups d23
-      (wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23 (8 : ℕ).bits 8) =
-      false ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 (8 : ℕ).bits 8 = none ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 (1 : ℕ).bits 4 = none ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 [false, true, false] 3 = none ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 (25 : ℕ).bits 3 = none ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 (5 : ℕ).bits 4 = none ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 (22 : ℕ).bits 4 = none ∧
+    wordPoprfTweakedPK schnorrDecodableGroups d23 [] 4 = none ∧
     wordPoprfBlindEvaluate schnorrDecodableGroups d23 3 8 (9 : ℕ).bits = none ∧
     wordPoprfBlindEvaluate schnorrDecodableGroups d23 3 4 (1 : ℕ).bits = none := by
   simp only [wordPoprfTweakedKey, wordPoprfTweakedPK, wordPoprfBlindEvaluate, wordUnblind,
@@ -736,6 +845,41 @@ example :
   simp only [schnorrDecodableGroups, schnorrGroups, SchnorrGroup.smul, SchnorrGroup.add, d23]
   have h7 : (3 + 4) % 11 = 7 := rfl
   simp only [h7, modInv_5_11, modInv_7_11]
+  decide
+
+-- Canonical scalar range regressions for `wordDleqReconstruct` and `wordDleqVerify` on `d23`
+-- (`q = 11`): accepts canonical `(c = 4, s = 6)`, `(c = 0, s = 0)`, and `(c = 10, s = 10)` on
+-- matching commitments; rejects non-canonical scalars `c ≥ 11` or `s ≥ 11` (`(15, 6)`, `(4, 17)`,
+-- `(26, 39)`, `(11, 0)`, `(0, 11)`, `(11, 11)`) with `none` / `false`.
+example :
+    let comp : WordCompositePair := ⟨(2 : ℕ).bits, (8 : ℕ).bits⟩
+    let comm : WordDleqCommitment := ⟨(13 : ℕ).bits, (13 : ℕ).bits⟩
+    let idComm : WordDleqCommitment := ⟨(1 : ℕ).bits, (1 : ℕ).bits⟩
+    let maxComm : WordDleqCommitment := ⟨(13 : ℕ).bits, (13 : ℕ).bits⟩
+    (wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 4 6).map
+        (fun x => (x.t2, x.t3)) = some (comm.t2, comm.t3) ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp comm 4 6 = true ∧
+    (wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 0 0).map
+        (fun x => (x.t2, x.t3)) = some (idComm.t2, idComm.t3) ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp idComm 0 0 = true ∧
+    (wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 10 10).map
+        (fun x => (x.t2, x.t3)) = some (maxComm.t2, maxComm.t3) ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp maxComm 10 10 = true ∧
+    wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 15 6 = none ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp comm 15 6 = false ∧
+    wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 4 17 = none ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp comm 4 17 = false ∧
+    wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 26 39 = none ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp comm 26 39 = false ∧
+    wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 11 0 = none ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp idComm 11 0 = false ∧
+    wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 0 11 = none ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp idComm 0 11 = false ∧
+    wordDleqReconstruct schnorrDecodableGroups d23 (8 : ℕ).bits comp 11 11 = none ∧
+    wordDleqVerify schnorrDecodableGroups d23 (8 : ℕ).bits comp idComm 11 11 = false := by
+  simp only [wordDleqVerify, wordDleqReconstruct, schnorrDecodableGroups_isElem,
+    schnorr_encode_gen_d23]
+  simp only [schnorrDecodableGroups, schnorrGroups, SchnorrGroup.smul, SchnorrGroup.add, d23]
   decide
 
 -- Batched DLEQ on a 2-element valid batch (`sk = 3`, `pk = 8`, `cs = [2, 4]`, `ds = [8, 18]`,
@@ -798,14 +942,14 @@ private structure OprfPipelineOutput where
   oprfOut : Option (List Bool)
   poprfOut : Option (List Bool)
   tweakedKey : ℕ
-  tweakedPK : List Bool
+  tweakedPK : Option (List Bool)
   tweakedPKNonzero : Bool
   keyPairValid : Bool
 
 /-- Encoding of `OprfPipelineOutput`. -/
 private enc_structure encOprfPipelineOutput : OprfPipelineOutput where
   oprfOut : (encOption encBits), poprfOut : (encOption encBits),
-  tweakedKey : encNat, tweakedPK : encBits, tweakedPKNonzero : encBool,
+  tweakedKey : encNat, tweakedPK : (encOption encBits), tweakedPKNonzero : encBool,
   keyPairValid : encBool
 
 /-- Combined client/server `OPRF` + `POPRF` word-level pipeline exercising `wordCheckNonzero`,
@@ -822,8 +966,8 @@ example (F : DecodablePrimeOrderGroupFamily) :
         let poprfEvalOpt := wordPoprfBlindEvaluate F p.desc p.sk p.h3 st.requestWord
         let poprfOut := wordUnblind F p.desc st.blindExp (poprfEvalOpt.getD [])
         let tk := wordPoprfTweakedKey F.toPrimeOrderGroupFamily p.desc p.sk p.h3
-        let tpk := wordPoprfTweakedPK F.toPrimeOrderGroupFamily p.desc p.pkWord p.h3
-        return ⟨oprfOut, poprfOut, tk, tpk, wordCheckNonzero F p.desc tpk,
+        let tpk := wordPoprfTweakedPK F p.desc p.pkWord p.h3
+        return ⟨oprfOut, poprfOut, tk, tpk, wordCheckNonzero F p.desc (tpk.getD []),
           wordCheckKeyPair F.toPrimeOrderGroupFamily p.desc p.sk p.pkWord⟩) := by
   ppt
 
@@ -879,5 +1023,43 @@ example (F : DecodablePrimeOrderGroupFamily) :
   ppt
 
 end RFC9497WordPPT
+
+/-! ### Compiled linear-time `BatchedDLEQ` runtime regression (`#guard`) -/
+
+section BatchedDLEQRuntime
+
+open Cslib.Crypto.Protocols.OPRF.RFC9497
+
+private def dleqBatchHashes101 : DLEQHashes 101 (ZMod 101) where
+  batchWeight pk idx c d := pk + (idx : ZMod 101) + 3 * c + 5 * d + 1
+  challenge pk m z t2 t3 := pk + 2 * m + 3 * z + 5 * t2 + 7 * t3
+
+private def runBatchedDLEQCheck (m : ℕ) (hm : 0 < m) (corrupt : Bool) : Bool :=
+  let g : ZMod 101 := 1
+  let sk : ZMod 101 := 17
+  let pk : ZMod 101 := sk • g
+  let cs : List (ZMod 101) := List.ofFn fun i : Fin m => ((i.val + 1 : ℕ) : ZMod 101)
+  let ds : List (ZMod 101) := List.ofFn fun i : Fin m =>
+    let base : ZMod 101 := sk * ((i.val + 1 : ℕ) : ZMod 101)
+    if corrupt && i.val == 0 then base + 1 else base
+  let stmt : BatchedStatement (ZMod 101) := ⟨pk, cs, ds, by simp [cs, ds], by simp [cs, hm]⟩
+  let d := dleqBatchHashes101.weights stmt
+  let prf := generateProof g dleqBatchHashes101.challenge stmt d sk (23 : ZMod 101)
+  verifyProof g dleqBatchHashes101.challenge stmt d prf
+
+-- Compiled runtime `#guard` exercising `@[csimp]` linear-time `DLEQHashes.weights` and
+-- `computeComposites` through `generateProof` and `verifyProof` on both the minimal `1`-element
+-- batch (`BatchedStatement.length_pos`) and a `10,000`-element batch (valid acceptance and
+-- corrupted-element rejection) with zero stdout.
+set_option linter.hashCommand false in
+#guard runBatchedDLEQCheck 1 (by decide) false == true
+set_option linter.hashCommand false in
+#guard runBatchedDLEQCheck 1 (by decide) true == false
+set_option linter.hashCommand false in
+#guard runBatchedDLEQCheck 10000 (by decide) false == true
+set_option linter.hashCommand false in
+#guard runBatchedDLEQCheck 10000 (by decide) true == false
+
+end BatchedDLEQRuntime
 
 end CslibFrontierTests.Crypto.OPRFSecurity

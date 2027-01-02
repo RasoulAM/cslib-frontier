@@ -113,18 +113,24 @@ theorem card_edgeCut_edgeEnds (S : Finset V) :
       · exact show (G.rot (G.rot p)).1 ∈ Sᶜ by rwa [rot_rot, h₁]
       · exact show s(G.rot p, G.rot (G.rot p)) = s(p, G.rot p) by rw [rot_rot, Sym2.eq_swap]
 
-/-- A vertex of `G` has at most `|D|` edges other than self-loops. -/
-theorem card_incidence_edgeEnds_le (v : V) :
-    #(Multigraph.incidence G.edgeEnds v) ≤ Fintype.card D := by
+/-- Every labelled edge at `v`, including a loop, uses a dart based at `v`. -/
+theorem card_edgesAt_le (v : V) :
+    #{e | v ∈ G.edgeEnds e} ≤ Fintype.card D := by
   refine (card_le_card (t := univ.image fun i : D =>
       (⟨s((v, i), G.rot (v, i)), G.mk_mem_edges _⟩ : G.edges)) ?_).trans
     (card_image_le.trans card_univ.le)
   rintro ⟨e, he'⟩ he
   obtain ⟨p, rfl⟩ := exists_eq_of_mem_edges he'
-  rcases Sym2.mem_iff.1 (Multigraph.mem_incidence.1 he).1 with h | h
+  rcases Sym2.mem_iff.1 (mem_filter.1 he).2 with h | h
   · exact mem_image.2 ⟨p.2, mem_univ _, Subtype.ext (by simp only [h])⟩
   · exact mem_image.2 ⟨(G.rot p).2, mem_univ _,
       Subtype.ext (by simp only [h, Prod.mk.eta, rot_rot, Sym2.eq_swap])⟩
+
+/-- A vertex of `G` has at most `|D|` edges other than self-loops. -/
+theorem card_incidence_edgeEnds_le (v : V) :
+    #(Multigraph.incidence G.edgeEnds v) ≤ Fintype.card D := by
+  refine (card_le_card ?_).trans (G.card_edgesAt_le v)
+  exact fun _ h => mem_filter.mpr ⟨mem_univ _, (Multigraph.mem_incidence.mp h).1⟩
 
 /-- **Edge expansion bounds the expansion of Ben-Sasson and Wigderson**: if `e(G) ≤ k`, then
 `h(G) |V| / 3 ≤ k`. -/

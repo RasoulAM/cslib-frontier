@@ -620,18 +620,10 @@ theorem odds_eq_tail_evens (L : List ℕ) :
     | nil => rfl
     | cons z zs => simpa only [odds, streamEvens] using congrArg (y :: ·) ih
 
-private theorem length_streamEvens (L : List ℕ) : (streamEvens L).length = (L.length + 1) / 2 := by
-  induction L using list_two_step_ind with
-  | h0 => rfl
-  | h1 _ => simp [streamEvens]
-  | h2 _ _ _ ih =>
-    simp only [streamEvens, List.length_cons, ih]
-    omega
-
 /-- `streamEvens L` has length `m` when `L.length = 2 * m`. -/
 theorem length_evens_two_mul {L : List ℕ} {m : ℕ} (h : L.length = 2 * m) :
     (streamEvens L).length = m := by
-  rw [length_streamEvens, h]
+  rw [streamEvens_length, h]
   omega
 
 /-- `odds L` has length `m` when `L.length = 2 * m`. -/
@@ -640,7 +632,7 @@ theorem length_odds_two_mul {L : List ℕ} {m : ℕ} (h : L.length = 2 * m) :
   cases L with
   | nil => simp [odds, show m = 0 by simpa using h.symm]
   | cons _ rest =>
-    rw [odds_eq_tail_evens, length_streamEvens]
+    rw [odds_eq_tail_evens, streamEvens_length]
     simp only [List.length_cons] at h
     omega
 

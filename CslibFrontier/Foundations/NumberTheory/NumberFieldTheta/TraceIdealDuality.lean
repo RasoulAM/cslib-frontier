@@ -143,7 +143,7 @@ private theorem sum_fiber_infinitePlace_mk (z : K) (w : InfinitePlace K) :
 open Classical in
 private theorem sum_embeddings_eq_sum_places (z : K) :
     (∑ φ : K →+* ℂ, φ z) =
-      (∑ w : {w : InfinitePlace K // IsReal w}, ((embedding_of_isReal w.property z : ℝ) : ℂ)) +
+      (∑ w : {w : InfinitePlace K // IsReal w}, ((embeddingOfIsReal w.property z : ℝ) : ℂ)) +
         ∑ w : {w : InfinitePlace K // IsComplex w},
           (w.val.embedding z + conj (w.val.embedding z)) := by
   rw [← Finset.sum_fiberwise Finset.univ InfinitePlace.mk (fun φ : K →+* ℂ ↦ φ z)]
@@ -151,7 +151,7 @@ private theorem sum_embeddings_eq_sum_places (z : K) :
   rw [← Fintype.sum_subtype_add_sum_subtype (p := fun w : InfinitePlace K ↦ IsReal w)]
   apply congrArg₂
   · refine Finset.sum_congr rfl fun w _ ↦ ?_
-    simp [w.property, embedding_of_isReal_apply]
+    simp [w.property, embeddingOfIsReal_apply]
   · rw [Fintype.sum_equiv
       (Equiv.subtypeEquivRight (fun w : InfinitePlace K ↦ not_isReal_iff_isComplex))]
     intro w
@@ -167,20 +167,20 @@ theorem mixedTracePairing_mixedEmbedding (x y : K) :
     simp
   have htrace : ((Algebra.trace ℚ K (x * y) : ℚ) : ℂ) =
       (∑ w : {w : InfinitePlace K // IsReal w},
-          ((embedding_of_isReal w.property (x * y) : ℝ) : ℂ)) +
+          ((embeddingOfIsReal w.property (x * y) : ℝ) : ℂ)) +
         ∑ w : {w : InfinitePlace K // IsComplex w},
           (w.val.embedding (x * y) + conj (w.val.embedding (x * y))) := by
     rw [← sum_embeddings_eq_sum_places K (x * y), ← hemb]
     exact trace_eq_sum_embeddings (K := ℚ) (L := K) (E := ℂ) (x := x * y)
   have hre : Algebra.trace ℚ K (x * y) =
-      (∑ w : {w : InfinitePlace K // IsReal w}, embedding_of_isReal w.property (x * y)) +
+      (∑ w : {w : InfinitePlace K // IsReal w}, embeddingOfIsReal w.property (x * y)) +
         ∑ w : {w : InfinitePlace K // IsComplex w},
           (w.val.embedding (x * y) + conj (w.val.embedding (x * y))).re := by
     simpa only [Complex.add_re, Complex.re_sum, Complex.ofReal_re, Complex.ratCast_re] using
       congrArg Complex.re htrace
   have hreal (w : {w : InfinitePlace K // IsReal w}) :
-      embedding_of_isReal w.property (x * y) =
-        embedding_of_isReal w.property x * embedding_of_isReal w.property y := by simp
+      embeddingOfIsReal w.property (x * y) =
+        embeddingOfIsReal w.property x * embeddingOfIsReal w.property y := by simp
   have hcomplex (w : {w : InfinitePlace K // IsComplex w}) :
       (w.val.embedding (x * y) + conj (w.val.embedding (x * y))).re =
         2 * (w.val.embedding x * w.val.embedding y).re := by
@@ -285,13 +285,13 @@ theorem inner_traceEmbedding_traceConjugation (x y : K) :
   rw [← mixedTracePairing_mixedEmbedding K x y]
   suffices
       (∑ w : {w : InfinitePlace K // IsReal w},
-          embedding_of_isReal w.property y * embedding_of_isReal w.property x) +
+          embeddingOfIsReal w.property y * embeddingOfIsReal w.property x) +
         ((∑ w : {w : InfinitePlace K // IsComplex w},
             Real.sqrt 2 * (w.val.embedding y).re * (Real.sqrt 2 * (w.val.embedding x).re)) -
           ∑ w : {w : InfinitePlace K // IsComplex w},
             Real.sqrt 2 * (w.val.embedding y).im * (Real.sqrt 2 * (w.val.embedding x).im)) =
         (∑ w : {w : InfinitePlace K // IsReal w},
-            embedding_of_isReal w.property x * embedding_of_isReal w.property y) +
+            embeddingOfIsReal w.property x * embeddingOfIsReal w.property y) +
           ∑ w : {w : InfinitePlace K // IsComplex w},
             2 * ((w.val.embedding x).re * (w.val.embedding y).re -
               (w.val.embedding x).im * (w.val.embedding y).im) by

@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.DeterministicEstimation
 public import CslibFrontier.Foundations.BooleanAnalysis.SpectralNorm
 public import CslibFrontier.Probability.Fooling
+import CslibFrontier.MachineLearning.UniformLearning.DeterministicEstimation
+import CslibFrontier.MachineLearning.UniformLearning.KushilevitzMansour.DeterministicLearning
 import CslibFrontier.Probability.PMF.Expect
 
 /-! # Tests for deterministic estimation from small-bias sample spaces
@@ -124,6 +126,92 @@ theorem exists_nine_div_ten_le_sampleSpaceBucketWeight_chi (T J : Finset (Fin 10
   have hw := sq_fourierCoeff_le_bucketWeight (chi ℝ T) J T
   rw [fourierCoeff_chi, ite_eq_left rfl, one_pow] at hw
   linarith [(abs_le.1 h).1]
+
+-- Proposition 6.40 concrete execution: deterministic Fourier coefficient estimation on 2 bits for
+-- the rational function `f(x) = (sign x₀ + sign x₁) / 2` (exact `f̂({0}) = 1/2`, `‖f̂‖₁ = 1`) at
+-- `s = 1, r = 1` (`16` queries, width `2`, exact error within `1`).
+example :
+    let xs := Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1
+    let f : List Bool → ℚ := fun x =>
+      ((if x.getD 0 false then (-1 : ℚ) else 1) + (if x.getD 1 false then (-1 : ℚ) else 1)) / 2
+    let est := Cslib.MachineLearning.UniformLearning.detCoeffTally [true, false]
+      (xs.map fun x => (x, f x))
+    xs.length = 16 ∧ (∀ x ∈ xs, x.length = 2) ∧ |est - (1 / 2 : ℚ)| ≤ 1 := by
+  have hlen : (Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1).length = 16 := by
+    decide
+  have hwidth : ∀ x ∈ Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1,
+      x.length = 2 := by decide
+  refine ⟨hlen, hwidth, ?_⟩
+  have hval : Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1 =
+      [[false, false], [true, false], [false, false], [true, false],
+       [false, false], [true, true], [false, false], [true, true],
+       [false, false], [true, false], [false, true], [true, true],
+       [false, false], [true, true], [false, true], [true, false]] := by decide
+  dsimp only
+  rw [hval, Cslib.MachineLearning.UniformLearning.detCoeffTally]
+  norm_num [listDot]
+
+-- Proposition 6.41 concrete execution: deterministic bucket-weight aggregation on 1 bit for the
+-- dictator `f(x) = x₀` (`W^{{0} | ∅}[f] = 1`) over the 4-point powering sample space (`4 × 4`
+-- spliced queries, exact estimate `1`).
+example :
+    let xs := Cslib.MachineLearning.UniformLearning.detBucketSample 1 0 0
+    let rows := xs.map fun z =>
+      xs.map fun x =>
+        (x, (Cslib.MachineLearning.UniformLearning.BucketCounter.splice [true] x z).getD 0 false)
+    xs.length = 4 ∧
+      Cslib.MachineLearning.UniformLearning.detBucketTally [true] rows = 1 := by decide
+
+-- Theorem 6.42 & 6.43 concrete sanity checks:
+-- 1. `detKMTriples 1 0 0` builds the 4³ = 64 deterministic triples of width 1.
+example :
+    (Cslib.MachineLearning.UniformLearning.detKMTriples 1 0 0).length = 64 ∧
+      ∀ t ∈ Cslib.MachineLearning.UniformLearning.detKMTriples 1 0 0,
+        t.1.length = 1 ∧ t.2.1.length = 1 ∧ t.2.2.length = 1 := by decide
+
+-- 2. Theorem 6.42 recovers a 2-bit dictator (‖f̂‖₁ = 1) deterministically within error 1 / 10.
+example :
+    let f : BooleanFunction 2 := fun x => x 0
+    ∃ code,
+      (Cslib.MachineLearning.UniformLearning.detKMCode 2 1 10).run
+        (Cslib.MachineLearning.UniformLearning.membershipOracle f) = pure code ∧
+      Cslib.MachineLearning.UniformLearning.uniformError f
+        (fun x => (Cslib.MachineLearning.UniformLearning.spectrumCircuit 2 code).eval
+          Cslib.Circuits.Boolean.interpretation x 0) ≤ 1 / 10 := by
+  intro f
+  have hspec : f ∈ Cslib.MachineLearning.UniformLearning.spectralNormClass (Fin 2) 1 := by
+    change ∑ S, |fourierCoeff (fun x => signVal (f x)) S| ≤ 1
+    have hchi : (fun x : BitString 2 => signVal (f x)) = chi ℝ {0} := by
+      funext x
+      simp [f, chi_eq_prod_signVal]
+    rw [hchi]
+    exact (sum_abs_fourierCoeff_chi ({0} : Finset (Fin 2))).le
+  have h := Cslib.MachineLearning.UniformLearning.detKMCode_learns_spectralNorm hspec
+    (ε := 1 / 10) (by norm_num)
+  simpa [show (⌈(1 : ℝ)⌉₊ : ℕ) = 1 by norm_num,
+    show (⌈1 / (1 / 10 : ℝ)⌉₊ : ℕ) = 10 by norm_num] using h
+
+-- 3. Theorem 6.43 recovers a 2-bit dictator (Fourier sparsity 1) deterministically with 0 error.
+example :
+    let f : BooleanFunction 2 := fun x => x 0
+    ∃ code,
+      (Cslib.MachineLearning.UniformLearning.detKMCode 2 1 0).run
+        (Cslib.MachineLearning.UniformLearning.membershipOracle f) = pure code ∧
+      (fun x => (Cslib.MachineLearning.UniformLearning.spectrumCircuit 2 code).eval
+        Cslib.Circuits.Boolean.interpretation x 0) = f := by
+  intro f
+  have hsp : #{U | fourierCoeff (fun x => signVal (f x)) U ≠ 0} ≤ 1 := by
+    have hchi : (fun x : BitString 2 => signVal (f x)) = chi ℝ {0} := by
+      funext x
+      simp [f, chi_eq_prod_signVal]
+    rw [hchi]
+    have hfilt :
+        (univ.filter fun U : Finset (Fin 2) => fourierCoeff (chi ℝ {0}) U ≠ 0) = {{0}} := by
+      ext U
+      simp [fourierCoeff_chi, eq_comm]
+    rw [hfilt]
+    simp
+  exact Cslib.MachineLearning.UniformLearning.detKMCode_learns_sparse hsp
 
 end CslibFrontierTests.BooleanAnalysisDeterministicEstimation
 

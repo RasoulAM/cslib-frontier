@@ -16,6 +16,7 @@ public import CslibFrontier.Logics.Propositional.Resolution.Interpolation
 public import CslibFrontier.Logics.Propositional.SemanticDerivation
 import CslibFrontier.Computability.Circuit.Fusion.Encoding
 import CslibFrontier.Computability.Circuit.Fusion.Pullback
+import CslibFrontier.Foundations.Data.BitString.Binary
 
 /-!
 # Proof-Complexity Fusion: Resolution Pair-Cover Interpolation and `MonRealDAG` Sublevel Fusion
@@ -718,38 +719,6 @@ theorem MonRealDAG.pairCoverComplexity_le_of_image_card_le {n L : ℕ} {Val : Ty
 
 /-! ### Part 4: Rosenbloom Slice Barrier (Necessity of Wire-Range Bounds) -/
 
-private def binWeightNat {n : ℕ} (x : BitString n) : ℕ :=
-  ∑ i : Fin n, if x i then 2 ^ i.val else 0
-
-private theorem binWeightNat_lt_two_pow {n : ℕ} (x : BitString n) :
-    binWeightNat x < 2 ^ n := by
-  induction n with
-  | zero => simp [binWeightNat]
-  | succ m ih =>
-    have := ih (fun i : Fin m => x i.castSucc)
-    rw [binWeightNat, Fin.sum_univ_castSucc, Fin.val_last, pow_succ']
-    change binWeightNat (fun i : Fin m => x i.castSucc) + _ < _
-    split_ifs <;> omega
-
-private theorem binWeightNat_div_mod_two {n : ℕ} (x : BitString n) (i : Fin n) :
-    (binWeightNat x / 2 ^ i.val) % 2 = if x i then 1 else 0 := by
-  induction n with
-  | zero => exact i.elim0
-  | succ m ih =>
-    rw [binWeightNat, Fin.sum_univ_castSucc, Fin.val_last]
-    change (binWeightNat (fun j : Fin m => x j.castSucc) + _) / 2 ^ i.val % 2 = _
-    have hlt := binWeightNat_lt_two_pow (fun j : Fin m => x j.castSucc)
-    refine Fin.lastCases ?_ (fun j => ?_) i
-    · cases x (Fin.last m) <;>
-        simp [Nat.add_div_of_dvd_left dvd_rfl, Nat.div_eq_of_lt hlt,
-          Nat.div_self (Nat.two_pow_pos m)]
-    · cases x (Fin.last m)
-      · simpa using ih (fun k => x k.castSucc) j
-      · simp only [Fin.val_castSucc, ↓reduceIte]
-        rw [Nat.add_div_of_dvd_left (Nat.pow_dvd_pow 2 j.isLt.le), Nat.pow_div j.isLt.le (by omega),
-          show m - j.val = (m - j.val - 1) + 1 by omega, pow_succ', Nat.add_mul_mod_self_left]
-        exact ih (fun k => x k.castSucc) j
-
 private def rosenbloomSliceGate (n s : ℕ) (S : BitString n → Bool) (a b : ℤ) : ℤ :=
   if a + b < (s : ℤ) * (2 : ℤ) ^ n then 0
   else if (s : ℤ) * (2 : ℤ) ^ n < a + b then 1
@@ -895,9 +864,9 @@ private theorem evalWire_addChain_total {n : ℕ} (hn : 1 ≤ n) (D : MonRealDAG
     exact Fintype.sum_equiv (M := ℤ) (finCongr (show n - 2 + 2 = n by omega))
       (fun j => f ⟨j.val, by omega⟩) f fun _ => rfl
 
-private theorem binWeightNat_cast_int {n : ℕ} (x : BitString n) :
-    (binWeightNat x : ℤ) = ∑ j : Fin n, if x j then (2 : ℤ) ^ j.val else 0 := by
-  simp only [binWeightNat, Nat.cast_sum]
+private theorem equivFin_cast_int {n : ℕ} (x : BitString n) :
+    ((BitString.equivFin n x).val : ℤ) = ∑ j : Fin n, if x j then (2 : ℤ) ^ j.val else 0 := by
+  rw [BitString.val_equivFin_eq_sum, Nat.cast_sum]
   exact Finset.sum_congr rfl fun j _ => by cases x j <;> simp
 
 private theorem rosenbloomSliceDAG_eval_wireA (n : ℕ) (hn : 1 ≤ n) (s : ℕ)
@@ -906,8 +875,8 @@ private theorem rosenbloomSliceDAG_eval_wireA (n : ℕ) (hn : 1 ≤ n) (s : ℕ)
         ⟨rosenbloomWireA n, by
           dsimp only [rosenbloomSliceDAG, rosenbloomWireA]
           split_ifs <;> omega⟩ =
-      (binWeightNat x : ℤ) := by
-  rw [binWeightNat_cast_int]
+      ((BitString.equivFin n x).val : ℤ) := by
+  rw [equivFin_cast_int]
   refine evalWire_addChain_total hn (rosenbloomSliceDAG n hn s S) x 0 (2 * n) (rosenbloomWireA n)
     (fun j => if x j then (2 : ℤ) ^ j.val else 0) (by dsimp only [rosenbloomSliceDAG]; omega) _
     (by unfold rosenbloomWireA; split_ifs <;> omega)
@@ -938,23 +907,25 @@ private theorem rosenbloomSliceDAG_eval_wireB (n : ℕ) (hn : 1 ≤ n) (s : ℕ)
     congr! 1 <;> exact Fin.ext (by dsimp only; omega)
 
 private theorem rosenbloomSliceDAG_sumAB {n : ℕ} (x : BitString n) :
-    (binWeightNat x : ℤ) + (∑ j : Fin n, if x j then (2 : ℤ) ^ n - (2 : ℤ) ^ j.val else 0) =
+    ((BitString.equivFin n x).val : ℤ) +
+        (∑ j : Fin n, if x j then (2 : ℤ) ^ n - (2 : ℤ) ^ j.val else 0) =
       ((Finset.univ.filter fun i => x i = true).card : ℤ) * (2 : ℤ) ^ n := by
-  rw [binWeightNat_cast_int, ← Finset.sum_add_distrib, ← nsmul_eq_mul, ← Finset.sum_const,
+  rw [equivFin_cast_int, ← Finset.sum_add_distrib, ← nsmul_eq_mul, ← Finset.sum_const,
     Finset.sum_filter]
   exact Finset.sum_congr rfl fun j _ => by cases x j <;> simp
 
 private theorem rosenbloomSliceGate_ge_one_iff {n s : ℕ} (S : BitString n → Bool)
     (x : BitString n) {b : ℤ}
-    (hsum : (binWeightNat x : ℤ) + b =
+    (hsum : ((BitString.equivFin n x).val : ℤ) + b =
       ((Finset.univ.filter fun i => x i = true).card : ℤ) * (2 : ℤ) ^ n) :
-    (1 : ℤ) ≤ rosenbloomSliceGate n s S (binWeightNat x) b ↔
+    (1 : ℤ) ≤ rosenbloomSliceGate n s S (BitString.equivFin n x).val b ↔
       (s < (Finset.univ.filter fun i => x i = true).card ∨
         ((Finset.univ.filter fun i => x i = true).card = s ∧ S x = true)) := by
-  have hdec : (fun i : Fin n => decide (((binWeightNat x : ℤ).toNat / 2 ^ i.val) % 2 = 1)) = x :=
+  have hdec : (fun i : Fin n =>
+      decide ((((BitString.equivFin n x).val : ℤ).toNat / 2 ^ i.val) % 2 = 1)) = x :=
     funext fun i => by
-      rw [Int.toNat_natCast, binWeightNat_div_mod_two x i]
-      cases x i <;> decide
+      rw [Int.toNat_natCast, ← Nat.testBit_eq_decide_div_mod_eq]
+      exact BitString.testBit_equivFin x i
   have hlt_iff (a c : ℕ) : (a : ℤ) * (2 : ℤ) ^ n < (c : ℤ) * (2 : ℤ) ^ n ↔ a < c := by
     rw [mul_lt_mul_iff_left₀ (by positivity : (0 : ℤ) < (2 : ℤ) ^ n), Int.ofNat_lt]
   unfold rosenbloomSliceGate

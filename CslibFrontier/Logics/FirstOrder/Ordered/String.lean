@@ -29,8 +29,12 @@ tuple. The fixed-length variant `|I(w)| = ℓ ^ k` is `φ₀ = ⊤` (`StringQuer
 
 Because outputs may have `0 ≤ m ≤ ℓ ^ k` of any `m` (including `m < 2`) and target `BIT` is not
 required to be defined by the query (no `DomainInterpretation.Certificate`, cf. Remark 1.32 of
-[Immerman1999]), `StringReduces` is more permissive than `Ordered.Reduces` and is not claimed to
-be transitive. Reflexivity holds via `StringQuery.id`.
+[Immerman1999] and `IsDomainMap` in `DomainInterpretation`), uncertified domain compaction can
+count (for example reducing `PARITY` to `ODD_LENGTH`). Consequently `StringDomainReduces` strictly
+contains classical `≤_fo`, is not transitive, and does not preserve `FO(≤, BIT)` or `AC⁰`
+downward. Reflexivity (`StringDomainReduces.refl`) and complement closure
+(`StringDomainReduces.compl`) hold via `StringQuery.id`, and every `IsStringDomainMap` remains
+computable in deterministic logarithmic space.
 
 ## Main definitions
 
@@ -40,8 +44,9 @@ be transitive. Reflexivity holds via `StringQuery.id`.
   direct encoding/decoding bridges.
 * `Cslib.Logic.FO.Ordered.StringQuery`, `StringQuery.eval`, `StringQuery.evalTotal`: `I(w)` and
   its totalized version (empty on short inputs).
-* `Cslib.Logic.FO.Ordered.StringQuery.Reduces`, `IsStringFOMap`, `StringReduces`: `≤_fo` on
-  `ℓ ≥ 2` and on all words (via `ManyOneReducibleBy` with arbitrary short-word behavior).
+* `Cslib.Logic.FO.Ordered.StringQuery.Reduces`, `IsStringDomainMap`, `StringDomainReduces`:
+  uncertified domain-compaction string maps and reducibility on `ℓ ≥ 2` and on all words (via
+  `ManyOneReducibleBy` with arbitrary short-word behavior).
 
 ## Main results
 
@@ -50,7 +55,8 @@ be transitive. Reflexivity holds via `StringQuery.id`.
 * `Cslib.Logic.FO.Ordered.StringQuery.evalTotal_eq_headD`: `evalTotal` is the relation table of
   the uncertified `encodedMap`, enabling the logspace transducer in
   `CslibFrontier.Computability.Complexity.Reduction.FirstOrderString`.
-* `Cslib.Logic.FO.Ordered.StringQuery.eval_id`, `StringReduces.refl`: `≤_fo` is reflexive.
+* `Cslib.Logic.FO.Ordered.StringQuery.eval_id`, `StringDomainReduces.refl`: `StringDomainReduces`
+  is reflexive.
 
 ## References
 
@@ -188,8 +194,8 @@ theorem encodeString_mem_encodedLanguage_toStringQuery {A : Set (List Bool)} {w 
 
 /-- A first-order string-to-string query of arity `k`: formulas over `language stringLanguage`
 (input `S` plus built-in ordered numerics) with free variables in `Fin k` (corresponding to
-`v₁, …, v_k`). Positivity of `k` is required at `IsStringFOMap`/`StringReduces` and omitted here
-so that `0 ≤ |I(w)| ≤ ℓ ^ k` and non-reducibility cover `0`-ary queries uniformly. -/
+`v₁, …, v_k`). Positivity of `k` is required at `IsStringDomainMap`/`StringDomainReduces` and
+omitted here so that `0 ≤ |I(w)| ≤ ℓ ^ k` and non-reducibility cover `0`-ary queries uniformly. -/
 structure StringQuery (k : ℕ) where
   /-- Domain formula `φ₀`. -/
   domain : (language stringLanguage).Formula (Fin k)
@@ -341,34 +347,39 @@ end StringQuery
 @[expose] def StringQuery.Reduces {k : ℕ} (I : StringQuery k) (A B : Set (List Bool)) : Prop :=
   ∀ w (hw : 2 ≤ w.length), w ∈ A ↔ I.eval w hw ∈ B
 
-/-- `f` computes some query of positive arity on all strings of length at least `2`
-(short strings may be mapped arbitrarily by `f`, since `A_w` is defined for `ℓ ≥ 2`). -/
-@[expose] def IsStringFOMap (f : List Bool → List Bool) : Prop :=
+/-- `f` computes some uncertified domain-compacting `StringQuery` of positive arity on all strings
+of length at least `2` (short strings may be mapped arbitrarily by `f`, since `A_w` is defined for
+`ℓ ≥ 2`). Because no `DomainInterpretation.Certificate` is required, this class strictly extends
+certified first-order maps (matching `IsDomainMap`) and can count. -/
+@[expose] def IsStringDomainMap (f : List Bool → List Bool) : Prop :=
   ∃ (k : ℕ) (_ : 0 < k) (I : StringQuery k), ∀ w (hw : 2 ≤ w.length), f w = I.eval w hw
 
-/-- `A ≤_fo B` on bit-string languages: a first-order string map preserves membership for all
-`w ∈ {0, 1} *` (in particular all `|w| ≥ 2`). -/
-@[expose] def StringReduces (A B : Set (List Bool)) : Prop :=
-  Complexity.ManyOneReducibleBy IsStringFOMap A B
+/-- Uncertified domain-compaction reducibility on bit-string languages: some `IsStringDomainMap`
+preserves membership for all `w ∈ {0, 1}*` (in particular all `|w| ≥ 2`). Because no
+`DomainInterpretation.Certificate` is required, this relation strictly contains `≤_fo`, is not
+transitive, and does not preserve `FO(≤, BIT)` or `AC⁰` downward. -/
+@[expose] def StringDomainReduces (A B : Set (List Bool)) : Prop :=
+  Complexity.ManyOneReducibleBy IsStringDomainMap A B
 
-/-- A `StringReduces` witness yields a positive-arity `I.Reduces A B`. -/
-theorem StringReduces.exists_query_reduces {A B : Set (List Bool)} (h : StringReduces A B) :
+/-- A `StringDomainReduces` witness yields a positive-arity `I.Reduces A B`. -/
+theorem StringDomainReduces.exists_query_reduces {A B : Set (List Bool)}
+    (h : StringDomainReduces A B) :
     ∃ (k : ℕ) (_ : 0 < k) (I : StringQuery k), I.Reduces A B := by
   obtain ⟨f, ⟨k, hk, I, hf⟩, hAB⟩ := h
   exact ⟨k, hk, I, fun w hw => hf w hw ▸ hAB w⟩
 
-/-- The identity function is a first-order string map (witnessed by `StringQuery.id`). -/
-theorem isStringFOMap_id : IsStringFOMap id :=
+/-- The identity function is an uncertified string domain map (witnessed by `StringQuery.id`). -/
+theorem isStringDomainMap_id : IsStringDomainMap id :=
   ⟨1, Nat.one_pos, StringQuery.id, fun _ hw => (StringQuery.eval_id hw).symm⟩
 
-/-- `≤_fo` on bit-string languages is reflexive. -/
+/-- `StringDomainReduces` is reflexive. -/
 @[refl]
-theorem StringReduces.refl (A : Set (List Bool)) : StringReduces A A :=
-  Complexity.ManyOneReducibleBy.refl isStringFOMap_id A
+theorem StringDomainReduces.refl (A : Set (List Bool)) : StringDomainReduces A A :=
+  Complexity.ManyOneReducibleBy.refl isStringDomainMap_id A
 
-/-- `≤_fo` respects complements. -/
-theorem StringReduces.compl {A B : Set (List Bool)} (h : StringReduces A B) :
-    StringReduces Aᶜ Bᶜ :=
+/-- `StringDomainReduces` respects complements. -/
+theorem StringDomainReduces.compl {A B : Set (List Bool)} (h : StringDomainReduces A B) :
+    StringDomainReduces Aᶜ Bᶜ :=
   Complexity.ManyOneReducibleBy.compl h
 
 end Cslib.Logic.FO.Ordered

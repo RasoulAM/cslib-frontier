@@ -382,19 +382,20 @@ structure FindDepCtx (c : GlobalSampleCtx h) (seeds : (canonicalSchedule h).Seed
     (canonicalSchedule h).nHigh 1
 
 /-- Non-exposed prefix-scan accumulator invariant for `findDepLoop_spec`. -/
-private def FindDepAccOk (P : TreeSchedule) (θ : BridgeSeed P) (round : ℕ)
+private def FindDepAccOk (P : TreeSchedule) (θ : BridgeSeed P (bridgeStepBits P)) (round : ℕ)
     (recs : List (EmittedRec P)) (k : ℕ) (acc : FindDepAcc) : Prop :=
   (acc.found = 0 ∧ ∀ (i : ℕ) (hi : i < recs.length), i < k →
-      (bridgeRound P θ (prim1OfPaddedKey P (recs[i]'hi).key)).val ≠ round) ∨
+      (bridgeRound P (bridgeStepBits P) θ (prim1OfPaddedKey P (recs[i]'hi).key)).val ≠ round) ∨
   (∃ (i : ℕ) (hi : i < recs.length), i < k ∧
     let p := prim1OfPaddedKey P (recs[i]'hi).key
-    (bridgeRound P θ p).val = round ∧
+    (bridgeRound P (bridgeStepBits P) θ p).val = round ∧
     acc = ⟨1, primXL p, primXR p, (prim1ToRouterRight P p).val⟩)
 
-private theorem ms_acc_step {P : TreeSchedule} {θ : BridgeSeed P} {round k rv : ℕ}
+private theorem ms_acc_step {P : TreeSchedule} {θ : BridgeSeed P (bridgeStepBits P)}
+    {round k rv : ℕ}
     {recs : List (EmittedRec P)} {acc : FindDepAcc} (hk : k < recs.length)
     (hacc : FindDepAccOk P θ round recs k acc)
-    (hbr : rv = (bridgeRound P θ (prim1OfPaddedKey P (recs[k]'hk).key)).val) :
+    (hbr : rv = (bridgeRound P (bridgeStepBits P) θ (prim1OfPaddedKey P (recs[k]'hk).key)).val) :
     let p := prim1OfPaddedKey P (recs[k]'hk).key
     (rv = round → FindDepAccOk P θ round recs (k + 1)
       ⟨1, primXL p, primXR p, (prim1ToRouterRight P p).val⟩) ∧
@@ -467,7 +468,8 @@ private theorem ms_findStep_spec {w round k : ℕ} {sH t : Memory.State}
     rw [hf0, hf1, hz_eq]
     refine (hev_ft.call (c₂ := 0) Set.Subset.rfl fun rv _ ⟨hrv, hfr', hwf'⟩ _ => ?_).mono
       (Nat.add_zero _).le fun _ _ hx => hx
-    have hbr : rv = (bridgeRound P (bridgeSeedOf h w sH.mem) p).val := by rwa [← hθt]
+    have hbr : rv = (bridgeRound P (bridgeStepBits P) (bridgeSeedOf h w sH.mem) p).val := by
+      rwa [← hθt]
     obtain ⟨hpos, hneg⟩ := ms_acc_step hk hacc hbr
     by_cases heq : rv = round
     · rw [ite_eq_left heq]
@@ -484,16 +486,17 @@ private theorem ms_doPush_ft {w : ℕ} (op u1 uX z zX : ℕ) (s : Memory.State) 
     exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
 /-- Exposed output specification of the departing-key scan and reroute step on root `u₁`. -/
-@[expose] def FindDepOutOk (P : TreeSchedule) (seeds gAlt : P.SeedAssignment) (θ : BridgeSeed P)
+@[expose] def FindDepOutOk (P : TreeSchedule) (seeds gAlt : P.SeedAssignment)
+    (θ : BridgeSeed P (bridgeStepBits P))
     (u₁ : Fin (P.numNodes 1)) (S_dom : Finset (Fin P.paddedUniv)) (a : FindDepArgs)
     (out : FindDepOut) : Prop :=
   let h1d := Nat.one_le_of_lt P.two_le_depth
   (out.found = 0 ∧ ∀ y ∈ seeds.activeAt S_dom 1 h1d u₁,
-      (bridgeRound P θ (prim1OfPaddedKey P y)).val ≠ a.round) ∨
+      (bridgeRound P (bridgeStepBits P) θ (prim1OfPaddedKey P y)).val ≠ a.round) ∨
   (∃ y ∈ seeds.activeAt S_dom 1 h1d u₁,
     let p := prim1OfPaddedKey P y
     let z := (prim1ToRouterRight P p).val
-    (bridgeRound P θ p).val = a.round ∧
+    (bridgeRound P (bridgeStepBits P) θ p).val = a.round ∧
     out = ⟨1, primXL p, primXR p, z, (gAlt.nodeAt 1 h1d y).val,
       if a.op = 2 ∧ a.u1 = a.uXOld ∧ z = a.zX then 0 else 1⟩)
 
@@ -504,7 +507,7 @@ private theorem findDepTail_spec {w : ℕ} {sL : Memory.State} {a : FindDepArgs}
     {u₁ : Fin ((canonicalSchedule h).numNodes 1)}
     {S_dom : Finset (Fin (canonicalSchedule h).paddedUniv)}
     {recs : List (EmittedRec (canonicalSchedule h))} {acc : FindDepAcc}
-    {θ : BridgeSeed (canonicalSchedule h)}
+    {θ : BridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))}
     (hU : U ≤ 2 ^ w) (hu1 : a.u1 = u₁.val)
     (hfr : 0 + totalSpaceWords h w ≤ sL.frontier) (hwf : Memory.WellFormed w sL)
     (hrdy : SeedsAndDescReady h w 0 seeds sL.mem)
@@ -1008,7 +1011,7 @@ private theorem ms_prepProg_spec (c : GlobalSampleCtx h) {s : Memory.State}
       (96 + bridgeEvalCost P + 2 * routerRoundCostBound P 0 P.cap) (queryModSet h c.w 0)
       fun out t =>
         t.frontier = s.frontier ∧
-        out = ⟨(bridgeRound P (bridgeSeedOf h c.w s.mem) pX).val,
+        out = ⟨(bridgeRound P (bridgeStepBits P) (bridgeSeedOf h c.w s.mem) pX).val,
           (prim1ToRouterRight P pX).val, (c.st.seeds.nodeAt 1 h1d c.x).val,
           (gAlt.nodeAt 1 h1d c.x).val, 2 ^ bridgeStepBits P, 2 * P.delta 1⟩ ∧
         ModifiesStore (harvestFootprint ∅) (coreView h c.w 0 s.mem) (coreView h c.w 0 t.mem) := by
@@ -1091,7 +1094,7 @@ theorem prepTrigger_storeTriple (c : GlobalSampleCtx h) {s : AddressSpaceStore C
         s' .cfg = s .cfg ∧
         (∀ idx, totalSpaceWords h c.w ≤ idx → idx < (s .core).frontier →
           (s' .core).mem idx = (s .core).mem idx) ∧
-        out = ⟨(bridgeRound P (bridgeSeedOf h c.w (s .core).mem) pX).val,
+        out = ⟨(bridgeRound P (bridgeStepBits P) (bridgeSeedOf h c.w (s .core).mem) pX).val,
           (prim1ToRouterRight P pX).val, (c.st.seeds.nodeAt 1 h1d c.x).val,
           (gAlt.nodeAt 1 h1d c.x).val, 2 ^ bridgeStepBits P, 2 * P.delta 1⟩ ∧
         ModifiesStore (harvestFootprint ∅)
@@ -1101,7 +1104,7 @@ theorem prepTrigger_storeTriple (c : GlobalSampleCtx h) {s : AddressSpaceStore C
   refine ms_cfgSlice_storeTriple (off := 0) (mkIn := fun cv => msMkPrepIn cv a)
     (prog := msPrepProg) (pre := MsPrepPre)
     (Q := fun (out : PrepTrigOut) mem =>
-      out = ⟨(bridgeRound P (bridgeSeedOf h c.w (s .core).mem) pX).val,
+      out = ⟨(bridgeRound P (bridgeStepBits P) (bridgeSeedOf h c.w (s .core).mem) pX).val,
         (prim1ToRouterRight P pX).val, (c.st.seeds.nodeAt 1 h1d c.x).val,
         (gAlt.nodeAt 1 h1d c.x).val, 2 ^ bridgeStepBits P, 2 * P.delta 1⟩ ∧
       ModifiesStore (harvestFootprint ∅)
@@ -1237,11 +1240,11 @@ theorem findDeparting_storeTriple {c : GlobalSampleCtx h}
         ModifiesStore (harvestFootprint ∅)
           (coreView h c.w 0 (s .core).mem) (coreView h c.w 0 (s' .core).mem) ∧
         ((out.found = 0 ∧ ∀ y ∈ seeds.activeAt S_dom 1 h1d u₁,
-            (bridgeRound P θ (prim1OfPaddedKey P y)).val ≠ a.round) ∨
+            (bridgeRound P (bridgeStepBits P) θ (prim1OfPaddedKey P y)).val ≠ a.round) ∨
          (∃ y ∈ seeds.activeAt S_dom 1 h1d u₁,
             let p := prim1OfPaddedKey P y
             let z := (prim1ToRouterRight P p).val
-            (bridgeRound P θ p).val = a.round ∧
+            (bridgeRound P (bridgeStepBits P) θ p).val = a.round ∧
             out = ⟨1, primXL p, primXR p, z, (gAlt.nodeAt 1 h1d y).val,
               if a.op = 2 ∧ a.u1 = a.uXOld ∧ z = a.zX then 0 else 1⟩)) := by
   intro P h1d gAlt θ

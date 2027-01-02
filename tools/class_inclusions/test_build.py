@@ -129,6 +129,8 @@ class LiteratureTests(unittest.TestCase):
             ("NISZK", "AM"), ("NISZK", "Σ₂ᵖ"), ("NISZK", "Π₂ᵖ"), ("MA", "Σ₂ᵖ"), ("AM", "Π₂ᵖ"),
             ("UP", "⊕P"), ("⊕P", "P^#P"), ("PP", "PostBQP"), ("PostBQP", "PP"),
             ("NEXP", "MIP"), ("MIP", "NEXP"),
+            ("ZQP", "QCMA"), ("Few", "BPP_path"), ("Few", "AmpMP"), ("SPP", "AmpMP"),
+            ("LWPP", "AmpMP"), ("ZQP", "AmpMP"),
         ]:
             self.assertIn(pair, known, f"expected {pair} in known")
         # Confirmed non-inclusions.
@@ -318,6 +320,30 @@ class IndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "NP vs P"):
             ci.render(index)
 
+    def test_render_links_sbqp_directions_and_equality(self) -> None:
+        index = _base_extra_index()
+        rows = {
+            "SBQP ⊆ A₀PP": "SBQP_subset_A0PP",
+            "A₀PP ⊆ SBQP": "A0PP_subset_SBQP",
+            "SBQP = A₀PP": "SBQP_eq_A0PP",
+        }
+        for name in rows.values():
+            full = f"Cslib.Complexity.{name}"
+            index["declarations"][full] = theorem("Classes/SBQP", full)
+        page = ci.render(index)
+        for relation, name in rows.items():
+            with self.subTest(relation=relation):
+                full = f"Cslib.Complexity.{name}"
+                self.assertIn(
+                    f'<tr><td>{relation}</td><td><a href="../CslibFrontier/Classes/SBQP.html#{full}">',
+                    page,
+                )
+        payload = re.search(r'<script id="zoo-data" type="application/json">(.*?)</script>', page, re.S)
+        cells = next(t["cells"] for t in json.loads(payload.group(1))["tabs"] if t["id"] == "uniform")
+        for key in ("SBQP:A₀PP", "A₀PP:SBQP"):
+            self.assertEqual(cells[key]["s"], "eq")
+            self.assertEqual(cells[key]["chain"][0]["decl"], "Cslib.Complexity.SBQP_eq_A0PP")
+
     def test_missing_extra_theorem_is_reported(self) -> None:
         with self.assertRaisesRegex(ValueError, "NC_subset_AC"):
             ci.render({"declarations": {}})
@@ -407,6 +433,21 @@ class IndexTests(unittest.TestCase):
             self.assertIn("QMA", search["picker"])
             self.assertLess(len(search["picker"]), 5)
             self.assertGreater(search["faded"], 20)
+
+            # Follow the guide's class comparisons and ensure unrelated cells do not inherit the link.
+            views = run([
+                {"load": "#tab=uniform&cls=L"},
+                {"hash": "#tab=uniform&cell=L%3ANL"},
+                {"hash": "#tab=uniform&cell=NL%3AL"},
+                {"hash": "#tab=descriptive&cell=FO%3AFO%28TC%29"},
+                {"hash": "#tab=descriptive&cell=FO%28TC%29%3AFO"},
+                {"hash": "#tab=uniform&cell=NL%3AP"},
+            ])
+            article = "../guide/Reachability/#reachability"
+            for view in views[:-1]:
+                self.assertIn(article, view["guideLinks"])
+            self.assertTrue(views[-1]["drawerOpen"])
+            self.assertNotIn(article, views[-1]["guideLinks"])
 
     def test_uniform_separation_paths_clear_unrelated_nodes(self) -> None:
         js_bin = shutil.which("node") or shutil.which("gjs")
@@ -565,6 +606,29 @@ class KernelVerificationTests(unittest.TestCase):
         aux_decls = {a["decl"] for a in step["aux"]}
         self.assertEqual(aux_decls, {"Cslib.Complexity.compl_mem_P", "Cslib.Complexity.mem_coNP"})
         self.assertEqual(u1["classes"]["P"]["coClosedDecl"], "Cslib.Complexity.compl_mem_P")
+
+    def test_exact_counting_complements_link_their_proof(self) -> None:
+        index = _base_extra_index()
+        decls = index["declarations"]
+        for module, name in [
+            ("NP", "mem_coNP"),
+            ("CeqP", "coNP_subset_CeqP"),
+            ("CeqP", "compl_mem_coCeqP"),
+            ("CeqP", "mem_coCeqP"),
+        ]:
+            full = f"Cslib.Complexity.{name}"
+            decls[full] = theorem(f"Classes/{module}", full)
+        page = ci.render(index)
+        payload = re.search(r'<script id="zoo-data" type="application/json">(.*?)</script>', page, re.S)
+        uniform = next(t for t in json.loads(payload.group(1))["tabs"] if t["id"] == "uniform")
+        cell = uniform["cells"]["NP:coC=P"]
+        self.assertEqual(cell["s"], "chained")
+        step = cell["chain"][0]
+        self.assertEqual(step["from"], "coNP ⊆ C=P")
+        self.assertIn({
+            "decl": "Cslib.Complexity.compl_mem_coCeqP",
+            "href": "../CslibFrontier/Classes/CeqP.html#Cslib.Complexity.compl_mem_coCeqP",
+        }, step["aux"])
 
     def test_complement_of_propagated_non_inclusion_preserves_derivation(self) -> None:
         # 1. Uniform: EXPSPACE ⊄ coNP from NP ⊊ NEXP and NEXP ⊆ EXPSPACE when NEXP has no co-partner.

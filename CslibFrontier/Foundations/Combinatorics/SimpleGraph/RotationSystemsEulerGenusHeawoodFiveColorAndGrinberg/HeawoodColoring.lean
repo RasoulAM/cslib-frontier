@@ -13,6 +13,7 @@ public import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
 
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.WalkTransport
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.RotationSystemsEulerGenusHeawoodFiveColorAndGrinberg.HeawoodCrossing
+import CslibFrontier.Foundations.Combinatorics.SimpleGraph.RotationSystemsEulerGenusHeawoodFiveColorAndGrinberg.ToroidalAndPlatonic
 import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
 import Mathlib.Tactic.Linarith
@@ -295,11 +296,12 @@ private lemma heawoodNumber_le_iff (g h : ℕ) (hg1 : 1 ≤ g) (hh1 : 1 ≤ h) :
   have : h - 1 + 1 = h := by omega
   nlinarith
 
-/-- Every nonempty finite graph of Euler genus `≤ g` (`g ≥ 1`) has a vertex of degree strictly
+/-- Every nonempty finite graph of orientable genus `≤ g` (`g ≥ 1`) has a vertex of degree strictly
 less than any `h ≥ heawoodNumber g`. -/
-private lemma exists_degree_lt_of_eulerGenus_le (G : SimpleGraph V) [DecidableRel G.Adj]
+private lemma exists_degree_lt_of_orientableGenus_le (G : SimpleGraph V) [DecidableRel G.Adj]
     (R : GraphRotationSystem G) {g h : ℕ}
-    (hg1 : 1 ≤ g) (hgle : eulerGenus R ≤ g) (hHg : heawoodNumber g ≤ h) (hV1 : 1 ≤ Fintype.card V) :
+    (hg1 : 1 ≤ g) (hgle : orientableGenus R ≤ g) (hHg : heawoodNumber g ≤ h)
+    (hV1 : 1 ≤ Fintype.card V) :
     ∃ v : V, G.degree v < h := by
   have hsq : 7 ≤ Nat.sqrt (1 + 48 * g) := Nat.le_sqrt.mpr (by omega)
   have hh_ge7 : 7 ≤ h := by
@@ -323,9 +325,9 @@ private lemma exists_degree_lt_of_eulerGenus_le (G : SimpleGraph V) [DecidableRe
     rw [hdeg_eq] at hlt
     dsimp only at hlt
     exact ⟨v₀, by omega⟩
-  · have hg₁ : eulerGenus R₁ ≤ g := by
-      have h := (split_closed_subset R S hclosed).euler_genus
-      change eulerGenus R = eulerGenus R₁ + _ at h
+  · have hg₁ : orientableGenus R₁ ≤ g := by
+      have h := (split_closed_subset R S hclosed).orientable_genus
+      change orientableGenus R = orientableGenus R₁ + _ at h
       omega
     have hE_bd := (planar_and_genus_edge_and_degree_bounds G₁).2.2.2 R₁ g hg1 hg₁
       (connected_induce_compFinset G v₀) (by omega)
@@ -338,15 +340,15 @@ private lemma exists_degree_lt_of_eulerGenus_le (G : SimpleGraph V) [DecidableRe
     have hineq := (heawoodNumber_le_iff g h hg1 (by omega)).1.mp hHg
     nlinarith
 
-/-- Every finite graph of Euler genus `≤ g` (`g ≥ 1`) is `h`-colorable whenever
+/-- Every finite graph of orientable genus `≤ g` (`g ≥ 1`) is `h`-colorable whenever
 `heawoodNumber g ≤ h`. -/
-private lemma colorable_of_eulerGenus_le (G : SimpleGraph V) [DecidableRel G.Adj]
+private lemma colorable_of_orientableGenus_le (G : SimpleGraph V) [DecidableRel G.Adj]
     (R : GraphRotationSystem G) {g h : ℕ}
-    (hg1 : 1 ≤ g) (hgle : eulerGenus R ≤ g) (hHg : heawoodNumber g ≤ h) :
+    (hg1 : 1 ≤ g) (hgle : orientableGenus R ≤ g) (hHg : heawoodNumber g ≤ h) :
     G.Colorable h := by
   suffices hall : ∀ n : ℕ, ∀ {W : Type u} [Fintype W] [DecidableEq W]
       (H : SimpleGraph W) [DecidableRel H.Adj] (R_H : GraphRotationSystem H),
-      Fintype.card W = n → eulerGenus R_H ≤ g → H.Colorable h from
+      Fintype.card W = n → orientableGenus R_H ≤ g → H.Colorable h from
     hall (Fintype.card V) G R rfl hgle
   intro n
   induction n using Nat.strong_induction_on with
@@ -355,26 +357,28 @@ private lemma colorable_of_eulerGenus_le (G : SimpleGraph V) [DecidableRel G.Adj
     rcases Nat.eq_zero_or_pos n with rfl | hn_pos
     · have hE : IsEmpty W := Fintype.card_eq_zero_iff.mp hcard
       exact ⟨SimpleGraph.Coloring.mk hE.elim (fun {x} _ => hE.elim x)⟩
-    · obtain ⟨v, hdeg_v⟩ := exists_degree_lt_of_eulerGenus_le H R_H hg1 hg_H hHg (by omega)
+    · obtain ⟨v, hdeg_v⟩ := exists_degree_lt_of_orientableGenus_le H R_H hg1 hg_H hHg (by omega)
       obtain ⟨R_v, hg_v⟩ := exists_rot_delete_vertex R_H v
       obtain ⟨C_sub⟩ := ih _ (hcard ▸ card_subtype_erase_lt v) _ R_v rfl (hg_v.trans hg_H)
       exact colorable_of_induce_erase_of_card_image_lt C_sub
         (lt_of_le_of_lt Finset.card_image_le (card_filter_erase_adj_eq_degree H v ▸ hdeg_v))
 
 /-- P. J. Heawood's (1890) positive-genus map-coloring theorem (`0 Real`, all `g ≥ 1`) and exact
-toroidal `7`-color sharpness on `K_7`. -/
+toroidal `7`-color sharpness on `K_7` (including existence of a genus-`1` rotation system on
+`K_7`). -/
 theorem heawood_positive_genus_colorable_and_torus_sharp :
     (∀ g h : ℕ, 1 ≤ g → 1 ≤ h →
       (heawoodNumber g ≤ h ↔ 6 * (h + 1) + 12 * (g - 1) < h * (h + 1)) ∧
       (6 * (h - 1) + 12 * (g - 1) < h * (h - 1) → heawoodNumber g ≤ h)) ∧
     (∀ {V : Type u} [Fintype V] [DecidableEq V] (G : SimpleGraph V) [DecidableRel G.Adj]
         (R : GraphRotationSystem G) {g h : ℕ},
-      1 ≤ g → eulerGenus R ≤ g → heawoodNumber g ≤ h →
+      1 ≤ g → orientableGenus R ≤ g → heawoodNumber g ≤ h →
       (1 ≤ Fintype.card V → ∃ v : V, G.degree v < h) ∧ G.Colorable h) ∧
     (∀ {V : Type u} [Fintype V] [DecidableEq V] (G : SimpleGraph V) [DecidableRel G.Adj]
         (R : GraphRotationSystem G),
-      eulerGenus R ≤ 1 → G.Colorable 7) ∧
+      orientableGenus R ≤ 1 → G.Colorable 7) ∧
     heawoodNumber 1 = 7 ∧ heawoodNumber 2 = 8 ∧ heawoodNumber 3 = 9 ∧
+    (∃ R : GraphRotationSystem (⊤ : SimpleGraph (Fin 7)), orientableGenus R = 1) ∧
     (⊤ : SimpleGraph (Fin 7)).Colorable 7 ∧ ¬ (⊤ : SimpleGraph (Fin 7)).Colorable 6 := by
   have hH : ∀ g s, s * s ≤ 1 + 48 * g → 1 + 48 * g < (s + 1) * (s + 1) →
       heawoodNumber g = (7 + s) / 2 := fun g s h1 h2 => by
@@ -384,15 +388,27 @@ theorem heawood_positive_genus_colorable_and_torus_sharp :
       omega
     simp [heawoodNumber, this]
   have hH1 : heawoodNumber 1 = 7 := hH 1 7 (by decide) (by decide)
+  obtain ⟨_, _, _, _, _, _, _, _, _, hk7_g, _, _, _⟩ :=
+    nonplanarity_and_exact_toroidal_genus_k5_k33_k7
   refine ⟨heawoodNumber_le_iff,
     fun G _ R g h hg1 hgle hHg =>
-      ⟨exists_degree_lt_of_eulerGenus_le G R hg1 hgle hHg,
-        colorable_of_eulerGenus_le G R hg1 hgle hHg⟩,
-    fun G _ R hle1 => colorable_of_eulerGenus_le G R (g := 1) (h := 7) le_rfl hle1 (le_of_eq hH1),
+      ⟨exists_degree_lt_of_orientableGenus_le G R hg1 hgle hHg,
+        colorable_of_orientableGenus_le G R hg1 hgle hHg⟩,
+    fun G _ R hle1 =>
+      colorable_of_orientableGenus_le G R (g := 1) (h := 7) le_rfl hle1 (le_of_eq hH1),
     hH1, hH 2 9 (by decide) (by decide), hH 3 12 (by decide) (by decide),
-    ⟨SimpleGraph.Coloring.mk id (fun {u v} h => h)⟩, fun ⟨C⟩ => ?_⟩
+    ⟨k7ToroidalRot, hk7_g⟩, ⟨SimpleGraph.Coloring.mk id (fun {u v} h => h)⟩, fun ⟨C⟩ => ?_⟩
   obtain ⟨u, v, huv, hceq⟩ := Fintype.exists_ne_map_eq_of_card_lt (fun x : Fin 7 => C x) (by decide)
   exact C.valid huv hceq
+
+private example :
+    (∃ R : GraphRotationSystem (⊤ : SimpleGraph (Fin 7)), orientableGenus R = 1) ∧
+    (⊤ : SimpleGraph (Fin 7)).Colorable 7 ∧
+    ¬ (⊤ : SimpleGraph (Fin 7)).Colorable 6 ∧
+    ¬ IsCombPlanar (⊤ : SimpleGraph (Fin 7)) := by
+  obtain ⟨_, _, _, _, _, _, htor, hc7, hnc6⟩ := heawood_positive_genus_colorable_and_torus_sharp.{0}
+  exact ⟨htor, hc7, hnc6, fun hplan =>
+    hnc6 ((heawood_planar_five_colorable _ hplan).mono (by decide))⟩
 
 end HeawoodColoring
 

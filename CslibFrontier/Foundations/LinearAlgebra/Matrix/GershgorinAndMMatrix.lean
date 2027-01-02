@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.LeadingMinor
 public import Mathlib.Algebra.QuadraticAlgebra.Basic
 public import Mathlib.LinearAlgebra.Matrix.Charpoly.Basic
 import CslibFrontier.Foundations.Algebra.CentralSimpleAlgebrasBrauerGroupAndFrobeniusDivAlg
@@ -263,31 +264,6 @@ theorem levy_desplanques_det_pos_of_diag_dom {F : Type u} [Field F] [LinearOrder
 
 /-! ### 3. Fiedler–Pták nonsingular `M`-matrix characterizations -/
 
-/-- Leading `(k.val + 1) × (k.val + 1)` Sylvester principal minor determinant of `M`. -/
-@[expose] def sylvesterLeadingMinor {R : Type u} [CommRing R] {n : ℕ}
-    (M : Matrix (Fin n) (Fin n) R) (k : Fin n) : R :=
-  (M.submatrix
-    (fun r : Fin (k.val + 1) =>
-      ⟨r.val, Nat.lt_of_lt_of_le r.is_lt (Nat.succ_le_of_lt k.is_lt)⟩)
-    (fun c : Fin (k.val + 1) =>
-      ⟨c.val, Nat.lt_of_lt_of_le c.is_lt (Nat.succ_le_of_lt k.is_lt)⟩)).det
-
-/-- The leading `(k.val + 1) × (k.val + 1)` Sylvester minor equals the determinant of the principal
-submatrix indexed by `Finset.Iic k`. -/
-theorem sylvesterLeadingMinor_eq_subtype_det {R : Type u} [CommRing R] {n : ℕ}
-    (M : Matrix (Fin n) (Fin n) R) (k : Fin n) :
-    sylvesterLeadingMinor M k =
-      (M.submatrix (fun i : Finset.Iic k => i.val) (fun j : Finset.Iic k => j.val)).det :=
-  Matrix.det_submatrix_equiv_self
-    { toFun := fun r =>
-        ⟨⟨r.val, Nat.lt_of_lt_of_le r.is_lt (Nat.succ_le_of_lt k.is_lt)⟩,
-          Finset.mem_Iic.mpr (Nat.le_of_lt_succ r.is_lt)⟩
-      invFun := fun x =>
-        ⟨x.val.val, Nat.lt_succ_of_le (Fin.le_iff_val_le_val.mp (Finset.mem_Iic.mp x.property))⟩
-      left_inv := fun _ => Fin.ext rfl
-      right_inv := fun _ => Subtype.ext (Fin.ext rfl) }
-    (M.submatrix (fun i : Finset.Iic k => i.val) (fun j : Finset.Iic k => j.val))
-
 private theorem zMatrix_inv_nonneg_of_leadingMinors_pos {F : Type u} [Field F] [LinearOrder F]
     [IsStrictOrderedRing F] :
     ∀ {n : ℕ} (M : Matrix (Fin n) (Fin n) F),
@@ -297,9 +273,7 @@ private theorem zMatrix_inv_nonneg_of_leadingMinors_pos {F : Type u} [Field F] [
   | 0, M, _, _ => (Matrix.ext fun i => Fin.elim0 i : M = 1) ▸ ⟨isUnit_one, fun i => Fin.elim0 i⟩
   | m + 1, M, hZ, hlead => by
     have hd_pos : 0 < M 0 0 := by
-      have h0 : 0 < (M.submatrix (fun r : Fin 1 => (⟨r.val, by omega⟩ : Fin (m + 1)))
-          (fun c : Fin 1 => (⟨c.val, by omega⟩ : Fin (m + 1)))).det := hlead 0
-      rwa [Matrix.det_fin_one] at h0
+      simpa only [sylvesterLeadingMinor_zero] using hlead 0
     have hd_inv : 0 ≤ (M 0 0)⁻¹ := inv_nonneg.mpr hd_pos.le
     have h0r : ∀ j : Fin m, M 0 j.succ ≤ 0 := fun j => hZ 0 j.succ (Fin.succ_ne_zero j).symm
     have hr0 : ∀ i : Fin m, M i.succ 0 ≤ 0 := fun i => hZ i.succ 0 (Fin.succ_ne_zero i)
@@ -309,10 +283,8 @@ private theorem zMatrix_inv_nonneg_of_leadingMinors_pos {F : Type u} [Field F] [
       sub_nonpos.mpr ((hZ i.succ j.succ ((Fin.succ_injective _).ne hij)).trans
         (mul_nonneg_of_nonpos_of_nonpos (mul_nonpos_of_nonpos_of_nonneg (hr0 i) hd_inv) (h0r j)))
     have hSlead : ∀ k : Fin m, 0 < sylvesterLeadingMinor S k := fun k => by
-      let Mk : Matrix (Fin (k.val + 1 + 1)) (Fin (k.val + 1 + 1)) F :=
-        M.submatrix (fun a => ⟨a.val, by omega⟩) (fun b => ⟨b.val, by omega⟩)
-      have h0 : 0 < Mk.det := hlead k.succ
-      rw [det_eq_pivot_mul_schur Mk hd_pos.ne'] at h0
+      have h0 := hlead k.succ
+      rw [sylvesterLeadingMinor_succ M k hd_pos.ne'] at h0
       exact pos_of_mul_pos_right h0 hd_pos.le
     obtain ⟨hSunit, hSinv⟩ := zMatrix_inv_nonneg_of_leadingMinors_pos S hSZ hSlead
     obtain ⟨hMunit, h00, h0s, hs0, hss⟩ := isUnit_and_inv_pivot_schur M hd_pos.ne' hSunit

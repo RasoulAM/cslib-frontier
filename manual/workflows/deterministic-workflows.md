@@ -132,7 +132,7 @@ uses `foldlWith` instead.
 
 For a step capturing a parameter, use `iterateWith_spec` and certify the joint `(parameter, state)` operation. `iterateWith_of_bounded_growth` handles additive encoded-state growth bounded polynomially in the original input. A separate efficient procedure for each fixed parameter does not provide the required uniform joint certificate. A polynomial number of efficient steps also does not bound a state that doubles each time. The [plain loop regression client](../../CslibFrontierTests/Machines/Turing/MultiTape/Internal/PolyTimeLoops.lean) exercises both positive contracts and a failed constant-state bound. When the size obligation fails, inspect the representation and growth argument before changing tactics.
 
-At the machine layer, [the sequential plumbing](../../CslibFrontier/Computability/Machines/Turing/MultiTape/Plumbing/Sequential.lean) provides `MultiTapeTM.relabel` and `TransformsTapes.relabel` for changing control-state names along an equivalence. This retains each instruction and both resource bounds, including the visited cells; it adds no handoff step. [Iterate-while preparation](../../CslibFrontier/Computability/Machines/Turing/MultiTape/Internal/KernelIterateWhile.lean) uses this to share clear/copy/clear preparation with the probabilistic round while retaining the deterministic round's nested sum of states. Use this bridge when only the state association differs, rather than rebuilding the tape certificates.
+At the machine layer, [the sequential plumbing](../../CslibFrontier/Computability/Machines/Turing/MultiTape/Plumbing/Sequential.lean) provides `MultiTapeTM.relabel` and `TransformsInSpace.relabel` for changing control-state names along an equivalence. This retains each instruction and both resource bounds, including the visited cells; it adds no handoff step. [Iterate-while preparation](../../CslibFrontier/Computability/Machines/Turing/MultiTape/Internal/KernelIterateWhile.lean) uses this to share clear/copy/clear preparation with the probabilistic round while retaining the deterministic round's nested sum of states. Use this bridge when only the state association differs, rather than rebuilding the tape certificates.
 
 For a space bound on a loop whose number of rounds is not computable, or would cost too much to compute, import `CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.IterateUntil` and apply [ComputableInSpaceWithOutput.iterateUntil](../../CslibFrontier/Computability/Machines/Turing/MultiTape/Complexity/InSpace/IterateUntil.lean). Supply space certificates for the initial state, the step and a Boolean `done` test, and give the number of rounds `n x` as a function with no certificate. Show that `done` holds after `n x` rounds and fails before. Then bound the space of the step and the test, and the encoded state, at every round up to `n x`. The loop stops when the test first holds, and its space is that of the start, the rounds and the states, with no counter. `ComputableInSpaceWithOutput.iterate` instead charges a binary counter, and it needs a certificate for the count. The [BitGame client](../../CslibFrontierTests/BitGame.lean) counts down from `n` in `n` rounds within `O(|encNat n|)` space.
 
@@ -239,6 +239,25 @@ invariant rather than the estimate. Clauses with complementary literals, for exa
 Johnson's weight strictly pessimistic, but the inequality still holds for every partial
 formula without repeated literals. If the fold's growth premise fails, check that the step
 does not enlarge the encoded state by more than a polynomial in the input.
+
+## Compute a minimum cost by coefficient extraction
+
+Given nonnegative integer columns of a matrix `A`, choose how many copies of each to take.
+The copies must sum to a target vector `b` and their total cost should be as small as possible.
+Import [Knapsack/TropicalDP.lean](../../CslibFrontier/Algorithms/Lean/Knapsack/TropicalDP.lean) and open `Cslib.Algorithms.Tropical`.
+After `m` layers, `(coefficientTable A w b m).read b` gives the minimum cost for **exactly** `m` copies. Apply `MinTropical.untrop` to read the cost, with infinity for an unreachable target.
+
+Each column contributes a monomial with the column as its exponent and the cost as its coefficient.
+Multiplying adds costs and exponents. When several choices have the same exponent, addition selects the cheapest one.
+By `coefficientTable_read`, the last table contains the coefficients of the corresponding power throughout the box from zero to `b`.
+If every column sums to the same **positive** number `a` and the target sums to `m * a`, every feasible solution uses exactly `m` copies.
+This is the guard needed for [Maclagan and Sturmfels](../sources/tropical-geometry.md#maclagansturmfels2014), Proposition 1.2.3.
+For a single zero column of cost one and a zero target, taking one copy costs one while taking no copies costs zero.
+
+The [executable examples](../../CslibFrontierTests/TropicalIntegerProgramming.lean) include the book’s target (5, 7).
+Three layers, five columns and 6 × 8 possible exponents give 720 candidate terms and an optimal cost of 12.
+The counter includes rejected columns. It excludes association-list lookups, coordinate comparisons and bit costs.
+For unbounded knapsack with positive weights, `Cslib.Algorithms.Lean.Knapsack.unboundedProfit` uses two extra columns to pad the count and unused capacity, then maximizes profit by negating costs.
 
 ## Round, solve exactly and certify a pseudo-polynomial table
 

@@ -89,9 +89,10 @@ only at `r = 0`.
   derived from the inequalities of an EF.
 * `Cslib.ForMathlib.IsExtendedFormulation.extensionComplexity_le`,
   `Cslib.ForMathlib.le_extensionComplexity_iff`: bounds on the extension complexity through EFs.
-* `Cslib.ForMathlib.extensionComplexity_setOf_mulVec_le_le`,
-  `Cslib.ForMathlib.extensionComplexity_le_card_points`: the trivial bounds by the number of
-  inequalities and of points.
+* `Cslib.ForMathlib.extensionComplexity_empty`,
+  `Cslib.ForMathlib.extensionComplexity_setOf_mulVec_le_le`,
+  `Cslib.ForMathlib.extensionComplexity_le_card_points`: the empty-set identity and trivial bounds
+  by the number of inequalities and of points.
 
 ## References
 
@@ -209,6 +210,21 @@ every extended formulation. -/
 theorem le_extensionComplexity_iff {c : ℕ∞} :
     c ≤ extensionComplexity P ↔ ∀ r, HasExtendedFormulation P r → c ≤ r := by
   simp [extensionComplexity, le_iInf_iff, Subtype.forall]
+
+/-- The empty set has extension complexity `0` (via the unsatisfiable equation `0 = 1`, using no
+inequalities). -/
+@[simp, scoped grind =]
+theorem extensionComplexity_empty [Nontrivial K] :
+    extensionComplexity (∅ : Set (ι → K)) = 0 := by
+  refine le_antisymm ?_ zero_le
+  have hEF : IsExtendedFormulation (∅ : Set (ι → K))
+      (0 : _root_.Matrix (Fin 0) ι K) (0 : _root_.Matrix (Fin 0) (Fin 0) K) 0
+      (0 : _root_.Matrix (Fin 1) ι K) (0 : _root_.Matrix (Fin 1) (Fin 0) K) (fun _ => 1) := by
+    intro x
+    simp only [Set.mem_empty_iff_false, zero_mulVec, add_zero, false_iff, not_exists, not_and]
+    intro _ _ h
+    exact zero_ne_one (congrFun h 0)
+  simpa using IsExtendedFormulation.extensionComplexity_le hEF
 
 /-- A polyhedron `{x | A *ᵥ x ≤ b}` is its own extended formulation, with no extra variables. -/
 theorem isExtendedFormulation_setOf_mulVec_le {μ : Type*} (A : _root_.Matrix μ ι K) (b : μ → K) :

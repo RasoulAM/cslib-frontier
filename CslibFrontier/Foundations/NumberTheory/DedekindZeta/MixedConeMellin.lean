@@ -68,7 +68,7 @@ private theorem norm_sq_traceRadialScale_traceEmbedding
   classical
   have hfst (w : {w : InfinitePlace K // IsReal w}) :
       (WithLp.fst (traceRadialScale K q hq (traceEmbedding K x))).ofLp w =
-        q w.val * embedding_of_isReal w.property x := by
+        q w.val * embeddingOfIsReal w.property x := by
     have h := congrFun (congrArg Prod.fst (traceToMixed_traceRadialScale K q hq
       (traceEmbedding K x))) w
     rw [traceEmbedding, ContinuousLinearEquiv.apply_symm_apply] at h
@@ -91,7 +91,7 @@ private theorem norm_sq_traceRadialScale_traceEmbedding
   refine congrArg₂ (· + ·) (Finset.sum_congr rfl fun w _ ↦ ?_)
     (Finset.sum_congr rfl fun w _ ↦ ?_)
   · rw [hfst, Real.norm_eq_abs, sq_abs, mul_pow, mult_isReal, Nat.cast_one, one_mul,
-      ← norm_embedding_of_isReal w.property x, Real.norm_eq_abs, sq_abs, mul_comm (q w.val ^ 2)]
+      ← norm_embeddingOfIsReal w.property x, Real.norm_eq_abs, sq_abs, mul_comm (q w.val ^ 2)]
   · rw [hsnd, norm_mul, _root_.norm_smul, Complex.norm_real, Real.norm_eq_abs,
       Real.norm_of_nonneg (Real.sqrt_nonneg 2), ← InfinitePlace.norm_embedding_eq w.val x,
       mult_isComplex, Nat.cast_ofNat, mul_pow, mul_pow, sq_abs, Real.sq_sqrt (by norm_num)]

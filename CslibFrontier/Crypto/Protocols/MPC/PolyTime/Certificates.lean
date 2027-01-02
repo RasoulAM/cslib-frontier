@@ -20,15 +20,17 @@ import CslibFrontier.Tactic.UniformRelabel
 This module completes the equivalence of the word-level GMW runners with
 `Protocol.runEncoded` and `gmwOT14RandomizedSim` (Step 3 `outputSteps` and the end-to-end
 runs) and derives the uniform efficiency certificates used by
-`Cslib.Crypto.Protocols.MPC.exists_perfectSemiHonestPrivate_ot14_of_polyTime`.
+`Cslib.Crypto.Protocols.MPC.exists_perfectSemiHonestPrivateProper_jointRunner_ot14_of_polyTime`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.familyIsOraclePPT_gmwOT14RandomizedProtocol`: the joint word-level
-  runner of `gmwOT14RandomizedProtocol` is uniformly oracle-PPT
-  (`Protocol.Family.IsOraclePPT`).
+* `Cslib.Crypto.Protocols.MPC.familyIsJointRunnerOraclePPT_gmwOT14RandomizedProtocol`: the
+  centralized joint word-level runner of `gmwOT14RandomizedProtocol` is uniformly oracle-PPT under
+  injective view and output embeddings (`Protocol.Family.IsJointRunnerOraclePPT`), falling short
+  of separate per-party local PPT strategies.
 * `Cslib.Crypto.Protocols.MPC.familyIsPPT_gmwOT14RandomizedSim`: for every coalition `I`, the
-  simulator family `gmwOT14RandomizedSim` is uniformly PPT (`CoalitionSimulator.Family.IsPPT`).
+  simulator family `gmwOT14RandomizedSim` is uniformly PPT under the injective view embedding
+  `encGMWPartyViewEmb` (`CoalitionSimulator.Family.IsPPT`).
 
 ## References
 
@@ -1204,7 +1206,7 @@ private theorem eval_simSharedMulSteps_gmwCircuitSim {m coins n k : ℕ} [NeZero
         (fun i =>
           Schedule.Received.append (GMWCircuit.deliverInputShares xr c₁ i.val)
             (Schedule.Received.append (r_prog i.val) (r_out i.val)))
-      return encodeCoalitionView (encGMWPartyView m coins n k C) I
+      return encodeCoalitionView (encGMWPartyViewEmb m coins n k C) I
         (fun i =>
           ⟨xI i,
            (rI i,
@@ -1271,9 +1273,8 @@ private theorem eval_simSharedMulSteps_gmwCircuitSim {m coins n k : ℕ} [NeZero
   refine congrArg (PMF.bind _) (funext fun r_out =>
     congrArg (PMF.map · _) (funext fun sub₂ =>
       congrArg (encList encBits) (List.map_congr_left fun i _ => ?_)))
-  dsimp only [Function.comp_def, encodeCoalitionView, packSimOutputFromCoalition]
   by_cases hi : i ∈ I
-  · simp only [hi, ↓reduceDIte, D]
+  · simp only [encGMWPartyViewEmb, Function.Embedding.coeFn_mk, hi, ↓reduceDIte, D]
     rw [encGMWPartyView_of_join, ← hst_in]
     simp [x_bits, r_bits, c1_bits, st, hi]
   · simp [hi]
@@ -1287,7 +1288,7 @@ private theorem eval_simRunWord_eq_gmwOT14RandomizedSim {α : Type} (m : ℕ) [N
         (fun a => ((C a).comp (xorPreludeCircuit m (n a) (coins a))).code) I inp) =
     ProbComp.eval
       (encodeCoalitionView
-          (encGMWPartyView m (coins inp.index) (n inp.index) (k inp.index) (C inp.index)) I <$>
+          (encGMWPartyViewEmb m (coins inp.index) (n inp.index) (k inp.index) (C inp.index)) I <$>
         gmwOT14RandomizedSim m (coins inp.index) (n inp.index) (k inp.index) (C inp.index) I
           inp.inputs inp.outputs) := by
   rcases inp with ⟨a, xI, yI⟩
@@ -1304,9 +1305,10 @@ private theorem eval_simRunWord_eq_gmwOT14RandomizedSim {α : Type} (m : ℕ) [N
   refine congrArg (PMF.bind _) (funext fun c₁ =>
     congrArg (PMF.bind _) (funext fun r_prog =>
       congrArg (PMF.bind _) (funext fun r_out => ?_)))
-  dsimp only [encodeCoalitionView, encGMWPartyView]
-  simp_rw [← ProbComp.eval_map, ← ProbComp.eval_bind, ← map_bind]
-  rw [bind_expandSimSteps_twoPartyMulSim]
+  have hunit {sc : Schedule m (sharedMulSpec m)} (i : Fin m) (u) :
+      u = Schedule.unitSubCoins sc i := (Schedule.subsingleton_unitSubCoins sc i).elim _ _
+  simp_rw [← ProbComp.eval_map, ← ProbComp.eval_bind, hunit, ← map_bind,
+    bind_expandSimSteps_twoPartyMulSim]
 
 end PolyTimeRunner
 
@@ -1316,25 +1318,28 @@ open Turing.MultiTapeTM Cslib.Circuits
 
 /-- Uniform oracle-PPT certificate for the centralized joint word-level runner `Protocol.runEncoded`
 applied to the `m`-party $\text{OT}_1^4$-hybrid GMW protocol family `gmwOT14RandomizedProtocol`
-(certifying the joint word-level execution across all `m` parties over `encFamilyRunInput enc m n`
-rather than separate per-party local PPT strategies). -/
-theorem familyIsOraclePPT_gmwOT14RandomizedProtocol {α : Type} {enc : α ↪ List Bool}
+under the injective view and output embeddings `encGMWPartyViewEmb` and `List.ofFn`
+(certifying only the centralized joint runner over `encFamilyRunInput enc m n` and falling short
+of separate per-party local PPT strategies). -/
+theorem familyIsJointRunnerOraclePPT_gmwOT14RandomizedProtocol {α : Type} {enc : α ↪ List Bool}
     (m : ℕ) [NeZero m] {coins n k : α → ℕ}
     {C : (a : α) → Circuit Boolean.signature (m * n a + coins a) (m * k a)}
     (hcoins : ComputableInPolyTime coins enc encUnary)
     (hn : ComputableInPolyTime n enc encUnary)
     (hk : ComputableInPolyTime k enc encUnary)
     (hC : ComputableInPolyTime (fun a => (C a).code) enc Boolean.encCode) :
-    Protocol.Family.IsOraclePPT enc m n
+    Protocol.Family.IsJointRunnerOraclePPT enc m n
       (fun a => gmwOT14RandomizedProtocol m (coins a) (n a) (k a) (C a))
-      (fun a => encGMWPartyView m (coins a) (n a) (k a) (C a)) (fun _ _ y => List.ofFn y) := by
+      (fun a => encGMWPartyViewEmb m (coins a) (n a) (k a) (C a))
+      (fun _ _ => ⟨List.ofFn, List.ofFn_injective⟩) := by
   have hD := computableInPolyTime_code_comp_xorPreludeCircuit m hn hcoins hC
   exact (PolyTimeRunner.isOraclePPTOn_realRunWord m hcoins hn hk hD).congr
     (fun inp _ oracle s =>
       PolyTimeRunner.runWith_realRunWord_eq_runEncoded m coins n k C inp oracle s)
 
 /-- Uniform PPT certificate for the `m`-party $\text{OT}_1^4$-hybrid GMW coalition simulator family
-`gmwOT14RandomizedSim` for any static coalition `I : Finset (Fin m)`. -/
+`gmwOT14RandomizedSim` for any static coalition `I : Finset (Fin m)` under the injective view
+embedding `encGMWPartyViewEmb`. -/
 theorem familyIsPPT_gmwOT14RandomizedSim {α : Type} {enc : α ↪ List Bool}
     (m : ℕ) [NeZero m] {coins n k : α → ℕ}
     {C : (a : α) → Circuit Boolean.signature (m * n a + coins a) (m * k a)}
@@ -1344,7 +1349,7 @@ theorem familyIsPPT_gmwOT14RandomizedSim {α : Type} {enc : α ↪ List Bool}
     (hC : ComputableInPolyTime (fun a => (C a).code) enc Boolean.encCode)
     (I : Finset (Fin m)) :
     CoalitionSimulator.Family.IsPPT enc m n k I
-      (fun a => encGMWPartyView m (coins a) (n a) (k a) (C a))
+      (fun a => encGMWPartyViewEmb m (coins a) (n a) (k a) (C a))
       (fun a => gmwOT14RandomizedSim m (coins a) (n a) (k a) (C a) I) := by
   have hD := computableInPolyTime_code_comp_xorPreludeCircuit m hn hcoins hC
   exact (PolyTimeRunner.isPPTOn_simRunWord m I hcoins hn hk hD).congr

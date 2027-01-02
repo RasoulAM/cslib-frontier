@@ -11,9 +11,12 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.ContinuousTime
 public import CslibFrontier.Computability.Complexity.Classes.ContinuousTime.MaxUniformity.Core
 import CslibFrontier.Computability.Circuit.Boolean.UniformAC0DNF
+import CslibFrontier.Computability.Circuit.Boolean.UniformFanIn
 import CslibFrontier.Computability.Complexity.Classes.ContinuousTime.MaxUniformity
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 import CslibFrontier.Foundations.Analysis.ODE.AcyclicStability
 import CslibFrontier.Tactic.LinarithCast
+import CslibFrontier.Tactic.LogSpace
 import CslibFrontier.Tactic.TotalDegree
 import Mathlib.Analysis.Calculus.Deriv.Prod
 
@@ -24,28 +27,34 @@ This module exercises the continuous-time model of
 `CslibFrontier.Computability.Complexity.Classes.ContinuousTime`
 ([Ben-Hur, Siegelmann, and Fishman, §§4 and 7][BenHurSiegelmannFishman2002]) in three parts:
 
-1. **A concrete input-reading analytic flow in `CLOGAC0` (and hence `CLOG` and `CP`).**
+1. **Concrete input-reading and encoding-agnostic flows in `CLOGAC0` (and hence `CLOG` and `CP`).**
    The language `firstBitLang := {w : List Bool | w.headD false = true}` is decided by the
    1-dimensional linear relaxation ODE `x'(t) = u(w) - x(t)` starting at `x(0) = 1 / 2`, with
    `u(w) = 1` when `w ∈ firstBitLang` and `u(w) = 0` otherwise. We verify every requirement of
    `ContinuousTimeSystem`: `IsElementaryFamily`, uniform parameter/state/speed/Jacobian-`ℓ₁`,
-   spectral, and precision bounds, `LogspaceUniformAC 0` uniformity of the vector field, parameter
-   extraction, initialization, and quantized threshold decoder (`thresholdBits`), ODE uniqueness and
-   full-dimensional exponential attraction on `Metric.closedBall (attractor w) 1`, Hurwitz stability
-   of the Jacobian `[-1]` (`τ_ref = 1`), and normalized halting time `≤ log 2 ≤ log (|w| + 2)`.
+   spectral, and precision bounds, `LogspaceUniformAC 0` uniformity of the vector field,
+   coordinate-indexed parameter extraction, initialization, and quantized threshold decoder
+   (`thresholdBits`), ODE uniqueness and full-dimensional exponential attraction on
+   `Metric.closedBall (attractor w) 1`, Hurwitz stability of the Jacobian `[-1]` (`τ_ref = 1`),
+   and normalized halting time `≤ log 2 ≤ log (|w| + 2)`.
 
-2. **Negative anti-fast-clock, uniformity, and precision checks.**
-   We prove both syntactic `IsElementaryFamily` rejections (multiplying `u - x` by `1 + u²` or by
-   `k + 1`) and semantic `ContinuousTimeSystem` rejections blocking auxiliary exponential state
-   clocks, exponential parameter clocks (including additive zero-trajectory and nonlinear
-   parameter-speedup variants), unbounded attractor spectral rates, gated state-sum / high-gain
-   feedforward readout clocks `r' = (∑ x_j) z - r` (via `exists_jacobianL1Bound`, even when all
-   attractor eigenvalues equal `-1`), `AC⁰` initialization loading of `PARITY` (via
-   `ac0Discipline.initClass = LogspaceUniformAC 0`), coarse precision radii `≥ 1 / 2`, vanishing
-   precision radii `≤ 1 / 2 ^ (L + 3)` (via `exists_precisionLowerBound`), and vanishing
-   threshold-readout margins (both `precision w = 1 / 2 - 1 / 2 ^ (L + 3)` with `{0, 1}` attractors
-   and constant `precision w = 1 / 4` with attractors at `1 / 2 ± (1 / 4 + 1 / 2 ^ (L + 3))`, via
-   the uniform readout buffer in `ComputesFun`).
+2. **Positive encoding-boundary witnesses and negative anti-fast-clock, uniformity, and precision
+   checks.**
+   We verify that valid-query agreement in `BitComputableIn` and coordinate-indexed
+   `VecBitComputableIn` avoid leaking `Set.range encIn` and variable-length framing complexity
+   (`empty_mem_CLOGAC0`, `exists_dspace_not_nc_empty_mem_CLOGAC0`,
+   `boolVecToRat_vecBitComputableIn_AC0`), while remaining non-vacuous
+   (`not_bitComputableIn_AC0_parity`). We prove syntactic `IsElementaryFamily` rejections
+   (multiplying `u - x` by `1 + u²` or by `k + 1`) and semantic `ContinuousTimeSystem` rejections
+   blocking auxiliary exponential state clocks, exponential parameter clocks, unbounded attractor
+   and transient trajectory Jacobian spectral rates (`no_system_with_unbounded_spectralRate`,
+   `no_system_with_unbounded_transient_spectralRate`), gated state-sum / high-gain feedforward
+   readout clocks `r' = (∑ x_j) z - r` (via `exists_jacobianL1Bound`, even when all attractor
+   eigenvalues equal `-1`), `PARITY` loading in `ac0Discipline` and `nc1Discipline` preprocessing
+   (`no_ac0_system_with_parity_init`, `no_nc1_system_with_parity_init`,
+   `no_nc1_system_with_parity_params`, `no_nc1_system_with_parity_decode`), coarse precision radii
+   `≥ 1 / 2`, vanishing precision radii `≤ 1 / 2 ^ (L + 3)` (via `exists_precisionLowerBound`),
+   and vanishing threshold-readout margins (via the uniform readout buffer in `ComputesFun`).
 
 3. **The maximum-finding (`MAX`) replicator flow.**
    For an instance `a : MaxInstance` (a list of `m ≥ 2` positive integers with a unique maximum
@@ -64,13 +73,17 @@ This module exercises the continuous-time model of
    * `haltingTime_maxTrajectory_le` and `le_haltingTime_maxTrajectory_unitGap`: the halting time
      into `Metric.closedBall (Pi.single k 1) (1 / 4)` is `≤ log (4 * m)` whenever the gap is `≥ 1`
      and `≥ log (3 * (m - 1))` on unit-gap instances `[1, ..., 1, 2]` (`m ≥ 2`);
-   * `boundedMaxIndex_mem_FCLOG`, `maxIndex_mem_FCLOG`, and `maxZeroLang_mem_CLOG`: discharging all
-     five `LogspaceUniformNC 1` circuit-compilation obligations via `MaxUniformity` yields
-     unconditional `MAX ∈ FCLOG` and decision `MAX ∈ CLOG` for both bounded-entry
-     (`BoundedMaxInstance B`, `2 ≤ B`, feeding raw `a.entries` directly into the replicator ODE)
-     and arbitrary-bit-width (`MaxInstance`, precomputing the unique-maximum indicator in
-     `nc1Discipline.paramClass = LogspaceUniformNC 1` into `{2, 3}` via `maxIndicatorParams`)
-     inputs, as well as `boundedMaxZeroLang_mem_CLOG`.
+   * `boundedMaxIndex_mem_FCLOGAC0`, `boundedMaxZeroLang_mem_CLOGAC0`, `boundedMaxIndex_mem_FCLOG`,
+     and `boundedMaxZeroLang_mem_CLOG`: over the fixed-width bounded encoding
+     `encFixedBoundedMaxInstance B` (`2 ≤ B`), feeding raw `a.entries` directly into the
+     replicator ODE with `LogspaceUniformAC 0` preprocessing (`MaxUniformity`) yields unconditional
+     `MAX ∈ FCLOGAC0 ⊆ FCLOG` and `MAX ∈ CLOGAC0 ⊆ CLOG` with zero argmax precomputation;
+   * `boundedMaxIndex_mem_FCP`, `boundedMaxZeroLang_mem_CP`, `maxIndex_mem_FCP`, and
+     `maxZeroLang_mem_CP`: over the variable-length delimited encodings `encBoundedMaxInstance B`
+     and `encMaxInstance`, discharging the `TC⁰ ⊆ NC¹ ⊆ NC` circuit obligations via `MaxUniformity`
+     places bounded-entry `MAX` (raw `a.entries`) and arbitrary-bit-width `MAX` (precomputing the
+     `{2, 3}` unique-maximum indicator in `cpDiscipline.paramClass = LogspaceUniformNCAll`)
+     unconditionally in `FCP` and `CP`.
 
 ## Main definitions
 
@@ -82,10 +95,15 @@ This module exercises the continuous-time model of
 ## Main results
 
 * `Cslib.Complexity.ContinuousTime.firstBitLang_mem_CLOGAC0`: `firstBitLang ∈ CLOGAC0 encBits`.
+* `Cslib.Complexity.ContinuousTime.empty_mem_CLOGAC0`,
+  `exists_dspace_not_nc_empty_mem_CLOGAC0`, `not_bitComputableIn_AC0_parity`,
+  `boolVecToRat_vecBitComputableIn_AC0`: encoding-promise and coordinate-indexing boundary checks.
 * `Cslib.Complexity.ContinuousTime.not_isElementaryFamily_paramScaledFirstBitField`,
   `not_isElementaryFamily_sizeScaledFirstBitField`, `no_system_with_exp_auxClock`,
   `no_system_with_exp_paramClock`, `no_system_with_unbounded_spectralRate`,
-  `no_system_with_gated_readoutClock`, `no_ac0_system_with_parity_init`,
+  `no_system_with_unbounded_transient_spectralRate`, `no_system_with_gated_readoutClock`,
+  `no_ac0_system_with_parity_init`, `no_nc1_system_with_parity_init`,
+  `no_nc1_system_with_parity_params`, `no_nc1_system_with_parity_decode`,
   `no_system_with_unbounded_precision`, `no_system_with_vanishing_precision`,
   `no_system_with_vanishing_precisionMargin`, `no_system_with_vanishing_attractorMargin`: negative
   anti-fast-clock, uniformity, precision, and readout-margin checks.
@@ -94,8 +112,10 @@ This module exercises the continuous-time model of
   `attractsExponentiallyOn_maxBasin`, `jacobianMatrix_max`, `isHurwitz_maxJacobian`,
   `characteristicTime_maxRefJacobian`, `characteristicTime_maxRefIndicatorJacobian`,
   `haltingTime_maxTrajectory_le`, `le_haltingTime_maxTrajectory_unitGap`,
-  `maxReadout_eq_of_mem_closedBall`, `boundedMaxIndex_mem_FCLOG`, `maxIndex_mem_FCLOG`,
-  `maxZeroLang_mem_CLOG`, `boundedMaxZeroLang_mem_CLOG`.
+  `maxReadout_eq_of_mem_closedBall`, `boundedMaxIndex_mem_FCLOGAC0`,
+  `boundedMaxZeroLang_mem_CLOGAC0`, `boundedMaxIndex_mem_FCLOG`, `boundedMaxZeroLang_mem_CLOG`,
+  `boundedMaxIndex_mem_FCP`, `boundedMaxZeroLang_mem_CP`, `maxIndex_mem_FCP`,
+  `maxZeroLang_mem_CP`.
 
 ## References
 
@@ -109,28 +129,43 @@ namespace Cslib.Complexity.ContinuousTime
 
 open Cslib Cslib.Circuits Cslib.Circuits.Boolean Turing.MultiTapeTM
 
-/-! ### Part 1: `LogspaceUniformAC 0` wrappers for `firstBitLang` -/
+/-! ### Part 1: `LogspaceUniformAC 0` wrappers for `firstBitLang` and constant maps -/
+
+private def headLut {β : Type} (encOut : β ↪ List Bool) (f : List Bool → β) :
+    Option Bool → List Bool
+  | none => encOut (f [])
+  | some false => encOut (f [false])
+  | some true => encOut (f [true])
+
+private def headLutMaxLen {β : Type} (encOut : β ↪ List Bool) (f : List Bool → β) : ℕ :=
+  max (headLut encOut f none).length
+    (max (headLut encOut f (some false)).length (headLut encOut f (some true)).length)
+
+private theorem encOut_eq_headLut {β : Type} (encOut : β ↪ List Bool) (f : List Bool → β)
+    (hdep : ∀ w₁ w₂ : List Bool, w₁.head? = w₂.head? → f w₁ = f w₂) (w : List Bool) :
+    encOut (f w) = headLut encOut f w.head? := by
+  cases w with
+  | nil => rfl
+  | cons b bs => cases b <;> exact congrArg encOut (hdep _ _ rfl)
+
+private theorem length_encOut_le_headLutMaxLen {β : Type} (encOut : β ↪ List Bool)
+    (f : List Bool → β) (hdep : ∀ w₁ w₂ : List Bool, w₁.head? = w₂.head? → f w₁ = f w₂)
+    (w : List Bool) : (encOut (f w)).length ≤ headLutMaxLen encOut f := by
+  rw [encOut_eq_headLut encOut f hdep w]
+  cases w.head? with
+  | none => exact le_max_left _ _
+  | some b =>
+    cases b with
+    | false => exact (le_max_left _ _).trans (le_max_right _ _)
+    | true => exact (le_max_right _ _).trans (le_max_right _ _)
 
 private theorem bitComputableIn_AC0_of_head {β : Type} (encOut : β ↪ List Bool)
     (f : List Bool → β) (hdep : ∀ w₁ w₂ : List Bool, w₁.head? = w₂.head? → f w₁ = f w₂) :
     BitComputableIn (LogspaceUniformAC 0) encBits encOut f := by
-  let lut : Option Bool → List Bool
-    | none => encOut (f [])
-    | some false => encOut (f [false])
-    | some true => encOut (f [true])
-  let M := max (lut none).length (max (lut (some false)).length (lut (some true)).length)
-  have heq (w : List Bool) : encOut (f w) = lut w.head? := by
-    cases w with
-    | nil => rfl
-    | cons b bs => cases b <;> exact congrArg encOut (hdep _ _ rfl)
-  have hlen (w : List Bool) : (encOut (f w)).length ≤ M := by
-    rw [heq w]
-    cases w.head? with
-    | none => exact le_max_left _ _
-    | some b =>
-      cases b with
-      | false => exact (le_max_left _ _).trans (le_max_right _ _)
-      | true => exact (le_max_right _ _).trans (le_max_right _ _)
+  let lut := headLut encOut f
+  let M := headLutMaxLen encOut f
+  have heq := encOut_eq_headLut encOut f hdep
+  have hlen := length_encOut_le_headLutMaxLen encOut f hdep
   have hquery (Q : List Bool → ℕ → Bool) (hQ : ∀ l j, Q l j = true → j < l.length) :
       ({w : List Bool | ∃ (x : List Bool) (j : ℕ),
         w = encProd encUnary encBits (j, x) ∧ Q (encOut (f x)) j = true} : Language Bool) ∈
@@ -144,7 +179,7 @@ private theorem bitComputableIn_AC0_of_head {β : Type} (encOut : β ↪ List Bo
         fun ⟨j, x, h1, h2⟩ => ⟨x, j.val, h1, ?_⟩⟩ <;> simpa [heq x] using h2
     rw [hlang]
     exact mem_LogspaceUniformAC_zero_prefixBits M fun j ob => Q (lut ob) j.val
-  refine ⟨⟨fun _ => M, by fun_prop, hlen⟩, ?_, ?_⟩
+  refine BitComputableIn.of_exact ⟨fun _ => M, by fun_prop, hlen⟩ ?_ ?_
   · have hbit : outputBitLanguage encBits encOut f =
         {w | ∃ (x : List Bool) (j : ℕ),
           w = encProd encUnary encBits (j, x) ∧ (encOut (f x)).getD j false = true} := by
@@ -164,33 +199,203 @@ private theorem bitComputableIn_AC0_of_head {β : Type} (encOut : β ↪ List Bo
     rw [hlenL]
     exact hquery (fun l j => decide (j < l.length)) fun _ _ h => of_decide_eq_true h
 
-private theorem bitComputableIn_AC0_const_unary {β : Type} (encOut : β ↪ List Bool) (c : β) :
-    BitComputableIn (LogspaceUniformAC 0) encUnary encOut (fun _ : ℕ => c) := by
+private theorem bitComputableIn_AC0_const {α β : Type} (encIn : α ↪ List Bool)
+    (encOut : β ↪ List Bool) (c : β) :
+    BitComputableIn (LogspaceUniformAC 0) encIn encOut (fun _ => c) := by
   let w0 := encOut c
   let M := w0.length
-  refine ⟨⟨fun _ => M, by fun_prop, fun _ => le_rfl⟩, ?_, ?_⟩
-  · have hlang : outputBitLanguage encUnary encOut (fun _ : ℕ => c) =
-        {w | ∃ (j : Fin M) (k : ℕ),
-          w = encProd encUnary encUnary (j.val, k) ∧ w0.getD j.val false = true} := by
-      ext w
-      refine ⟨fun ⟨k, j, h1, h2⟩ => ?_, fun ⟨j, k, h1, h2⟩ => ?_⟩
-      · have hlt : j < M := by
+  refine ⟨⟨fun _ => M, by fun_prop, fun _ => le_rfl⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_prefixBits M (fun j _ => w0.getD j.val false), fun a j => ?_⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_prefixBits M (fun _ _ => true), fun a j => ?_⟩⟩
+  · constructor
+    · rintro ⟨j', x, heq, hbit⟩
+      have hq : encProd encUnary encBits (j, encIn a) = encProd encUnary encBits (j'.val, x) := heq
+      obtain ⟨rfl, _⟩ := Prod.mk.inj ((encProd encUnary encBits).injective hq)
+      simpa [w0, List.getD_eq_getElem?_getD, Option.getD_eq_iff] using hbit
+    · intro hget
+      have hlt : j < M := by
+        by_contra hge
+        rw [List.getElem?_eq_none (not_lt.mp hge)] at hget
+        cases hget
+      exact ⟨⟨j, hlt⟩, encIn a, rfl, by simp [w0, List.getD_eq_getElem?_getD, hget]⟩
+  · constructor
+    · rintro ⟨j', x, heq, _⟩
+      have hq : encProd encUnary encBits (j, encIn a) = encProd encUnary encBits (j'.val, x) := heq
+      obtain ⟨rfl, _⟩ := Prod.mk.inj ((encProd encUnary encBits).injective hq)
+      exact j'.isLt
+    · intro hlt
+      exact ⟨⟨j, hlt⟩, encIn a, rfl, rfl⟩
+
+private def twoHeadLen (i j : ℕ) (ob : Option Bool) : ℕ :=
+  if ob.isSome then 2 * i + 2 * j + 3 else 2 * i + 2 * j + 2
+
+private def twoHeadSign (i j : ℕ) (ob : Option Bool) (r : ℕ) : Bool :=
+  if r < 2 * i + 2 * j + 2 then decide (r ≠ 2 * i) && decide (r ≠ 2 * i + 2 * j + 1)
+  else ob.getD false
+
+private def twoHeadAct {K M : ℕ} (P : Fin K → Fin M → Option Bool → Bool)
+    (p : Fin K × Fin M × Option Bool) (N : ℕ) : Bool :=
+  P p.1 p.2.1 p.2.2 &&
+    if p.2.2.isSome then decide (2 * p.1.val + 2 * p.2.1.val + 2 < N)
+    else decide (N = 2 * p.1.val + 2 * p.2.1.val + 2)
+
+private def twoHeadLits {K M : ℕ} (p : Fin K × Fin M × Option Bool) (N : ℕ) :
+    List (Fin N × Bool) :=
+  if h : twoHeadLen p.1.val p.2.1.val p.2.2 ≤ N then
+    List.ofFn fun r : Fin (twoHeadLen p.1.val p.2.1.val p.2.2) =>
+      (⟨r.val, by omega⟩, twoHeadSign p.1.val p.2.1.val p.2.2 r.val)
+  else []
+
+private theorem mem_LogspaceUniformAC_zero_twoPrefix_head (K M : ℕ)
+    (P : Fin K → Fin M → Option Bool → Bool) :
+    ({w : List Bool | ∃ (i : Fin K) (j : Fin M) (u : List Bool),
+      w = encVecBitQuery encBits (i.val, j.val, u) ∧ P i j u.head? = true} : Language Bool) ∈
+      LogspaceUniformAC 0 := by
+  have hact_le (i : Fin K) (j : Fin M) (ob : Option Bool) (N : ℕ)
+      (hc : twoHeadAct P (i, j, ob) N = true) : twoHeadLen i.val j.val ob ≤ N := by
+    cases ob <;> simp [twoHeadAct, twoHeadLen] at hc ⊢ <;> omega
+  refine mem_LogspaceUniformAC_zero_of_dnf (ι := Fin K × Fin M × Option Bool) _ (twoHeadAct P)
+    twoHeadLits (fun ⟨i, j, ob⟩ => computableInLogSpace_fixedDNFClause (twoHeadLen i.val j.val ob)
+      (twoHeadAct P (i, j, ob))
+      ((ComputableInLogSpace.bool_and (ComputableInLogSpace.const (P i j ob)) (by
+        cases ob <;> dsimp [Option.isSome] <;> logspace)).congr_fun fun _ => rfl)
+      (fun r => twoHeadSign i.val j.val ob r.val) (twoHeadLits (i, j, ob)) fun N hc => by
+        simp [twoHeadLits, hact_le i j ob N hc, Function.comp_def]) fun N x => ?_
+  change _ ↔ ∃ (i : Fin K) (j : Fin M) (u : List Bool),
+    List.ofFn x = encVecBitQuery encBits (i.val, j.val, u) ∧ P i j u.head? = true
+  refine ⟨fun ⟨⟨i, j, ob⟩, hact, hall⟩ => ?_, fun ⟨i, j, u, hxeq, hP⟩ => ?_⟩
+  · have hle := hact_le i j ob N hact
+    simp only [twoHeadLits, hle, ↓reduceDIte, List.mem_ofFn, forall_exists_index,
+      forall_apply_eq_imp_iff] at hall
+    have hpref : ∀ r : Fin N, r.val < 2 * i.val + 2 * j.val + 2 →
+        x r = (decide (r.val ≠ 2 * i.val) && decide (r.val ≠ 2 * i.val + 2 * j.val + 1)) := by
+      intro r hr
+      have hlen : 2 * i.val + 2 * j.val + 2 ≤ twoHeadLen i.val j.val ob := by
+        cases ob <;> simp [twoHeadLen]
+      simpa [twoHeadSign, hr] using hall ⟨r.val, hr.trans_le hlen⟩
+    refine ⟨i, j, (List.ofFn x).drop (2 * i.val + 2 * j.val + 2),
+      (ofFn_eq_encVecBitQuery_encBits_iff x i.val j.val _).mpr
+        ⟨by cases ob <;> simp [twoHeadLen] at hle <;> omega, hpref, rfl⟩, ?_⟩
+    cases ob with
+    | none =>
+      simp only [twoHeadAct, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+        decide_eq_true_eq] at hact
+      rw [List.head?_drop, List.getElem?_eq_none (by simp [hact.2])]
+      exact hact.1
+    | some b =>
+      simp only [twoHeadAct, Option.isSome_some, ↓reduceIte, Bool.and_eq_true,
+        decide_eq_true_eq] at hact
+      have hb : x ⟨2 * i.val + 2 * j.val + 2, hact.2⟩ = b := by
+        simpa [twoHeadSign, twoHeadLen] using hall ⟨2 * i.val + 2 * j.val + 2, by simp [twoHeadLen]⟩
+      rw [List.head?_drop, List.getElem?_ofFn, dite_eq_left hact.2, hb]
+      exact hact.1
+  · obtain ⟨hlen, hpref, rfl⟩ := (ofFn_eq_encVecBitQuery_encBits_iff x i.val j.val u).mp hxeq
+    rw [List.head?_drop, List.getElem?_ofFn] at hP
+    by_cases hlt : 2 * i.val + 2 * j.val + 2 < N
+    · simp only [hlt, ↓reduceDIte] at hP
+      refine ⟨(i, j, some (x ⟨2 * i.val + 2 * j.val + 2, hlt⟩)), by simp [twoHeadAct, hP, hlt], ?_⟩
+      simp only [twoHeadLits, twoHeadLen, Option.isSome_some, ↓reduceIte, show
+        2 * i.val + 2 * j.val + 3 ≤ N by omega, ↓reduceDIte, List.mem_ofFn,
+        forall_exists_index, forall_apply_eq_imp_iff]
+      intro r
+      by_cases hr : r.val < 2 * i.val + 2 * j.val + 2
+      · simpa [twoHeadSign, hr] using hpref ⟨r.val, by omega⟩ hr
+      · simp [twoHeadSign, show r.val = 2 * i.val + 2 * j.val + 2 by omega]
+    · simp only [hlt, ↓reduceDIte] at hP
+      refine ⟨(i, j, none), by simp [twoHeadAct, hP, show N = 2 * i.val + 2 * j.val + 2 by omega],
+        ?_⟩
+      simp only [twoHeadLits, twoHeadLen, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hlen,
+        ↓reduceDIte, List.mem_ofFn, forall_exists_index, forall_apply_eq_imp_iff]
+      exact fun r => by simpa [twoHeadSign, r.isLt] using hpref ⟨r.val, by omega⟩ r.isLt
+
+private theorem vecBitComputableIn_AC0_const {α β : Type} (encIn : α ↪ List Bool)
+    (encOut : β ↪ List Bool) (v : List β) :
+    VecBitComputableIn (LogspaceUniformAC 0) encIn encOut (fun _ => v) := by
+  let M := v.foldr (fun x acc => max (encOut x).length acc) 0
+  have hM : ∀ i : Fin v.length, (encOut v[i]).length ≤ M := by
+    dsimp only [M]
+    induction v with
+    | nil => exact fun i => i.elim0
+    | cons y ys ih =>
+      intro i
+      cases i using Fin.cases with
+      | zero => exact le_max_left _ _
+      | succ i => exact (ih i).trans (le_max_right _ _)
+  have hvecLen : ({w : List Bool | ∃ (i : Fin v.length) (u : List Bool),
+      w = encProd encUnary encBits (i.val, u) ∧ true = true} : Language Bool) ∈
+      LogspaceUniformAC 0 := mem_LogspaceUniformAC_zero_prefixBits v.length (fun _ _ => true)
+  refine ⟨⟨fun _ => v.length, by fun_prop, fun _ => le_rfl⟩,
+    ⟨fun _ => M, by fun_prop, fun _ i => hM i⟩,
+    ⟨_, hvecLen, fun a i => ⟨fun ⟨i', u, heq, _⟩ => by
+      have hq : encProd encUnary encBits (i, encIn a) = encProd encUnary encBits (i'.val, u) := heq
+      obtain ⟨rfl, _⟩ := Prod.mk.inj ((encProd encUnary encBits).injective hq)
+      exact i'.isLt, fun hi => ⟨⟨i, hi⟩, encIn a, rfl, rfl⟩⟩⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_twoPrefix_head v.length M
+      (fun i j _ => (encOut v[i]).getD j.val false), fun a i j => ?_⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_twoPrefix_head v.length M
+      (fun i j _ => decide (j.val < (encOut v[i]).length)), fun a i j => ?_⟩⟩
+  · constructor
+    · rintro ⟨i', j', u, heq, hbit⟩
+      have hq : encVecBitQuery encBits (i, j, encIn a) =
+          encVecBitQuery encBits (i'.val, j'.val, u) := heq
+      obtain ⟨rfl, rfl, _⟩ := Prod.mk.inj ((encVecBitQuery encBits).injective hq)
+      exact ⟨i'.isLt, by simpa [List.getD_eq_getElem?_getD, Option.getD_eq_iff] using hbit⟩
+    · rintro ⟨hi, hbit⟩
+      have hj : j < M := by
+        have hlt : j < (encOut v[i]).length := by
           by_contra hge
-          rw [List.getElem?_eq_none (not_lt.mp hge)] at h2
-          cases h2
-        exact ⟨⟨j, hlt⟩, k, h1, by simp [w0, List.getD_eq_getElem?_getD, h2]⟩
-      · exact ⟨k, j.val, h1, by
-          simpa [w0, List.getD_eq_getElem?_getD, Option.getD_eq_iff] using h2⟩
-    rw [hlang]
-    exact mem_LogspaceUniformAC_zero_prefixUnary M fun j => w0.getD j.val false
-  · have hlang : outputLenLanguage encUnary encOut (fun _ : ℕ => c) =
-        {w | ∃ (j : Fin M) (k : ℕ),
-          w = encProd encUnary encUnary (j.val, k) ∧ (fun _ : Fin M => true) j = true} := by
-      ext w
-      exact ⟨fun ⟨k, j, h1, h2⟩ => ⟨⟨j, h2⟩, k, h1, rfl⟩,
-        fun ⟨j, k, h1, _⟩ => ⟨k, j.val, h1, j.isLt⟩⟩
-    rw [hlang]
-    exact mem_LogspaceUniformAC_zero_prefixUnary M fun _ => true
+          rw [List.getElem?_eq_none (not_lt.mp hge)] at hbit
+          cases hbit
+        exact hlt.trans_le (hM ⟨i, hi⟩)
+      exact ⟨⟨i, hi⟩, ⟨j, hj⟩, encIn a, rfl, by simp [List.getD_eq_getElem?_getD, hbit]⟩
+  · constructor
+    · rintro ⟨i', j', u, heq, hlt⟩
+      have hq : encVecBitQuery encBits (i, j, encIn a) =
+          encVecBitQuery encBits (i'.val, j'.val, u) := heq
+      obtain ⟨rfl, rfl, _⟩ := Prod.mk.inj ((encVecBitQuery encBits).injective hq)
+      exact ⟨i'.isLt, of_decide_eq_true hlt⟩
+    · rintro ⟨hi, hlt⟩
+      exact ⟨⟨i, hi⟩, ⟨j, hlt.trans_le (hM ⟨i, hi⟩)⟩, encIn a, rfl, decide_eq_true hlt⟩
+
+private theorem vecBitComputableIn_AC0_singleton_of_head {β : Type} (encOut : β ↪ List Bool)
+    (f : List Bool → β) (hdep : ∀ w₁ w₂ : List Bool, w₁.head? = w₂.head? → f w₁ = f w₂) :
+    VecBitComputableIn (LogspaceUniformAC 0) encBits encOut (fun w => [f w]) := by
+  let lut := headLut encOut f
+  let M := headLutMaxLen encOut f
+  have heq : ∀ w, encOut (f w) = lut w.head? := encOut_eq_headLut encOut f hdep
+  have hlen : ∀ w, (encOut (f w)).length ≤ M := length_encOut_le_headLutMaxLen encOut f hdep
+  refine ⟨⟨fun _ => 1, by fun_prop, fun _ => le_rfl⟩,
+    ⟨fun _ => M, by fun_prop, fun w i => (Fin.fin_one_eq_zero i) ▸ hlen w⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_prefixBits 1 (fun _ _ => true), fun w i =>
+      ⟨fun ⟨i', u, h, _⟩ => by
+        obtain ⟨rfl, _⟩ := Prod.mk.inj ((encProd encUnary encBits).injective h)
+        exact i'.isLt, fun hi => ⟨⟨i, hi⟩, w, rfl, rfl⟩⟩⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_twoPrefix_head 1 M (fun _ j ob => (lut ob).getD j.val false),
+      fun w i j => ?_⟩,
+    ⟨_, mem_LogspaceUniformAC_zero_twoPrefix_head 1 M
+      (fun _ j ob => decide (j.val < (lut ob).length)), fun w i j => ?_⟩⟩
+  · refine ⟨fun ⟨i', j', u, h, hbit⟩ => ?_, fun ⟨hi, hbit⟩ => ?_⟩
+    · obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj ((encVecBitQuery encBits).injective h)
+      refine ⟨i'.isLt, ?_⟩
+      simp only [Fin.fin_one_eq_zero i', Fin.val_zero, List.getElem_cons_zero, heq]
+      simpa [List.getD_eq_getElem?_getD, Option.getD_eq_iff] using hbit
+    · obtain rfl : i = 0 := Nat.lt_one_iff.mp (by simpa using hi)
+      simp only [List.getElem_cons_zero] at hbit
+      have hj : j < M := by
+        have hlt : j < (encOut (f w)).length := by
+          by_contra hge
+          rw [List.getElem?_eq_none (not_lt.mp hge)] at hbit
+          cases hbit
+        exact hlt.trans_le (hlen w)
+      exact ⟨0, ⟨j, hj⟩, w, rfl, by simp [← heq w, List.getD_eq_getElem?_getD, hbit]⟩
+  · refine ⟨fun ⟨i', j', u, h, hlt⟩ => ?_, fun ⟨hi, hlt⟩ => ?_⟩
+    · obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj ((encVecBitQuery encBits).injective h)
+      refine ⟨i'.isLt, ?_⟩
+      simp only [Fin.fin_one_eq_zero i', Fin.val_zero, List.getElem_cons_zero, heq]
+      exact of_decide_eq_true hlt
+    · obtain rfl : i = 0 := Nat.lt_one_iff.mp (by simpa using hi)
+      simp only [List.getElem_cons_zero] at hlt
+      exact ⟨0, ⟨j, hlt.trans_le (hlen w)⟩, w, rfl, by simp [← heq w, hlt]⟩
 
 /-! ### Part 2: Concrete simple analytic flow (`firstBitLang ∈ CLOGAC0`) -/
 
@@ -304,6 +509,79 @@ private theorem jacobianMatrix_firstBitField (k : ℕ) (u : Fin 1 → ℚ) (x : 
   rw [Fin.fin_one_eq_zero i, Fin.fin_one_eq_zero j, jacobianMatrix_apply, hfd.fderiv]
   simp [L]
 
+private theorem firstBitField_formula_depth :
+    ac0Discipline.HasFormulaDepth firstBitField :=
+  ⟨2, fun _ i => by
+    rw [Fin.fin_one_eq_zero i]
+    simp [ac0Discipline, firstBitField, VectorFieldExpr.sub, VectorFieldExpr.depth]⟩
+
+private theorem firstBitField_jacobianL1Bound (u : Fin 1 → ℚ) (x : Fin 1 → ℝ) (j : Fin 1) :
+    ∑ i : Fin 1, |jacobianMatrix (evalField (firstBitField 1) u) x i j| ≤ 1 := by
+  rw [Fin.fin_one_eq_zero j, Fin.sum_univ_one, jacobianMatrix_firstBitField]
+  simp
+
+private theorem firstBitField_attractor_hurwitz (u : Fin 1 → ℚ) (x : Fin 1 → ℝ) :
+    Cslib.ForMathlib.Matrix.IsHurwitz (jacobianMatrix (evalField (firstBitField 1) u) x) := by
+  rw [jacobianMatrix_firstBitField]
+  exact isHurwitz_diagonal fun _ => by norm_num
+
+private theorem firstBitField_spectralBound (u : Fin 1 → ℚ) (x : Fin 1 → ℝ) {μ : ℂ}
+    (hμ : μ ∈ spectrum ℂ ((jacobianMatrix (evalField (firstBitField 1) u) x).map
+      (algebraMap ℝ ℂ))) : ‖μ‖ ≤ 1 := by
+  rw [jacobianMatrix_firstBitField, mem_spectrum_diagonal_iff] at hμ
+  rcases hμ with ⟨_, rfl⟩
+  simp
+
+private theorem vecBitComputableIn_AC0_const_singleton {α : Type} (encIn : α ↪ List Bool) (q : ℚ) :
+    VecBitComputableIn (LogspaceUniformAC 0) encIn encRat
+      (fun _ : α => List.ofFn (fun _ : Fin 1 => q)) := by
+  convert vecBitComputableIn_AC0_const encIn encRat [q] using 1
+  funext _
+  simp
+
+private theorem firstBitSystem_params_uniform :
+    VecBitComputableIn ac0Discipline.paramClass encBits encRat
+      (fun w => List.ofFn (firstBitParams w)) := by
+  change VecBitComputableIn (LogspaceUniformAC 0) encBits encRat _
+  have h := vecBitComputableIn_AC0_singleton_of_head encRat
+    (fun w => if w.headD false then (1 : ℚ) else 0) fun _ _ h => by simp [h]
+  convert h using 1
+  funext w
+  simp [firstBitParams]
+
+private theorem firstBitSystem_init_mem_region (w : List Bool) :
+    (fun i => (firstBitInit w i : ℝ)) ∈ Metric.closedBall (firstBitAttractor w) 1 := by
+  rw [Metric.mem_closedBall, dist_eq_norm, pi_norm_le_iff_of_nonneg zero_le_one]
+  intro i
+  rw [Fin.fin_one_eq_zero i]
+  simp only [Pi.sub_apply, firstBitInit, firstBitAttractor, firstBitParams, Real.norm_eq_abs]
+  cases w.headD false <;> norm_num
+
+private theorem firstBitSystem_state_abs_le_one (w : List Bool) {t : ℝ} (ht : 0 ≤ t) :
+    |linearRelax (firstBitParams w) (fun i => (firstBitInit w i : ℝ)) t 0| ≤ 1 ∧
+      |evalField (firstBitField 1) (firstBitParams w)
+        (linearRelax (firstBitParams w) (fun i => (firstBitInit w i : ℝ)) t) 0| ≤ 1 := by
+  have hexp1 : 0 < Real.exp (-t) := Real.exp_pos (-t)
+  have hexp2 : Real.exp (-t) ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
+  rw [evalField_firstBitField]
+  simp only [linearRelax, firstBitParams, firstBitInit, abs_le]
+  cases w.headD false <;> norm_num <;> constructor <;> constructor <;> linarith
+
+private theorem firstBitSystem_stateBound (w : List Bool) {t : ℝ} (ht : 0 ≤ t) :
+    ‖linearRelax (firstBitParams w) (fun i => (firstBitInit w i : ℝ)) t‖ ≤ 1 := by
+  rw [pi_norm_le_iff_of_nonneg zero_le_one]
+  intro i
+  rw [Fin.fin_one_eq_zero i, Real.norm_eq_abs]
+  exact (firstBitSystem_state_abs_le_one w ht).1
+
+private theorem firstBitSystem_speedBound (w : List Bool) {t : ℝ} (ht : 0 ≤ t) :
+    ‖evalField (firstBitField 1) (firstBitParams w)
+      (linearRelax (firstBitParams w) (fun i => (firstBitInit w i : ℝ)) t)‖ ≤ 1 := by
+  rw [pi_norm_le_iff_of_nonneg zero_le_one]
+  intro i
+  rw [Fin.fin_one_eq_zero i, Real.norm_eq_abs]
+  exact (firstBitSystem_state_abs_le_one w ht).2
+
 private noncomputable def firstBitSystem : ContinuousTimeSystem encBits encBool ac0Discipline where
   shape := fun _ => 1
   dim := fun _ => 1
@@ -318,60 +596,29 @@ private noncomputable def firstBitSystem : ContinuousTimeSystem encBits encBool 
     split_ifs <;> norm_num⟩
   field := firstBitField
   elementary := isElementaryFamily_firstBitField
-  shape_uniform := bitComputableIn_AC0_of_head encUnary (fun _ => 1) fun _ _ _ => rfl
-  params_uniform := bitComputableIn_AC0_of_head encRatList (fun w => List.ofFn (firstBitParams w))
-    fun _ _ h => by simp [firstBitParams, h]
-  field_uniform := bitComputableIn_AC0_const_unary encFieldSpec ⟨1, 1, firstBitField 1⟩
-  formula_depth := ⟨2, fun _ i => by
-    rw [Fin.fin_one_eq_zero i]
-    simp [ac0Discipline, firstBitField, VectorFieldExpr.sub, VectorFieldExpr.depth]⟩
+  shape_uniform := bitComputableIn_AC0_const encBits encUnary 1
+  params_uniform := firstBitSystem_params_uniform
+  field_uniform := bitComputableIn_AC0_const encUnary encFieldSpec ⟨1, 1, firstBitField 1⟩
+  formula_depth := firstBitField_formula_depth
   init := firstBitInit
-  init_uniform := bitComputableIn_AC0_of_head encRatList (fun w => List.ofFn (firstBitInit w))
-    fun _ _ _ => rfl
+  init_uniform := vecBitComputableIn_AC0_const_singleton encBits (1 / 2)
   attractor := firstBitAttractor
   region := fun w => Metric.closedBall (firstBitAttractor w) 1
-  init_mem_region w := by
-    rw [Metric.mem_closedBall, dist_eq_norm, pi_norm_le_iff_of_nonneg zero_le_one]
-    intro i
-    rw [Fin.fin_one_eq_zero i]
-    simp only [Pi.sub_apply, firstBitInit, firstBitAttractor, firstBitParams, Real.norm_eq_abs]
-    cases w.headD false <;> norm_num
+  init_mem_region := firstBitSystem_init_mem_region
   attracts := attracts_firstBit
   precision := fun _ => 1 / 4
   precision_lt_half := fun _ => by norm_num
   exists_precisionLowerBound := ⟨1 / 4, by norm_num, fun _ => le_rfl⟩
   trajectory w := linearRelax (firstBitParams w) fun i => (firstBitInit w i : ℝ)
-  trajectory_init w := by
-    ext i
-    rw [Fin.fin_one_eq_zero i]
-    simp [linearRelax]
+  trajectory_init w := funext fun i => by simp [Fin.fin_one_eq_zero i, linearRelax]
   trajectory_isIntegralCurveOn w := isIntegralCurveOn_linearRelax 1 (firstBitParams w) _
-  exists_stateBound := ⟨1, fun w t ht => by
-    rw [pi_norm_le_iff_of_nonneg zero_le_one]
-    intro i
-    rw [Fin.fin_one_eq_zero i]
-    have hexp1 : 0 < Real.exp (-t) := Real.exp_pos (-t)
-    have hexp2 : Real.exp (-t) ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
-    simp only [linearRelax, firstBitParams, firstBitInit, Real.norm_eq_abs, abs_le]
-    cases w.headD false <;> norm_num <;> constructor <;> linarith⟩
-  exists_speedBound := ⟨1, fun w t ht => by
-    rw [pi_norm_le_iff_of_nonneg zero_le_one]
-    intro i
-    rw [Fin.fin_one_eq_zero i, evalField_firstBitField]
-    have hexp1 : 0 < Real.exp (-t) := Real.exp_pos (-t)
-    have hexp2 : Real.exp (-t) ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
-    simp only [linearRelax, firstBitParams, firstBitInit, Real.norm_eq_abs, abs_le]
-    cases w.headD false <;> norm_num <;> constructor <;> linarith⟩
-  exists_jacobianL1Bound := ⟨1, fun w t _ j => by
-    rw [Fin.fin_one_eq_zero j, Fin.sum_univ_one, jacobianMatrix_firstBitField]
-    simp⟩
-  attractor_hurwitz w := by
-    rw [jacobianMatrix_firstBitField]
-    exact isHurwitz_diagonal fun _ => by norm_num
-  exists_spectralBound := ⟨1, fun w μ hμ => by
-    rw [jacobianMatrix_firstBitField, mem_spectrum_diagonal_iff] at hμ
-    rcases hμ with ⟨_, rfl⟩
-    simp⟩
+  exists_stateBound := ⟨1, fun w _ ht => firstBitSystem_stateBound w ht⟩
+  exists_speedBound := ⟨1, fun w _ ht => firstBitSystem_speedBound w ht⟩
+  exists_jacobianL1Bound := ⟨1, fun w _ _ j =>
+    firstBitField_jacobianL1Bound (firstBitParams w) _ j⟩
+  attractor_hurwitz w := firstBitField_attractor_hurwitz (firstBitParams w) (firstBitAttractor w)
+  exists_spectralBound := ⟨1, fun w _ hμ =>
+    firstBitField_spectralBound (firstBitParams w) (firstBitAttractor w) hμ⟩
   decode := fun bs => bs.headD false
   decode_uniform := bitComputableIn_AC0_of_head encBool (fun bs => bs.headD false)
     fun w₁ w₂ h => by cases w₁ <;> cases w₂ <;> simp_all
@@ -425,7 +672,234 @@ theorem firstBitLang_mem_CLOGAC0 : firstBitLang ∈ CLOGAC0 encBits := by
     rw [hcoef]
     linarith
 
-/-! ### Part 2b: Negative anti-fast-clock and precision checks -/
+/-! ### Part 2b: Encoding-promise, coordinate-indexing, anti-fast-clock, and uniformity checks -/
+
+private theorem emptySystem_attracts :
+    AttractsExponentiallyOn (evalField (firstBitField 1) (fun _ => 0))
+      (Metric.closedBall (fun _ => 0) 1) (fun _ => 0) := by
+  have hp : firstBitParams [] = fun _ => 0 := rfl
+  have ha : firstBitAttractor [] = fun _ => 0 := funext fun _ => by
+    simp [firstBitAttractor, firstBitParams]
+  rw [← hp, ← ha]
+  exact attracts_firstBit []
+
+private theorem emptySystem_isIntegralCurveOn :
+    IsIntegralCurveOn (fun _ _ => (0 : ℝ)) (fun _ => evalField (firstBitField 1) (fun _ => 0))
+      (Set.Ici 0) := by
+  have hlin : linearRelax (fun _ => (0 : ℚ)) (fun _ => (0 : ℝ)) = fun _ _ => 0 :=
+    funext fun _ => funext fun _ => by simp [linearRelax]
+  rw [← hlin]
+  exact isIntegralCurveOn_linearRelax 1 _ _
+
+private theorem emptySystem_speedBound :
+    ‖evalField (firstBitField 1) (fun _ => 0) (fun _ => 0)‖ ≤ 0 := by
+  rw [pi_norm_le_iff_of_nonneg le_rfl]
+  intro i
+  rw [Fin.fin_one_eq_zero i, evalField_firstBitField]
+  simp
+
+private noncomputable def emptySystem {α : Type} (encIn : α ↪ List Bool) (ref : α) :
+    ContinuousTimeSystem encIn encBool ac0Discipline where
+  shape := fun _ => 1
+  dim := fun _ => 1
+  dim_pos := fun _ => zero_lt_one
+  dim_poly := by fun_prop
+  paramDim := fun _ => 1
+  paramDim_poly := by fun_prop
+  params := fun _ _ => 0
+  exists_paramBound := ⟨0, fun _ _ => by norm_num⟩
+  field := firstBitField
+  elementary := isElementaryFamily_firstBitField
+  shape_uniform := bitComputableIn_AC0_const encIn encUnary 1
+  params_uniform := vecBitComputableIn_AC0_const_singleton encIn 0
+  field_uniform := bitComputableIn_AC0_const encUnary encFieldSpec ⟨1, 1, firstBitField 1⟩
+  formula_depth := firstBitField_formula_depth
+  init := fun _ _ => 0
+  init_uniform := vecBitComputableIn_AC0_const_singleton encIn 0
+  attractor := fun _ _ => 0
+  region := fun _ => Metric.closedBall (fun _ => 0) 1
+  init_mem_region := fun _ => by simp
+  attracts := fun _ => emptySystem_attracts
+  precision := fun _ => 1 / 4
+  precision_lt_half := fun _ => by norm_num
+  exists_precisionLowerBound := ⟨1 / 4, by norm_num, fun _ => le_rfl⟩
+  trajectory := fun _ _ _ => 0
+  trajectory_init := fun _ => funext fun _ => Rat.cast_zero.symm
+  trajectory_isIntegralCurveOn := fun _ => emptySystem_isIntegralCurveOn
+  exists_stateBound := ⟨0, fun _ _ _ => (norm_zero (E := Fin 1 → ℝ)).le⟩
+  exists_speedBound := ⟨0, fun _ _ _ => emptySystem_speedBound⟩
+  exists_jacobianL1Bound := ⟨1, fun _ _ _ j => firstBitField_jacobianL1Bound _ _ j⟩
+  attractor_hurwitz := fun _ => firstBitField_attractor_hurwitz _ _
+  exists_spectralBound := ⟨1, fun _ _ hμ => firstBitField_spectralBound _ _ hμ⟩
+  decode := fun _ => false
+  decode_uniform := bitComputableIn_AC0_const encBits encBool false
+  ref := ref
+
+/-- **Encoding-agnostic empty language in `CLOGAC0`**: valid-query agreement in `BitComputableIn`
+and `VecBitComputableIn` places `∅ ∈ CLOGAC0 encIn` for every nonempty input type `α` and
+arbitrary encoding `encIn : α ↪ List Bool`, without forcing `LogspaceUniformAC 0` to decide
+`Set.range encIn`. -/
+theorem empty_mem_CLOGAC0 {α : Type} [Nonempty α] (encIn : α ↪ List Bool) :
+    (∅ : Set α) ∈ CLOGAC0 encIn := by
+  obtain ⟨ref⟩ := ‹Nonempty α›
+  have htau : (emptySystem encIn ref).refCharacteristicTime = 1 := by
+    dsimp only [ContinuousTimeSystem.refCharacteristicTime, emptySystem]
+    rw [jacobianMatrix_firstBitField, characteristicTime_fin_one, inv_one]
+  refine ⟨emptySystem encIn ref, 1, 0, zero_le_one, le_rfl,
+    ⟨1 / 8, by norm_num, fun _ _ _ => by
+      simp [ContinuousTimeSystem.readout, emptySystem, indicator]⟩,
+    fun a => ?_⟩
+  rw [ContinuousTimeSystem.normalizedHaltingTime, htau, div_one, one_mul, add_zero]
+  have h0 : (emptySystem encIn ref).haltingTimeAt a ≤ 0 :=
+    haltingTime_le_of_entersAndStays ⟨le_rfl, fun _ _ => by
+      dsimp only [emptySystem, ContinuousTimeSystem.haltingRegion]
+      exact Metric.mem_closedBall_self (by norm_num)⟩
+  have hlog : 0 ≤ Real.log (((encIn a).length : ℝ) + 2) :=
+    Real.log_nonneg (by linarith [Nat.cast_nonneg (α := ℝ) (encIn a).length])
+  linarith
+
+/-- **No image-membership leak**: there exists a linear-space language `L ∈ DSPACE encBits id \
+LogspaceUniformNCAll` and a subtype encoding `enc` with `Set.range enc = L` for which
+`∅ ∈ CLOGAC0 enc`. -/
+theorem exists_dspace_not_nc_empty_mem_CLOGAC0 :
+    ∃ (L : Language Bool), L ∈ DSPACE encBits id ∧ L ∉ LogspaceUniformNCAll ∧
+      ∃ (enc : {w : List Bool // w ∈ L} ↪ List Bool),
+        Set.range enc = L ∧ (∅ : Set {w : List Bool // w ∈ L}) ∈ CLOGAC0 enc := by
+  obtain ⟨L, hL_ds, hL_nc⟩ := Set.exists_of_ssubset LogspaceUniformNCAll_ssubset_DSPACE_id
+  have hne : L.Nonempty := by
+    by_contra hemp
+    have hLempty : L = (∅ : Set (List Bool)) := Set.not_nonempty_iff_eq_empty.mp hemp
+    have hempty_ac0 : ((∅ : Set (List Bool)) : Language Bool) ∈ LogspaceUniformAC 0 := by
+      convert mem_LogspaceUniformAC_zero_prefixBits 0 (fun j _ => j.elim0) using 1
+      ext w
+      simp
+    exact hL_nc (hLempty ▸ Set.mem_iUnion.mpr ⟨1, logspaceUniformAC_subset_NC_succ 0 hempty_ac0⟩)
+  have : Nonempty {w : List Bool // w ∈ L} := hne.to_subtype
+  refine ⟨L, hL_ds, hL_nc, ⟨Subtype.val, Subtype.val_injective⟩, Subtype.range_val,
+    empty_mem_CLOGAC0 ⟨Subtype.val, Subtype.val_injective⟩⟩
+
+private theorem not_mem_AC0_of_prefix_parity {L : Language Bool} (p : List Bool)
+    (hiff : ∀ w : List Bool, p ++ w ∈ L ↔ w ∈ Language.ofSlices parity) :
+    L ∉ LogspaceUniformAC 0 := by
+  intro hL
+  have hAC0 : L ∈ AC0 := AC_zero ▸ LogspaceUniformDepthClass.subset_depthClass hL
+  apply parity_notMem_AC0
+  refine ConstDepth.of_substitute (Signature.Hom.id _) (N := fun n => p.length + n) (by fun_prop)
+    (fun n j => if hj : j.val < p.length then .inr p[j.val]
+      else .inl ⟨j.val - p.length, by omega⟩) (fun n x => ?_) hAC0
+  have hsub : List.ofFn (substitute (fun j : Fin (p.length + n) =>
+      if hj : j.val < p.length then .inr p[j.val] else .inl ⟨j.val - p.length, by omega⟩) x) =
+      p ++ List.ofFn x := by
+    refine List.ext_getElem (by simp) fun i _ _ => ?_
+    simp only [List.getElem_ofFn, substitute]
+    by_cases hip : i < p.length
+    · simp [hip, List.getElem_append_left]
+    · simp [hip, List.getElem_append_right (Nat.le_of_not_lt hip)]
+  rw [Bool.eq_iff_iff, Language.slice_eq_true_iff, Language.slice_eq_true_iff, hsub, hiff]
+
+open Classical in
+/-- **Non-vacuity of valid-query agreement**: `indicator (Language.ofSlices parity)` is not
+`BitComputableIn (LogspaceUniformAC 0) encBits encBool`, confirming that promise semantics does
+not trivialize `BitComputableIn`. -/
+theorem not_bitComputableIn_AC0_parity :
+    ¬ BitComputableIn (LogspaceUniformAC 0) encBits encBool
+      (indicator (Language.ofSlices parity)) := by
+  intro hbit
+  obtain ⟨L, hL, hiff⟩ := hbit.exists_bitLang
+  refine not_mem_AC0_of_prefix_parity [false] (fun w => ?_) hL
+  have hq : encBitQuery encBits (0, w) = [false] ++ w := by
+    simp [encBitQuery, encProd_apply, encUnary_apply, encBits_apply, delimit]
+  rw [← hq, hiff w 0]
+  simp only [indicator, encBool_apply, List.getElem?_cons_zero, Option.some.injEq]
+  split_ifs with hp
+  · exact iff_of_true rfl hp
+  · exact iff_of_false not_false hp
+
+/-- Concrete length mismatch showing why variable-length `encRatList` shifts downstream entries in
+`AC⁰` (`(encRat 0).length = 4 ≠ 6 = (encRat 1).length`), whereas coordinate-indexed
+`VecBitComputableIn` handles `{0, 1}` rational vectors directly in `LogspaceUniformAC 0`. -/
+private example :
+    (encRat 0).length = 4 ∧ (encRat 1).length = 6 ∧
+      (delimit (encRat 0)).length = 9 ∧ (delimit (encRat 1)).length = 13 := by
+  decide
+
+private def boolSliceLang (Q : Fin 2 → Fin 6 → Bool) : Language Bool :=
+  {bs : List Bool | ∃ (i' : ℕ) (j' : Fin 6) (v : Fin 2) (u : List Bool),
+    bs = encVecBitQuery encBits (i', j'.val, u) ∧ (i' + 1) * 1 ≤ u.length ∧
+      (∀ r : Fin 1, u[i' * 1 + r.val]? = some (v.val.testBit r.val)) ∧ Q v j' = true}
+
+private theorem mem_boolSlice_iff (Q : Fin 2 → Fin 6 → Bool) (x : List Bool) (i j : ℕ) :
+    encVecBitQuery encBits (i, j, x) ∈ boolSliceLang Q ↔
+      ∃ hi : i < x.length, ∃ hj : j < 6, Q (if x[i] then 1 else 0) ⟨j, hj⟩ = true := by
+  change (∃ (i' : ℕ) (j' : Fin 6) (v : Fin 2) (u : List Bool), _) ↔ _
+  refine ⟨fun ⟨i', j', v, u, heq, hlen, hbits, hQ⟩ => ?_, fun ⟨hi, hj, hQ⟩ => ?_⟩
+  · obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj ((encVecBitQuery encBits).injective heq)
+    have hi : i < x.length := by omega
+    have hb := hbits 0
+    simp only [Nat.mul_one, Fin.val_zero, Nat.add_zero, List.getElem?_eq_getElem hi,
+      Option.some.injEq] at hb
+    have hv : (if x[i] then (1 : Fin 2) else 0) = v := by
+      fin_cases v <;> simp_all
+    exact ⟨hi, j'.isLt, hv.symm ▸ hQ⟩
+  · refine ⟨i, ⟨j, hj⟩, if x[i] then 1 else 0, x, rfl, by omega, fun r => ?_, hQ⟩
+    rw [Fin.fin_one_eq_zero r]
+    simp only [Nat.mul_one, Fin.val_zero, Nat.add_zero, List.getElem?_eq_getElem hi,
+      Option.some.injEq]
+    cases x[i] <;> rfl
+
+private theorem boolVecToRat_slice_iff (Q : Fin 2 → Fin 6 → Bool) (P : ℚ → ℕ → Prop)
+    (hQP : ∀ (v : Fin 2) (j : ℕ),
+      (∃ hj : j < 6, Q v ⟨j, hj⟩ = true) ↔ P (if v.val = 1 then (1 : ℚ) else 0) j)
+    (x : List Bool) (i j : ℕ) :
+    encVecBitQuery encBits (i, j, x) ∈ boolSliceLang Q ↔
+      ∃ hi : i < (x.map fun b => if b then (1 : ℚ) else 0).length,
+        P ((x.map fun b => if b then (1 : ℚ) else 0)[i]) j := by
+  rw [mem_boolSlice_iff Q x i j]
+  simp only [List.length_map, List.getElem_map]
+  refine exists_congr fun hi => ?_
+  have hv : (if (if x[i] then (1 : Fin 2) else 0).val = 1 then (1 : ℚ) else 0) =
+      if x[i] then 1 else 0 := by cases x[i] <;> rfl
+  rw [← hv]
+  exact hQP (if x[i] then 1 else 0) j
+
+/-- **Coordinate-indexed `{0, 1}` rational embedding in `AC⁰`**: mapping `x : List Bool` to
+`x.map (fun b => if b then 1 else 0)` is `VecBitComputableIn (LogspaceUniformAC 0) encBits encRat`
+despite `(encRat 0).length ≠ (encRat 1).length`. -/
+theorem boolVecToRat_vecBitComputableIn_AC0 :
+    VecBitComputableIn (LogspaceUniformAC 0) encBits encRat
+      (fun x => x.map fun b => if b then (1 : ℚ) else 0) where
+  polyVecLen := ⟨fun L => L, by fun_prop, fun x => by simp⟩
+  polyElemLen := ⟨fun _ => 6, by fun_prop, fun x i => by
+    simp only [Fin.getElem_fin, List.getElem_map]
+    cases x[i.val]'(by simpa using i.isLt) <;> decide⟩
+  exists_vecLenLang :=
+    ⟨_, mem_LogspaceUniformAC_zero_onePrefix (fun k len => decide (k < len)) (by logspace),
+      fun x i => by
+        simp only [List.length_map, decide_eq_true_eq]
+        exact ⟨fun ⟨k, u, heq, hlt⟩ => by
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encProd encUnary encBits).injective heq)
+            exact hlt,
+          fun hlt => ⟨i, x, rfl, hlt⟩⟩⟩
+  exists_coordBitLang := by
+    let Q : Fin 2 → Fin 6 → Bool := fun v j =>
+      (encRat (if v.val = 1 then (1 : ℚ) else 0)).getD j.val false
+    refine ⟨boolSliceLang Q, mem_LogspaceUniformAC_zero_twoPrefix_fixedSlice 1 6 2 Q,
+      boolVecToRat_slice_iff Q (fun q j => (encRat q)[j]? = some true) fun v j => ?_⟩
+    simp only [Q, List.getD_eq_getElem?_getD, Option.getD_eq_iff, Bool.false_eq_true, and_false,
+      or_false]
+    refine ⟨fun ⟨_, h⟩ => h, fun h => ⟨?_, h⟩⟩
+    have hlt : j < (encRat (if v.val = 1 then (1 : ℚ) else 0)).length := by
+      by_contra hge
+      rw [List.getElem?_eq_none (not_lt.mp hge)] at h
+      cases h
+    exact hlt.trans_le (by fin_cases v <;> decide)
+  exists_coordLenLang := by
+    let Q : Fin 2 → Fin 6 → Bool := fun v j =>
+      decide (j.val < (encRat (if v.val = 1 then (1 : ℚ) else 0)).length)
+    refine ⟨boolSliceLang Q, mem_LogspaceUniformAC_zero_twoPrefix_fixedSlice 1 6 2 Q,
+      boolVecToRat_slice_iff Q (fun q j => j < (encRat q).length) fun v j => ?_⟩
+    simp only [Q, decide_eq_true_eq]
+    exact ⟨fun ⟨_, h⟩ => h, fun h => ⟨h.trans_le (by fin_cases v <;> decide), h⟩⟩
 
 /-- Syntactic anti-clock-multiplier check 1: multiplying `u₀ - x₀` by the input-dependent rate
 factor `1 + u₀²` violates `IsElementaryFamily` (specifically `NoParamMultiplier`). -/
@@ -513,7 +987,8 @@ theorem no_system_with_exp_paramClock (D : UniformityDiscipline) :
 /-- Semantic fast-clock check 3: no `ContinuousTimeSystem` can inflate attractor Jacobian
 eigenvalues unboundedly with input length (`exists_spectralBound` bounds attractor eigenvalues;
 gated state-sum clocks and high-gain readouts with bounded attractor spectrum are separately
-excluded by `exists_jacobianL1Bound`, see `no_system_with_gated_readoutClock`). -/
+excluded by `exists_jacobianL1Bound`, see `no_system_with_gated_readoutClock` and
+`no_system_with_unbounded_transient_spectralRate`). -/
 theorem no_system_with_unbounded_spectralRate (D : UniformityDiscipline) :
     ¬ ∃ S : ContinuousTimeSystem encBits encBool D,
       ∀ w : List Bool,
@@ -527,6 +1002,61 @@ theorem no_system_with_unbounded_spectralRate (D : UniformityDiscipline) :
   obtain ⟨μ, hμ, hle⟩ := hrate (List.replicate n true)
   rw [List.length_replicate] at hle
   linarith [hM (List.replicate n true) μ hμ]
+
+private theorem norm_le_of_mem_spectrum_of_colSum_le {d : ℕ} {M : Matrix (Fin d) (Fin d) ℝ}
+    {B : ℝ} (hcol : ∀ j, ∑ i, |M i j| ≤ B) {μ : ℂ}
+    (hμ : μ ∈ spectrum ℂ (M.map (algebraMap ℝ ℂ))) : ‖μ‖ ≤ B := by
+  set Ac := M.map (algebraMap ℝ ℂ)
+  have hninj : ¬ Function.Injective (μ • 1 - Ac).mulVec := by
+    rw [Matrix.mulVec_injective_iff_isUnit]
+    rwa [spectrum.mem_iff, Algebra.algebraMap_eq_smul_one] at hμ
+  unfold Function.Injective at hninj
+  push Not at hninj
+  obtain ⟨v₁, v₂, hmv, hne⟩ := hninj
+  set v : Fin d → ℂ := v₁ - v₂
+  have hv0 : v ≠ 0 := sub_ne_zero.mpr hne
+  have heig : Ac.mulVec v = μ • v := by
+    have h0 : (μ • 1 - Ac).mulVec v = 0 := by rw [Matrix.mulVec_sub, hmv, sub_self]
+    rw [Matrix.sub_mulVec, Matrix.smul_mulVec, Matrix.one_mulVec, sub_eq_zero] at h0
+    exact h0.symm
+  have hsum_pos : 0 < ∑ i : Fin d, ‖v i‖ := by
+    obtain ⟨i₀, hi₀⟩ := Function.ne_iff.mp hv0
+    exact Finset.sum_pos' (fun _ _ => norm_nonneg _)
+      ⟨i₀, Finset.mem_univ i₀, norm_pos_iff.mpr hi₀⟩
+  have hle : ‖μ‖ * ∑ i : Fin d, ‖v i‖ ≤ B * ∑ j : Fin d, ‖v j‖ := calc
+    ‖μ‖ * ∑ i : Fin d, ‖v i‖ = ∑ i : Fin d, ‖(Ac.mulVec v) i‖ := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun i _ => by rw [heig, Pi.smul_apply, smul_eq_mul, norm_mul]
+    _ ≤ ∑ i : Fin d, ∑ j : Fin d, |M i j| * ‖v j‖ := Finset.sum_le_sum fun i _ => by
+      rw [Matrix.mulVec, dotProduct]
+      refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun j _ => ?_)
+      simp [Ac]
+    _ = ∑ j : Fin d, (∑ i : Fin d, |M i j|) * ‖v j‖ := by
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun j _ => (Finset.sum_mul ..).symm
+    _ ≤ ∑ j : Fin d, B * ‖v j‖ :=
+      Finset.sum_le_sum fun j _ => mul_le_mul_of_nonneg_right (hcol j) (norm_nonneg _)
+    _ = B * ∑ j : Fin d, ‖v j‖ := (Finset.mul_sum ..).symm
+  exact le_of_mul_le_mul_right hle hsum_pos
+
+/-- Semantic fast-clock check 3b: no `ContinuousTimeSystem` can exhibit unbounded transient
+Jacobian eigenvalues at any time `t ≥ 0` along its trajectory (`exists_jacobianL1Bound` bounds
+the column `ℓ₁` operator norm, and hence the entire complex Jacobian spectrum, uniformly for all
+`t ≥ 0`, blocking transient fast oscillators whose attractor Jacobian is `-I`). -/
+theorem no_system_with_unbounded_transient_spectralRate (D : UniformityDiscipline) :
+    ¬ ∃ S : ContinuousTimeSystem encBits encBool D,
+      ∀ w : List Bool, ∃ t : ℝ, 0 ≤ t ∧
+        ∃ μ ∈ spectrum ℂ
+          ((jacobianMatrix (evalField (S.field (S.shape w)) (S.params w))
+            (S.trajectory w t)).map (algebraMap ℝ ℂ)),
+          (w.length : ℝ) ≤ ‖μ‖ := by
+  rintro ⟨S, hrate⟩
+  obtain ⟨M, hM⟩ := S.exists_jacobianL1Bound
+  obtain ⟨n, hn⟩ := exists_nat_gt M
+  obtain ⟨t, ht, μ, hμ, hle⟩ := hrate (List.replicate n true)
+  rw [List.length_replicate] at hle
+  have hspec := norm_le_of_mem_spectrum_of_colSum_le (hM (List.replicate n true) t ht) hμ
+  linarith
 
 private theorem jacobian_gatedReadout_entry {d k : ℕ} {F : (Fin d → ℝ) → (Fin d → ℝ)}
     {x : Fin d → ℝ} (hDiff : DifferentiableAt ℝ F x) {rIdx zIdx : Fin d} (hrz : rIdx ≠ zIdx)
@@ -649,6 +1179,28 @@ private example (k : ℕ) :
     abs_of_nonneg hk0, abs_neg, abs_one]
 
 open Classical in
+private theorem not_vecBitComputableIn_AC0_parity_singleton (v : List Bool → List ℚ)
+    (hv : ∀ w : List Bool, v w = [if w ∈ Language.ofSlices parity then (1 : ℚ) else 0]) :
+    ¬ VecBitComputableIn (LogspaceUniformAC 0) encBits encRat v := by
+  intro hvec
+  have hlen0 : (encRat 0).length = 4 := by decide
+  have hlen1 : (encRat 1).length = 6 := by decide
+  obtain ⟨L, hL, hiff⟩ := hvec.exists_coordLenLang
+  let p : List Bool := [false] ++ List.replicate 8 true ++ [false]
+  refine not_mem_AC0_of_prefix_parity p (fun w => ?_) hL
+  have hp_eq : encVecBitQuery encBits (0, 4, w) = p ++ w := by
+    simp only [encVecBitQuery, encProd_apply, encUnary_apply, encBits_apply, delimit_replicate_true,
+      delimit_nil, p, show 2 * 4 = 8 from rfl, List.replicate_zero, List.append_assoc,
+      List.cons_append, List.nil_append]
+  rw [← hp_eq, hiff w 0 4]
+  simp only [hv w, List.length_singleton, Nat.zero_lt_one, exists_const, List.getElem_cons_zero]
+  by_cases hp : w ∈ Language.ofSlices parity
+  · simp only [hp, ↓reduceIte, hlen1, iff_true]
+    omega
+  · simp only [hp, ↓reduceIte, hlen0, iff_false]
+    omega
+
+open Classical in
 /-- Uniformity-collapse check for `CLOGAC0`: no `ac0Discipline` continuous-time system can load
 `Language.ofSlices parity` into its initial state `init w = [if w ∈ parity then 1 else 0]`
 (`ac0Discipline.initClass = LogspaceUniformAC 0` blocks `t = 0` `NC` precomputation). -/
@@ -657,38 +1209,42 @@ theorem no_ac0_system_with_parity_init :
       ∀ w : List Bool, List.ofFn (S.init w) =
         [if w ∈ Language.ofSlices parity then (1 : ℚ) else 0] := by
   rintro ⟨S, hinit⟩
-  have hlen0 : (encRatList [0]).length = 9 := by decide
-  have hlen1 : (encRatList [1]).length = 13 := by decide
-  have hAC0 : outputLenLanguage encBits encRatList (fun w => List.ofFn (S.init w)) ∈ AC0 :=
-    AC_zero ▸ LogspaceUniformDepthClass.subset_depthClass S.init_uniform.lenLang_mem
-  let p : List Bool := List.replicate 18 true ++ [false]
-  have hp_eq (w : List Bool) : encBitQuery encBits (9, w) = p ++ w := by
-    simp only [encBitQuery, encProd_apply, encUnary_apply, encBits_apply, delimit_replicate_true, p,
-      List.append_assoc, List.cons_append, List.nil_append]
-  apply parity_notMem_AC0
-  refine ConstDepth.of_substitute (Signature.Hom.id _) (N := fun n => p.length + n) (by fun_prop)
-    (fun n j => if hj : j.val < p.length then .inr p[j.val]
-      else .inl ⟨j.val - p.length, by omega⟩) (fun n x => ?_) hAC0
-  have hsub : List.ofFn (substitute (fun j : Fin (p.length + n) =>
-      if hj : j.val < p.length then .inr p[j.val] else .inl ⟨j.val - p.length, by omega⟩) x) =
-      p ++ List.ofFn x := by
-    refine List.ext_getElem (by simp) fun i hi1 hi2 => ?_
-    simp only [List.getElem_ofFn, substitute]
-    by_cases hip : i < p.length
-    · simp [hip, List.getElem_append_left]
-    · simp [hip, List.getElem_append_right (Nat.le_of_not_lt hip)]
-  rw [Bool.eq_iff_iff, Language.slice_eq_true_iff, Language.slice_eq_true_iff, hsub, ← hp_eq]
-  simp only [outputLenLanguage]
-  constructor
-  · intro hpar
-    refine ⟨List.ofFn x, 9, rfl, ?_⟩
-    rw [hinit, ite_eq_left hpar, hlen1]
-    omega
-  · rintro ⟨w, j, heq, hlt⟩
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((encBitQuery encBits).injective heq)
-    by_contra hnot
-    rw [hinit, ite_eq_right hnot, hlen0] at hlt
-    omega
+  exact not_vecBitComputableIn_AC0_parity_singleton (fun w => List.ofFn (S.init w)) hinit
+    S.init_uniform
+
+open Classical in
+/-- Uniformity-collapse check for `CLOG` initialization: no `nc1Discipline` continuous-time system
+can load `Language.ofSlices parity` into `init w` (`nc1Discipline.initClass = LogspaceUniformAC 0`
+keeps initialization strictly weaker than `NC¹`). -/
+theorem no_nc1_system_with_parity_init :
+    ¬ ∃ S : ContinuousTimeSystem encBits encBool nc1Discipline,
+      ∀ w : List Bool, List.ofFn (S.init w) =
+        [if w ∈ Language.ofSlices parity then (1 : ℚ) else 0] := by
+  rintro ⟨S, hinit⟩
+  exact not_vecBitComputableIn_AC0_parity_singleton (fun w => List.ofFn (S.init w)) hinit
+    S.init_uniform
+
+open Classical in
+/-- Uniformity-collapse check for `CLOG` parameters: no `nc1Discipline` continuous-time system can
+load `Language.ofSlices parity` into `params w` (`nc1Discipline.paramClass = LogspaceUniformAC 0`
+prevents parameter preprocessing from absorbing `LogspaceUniformNC 1` in zero normalized time). -/
+theorem no_nc1_system_with_parity_params :
+    ¬ ∃ S : ContinuousTimeSystem encBits encBool nc1Discipline,
+      ∀ w : List Bool, List.ofFn (S.params w) =
+        [if w ∈ Language.ofSlices parity then (1 : ℚ) else 0] := by
+  rintro ⟨S, hparams⟩
+  exact not_vecBitComputableIn_AC0_parity_singleton (fun w => List.ofFn (S.params w)) hparams
+    S.params_uniform
+
+open Classical in
+/-- Uniformity-collapse check for `CLOG` readout decoding: no `nc1Discipline` continuous-time
+system can compute `Language.ofSlices parity` inside `S.decode`
+(`nc1Discipline.paramClass = LogspaceUniformAC 0`). -/
+theorem no_nc1_system_with_parity_decode :
+    ¬ ∃ S : ContinuousTimeSystem encBits encBool nc1Discipline,
+      S.decode = indicator (Language.ofSlices parity) := by
+  rintro ⟨S, hdec⟩
+  exact not_bitComputableIn_AC0_parity (hdec ▸ S.decode_uniform)
 
 /-- Semantic coarse-radius check: no `ContinuousTimeSystem` can choose a coarse error radius
 `precision w ≥ 2 ^ w.length - 1 / 2` (`precision_lt_half` excludes coarse error radii `≥ 1 / 2`). -/
@@ -1757,13 +2313,16 @@ private theorem max_paramBound (a : MaxInstance) (c : Fin a.entries.length → �
   rw [abs_of_nonneg (hc0 _)]
   exact hcB _
 
-private theorem max_formula_depth :
-    nc1Discipline.HasFormulaDepth (fun m => maxVectorField (max m 1)) := by
-  have hac0 : ac0Discipline.HasFormulaDepth (fun m => maxVectorField (max m 1)) :=
-    let ⟨c, hc⟩ := hasFormulaDepth_ac0_maxVectorField
-    ⟨c, fun m i => hc (max m 1) i⟩
+private theorem max_formula_depth_ac0 :
+    ac0Discipline.HasFormulaDepth (fun m => maxVectorField (max m 1)) :=
+  let ⟨c, hc⟩ := hasFormulaDepth_ac0_maxVectorField
+  ⟨c, fun m i => hc (max m 1) i⟩
+
+private theorem max_formula_depth_cp :
+    cpDiscipline.HasFormulaDepth (fun m => maxVectorField (max m 1)) := by
   obtain ⟨p, hp, hlen⟩ := maxField_uniform.polyOutLen
-  exact hasFormulaDepth_nc1_of_ac0 hac0 ⟨p, hp, fun m => by simpa using hlen m⟩
+  exact hasFormulaDepth_cp_of_nc1
+    (hasFormulaDepth_nc1_of_ac0 max_formula_depth_ac0 ⟨p, hp, fun m => by simpa using hlen m⟩)
 
 private theorem max_init_mem_region (a : MaxInstance) (c : Fin a.entries.length → ℚ) :
     (fun _ : Fin a.entries.length => (((a.entries.length : ℚ)⁻¹ : ℚ) : ℝ)) ∈
@@ -1807,21 +2366,22 @@ private theorem indicator_hcLe (a : MaxInstance) :
   dsimp [maxIndicatorParams]; split_ifs <;> norm_num
 
 private noncomputable def mkMaxSystem {α β : Type} {encIn : α ↪ List Bool}
-    {encOut : β ↪ List Bool} (toMax : α → MaxInstance) (B : ℕ)
+    {encOut : β ↪ List Bool} {D : UniformityDiscipline} (toMax : α → MaxInstance) (B : ℕ)
     (paramsFn : ∀ a : α, Fin (toMax a).entries.length → ℚ)
     (hc1 : ∀ a i, (1 : ℚ) ≤ paramsFn a i)
     (hcB : ∀ a i, paramsFn a i ≤ (B : ℚ))
     (hcGap : ∀ a, ∀ j ≠ (toMax a).maxIdx, paramsFn a j + 1 ≤ paramsFn a (toMax a).maxIdx)
-    (hshape : BitComputableIn nc1Discipline.paramClass encIn encUnary
-      (fun a => (toMax a).entries.length))
-    (hparams : BitComputableIn nc1Discipline.paramClass encIn encRatList
-      (fun a => List.ofFn (paramsFn a)))
-    (hinit : BitComputableIn nc1Discipline.initClass encIn encRatList
+    (hfield : BitComputableIn D.fieldClass encUnary encFieldSpec
+      (fun m => ⟨max m 1, max m 1, maxVectorField (max m 1)⟩))
+    (hdepth : D.HasFormulaDepth (fun m => maxVectorField (max m 1)))
+    (hshape : BitComputableIn D.paramClass encIn encUnary (fun a => (toMax a).entries.length))
+    (hparams : VecBitComputableIn D.paramClass encIn encRat (fun a => List.ofFn (paramsFn a)))
+    (hinit : VecBitComputableIn D.initClass encIn encRat
       (fun a => List.ofFn fun _ : Fin (toMax a).entries.length =>
         (((toMax a).entries.length : ℚ))⁻¹))
     (ref : α) (decode : List Bool → β)
-    (hdec : BitComputableIn nc1Discipline.paramClass encBits encOut decode) :
-    ContinuousTimeSystem encIn encOut nc1Discipline where
+    (hdec : BitComputableIn D.paramClass encBits encOut decode) :
+    ContinuousTimeSystem encIn encOut D where
   shape := fun a => (toMax a).entries.length
   dim := fun m => max m 1
   dim_pos := fun m => Nat.lt_of_lt_of_le Nat.zero_lt_one (le_max_right m 1)
@@ -1850,8 +2410,8 @@ private noncomputable def mkMaxSystem {α β : Type} {encIn : α ↪ List Bool}
     funext a
     exact List.ext_getElem (by simp [max_length_eq (toMax a)]) fun _ _ _ => by
       simp only [List.getElem_ofFn, Fin.cast_mk]
-  field_uniform := maxField_uniform
-  formula_depth := max_formula_depth
+  field_uniform := hfield
+  formula_depth := hdepth
   init := fun a _ => (((toMax a).entries.length : ℚ))⁻¹
   init_uniform := by
     convert hinit using 1
@@ -1896,23 +2456,43 @@ private noncomputable def mkMaxSystem {α β : Type} {encIn : α ↪ List Bool}
   decode_uniform := hdec
   ref := ref
 
-private noncomputable def boundedMaxSystemCore (B : ℕ) (hB : 2 ≤ B) {β : Type}
+private noncomputable def fixedBoundedMaxSystemCore (B : ℕ) (hB : 2 ≤ B) {β : Type}
     {encOut : β ↪ List Bool} (decode : List Bool → β)
-    (hdec : BitComputableIn nc1Discipline.paramClass encBits encOut decode) :
-    ContinuousTimeSystem (encBoundedMaxInstance B) encOut nc1Discipline :=
+    (hdec : BitComputableIn ac0Discipline.paramClass encBits encOut decode) :
+    ContinuousTimeSystem (encFixedBoundedMaxInstance B) encOut ac0Discipline :=
   mkMaxSystem BoundedMaxInstance.toMaxInstance B (fun a => maxParams a.toMaxInstance)
     (fun a => maxParams_hc1 a.toMaxInstance)
-    (fun a j => by dsimp [maxParams]; exact_mod_cast a.le_bound j)
+    (fun a j => by
+      dsimp [maxParams]
+      exact_mod_cast a.le_bound j)
     (fun a => maxParams_hcGap a.toMaxInstance)
+    maxField_uniform_ac0 max_formula_depth_ac0
+    (fixedBoundedMaxShape_uniform B) (fixedBoundedMaxParams_uniform B)
+    (fixedBoundedMaxInit_uniform B)
+    ⟨maxRefInstance, fun i => by fin_cases i <;> simp [maxRefInstance] <;> omega⟩
+    decode hdec
+
+private noncomputable def boundedMaxSystemCore (B : ℕ) (hB : 2 ≤ B) {β : Type}
+    {encOut : β ↪ List Bool} (decode : List Bool → β)
+    (hdec : BitComputableIn cpDiscipline.paramClass encBits encOut decode) :
+    ContinuousTimeSystem (encBoundedMaxInstance B) encOut cpDiscipline :=
+  mkMaxSystem BoundedMaxInstance.toMaxInstance B (fun a => maxParams a.toMaxInstance)
+    (fun a => maxParams_hc1 a.toMaxInstance)
+    (fun a j => by
+      dsimp [maxParams]
+      exact_mod_cast a.le_bound j)
+    (fun a => maxParams_hcGap a.toMaxInstance)
+    maxField_uniform.of_nc1_to_nc max_formula_depth_cp
     (boundedMaxShape_uniform B) (boundedMaxParams_uniform B) (boundedMaxInit_uniform B)
     ⟨maxRefInstance, fun i => by fin_cases i <;> simp [maxRefInstance] <;> omega⟩
     decode hdec
 
 private noncomputable def maxSystemCore {β : Type} {encOut : β ↪ List Bool}
     (decode : List Bool → β)
-    (hdec : BitComputableIn nc1Discipline.paramClass encBits encOut decode) :
-    ContinuousTimeSystem encMaxInstance encOut nc1Discipline :=
+    (hdec : BitComputableIn cpDiscipline.paramClass encBits encOut decode) :
+    ContinuousTimeSystem encMaxInstance encOut cpDiscipline :=
   mkMaxSystem id 3 maxIndicatorParams indicator_hc1 indicator_hcLe indicator_hcGap
+    maxField_uniform.of_nc1_to_nc max_formula_depth_cp
     maxShape_uniform maxIndicatorParams_uniform maxInit_uniform maxRefInstance decode hdec
 
 private theorem maxZero_readout (a : MaxInstance) {n : ℕ} (hn : n = a.entries.length)
@@ -1921,7 +2501,7 @@ private theorem maxZero_readout (a : MaxInstance) {n : ℕ} (hn : n = a.entries.
       (fun i : Fin n => Pi.single (M := fun _ => ℝ) a.maxIdx (1 : ℝ) (Fin.cast hn i)) r) :
     (thresholdBits x).headD false = indicator maxZeroLang a := by
   subst hn
-  have h0 : 0 < a.entries.length := by have := a.two_le_length; omega
+  have h0 : 0 < a.entries.length := Nat.lt_of_lt_of_le (by decide : 0 < 2) a.two_le_length
   rw [Metric.mem_closedBall, dist_eq_norm] at hx
   have hr0 : 0 ≤ r := (norm_nonneg _).trans hx
   have hx0 := (pi_norm_le_iff_of_nonneg hr0).mp hx ⟨0, h0⟩
@@ -1941,13 +2521,13 @@ private theorem maxZero_readout (a : MaxInstance) {n : ℕ} (hn : n = a.entries.
     simp [indicator, maxZeroLang, hzero]
     linarith
 
-private theorem maxHead_uniform :
-    BitComputableIn nc1Discipline.paramClass encBits encBool (fun bs => bs.headD false) :=
-  (bitComputableIn_AC0_of_head encBool (fun bs => bs.headD false) fun _ _ h => by
-    simp [h]).of_ac0_to_nc1
+private theorem maxHead_uniform_ac0 :
+    BitComputableIn ac0Discipline.paramClass encBits encBool (fun bs => bs.headD false) :=
+  bitComputableIn_AC0_of_head encBool (fun bs => bs.headD false) fun _ _ h => by simp [h]
 
 private theorem max_normalizedHaltingTime_le {α β : Type} {encIn : α ↪ List Bool}
-    {encOut : β ↪ List Bool} (S : ContinuousTimeSystem encIn encOut nc1Discipline) (a : α)
+    {encOut : β ↪ List Bool} {D : UniformityDiscipline}
+    (S : ContinuousTimeSystem encIn encOut D) (a : α)
     (m : ℕ) (hm : 0 < m) (htau : S.refCharacteristicTime = 1)
     (hhalt : S.haltingTimeAt a ≤ Real.log (4 * (m : ℝ))) (hlen : m ≤ (encIn a).length) :
     S.normalizedHaltingTime a ≤ 1 * Real.log (((encIn a).length : ℝ) + 2) + Real.log 4 := by
@@ -1959,58 +2539,150 @@ private theorem max_normalizedHaltingTime_le {α β : Type} {encIn : α ↪ List
     Real.log_mul (by norm_num) hm_pos.ne'
   linarith
 
-private theorem mkMaxSystem_mem_FCLOG {α β : Type} {encIn : α ↪ List Bool}
-    {encOut : β ↪ List Bool} (S : ContinuousTimeSystem encIn encOut nc1Discipline)
+private theorem mkMaxSystem_mem_FCLOGAC0 {α β : Type} {encIn : α ↪ List Bool}
+    {encOut : β ↪ List Bool} (S : ContinuousTimeSystem encIn encOut ac0Discipline)
     (toMax : α → MaxInstance) (f : α → β) (htau : S.refCharacteristicTime = 1)
     (hread : ∀ a x, x ∈ Metric.closedBall (S.attractor a) (S.precision a + 1 / 8) →
       S.readout x = f a)
     (hhalt : ∀ a, S.haltingTimeAt a ≤ Real.log (4 * ((toMax a).entries.length : ℝ)))
     (hlen : ∀ a, (toMax a).entries.length ≤ (encIn a).length) :
-    f ∈ FCLOG encIn encOut :=
+    f ∈ FCLOGAC0 encIn encOut :=
   ⟨S, 1, Real.log 4, zero_le_one, Real.log_nonneg (by norm_num),
     ⟨1 / 8, by norm_num, hread⟩, fun a =>
     max_normalizedHaltingTime_le S a (toMax a).entries.length
-      (by have := (toMax a).two_le_length; omega) htau (hhalt a) (hlen a)⟩
+      (Nat.lt_of_lt_of_le (by decide : 0 < 2) (toMax a).two_le_length) htau (hhalt a) (hlen a)⟩
 
-/-- **Unconditional bounded-entry `MAX ∈ FCLOG`** ([BenHurSiegelmannFishman2002]):
+private theorem mkMaxSystem_mem_FCP {α β : Type} {encIn : α ↪ List Bool}
+    {encOut : β ↪ List Bool} (S : ContinuousTimeSystem encIn encOut cpDiscipline)
+    (toMax : α → MaxInstance) (f : α → β) (htau : S.refCharacteristicTime = 1)
+    (hread : ∀ a x, x ∈ Metric.closedBall (S.attractor a) (S.precision a + 1 / 8) →
+      S.readout x = f a)
+    (hhalt : ∀ a, S.haltingTimeAt a ≤ Real.log (4 * ((toMax a).entries.length : ℝ)))
+    (hlen : ∀ a, (toMax a).entries.length ≤ (encIn a).length) :
+    f ∈ FCP encIn encOut := by
+  refine Set.mem_iUnion.mpr ⟨1, S, 1, Real.log 4, zero_le_one, Real.log_nonneg (by norm_num),
+    ⟨1 / 8, by norm_num, hread⟩, fun a => ?_⟩
+  have h1 := max_normalizedHaltingTime_le S a (toMax a).entries.length
+    (Nat.lt_of_lt_of_le (by decide : 0 < 2) (toMax a).two_le_length) htau (hhalt a) (hlen a)
+  have hlog : Real.log (((encIn a).length : ℝ) + 2) ≤ (((encIn a).length : ℝ) + 1) ^ 1 := by
+    rw [pow_one]
+    have hpos : (0 : ℝ) < ((encIn a).length : ℝ) + 2 := by positivity
+    linarith [Real.log_le_sub_one_of_pos hpos]
+  linarith
+
+private theorem boundedMaxIndex_readout (B : ℕ) (a : BoundedMaxInstance B)
+    (x : Fin (max a.entries.length 1) → ℝ)
+    (hx : x ∈ Metric.closedBall
+      (fun i : Fin (max a.entries.length 1) =>
+        Pi.single (M := fun _ => ℝ) a.maxIdx (1 : ℝ) (Fin.cast (max_length_eq a.toMaxInstance) i))
+      (1 / 4 + 1 / 8)) :
+    maxReadout x = boundedMaxIndexFun B a :=
+  max_cast_readout a.toMaxInstance (max_length_eq a.toMaxInstance)
+    (by norm_num : (1 / 4 : ℝ) + 1 / 8 < 1 / 2) x hx
+
+private theorem boundedMaxZero_readout (B : ℕ) (a : BoundedMaxInstance B)
+    (x : Fin (max a.entries.length 1) → ℝ)
+    (hx : x ∈ Metric.closedBall
+      (fun i : Fin (max a.entries.length 1) =>
+        Pi.single (M := fun _ => ℝ) a.maxIdx (1 : ℝ) (Fin.cast (max_length_eq a.toMaxInstance) i))
+      (1 / 4 + 1 / 8)) :
+    (thresholdBits x).headD false = indicator (boundedMaxZeroLang B) a := by
+  have hind : indicator (boundedMaxZeroLang B) a = indicator maxZeroLang a.toMaxInstance := by
+    by_cases h : a.maxIdx.val = 0 <;> simp [indicator, boundedMaxZeroLang, maxZeroLang, h]
+  exact (maxZero_readout a.toMaxInstance (max_length_eq a.toMaxInstance)
+    (by norm_num : (1 / 4 : ℝ) + 1 / 8 < 1 / 2) x hx).trans hind.symm
+
+private theorem boundedMax_haltingTime_le (B : ℕ) (a : BoundedMaxInstance B) :
+    haltingTime
+      (fun t i => maxTrajectory (maxParams a.toMaxInstance) t
+        (Fin.cast (max_length_eq a.toMaxInstance) i))
+      (Metric.closedBall
+        (fun i : Fin (max a.entries.length 1) =>
+          Pi.single (M := fun _ => ℝ) a.maxIdx (1 : ℝ)
+            (Fin.cast (max_length_eq a.toMaxInstance) i))
+        (1 / 4)) ≤
+      Real.log (4 * (a.entries.length : ℝ)) :=
+  max_cast_haltingTime a.toMaxInstance (maxParams a.toMaxInstance)
+    (maxParams_hcGap a.toMaxInstance) (max_length_eq a.toMaxInstance)
+
+private theorem length_le_encFixedBoundedMaxInstance (B : ℕ)
+    (a : BoundedMaxInstance B) : a.entries.length ≤ (encFixedBoundedMaxInstance B a).length := by
+  have hB : 2 ≤ B := a.two_le_bound
+  rw [length_encFixedBoundedMaxInstance]
+  exact Nat.le_mul_of_pos_right _ (Nat.size_pos.mpr (by omega))
+
+/-- **Unconditional fixed-width bounded-entry `MAX ∈ FCLOGAC0`** ([BenHurSiegelmannFishman2002]):
 for every integer bound `B ≥ 2`, `boundedMaxIndexFun B` lies in
-`FCLOG (encBoundedMaxInstance B) encNat`, feeding raw input entries `a.entries` directly into the
-replicator ODE with all dynamical, attraction, spectral, readout, `Θ(log m)` halting-time, and
-`LogspaceUniformNC 1` circuit obligations proved unconditionally. -/
-theorem boundedMaxIndex_mem_FCLOG (B : ℕ) (hB : 2 ≤ B) :
-    boundedMaxIndexFun B ∈ FCLOG (encBoundedMaxInstance B) encNat :=
-  mkMaxSystem_mem_FCLOG (boundedMaxSystemCore B hB (fun bs => bs.findIdx id) maxDecode_uniform)
+`FCLOGAC0 (encFixedBoundedMaxInstance B) encNat`, feeding raw input entries `a.entries` directly
+into the replicator ODE with `LogspaceUniformAC 0` preprocessing and zero argmax precomputation. -/
+theorem boundedMaxIndex_mem_FCLOGAC0 (B : ℕ) (hB : 2 ≤ B) :
+    boundedMaxIndexFun B ∈ FCLOGAC0 (encFixedBoundedMaxInstance B) encNat :=
+  mkMaxSystem_mem_FCLOGAC0
+    (fixedBoundedMaxSystemCore B hB (fun bs => bs.findIdx id) maxDecode_uniform)
     BoundedMaxInstance.toMaxInstance (boundedMaxIndexFun B) characteristicTime_maxRefJacobian
-    (fun a x hx => max_cast_readout a.toMaxInstance (max_length_eq a.toMaxInstance)
-      (by norm_num : (1 / 4 : ℝ) + 1 / 8 < 1 / 2) x hx)
-    (fun a => max_cast_haltingTime a.toMaxInstance (maxParams a.toMaxInstance)
-      (maxParams_hcGap a.toMaxInstance) (max_length_eq a.toMaxInstance))
-    (fun a => Turing.MultiTapeTM.length_le_length_encList encIntBin a.entries)
+    (boundedMaxIndex_readout B) (boundedMax_haltingTime_le B)
+    (length_le_encFixedBoundedMaxInstance B)
 
-/-- **Unconditional bounded-entry decision `MAX ∈ CLOG`**: testing whether the unique maximum of
-a `BoundedMaxInstance B` (`B ≥ 2`) sits at index `0` lies in `CLOG (encBoundedMaxInstance B)`. -/
-theorem boundedMaxZeroLang_mem_CLOG (B : ℕ) (hB : 2 ≤ B) :
-    boundedMaxZeroLang B ∈ CLOG (encBoundedMaxInstance B) :=
-  mkMaxSystem_mem_FCLOG (boundedMaxSystemCore B hB (fun bs => bs.headD false) maxHead_uniform)
+/-- **Unconditional fixed-width bounded-entry decision `MAX ∈ CLOGAC0`**: testing whether the
+unique maximum of a `BoundedMaxInstance B` (`B ≥ 2`) sits at index `0` lies in
+`CLOGAC0 (encFixedBoundedMaxInstance B)`. -/
+theorem boundedMaxZeroLang_mem_CLOGAC0 (B : ℕ) (hB : 2 ≤ B) :
+    boundedMaxZeroLang B ∈ CLOGAC0 (encFixedBoundedMaxInstance B) :=
+  mkMaxSystem_mem_FCLOGAC0
+    (fixedBoundedMaxSystemCore B hB (fun bs => bs.headD false) maxHead_uniform_ac0)
     BoundedMaxInstance.toMaxInstance (indicator (boundedMaxZeroLang B))
-    characteristicTime_maxRefJacobian
-    (fun a x hx => by
-      have hind : indicator (boundedMaxZeroLang B) a = indicator maxZeroLang a.toMaxInstance := by
-        by_cases h : a.maxIdx.val = 0 <;> simp [indicator, boundedMaxZeroLang, maxZeroLang, h]
-      exact (maxZero_readout a.toMaxInstance (max_length_eq a.toMaxInstance)
-        (by norm_num : (1 / 4 : ℝ) + 1 / 8 < 1 / 2) x hx).trans hind.symm)
-    (fun a => max_cast_haltingTime a.toMaxInstance (maxParams a.toMaxInstance)
-      (maxParams_hcGap a.toMaxInstance) (max_length_eq a.toMaxInstance))
+    characteristicTime_maxRefJacobian (boundedMaxZero_readout B) (boundedMax_haltingTime_le B)
+    (length_le_encFixedBoundedMaxInstance B)
+
+/-- **Unconditional fixed-width bounded-entry `MAX ∈ FCLOG`** ([BenHurSiegelmannFishman2002]):
+for every `B ≥ 2`, `boundedMaxIndexFun B` lies in `FCLOG (encFixedBoundedMaxInstance B) encNat`
+via `FCLOGAC0_subset_FCLOG`. -/
+theorem boundedMaxIndex_mem_FCLOG (B : ℕ) (hB : 2 ≤ B) :
+    boundedMaxIndexFun B ∈ FCLOG (encFixedBoundedMaxInstance B) encNat :=
+  FCLOGAC0_subset_FCLOG (boundedMaxIndex_mem_FCLOGAC0 B hB)
+
+/-- **Unconditional fixed-width bounded-entry decision `MAX ∈ CLOG`**: testing whether the unique
+maximum sits at index `0` lies in `CLOG (encFixedBoundedMaxInstance B)`. -/
+theorem boundedMaxZeroLang_mem_CLOG (B : ℕ) (hB : 2 ≤ B) :
+    boundedMaxZeroLang B ∈ CLOG (encFixedBoundedMaxInstance B) :=
+  CLOGAC0_subset_CLOG (boundedMaxZeroLang_mem_CLOGAC0 B hB)
+
+/-- **Unconditional variable-length bounded-entry `MAX ∈ FCP`**: over the variable-length
+delimited encoding `encBoundedMaxInstance B` (`B ≥ 2`), feeding raw input entries `a.entries`
+directly into the replicator ODE with `TC⁰ ⊆ NC¹ ⊆ NC` preprocessing places
+`boundedMaxIndexFun B` unconditionally in `FCP (encBoundedMaxInstance B) encNat`. -/
+theorem boundedMaxIndex_mem_FCP (B : ℕ) (hB : 2 ≤ B) :
+    boundedMaxIndexFun B ∈ FCP (encBoundedMaxInstance B) encNat :=
+  mkMaxSystem_mem_FCP
+    (boundedMaxSystemCore B hB (fun bs => bs.findIdx id)
+      maxDecode_uniform.of_ac0_to_nc1.of_nc1_to_nc)
+    BoundedMaxInstance.toMaxInstance (boundedMaxIndexFun B) characteristicTime_maxRefJacobian
+    (boundedMaxIndex_readout B) (boundedMax_haltingTime_le B)
     (fun a => Turing.MultiTapeTM.length_le_length_encList encIntBin a.entries)
 
-/-- **Unconditional general `MAX ∈ FCLOG`** ([BenHurSiegelmannFishman2002]):
-for arbitrary-bit-width positive integer lists `MaxInstance`, precomputing the unique-maximum
-indicator into `{2, 3}` in `nc1Discipline.paramClass = LogspaceUniformNC 1`
-(`maxIndicatorParams`) keeps parameter, speed, and spectral bounds `≤ 3` (`τ_ref = 1`,
-halting time `O(log (L + 2))`) and places `maxIndexFun` unconditionally in
-`FCLOG encMaxInstance encNat`. -/
-theorem maxIndex_mem_FCLOG : maxIndexFun ∈ FCLOG encMaxInstance encNat :=
-  mkMaxSystem_mem_FCLOG (maxSystemCore (fun bs => bs.findIdx id) maxDecode_uniform)
+private theorem mem_CP_of_indicator_mem_FCP {α : Type} {enc : α ↪ List Bool} {A : Set α}
+    (h : indicator A ∈ FCP enc encBool) : A ∈ CP enc := by
+  obtain ⟨k, hk⟩ := Set.mem_iUnion.mp h
+  exact Set.mem_iUnion.mpr ⟨k, hk⟩
+
+/-- **Unconditional variable-length bounded-entry decision `MAX ∈ CP`**. -/
+theorem boundedMaxZeroLang_mem_CP (B : ℕ) (hB : 2 ≤ B) :
+    boundedMaxZeroLang B ∈ CP (encBoundedMaxInstance B) :=
+  mem_CP_of_indicator_mem_FCP <| mkMaxSystem_mem_FCP
+    (boundedMaxSystemCore B hB (fun bs => bs.headD false)
+      maxHead_uniform_ac0.of_ac0_to_nc1.of_nc1_to_nc)
+    BoundedMaxInstance.toMaxInstance (indicator (boundedMaxZeroLang B))
+    characteristicTime_maxRefJacobian (boundedMaxZero_readout B) (boundedMax_haltingTime_le B)
+    (fun a => Turing.MultiTapeTM.length_le_length_encList encIntBin a.entries)
+
+/-- **Unconditional arbitrary-bit-width `MAX ∈ FCP`**: for variable-length positive integer lists
+`MaxInstance`, precomputing the `{2, 3}` unique-maximum indicator in
+`cpDiscipline.paramClass = LogspaceUniformNCAll` (`maxIndicatorParams`) keeps parameter, speed,
+and spectral bounds `≤ 3` (`τ_ref = 1`, halting time `O(log (L + 2))`) and places `maxIndexFun`
+unconditionally in `FCP encMaxInstance encNat`. -/
+theorem maxIndex_mem_FCP : maxIndexFun ∈ FCP encMaxInstance encNat :=
+  mkMaxSystem_mem_FCP
+    (maxSystemCore (fun bs => bs.findIdx id) maxDecode_uniform.of_ac0_to_nc1.of_nc1_to_nc)
     id maxIndexFun characteristicTime_maxRefIndicatorJacobian
     (fun a x hx => max_cast_readout a (max_length_eq a)
       (by norm_num : (1 / 4 : ℝ) + 1 / 8 < 1 / 2) x hx)
@@ -2018,12 +2690,13 @@ theorem maxIndex_mem_FCLOG : maxIndexFun ∈ FCLOG encMaxInstance encNat :=
       (max_length_eq a))
     (fun a => Turing.MultiTapeTM.length_le_length_encList encIntBin a.entries)
 
-/-- **Unconditional general decision `MAX ∈ CLOG`** ([BenHurSiegelmannFishman2002]):
-deciding whether the unique maximum of an arbitrary-bit-width `MaxInstance` sits at index `0`
-(`maxZeroLang`) lies unconditionally in `CLOG encMaxInstance`, precomputing the `{2, 3}`
-unique-maximum indicator in `nc1Discipline.paramClass = LogspaceUniformNC 1`. -/
-theorem maxZeroLang_mem_CLOG : maxZeroLang ∈ CLOG encMaxInstance :=
-  mkMaxSystem_mem_FCLOG (maxSystemCore (fun bs => bs.headD false) maxHead_uniform)
+/-- **Unconditional arbitrary-bit-width decision `MAX ∈ CP`**: deciding whether the unique maximum
+of a `MaxInstance` sits at index `0` (`maxZeroLang`) lies unconditionally in `CP encMaxInstance`,
+precomputing the `{2, 3}` unique-maximum indicator in
+`cpDiscipline.paramClass = LogspaceUniformNCAll`. -/
+theorem maxZeroLang_mem_CP : maxZeroLang ∈ CP encMaxInstance :=
+  mem_CP_of_indicator_mem_FCP <| mkMaxSystem_mem_FCP
+    (maxSystemCore (fun bs => bs.headD false) maxHead_uniform_ac0.of_ac0_to_nc1.of_nc1_to_nc)
     id (indicator maxZeroLang) characteristicTime_maxRefIndicatorJacobian
     (fun a x hx => maxZero_readout a (max_length_eq a)
       (by norm_num : (1 / 4 : ℝ) + 1 / 8 < 1 / 2) x hx)

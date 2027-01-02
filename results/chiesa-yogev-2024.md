@@ -6,21 +6,15 @@ Snapshot originally verified against `origin/main` commit `979cf21b13b7668c4f636
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 202 | 162 | 6 | 45 | 0 | 111 | 40 | 3.7% | 3.0% | 19.8% |
-| Theorem | 29 | 29 | 0 | 11 | 0 | 18 | 0 | 0.0% | 0.0% | 0.0% |
-| Lemma | 202 | 94 | 7 | 16 | 0 | 71 | 108 | 7.4% | 3.5% | 53.5% |
-| Exercise | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | — | — |
-| **Total** | **433** | **285** | **13** | **72** | **0** | **200** | **148** | **4.6%** | **3.0%** | **34.2%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=chiesa-yogev) · latest site build
 
 ### Rationale for non-reusable items
 
-Of the 433 numbered environments across Chapters 1–33, **148 (34.2%)** are classified as **Not reusable** and excluded from the formalizable denominator (285 items). Every excluded item falls into one of three concrete categories:
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
-1. **Expository and engineering remarks (64 items, all numbered `Remark C.S.I`):** The book assigns sequential theorem-counter numbers to prose commentary on hardware/MPC realizations (Remark 2.4.1), practical deployment parameter choices (Remark 6.1.3), memory/recomputation implementation tradeoffs (Remarks 17.2.3, 18.1.4–18.1.5, 18.5.5, 32.4.9), convention notes, and informal sketches of variants. None state standalone formal theorems.
-2. **Proof-internal local notations, intermediate calculation claims, and one-off reduction wrappers (77 items):** Especially in Chapter 30 (39 numbered local definitions and claims `30.4.5`–`30.4.18` and `30.5.5`–`30.5.29` defining temporary random variables `Z_{i,ρ,ζ}`, `Y_{j,rnd}`, `B_j` inside the proofs of Lemmas 30.4.2 and 30.5.2), plus single-proof hybrid claims (e.g., Claims 6.2.3, 15.2.5, 15.2.8–15.2.9, 17.3.2, 18.5.4, 18.7.2, 21.2.3, 25.2.4, 29.2.3, 31.2.2, 31.3.3) and private adversary-reduction wrappers (e.g., Constructions 9.3.3, 10.2.3, 14.3.2, 15.2.6, 25.2.3, 32.8.4). Under `policy/taste.md`, these belong as `private` steps inside their parent theorem's proof rather than public library API.
-3. **Elementary background review already in Mathlib (7 items in Chapter 1):** Law of total probability (1.2.1), finite inclusion–exclusion and union bound (1.2.2–1.2.3), arithmetic and geometric progression sums (1.4.2–1.4.3), `ab ≤ ((a+b)/2)²` (1.4.4), and a one-off adjacent-product identity (1.4.5). Duplicating Mathlib fundamentals would violate the library's no-duplicate policy; substantive Chapter 1 probability tools actually formalized in `CslibFrontier`/`Cslib` (Chernoff, McDiarmid, sub-Gaussian, statistical distance, collision probability) remain in the formalizable set.
+1. **Expository and engineering remarks (all numbered `Remark C.S.I`):** The book assigns sequential theorem-counter numbers to prose commentary on hardware/MPC realizations (Remark 2.4.1), practical deployment parameter choices (Remark 6.1.3), memory/recomputation implementation tradeoffs (Remarks 17.2.3, 18.1.4–18.1.5, 18.5.5, 32.4.9), convention notes, and informal sketches of variants. None state standalone formal theorems.
+2. **Proof-internal local notations, intermediate calculation claims, and one-off reduction wrappers:** Especially in Chapter 30 (the local definitions and claims `30.4.5`–`30.4.18` and `30.5.5`–`30.5.29` defining temporary random variables `Z_{i,ρ,ζ}`, `Y_{j,rnd}`, `B_j` inside the proofs of Lemmas 30.4.2 and 30.5.2), plus single-proof hybrid claims (e.g., Claims 6.2.3, 15.2.5, 15.2.8–15.2.9, 17.3.2, 18.5.4, 18.7.2, 21.2.3, 25.2.4, 29.2.3, 31.2.2, 31.3.3) and private adversary-reduction wrappers (e.g., Constructions 9.3.3, 10.2.3, 14.3.2, 15.2.6, 25.2.3, 32.8.4). Under `policy/taste.md`, these belong as `private` steps inside their parent theorem's proof rather than public library API.
+3. **Elementary background review already in Mathlib:** Law of total probability (1.2.1), finite inclusion–exclusion and union bound (1.2.2–1.2.3), arithmetic and geometric progression sums (1.4.2–1.4.3), `ab ≤ ((a+b)/2)²` (1.4.4), and a one-off adjacent-product identity (1.4.5). Duplicating Mathlib fundamentals would violate the library's no-duplicate policy; substantive Chapter 1 probability tools actually formalized in `CslibFrontier`/`Cslib` (Chernoff, McDiarmid, sub-Gaussian, statistical distance, collision probability) remain in the formalizable set.
 
 ### Highlights of current `origin/main` coverage
 

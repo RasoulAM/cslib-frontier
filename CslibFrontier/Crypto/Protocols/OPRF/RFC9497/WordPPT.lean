@@ -37,17 +37,19 @@ Sections 2.1, 2.2.1-2.2.2, 3.1, 3.2, and 3.3.1-3.3.3) over a `DecodablePrimeOrde
   nonzero server-key validation (`sk % F.order d ≠ 0`), and nonzero blinding-scalar inversion
   guards, with exact end-to-end word correctness (`wordUnblind_wordBlindEvaluate_wordBlind`).
 * **POPRF tweaked keys and evaluation (`wordPoprfTweakedKey`, `wordPoprfTweakedPK`,
-  `wordPoprfBlindEvaluate`):** computes `(sk + h3) % q`, `pk + h3 • g`, and
-  `(sk + h3)⁻¹ • blinded` with explicit zero-key (`sk % F.order d = 0`), zero-tweak
-  (`(sk + h3) % q = 0`), and identity-element abort guards (`none`), proved algebraically faithful
-  (`wordUnblind_wordPoprfBlindEvaluate_wordBlind`).
-* **Batched Chaum–Pedersen DLEQ word operations (`wordComputeComposites`, `wordDleqCommit`,
+  `wordPoprfBlindEvaluate`):** computes `(sk + h3) % q`, `pk + h3 • g` (returning
+  `Option (List Bool)` after validating both `pkWord` and the tweaked public key with
+  `wordCheckNonzero`), and `(sk + h3)⁻¹ • blinded` with explicit zero-key (`sk % F.order d = 0`),
+  zero-tweak (`(sk + h3) % q = 0`), and identity-element abort guards (`none`), proved
+  algebraically faithful (`wordUnblind_wordPoprfBlindEvaluate_wordBlind`).
+* **Batched Chaum-Pedersen DLEQ word operations (`wordComputeComposites`, `wordDleqCommit`,
   `wordDleqRespond`, `wordDleqReconstruct`, `wordDleqVerify`, `wordDleqSimulate`):** computes
   composites `(M, Z) = (∑ d_i • C_i, ∑ d_i • D_i)` via `PrimeOrderGroupFamily.groupMsmWord` with
   length and group-membership validation (unconditionally `ComputableInPolyTime` on arbitrary
   inputs), and layers RFC 9497's subtraction sign convention (`s = r - c * sk`, corresponding to
-  challenge negation `-c`), `F.isElem`-gated `Option` outputs, `enc_structure` records, and binary
-  `ℕ` scalars on top of the existing Chaum–Pedersen protocol in
+  challenge negation `-c`), canonical scalar bounds (`c < F.order d`, `s < F.order d` in
+  `wordDleqReconstruct` and `wordDleqVerify`), `F.isElem`-gated `Option` outputs, `enc_structure`
+  records, and binary `ℕ` scalars on top of the existing Chaum-Pedersen protocol in
   `CslibFrontier.Crypto.Computational.ChaumPedersenProtocol` and
   `CslibFrontier.Crypto.Computational.ChaumPedersenProtocol.Verifier`. On canonical encodings,
   explicit bridge lemmas connect `wordDleqCommit`, `wordDleqRespond`, `wordDleqVerify`, and
@@ -108,7 +110,9 @@ are tracked separately under `#17987`.
   `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.computableInPolyTime_wordBlindEvaluate`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.computableInPolyTime_wordUnblind`:
   algebraic faithfulness and efficiency certificates for `OPRF`/`VOPRF` word operations.
-* `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.wordPoprfTweakedPK_smul_generator`,
+* `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.wordPoprfTweakedPK_eq_none_iff`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.wordPoprfTweakedPK_smul_generator`,
+  `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.wordCheckNonzero_of_wordPoprfTweakedPK_eq_some`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.wordPoprfBlindEvaluate_encode`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.wordUnblind_wordPoprfBlindEvaluate_wordBlind`,
   `Cslib.Crypto.Protocols.OPRF.RFC9497.WordPPT.computableInPolyTime_wordPoprfTweakedKey`,
@@ -429,54 +433,98 @@ theorem computableInPolyTime_wordPoprfTweakedKey {F : PrimeOrderGroupFamily}
   polytime [wordPoprfTweakedKey]
 
 /-- Word-level RFC 9497 `POPRF` (`mode = 0x02`) tweaked public key `pkWord + h3 • g`
-(IRTF RFC 9497, Sections 3.1 and 3.3.3). -/
-@[expose] def wordPoprfTweakedPK (F : PrimeOrderGroupFamily) (d : F.Desc)
-    (pkWord : List Bool) (h3 : ℕ) : List Bool :=
-  F.add (d, pkWord, F.smul (d, h3, F.encode d (F.generator d)))
+(IRTF RFC 9497, Sections 2.1, 3.1, and 3.3.3): validate `pkWord` with `wordCheckNonzero`, compute
+`tpk = pkWord + h3 • g`, and return `some tpk` when `wordCheckNonzero F d tpk` holds, or `none` if
+`pkWord` is invalid or identity or if the tweaked public key is the group identity (zero-tweak
+abort). -/
+@[expose] def wordPoprfTweakedPK (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (pkWord : List Bool) (h3 : ℕ) : Option (List Bool) :=
+  if wordCheckNonzero F d pkWord then
+    let tpk := F.add (d, pkWord, F.smul (d, h3, F.encode d (F.generator d)))
+    if wordCheckNonzero F d tpk then
+      some tpk
+    else
+      none
+  else
+    none
 
-/-- On an encoded public key `F.encode d pk`, `wordPoprfTweakedPK` encodes
-`pk + (h3 : ZMod (F.order d)) • F.generator d`. -/
+/-- `wordPoprfTweakedPK` returns `none` if and only if `pkWord` fails `wordCheckNonzero` or the
+tweaked public key `pkWord + h3 • g` fails `wordCheckNonzero`. -/
+@[simp]
+theorem wordPoprfTweakedPK_eq_none_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (pkWord : List Bool) (h3 : ℕ) :
+    wordPoprfTweakedPK F d pkWord h3 = none ↔
+      wordCheckNonzero F d pkWord = false ∨
+        wordCheckNonzero F d
+          (F.add (d, pkWord, F.smul (d, h3, F.encode d (F.generator d)))) = false := by
+  unfold wordPoprfTweakedPK
+  cases hpk : wordCheckNonzero F d pkWord <;>
+    cases htpk : wordCheckNonzero F d
+      (F.add (d, pkWord, F.smul (d, h3, F.encode d (F.generator d)))) <;>
+    simp [htpk]
+
+/-- On a canonically encoded public key `F.encode d pk`, `wordPoprfTweakedPK` returns `none` when
+`pk = 0` or `pk + (h3 : ZMod (F.order d)) • F.generator d = 0`, and otherwise returns
+`some (F.encode d (pk + (h3 : ZMod (F.order d)) • F.generator d))`. -/
 @[simp, scoped grind =]
-theorem wordPoprfTweakedPK_encode (F : PrimeOrderGroupFamily) (d : F.Desc)
+theorem wordPoprfTweakedPK_encode (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pk : F.Carrier d) (h3 : ℕ) :
     wordPoprfTweakedPK F d (F.encode d pk) h3 =
-      F.encode d (pk + (h3 : ZMod (F.order d)) • F.generator d) := by
-  simp only [wordPoprfTweakedPK, F.smul_encode, F.add_encode]
+      if pk = 0 ∨ pk + (h3 : ZMod (F.order d)) • F.generator d = 0 then none
+      else some (F.encode d (pk + (h3 : ZMod (F.order d)) • F.generator d)) := by
+  by_cases hpk : pk = 0
+  · simp [wordPoprfTweakedPK, hpk]
+  · by_cases htpk : pk + (h3 : ZMod (F.order d)) • F.generator d = 0 <;>
+      simp [wordPoprfTweakedPK, hpk, F.smul_encode, F.add_encode, htpk]
 
-/-- On an honest public key `pk = sk • g`, `wordPoprfTweakedPK` matches the tweaked secret key
-`wordPoprfTweakedKey F d sk h3 • g`. -/
-theorem wordPoprfTweakedPK_smul_generator (F : PrimeOrderGroupFamily) (d : F.Desc)
+/-- On an honest public key `pk = sk • g`, `wordPoprfTweakedPK` returns `none` when
+`(sk : ZMod (F.order d)) = 0` or `wordPoprfTweakedKey F d sk h3 = 0`, and otherwise returns
+`some (F.encode d (wordPoprfTweakedKey F d sk h3 • g))`. -/
+theorem wordPoprfTweakedPK_smul_generator (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (sk h3 : ℕ) :
     wordPoprfTweakedPK F d (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) h3 =
-      F.encode d (((wordPoprfTweakedKey F d sk h3 : ℕ) : ZMod (F.order d)) • F.generator d) := by
-  rw [wordPoprfTweakedPK_encode, wordPoprfTweakedKey_cast, add_smul]
-
-/-- For an honest public key `pk = sk • g`, `wordCheckNonzero` accepts `wordPoprfTweakedPK` if and
-only if the server's `wordPoprfTweakedKey` is nonzero. -/
-theorem wordCheckNonzero_wordPoprfTweakedPK_smul_generator (F : DecodablePrimeOrderGroupFamily)
-    (d : F.Desc) (sk h3 : ℕ) :
-    wordCheckNonzero F d
-        (wordPoprfTweakedPK F.toPrimeOrderGroupFamily d
-          (F.encode d ((sk : ZMod (F.order d)) • F.generator d)) h3) =
-      decide (wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3 ≠ 0) := by
-  rw [wordPoprfTweakedPK_smul_generator, wordCheckNonzero_encode]
+      if (sk : ZMod (F.order d)) = 0 ∨
+          wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3 = 0 then none
+      else some (F.encode d
+        (((wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3 : ℕ) : ZMod (F.order d)) •
+          F.generator d)) := by
   have hlt := wordPoprfTweakedKey_lt F.toPrimeOrderGroupFamily d sk h3
-  have hiff :
+  have hsk_iff :
+      (sk : ZMod (F.order d)) • F.generator d = 0 ↔ (sk : ZMod (F.order d)) = 0 := by
+    rw [smul_eq_zero, or_iff_left (F.generator_ne_zero d)]
+  have htk_iff :
       ((wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3 : ℕ) : ZMod (F.order d)) •
-          F.generator d ≠ 0 ↔
-        wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3 ≠ 0 := by
-    rw [ne_eq, ne_eq, smul_eq_zero, or_iff_left (F.generator_ne_zero d),
+          F.generator d = 0 ↔
+        wordPoprfTweakedKey F.toPrimeOrderGroupFamily d sk h3 = 0 := by
+    rw [smul_eq_zero, or_iff_left (F.generator_ne_zero d),
       ZMod.natCast_eq_zero_iff, Nat.dvd_iff_mod_eq_zero, Nat.mod_eq_of_lt hlt]
-  simp only [hiff]
+  simp only [wordPoprfTweakedPK_encode, ← add_smul, ← wordPoprfTweakedKey_cast, hsk_iff, htk_iff]
+
+/-- Whenever `wordPoprfTweakedPK` succeeds with `some tpk`, both `pkWord` and `tpk` pass
+`wordCheckNonzero`. -/
+theorem wordCheckNonzero_of_wordPoprfTweakedPK_eq_some {F : DecodablePrimeOrderGroupFamily}
+    {d : F.Desc} {pkWord tpk : List Bool} {h3 : ℕ}
+    (h : wordPoprfTweakedPK F d pkWord h3 = some tpk) :
+    wordCheckNonzero F d pkWord = true ∧ wordCheckNonzero F d tpk = true := by
+  unfold wordPoprfTweakedPK at h
+  cases hpk : wordCheckNonzero F d pkWord
+  · simp [hpk] at h
+  · simp only [hpk, ↓reduceIte] at h
+    cases htpk : wordCheckNonzero F d
+        (F.add (d, pkWord, F.smul (d, h3, F.encode d (F.generator d))))
+    · simp [htpk] at h
+    · simp only [htpk, ↓reduceIte, Option.some.injEq] at h
+      exact ⟨rfl, h ▸ htpk⟩
 
 /-- `wordPoprfTweakedPK` is uniformly computable in polynomial time. -/
 @[fun_prop]
-theorem computableInPolyTime_wordPoprfTweakedPK {F : PrimeOrderGroupFamily}
+theorem computableInPolyTime_wordPoprfTweakedPK {F : DecodablePrimeOrderGroupFamily}
     {γ : Type} {encIn : γ ↪ List Bool} {d : γ → F.Desc} {pkWord : γ → List Bool} {h3 : γ → ℕ}
     (hd : ComputableInPolyTime d encIn F.encDesc)
     (hpk : ComputableInPolyTime pkWord encIn encBits)
     (hh3 : ComputableInPolyTime h3 encIn encNat) :
-    ComputableInPolyTime (fun a => wordPoprfTweakedPK F (d a) (pkWord a) (h3 a)) encIn encBits := by
+    ComputableInPolyTime (fun a => wordPoprfTweakedPK F (d a) (pkWord a) (h3 a))
+      encIn (encOption encBits) := by
   polytime [wordPoprfTweakedPK]
 
 /-- Word-level RFC 9497 `POPRF.BlindEvaluate` (`mode = 0x02`; IRTF RFC 9497, Sections 2.1, 3.1,
@@ -633,39 +681,39 @@ enc_structure encWordDleqSimTranscript : WordDleqSimTranscript where
   commitment : encWordDleqCommitment, response : encNat
 
 /-- Word-level RFC 9497 `ComputeComposites`: given composite weights `coeffs`, base element words
-`cs`, and evaluated element words `ds`, verify that all three lists have equal length and that
+`cs`, and evaluated element words `ds`, check that all three lists have equal positive length and
 every word in `cs` and `ds` passes `F.isElem`, returning `some ⟨∑ d_i • C_i, ∑ d_i • D_i⟩` via
-`PrimeOrderGroupFamily.groupMsmWord`, or `none` on length mismatch or invalid group words
+`PrimeOrderGroupFamily.groupMsmWord`, or `none` on empty, mismatched, or invalid lists
 (IRTF RFC 9497, Sections 2.2.1-2.2.2). -/
 @[expose] def wordComputeComposites (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (coeffs : List ℕ) (cs ds : List (List Bool)) : Option WordCompositePair :=
-  if decide (coeffs.length = cs.length ∧ cs.length = ds.length) &&
+  if decide (0 < cs.length ∧ coeffs.length = cs.length ∧ cs.length = ds.length) &&
       cs.all (fun w => F.isElem (d, w)) && ds.all (fun w => F.isElem (d, w)) then
     some ⟨F.toPrimeOrderGroupFamily.groupMsmWord d coeffs cs,
           F.toPrimeOrderGroupFamily.groupMsmWord d coeffs ds⟩
   else
     none
 
-/-- `wordComputeComposites` returns `none` if and only if the list lengths do not match or some
-word in `cs` or `ds` fails `F.isElem`. -/
+/-- `wordComputeComposites` returns `none` iff the lists are empty, differ in length, or a word
+in `cs` or `ds` fails `F.isElem`. -/
 @[simp, scoped grind =]
 theorem wordComputeComposites_eq_none_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (coeffs : List ℕ) (cs ds : List (List Bool)) :
     wordComputeComposites F d coeffs cs ds = none ↔
-      ¬ (coeffs.length = cs.length ∧ cs.length = ds.length) ∨
+      ¬ (0 < cs.length ∧ coeffs.length = cs.length ∧ cs.length = ds.length) ∨
         (∃ w ∈ cs, F.isElem (d, w) = false) ∨
         (∃ w ∈ ds, F.isElem (d, w) = false) := by
   unfold wordComputeComposites
-  by_cases hlen : coeffs.length = cs.length ∧ cs.length = ds.length <;>
+  by_cases hlen : 0 < cs.length ∧ coeffs.length = cs.length ∧ cs.length = ds.length <;>
     cases hcs : cs.all (fun w => F.isElem (d, w)) <;>
     cases hds : ds.all (fun w => F.isElem (d, w)) <;>
     simp_all [List.all_eq_true, List.all_eq_false]
 
-/-- On equal-length vectors of weights `coeffs : Fin k → ℕ` and canonically encoded elements
+/-- On equal-length nonempty weights `coeffs : Fin k → ℕ` and canonically encoded elements
 `cs, ds : Fin k → F.Carrier d`, `wordComputeComposites` computes the exact encoded linear
 combinations `(∑ i, coeffs i • cs i, ∑ i, coeffs i • ds i)`. -/
 theorem wordComputeComposites_ofFn (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {k : ℕ}
-    (coeffs : Fin k → ℕ) (cs ds : Fin k → F.Carrier d) :
+    [NeZero k] (coeffs : Fin k → ℕ) (cs ds : Fin k → F.Carrier d) :
     wordComputeComposites F d (List.ofFn coeffs)
         (List.ofFn fun i => F.encode d (cs i))
         (List.ofFn fun i => F.encode d (ds i)) =
@@ -685,7 +733,8 @@ theorem wordComputeComposites_ofFn (F : DecodablePrimeOrderGroupFamily) (d : F.D
     congr 1
     refine Finset.sum_congr rfl fun i _ => ?_
     simp [List.getD_eq_getElem?_getD]
-  simp only [wordComputeComposites, List.length_ofFn, and_self, decide_true, hall cs, hall ds,
+  simp only [wordComputeComposites, List.length_ofFn, Nat.pos_of_ne_zero (NeZero.ne k),
+    and_self, decide_true, hall cs, hall ds,
     Bool.and_self, ↓reduceIte, hmsm cs, hmsm ds]
 
 /-- Replace every non-group word in `ws` with `F.encode d 0` so `groupMsmWord` runs with an
@@ -762,7 +811,8 @@ theorem computableInPolyTime_wordComputeComposites {F : DecodablePrimeOrderGroup
   have ⟨_, _⟩ := computableInPolyTime_all_isElem_and_sanitizedMsm hd hcoeffs hds
   have hsan : ComputableInPolyTime
       (fun a =>
-        if decide ((coeffs a).length = (cs a).length ∧ (cs a).length = (ds a).length) &&
+        if decide (0 < (cs a).length ∧ (coeffs a).length = (cs a).length ∧
+            (cs a).length = (ds a).length) &&
             (cs a).all (fun w => F.isElem (d a, w)) &&
             (ds a).all (fun w => F.isElem (d a, w)) then
           some (WordCompositePair.mk
@@ -893,39 +943,43 @@ theorem computableInPolyTime_wordDleqRespond {F : PrimeOrderGroupFamily}
   polytime [wordDleqRespond]
 
 /-- Reconstruct the RFC 9497 DLEQ commitment pair `(s • g + c • pk, s • M + c • Z)` on valid
-canonical group words, returning `none` if `pkWord`, `comp.compositeBase`, or `comp.compositeEval`
-fails `F.isElem` (IRTF RFC 9497, Section 2.2.2). -/
+canonical group words and canonical scalars (`c < F.order d` and `s < F.order d`), returning `none`
+if `pkWord`, `comp.compositeBase`, or `comp.compositeEval` fails `F.isElem` or if either scalar is
+out of range (IRTF RFC 9497, Sections 2.1 and 2.2.2). -/
 @[expose] def wordDleqReconstruct (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pkWord : List Bool) (comp : WordCompositePair) (c s : ℕ) : Option WordDleqCommitment :=
   if F.isElem (d, pkWord) && F.isElem (d, comp.compositeBase) &&
-      F.isElem (d, comp.compositeEval) then
+      F.isElem (d, comp.compositeEval) && decide (c < F.order d) && decide (s < F.order d) then
     some ⟨F.add (d, F.smul (d, s, F.encode d (F.generator d)), F.smul (d, c, pkWord)),
           F.add (d, F.smul (d, s, comp.compositeBase), F.smul (d, c, comp.compositeEval))⟩
   else
     none
 
 /-- `wordDleqReconstruct` returns `none` if and only if `pkWord`, `comp.compositeBase`, or
-`comp.compositeEval` fails `F.isElem`. -/
+`comp.compositeEval` fails `F.isElem`, or `c` or `s` is at least `F.order d`. -/
 @[simp, scoped grind =]
 theorem wordDleqReconstruct_eq_none_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pkWord : List Bool) (comp : WordCompositePair) (c s : ℕ) :
     wordDleqReconstruct F d pkWord comp c s = none ↔
       F.isElem (d, pkWord) = false ∨ F.isElem (d, comp.compositeBase) = false ∨
-        F.isElem (d, comp.compositeEval) = false := by
-  unfold wordDleqReconstruct
-  cases F.isElem (d, pkWord) <;> cases F.isElem (d, comp.compositeBase) <;>
-    cases F.isElem (d, comp.compositeEval) <;> simp
+        F.isElem (d, comp.compositeEval) = false ∨ F.order d ≤ c ∨ F.order d ≤ s := by
+  simp only [wordDleqReconstruct, ite_eq_right_iff, reduceCtorEq, imp_false, Bool.not_eq_true,
+    Bool.and_eq_false_iff, decide_eq_false_iff_not, Nat.not_lt, or_assoc]
 
-/-- On canonically encoded `(pk, M, Z)`, `wordDleqReconstruct` produces
-`some ⟨F.encode d (s • g + c • pk), F.encode d (s • M + c • Z)⟩`. -/
+/-- On canonically encoded `(pk, M, Z)`, `wordDleqReconstruct` returns
+`some ⟨F.encode d (s • g + c • pk), F.encode d (s • M + c • Z)⟩` when `c < F.order d` and
+`s < F.order d`, and `none` otherwise. -/
 @[simp, scoped grind =]
 theorem wordDleqReconstruct_encode (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pk M Z : F.Carrier d) (c s : ℕ) :
     wordDleqReconstruct F d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩ c s =
-      some ⟨F.encode d ((s : ZMod (F.order d)) • F.generator d + (c : ZMod (F.order d)) • pk),
-            F.encode d ((s : ZMod (F.order d)) • M + (c : ZMod (F.order d)) • Z)⟩ := by
-  simp only [wordDleqReconstruct, F.isElem_encode, Bool.and_self, ↓reduceIte, F.smul_encode,
-    F.add_encode]
+      if c < F.order d ∧ s < F.order d then
+        some ⟨F.encode d ((s : ZMod (F.order d)) • F.generator d + (c : ZMod (F.order d)) • pk),
+              F.encode d ((s : ZMod (F.order d)) • M + (c : ZMod (F.order d)) • Z)⟩
+      else
+        none := by
+  by_cases hc : c < F.order d <;> by_cases hs : s < F.order d <;>
+    simp [wordDleqReconstruct, hc, hs, F.smul_encode, F.add_encode]
 
 /-- `wordDleqReconstruct` is uniformly computable in polynomial time. -/
 @[fun_prop]
@@ -942,15 +996,15 @@ theorem computableInPolyTime_wordDleqReconstruct {F : DecodablePrimeOrderGroupFa
       encIn (encOption encWordDleqCommitment) := by
   polytime [wordDleqReconstruct]
 
-/-- Word-level verification of an RFC 9497 batched Chaum–Pedersen DLEQ transcript `(comm, c, s)`
-against public key `pkWord` and composite pair `comp = ⟨M, Z⟩` (IRTF RFC 9497, Section 2.2.2):
-checks that `pkWord`, `M`, `Z` pass `F.isElem` and that the
-reconstructed commitment `(s • g + c • pk, s • M + c • Z)` equals `comm` (which automatically
-forces `comm.t2` and `comm.t3` to be canonical group encodings).
+/-- Word-level verification of an RFC 9497 batched Chaum-Pedersen DLEQ transcript `(comm, c, s)`
+against public key `pkWord` and composite pair `comp = ⟨M, Z⟩` (IRTF RFC 9497, Sections 2.1 and
+2.2.2): checks that `pkWord`, `M`, `Z` pass `F.isElem`, that `c < F.order d` and `s < F.order d`,
+and that the reconstructed commitment `(s • g + c • pk, s • M + c • Z)` equals `comm` (which
+automatically forces `comm.t2` and `comm.t3` to be canonical group encodings).
 
 Note: `wordDleqVerify` compares the reconstructed commitment directly against a supplied commitment
 pair `comm` (interactive Sigma-protocol verification), whereas RFC 9497's non-interactive
-Fiat–Shamir verifier recomputes the challenge scalar `c` by hashing the reconstructed commitment
+Fiat-Shamir verifier recomputes the challenge scalar `c` by hashing the reconstructed commitment
 pair (IRTF RFC 9497, Section 2.2.2). -/
 @[expose] def wordDleqVerify (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pkWord : List Bool) (comp : WordCompositePair) (comm : WordDleqCommitment)
@@ -959,23 +1013,28 @@ pair (IRTF RFC 9497, Section 2.2.2). -/
   | none => false
   | some recComm => decide (recComm.t2 = comm.t2 ∧ recComm.t3 = comm.t3)
 
-/-- On canonically encoded `(pk, M, Z, t2, t3)`, `wordDleqVerify` decides the exact algebraic
-Chaum–Pedersen equations `s • g + c • pk = t2 ∧ s • M + c • Z = t3`. -/
+/-- On canonically encoded `(pk, M, Z, t2, t3)`, `wordDleqVerify` decides canonical scalar bounds
+`c < F.order d ∧ s < F.order d` together with the exact algebraic Chaum-Pedersen equations
+`s • g + c • pk = t2 ∧ s • M + c • Z = t3`. -/
 @[simp, scoped grind =]
 theorem wordDleqVerify_encode (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pk M Z t2 t3 : F.Carrier d) (c s : ℕ) :
     wordDleqVerify F d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩
         ⟨F.encode d t2, F.encode d t3⟩ c s =
-      decide ((s : ZMod (F.order d)) • F.generator d + (c : ZMod (F.order d)) • pk = t2 ∧
+      decide (c < F.order d ∧ s < F.order d ∧
+        (s : ZMod (F.order d)) • F.generator d + (c : ZMod (F.order d)) • pk = t2 ∧
         (s : ZMod (F.order d)) • M + (c : ZMod (F.order d)) • Z = t3) := by
-  simp only [wordDleqVerify, wordDleqReconstruct_encode, (F.encode_injective d).eq_iff]
+  by_cases hc : c < F.order d <;> by_cases hs : s < F.order d <;>
+    simp [wordDleqVerify, wordDleqReconstruct_encode, hc, hs, (F.encode_injective d).eq_iff]
 
 /-- Complete characterization of `wordDleqVerify` on arbitrary candidate words: acceptance holds if
-and only if all five words (`pkWord`, `comp.compositeBase`, `comp.compositeEval`, `comm.t2`,
-`comm.t3`) are canonical encodings of group elements satisfying both RFC 9497 DLEQ equations. -/
+and only if `c < F.order d`, `s < F.order d`, and all five words (`pkWord`, `comp.compositeBase`,
+`comp.compositeEval`, `comm.t2`, `comm.t3`) are canonical encodings of group elements satisfying
+both RFC 9497 DLEQ equations. -/
 theorem wordDleqVerify_eq_true_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pkWord : List Bool) (comp : WordCompositePair) (comm : WordDleqCommitment) (c s : ℕ) :
     wordDleqVerify F d pkWord comp comm c s = true ↔
+      c < F.order d ∧ s < F.order d ∧
       ∃ pk M Z t2 t3 : F.Carrier d,
         pkWord = F.encode d pk ∧
         comp = ⟨F.encode d M, F.encode d Z⟩ ∧
@@ -988,26 +1047,29 @@ theorem wordDleqVerify_eq_true_iff (F : DecodablePrimeOrderGroupFamily) (d : F.D
       simp [wordDleqVerify, hnone] at h
     rw [ne_eq, wordDleqReconstruct_eq_none_iff] at hne
     push Not at hne
-    rcases (F.isElem_eq_true_iff d pkWord).mp (Bool.eq_true_of_not_eq_false hne.1) with ⟨pk, rfl⟩
+    obtain ⟨h1, h2, h3, hc, hs⟩ := hne
+    rcases (F.isElem_eq_true_iff d pkWord).mp (Bool.eq_true_of_not_eq_false h1) with ⟨pk, rfl⟩
     cases comp with
     | mk mb me =>
-      rcases (F.isElem_eq_true_iff d mb).mp (Bool.eq_true_of_not_eq_false hne.2.1) with ⟨M, rfl⟩
-      rcases (F.isElem_eq_true_iff d me).mp (Bool.eq_true_of_not_eq_false hne.2.2) with ⟨Z, rfl⟩
-      simp only [wordDleqVerify, wordDleqReconstruct_encode, decide_eq_true_eq] at h
-      exact ⟨pk, M, Z, _, _, rfl, rfl, WordDleqCommitment.ext h.1.symm h.2.symm, rfl, rfl⟩
-  · rintro ⟨pk, M, Z, t2, t3, rfl, rfl, rfl, ht2, ht3⟩
-    simp [ht2, ht3]
+      rcases (F.isElem_eq_true_iff d mb).mp (Bool.eq_true_of_not_eq_false h2) with ⟨M, rfl⟩
+      rcases (F.isElem_eq_true_iff d me).mp (Bool.eq_true_of_not_eq_false h3) with ⟨Z, rfl⟩
+      simp only [wordDleqVerify, wordDleqReconstruct_encode, hc, hs, and_self, ↓reduceIte,
+        decide_eq_true_eq] at h
+      exact ⟨hc, hs, pk, M, Z, _, _, rfl, rfl, WordDleqCommitment.ext h.1.symm h.2.symm, rfl, rfl⟩
+  · rintro ⟨hc, hs, pk, M, Z, t2, t3, rfl, rfl, rfl, ht2, ht3⟩
+    simp [hc, hs, ht2, ht3]
 
 /-- On canonically encoded `(pk, M, Z, t2, t3)`, `wordDleqVerify` accepts if and only if
-`PrimeOrderGroupFamily.chaumPedersenProbFamily` accepts the statement `(M, pk, Z)` and commitment
-`(t2, t3)` at the negated challenge `-c` and response `s`. -/
+`c < F.order d`, `s < F.order d`, and `PrimeOrderGroupFamily.chaumPedersenProbFamily` accepts the
+statement `(M, pk, Z)` and commitment `(t2, t3)` at the negated challenge `-c` and response `s`. -/
 theorem wordDleqVerify_encode_iff_chaumPedersen_accepts
     (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
     (pk M Z t2 t3 : F.Carrier d) (c s : ℕ) :
     wordDleqVerify F d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩
         ⟨F.encode d t2, F.encode d t3⟩ c s = true ↔
-      (F.toPrimeOrderGroupFamily.chaumPedersenProbFamily (n, d)).Accepts
-        (M, pk, Z) (t2, t3) (-(c : ZMod (F.order d))) (s : ZMod (F.order d)) := by
+      c < F.order d ∧ s < F.order d ∧
+        (F.toPrimeOrderGroupFamily.chaumPedersenProbFamily (n, d)).Accepts
+          (M, pk, Z) (t2, t3) (-(c : ZMod (F.order d))) (s : ZMod (F.order d)) := by
   rw [wordDleqVerify_encode, decide_eq_true_eq,
     PrimeOrderGroupFamily.chaumPedersenProbFamily,
     PrimeOrderGroupFamily.linearProbFamily_accepts_iff]
@@ -1015,12 +1077,13 @@ theorem wordDleqVerify_encode_iff_chaumPedersen_accepts
     Prod.ext_iff, Prod.fst_add, Prod.snd_add, Prod.smul_fst, Prod.smul_snd,
     Function.Embedding.refl_apply, neg_smul, ← sub_eq_add_neg, eq_sub_iff_add_eq]
 
-/-- On canonically encoded `(pk, M, Z, t2, t3)`, `wordDleqVerify` agrees with
-`PrimeOrderGroupFamily.chaumPedersenVerifyWord` on statement `(M, pk, Z)` at the negated
-challenge `-c`. -/
+/-- On canonically encoded `(pk, M, Z, t2, t3)` and canonical scalars `c < F.order d` and
+`s < F.order d`, `wordDleqVerify` agrees with `PrimeOrderGroupFamily.chaumPedersenVerifyWord` on
+statement `(M, pk, Z)` at the negated challenge `-c`. -/
 theorem wordDleqVerify_encode_eq_chaumPedersenVerifyWord
     (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
-    (pk M Z t2 t3 : F.Carrier d) (c s : ℕ) :
+    (pk M Z t2 t3 : F.Carrier d) (c s : ℕ)
+    (hc : c < F.order d) (hs : s < F.order d) :
     wordDleqVerify F d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩
         ⟨F.encode d t2, F.encode d t3⟩ c s =
       F.toPrimeOrderGroupFamily.chaumPedersenVerifyWord F.toCanonicalElemMembership
@@ -1035,6 +1098,7 @@ theorem wordDleqVerify_encode_eq_chaumPedersenVerifyWord
     F.toPrimeOrderGroupFamily.verifierRealizedBy_chaumPedersenVerifyWord
       F.toCanonicalElemMembership
       (n, d) (M, pk, Z) (t2, t3) (-(c : ZMod (F.order d))) (s : ZMod (F.order d))]
+  simp only [hc, hs, true_and]
   rfl
 
 /-- **Special soundness of `wordDleqVerify`**: two accepting transcripts `(comm, c, s)` and
@@ -1055,8 +1119,8 @@ theorem wordDleqVerify_specialSoundness (F : DecodablePrimeOrderGroupFamily) (d 
     β • F.generator d = pk ∧ β • M = Z :=
   F.toPrimeOrderGroupFamily.efficientSpecialSoundness_chaumPedersenProb.specialSoundness
     (0, d) (M, pk, Z) (t2, t3) _ _ _ _ (fun h => hc (neg_inj.mp h))
-    ((wordDleqVerify_encode_iff_chaumPedersen_accepts F 0 d pk M Z t2 t3 c s).mp h1)
-    ((wordDleqVerify_encode_iff_chaumPedersen_accepts F 0 d pk M Z t2 t3 c' s').mp h2)
+    ((wordDleqVerify_encode_iff_chaumPedersen_accepts F 0 d pk M Z t2 t3 c s).mp h1).2.2
+    ((wordDleqVerify_encode_iff_chaumPedersen_accepts F 0 d pk M Z t2 t3 c' s').mp h2).2.2
 
 /-- `wordDleqVerify` is uniformly computable in polynomial time. -/
 @[fun_prop]
@@ -1082,13 +1146,14 @@ theorem computableInPolyTime_wordDleqVerify {F : DecodablePrimeOrderGroupFamily}
     cases h : wordDleqReconstruct F (d a) (pkWord a) (comp a) (c a) (s a) <;>
       simp [wordDleqVerify, h, WordDleqCommitment.ext_iff]
 
-/-- **End-to-end word-level completeness of RFC 9497 batched Chaum–Pedersen DLEQ**: for any valid
-batch `ds i = sk • cs i` and any weights `coeffs : Fin k → ℕ`, `wordComputeComposites` succeeds
-with `comp`, and every commitment state produced by the fair-coin prover `wordDleqCommit` paired
-with `wordDleqRespond` is accepted by `wordDleqVerify` against `pk = sk • g`. -/
+/-- **End-to-end word-level completeness of RFC 9497 batched Chaum-Pedersen DLEQ**: for any valid
+nonempty batch `ds i = sk • cs i`, canonical challenge `c < F.order d`, and weights `coeffs`,
+`wordComputeComposites` succeeds with `comp`, and every commitment state produced by the fair-coin
+prover `wordDleqCommit` paired with `wordDleqRespond` is accepted by `wordDleqVerify` against
+`pk = sk • g`. -/
 theorem wordDleqVerify_wordDleqRespond_wordDleqCommit (F : DecodablePrimeOrderGroupFamily)
-    {n : ℕ} {d : F.Desc} (sk c : ℕ) {k : ℕ} (coeffs : Fin k → ℕ)
-    (cs ds : Fin k → F.Carrier d)
+    {n : ℕ} {d : F.Desc} (sk c : ℕ) (hc : c < F.order d) {k : ℕ} [NeZero k]
+    (coeffs : Fin k → ℕ) (cs ds : Fin k → F.Carrier d)
     (hvalid : ∀ i : Fin k, ds i = (sk : ZMod (F.order d)) • cs i) :
     ∃ comp,
       wordComputeComposites F d (List.ofFn coeffs)
@@ -1110,7 +1175,10 @@ theorem wordDleqVerify_wordDleqRespond_wordDleqCommit (F : DecodablePrimeOrderGr
   simp only [wordDleqCommit, F.isElem_encode, ↓reduceIte] at hopt
   supp_cases hopt with ⟨r, _, rfl⟩
   refine ⟨⟨r, ⟨F.smul (d, r, F.encode d (F.generator d)), F.smul (d, r, F.encode d M)⟩⟩, rfl, ?_⟩
-  simp only [F.smul_encode, wordDleqVerify_encode, wordDleqRespond_cast, hZM, decide_eq_true_eq]
+  have hs : wordDleqRespond F.toPrimeOrderGroupFamily d sk r c < F.order d :=
+    wordDleqRespond_lt F.toPrimeOrderGroupFamily d sk r c
+  simp only [F.smul_encode, wordDleqVerify_encode, wordDleqRespond_cast, hc, hs, hZM,
+    true_and, decide_eq_true_eq]
   constructor <;> module
 
 /-- Fair-coin word-level special-HVZK simulator for RFC 9497's batched Chaum–Pedersen DLEQ proof
@@ -1163,17 +1231,19 @@ theorem isPPTOn_wordDleqSimulate {F : DecodablePrimeOrderGroupFamily} {γ : Type
   ppt [wordDleqSimulate]
 
 /-- Every simulated transcript in the support of `wordDleqSimulate` on valid group words
-`(pk, M, Z)` is accepted by `wordDleqVerify` (exact acceptance error `0`). -/
+`(pk, M, Z)` and canonical challenge `c < F.order d` is accepted by `wordDleqVerify` (exact
+acceptance error `0`). -/
 theorem wordDleqVerify_wordDleqSimulate (F : DecodablePrimeOrderGroupFamily) {n : ℕ} {d : F.Desc}
-    (pk M Z : F.Carrier d) (c : ℕ) {opt : Option WordDleqSimTranscript}
+    (pk M Z : F.Carrier d) (c : ℕ) (hc : c < F.order d) {opt : Option WordDleqSimTranscript}
     (hopt : opt ∈ (ProbComp.eval
       (wordDleqSimulate F n d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩ c)).support) :
     ∃ tr, opt = some tr ∧
       wordDleqVerify F d (F.encode d pk) ⟨F.encode d M, F.encode d Z⟩ tr.commitment c tr.response =
         true := by
   simp only [wordDleqSimulate, F.isElem_encode, Bool.and_self, ↓reduceIte] at hopt
-  supp_cases hopt with ⟨s, _, rfl⟩
-  exact ⟨_, rfl, by simp [F.smul_encode, F.add_encode]⟩
+  supp_cases hopt with ⟨s, hs, rfl⟩
+  have hlt := F.toPrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp hs
+  exact ⟨_, rfl, by simp [F.smul_encode, F.add_encode, hc, hlt]⟩
 
 /-- **Statistical special HVZK of `wordDleqSimulate`**: on every valid witness-statement pair
 `pk = sk • g` and `Z = sk • M` and every challenge `c`, the honest word-level transcript produced

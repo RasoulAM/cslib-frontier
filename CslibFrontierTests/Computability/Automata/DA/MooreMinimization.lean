@@ -37,6 +37,14 @@ Kernel-checked strict-`module` tests (`decide`, without `sorry`, custom axioms, 
    * Length-2 minimal distinguishing word `some [0, 1]` on `char 0 * char 1`.
    * Minimization and concrete word acceptance/rejection on
      `(char 0 + char 1).star * char 0 * char 1`.
+4. **Pure `+`-ACI vs. `norm` separation and finiteness witnesses
+   (`Cslib.ForMathlib.RegularExpression.ACIEquiv`):**
+   * Positive finiteness (`finite_range_aciQuot_derivWord`) and stabilization of
+     `(char 0).star.star` modulo `ACIEquiv` at `[0, 0]`, contrasted with `norm` collapsing
+     `derivWord [0]` and `derivWord [0, 0]` even though
+     `¬ ACIEquiv (r.derivWord [0]) (r.derivWord [0, 0])`.
+   * Negative separations for right distributivity, infinite `norm`-fibers (`0 * g k`), and global
+     incomparability under `star`.
 -/
 
 public section
@@ -44,6 +52,7 @@ public section
 namespace CslibFrontierTests.Computability.Automata.DA.MooreMinimization
 
 open Cslib Cslib.Automata Cslib.Automata.DA Cslib.Automata.DA.FinAcc RegularExpression
+open Cslib.ForMathlib.RegularExpression (ACIEquiv aciSetoid finite_range_aciQuot_derivWord)
 
 /-- Six-state binary DFA with unreachable accepting state `5`, equivalent reachable states `1`
 and `2`, and pair `(0, 3)` separated only after two letters (`[0, 1]`). -/
@@ -245,5 +254,136 @@ theorem card_nerodeQuotient_rShrink : Nat.card rShrink.matches'.NerodeQuotient =
   have hmin := (isMinimalAutomaton_mooreMinimize_reachableDerivDA rShrink).2
   have hcard : rShrink.reachableDerivDA.mooreMinStates = 3 := by decide
   rw [← hmin, Nat.card_eq_fintype_card, Fintype.card_fin, hcard]
+
+private def hasZero {α : Type*} : RegularExpression α → Bool
+  | .zero => true
+  | .epsilon | .char _ => false
+  | .plus P Q => hasZero P || hasZero Q
+  | .comp P Q => hasZero P || hasZero Q
+  | .star P => hasZero P
+
+private theorem hasZero_of_aciEquiv {α : Type*} {r s : RegularExpression α}
+    (h : ACIEquiv r s) : hasZero r = hasZero s := by
+  induction h with
+  | refl _ => rfl
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+  | add_assoc P Q R => exact Bool.or_assoc _ _ _
+  | add_comm P Q => exact Bool.or_comm _ _
+  | add_idem P => exact Bool.or_self _
+  | add_congr _ _ ih₁ ih₂ => exact congrArg₂ (· || ·) ih₁ ih₂
+  | mul_congr _ _ ih₁ ih₂ => exact congrArg₂ (· || ·) ih₁ ih₂
+  | star_congr _ ih => exact ih
+
+private def maxSummandSize {α : Type*} : RegularExpression α → ℕ
+  | .zero | .epsilon | .char _ => 1
+  | .plus P Q => max (maxSummandSize P) (maxSummandSize Q)
+  | .comp P Q => maxSummandSize P + maxSummandSize Q + 1
+  | .star P => maxSummandSize P + 1
+
+private theorem maxSummandSize_of_aciEquiv {α : Type*} {r s : RegularExpression α}
+    (h : ACIEquiv r s) : maxSummandSize r = maxSummandSize s := by
+  induction h with
+  | refl _ => rfl
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+  | add_assoc P Q R => exact max_assoc _ _ _
+  | add_comm P Q => exact max_comm _ _
+  | add_idem P => exact max_self _
+  | add_congr _ _ ih₁ ih₂ => exact congrArg₂ max ih₁ ih₂
+  | mul_congr _ _ ih₁ ih₂ => exact congrArg (· + 1) (congrArg₂ (· + ·) ih₁ ih₂)
+  | star_congr _ ih => exact congrArg (· + 1) ih
+
+private def hasChar1 : RegularExpression (Fin 2) → Bool
+  | .zero | .epsilon => false
+  | .char a => decide (a = 1)
+  | .plus P Q => hasChar1 P || hasChar1 Q
+  | .comp P Q => hasChar1 P || hasChar1 Q
+  | .star P => hasChar1 P
+
+private theorem hasChar1_of_aciEquiv {r s : RegularExpression (Fin 2)}
+    (h : ACIEquiv r s) : hasChar1 r = hasChar1 s := by
+  induction h with
+  | refl _ => rfl
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+  | add_assoc P Q R => exact Bool.or_assoc _ _ _
+  | add_comm P Q => exact Bool.or_comm _ _
+  | add_idem P => exact Bool.or_self _
+  | add_congr _ _ ih₁ ih₂ => exact congrArg₂ (· || ·) ih₁ ih₂
+  | mul_congr _ _ ih₁ ih₂ => exact congrArg₂ (· || ·) ih₁ ih₂
+  | star_congr _ ih => exact ih
+
+private def hasChar1FreeSummand : RegularExpression (Fin 2) → Bool
+  | .plus P Q => hasChar1FreeSummand P || hasChar1FreeSummand Q
+  | r => !hasChar1 r
+
+private theorem hasChar1FreeSummand_of_aciEquiv {r s : RegularExpression (Fin 2)}
+    (h : ACIEquiv r s) : hasChar1FreeSummand r = hasChar1FreeSummand s := by
+  induction h with
+  | refl _ => rfl
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+  | add_assoc P Q R => exact Bool.or_assoc _ _ _
+  | add_comm P Q => exact Bool.or_comm _ _
+  | add_idem P => exact Bool.or_self _
+  | add_congr _ _ ih₁ ih₂ => exact congrArg₂ (· || ·) ih₁ ih₂
+  | mul_congr h₁ h₂ _ _ =>
+    exact congrArg (!·) (congrArg₂ (· || ·) (hasChar1_of_aciEquiv h₁) (hasChar1_of_aciEquiv h₂))
+  | star_congr h₁ _ => exact congrArg (!·) (hasChar1_of_aciEquiv (ACIEquiv.star_congr h₁))
+
+/-- Positive pure `+`-ACI finiteness and stabilization witness on `(char (0 : Fin 1)).star.star`,
+paired with the negative separation showing `norm` collapses `derivWord [0]` and `derivWord [0, 0]`
+even though they are not `ACIEquiv`. -/
+theorem witness_aciEquiv_starStar :
+    let r : RegularExpression (Fin 1) := (char (0 : Fin 1)).star.star
+    (Set.range fun w : List (Fin 1) => Quotient.mk (aciSetoid (Fin 1)) (r.derivWord w)).Finite ∧
+      ACIEquiv (r.derivWord [0, 0]) (r.derivWord [0, 0, 0]) ∧
+      (r.derivWord [0]).norm = (r.derivWord [0, 0]).norm ∧
+      ¬ ACIEquiv (r.derivWord [0]) (r.derivWord [0, 0]) := by
+  let r : RegularExpression (Fin 1) := (char (0 : Fin 1)).star.star
+  let a : RegularExpression (Fin 1) := (char (0 : Fin 1)).star
+  have h1 : ACIEquiv (0 * a + (0 * a + 1 * a)) (0 * a + 1 * a) :=
+    (ACIEquiv.add_assoc (0 * a) (0 * a) (1 * a)).symm.trans
+      (ACIEquiv.add_congr (ACIEquiv.add_idem (0 * a)) (ACIEquiv.refl (1 * a)))
+  have h2 :
+      ACIEquiv ((0 * a + (0 * a + 1 * a)) * r + 1 * a * r) ((0 * a + 1 * a) * r + 1 * a * r) :=
+    ACIEquiv.add_congr (ACIEquiv.mul_congr h1 (ACIEquiv.refl r)) (ACIEquiv.refl (1 * a * r))
+  have h3 : ACIEquiv (r.derivWord [0, 0, 0]) (r.derivWord [0, 0]) :=
+    (ACIEquiv.add_congr h2 (ACIEquiv.refl ((0 * a + 1 * a) * r + 1 * a * r))).trans
+      (ACIEquiv.add_idem ((0 * a + 1 * a) * r + 1 * a * r))
+  refine ⟨finite_range_aciQuot_derivWord r, h3.symm, by decide, fun h => ?_⟩
+  exact Bool.false_ne_true (hasZero_of_aciEquiv h)
+
+/-- Negative separation witnesses between `RegularExpression.norm` and pure `+`-ACI similarity:
+right distributivity, an infinite `norm`-fiber modulo `ACIEquiv`, and global incomparability
+under `star`. -/
+theorem witness_aciEquiv_vs_norm_separations :
+    let lhs : RegularExpression (Fin 2) := (char (0 : Fin 2) + char (1 : Fin 2)) * char (0 : Fin 2)
+    let rhs : RegularExpression (Fin 2) :=
+      char (0 : Fin 2) * char (0 : Fin 2) + char (1 : Fin 2) * char (0 : Fin 2)
+    let g : ℕ → RegularExpression (Fin 1) :=
+      Nat.rec 1 (fun _ acc => acc * char (0 : Fin 1))
+    lhs.norm = rhs.norm ∧ ¬ ACIEquiv lhs rhs ∧
+      (∀ k : ℕ, (0 * g k).norm = ∅) ∧
+      (∀ j k : ℕ, j ≠ k → ¬ ACIEquiv (0 * g j) (0 * g k)) ∧
+      ACIEquiv (char (0 : Fin 2) + char (1 : Fin 2)).star
+        (char (1 : Fin 2) + char (0 : Fin 2)).star ∧
+      ((char (0 : Fin 2) + char (1 : Fin 2)).star).norm ≠
+        ((char (1 : Fin 2) + char (0 : Fin 2)).star).norm := by
+  intro lhs rhs g
+  have hsz : ∀ k : ℕ, maxSummandSize (g k) = 2 * k + 1 := fun k => by
+    induction k with
+    | zero => rfl
+    | succ k ih =>
+      change maxSummandSize (g k) + 1 + 1 = _
+      omega
+  refine ⟨by decide, fun h => Bool.false_ne_true (hasChar1FreeSummand_of_aciEquiv h),
+    fun k => norm_zero_mul (g k), fun j k hne h => ?_,
+    ACIEquiv.star_congr (ACIEquiv.add_comm _ _), by decide⟩
+  have hm := maxSummandSize_of_aciEquiv h
+  change 1 + maxSummandSize (g j) + 1 = 1 + maxSummandSize (g k) + 1 at hm
+  rw [hsz j, hsz k] at hm
+  omega
 
 end CslibFrontierTests.Computability.Automata.DA.MooreMinimization

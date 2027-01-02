@@ -62,7 +62,7 @@ theorem Maximal.isDepBasis (h : Maximal (· ∉ D) X) : IsDepBasis D X := by
   by_cases ha : a ∈ X
   · exact Or.inl ha
   · refine Or.inr ⟨X, subset_rfl, h.1, by_contra fun hins => ?_⟩
-    exact ha (h.2 (y := insert a X) hins (Set.subset_insert _ _) (Set.mem_insert _ _))
+    exact ha (h.2 (y := insert a X) hins (Set.subset_insert _ _) (Set.mem_insert_self _ _))
 
 /-- For a family closed under supersets (in particular a dependence system), the bases are
 exactly the maximal independent sets. The chapter does not state this; it is our own result. -/
@@ -120,7 +120,7 @@ theorem isMaximalCode_iff_isDepBasis {C : Set (List α)} :
   refine ⟨fun ⟨hC, hmax⟩ => ⟨hC, fun Y hY hCY w hwY => by_contra fun hw =>
       hmax w hw (hY.anti (Set.insert_subset hwY hCY))⟩,
     fun ⟨hC, hmax⟩ => ⟨hC, fun w hw hins => hw ?_⟩⟩
-  exact hmax (y := insert w C) hins (Set.subset_insert _ _) (Set.mem_insert _ _)
+  exact hmax (y := insert w C) hins (Set.subset_insert _ _) (Set.mem_insert_self _ _)
 
 /-- **[JurgensenKonstantinidis1997, Example 7.1, p. 565]** The `n`-codes are the class
 `𝓛_{n+1,𝕃}` for `𝕃 = {𝓛_code}`. -/

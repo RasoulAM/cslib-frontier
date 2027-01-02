@@ -10,9 +10,14 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
+import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Probability.StatisticalDistance.Filter
+import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
@@ -58,8 +63,11 @@ uniform. Any non-trivial relation `gCoeff • g + ∑ δ_j • gen_j = 0` must h
 ## Main results
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_vectorSampleGensWord`,
-  `.mem_support_vectorSampleGensWord`, `.closeTo_vectorSampleGensWord`: generator sampler
-  efficiency, support validity, and statistical closeness `len / 2 ^ n` to `vectorIdealGensLaw`.
+  `.vectorSampleGensWord_of_lt`, `.mem_support_vectorSampleGensWord`,
+  `.closeTo_vectorSampleGensWord`: without-replacement generator sampler efficiency, fail-closed
+  small-order behavior, support validity (excluding identity `0`, base generator `F.generator d`,
+  and duplicates), and statistical closeness `(len * (len + 3) / 2) / q + len / 2 ^ n` to
+  `vectorIdealGensLaw`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.discreteLogGame_dlogZeroGuesser_eq`: exact probability
   `∑' d, setup n d * (F.order d)⁻¹` of `dlogZeroGuesser` winning `discreteLogGame`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_vectorRelationToDLAdversary`,
@@ -69,7 +77,7 @@ uniform. Any non-trivial relation `gCoeff • g + ∑ δ_j • gen_j = 0` must h
   `.succWithin_vectorRelationGame_of_discreteLog_controlWithin`,
   `.DiscreteLog.negligible_vectorRelationGame`: uniform strict-PPT and finite-control efficiency
   certificates, concrete `Game.SuccWithin` and per-adversary bounds
-  `Adv_DL + 1 / m + 3 * len n / 2 ^ n`, and asymptotic hardness under
+  `Adv_DL + (len n * (len n + 3) / 2 + 1) / m + 3 * len n / 2 ^ n`, and asymptotic hardness under
   `PrimeOrderGroupFamily.DiscreteLog`.
 
 ## References
@@ -85,6 +93,425 @@ namespace Cslib.Crypto.PrimeOrderGroupFamily
 
 open Probability Turing.MultiTapeTM
 open scoped ENNReal NNReal BigOperators
+
+/-! ### Without-replacement exponent unranking helpers -/
+
+/-- Advance `x` past every already-chosen exponent in sorted list `used`, capped at `q`. -/
+private def skipSorted (q : ℕ) (used : List ℕ) (x : ℕ) : ℕ :=
+  used.foldl (fun acc u => if u ≤ acc ∧ acc < q then acc + 1 else acc) x
+
+private theorem skipSorted_bounds (q : ℕ) :
+    ∀ (used : List ℕ) (x : ℕ),
+      x ≤ skipSorted q used x ∧ skipSorted q used x ≤ x + used.length
+  | [], _ => ⟨le_rfl, le_rfl⟩
+  | u :: us, x => by
+    simp only [List.length_cons]
+    change x ≤ skipSorted q us (if u ≤ x ∧ x < q then x + 1 else x) ∧
+      skipSorted q us (if u ≤ x ∧ x < q then x + 1 else x) ≤ x + (us.length + 1)
+    split_ifs
+    · have ih := skipSorted_bounds q us (x + 1)
+      exact ⟨by omega, by omega⟩
+    · have ih := skipSorted_bounds q us x
+      exact ⟨ih.1, by omega⟩
+
+private theorem skipSorted_eq_self_of_lt (q : ℕ) :
+    ∀ (used : List ℕ) {x : ℕ}, (∀ u ∈ used, x < u) → skipSorted q used x = x
+  | [], _, _ => rfl
+  | u :: us, x, h => by
+    have hux : ¬ u ≤ x := Nat.not_le.mpr (h u List.mem_cons_self)
+    simp only [skipSorted, List.foldl_cons, hux, false_and, ↓reduceIte]
+    exact skipSorted_eq_self_of_lt q us fun v hv => h v (List.mem_cons_of_mem u hv)
+
+private theorem skipSorted_strictMono (q : ℕ) :
+    ∀ (used : List ℕ) {x y : ℕ}, x < y → y + used.length ≤ q →
+      skipSorted q used x < skipSorted q used y
+  | [], _, _, hxy, _ => hxy
+  | u :: us, x, y, hxy, hy => by
+    simp only [List.length_cons] at hy
+    simp only [skipSorted, List.foldl_cons]
+    have hxq : x < q := by omega
+    have hyq : y < q := by omega
+    simp only [hxq, hyq, and_true]
+    split_ifs with hx hy'
+    · exact skipSorted_strictMono q us (by omega) (by omega)
+    · omega
+    · exact skipSorted_strictMono q us (by omega) (by omega)
+    · exact skipSorted_strictMono q us hxy (by omega)
+
+private theorem skipSorted_not_mem (q : ℕ) :
+    ∀ {used : List ℕ}, used.Pairwise (· < ·) → ∀ {x : ℕ}, x + used.length ≤ q →
+      skipSorted q used x ∉ used
+  | [], _, _, _ => by simp
+  | u :: us, hpw, x, hx => by
+    obtain ⟨hu, hus⟩ := List.pairwise_cons.mp hpw
+    simp only [List.length_cons] at hx
+    change skipSorted q us (if u ≤ x ∧ x < q then x + 1 else x) ∉ u :: us
+    simp only [show x < q by omega, and_true]
+    split_ifs with hux
+    · have hbd := (skipSorted_bounds q us (x + 1)).1
+      have hnot := skipSorted_not_mem q hus (x := x + 1) (by omega)
+      simp only [List.mem_cons, not_or]
+      exact ⟨by omega, hnot⟩
+    · have hlt : ∀ v ∈ us, x < v := fun v hv => lt_trans (Nat.lt_of_not_ge hux) (hu v hv)
+      rw [skipSorted_eq_self_of_lt q us hlt]
+      simp only [List.mem_cons, not_or]
+      exact ⟨by omega, fun hv => (Nat.lt_irrefl x) (hlt x hv)⟩
+
+private theorem length_filter_insert (x : ℕ) (used : List ℕ) :
+    (used.filter (fun u => decide (u < x)) ++
+      x :: used.filter (fun u => decide (x ≤ u))).length = used.length + 1 := by
+  induction used with
+  | nil => rfl
+  | cons u us ih =>
+    simp only [List.filter_cons, List.length_append, List.length_cons] at ih ⊢
+    by_cases h : u < x
+    · have hge : ¬ x ≤ u := by omega
+      simp only [h, decide_true, hge, decide_false, Bool.false_eq_true, ↓reduceIte,
+        List.length_cons]
+      omega
+    · have hge : x ≤ u := by omega
+      simp only [h, decide_false, hge, decide_true, Bool.false_eq_true, ↓reduceIte,
+        List.length_cons]
+      omega
+
+private theorem mem_filter_insert {x y : ℕ} {used : List ℕ} :
+    y ∈ used.filter (fun u => decide (u < x)) ++
+      x :: used.filter (fun u => decide (x ≤ u)) ↔ y = x ∨ y ∈ used := by
+  simp only [List.mem_append, List.mem_cons, List.mem_filter, decide_eq_true_eq]
+  constructor
+  · rintro (⟨hy, _⟩ | rfl | ⟨hy, _⟩)
+    · exact Or.inr hy
+    · exact Or.inl rfl
+    · exact Or.inr hy
+  · rintro (rfl | hy)
+    · exact Or.inr (Or.inl rfl)
+    · by_cases h : y < x
+      · exact Or.inl ⟨hy, h⟩
+      · exact Or.inr (Or.inr ⟨hy, by omega⟩)
+
+private theorem pairwise_filter_insert {x : ℕ} {used : List ℕ} (hpw : used.Pairwise (· < ·))
+    (hx : x ∉ used) :
+    (used.filter (fun u => decide (u < x)) ++
+      x :: used.filter (fun u => decide (x ≤ u))).Pairwise (· < ·) := by
+  rw [List.pairwise_append]
+  refine ⟨hpw.filter _, List.pairwise_cons.mpr ⟨fun y hy => ?_, hpw.filter _⟩, fun a ha b hb => ?_⟩
+  · simp only [List.mem_filter, decide_eq_true_eq] at hy
+    have hne : x ≠ y := fun h => hx (h ▸ hy.1)
+    omega
+  · simp only [List.mem_filter, decide_eq_true_eq] at ha
+    rcases List.mem_cons.mp hb with rfl | hb'
+    · exact ha.2
+    · simp only [List.mem_filter, decide_eq_true_eq] at hb'
+      omega
+
+/-- One sequential without-replacement step turning a raw rank `r` into an exponent in
+`{2, ..., q - 1}` disjoint from `st.2`. -/
+private def unrankDistinctStep (q len : ℕ) (st : List ℕ × List ℕ) (r : ℕ) : List ℕ × List ℕ :=
+  if st.1.length < len ∧ st.2.length < len ∧ st.2.length + 2 < q then
+    let e := skipSorted q st.2 (r % (q - 2 - st.2.length) + 2)
+    (st.1 ++ [e],
+      st.2.filter (fun u => decide (u < e)) ++ e :: st.2.filter (fun u => decide (e ≤ u)))
+  else st
+
+/-- Convert a list of raw ranks into pairwise distinct exponents in `{2, ..., q - 1}`. -/
+private def unrankDistinctExps (q len : ℕ) (raws : List ℕ) : List ℕ :=
+  (raws.foldl (unrankDistinctStep q len) ([], [])).1
+
+private theorem unrankDistinctStep_prefix (q len : ℕ) :
+    ∀ (raws : List ℕ) (st : List ℕ × List ℕ),
+      st.1 <+: (raws.foldl (unrankDistinctStep q len) st).1
+  | [], _ => List.prefix_rfl
+  | r :: rs, st => by
+    simp only [List.foldl_cons]
+    refine List.IsPrefix.trans ?_ (unrankDistinctStep_prefix q len rs _)
+    unfold unrankDistinctStep
+    split_ifs
+    · exact List.prefix_append _ _
+    · exact List.prefix_rfl
+
+private theorem unrankDistinctStep_inv (q len : ℕ) (hq : len + 2 ≤ q) :
+    ∀ (raws : List ℕ) (st : List ℕ × List ℕ),
+      st.1.length = st.2.length → st.2.length + raws.length ≤ len →
+      st.2.Pairwise (· < ·) → (∀ x, x ∈ st.1 ↔ x ∈ st.2) → (∀ x ∈ st.1, 2 ≤ x ∧ x < q) →
+      let res := raws.foldl (unrankDistinctStep q len) st
+      res.1.length = st.1.length + raws.length ∧ res.1.Nodup ∧
+        ∀ x ∈ res.1, 2 ≤ x ∧ x < q
+  | [], st, hlen, _, hpw, heq, hbd => by
+    have hnd : st.1.Nodup := by
+      have hft : st.1.toFinset = st.2.toFinset := Finset.ext fun x => by simp [heq]
+      have hcard : st.1.dedup.length = st.1.length := by
+        rw [← List.card_toFinset, hft, List.toFinset_card_of_nodup (hpw.imp ne_of_lt), hlen]
+      exact (st.1.dedup_sublist.eq_of_length hcard) ▸ List.nodup_dedup st.1
+    exact ⟨by simp, hnd, hbd⟩
+  | r :: rs, st, hlen, hrem, hpw, heq, hbd => by
+    simp only [List.length_cons] at hrem
+    have hcond : st.1.length < len ∧ st.2.length < len ∧ st.2.length + 2 < q := by omega
+    set e := skipSorted q st.2 (r % (q - 2 - st.2.length) + 2)
+    have hrlt : r % (q - 2 - st.2.length) < q - 2 - st.2.length := Nat.mod_lt r (by omega)
+    have hebd : r % (q - 2 - st.2.length) + 2 + st.2.length < q := by omega
+    have hbounds := skipSorted_bounds q st.2 (r % (q - 2 - st.2.length) + 2)
+    have henot : e ∉ st.2 := skipSorted_not_mem q hpw (le_of_lt hebd)
+    set used' := st.2.filter (fun u => decide (u < e)) ++ e :: st.2.filter (fun u => decide (e ≤ u))
+    have ih := unrankDistinctStep_inv q len hq rs (st.1 ++ [e], used')
+      (by rw [List.length_append, List.length_singleton, length_filter_insert, hlen])
+      ((length_filter_insert e st.2).symm ▸ (by omega : st.2.length + 1 + rs.length ≤ len))
+      (pairwise_filter_insert hpw henot)
+      (fun x => by rw [List.mem_append, List.mem_singleton, mem_filter_insert, heq, or_comm])
+      (fun x hx => by
+        rcases List.mem_append.mp hx with hx1 | hx2
+        · exact hbd x hx1
+        · rw [List.mem_singleton.mp hx2]
+          exact ⟨by omega, by omega⟩)
+    simp only [List.foldl_cons, unrankDistinctStep, hcond, and_self, ↓reduceIte]
+    exact ⟨by
+      have hlen1 :
+          (List.foldl (unrankDistinctStep q len) (st.1 ++ [e], used') rs).1.length =
+            st.1.length + 1 + rs.length := by
+        simpa only [List.length_append, List.length_singleton] using ih.1
+      change (List.foldl (unrankDistinctStep q len)
+        (st.1 ++ [e], used') rs).1.length = st.1.length + (rs.length + 1)
+      omega, ih.2.1, ih.2.2⟩
+
+private theorem unrankDistinctExps_spec {q len : ℕ} (hq : len + 2 ≤ q) {raws : List ℕ}
+    (hrlen : raws.length = len) :
+    (unrankDistinctExps q len raws).length = len ∧ (unrankDistinctExps q len raws).Nodup ∧
+      ∀ x ∈ unrankDistinctExps q len raws, 2 ≤ x ∧ x < q := by
+  have h := unrankDistinctStep_inv q len hq raws ([], []) rfl (by simp [hrlen])
+    List.Pairwise.nil (fun _ => Iff.rfl) (by simp)
+  simpa [unrankDistinctExps, hrlen] using h
+
+private theorem unrankDistinctStep_mod_congr (q len : ℕ) :
+    ∀ (l₁ l₂ : List ℕ) (st : List ℕ × List ℕ),
+      l₁.length = l₂.length →
+      (∀ (j : ℕ) (h1 : j < l₁.length) (h2 : j < l₂.length),
+        l₁[j] % (q - 2 - (st.2.length + j)) = l₂[j] % (q - 2 - (st.2.length + j))) →
+      l₁.foldl (unrankDistinctStep q len) st = l₂.foldl (unrankDistinctStep q len) st
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, h, _ => by simp at h
+  | _ :: _, [], _, h, _ => by simp at h
+  | a :: as, b :: bs, st, hlen, hmod => by
+    simp only [List.length_cons] at hlen
+    by_cases hcond : st.1.length < len ∧ st.2.length < len ∧ st.2.length + 2 < q
+    · have h0 : a % (q - 2 - st.2.length) = b % (q - 2 - st.2.length) := by
+        have h := hmod 0 (by simp) (by simp)
+        simpa only [List.getElem_cons_zero, Nat.add_zero] using h
+      simp only [List.foldl_cons, unrankDistinctStep, hcond, and_self, ↓reduceIte, h0]
+      refine unrankDistinctStep_mod_congr q len as bs _ (by omega) fun j hj1 hj2 => ?_
+      have hstep := hmod (j + 1) (by simp; omega) (by simp; omega)
+      have hstep' : as[j] % (q - 2 - (st.2.length + (j + 1))) =
+          bs[j] % (q - 2 - (st.2.length + (j + 1))) := hstep
+      simpa only [length_filter_insert, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using hstep'
+    · have hfix : ∀ l : List ℕ, l.foldl (unrankDistinctStep q len) st = st := fun l => by
+        induction l with
+        | nil => rfl
+        | cons r rs ih =>
+          simp only [List.foldl_cons, unrankDistinctStep, hcond, ↓reduceIte]
+          exact ih
+      rw [hfix, hfix]
+
+private theorem unrankDistinctStep_inj (q len : ℕ) :
+    ∀ (l₁ l₂ : List ℕ) (st : List ℕ × List ℕ),
+      l₁.length = l₂.length → st.1.length = st.2.length → st.2.length + l₁.length ≤ len →
+      (∀ (j : ℕ) (h1 : j < l₁.length), l₁[j] < q - 2 - (st.2.length + j)) →
+      (∀ (j : ℕ) (h2 : j < l₂.length), l₂[j] < q - 2 - (st.2.length + j)) →
+      (l₁.foldl (unrankDistinctStep q len) st).1 = (l₂.foldl (unrankDistinctStep q len) st).1 →
+      l₁ = l₂
+  | [], [], _, _, _, _, _, _, _ => rfl
+  | [], _ :: _, _, h, _, _, _, _, _ => by simp at h
+  | _ :: _, [], _, h, _, _, _, _, _ => by simp at h
+  | a :: as, b :: bs, st, hlen, hs, hrem, ha, hb, heq => by
+    simp only [List.length_cons] at hlen hrem
+    have ha0 : a < q - 2 - st.2.length := by
+      have h := ha 0 (by simp)
+      simpa only [List.getElem_cons_zero, Nat.add_zero] using h
+    have hb0 : b < q - 2 - st.2.length := by
+      have h := hb 0 (by simp)
+      simpa only [List.getElem_cons_zero, Nat.add_zero] using h
+    have hcond : st.1.length < len ∧ st.2.length < len ∧ st.2.length + 2 < q := by omega
+    simp only [List.foldl_cons, unrankDistinctStep, hcond, and_self, ↓reduceIte,
+      Nat.mod_eq_of_lt ha0, Nat.mod_eq_of_lt hb0] at heq
+    set ea := skipSorted q st.2 (a + 2)
+    set eb := skipSorted q st.2 (b + 2)
+    set ua := st.2.filter (fun u => decide (u < ea)) ++ ea :: st.2.filter (fun u => decide (ea ≤ u))
+    set ub := st.2.filter (fun u => decide (u < eb)) ++ eb :: st.2.filter (fun u => decide (eb ≤ u))
+    have hpa := unrankDistinctStep_prefix q len as (st.1 ++ [ea], ua)
+    have hpb := unrankDistinctStep_prefix q len bs (st.1 ++ [eb], ub)
+    have hidx : ea = eb := by
+      have hia : st.1.length < (st.1 ++ [ea]).length := by simp
+      have hib : st.1.length < (st.1 ++ [eb]).length := by simp
+      have h1 := List.IsPrefix.getElem hpa hia
+      have h2 := List.IsPrefix.getElem hpb hib
+      have h3 : (as.foldl (unrankDistinctStep q len) (st.1 ++ [ea], ua)).1[st.1.length]'
+            (lt_of_lt_of_le hia hpa.length_le) =
+          (bs.foldl (unrankDistinctStep q len) (st.1 ++ [eb], ub)).1[st.1.length]'
+            (lt_of_lt_of_le hib hpb.length_le) := by
+        simp only [heq]
+      rw [← h1, ← h2] at h3
+      simpa only [List.getElem_append_right le_rfl, Nat.sub_self, List.getElem_singleton] using h3
+    have hab : a = b := by
+      by_contra hne
+      rcases lt_or_gt_of_ne hne with hlt | hgt
+      · exact (Nat.ne_of_lt (skipSorted_strictMono q st.2 (by omega) (by omega))) hidx
+      · exact (Nat.ne_of_gt (skipSorted_strictMono q st.2 (by omega) (by omega))) hidx
+    subst hab
+    congr 1
+    exact unrankDistinctStep_inj q len as bs (st.1 ++ [ea], ua) (by omega)
+      (by rw [List.length_append, List.length_singleton, length_filter_insert, hs])
+      ((length_filter_insert ea st.2).symm ▸ (by omega : st.2.length + 1 + as.length ≤ len))
+      (fun j hj => by
+        have h : as[j] < q - 2 - (st.2.length + (j + 1)) := ha (j + 1) (by simp; omega)
+        simpa only [ua, length_filter_insert, Nat.add_assoc, Nat.add_comm,
+          Nat.add_left_comm] using h)
+      (fun j hj => by
+        have h : bs[j] < q - 2 - (st.2.length + (j + 1)) := hb (j + 1) (by simp; omega)
+        simpa only [ua, length_filter_insert, Nat.add_assoc, Nat.add_comm,
+          Nat.add_left_comm] using h)
+      heq
+
+/-- Sequential fair-coin rank sampler drawing `r_j ← sampleModNat width (q - 2 - (i + j))`. -/
+private noncomputable def sampleDistinctRanks (width q : ℕ) : ℕ → ℕ → ProbComp (List ℕ)
+  | 0, _ => pure []
+  | k + 1, i => do
+    let r ← ProbComp.sampleModNat width (q - 2 - i)
+    let rest ← sampleDistinctRanks width q k (i + 1)
+    return r :: rest
+
+private theorem eval_sampleDistinctRanks (width q : ℕ) :
+    ∀ (len i : ℕ),
+      ProbComp.eval (sampleDistinctRanks width q len i) =
+        (PMF.piFin fun j : Fin len =>
+          ProbComp.eval (ProbComp.sampleModNat width (q - 2 - (i + j.val)))).map List.ofFn
+  | 0, _ => by simp [sampleDistinctRanks, PMF.piFin]
+  | k + 1, i => by
+    simp only [sampleDistinctRanks, ProbComp.eval_bind, ProbComp.eval_pure,
+      eval_sampleDistinctRanks width q k (i + 1), PMF.piFin, PMF.map_bind, PMF.bind_map,
+      PMF.map_comp, Function.comp_def]
+    congr 1
+    funext r
+    have hshift : (fun j : Fin k =>
+          ProbComp.eval (ProbComp.sampleModNat width (q - 2 - (i + 1 + j.val)))) =
+        (fun j : Fin k =>
+          ProbComp.eval (ProbComp.sampleModNat width (q - 2 - (i + j.succ.val)))) := by
+      funext j
+      rw [show i + 1 + j.val = i + j.succ.val by simp [Fin.val_succ]; omega]
+    rw [hshift]
+    congr 1
+    funext v
+    simp [List.ofFn_succ]
+
+private theorem computableInPolyTime_skipSorted :
+    ComputableInPolyTime (fun p : (ℕ × List ℕ) × ℕ => skipSorted p.1.1 p.1.2 p.2)
+      (encProd (encProd encNat (encList encNat)) encNat) encNat :=
+  (ComputableInPolyTime.foldlWith_nat_le (encP := encNat) (encA := encNat)
+    (encL := encList encNat) (par := fun p : (ℕ × List ℕ) × ℕ => p.1.1)
+    (list := fun p => p.1.2) (init := fun p => p.2) (bound := fun p => p.1.1 + p.2)
+    (step := fun q acc u => if decide (u ≤ acc ∧ acc < q) then acc + 1 else acc)
+    (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    (fun _ => Nat.le_add_left _ _) fun p acc _ _ hacc => by
+      simp only [decide_eq_true_eq]
+      split_ifs <;> omega).of_enc_eq fun _ => by simp [skipSorted, decide_eq_true_eq]
+
+private theorem computableInPolyTime_unrankDistinctStep :
+    ComputableInPolyTime (fun z : ((ℕ × ℕ) × (List ℕ × List ℕ)) × ℕ =>
+      unrankDistinctStep z.1.1.1 z.1.1.2 z.1.2 z.2)
+      (encProd (encProd (encProd encNat encUnary) (encProd (encList encNat) (encList encNat)))
+        encNat) (encProd (encList encNat) (encList encNat)) := by
+  have _ := computableInPolyTime_skipSorted.comp (by realize_ppt : ComputableInPolyTime
+    (fun z : ((ℕ × ℕ) × (List ℕ × List ℕ)) × ℕ =>
+      ((z.1.1.1, z.1.2.2), z.2 % (z.1.1.1 - 2 - z.1.2.2.length) + 2))
+    (encProd (encProd (encProd encNat encUnary) (encProd (encList encNat) (encList encNat)))
+      encNat) _)
+  refine (ComputableInPolyTime.ite'
+    (c := fun z => decide (z.1.2.1.length < z.1.1.2 ∧ z.1.2.2.length < z.1.1.2 ∧
+      z.1.2.2.length + 2 < z.1.1.1))
+    (f := fun z =>
+      let e := skipSorted z.1.1.1 z.1.2.2 (z.2 % (z.1.1.1 - 2 - z.1.2.2.length) + 2)
+      (z.1.2.1 ++ [e],
+        z.1.2.2.filter (fun u => decide (u < e)) ++ e :: z.1.2.2.filter (fun u => decide (e ≤ u))))
+    (g := fun z => z.1.2)
+    (by realize_ppt) (by realize_ppt) (by realize_ppt)).of_enc_eq fun _ =>
+      by simp only [unrankDistinctStep, decide_eq_true_eq]
+
+private theorem computableInPolyTime_unrankDistinctExps :
+    ComputableInPolyTime (fun p : (ℕ × ℕ) × List ℕ => unrankDistinctExps p.1.1 p.1.2 p.2)
+      (encProd (encProd encNat encUnary) (encList encNat)) (encList encNat) :=
+  (ComputableInPolyTime.fst (encList encNat) (encList encNat)).comp <|
+    ComputableInPolyTime.foldlWith_inv
+      (par := fun p : (ℕ × ℕ) × List ℕ => p.1) (list := fun p => p.2) (init := fun _ => ([], []))
+      (step := fun ql st r => unrankDistinctStep ql.1 ql.2 st r)
+      (by realize_ppt) (by realize_ppt) (.const ([], [])) computableInPolyTime_unrankDistinctStep
+      (fun (p : (ℕ × ℕ) × List ℕ) (st : List ℕ × List ℕ) => st.1.length ≤ p.1.2 ∧
+        st.2.length ≤ p.1.2 ∧ (∀ x ∈ st.1, x ≤ p.1.1) ∧ (∀ x ∈ st.2, x ≤ p.1.1))
+      (fun _ => by simp)
+      (fun p st r _ hinv => by
+        unfold unrankDistinctStep
+        split_ifs with hc
+        · have := Nat.mod_lt r (by omega : 0 < p.1.1 - 2 - st.2.length)
+          have hbd : skipSorted p.1.1 st.2 (r % (p.1.1 - 2 - st.2.length) + 2) ≤ p.1.1 :=
+            Nat.le_trans (skipSorted_bounds p.1.1 st.2 _).2 (by omega)
+          exact ⟨by simp [hc.1], length_filter_insert .. ▸ Nat.succ_le_of_lt hc.2.1,
+            fun x hx => (List.mem_append.mp hx).elim (hinv.2.2.1 x)
+              fun h => (List.mem_singleton.mp h) ▸ hbd,
+            fun x hx => (mem_filter_insert.mp hx).elim (· ▸ hbd) (hinv.2.2.2 x)⟩
+        · exact hinv)
+      (size := fun p => 3 * (p.1.2 * (2 * (encNat p.1.1).length + 1)) + 1)
+      (by
+        have h1 : PolyBounded (fun p : (ℕ × ℕ) × List ℕ =>
+            ((encProd (encProd encNat encUnary) (encList encNat)) p).length) (·.1.2) := by
+          simpa only [encUnary_apply, List.length_replicate] using
+            (by realize_ppt : ComputableInPolyTime (fun p : (ℕ × ℕ) × List ℕ => p.1.2)
+              (encProd (encProd encNat encUnary) (encList encNat)) encUnary).polyBounded_length
+        have h2 := (by realize_ppt : ComputableInPolyTime (fun p : (ℕ × ℕ) × List ℕ => p.1.1)
+          (encProd (encProd encNat encUnary) (encList encNat)) encNat).polyBounded_length
+        growth_poly)
+      fun p st hinv => by
+        have := length_encList_le_mul encNat hinv.1 fun _ h => length_encNat_mono (hinv.2.2.1 _ h)
+        have := length_encList_le_mul encNat hinv.2.1 fun _ h => length_encNat_mono (hinv.2.2.2 _ h)
+        have := length_encProd (encList encNat) (encList encNat) st
+        omega
+
+private theorem falling_mul_diff_le (q : ℕ) :
+    ∀ k : ℕ,
+      q * (q ^ k - ∏ i : Fin k, (q - 2 - i.val)) ≤ (k * (k + 3) / 2) * q ^ k
+  | 0 => by simp
+  | k + 1 => by
+    by_cases hk : k + 2 ≤ q
+    · have ih := falling_mul_diff_le q k
+      set P := ∏ i : Fin k, (q - 2 - i.val)
+      have hPle : P ≤ q ^ k := by
+        have hprod := Finset.prod_le_prod (f := fun i : Fin k => q - 2 - i.val) (g := fun _ => q)
+          (s := Finset.univ) (fun _ _ => by omega)
+        simpa only [Finset.prod_const, Finset.card_univ, Fintype.card_fin] using hprod
+      have hPnext : (∏ i : Fin (k + 1), (q - 2 - i.val)) = P * (q - 2 - k) := by
+        rw [Fin.prod_univ_castSucc]
+        rfl
+      have hstep : q ^ (k + 1) - P * (q - 2 - k) ≤ q * (q ^ k - P) + (k + 2) * q ^ k := by
+        have hsub : q - 2 - k = q - (k + 2) := by omega
+        have hmul2 : P * (q - (k + 2)) ≤ q ^ (k + 1) := by
+          rw [pow_succ]
+          exact Nat.mul_le_mul hPle (by omega)
+        have hdiff : q ^ (k + 1) - P * (q - 2 - k) = q * (q ^ k - P) + (k + 2) * P := by
+          rw [hsub]
+          zify [hmul2, hPle, hk]
+          ring
+        rw [hdiff]
+        exact Nat.add_le_add_left (Nat.mul_le_mul_left (k + 2) hPle) _
+      have hsum : k * (k + 3) / 2 + (k + 2) = (k + 1) * (k + 1 + 3) / 2 := by
+        have hev : (k + 1) * (k + 1 + 3) = k * (k + 3) + 2 * (k + 2) := by ring
+        rw [hev]
+        omega
+      calc q * (q ^ (k + 1) - ∏ i : Fin (k + 1), (q - 2 - i.val))
+          ≤ q * (q * (q ^ k - P) + (k + 2) * q ^ k) :=
+            Nat.mul_le_mul_left q (hPnext ▸ hstep)
+        _ = q * (q * (q ^ k - P)) + (k + 2) * q ^ (k + 1) := by ring
+        _ ≤ q * ((k * (k + 3) / 2) * q ^ k) + (k + 2) * q ^ (k + 1) :=
+            Nat.add_le_add_right (Nat.mul_le_mul_left q ih) _
+        _ = (k * (k + 3) / 2 + (k + 2)) * q ^ (k + 1) := by ring
+        _ = ((k + 1) * (k + 1 + 3) / 2) * q ^ (k + 1) := by rw [hsum]
+    · have hqle : q ≤ (k + 1) * (k + 1 + 3) / 2 := by
+        have : 2 * (k + 1) ≤ (k + 1) * (k + 1 + 3) := by nlinarith
+        omega
+      exact (Nat.mul_le_mul_left q (Nat.sub_le _ _)).trans (Nat.mul_le_mul_right _ hqle)
 
 variable (F : PrimeOrderGroupFamily)
 
@@ -139,73 +566,260 @@ private theorem vectorGensFromExps_ofFn (d : F.Desc) (len : ℕ) (exps : Fin len
   funext j
   exact F.smul_encode d (exps j) (F.generator d)
 
-/-- Sample `len` exponents with `F.sampleExp n d` and encode the resulting group elements. -/
+/-- Sample `len` pairwise distinct non-identity generators different from `F.generator d` via
+sequential without-replacement sampling of exponents in `{2, ..., F.order d - 1}` (failing closed
+to `[]` when `F.order d < len + 2`), and encode them. -/
 noncomputable def vectorSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) :
-    ProbComp (List (List Bool)) := do
-  let exps ← OracleComp.replicate len (F.sampleExp n d)
-  return F.vectorGensFromExps d exps
+    ProbComp (List (List Bool)) :=
+  let q := F.order d
+  if q < len + 2 then
+    pure []
+  else do
+    let ranks ← sampleDistinctRanks (n + (encNat q).length) q len 0
+    return F.vectorGensFromExps d (unrankDistinctExps q len ranks)
 
-/-- Fair-coin vector-generator sampling is uniform strict PPT in `(1^n, d, 1^len)`. -/
+/-- When `F.order d < len + 2`, `vectorSampleGensWord n d len` fails closed to `pure []`. -/
+theorem vectorSampleGensWord_of_lt (n : ℕ) (d : F.Desc) {len : ℕ}
+    (hord : F.order d < len + 2) :
+    F.vectorSampleGensWord n d len = pure [] := by
+  simp [vectorSampleGensWord, hord]
+
+/-- Fair-coin without-replacement vector-generator sampling is uniform strict PPT in
+`(1^n, d, 1^len)`. -/
 theorem isPPTOn_vectorSampleGensWord :
     IsPPTOn (encProd encUnary (encProd F.encDesc encUnary)) (encList encBits)
       (fun ⟨n, d, len⟩ => F.vectorSampleGensWord n d len) := by
-  realize_ppt [vectorSampleGensWord, vectorGensFromExps]
+  let alt : ℕ × F.Desc × ℕ → ProbComp (List (List Bool)) := fun p => do
+    let raws ← OracleComp.replicate p.2.2
+      (ProbComp.sampleBinaryNat (p.1 + (encNat (F.order p.2.1)).length))
+    return if F.order p.2.1 < p.2.2 + 2 then []
+      else F.vectorGensFromExps p.2.1 (unrankDistinctExps (F.order p.2.1) p.2.2 raws)
+  have halt : IsPPTOn (encProd encUnary (encProd F.encDesc encUnary)) (encList encBits) alt := by
+    have _ := computableInPolyTime_unrankDistinctExps.comp (by realize_ppt : ComputableInPolyTime
+      (fun p : (ℕ × F.Desc × ℕ) × List ℕ => ((F.order p.1.2.1, p.1.2.2), p.2))
+      (encProd (encProd encUnary (encProd F.encDesc encUnary)) (encList encNat)) _)
+    realize_ppt [alt, vectorGensFromExps]
+  refine halt.congr fun ⟨n, d, len⟩ => ?_
+  dsimp only [alt, vectorSampleGensWord]
+  split_ifs with hlt
+  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+  · set q := F.order d
+    set w := n + (encNat q).length
+    rw [ProbComp.eval_bind, ProbComp.eval_bind, eval_sampleDistinctRanks,
+      ProbComp.eval_replicate_iid, ← PMF.piFin_const]
+    simp only [ProbComp.sampleModNat, ProbComp.eval_map, Nat.zero_add]
+    rw [PMF.piFin_map (fun _ : Fin len => ProbComp.eval (ProbComp.sampleBinaryNat w))
+      (fun j r => r % (q - 2 - j.val)), PMF.map_comp, PMF.bind_map, PMF.bind_map]
+    refine Probability.PMF.bind_congr_on_support _ _ _ fun v _ => ?_
+    have hcongr := unrankDistinctStep_mod_congr q len
+      (List.ofFn v) (List.ofFn fun j => v j % (q - 2 - j.val)) ([], [])
+      (by simp) fun j _ _ => by simp
+    simp only [Function.comp_apply, unrankDistinctExps, hcongr]
 
-/-- Every output in the support of `vectorSampleGensWord n d len` encodes a `Fin len` vector of
-group elements in `F.Carrier d`. -/
-theorem mem_support_vectorSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) {gw : List (List Bool)}
+/-- Every output in the support of `vectorSampleGensWord n d len` when `len + 2 ≤ F.order d`
+encodes a `Fin len` vector of pairwise distinct non-identity group elements all distinct from
+`F.generator d`. -/
+theorem mem_support_vectorSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ)
+    (hord : len + 2 ≤ F.order d) {gw : List (List Bool)}
     (hgw : gw ∈ (ProbComp.eval (F.vectorSampleGensWord n d len)).support) :
-    ∃ gens : Fin len → F.Carrier d, gw = List.ofFn fun j => F.encode d (gens j) := by
-  dsimp only [vectorSampleGensWord] at hgw
-  supp_cases hgw with ⟨exps, hexps, rfl⟩
-  obtain ⟨hlen, _⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hexps
-  let v : Fin len → ℕ := fun i => exps.getD i.val 0
-  have hv : List.ofFn v = exps := by
-    apply List.ext_getElem (by simp [hlen])
-    intro i _ hi₂
-    simp [v, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi₂]
-  refine ⟨F.vectorGensOfExps d len (fun i => (v i : ZMod (F.order d))), ?_⟩
-  rw [← F.vectorGensFromExps_ofFn d len v, hv]
+    ∃ gens : Fin len → F.Carrier d,
+      gw = (List.ofFn fun j => F.encode d (gens j)) ∧
+        (∀ j, gens j ≠ 0) ∧ (∀ j, gens j ≠ F.generator d) ∧ Function.Injective gens := by
+  have hnot : ¬ F.order d < len + 2 := by omega
+  simp only [vectorSampleGensWord, hnot, ↓reduceIte] at hgw
+  supp_cases hgw with ⟨ranks, hranks, rfl⟩
+  rw [eval_sampleDistinctRanks, PMF.mem_support_map_iff] at hranks
+  obtain ⟨v, _, rfl⟩ := hranks
+  set exps := unrankDistinctExps (F.order d) len (List.ofFn v)
+  obtain ⟨hlen, hnd, hbd⟩ := unrankDistinctExps_spec hord (by simp : (List.ofFn v).length = len)
+  let eFn : Fin len → ℕ := fun i => exps.getD i.val 0
+  have heFn : List.ofFn eFn = exps := by
+    apply List.ext_getElem
+    · rw [List.length_ofFn, hlen]
+    · intro i _ hi₂
+      simp only [eFn, List.getElem_ofFn, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hi₂, Option.getD_some]
+  have heBd : ∀ j : Fin len, 2 ≤ eFn j ∧ eFn j < F.order d := fun j =>
+    hbd (eFn j) (Eq.mp (congrArg (eFn j ∈ ·) heFn) (List.mem_ofFn.mpr ⟨j, rfl⟩))
+  refine ⟨F.vectorGensOfExps d len fun i => (eFn i : ZMod (F.order d)),
+    by rw [← F.vectorGensFromExps_ofFn d len eFn, heFn], fun j => ?_, fun j => ?_,
+    fun i j hij => ?_⟩
+  · intro h0
+    have hz : (eFn j : ZMod (F.order d)) = 0 :=
+      F.smul_generator_injective d (by simpa [vectorGensOfExps] using h0)
+    have hval := congrArg ZMod.val hz
+    rw [ZMod.val_natCast_of_lt (heBd j).2, ZMod.val_zero] at hval
+    have := (heBd j).1
+    omega
+  · intro h1
+    have ho : (eFn j : ZMod (F.order d)) = 1 :=
+      F.smul_generator_injective d (by simpa [vectorGensOfExps] using h1)
+    have hval := congrArg ZMod.val ho
+    rw [ZMod.val_natCast_of_lt (heBd j).2, ZMod.val_one_eq_one_mod,
+      Nat.mod_eq_of_lt (F.prime_order d).one_lt] at hval
+    have := (heBd j).1
+    omega
+  · have hcast : (eFn i : ZMod (F.order d)) = (eFn j : ZMod (F.order d)) :=
+      F.smul_generator_injective d hij
+    have hval := congrArg ZMod.val hcast
+    rw [ZMod.val_natCast_of_lt (heBd i).2, ZMod.val_natCast_of_lt (heBd j).2] at hval
+    have hndFn : (List.ofFn eFn).Nodup := heFn.symm ▸ hnd
+    exact (List.nodup_ofFn.mp hndFn) hval
 
-/-- `ProbComp.eval (vectorSampleGensWord n d len)` pushes forward `iid (sampleExp n d) len`
-to `List.ofFn fun j => F.encode d (exps j • F.generator d)`. -/
-theorem eval_vectorSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) :
-    ProbComp.eval (F.vectorSampleGensWord n d len) =
-      (PMF.iid (ProbComp.eval (F.sampleExp n d)) len).map fun exps =>
-        List.ofFn fun j => F.encode d ((exps j : ZMod (F.order d)) • F.generator d) := by
-  have h1 : ProbComp.eval (F.vectorSampleGensWord n d len) =
-      (PMF.iid (ProbComp.eval (F.sampleExp n d)) len).map
-        (fun a => F.vectorGensFromExps d (List.ofFn a)) := by
-    simp [vectorSampleGensWord, ProbComp.eval_replicate_iid, PMF.map, Function.comp_def]
-  rw [h1]
-  congr 1
-  funext exps
-  exact F.vectorGensFromExps_ofFn d len exps
+private theorem piFin_dep_apply :
+    ∀ {k : ℕ} {α : Fin k → Type*} (p : ∀ i, PMF (α i)) (v : ∀ i, α i),
+      PMF.piFin p v = ∏ i, p i (v i)
+  | 0, _, _, v => by
+    simp only [PMF.piFin, PMF.pure_apply, Finset.univ_eq_empty, Finset.prod_empty,
+      Subsingleton.elim v (fun i => i.elim0), ↓reduceIte]
+  | _ + 1, _, p, v => by
+    rw [PMF.piFin, PMF.bind_apply, Fin.prod_univ_succ, tsum_eq_single (v 0) fun a ha => by
+      rw [PMF.map_apply, tsum_eq_zero_iff.mpr fun w =>
+        ite_eq_right fun h => (ha.symm (by rw [h, Fin.cons_zero])).elim, mul_zero]]
+    rw [PMF.map_apply, tsum_eq_single (Fin.tail v) fun w hw =>
+      ite_eq_right fun h => (hw.symm (by rw [h, Fin.tail_cons])).elim, piFin_dep_apply]
+    simp only [Fin.cons_self_tail, ↓reduceIte, Fin.tail]
+
+private theorem piFin_dep_map :
+    ∀ {k : ℕ} {α β : Fin k → Type*} (p : ∀ i, PMF (α i)) (f : ∀ i, α i → β i),
+      (PMF.piFin fun j => (p j).map (f j)) = (PMF.piFin p).map (fun v j => f j (v j))
+  | 0, _, _, _, _ => by
+    simpa only [PMF.piFin, PMF.pure_map] using congrArg PMF.pure (Subsingleton.elim _ _)
+  | _ + 1, _, _, p, f => by
+    simp only [PMF.piFin, PMF.map_bind, PMF.bind_map, piFin_dep_map (fun j => p j.succ),
+      PMF.map_comp, Function.comp_def]
+    refine congrArg (p 0).bind (funext fun a => congrArg (PMF.map · _) (funext fun v => ?_))
+    funext j
+    cases j using Fin.cases with
+    | zero => rfl
+    | succ _ => rfl
+
+private def unrankDistinctVec (q len : ℕ) (r : ∀ i : Fin len, ZMod (q - 2 - i.val)) :
+    Fin len → ZMod q :=
+  fun j => ((unrankDistinctExps q len (List.ofFn fun i => (r i).val)).getD j.val 0 : ZMod q)
+
+private theorem unrankDistinctVec_injective {q len : ℕ} (hq : len + 2 ≤ q) :
+    Function.Injective (unrankDistinctVec q len) := by
+  have : NeZero q := ⟨by omega⟩
+  intro r₁ r₂ h
+  have hs (r : ∀ i : Fin len, ZMod (q - 2 - i.val)) :=
+    unrankDistinctExps_spec hq (by simp : (List.ofFn fun i => (r i).val).length = len)
+  have hexp : unrankDistinctExps q len (List.ofFn fun i => (r₁ i).val) =
+      unrankDistinctExps q len (List.ofFn fun i => (r₂ i).val) :=
+    List.ext_getElem ((hs r₁).1.trans (hs r₂).1.symm) fun i hi₁ hi₂ => by
+      simpa only [unrankDistinctVec, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi₁,
+        List.getElem?_eq_getElem hi₂, Option.getD_some,
+        ZMod.val_natCast_of_lt ((hs r₁).2.2 _ (List.getElem_mem hi₁)).2,
+        ZMod.val_natCast_of_lt ((hs r₂).2.2 _ (List.getElem_mem hi₂)).2] using
+        congrArg ZMod.val (congrFun h ⟨i, (hs r₁).1 ▸ hi₁⟩)
+  have hbd (r : ∀ i : Fin len, ZMod (q - 2 - i.val)) j
+      (hj : j < (List.ofFn fun i => (r i).val).length) :
+      (List.ofFn fun i => (r i).val)[j] < q - 2 - (([] : List ℕ).length + j) := by
+    have hj' : j < len := by simpa using hj
+    have : NeZero (q - 2 - j) := ⟨by omega⟩
+    simpa only [List.getElem_ofFn, List.length_nil, Nat.zero_add] using ZMod.val_lt (r ⟨j, hj'⟩)
+  funext i
+  have : NeZero (q - 2 - i.val) := ⟨by omega⟩
+  exact ZMod.val_injective _ (congrFun (List.ofFn_injective
+    (unrankDistinctStep_inj q len _ _ ([], []) (by simp) rfl (by simp)
+      (hbd r₁) (hbd r₂) hexp)) i)
+
+private theorem closeTo_unrankDistinct_uniform (n : ℕ) (d : F.Desc) (len : ℕ)
+    (hord : len + 2 ≤ F.order d) :
+    haveI (i : Fin len) : NeZero (F.order d - 2 - i.val) := ⟨by omega⟩
+    CloseTo ((PMF.uniformOfFintype (∀ i : Fin len, ZMod (F.order d - 2 - i.val))).map
+        ((fun exps => List.ofFn fun j => F.encode d (F.vectorGensOfExps d len exps j)) ∘
+          unrankDistinctVec (F.order d) len))
+      (ProbComp.eval (F.vectorSampleGensWord n d len)) ((len : ℝ≥0∞) / 2 ^ n) := by
+  set q := F.order d
+  have (i : Fin len) : NeZero (q - 2 - i.val) := ⟨by omega⟩
+  have hcoord (j : Fin len) :
+      CloseTo (PMF.uniformOfFintype (ZMod (q - 2 - j.val)))
+        ((ProbComp.eval (ProbComp.sampleModNat (n + (encNat q).length) (q - 2 - j.val))).map
+          (Nat.cast : ℕ → ZMod (q - 2 - j.val))) ((1 : ℝ≥0∞) / 2 ^ n) := by
+    refine (Probability.closeTo_uniform_sampleModNat (n + (encNat q).length) _).mono ?_
+    rw [pow_add, ← ENNReal.mul_div_mul_right 1 (2 ^ n)
+      (show (2 : ℝ≥0∞) ^ (encNat q).length ≠ 0 by positivity) (by finiteness), one_mul]
+    exact ENNReal.div_le_div_right (by
+      have hsz : q < 2 ^ (encNat q).length := by
+        simpa only [encNat_apply, ← Nat.size_eq_bits_len] using Nat.lt_size_self q
+      exact_mod_cast (by omega : q - 2 - j.val ≤ 2 ^ (encNat q).length)) _
+  have hpi := (CloseTo.piFin_sum hcoord).map
+    ((fun exps => List.ofFn fun j => F.encode d (F.vectorGensOfExps d len exps j)) ∘
+      unrankDistinctVec q len)
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one_div,
+    show PMF.piFin (fun j : Fin len => PMF.uniformOfFintype (ZMod (q - 2 - j.val))) =
+      PMF.uniformOfFintype (∀ i : Fin len, ZMod (q - 2 - i.val)) from
+        (PMF.ext fun v => piFin_dep_apply _ v).trans PMF.pi_uniformOfFintype] at hpi
+  refine (Eq.mp (congrArg (CloseTo _ · _) ?_) hpi)
+  rw [piFin_dep_map, PMF.map_comp, vectorSampleGensWord, ite_eq_right_iff.mpr fun h => by omega,
+    ProbComp.eval_bind, eval_sampleDistinctRanks, PMF.bind_map, ← PMF.bind_pure_comp]
+  simp only [ProbComp.eval_pure, Function.comp_def, Nat.zero_add]
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun v hv => congrArg PMF.pure ?_
+  have hofFn : (List.ofFn fun i : Fin len => ((v i : ZMod (q - 2 - i.val))).val) = List.ofFn v :=
+    congrArg List.ofFn (funext fun i => ZMod.val_natCast_of_lt (by
+      obtain ⟨x, _, hx⟩ := (PMF.mem_support_map_iff _ _ _).mp
+        (ProbComp.eval_sampleModNat .. ▸ (PMF.mem_support_piFin_iff _ _).mp hv i)
+      exact hx ▸ Nat.mod_lt x (by omega)))
+  set exps := unrankDistinctExps q len (List.ofFn v)
+  have heq : List.ofFn (fun j : Fin len => exps.getD j.val 0) = exps :=
+    List.ext_getElem (by rw [List.length_ofFn, (unrankDistinctExps_spec hord (by simp)).1])
+      fun i _ hi₂ => by simp [List.getD_eq_getElem?_getD, hi₂]
+  unfold unrankDistinctVec
+  rw [hofFn, ← F.vectorGensFromExps_ofFn d len (fun j => exps.getD j.val 0), heq]
+
+private theorem closeTo_vectorSampleGensWord_of_le (n : ℕ) (d : F.Desc) (len : ℕ)
+    (hord : len + 2 ≤ F.order d) :
+    CloseTo ((F.vectorIdealGensLaw d len).map fun gens => List.ofFn fun j => F.encode d (gens j))
+      (ProbComp.eval (F.vectorSampleGensWord n d len))
+      ((((len * (len + 3) / 2 : ℕ) : ℝ≥0) / (F.order d : ℝ≥0) +
+        (len : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+  set q := F.order d
+  have (i : Fin len) : NeZero (q - 2 - i.val) := ⟨by omega⟩
+  have : NeZero q := ⟨(F.prime_order d).ne_zero⟩
+  have hraw := (PMF.closeTo_uniformOfFintype_map_of_injective
+    (unrankDistinctVec_injective hord)).map
+    (fun exps => List.ofFn fun j => F.encode d (F.vectorGensOfExps d len exps j))
+  rw [PMF.map_comp, show (PMF.uniformOfFintype (Fin len → ZMod q)).map
+      (fun exps => List.ofFn fun j => F.encode d (F.vectorGensOfExps d len exps j)) =
+      (F.vectorIdealGensLaw d len).map fun gens => List.ofFn fun j => F.encode d (gens j) from
+        by simp only [vectorIdealGensLaw, PMF.map_comp, Function.comp_def, q]] at hraw
+  have h1 := hraw.mono (δ := (((len * (len + 3) / 2 : ℕ) : ℝ≥0∞) / q)) (by
+    simp only [Fintype.card_fun, Fintype.card_fin, Fintype.card_pi, ZMod.card]
+    have hq0 : (q : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+    rw [ENNReal.div_le_iff (Nat.cast_ne_zero.mpr (pow_ne_zero len (F.prime_order d).ne_zero))
+        (ENNReal.natCast_ne_top _), div_eq_mul_inv, mul_right_comm, ← div_eq_mul_inv,
+      ENNReal.le_div_iff_mul_le (Or.inl hq0) (Or.inl (ENNReal.natCast_ne_top _)),
+      mul_comm _ (q : ℝ≥0∞)]
+    exact_mod_cast falling_mul_diff_le q len)
+  refine (h1.trans (F.closeTo_unrankDistinct_uniform n d len hord)).mono (le_of_eq ?_)
+  rw [ENNReal.coe_add, ENNReal.coe_div (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero),
+    ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_natCast, ENNReal.coe_natCast,
+    ENNReal.coe_natCast, ENNReal.coe_pow, ENNReal.coe_ofNat]
 
 open Classical in
-/-- Fair-coin `vectorSampleGensWord` is within statistical distance `len / 2 ^ n` of the exact
-uniform `vectorIdealGensLaw`. -/
+/-- Fair-coin without-replacement `vectorSampleGensWord` is within statistical distance
+`(len * (len + 3) / 2) / F.order d + len / 2 ^ n` of the exact uniform `vectorIdealGensLaw`. -/
 theorem closeTo_vectorSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) :
     CloseTo ((F.vectorIdealGensLaw d len).map fun gens => List.ofFn fun j => F.encode d (gens j))
       (ProbComp.eval (F.vectorSampleGensWord n d len))
-      ((len : ℝ≥0) / 2 ^ n : ℝ≥0) := by
-  refine Game.closeTo_of_advantage_decide_le fun E => ?_
-  rw [Game.advantage_comm]
-  have h1 : ProbComp.eval (F.vectorSampleGensWord n d len) =
-      (PMF.iid (ProbComp.eval (F.sampleExp n d)) len).map (fun exps =>
-        List.ofFn fun j => F.encode d (F.vectorGensOfExps d len (fun i => (exps i : ZMod _)) j)) :=
-    F.eval_vectorSampleGensWord n d len
-  have h2 : ((F.vectorIdealGensLaw d len).map fun gens =>
-        List.ofFn fun j => F.encode d (gens j)) =
-      (PMF.iid (PMF.uniformOfFintype (ZMod (F.order d))) len).map
-        (fun a => List.ofFn fun j => F.encode d (F.vectorGensOfExps d len a j)) := by
-    simp only [vectorIdealGensLaw, PMF.map_comp, PMF.iid_uniformOfFintype]
-    rfl
-  rw [h1, h2, PMF.map, PMF.map]
-  simp only [← PMF.bind_pure_comp, Function.comp_def]
-  simpa only [PMF.bind_bind, PMF.pure_bind] using F.advantage_bind_iid_sampleExp_le n d len
-    (fun a => PMF.pure (decide ((List.ofFn fun j =>
-      F.encode d (F.vectorGensOfExps d len a j)) ∈ E)))
+      (((len * (len + 3) / 2 : ℕ) : ℝ≥0) / (F.order d : ℝ≥0) + (len : ℝ≥0) / 2 ^ n : ℝ≥0) := by
+  by_cases hord : len + 2 ≤ F.order d
+  · exact F.closeTo_vectorSampleGensWord_of_le n d len hord
+  · have hq : 2 ≤ F.order d := (F.prime_order d).two_le
+    have hnum : F.order d ≤ len * (len + 3) / 2 := by
+      have : 2 * (len + 1) ≤ len * (len + 3) := by nlinarith
+      omega
+    have hge1 : (1 : ℝ≥0∞) ≤
+        ((((len * (len + 3) / 2 : ℕ) : ℝ≥0) / (F.order d : ℝ≥0) +
+          (len : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      rw [ENNReal.coe_add, ENNReal.coe_div (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero),
+        ENNReal.coe_natCast, ENNReal.coe_natCast]
+      refine le_trans ?_ le_self_add
+      rw [ENNReal.le_div_iff_mul_le (Or.inl (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero))
+        (Or.inl (ENNReal.natCast_ne_top _)), one_mul]
+      exact_mod_cast hnum
+    exact fun E => (PMF.toOuterMeasure_le_one _ E).trans (le_add_of_nonneg_of_le zero_le hge1)
 
 /-- Encoding a `Fin len` vector of group elements via `F.encode d` is injective. -/
 theorem ofFn_encode_injective (d : F.Desc) (len : ℕ) :
@@ -215,12 +829,15 @@ theorem ofFn_encode_injective (d : F.Desc) (len : ℕ) :
 
 /-! ### Non-trivial vector-relation predicate and game -/
 
-/-- `rel` is a non-trivial linear relation among `F.generator d` and `gens`: `rel.coeffs` has length
-`len`, at least one scalar (on `F.generator d` or on `gens`) is nonzero modulo `F.order d`, and the
-weighted sum vanishes in `F.Carrier d`. -/
+/-- `rel` is a non-trivial canonical linear relation among `F.generator d` and `gens`:
+`rel.coeffs` has length `len`, every scalar is canonical (`< F.order d`), at least one scalar (on
+`F.generator d` or on `gens`) is nonzero modulo `F.order d`, and the weighted sum vanishes in
+`F.Carrier d`. -/
 @[expose] def IsVectorRelation (d : F.Desc) {len : ℕ} (gens : Fin len → F.Carrier d)
     (rel : VectorRelWord) : Prop :=
   rel.coeffs.length = len ∧
+  rel.gCoeff < F.order d ∧
+  (∀ c ∈ rel.coeffs, c < F.order d) ∧
   ((rel.gCoeff : ZMod (F.order d)) ≠ 0 ∨
     ∃ j : Fin len, (rel.coeffs.getD j.val 0 : ZMod (F.order d)) ≠ 0) ∧
   (rel.gCoeff : ZMod (F.order d)) • F.generator d +
@@ -236,10 +853,10 @@ theorem exists_coeff_ne_zero_of_isVectorRelation {d : F.Desc} {len : ℕ}
   have hsum : (∑ j : Fin len, (rel.coeffs.getD j.val 0 : ZMod (F.order d)) • gens j) = 0 :=
     Finset.sum_eq_zero fun j _ => by rw [hall j, zero_smul]
   have hg0 : (rel.gCoeff : ZMod (F.order d)) • F.generator d = 0 := by
-    simpa only [hsum, add_zero] using h.2.2
+    simpa only [hsum, add_zero] using h.2.2.2.2
   have hc0 : (rel.gCoeff : ZMod (F.order d)) = 0 :=
     F.smul_generator_injective d (by simpa only [zero_smul] using hg0)
-  rcases h.2.1 with hne | ⟨j, hj⟩
+  rcases h.2.2.2.1 with hne | ⟨j, hj⟩
   · exact hne hc0
   · exact hj (hall j)
 
@@ -358,7 +975,7 @@ private theorem vectorDLFromRelWord_spec (d : F.Desc) (α : ZMod (F.order d)) (l
   have hlin := F.smul_generator_injective d (show ((∑ j, (cExps j : ZMod (F.order d)) * v j) * α +
       ((rel.gCoeff : ZMod (F.order d)) + ∑ j, (βExps j : ZMod (F.order d)) * v j)) •
         F.generator d = (0 : ZMod (F.order d)) • F.generator d by
-    have h0 := hrel.2.2
+    have h0 := hrel.2.2.2.2
     simp only [vectorEmbedExps, smul_add, smul_smul, Finset.sum_add_distrib] at h0
     simp only [add_smul, Finset.sum_mul, Finset.sum_smul, zero_smul, mul_assoc, v]
     simp_rw [mul_comm (cExps _ : ZMod (F.order d)), mul_comm (βExps _ : ZMod (F.order d)),
@@ -651,13 +1268,20 @@ private noncomputable def vectorRelToDLIdealGame (setup : ℕ → PMF F.Desc) (l
     (List.ofFn fun j => (β j).val) rel
   return decide ((ofBits guess : ZMod (F.order d)) = α)
 
-private theorem advantage_vectorRelGame_ideal_le (setup : ℕ → PMF F.Desc) (len : ℕ → ℕ)
+private theorem vectorRelationGame_le_ideal_add (setup : ℕ → PMF F.Desc) (len : ℕ → ℕ)
     (A : F.VectorRelAdversary) (n : ℕ) :
-    Game.advantage (F.vectorRelationGame setup len A n) (F.vectorRelIdealGame setup len A n) ≤
-      (len n : ℝ≥0) / 2 ^ n := by
+    F.vectorRelationGame setup len A n true ≤
+      F.vectorRelIdealGame setup len A n true +
+        ((len n * (len n + 3) / 2 : ℕ) : ℝ≥0∞) *
+          F.discreteLogGame setup F.dlogZeroGuesser n true +
+        ((len n : ℝ≥0∞) / 2 ^ n) := by
   classical
-  simp only [vectorRelationGame, vectorRelIdealGame, rhl_inline]
-  refine Game.advantage_bind_le_nnreal (setup n) _ _ fun d => ?_
+  simp only [vectorRelationGame, vectorRelIdealGame, discreteLogGame_dlogZeroGuesser_eq,
+    rhl_inline]
+  rw [← ENNReal.tsum_mul_left, PMF.bind_apply, PMF.bind_apply,
+    ← one_mul ((len n : ℝ≥0∞) / 2 ^ n), ← PMF.tsum_coe (setup n), ← ENNReal.tsum_mul_right,
+    ← tsum_add, ← tsum_add]
+  refine tsum_le_tsum fun d => ?_
   have hrew : ((F.vectorIdealGensLaw d (len n)).map
       fun gens => List.ofFn fun j => F.encode d (gens j)).bind
       (fun gw => (ProbComp.eval (A n (d, gw))).bind fun rel =>
@@ -672,10 +1296,16 @@ private theorem advantage_vectorRelGame_ideal_le (setup : ℕ → PMF F.Desc) (l
     congr 1
     simp only [decide_eq_decide]
     exact ⟨fun ⟨g, hg, h⟩ => (F.ofFn_encode_injective d (len n) hg) ▸ h, fun h => ⟨gens, rfl, h⟩⟩
-  change Game.advantage ((ProbComp.eval (F.vectorSampleGensWord n d (len n))).bind _) _ ≤ _
-  rw [← hrew]
-  exact Game.closeTo_iff_advantage_le.mp
-    ((F.closeTo_vectorSampleGensWord n d (len n)).symm.bind_left _)
+  have hpt := ((F.closeTo_vectorSampleGensWord n d (len n)).symm.bind_left
+    (fun gw => (ProbComp.eval (A n (d, gw))).bind fun rel =>
+      PMF.pure (decide (∃ gens : Fin (len n) → F.Carrier d,
+        (List.ofFn fun j => F.encode d (gens j)) = gw ∧ F.IsVectorRelation d gens rel)))) {true}
+  simp only [PMF.toOuterMeasure_apply_singleton, hrew] at hpt
+  rw [ENNReal.coe_add, ENNReal.coe_div (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero),
+    ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_natCast, ENNReal.coe_natCast,
+    ENNReal.coe_natCast, ENNReal.coe_pow, ENNReal.coe_ofNat, div_eq_mul_inv, ← add_assoc] at hpt
+  calc setup n d * _ ≤ setup n d * _ := mul_le_mul_of_nonneg_left hpt zero_le
+    _ = _ := by ring
 
 private noncomputable def dlVecCont (d : F.Desc) (m n : ℕ) (A : F.VectorRelAdversary)
     (α : ZMod (F.order d)) (c β : Fin m → ZMod (F.order d)) : Game := do
@@ -829,18 +1459,24 @@ private theorem vectorRelIdeal_le_dlIdeal_add_triv (setup : ℕ → PMF F.Desc) 
 
 /-! ### Concrete and asymptotic hardness under `DiscreteLog` -/
 
+private theorem ennreal_le_add_mul_succ {a b e c d : ℝ≥0∞} {k : ℕ}
+    (h1 : a ≤ b + (k : ℝ≥0∞) * c + d) (h2 : b ≤ e + c) :
+    a ≤ e + ((k + 1 : ℕ) : ℝ≥0∞) * c + d :=
+  h1.trans ((by gcongr : b + (k : ℝ≥0∞) * c + d ≤ (e + c) + (k : ℝ≥0∞) * c + d).trans_eq (by
+    push_cast
+    ring))
+
 /-- **Concrete Discrete-Log Relation bound**: `succProbability` of
 `vectorRelationGame setup len A n` is at most the discrete-log success probability of
-`vectorRelationToDLAdversary len A` plus `1 / m + 3 * len n / 2 ^ n` whenever every supported
-group at `n` has order at least `m > 0`. -/
+`vectorRelationToDLAdversary len A` plus
+`(len n * (len n + 3) / 2 + 1) / m + 3 * len n / 2 ^ n` whenever every supported group at `n` has
+order at least `m > 0`. -/
 theorem succProbability_vectorRelationGame_le (setup : ℕ → PMF F.Desc) (len : ℕ → ℕ)
     (A : F.VectorRelAdversary) (n m : ℕ) (hm0 : 0 < m)
     (hm : ∀ d ∈ (setup n).support, m ≤ F.order d) :
     (Game.succProbability (F.vectorRelationGame setup len A n) : ℝ) ≤
       Game.succProbability (F.discreteLogGame setup (F.vectorRelationToDLAdversary len A) n) +
-        1 / m + 3 * (len n : ℝ) / 2 ^ n := by
-  have h1 := Game.coe_succProbability_le_add_of_advantage_le
-    (NNReal.coe_le_coe.mpr (F.advantage_vectorRelGame_ideal_le setup len A n))
+        ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ) / m + 3 * (len n : ℝ) / 2 ^ n := by
   have h3 := Game.coe_succProbability_le_add_of_advantage_le
     (NNReal.coe_le_coe.mpr (F.advantage_dl_vectorRel_ideal_le setup len A n))
   have htriv : F.discreteLogGame setup F.dlogZeroGuesser n true ≤ (m : ℝ≥0∞)⁻¹ := by
@@ -853,14 +1489,19 @@ theorem succProbability_vectorRelationGame_le (setup : ℕ → PMF F.Desc) (len 
               (ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hm d hd))) zero_le
           · simp [(PMF.apply_eq_zero_iff (setup n) d).mpr hd]
       _ = (m : ℝ≥0∞)⁻¹ := by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
-  have h2_enn := (F.vectorRelIdeal_le_dlIdeal_add_triv setup len A n).trans
-    (add_le_add le_rfl htriv)
-  have h2 : (Game.succProbability (F.vectorRelIdealGame setup len A n) : ℝ) ≤
-      Game.succProbability (F.vectorRelToDLIdealGame setup len A n) + 1 / m := by
-    ennreal_to_real at h2_enn
-    simpa only [Game.coe_succProbability, one_div] using h2_enn
+  have h12_enn : F.vectorRelationGame setup len A n true ≤
+      F.vectorRelToDLIdealGame setup len A n true +
+        ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ≥0∞) * (m : ℝ≥0∞)⁻¹ +
+        ((len n : ℝ≥0∞) / 2 ^ n) :=
+    (ennreal_le_add_mul_succ (F.vectorRelationGame_le_ideal_add setup len A n)
+      (F.vectorRelIdeal_le_dlIdeal_add_triv setup len A n)).trans (by gcongr)
+  have h12 : (Game.succProbability (F.vectorRelationGame setup len A n) : ℝ) ≤
+      Game.succProbability (F.vectorRelToDLIdealGame setup len A n) +
+        ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ) / m + (len n : ℝ) / 2 ^ n := by
+    ennreal_to_real at h12_enn
+    simpa only [Game.coe_succProbability, div_eq_mul_inv] using h12_enn
   simp only [NNReal.coe_div, NNReal.coe_mul, NNReal.coe_ofNat, NNReal.coe_pow,
-    NNReal.coe_natCast] at h1 h3
+    NNReal.coe_natCast] at h3
   linarith [show ((len n : ℝ) / (2 : ℝ) ^ n) + (2 * (len n : ℝ) / (2 : ℝ) ^ n) =
     3 * (len n : ℝ) / 2 ^ n by ring]
 
@@ -877,7 +1518,8 @@ theorem succWithin_vectorRelationGame_of_discreteLog_controlWithin
         ∀ {m : ℕ → ℕ}, (∀ n, 0 < m n) → (∀ n, ∀ desc ∈ (setup n).support, m n ≤ F.order desc) →
         Game.SuccWithin (F.vectorRelationGame setup len) (F.WithinVectorRelControl)
           (fun n B => ε_dl n (vectorRelControlProfile kGlue sGlue c d B) +
-            1 / (m n : ℝ≥0) + 3 * (len n : ℝ≥0) / 2 ^ n) := by
+            ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ≥0) / (m n : ℝ≥0) +
+            3 * (len n : ℝ≥0) / 2 ^ n) := by
   obtain ⟨kGlue, sGlue, c, d, hc, hd, hmap⟩ :=
     F.exists_withinControlProfile_vectorRelationToDLAdversary hlen
   refine ⟨kGlue, sGlue, c, d, hc, hd, fun setup ε_dl hdl m hm0 hm n B A hA => ?_⟩
@@ -887,9 +1529,10 @@ theorem succWithin_vectorRelationGame_of_discreteLog_controlWithin
       ε_dl n (vectorRelControlProfile kGlue sGlue c d B) :=
     NNReal.coe_le_coe.mpr (hdl n (vectorRelControlProfile kGlue sGlue c d B) _ (hmap n B A hA))
   have h3 : (Game.succProbability (F.vectorRelationGame setup len A n) : ℝ) ≤
-      ((ε_dl n (vectorRelControlProfile kGlue sGlue c d B) + 1 / (m n : ℝ≥0) +
+      ((ε_dl n (vectorRelControlProfile kGlue sGlue c d B) +
+        ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ≥0) / (m n : ℝ≥0) +
         3 * (len n : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ) := by
-    simp only [NNReal.coe_add, NNReal.coe_div, NNReal.coe_one, NNReal.coe_natCast, NNReal.coe_mul,
+    simp only [NNReal.coe_add, NNReal.coe_div, NNReal.coe_natCast, NNReal.coe_mul,
       NNReal.coe_ofNat, NNReal.coe_pow]
     linarith
   exact NNReal.coe_le_coe.mp h3
@@ -906,25 +1549,41 @@ theorem DiscreteLog.negligible_vectorRelationGame {F : PrimeOrderGroupFamily}
     Negligible fun n => Game.succProbability (F.vectorRelationGame setup len A n) := by
   have hdl := hDL _ (F.isPPTOn_vectorRelationToDLAdversary hlen hA)
   have htriv := hDL _ F.isPPTOn_dlogZeroGuesser
+  have hpolyLen := hlen.polynomiallyBounded
   have hp : Cslib.PolynomiallyBounded (fun n => 3 * len n) :=
-    (Cslib.PolynomiallyBounded.const 3).mul hlen.polynomiallyBounded
+    (Cslib.PolynomiallyBounded.const 3).mul hpolyLen
+  have hqPoly : Cslib.PolynomiallyBounded (fun n => len n * (len n + 3) + 1) :=
+    (hpolyLen.mul (hpolyLen.add (.const 3))).add (.const 1)
   have herr : Negligible fun n => ((3 * len n : ℕ) : ℝ≥0) / 2 ^ n :=
     hp.negligible_div_two_pow
+  have hcoll : Negligible fun n =>
+      Game.succProbability (F.discreteLogGame setup F.dlogZeroGuesser n) *
+        ((len n * (len n + 3) + 1 : ℕ) : ℝ≥0) :=
+    htriv.mul_polynomiallyBounded hqPoly
   have hbd (n : ℕ) : (Game.succProbability (F.vectorRelationGame setup len A n) : ℝ) ≤
       (Game.succProbability (F.discreteLogGame setup (F.vectorRelationToDLAdversary len A) n) : ℝ) +
-      (Game.succProbability (F.discreteLogGame setup F.dlogZeroGuesser n) : ℝ) +
+      (Game.succProbability (F.discreteLogGame setup F.dlogZeroGuesser n) *
+        ((len n * (len n + 3) + 1 : ℕ) : ℝ≥0) : ℝ≥0) +
       (((3 * len n : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) := by
-    have h1 := Game.coe_succProbability_le_add_of_advantage_le
-      (NNReal.coe_le_coe.mpr (F.advantage_vectorRelGame_ideal_le setup len A n))
-    have h2 := F.vectorRelIdeal_le_dlIdeal_add_triv setup len A n
-    ennreal_to_real at h2
+    have h12 := ennreal_le_add_mul_succ (F.vectorRelationGame_le_ideal_add setup len A n)
+      (F.vectorRelIdeal_le_dlIdeal_add_triv setup len A n)
+    ennreal_to_real at h12
     have h3 := Game.coe_succProbability_le_add_of_advantage_le
       (NNReal.coe_le_coe.mpr (F.advantage_dl_vectorRel_ideal_le setup len A n))
-    simp only [← Game.coe_succProbability] at h2
+    simp only [← Game.coe_succProbability] at h12
     simp only [NNReal.coe_div, NNReal.coe_mul, NNReal.coe_ofNat, NNReal.coe_pow,
-      NNReal.coe_natCast] at h1 h3
+      NNReal.coe_natCast] at h3 ⊢
+    have hle_div : ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ) ≤
+        ((len n * (len n + 3) + 1 : ℕ) : ℝ) := by
+      exact_mod_cast Nat.add_le_add_right (Nat.div_le_self _ 2) 1
+    have hmul_le : ((len n * (len n + 3) / 2 + 1 : ℕ) : ℝ) *
+        (Game.succProbability (F.discreteLogGame setup F.dlogZeroGuesser n) : ℝ) ≤
+        (Game.succProbability (F.discreteLogGame setup F.dlogZeroGuesser n) : ℝ) *
+          ((len n * (len n + 3) + 1 : ℕ) : ℝ) := by
+      rw [mul_comm]
+      exact mul_le_mul_of_nonneg_left hle_div (NNReal.coe_nonneg _)
     have hpush : ((len n : ℝ) / (2 : ℝ) ^ n) + (2 * (len n : ℝ) / (2 : ℝ) ^ n) =
-        (((3 * len n : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) := by
+        ((3 * len n : ℕ) : ℝ) / (2 : ℝ) ^ n := by
       push_cast
       ring
     linarith
@@ -940,30 +1599,43 @@ private example (F : PrimeOrderGroupFamily) :
   dsimp only [VectorRelAdversary.IsPPT]
   realize_ppt
 
-/-- Satisfiability and non-triviality of `IsVectorRelation`: both a pure sampled-generator
-relation (`gCoeff = 0`, `coeffs = [1, q - 1]`) and a fixed-base Pedersen collision relation
-(`gCoeff = 1`, `coeffs = [q - 1]`) hold, while `[1, 0]` fails. -/
+/-- Satisfiability, non-triviality, and canonical-scalar rejection of `IsVectorRelation`: both a
+pure sampled-generator relation (`gCoeff = 0`, `coeffs = [1, q - 1]`) and a fixed-base Pedersen
+collision relation (`gCoeff = 1`, `coeffs = [q - 1]`) hold, while `[1, 0]` and non-canonical
+shifted scalars `gCoeff + q` / `c + q` fail. -/
 private example (F : PrimeOrderGroupFamily) (d : F.Desc) :
     F.IsVectorRelation d (fun _ : Fin 2 => F.generator d) ⟨0, [1, F.order d - 1]⟩ ∧
       F.IsVectorRelation d (fun _ : Fin 1 => F.generator d) ⟨1, [F.order d - 1]⟩ ∧
-      ¬ F.IsVectorRelation d (fun _ : Fin 2 => F.generator d) ⟨0, [1, 0]⟩ := by
+      ¬ F.IsVectorRelation d (fun _ : Fin 2 => F.generator d) ⟨0, [1, 0]⟩ ∧
+      ¬ F.IsVectorRelation d (fun _ : Fin 2 => F.generator d) ⟨F.order d, [1, F.order d - 1]⟩ ∧
+      ¬ F.IsVectorRelation d (fun _ : Fin 2 => F.generator d)
+          ⟨0, [1 + F.order d, F.order d - 1]⟩ := by
   have hq : 2 ≤ F.order d := (F.prime_order d).two_le
   have hsub : ((F.order d - 1 : ℕ) : ZMod (F.order d)) = -1 := by
     rw [Nat.cast_sub (by omega : 1 ≤ F.order d), ZMod.natCast_self, Nat.cast_one, zero_sub]
-  refine ⟨⟨rfl, Or.inr ⟨0, by simp⟩, ?_⟩, ⟨rfl, Or.inl (by simp), ?_⟩, fun h => ?_⟩
+  refine ⟨⟨rfl, (F.prime_order d).pos, fun c hc => ?_, Or.inr ⟨0, by simp⟩, ?_⟩,
+    ⟨rfl, (F.prime_order d).one_lt, fun c hc => ?_, Or.inl (by simp), ?_⟩,
+    fun h => ?_, fun h => ?_, fun h => ?_⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl <;> omega
   · simp only [Nat.cast_zero, zero_smul, zero_add, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
       List.getD_cons_zero, List.getD_cons_succ, Nat.cast_one, one_smul, hsub, neg_one_smul,
       add_neg_cancel]
+  · simp only [List.mem_singleton] at hc
+    omega
   · simp only [Nat.cast_one, one_smul, Fin.sum_univ_one, Fin.val_zero, List.getD_cons_zero, hsub,
       neg_one_smul, add_neg_cancel]
-  · have hsum := h.2.2
+  · have hsum := h.2.2.2.2
     simp only [Nat.cast_zero, zero_smul, zero_add, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
       List.getD_cons_zero, List.getD_cons_succ, Nat.cast_one, one_smul, add_zero] at hsum
     exact F.generator_ne_zero d hsum
+  · exact Nat.lt_irrefl _ h.2.1
+  · have := h.2.2.1 (1 + F.order d) (by simp)
+    omega
 
 /-- Non-vacuity of the concrete error bound at `(n = 10, m = 257, len = 4)`:
-`1 / 257 + 3 * 4 / 2 ^ 10 < 1`. -/
-private example : (1 : ℝ) / 257 + 3 * (4 : ℝ) / 2 ^ 10 < 1 := by
+`(4 * 7 / 2 + 1) / 257 + 3 * 4 / 2 ^ 10 < 1`. -/
+private example : ((4 * (4 + 3) / 2 + 1 : ℕ) : ℝ) / 257 + 3 * (4 : ℝ) / 2 ^ 10 < 1 := by
   norm_num
 
 open Classical in
@@ -994,7 +1666,8 @@ private example (F : PrimeOrderGroupFamily) :
   have hε : ε_dl 10 B_dl = 1 / 2 := by
     simp only [ε_dl, le_rfl, forall_const, and_self, ↓reduceIte]
   refine hle.trans_lt ?_
-  change ε_dl 10 B_dl + 1 / (257 : ℝ≥0) + 3 * (4 : ℝ≥0) / 2 ^ 10 < 1
+  change ε_dl 10 B_dl + ((4 * (4 + 3) / 2 + 1 : ℕ) : ℝ≥0) / (257 : ℝ≥0) +
+    3 * (4 : ℝ≥0) / 2 ^ 10 < 1
   rw [hε, ← NNReal.coe_lt_coe]
   push_cast
   norm_num

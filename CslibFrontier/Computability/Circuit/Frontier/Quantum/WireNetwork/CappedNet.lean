@@ -218,7 +218,7 @@ private theorem OpenState.toCappedWireNet {d : ℕ} (hd : d = 3 ∨ d = 4) {W : 
   · -- Edge locality
     rintro (u | q) x y γ₁ γ₂ h
     · exact S.loc_edge u x γ₁ γ₂ h
-    · simp only [F_fin, h (by rw [capGraph_incidence_inr]; exact mem_singleton _)]
+    · simp only [F_fin, h (by rw [capGraph_incidence_inr]; exact mem_singleton_self _)]
 
 /-- Every list of active gates compiles into a `CappedWireNet 4 W` (`d = 4`), and into a
 `CappedWireNet 3 W` (`d = 3`) when all arity-two gates satisfy `HasBondRankTwo`. -/

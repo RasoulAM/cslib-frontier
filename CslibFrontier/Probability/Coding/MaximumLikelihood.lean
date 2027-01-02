@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.Code.NearestDecoding
 public import CslibFrontier.Probability.Coding.Bhattacharyya
 public import CslibFrontier.Probability.Coding.MaximumLikelihoodDecoder
 import CslibFrontier.Foundations.Combinatorics.BinomialTail
+import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Union
@@ -33,6 +34,8 @@ codeword, so the implication from maximum likelihood to nearest needs `0 < p`.
 
 * `Cslib.Code.memorylessError_le_sum_bhattacharyya`: the union Bhattacharyya bound.
 * `Cslib.Code.memorylessError_le_card_sub_one_mul_pow`: its form for a code of given distance.
+* `Cslib.Code.memorylessError_qarySymmetric_le_bhattacharyya`: its weight-enumerator form for a
+  linear code on the q-ary symmetric channel.
 * `Cslib.Code.isMaximumLikelihoodDecoder_qarySymmetric_iff`: on the q-ary symmetric channel with
   `0 < p < 1 - 1 / q`, maximum likelihood is nearest-codeword decoding.
 * `Cslib.Code.isMaximumLikelihoodDecoder_iff_logLikelihoodRatio`: decoding by log-likelihood
@@ -41,7 +44,7 @@ codeword, so the implication from maximum likelihood to nearest needs `0 < p`.
 ## References
 
 * [R. M. Roth, *Introduction to Coding Theory*][Roth2006], Example 1.6 (pp. 8–9) and
-  Problems 1.7–1.9 (pp. 19–21).
+  Problems 1.7–1.9 (pp. 19–21), and Problem 4.19 (p. 125).
 -/
 
 public section
@@ -201,6 +204,25 @@ theorem isMaximumLikelihoodDecoder_qarySymmetric_iff (hp : p ∈ Set.Icc 0 1) (h
   gcongr
 
 end Symmetric
+
+/-- **The Bhattacharyya bound for a linear code** on the q-ary symmetric channel [Roth2006],
+Problem 4.19, p. 125. The sum over nonzero codewords is the weight enumerator at the
+Bhattacharyya coefficient without its constant term. It bounds the error of maximum-likelihood
+decoding for each transmitted codeword. -/
+theorem memorylessError_qarySymmetric_le_bhattacharyya [DecidableEq F] [Field F] [Fintype F]
+    {p : ℝ} (hp : p ∈ Set.Icc 0 1) (C : Submodule F (ι → F)) [Fintype C]
+    {D : (ι → F) → C}
+    (hD : IsMaximumLikelihoodDecoder (fun x => PMF.pi (qarySymmetric hp ∘ x))
+      (fun v : C => (v : ι → F)) D) (c : C) :
+    memorylessError (qarySymmetric hp) (c : ι → F) D c ≤
+      ∑ v ∈ univ.erase (0 : C), (2 * √(p * (1 - p) / (Fintype.card F - 1)) +
+        p * (Fintype.card F - 2) / (Fintype.card F - 1)) ^ hammingNorm (v : ι → F) := by
+  refine (memorylessError_le_sum_pow_hammingDist (qarySymmetric hp)
+    (fun x x' h => (bhattacharyya_qarySymmetric hp h).le) hD c).trans_eq ?_
+  refine sum_equiv (Equiv.subRight c) (fun v => ?_) fun v _ => ?_
+  · simp [sub_eq_zero]
+  · rw [hammingDist_comm, ← ForMathlib.hammingNorm_sub]
+    rfl
 
 /-- **Decoding by log-likelihood ratios** [Roth2006], Problem 1.8, pp. 19–20. On a memoryless
 binary-input channel with positive transition probabilities, a decoder is maximum likelihood

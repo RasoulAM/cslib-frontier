@@ -109,7 +109,8 @@ private lemma gerstenhaber_blockDiagonal' {F : Type u} [Field F]
       List.pairwise_iff_getElem.mp hchain.pairwise _ _ _ _ (Fin.rev_lt_rev.mpr hlt)
   let R := Algebra.adjoin F ({A} : Set (Matrix ι ι F))
   let S := Algebra.adjoin F ({A, B} : Set (Matrix ι ι F))
-  have hR_le_S : R ≤ S := Algebra.adjoin_mono (Set.singleton_subset_iff.mpr (Set.mem_insert A _))
+  have hR_le_S : R ≤ S :=
+    Algebra.adjoin_mono (Set.singleton_subset_iff.mpr (Set.mem_insert_self A _))
   have : IsMulCommutative S :=
     Algebra.isMulCommutative_adjoin F (Set.pairwise_pair.mpr fun _ => ⟨hcomm, hcomm.symm⟩)
   have : Nontrivial R := ⟨⟨0, 1, fun h => zero_ne_one (congrArg Subtype.val h)⟩⟩
@@ -289,7 +290,7 @@ theorem gerstenhaber_commuting_finrank_le (F : Type u) [Field F] {n : ℕ}
   have hfin := (Subalgebra.equivMapOfInjective
     (Algebra.adjoin F ({A, B} : Set (Matrix (Fin n) (Fin n) F)))
     φ.toAlgHom φ.injective).toLinearEquiv.finrank_eq
-  rw [AlgHom.map_adjoin, AlgEquiv.coe_toAlgHom, Set.image_pair, hφA] at hfin
+  rw [Algebra.map_adjoin, AlgEquiv.coe_toAlgHom, Set.image_pair, hφA] at hfin
   exact hfin ▸ (gerstenhaber_blockDiagonal' fs hmonic hdeg hchain (φ B)
     (by rw [← hφA, ← map_mul, ← map_mul, hcomm])).trans_eq hsum
 
@@ -305,7 +306,7 @@ private lemma schur_local_nilpotent_finrank_le {K : Type u} {V : Type v} [Field 
   have htop : Submodule.span K {(1 : 𝒜)} ⊔ 𝒩.restrictScalars K = ⊤ := eq_top_iff.mpr fun A _ => by
     obtain ⟨r, hr⟩ := hlocal A
     simpa only [Algebra.algebraMap_eq_smul_one, add_sub_cancel] using Submodule.add_mem_sup
-      (Submodule.smul_mem _ r (Submodule.subset_span (Set.mem_singleton (1 : 𝒜))))
+      (Submodule.smul_mem _ r (Submodule.subset_span (Set.mem_singleton_self (1 : 𝒜))))
       (show A - algebraMap K 𝒜 r ∈ 𝒩.restrictScalars K from mem_nilradical.mpr hr)
   have hsup := Submodule.finrank_sup_add_finrank_inf_eq
     (Submodule.span K {(1 : 𝒜)}) (𝒩.restrictScalars K)
@@ -343,7 +344,7 @@ private lemma schur_local_nilpotent_finrank_le {K : Type u} {V : Type v} [Field 
     eq_bot_iff.mpr fun (N : 𝒩.restrictScalars K) hN =>
       (Submodule.mem_bot K).mpr <| Subtype.ext <| Subtype.ext <| LinearMap.ext fun x =>
         show N.val • x = 0 from Submodule.span_induction (s := Set.range v)
-          (p := fun y _ => N.val • y = 0)
+          (motive := fun y _ => N.val • y = 0)
           (fun _ ⟨i, hi⟩ => hi ▸ congrArg Subtype.val (congrFun (LinearMap.mem_ker.mp hN) i))
           (smul_zero _) (fun _ _ _ _ ha hb => by rw [smul_add, ha, hb, add_zero])
           (fun _ _ _ ha => by rw [smul_comm, ha, smul_zero]) (hV𝒜_top Submodule.mem_top)

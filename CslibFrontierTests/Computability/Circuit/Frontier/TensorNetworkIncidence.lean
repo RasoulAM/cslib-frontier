@@ -7,10 +7,8 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceBlockIndex
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceEntryCertificate
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceNetworkCorrect
-import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceNetworkIndex
 
 /-!
 # Tests for the incidence network and entries of Lemma D.2
@@ -64,6 +62,16 @@ example : blockWires b₁ = 1 ∧ blockWires b₂ = 2 ∧
 
 example : rowEntry ⟨2, 1, [[[0]]], [b₂]⟩ [true, true] = [] :=
   rowEntry_of_not_valid (by decide)
+
+example :
+    validIndices [⟨[], 1⟩] [] = false ∧
+    validIndices [b₁, b₂] [] = false ∧
+    validIndices [b₁, b₂] [1] = false ∧
+    validIndices [b₁, b₂] [1, 2, 999] = false ∧
+    validIndices [] [999] = false ∧
+    validIndices [] [] = true ∧
+    validIndices [b₁, b₂] [1, 2] = true := by
+  decide
 
 /-! ### Incidence network structure and boundaries -/
 

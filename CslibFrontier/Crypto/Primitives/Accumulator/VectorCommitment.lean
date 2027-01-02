@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.MerkleTree
+public import CslibFrontier.Crypto.Computational.MerkleTree.Binding
 public import CslibFrontier.Crypto.Game.WitnessSearch
 public import CslibFrontier.Crypto.Protocols.CatalanoFioreVC
 public import CslibFrontier.Crypto.Protocols.KZG
@@ -31,11 +31,14 @@ games and concrete Merkle, Catalano–Fiore, and KZG instantiations.
   `VectorCommitment.positionBindingGame`, `SubvectorCommitment.subvectorBindingGame`,
   `VectorCommitment.verify_updateCommit_updateOpen`,
   `SubvectorCommitment.succProbability_positionBindingGame_le_subvectorBindingGame`.
-* Merkle VC (`merkleVC`): `merkleVC_correct`, `succProbability_merkleVC_positionBindingGame_le`.
+* Merkle VC (`merkleVC`): `merkleVC_correct`, `succProbability_merkleVC_positionBindingGame_le`
+  (delegating fixed-depth, digest-length, and sibling-length verification to `merkleVerify` and
+  binding on `merkleHashDomain`).
 * Catalano–Fiore VC (`catalanoFioreVC`): `catalanoFioreVC_correct`,
   `catalanoFioreVC_updateCorrect`, `catalanoFioreVC_statelessUpdateCorrect`,
   `succProbability_catalanoFioreVC_positionBindingGame_le`.
-* KZG subvector VC (`kzgSubvectorVC`): `kzgSubvectorVC_correct`, `kzgSubvectorVC_subvectorCorrect`,
+* KZG subvector VC (`kzgSubvectorVC`): `kzgSubvectorVC_correct`,
+  `kzgSubvectorVC_verifySubvector_congr_on`, `kzgSubvectorVC_subvectorCorrect`,
   `kzgSubvectorVC_updateCorrect`, `kzgSubvectorVC_statelessUpdateCorrect`,
   `succProbability_kzgSubvectorVC_positionBindingGame_le`,
   `kzgSubvectorVC_subvectorEquivocation_relation`.
@@ -157,11 +160,17 @@ namespace SubvectorCommitment
 variable {Params : Type} {q : ℕ} {Msg Commit Proof Hint SubProof : Type}
   (svc : SubvectorCommitment Params q Msg Commit Proof Hint SubProof)
 
-/-- Subvector opening correctness on valid parameters `ValidP` and messages `ValidM`. -/
+/-- Subvector opening correctness and off-subset locality on valid parameters `ValidP` and messages
+`ValidM`: `verifySubvector` depends only on `vals` at indices `i ∈ I`, and an honest opening for
+subset `I` verifies for every claimed vector `vals` agreeing with `m` on `I`. -/
 @[expose] def SubvectorCorrectOn (ValidP : Params → Prop)
     (ValidM : Params → Fin q → Msg → Prop) : Prop :=
-  ∀ pp, ValidP pp → ∀ m : Fin q → Msg, (∀ k, ValidM pp k (m k)) → ∀ I : Finset (Fin q),
-    svc.verifySubvector pp (svc.commit pp m) I m (svc.openSubvector pp m I) = true
+  (∀ pp, ValidP pp → ∀ C I (vals₁ vals₂ : Fin q → Msg) π,
+    (∀ i ∈ I, vals₁ i = vals₂ i) →
+      svc.verifySubvector pp C I vals₁ π = svc.verifySubvector pp C I vals₂ π) ∧
+  (∀ pp, ValidP pp → ∀ m : Fin q → Msg, (∀ k, ValidM pp k (m k)) → ∀ I : Finset (Fin q),
+    ∀ vals : Fin q → Msg, (∀ i ∈ I, vals i = m i) →
+      svc.verifySubvector pp (svc.commit pp m) I vals (svc.openSubvector pp m I) = true)
 
 end SubvectorCommitment
 
@@ -182,19 +191,22 @@ end SubvectorCommitment
   /-- Opening proof for `msg₂`. -/
   proof₂ : Proof
 
-/-- Candidate subvector equivocation `(C, I, vals₁, vals₂, π₁, π₂)` for `subvectorBindingGame`. -/
+/-- Candidate subvector equivocation `(C, I₁, I₂, vals₁, vals₂, π₁, π₂)` for
+`subvectorBindingGame`. -/
 @[ext] structure SubvectorEquivocation (q : ℕ) (Msg Commit SubProof : Type) where
   /-- Target commitment `C`. -/
   commitment : Commit
-  /-- Target index subset `I`. -/
-  indices : Finset (Fin q)
-  /-- First claimed value vector (read on `indices`). -/
+  /-- First target index subset `I₁`. -/
+  indices₁ : Finset (Fin q)
+  /-- Second target index subset `I₂`. -/
+  indices₂ : Finset (Fin q)
+  /-- First claimed value vector (read on `indices₁`). -/
   values₁ : Fin q → Msg
-  /-- Second claimed value vector (read on `indices`). -/
+  /-- Second claimed value vector (read on `indices₂`). -/
   values₂ : Fin q → Msg
-  /-- Subvector opening proof for `values₁`. -/
+  /-- Subvector opening proof for `values₁` on `indices₁`. -/
   proof₁ : SubProof
-  /-- Subvector opening proof for `values₂`. -/
+  /-- Subvector opening proof for `values₂` on `indices₂`. -/
   proof₂ : SubProof
 
 namespace VectorCommitment
@@ -268,12 +280,16 @@ namespace SubvectorCommitment
 variable {Params : Type} {q : ℕ} {Msg Commit Proof Hint SubProof : Type}
   (svc : SubvectorCommitment Params q Msg Commit Proof Hint SubProof)
 
-/-- Proposition that `eqv` breaks subvector binding for `svc` under `pp`. -/
+/-- Proposition that `eqv` breaks subvector binding for `svc` under `pp`: two accepting subvector
+openings against `eqv.commitment` on possibly distinct overlapping subsets `eqv.indices₁` and
+`eqv.indices₂` disagree at some shared index `i ∈ eqv.indices₁ ∩ eqv.indices₂`. Under singleton
+agreement (`hsing`), taking `eqv.indices₁ = {i}` also enforces consistency between single-position
+and batch subvector openings. -/
 @[expose] def IsSubvectorEquivocation (pp : Params)
     (eqv : SubvectorEquivocation q Msg Commit SubProof) : Prop :=
-  (∃ i ∈ eqv.indices, eqv.values₁ i ≠ eqv.values₂ i) ∧
-    svc.verifySubvector pp eqv.commitment eqv.indices eqv.values₁ eqv.proof₁ = true ∧
-    svc.verifySubvector pp eqv.commitment eqv.indices eqv.values₂ eqv.proof₂ = true
+  (∃ i ∈ eqv.indices₁ ∩ eqv.indices₂, eqv.values₁ i ≠ eqv.values₂ i) ∧
+    svc.verifySubvector pp eqv.commitment eqv.indices₁ eqv.values₁ eqv.proof₁ = true ∧
+    svc.verifySubvector pp eqv.commitment eqv.indices₂ eqv.values₂ eqv.proof₂ = true
 
 instance [DecidableEq Msg] (pp : Params) (eqv : SubvectorEquivocation q Msg Commit SubProof) :
     Decidable (svc.IsSubvectorEquivocation pp eqv) :=
@@ -291,8 +307,8 @@ theorem isSubvectorEquivocation_eq_true_iff [DecidableEq Msg] (pp : Params)
     svc.isSubvectorEquivocation pp eqv = true ↔ svc.IsSubvectorEquivocation pp eqv :=
   decide_eq_true_iff
 
-/-- **Subvector-binding game**: accept iff `vals₁` and `vals₂` disagree on `I` while both proofs
-verify against `C`. -/
+/-- **Subvector-binding game**: accept iff `vals₁` and `vals₂` disagree on some shared index in
+`I₁ ∩ I₂` while both subvector proofs verify against `C` on `I₁` and `I₂`. -/
 @[expose] noncomputable def subvectorBindingGame [DecidableEq Msg]
     (adversary : Params → ProbComp (SubvectorEquivocation q Msg Commit SubProof)) : Game :=
   Game.witnessSearch svc.setup id svc.isSubvectorEquivocation adversary
@@ -313,11 +329,13 @@ theorem succProbability_subvectorBindingGame_eq_zero [DecidableEq Msg]
       hbind pp hpp eqv ((svc.isSubvectorEquivocation_eq_true_iff pp eqv).mp ht))
     adversary
 
-/-- Embed a single-position equivocation as a singleton subvector equivocation on `{eqv.index}`. -/
+/-- Embed a single-position equivocation as a singleton subvector equivocation on `{eqv.index}`
+and `{eqv.index}`. -/
 @[expose] def positionToSubvectorEquivocation {q : ℕ} {Msg Commit Proof : Type}
     (eqv : PositionEquivocation q Msg Commit Proof) :
     SubvectorEquivocation q Msg Commit Proof :=
-  ⟨eqv.commitment, {eqv.index}, fun _ => eqv.msg₁, fun _ => eqv.msg₂, eqv.proof₁, eqv.proof₂⟩
+  ⟨eqv.commitment, {eqv.index}, {eqv.index}, fun _ => eqv.msg₁, fun _ => eqv.msg₂,
+    eqv.proof₁, eqv.proof₂⟩
 
 /-- **Subvector binding implies position binding** when singleton subvector verification agrees
 with single-position verification on `svc.setup.support`. -/
@@ -334,7 +352,8 @@ theorem succProbability_positionBindingGame_le_subvectorBindingGame [DecidableEq
     svc.isSubvectorEquivocation (fun _ eqv => positionToSubvectorEquivocation eqv)
     (fun pp hpp eqv ⟨hne, hv₁, hv₂⟩ => by
       rw [svc.isSubvectorEquivocation_eq_true_iff]
-      refine ⟨⟨eqv.index, Finset.mem_singleton_self _, hne⟩, ?_, ?_⟩
+      refine ⟨⟨eqv.index, Finset.mem_inter.mpr ⟨Finset.mem_singleton_self _,
+        Finset.mem_singleton_self _⟩, hne⟩, ?_, ?_⟩
       · simpa [positionToSubvectorEquivocation, hsing pp hpp] using hv₁
       · simpa [positionToSubvectorEquivocation, hsing pp hpp] using hv₂)
     adversary
@@ -345,40 +364,45 @@ end SubvectorCommitment
 
 section MerkleVC
 
-/-- Merkle-tree vector commitment of length `q` over keyed hash `H` and key distribution `keyDist`
-([BonehShoup2023], §8.9). -/
+/-- Merkle-tree vector commitment of length `q` over keyed hash `H`, key distribution `keyDist`,
+leaf domain predicate `leafValid`, and fixed digest length `ℓ` ([BonehShoup2023], §8.9).
+Verification checks leaf membership in `leafValid`, root length `ℓ`, and delegates fixed-depth,
+sibling-length, and root checks to `merkleVerify`. -/
 @[expose] def merkleVC (keyDist : PMF (List Bool)) (H : List Bool → List Bool → List Bool)
-    (q : ℕ) :
+    (leafValid : List Bool → Bool) (ℓ q : ℕ) :
     VectorCommitment (List Bool) q (List Bool) (List Bool) (List (List Bool))
       (Fin q → List Bool) where
   setup := keyDist
   commit k m := merkleRoot H k (List.ofFn m)
   openAt k m i := merklePath H k (List.ofFn m) i.val
   verify k C i msg path :=
-    decide (path.length = Nat.clog 2 q ∧ merkleRootOfPath H k msg i.val path = C)
+    leafValid msg && (C.length == ℓ) && merkleVerify H k (Nat.clog 2 q) C i.val msg path
   updateCommit k _ m j _ newMsg := merkleRoot H k (List.ofFn (Function.update m j newMsg))
   updateOpen k _ m i j _ newMsg := merklePath H k (List.ofFn (Function.update m j newMsg)) i.val
 
-/-- The setup distribution of `merkleVC keyDist H q` is `keyDist`. -/
+/-- The setup distribution of `merkleVC keyDist H leafValid ℓ q` is `keyDist`. -/
 @[simp, scoped grind =]
 theorem merkleVC_setup (keyDist : PMF (List Bool)) (H : List Bool → List Bool → List Bool)
-    (q : ℕ) : (merkleVC keyDist H q).setup = keyDist := rfl
+    (leafValid : List Bool → Bool) (ℓ q : ℕ) :
+    (merkleVC keyDist H leafValid ℓ q).setup = keyDist := rfl
 
-/-- **Completeness of `merkleVC`**: honest authentication paths verify against the root. -/
+/-- **Completeness of `merkleVC`**: honest authentication paths for valid leaves verify against
+the `ℓ`-bit root whenever every digest of `H k` has `ℓ` bits. -/
 theorem merkleVC_correct (keyDist : PMF (List Bool)) (H : List Bool → List Bool → List Bool)
-    (q : ℕ) :
-    (merkleVC keyDist H q).CorrectOn (fun _ => True) (fun _ _ _ => True) := by
-  intro k _ m _ i
+    (leafValid : List Bool → Bool) (ℓ q : ℕ) :
+    (merkleVC keyDist H leafValid ℓ q).CorrectOn
+      (fun k => ∀ x, (H k x).length = ℓ) (fun _ _ msg => leafValid msg = true) := by
+  intro k hlen m hm i
   have hpow : i.val < 2 ^ Nat.clog 2 (List.ofFn m).length := by
     rw [List.length_ofFn]
     exact lt_of_lt_of_le i.isLt (Nat.le_pow_clog (by norm_num) q)
   have hget : (List.ofFn m).getD i.val [] = m i := by
     rw [List.getD_eq_getElem _ _ (by simp)]
     simp
-  simp only [merkleVC, decide_eq_true_eq]
-  refine ⟨by rw [length_merklePath, List.length_ofFn], ?_⟩
-  rw [← hget]
-  exact merkleRootOfPath_merklePath (List.ofFn m) hpow
+  simp only [merkleVC, Bool.and_eq_true, beq_iff_eq]
+  refine ⟨⟨hm i, length_merkleRoot hlen _⟩, ?_⟩
+  have hv := merkleVerify_merklePath hlen (List.ofFn m) hpow
+  rwa [List.length_ofFn, hget] at hv
 
 /-- Deterministic hash-collision extractor for `merkleVC` via `extractMerkleCollision`. -/
 @[expose] def merkleVCExtractCollision (H : List Bool → List Bool → List Bool) {q : ℕ}
@@ -386,31 +410,38 @@ theorem merkleVC_correct (keyDist : PMF (List Bool)) (H : List Bool → List Boo
     List Bool × List Bool :=
   extractMerkleCollision H k eqv.msg₁ eqv.msg₂ eqv.index.val eqv.proof₁ eqv.proof₂
 
-/-- Every valid position equivocation for `merkleVC` yields a genuine hash collision of `H k`. -/
+/-- Every valid position equivocation for `merkleVC` yields a hash collision of `H k` on the
+Merkle hash domain `merkleHashDomain leafSpace ℓ` (`X ∪ Y²`, [BonehShoup2023], §8.9) whenever
+every digest of `H k` has `ℓ` bits. -/
 theorem isCollision_merkleVCExtractCollision (keyDist : PMF (List Bool))
-    (H : List Bool → List Bool → List Bool) (q n : ℕ) (k : List Bool)
+    (H : List Bool → List Bool → List Bool) (leafSpace : ℕ → List Bool → Bool) (ℓ q : ℕ)
+    (k : List Bool) (hlen : ∀ x, (H k x).length = ℓ)
     (eqv : PositionEquivocation q (List Bool) (List Bool) (List (List Bool)))
-    (heqv : (merkleVC keyDist H q).IsPositionEquivocation k eqv) :
-    isCollision H (fun _ _ => true) n k
+    (heqv : (merkleVC keyDist H (leafSpace ℓ) ℓ q).IsPositionEquivocation k eqv) :
+    isCollision H (merkleHashDomain leafSpace) ℓ k
       (merkleVCExtractCollision H k eqv).1 (merkleVCExtractCollision H k eqv).2 = true := by
   obtain ⟨hne, hv₁, hv₂⟩ := heqv
-  simp only [merkleVC, decide_eq_true_eq] at hv₁ hv₂
-  exact isCollision_extractMerkleCollision n (hv₁.1.trans hv₂.1.symm) hne (hv₁.2.trans hv₂.2.symm)
+  simp only [merkleVC, Bool.and_eq_true] at hv₁ hv₂
+  exact isCollision_merkleHashDomain_of_merkleVerify hlen hv₁.2 hv₂.2 hv₁.1.1 hv₂.1.1 hne
 
-/-- **Concrete collision-extraction bound for `merkleVC`** in `positionBindingGame`. -/
+/-- **Concrete domain-restricted collision-extraction bound for `merkleVC`** in
+`positionBindingGame`, targeting `merkleHashDomain leafSpace ℓ` ([BonehShoup2023], §8.9). -/
 theorem succProbability_merkleVC_positionBindingGame_le (keyDist : PMF (List Bool))
-    (H : List Bool → List Bool → List Bool) (q n : ℕ)
+    (H : List Bool → List Bool → List Bool) (leafSpace : ℕ → List Bool → Bool) (ℓ q : ℕ)
+    (hlen : ∀ k ∈ keyDist.support, ∀ x, (H k x).length = ℓ)
     (adversary :
       List Bool → ProbComp (PositionEquivocation q (List Bool) (List Bool) (List (List Bool)))) :
-    Game.succProbability ((merkleVC keyDist H q).positionBindingGame adversary) ≤
+    Game.succProbability ((merkleVC keyDist H (leafSpace ℓ) ℓ q).positionBindingGame adversary) ≤
       Game.succProbability
         (Game.witnessSearch keyDist id
-          (fun k pair => isCollision H (fun _ _ => true) n k pair.1 pair.2)
+          (fun k pair => isCollision H (merkleHashDomain leafSpace) ℓ k pair.1 pair.2)
           (fun k => merkleVCExtractCollision H k <$> adversary k)) := by
-  have h := VectorCommitment.succProbability_positionBindingGame_le (vc := merkleVC keyDist H q)
-    (fun k pair => isCollision H (fun _ _ => true) n k pair.1 pair.2)
+  have h := VectorCommitment.succProbability_positionBindingGame_le
+    (vc := merkleVC keyDist H (leafSpace ℓ) ℓ q)
+    (fun k pair => isCollision H (merkleHashDomain leafSpace) ℓ k pair.1 pair.2)
     (fun k eqv => merkleVCExtractCollision H k eqv)
-    (fun k _ eqv heqv => isCollision_merkleVCExtractCollision keyDist H q n k eqv heqv)
+    (fun k hk eqv heqv =>
+      isCollision_merkleVCExtractCollision keyDist H leafSpace ℓ q k (hlen k hk) eqv heqv)
     adversary
   rwa [merkleVC_setup] at h
 
@@ -539,17 +570,16 @@ section KZGVC
 
 variable {P : PairingGroupFamily} {desc : P.G₀.Desc} {q d : ℕ}
 
-private theorem natDegree_lagrangeInterpolate_le {F : Type*} [Field F]
-    (ω : Fin q → F) (m : Fin q → F) (hqd : q ≤ d + 1) :
-    (_root_.Lagrange.interpolate Finset.univ ω m).natDegree ≤ d := by
-  by_cases h0 : _root_.Lagrange.interpolate Finset.univ ω m = 0
+private theorem natDegree_lagrangeInterpolate_le {ι F : Type*} [DecidableEq ι] [Field F]
+    (s : Finset ι) (v : ι → F) (r : ι → F) {d : ℕ} (hs : s.card ≤ d + 1) :
+    (_root_.Lagrange.interpolate s v r).natDegree ≤ d := by
+  by_cases h0 : _root_.Lagrange.interpolate s v r = 0
   · simp [h0]
-  · have hlt : (_root_.Lagrange.interpolate Finset.univ ω m).degree <
-        ((Finset.univ : Finset (Fin q)).card : WithBot ℕ) := by
+  · have hlt : (_root_.Lagrange.interpolate s v r).degree < (s.card : WithBot ℕ) := by
       rw [← _root_.Lagrange.ringInterpolate_eq_interpolate]
-      exact _root_.Lagrange.degree_ringInterpolate_lt m
-    rw [Polynomial.degree_eq_natDegree h0, Finset.card_univ, Fintype.card_fin] at hlt
-    have hnat : (_root_.Lagrange.interpolate Finset.univ ω m).natDegree < q :=
+      exact _root_.Lagrange.degree_ringInterpolate_lt r
+    rw [Polynomial.degree_eq_natDegree h0] at hlt
+    have hnat : (_root_.Lagrange.interpolate s v r).natDegree < s.card :=
       WithBot.coe_lt_coe.mp hlt
     omega
 
@@ -589,7 +619,8 @@ private theorem lagrangeInterpolate_update {F : Type*} [Field F]
   openSubvector srs m I :=
     kzgOpenMulti srs (_root_.Lagrange.interpolate Finset.univ ω m) (I.image ω)
   verifySubvector srs C I vals π :=
-    kzgVerifyMulti srs C (I.image ω) (Function.extend ω vals (fun _ => 0)) π
+    kzgVerifyMulti srs C (I.image ω)
+      (Function.extend (fun i : I => ω i.val) (fun i : I => vals i.val) (fun _ => 0)) π
 
 /-- The setup distribution of `kzgSubvectorVC` is `τDist.map (KZGSRS.setup P desc d)`. -/
 @[simp, scoped grind =]
@@ -598,6 +629,18 @@ theorem kzgSubvectorVC_setup (τDist : PMF (ZMod (P.G₀.order desc)))
     (kzgSubvectorVC P desc d τDist ω).toVectorCommitment.setup =
       τDist.map (KZGSRS.setup P desc d) := rfl
 
+/-- **Off-subset locality of `kzgSubvectorVC.verifySubvector`**: acceptance on subset `I` depends
+only on the claimed values `vals` at indices `i ∈ I`. -/
+theorem kzgSubvectorVC_verifySubvector_congr_on (τDist : PMF (ZMod (P.G₀.order desc)))
+    (ω : Fin q → ZMod (P.G₀.order desc)) (srs : KZGSRS P desc d) (C : P.G₀.Carrier desc)
+    (I : Finset (Fin q)) {vals₁ vals₂ : Fin q → ZMod (P.G₀.order desc)}
+    (hvals : ∀ i ∈ I, vals₁ i = vals₂ i) (π : P.G₀.Carrier desc) :
+    (kzgSubvectorVC P desc d τDist ω).verifySubvector srs C I vals₁ π =
+      (kzgSubvectorVC P desc d τDist ω).verifySubvector srs C I vals₂ π := by
+  have hfun : (fun i : I => vals₁ i.val) = (fun i : I => vals₂ i.val) :=
+    funext fun i => hvals i.val i.property
+  simp only [kzgSubvectorVC, hfun]
+
 /-- **Single-point completeness of `kzgSubvectorVC`** under `KZGSRS.setup` (`q ≤ d + 1`). -/
 theorem kzgSubvectorVC_correct (τDist : PMF (ZMod (P.G₀.order desc)))
     {ω : Fin q → ZMod (P.G₀.order desc)} (hω : Function.Injective ω) (hqd : q ≤ d + 1) :
@@ -605,40 +648,53 @@ theorem kzgSubvectorVC_correct (τDist : PMF (ZMod (P.G₀.order desc)))
       (fun srs => ∃ τ, srs = KZGSRS.setup P desc d τ) (fun _ _ _ => True) := by
   rintro _ ⟨τ, rfl⟩ m _ i
   have hv := kzgVerifySingle_openSingle (P := P) (desc := desc) (d := d) τ
-    (natDegree_lagrangeInterpolate_le ω m hqd) (ω i)
+    (natDegree_lagrangeInterpolate_le Finset.univ ω m (by simpa using hqd)) (ω i)
   simpa only [kzgSubvectorVC,
     _root_.Lagrange.eval_interpolate_at_node m hω.injOn (Finset.mem_univ i)] using hv
 
-/-- **Subvector completeness of `kzgSubvectorVC`** under `KZGSRS.setup` (`q ≤ d`). -/
+/-- **Subvector completeness and locality of `kzgSubvectorVC`** under `KZGSRS.setup` (`q ≤ d`). -/
 theorem kzgSubvectorVC_subvectorCorrect (τDist : PMF (ZMod (P.G₀.order desc)))
     {ω : Fin q → ZMod (P.G₀.order desc)} (hω : Function.Injective ω) (hqd : q ≤ d) :
     (kzgSubvectorVC P desc d τDist ω).SubvectorCorrectOn
       (fun srs => ∃ τ, srs = KZGSRS.setup P desc d τ) (fun _ _ _ => True) := by
-  rintro _ ⟨τ, rfl⟩ m _ I
+  refine ⟨fun srs _ C I vals₁ vals₂ π hvals =>
+      kzgSubvectorVC_verifySubvector_congr_on τDist ω srs C I hvals π, ?_⟩
+  rintro _ ⟨τ, rfl⟩ m _ I vals hvals
+  rw [kzgSubvectorVC_verifySubvector_congr_on τDist ω _ _ I hvals]
   have hcard : (I.image ω).card ≤ d :=
     Finset.card_image_le.trans ((I.card_le_univ.trans (by simp)).trans hqd)
   have hv := kzgVerifyMulti_openMulti (P := P) (desc := desc) (d := d) τ (S := I.image ω)
-    (natDegree_lagrangeInterpolate_le ω m (Nat.le_succ_of_le hqd)) hcard
+    (natDegree_lagrangeInterpolate_le Finset.univ ω m
+      (by simpa using Nat.le_succ_of_le hqd)) hcard
+  have hωI : Function.Injective (fun i : I => ω i.val) := hω.comp Subtype.val_injective
   have hinterp :
-      _root_.Lagrange.interpolate (I.image ω) id (Function.extend ω m (fun _ => 0)) =
+      _root_.Lagrange.interpolate (I.image ω) id
+          (Function.extend (fun i : I => ω i.val) (fun i : I => m i.val) (fun _ => 0)) =
         _root_.Lagrange.interpolate (I.image ω) id
           (fun z => (_root_.Lagrange.interpolate Finset.univ ω m).eval z) := by
     refine _root_.Lagrange.interpolate_eq_of_values_eq_on _ _ fun z hz => ?_
-    obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hz
-    rw [hω.extend_apply, _root_.Lagrange.eval_interpolate_at_node m hω.injOn (Finset.mem_univ i)]
+    obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp hz
+    have hext := hωI.extend_apply (fun j : I => m j.val) (fun _ => 0) ⟨i, hi⟩
+    rw [hext, _root_.Lagrange.eval_interpolate_at_node m hω.injOn (Finset.mem_univ i)]
   dsimp only [kzgSubvectorVC]
   rw [kzgVerifyMulti_eq_true_iff] at hv ⊢
   rwa [hinterp]
 
-/-- Singleton `kzgSubvectorVC.verifySubvector` equals `verify` for `1 ≤ d` and injective `ω`. -/
+/-- Singleton `kzgSubvectorVC.verifySubvector` equals `verify` for `1 ≤ d`. -/
 theorem kzgSubvectorVC_verifySubvector_singleton (τDist : PMF (ZMod (P.G₀.order desc)))
-    {ω : Fin q → ZMod (P.G₀.order desc)} (hω : Function.Injective ω) (hd : 1 ≤ d)
+    (ω : Fin q → ZMod (P.G₀.order desc)) (hd : 1 ≤ d)
     (τ : ZMod (P.G₀.order desc)) (C : P.G₀.Carrier desc) (i : Fin q)
     (vals : Fin q → ZMod (P.G₀.order desc)) (π : P.G₀.Carrier desc) :
     (kzgSubvectorVC P desc d τDist ω).verifySubvector (KZGSRS.setup P desc d τ) C {i} vals π =
       (kzgSubvectorVC P desc d τDist ω).verify (KZGSRS.setup P desc d τ) C i (vals i) π := by
   dsimp only [kzgSubvectorVC]
-  rw [Finset.image_singleton, kzgVerifyMulti_singleton τ hd, hω.extend_apply]
+  rw [Finset.image_singleton, kzgVerifyMulti_singleton τ hd]
+  have hinj : Function.Injective (fun j : ({i} : Finset (Fin q)) => ω j.val) :=
+    fun a b _ => Subtype.ext ((Finset.mem_singleton.mp a.property).trans
+      (Finset.mem_singleton.mp b.property).symm)
+  have hext := hinj.extend_apply (fun j : ({i} : Finset (Fin q)) => vals j.val) (fun _ => 0)
+    ⟨i, Finset.mem_singleton_self i⟩
+  exact congrArg (fun y => kzgVerifySingle (KZGSRS.setup P desc d τ) C (ω i) y π) hext
 
 /-- **Lagrange-basis incremental update correctness of `kzgSubvectorVC`** (hint-free). -/
 theorem kzgSubvectorVC_updateCorrect (τDist : PMF (ZMod (P.G₀.order desc)))
@@ -730,8 +786,9 @@ theorem succProbability_kzgSubvectorVC_positionBindingGame_le
     eqv.commitment (ω eqv.index) eqv.msg₁ eqv.proof₁ eqv.msg₂ eqv.proof₂ hne hv₁ hv₂
   exact decide_eq_true ⟨hτ, hw⟩
 
-/-- **Algebraic multi-point subvector equivocation relation for `kzgSubvectorVC`**: any accepting
-subvector equivocation under `KZGSRS.setup` satisfies the batch KZG exponent identity. -/
+/-- **Algebraic cross-subset subvector equivocation relation for `kzgSubvectorVC`**: any accepting
+subvector equivocation on subsets `eqv.indices₁` and `eqv.indices₂` under `KZGSRS.setup` satisfies
+the cross-subset batch KZG exponent identity. -/
 theorem kzgSubvectorVC_subvectorEquivocation_relation
     (τDist : PMF (ZMod (P.G₀.order desc))) (ω : Fin q → ZMod (P.G₀.order desc))
     (τ : ZMod (P.G₀.order desc))
@@ -739,15 +796,49 @@ theorem kzgSubvectorVC_subvectorEquivocation_relation
       (P.G₀.Carrier desc) (P.G₀.Carrier desc))
     (heqv : (kzgSubvectorVC P desc d τDist ω).IsSubvectorEquivocation
       (KZGSRS.setup P desc d τ) eqv) :
-    (_root_.Lagrange.nodal (eqv.indices.image ω) id).eval τ • (eqv.proof₁ - eqv.proof₂) =
-      ((_root_.Lagrange.interpolate (eqv.indices.image ω) id
-            (Function.extend ω eqv.values₂ (fun _ => 0)) -
-        _root_.Lagrange.interpolate (eqv.indices.image ω) id
-            (Function.extend ω eqv.values₁ (fun _ => 0))).eval
-          τ) • P.G₀.generator desc :=
-  kzgVerifyMulti_equivocation_relation τ eqv.commitment (eqv.indices.image ω)
-    (Function.extend ω eqv.values₁ (fun _ => 0)) (Function.extend ω eqv.values₂ (fun _ => 0))
-    eqv.proof₁ eqv.proof₂ heqv.2.1 heqv.2.2
+    (_root_.Lagrange.nodal (eqv.indices₁.image ω) id).eval τ • eqv.proof₁ -
+        (_root_.Lagrange.nodal (eqv.indices₂.image ω) id).eval τ • eqv.proof₂ =
+      ((_root_.Lagrange.interpolate (eqv.indices₂.image ω) id
+            (Function.extend (fun i : eqv.indices₂ => ω i.val) (fun i => eqv.values₂ i.val)
+              (fun _ => 0)) -
+        _root_.Lagrange.interpolate (eqv.indices₁.image ω) id
+            (Function.extend (fun i : eqv.indices₁ => ω i.val) (fun i => eqv.values₁ i.val)
+              (fun _ => 0))).eval
+          τ) • P.G₀.generator desc := by
+  obtain ⟨hS₁, hv₁⟩ := (kzgVerifyMulti_eq_true_iff ..).mp heqv.2.1
+  obtain ⟨hS₂, hv₂⟩ := (kzgVerifyMulti_eq_true_iff ..).mp heqv.2.2
+  set y₁ := Function.extend (fun i : eqv.indices₁ => ω i.val) (fun i => eqv.values₁ i.val)
+    (fun _ => 0)
+  set y₂ := Function.extend (fun i : eqv.indices₂ => ω i.val) (fun i => eqv.values₂ i.val)
+    (fun _ => 0)
+  have hI₁ := natDegree_lagrangeInterpolate_le (eqv.indices₁.image ω) id y₁ (Nat.le_succ_of_le hS₁)
+  have hI₂ := natDegree_lagrangeInterpolate_le (eqv.indices₂.image ω) id y₂ (Nat.le_succ_of_le hS₂)
+  have hZ₁ : (_root_.Lagrange.nodal (eqv.indices₁.image ω) id).natDegree ≤ d := by
+    rw [_root_.Lagrange.natDegree_nodal]
+    exact hS₁
+  have hZ₂ : (_root_.Lagrange.nodal (eqv.indices₂.image ω) id).natDegree ≤ d := by
+    rw [_root_.Lagrange.natDegree_nodal]
+    exact hS₂
+  rw [kzgCommit_setup hI₁, kzgCommitG1_setup hZ₁] at hv₁
+  rw [kzgCommit_setup hI₂, kzgCommitG1_setup hZ₂] at hv₂
+  obtain ⟨α₁, hα₁⟩ := P.G₀.smul_generator_surjective desc eqv.proof₁
+  obtain ⟨α₂, hα₂⟩ := P.G₀.smul_generator_surjective desc eqv.proof₂
+  dsimp only at hα₁ hα₂
+  have hsub := congrArg₂ (· - ·) hv₁ hv₂
+  rw [← LinearMap.sub_apply, ← (P.pair desc).map_sub] at hsub
+  set v₁ := (_root_.Lagrange.interpolate (eqv.indices₁.image ω) id y₁).eval τ
+  set v₂ := (_root_.Lagrange.interpolate (eqv.indices₂.image ω) id y₂).eval τ
+  have hel : (eqv.commitment - v₁ • P.G₀.generator desc) -
+      (eqv.commitment - v₂ • P.G₀.generator desc) = (v₂ - v₁) • P.G₀.generator desc := by
+    rw [sub_smul]
+    abel
+  rw [hel, ← hα₁, ← hα₂, P.pair_smul_generator_smul_generator,
+    P.pair_smul_generator_smul_generator, ← sub_smul,
+    ← one_smul (ZMod (P.G₀.order desc)) (P.G₁.generator desc),
+    P.pair_smul_generator_smul_generator, mul_one] at hsub
+  have heq := P.GT.toFamily.smul_generator_injective desc hsub
+  rw [← hα₁, ← hα₂, smul_smul, smul_smul, ← sub_smul, mul_comm _ α₁, mul_comm _ α₂, ← heq,
+    Polynomial.eval_sub]
 
 end KZGVC
 
@@ -967,7 +1058,8 @@ private example (q : ℕ) (Msg : Type) :
       (constSubvectorVC q Msg).SubvectorCorrectOn (fun _ => True) (fun _ _ _ => True) ∧
       (constSubvectorVC q Msg).toVectorCommitment.StatelessUpdateCorrectOn
         (fun _ => True) (fun _ _ _ => True) :=
-  ⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl⟩
+  ⟨fun _ _ _ _ _ => rfl, ⟨fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl⟩,
+    fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl⟩
 
 private def constPositionEquivocator {q : ℕ} (hq : 0 < q) :
     Unit → ProbComp (PositionEquivocation q Bool Unit Unit) :=
@@ -975,7 +1067,7 @@ private def constPositionEquivocator {q : ℕ} (hq : 0 < q) :
 
 private def constSubvectorEquivocator {q : ℕ} (hq : 0 < q) :
     Unit → ProbComp (SubvectorEquivocation q Bool Unit Unit) :=
-  fun _ => pure ⟨(), {⟨0, hq⟩}, fun _ => false, fun _ => true, (), ()⟩
+  fun _ => pure ⟨(), {⟨0, hq⟩}, {⟨0, hq⟩}, fun _ => false, fun _ => true, (), ()⟩
 
 private def constVerkleEquivocator {B₁ B₂ : ℕ} (h₁ : 0 < B₁) (h₂ : 0 < B₂) :
     Unit → ProbComp (VerkleEquivocation B₁ B₂ Bool Unit Unit Unit Unit) :=
@@ -1001,8 +1093,8 @@ private example {q : ℕ} (hq : 0 < q) :
   have hg : g = PMF.pure true := by
     simp only [g, SubvectorCommitment.subvectorBindingGame, Game.witnessSearch, Game.withSetup,
       constSubvectorVC, constSubvectorEquivocator, SubvectorCommitment.isSubvectorEquivocation,
-      SubvectorCommitment.IsSubvectorEquivocation, Finset.mem_singleton, exists_eq_left,
-      rhl_inline]
+      SubvectorCommitment.IsSubvectorEquivocation, Finset.inter_self, Finset.mem_singleton,
+      exists_eq_left, rhl_inline]
     rfl
   simp only [hg, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
     ENNReal.toNNReal_one, ENNReal.toReal_one, and_self]
@@ -1038,7 +1130,10 @@ private example (q : ℕ) (Msg : Type) [DecidableEq Msg] :
       (exactSubvectorVC q Msg).SubvectorCorrectOn (fun _ => True) (fun _ _ _ => True) ∧
       (exactSubvectorVC q Msg).toVectorCommitment.StatelessUpdateCorrectOn
         (fun _ => True) (fun _ _ _ => True) := by
-  refine ⟨fun _ _ _ _ _ => decide_eq_true rfl, fun _ _ _ _ _ => decide_eq_true fun _ _ => rfl, ?_⟩
+  refine ⟨fun _ _ _ _ _ => decide_eq_true rfl,
+    ⟨fun _ _ C I vals₁ vals₂ _ hvals =>
+      decide_eq_decide.mpr (forall₂_congr fun i hi => by rw [hvals i hi]),
+     fun _ _ m _ I vals hvals => decide_eq_true fun i hi => (hvals i hi).symm⟩, ?_⟩
   intro _ _ C i j mi _ newMsg _ hver _ _
   simp only [exactSubvectorVC, decide_eq_true_eq] at hver ⊢
   by_cases hij : i = j
@@ -1066,7 +1161,8 @@ private example (q : ℕ) (Msg : Type) [DecidableEq Msg]
   have hbind : (exactSubvectorVC q Msg).PerfectSubvectorBinding :=
     fun _ _ eqv ⟨⟨i, hi, hne⟩, hv₁, hv₂⟩ => by
       simp only [exactSubvectorVC, decide_eq_true_eq] at hv₁ hv₂
-      exact hne ((hv₁ i hi).symm.trans (hv₂ i hi))
+      obtain ⟨hi₁, hi₂⟩ := Finset.mem_inter.mp hi
+      exact hne ((hv₁ i hi₁).symm.trans (hv₂ i hi₂))
   have h0 := SubvectorCommitment.succProbability_subvectorBindingGame_eq_zero hbind adversary
   exact ⟨h0, h0.symm ▸ zero_lt_one⟩
 

@@ -714,10 +714,10 @@ private abbrev ovfPorts : Set PhysPort := {.core, .overflowCnt, .overflowSlots}
 private abbrev OvfList (P : TreeSchedule) : Type :=
   Fin (P.numNodes 1) → List (P.PrimId 1 × Fin P.valBound)
 
-private theorem ovf_mem_core : PhysPort.core ∈ ovfPorts := Set.mem_insert _ _
+private theorem ovf_mem_core : PhysPort.core ∈ ovfPorts := Set.mem_insert_self _ _
 
 private theorem ovf_mem_cnt : PhysPort.overflowCnt ∈ ovfPorts :=
-  Set.mem_insert_of_mem _ (Set.mem_insert _ _)
+  Set.mem_insert_of_mem _ (Set.mem_insert_self _ _)
 
 section Specs
 
@@ -1201,7 +1201,8 @@ theorem pushBridgeOvf_storeTriple {w : ℕ}
   refine bind_eq_only (c₂ := 46 * P.rootSlabSize + 50)
     (Set.singleton_subset_iff.mpr ovf_mem_cnt) htr₁ ?_ (by omega)
   refine bind_eq_only (c₂ := 46 * P.rootSlabSize + 46) (Set.singleton_subset_iff.mpr
-    (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ (Set.mem_singleton _)))) htr₂ ?_ (by omega)
+    (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _
+      (Set.mem_singleton_self _)))) htr₂ ?_ (by omega)
   refine htr₃.mono le_rfl (fun _ _ hm => by
       simp only [StoreFootprint.only, Set.mem_ofPred_eq, Set.mem_singleton_iff] at hm ⊢
       exact Eq.mpr (congrArg (· ∈ ovfPorts) hm) ovf_mem_core) Set.Subset.rfl

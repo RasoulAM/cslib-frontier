@@ -39,8 +39,8 @@ register_result "regular-code-decidability" where
     cut-marked factorizations of one word and records whether they differ, accepts nothing; \
     nonemptiness is decided by the reachable-state computation DFA.reachFinset, giving the \
     computable instance Cslib.Language.instDecidableIsUniquelyDecodableAccepts. Covers \
-    unrestricted concatenation (*-codes) only; the ω- and bi-infinite cases of the theorem are \
-    not formalized. The theorem assumes a finite alphabet X with |X| > 1; the Lean statement only \
-    needs a finite alphabet, so unary and empty alphabets are also covered. The language may \
-    contain the empty word, which the theorem excludes by assuming K ⊆ X⁺; then the answer is \
-    negative (compare [] with [[]])."
+    unrestricted concatenation (*-codes); the cases η = ω and η = −ω are \
+    regular-omega-code-decidability, and the case η = ζ is not formalized. The theorem assumes a \
+    finite alphabet X with |X| > 1; the Lean statement only needs a finite alphabet, so unary and \
+    empty alphabets are also covered. The language may contain the empty word, which the theorem \
+    excludes by assuming K ⊆ X⁺; then the answer is negative (compare [] with [[]])."

@@ -38,7 +38,29 @@ The order of promotion and the edge cases follow SiliconRaven's
 
 public section
 
-namespace Cslib.Complexity.OCT.RegionSearch
+namespace Cslib.Complexity.OCT
+
+/-- An injective change of vertex names preserving the ordered lists and
+all data on the two images. Vertices outside the images are unrestricted. -/
+structure Instance.Renaming {W H W' H' : Type*} (G : Instance W H) (F : Instance W' H') where
+  /-- Boundary renaming. -/
+  f : W ↪ W'
+  /-- Interior renaming. -/
+  g : H ↪ H'
+  /-- The boundary order and multiplicities are unchanged. -/
+  hw : F.w = G.w.map f
+  /-- The interior order and multiplicities are unchanged. -/
+  hh : F.h = G.h.map g
+  /-- Boundary edge tests agree. -/
+  hi : ∀ x y, F.inside (f x) (f y) ↔ G.inside x y
+  /-- Cross edge tests agree. -/
+  hc : ∀ x y, F.cross (f x) (g y) ↔ G.cross x y
+  /-- Interior edge tests agree. -/
+  ho : ∀ x y, F.outside (g x) (g y) ↔ G.outside x y
+  /-- The initial colors agree. -/
+  hb : ∀ y, F.base (g y) = G.base y
+
+namespace RegionSearch
 
 open Cslib.Logic
 open Cslib.ForMathlib.List (product_map_map idxOf_map_of_injective)
@@ -59,7 +81,7 @@ private theorem ball_image (g : H → H') (hh : F.h = G.h.map g)
     intro x _
     simp [ho]
 
-variable (f : W ↪ W') (g : H ↪ H')
+variable (f : W → W') (g : H ↪ H')
   (hw : F.w = G.w.map f) (hh : F.h = G.h.map g)
   (hi : ∀ x y, F.inside (f x) (f y) ↔ G.inside x y)
   (hc : ∀ x y, F.cross (f x) (g y) ↔ G.cross x y)
@@ -76,7 +98,9 @@ private theorem component_map (v z : H) :
 variable [DecidableRel G.cross] [DecidableRel F.cross]
 
 include hw hh hc ho hb in
-private theorem extension_map (d c : W' → Bool) (v : H) :
+/-- Component extension commutes with renaming. The boundary map need not be
+injective, and boundary edges need not be preserved. -/
+theorem extension_map (d c : W' → Bool) (v : H) :
     CNF.extension F d c (g v) = CNF.extension G (d ∘ f) (c ∘ f) v := by
   simp only [CNF.extension, hw, hh, List.any_map, Function.comp_apply, hb]
   apply congrArg (fun b => G.base v ^^ b)
@@ -107,13 +131,12 @@ private theorem formula_map : CNF.formula F = (CNF.formula G).relabel (Prod.map 
 
 variable [DecidableEq W] [DecidableEq W']
 
-include hw hh hi hc ho hb in
 /-- Injectively renaming both lists preserves the exact declared formula. Extra vertices
 outside the images do not affect the generated clauses. -/
-private theorem declare_map (k extra : ℕ) : declare F k extra = declare G k extra := by
-  simp only [declare, formula_map G F f g hw hh hi hc ho hb, hw, List.length_map,
-    PL.CNF.relabel_comp, List.map_map, Function.comp_def, Prod.map_fst, Prod.map_snd,
-    id_eq, idxOf_map_of_injective f.injective]
+theorem declare_map (r : G.Renaming F) (k extra : ℕ) : declare F k extra = declare G k extra := by
+  simp only [declare, formula_map G F r.f r.g r.hw r.hh r.hi r.hc r.ho r.hb, r.hw,
+    List.length_map, PL.CNF.relabel_comp, List.map_map, Function.comp_def, Prod.map_fst,
+    Prod.map_snd, id_eq, idxOf_map_of_injective r.f.injective]
 
 end Reindex
 
@@ -138,8 +161,8 @@ incomplete enumerations or repeated vertices. -/
 theorem declare_promote [DecidableEq W] [DecidableRel G.inside] [DecidableRel G.cross]
     [DecidableRel G.outside] (k extra : ℕ) :
     declare (promote G J) k extra = declare (CNF.region G J) k extra := by
-  refine declare_map _ _ (forget J) (Function.Embedding.subtype (· ∉ J)) (promote_w G J)
-    (promote_h G J) ?_ ?_ (fun _ _ => Iff.rfl) (fun _ => rfl) k extra
+  refine declare_map _ _ ⟨forget J, Function.Embedding.subtype (· ∉ J), promote_w G J,
+    promote_h G J, ?_, ?_, fun _ _ => Iff.rfl, fun _ => rfl⟩ k extra
   · rintro (u | v) (w | z) <;> rfl
   · rintro (u | z) v <;> rfl
 
@@ -193,4 +216,5 @@ theorem readWitness_eq (hw : ∀ u, u ∈ (CNF.region G J).w) (extra : ℕ) (bit
   · simp only [CNF.combined, h, ↓reduceDIte, ↓reduceIte]
     exact ext ⟨v, h⟩
 
-end Cslib.Complexity.OCT.RegionSearch
+end RegionSearch
+end Cslib.Complexity.OCT

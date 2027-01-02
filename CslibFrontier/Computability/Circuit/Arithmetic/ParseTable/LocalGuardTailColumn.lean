@@ -26,6 +26,7 @@ stages 3–7 over the draws, and plugs the sum into the completed job column
 
 * `tailCodeWith`: the seven stages of the tail.
 * `tailClock`: the fuel of the seven stages.
+* `initialCaller`: the caller data that holds the address of the tail header in register `0`.
 
 ## Main results
 
@@ -74,6 +75,21 @@ entry test within `admT`, `gatherT`, `issueBound`, `tallyT` and `entryT` steps. 
 @[expose] def tailClock (digits K J guardBits admT gatherT issueBound tallyT entryT : ℕ) : ℕ :=
   14 + PackedWords.ticks digits (K * J) + (12 + PackedWords.ticks 1 guardBits +
     (57 + admT + gatherT + issueBound + tallyT + entryT))
+
+/-- The caller data with the address `topPtr` of the tail header in register `0`, zero in every
+other register, and memory `mem`. -/
+@[expose] def initialCaller (rAdm rCartier topPtr : ℕ) (mem : ℕ → ℕ) :
+    Data (qRegs rAdm rCartier) :=
+  ⟨fun j => if j.val = 0 then topPtr else 0, mem⟩
+
+/-- `initialCaller` fits `w` bits when the header address and the memory do. -/
+theorem initialCaller_bounded {w rAdm rCartier topPtr : ℕ} {mem : ℕ → ℕ}
+    (hPtr : Fits w topPtr) (hMem : ∀ j, Fits w (mem j)) :
+    (initialCaller rAdm rCartier topPtr mem).Bounded w :=
+  ⟨fun j => by
+    dsimp only [initialCaller]
+    split_ifs
+    exacts [hPtr, fits_zero w], hMem⟩
 
 /-- All seven stages of `tailCodeWith`, summed over the draws `(cA, cB)`. -/
 private theorem localGuard_tail_sum {M : Type u} [AddCommMonoid M]
@@ -238,11 +254,9 @@ theorem completed_local_guard_job_column {ι : Type*} [Fintype ι] [DecidableEq 
       indexWords param (Equiv.refl _) target j)
     (hSeed : ∀ j : Fin (h + 2), x.mem (seedBase + j.val) =
       indexWords param (Equiv.refl _) seed j)
-    (hClock : max (10 * (h + 2) + 3)
-      (PackedWords.ticks w (NativeColumnGuess.words h) +
-        NativeColumnGuessCopy.ticks h (NativeColumnGuessCopy.layout D h src base dest) +
-        tailClock tcfg.digits Kcard tcfg.J tcfg.guardBits admT gatherT issueBound spec.time entryT +
-          2) + 2 ≤ clock)
+    (hClock : columnClock w h (NativeColumnGuessCopy.layout D h src base dest)
+      (tailClock tcfg.digits Kcard tcfg.J tcfg.guardBits admT gatherT issueBound spec.time
+        entryT) ≤ clock)
     (hKJ : tcfg.kTimesJ = Kcard * tcfg.J) (hDigW : tcfg.digits ≤ w)
     (hRecsEnd : tcfg.recsEnd = tcfg.recsBase + 12 * tcfg.J)
     (hTopBelowA : topPtr + 6 ≤ tcfg.cABase) (hAdmBelowA : tcfg.admCfgPtr + 13 ≤ tcfg.cABase)

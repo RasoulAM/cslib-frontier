@@ -180,7 +180,8 @@ instance : WordEncoding BTreeSliceEnv := ⟨7, encBTreeSliceEnv⟩
   valsWord := readBitsAt e.streamBase (btreeNodeValsOff e v) (btreeValsBits e) e.w mem
 
 /-- Pure extraction of the bounded-capacity (`nSlice`) `BTreeSlice` stored at `e.sliceBitOff`. -/
-@[expose] def extractBTreeSlice (e : BTreeSliceEnv) (nSlice : ℕ) (mem : ℕ → ℕ) : BTreeSlice where
+@[expose, implicit_reducible]
+def extractBTreeSlice (e : BTreeSliceEnv) (nSlice : ℕ) (mem : ℕ → ℕ) : BTreeSlice where
   alloc := readBitsAt e.streamBase e.sliceBitOff e.valLaneBits e.w mem
   root := readBitsAt e.streamBase (e.sliceBitOff + e.valLaneBits) e.valLaneBits e.w mem
   nodes := fun v => if v < nSlice then extractBTreeNode e mem v else ⟨0, 0, 0⟩
@@ -1028,10 +1029,14 @@ private theorem btreeLocateHit_ft {w totalBits nSlice q : ℕ} {e : BTreeSliceEn
       split_ifs with hkq
       · exact .pure ⟨rfl, Or.inr ⟨rfl, hl_alloc, hl_ns, hnd_eq, hrc, hcnt_le, hm_lt, hkw_cnt,
           hvw_cnt, hmap_hit ⟨hrc, hkq⟩,
-          by simp only [btreeDelete, sl, hMaxBTree_eq, hha, ↓reduceIte, ← hnd_eq, metaCount,
-            decide_eq_true hrc, Bool.true_and, beq_iff_eq, hkq],
-          fun _ => by simp only [btreeUpdate, sl, hMaxBTree_eq, hha, ↓reduceIte, ← hnd_eq,
-            metaCount, decide_eq_true hrc, Bool.true_and, beq_iff_eq, hkq]⟩⟩
+          by
+            refine BTreeSlice.ext ?_ ?_ fun _ => ?_ <;>
+              simp only [btreeDelete, sl, hMaxBTree_eq, hha, ↓reduceIte, ← hnd_eq, metaCount,
+                decide_eq_true hrc, Bool.true_and, beq_iff_eq, hkq],
+          fun _ => by
+            refine BTreeSlice.ext ?_ ?_ fun _ => ?_ <;>
+              simp only [btreeUpdate, sl, hMaxBTree_eq, hha, ↓reduceIte, ← hnd_eq, metaCount,
+                decide_eq_true hrc, Bool.true_and, beq_iff_eq, hkq]⟩⟩
       · exact .pure ⟨rfl, Or.inl ⟨rfl, hmap_miss fun h => hkq h.2,
           by simp only [btreeDelete, sl, hMaxBTree_eq, hha, ↓reduceIte, ← hnd_eq, metaCount,
             Bool.and_eq_true, beq_iff_eq, hkq, and_false],

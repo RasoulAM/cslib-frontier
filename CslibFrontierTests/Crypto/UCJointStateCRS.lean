@@ -1670,7 +1670,7 @@ private theorem jucCRSProtocol_not_isReplyBounded (C : Finset (Fin 2)) :
           ProbOracleComp.sample_pure, st₀]
         rfl
       rw [heq, ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
   change ((jucCRSProtocolNetPort 2).reply (.inr (.inr crs))).length ≤ bound p at h
   change (true :: true :: encCRSTriple crs).length ≤ bound p at h
   rw [List.length_cons, List.length_cons, length_encCRSTriple] at h
@@ -2143,7 +2143,7 @@ private theorem mulStashAdv_not_steady {NetQ NetR CQ CR : Type}
           (WordInterface.net net).mem_support_lowerWith_query q₀ (rawOf k) rcap
             (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k)), ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, rcap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ rcap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>

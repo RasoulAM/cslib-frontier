@@ -46,6 +46,9 @@ library infrastructure and stays independent of `CslibFrontier.DataStructure`.
 * `Cslib.WordRAM.AddressSpace.codeExecPeak_fixed_eq`: extracts the deterministic exit state and
   peak-frontier vector over a non-resizable signature, pinning both exit and peak frontiers to the
   entry frontiers.
+* `Cslib.WordRAM.AddressSpace.codeExecDist_tighten_fixed`: tightens a `CodeExecDist` peak bound
+  over a non-resizable signature to the entry frontiers and proves every supported outcome keeps
+  exact initial frontiers.
 * `Cslib.WordRAM.AddressSpace.CodeMacro.Sound.compileCode_execPeak`: structured deterministic
   lifting of `CodeExecPeak` through `CodeMacro.compileCode` under `CondLowering.direct`.
 * `Cslib.WordRAM.AddressSpace.CodeMacro.Sound.compileCode_execDist`: structured distributional
@@ -56,7 +59,8 @@ public section
 
 open scoped ENNReal
 open Cslib (ProbComp)
-open Cslib.Probability.PMF (RepInv loopExit_lift_of_proj tsum_map_mul)
+open Cslib.Probability.PMF
+  (LoopStateInv RepInv loopExit_lift_of_proj mem_support_loopExit tsum_map_mul)
 
 namespace Cslib.WordRAM.AddressSpace
 
@@ -119,6 +123,64 @@ theorem codeExecPeak_fixed_eq {ι : Type u₁} [DecidableEq ι] {σ : AddressSpa
     heq.program_halts.frontier_le_of_not_canGrow.exists_post
   exact ⟨y, pk, hpost, fun t => heq.frontier_eq (fun _ _ h => h.1) (hfix t).1 (hfix t).2,
     fun t => (congrFun hpk.symm t).trans (hle t (hfix t).1).2, heq⟩
+
+/-- Tighten a `CodeExecDist` derivation over a non-resizable signature (`canGrow = false` and
+`canShrink = false` on every address space) to the initial frontiers, recording that every
+supported exit state keeps all frontiers unchanged. -/
+theorem codeExecDist_tighten_fixed {ι : Type u₁} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {B : Basis} {r w : ℕ} {c : Code σ B r} {x : Data ι r} {peakBound : ι → ℕ}
+    {T : ℝ≥0∞} {μ : PMF (Data ι r)}
+    (hfix : ∀ t, (σ t).canGrow = false ∧ (σ t).canShrink = false)
+    (h : CodeExecDist w c x peakBound T μ) :
+    CodeExecDist w c x (fun t => (x.addressSpaces t).frontier) T μ ∧
+      ∀ y ∈ μ.support, ∀ t, (y.addressSpaces t).frontier = (x.addressSpaces t).frontier := by
+  have hbind {u : Data ι r} {μ₁ : PMF (Data ι r)} {μ₂ : Data ι r → PMF (Data ι r)}
+      (h₁ : ∀ y ∈ μ₁.support, ∀ t, (y.addressSpaces t).frontier = (u.addressSpaces t).frontier)
+      (h₂ : ∀ y ∈ μ₁.support, ∀ z ∈ (μ₂ y).support,
+        ∀ t, (z.addressSpaces t).frontier = (y.addressSpaces t).frontier) :
+      ∀ z ∈ (μ₁.bind μ₂).support,
+        ∀ t, (z.addressSpaces t).frontier = (u.addressSpaces t).frontier := fun _ hz t => by
+    obtain ⟨y, hy, hzy⟩ := (PMF.mem_support_bind_iff ..).mp hz
+    exact (h₂ y hy _ hzy t).trans (h₁ y hy t)
+  induction h with
+  | of_codeExecPeak hd =>
+    obtain ⟨_, _, ⟨rfl, _⟩, hyfr, hpk, heq⟩ := codeExecPeak_fixed_eq hfix hd
+    exact ⟨.of_codeExecPeak (heq.mono (fun _ _ ⟨hz, hp⟩ =>
+        ⟨hz, fun t => ((congrFun hp t).trans (hpk t)).le⟩) le_rfl),
+      fun _ hz => (PMF.mem_support_pure_iff _ _).mp hz ▸ hyfr⟩
+  | rand _ hfit =>
+    refine ⟨.rand (fun _ => le_rfl) hfit, fun _ hz _ => ?_⟩
+    obtain ⟨_, _, rfl⟩ := (PMF.mem_support_map_iff ..).mp hz
+    rfl
+  | mono _ hT ih => exact ⟨ih.1.mono hT, ih.2⟩
+  | seq _ _ ih₁ ih₂ =>
+    exact ⟨ih₁.1.seq fun y hy => (ih₂ y hy).1.mono_peak fun t => (ih₁.2 y hy t).le,
+      hbind ih₁.2 fun y hy => (ih₂ y hy).2⟩
+  | branch_pos hc _ ih => exact ⟨.branch_pos hc ih.1, ih.2⟩
+  | branch_neg hc _ ih => exact ⟨.branch_neg hc ih.1, ih.2⟩
+  | loop_iter hc _ _ ih₁ ih₂ =>
+    exact ⟨.loop_iter hc ih₁.1 fun y hy => (ih₂ y hy).1.mono_peak fun t => (ih₁.2 y hy t).le,
+      hbind ih₁.2 fun y hy => (ih₂ y hy).2⟩
+  | loopUntil_iter hc _ _ ih₁ ih₂ =>
+    exact ⟨.loopUntil_iter hc ih₁.1
+        (fun y hy => (ih₂ y hy).1.mono_peak fun t => (ih₁.2 y hy t).le),
+      hbind ih₁.2 fun y hy => (ih₂ y hy).2⟩
+  | @loop_geometric cond _ _ I Q μ_body _ _ _ u hp _ hB hinv hpx _ hx ih =>
+    let g (v : Data ι r) : Prop := cond.Holds ⟨v.regs, fun _ => 0⟩
+    let F (v : Data ι r) : Prop :=
+      ∀ t, (v.addressSpaces t).frontier = (u.addressSpaces t).frontier
+    have hinv' : ∀ z, I z ∧ F z → g z → ∀ y ∈ (μ_body z).support,
+        LoopStateInv g (fun v => I v ∧ F v) (fun v => Q v ∧ F v) y := fun z ⟨hI, hF⟩ hc y hy =>
+      have hFy : F y := fun t => ((ih z hI hc).2 y hy t).trans (hF t)
+      Or.imp (fun ⟨a, b⟩ => ⟨a, b, hFy⟩) (fun ⟨a, b⟩ => ⟨a, b, hFy⟩) (hinv z hI hc y hy)
+    have hx' : LoopStateInv g (fun v => I v ∧ F v) (fun v => Q v ∧ F v) u :=
+      Or.imp (fun ⟨a, b⟩ => ⟨a, b, fun _ => rfl⟩) (fun ⟨a, b⟩ => ⟨a, b, fun _ => rfl⟩) hx
+    refine ⟨.loop_geometric (fun v => I v ∧ F v) (fun v => Q v ∧ F v) hp
+        (fun z ⟨hI, hF⟩ hc => (ih z hI hc).1.mono_peak fun t => (hF t).le)
+        (fun z hz => hB z hz.1) hinv' (fun z hz => hpx z hz.1) (fun _ _ => le_rfl) hx',
+      fun y hy => ?_⟩
+    obtain ⟨⟨_, _, hFy⟩, _⟩ := mem_support_loopExit hp hinv' (fun z hz => hpx z hz.1) hx' hy
+    exact hFy
 
 namespace CodeMacro.Sound
 

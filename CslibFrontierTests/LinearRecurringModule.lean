@@ -6,6 +6,7 @@ Authors: Matthew Doty
 
 module
 
+public import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringFraction
 public import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringModule
 public import CslibFrontier.Foundations.FieldTheory.Finite.LinearComplexity
 public import CslibFrontier.Foundations.FieldTheory.Finite.BinaryPolynomial
@@ -21,7 +22,9 @@ The primitive polynomial `f = X ^ 4 + X + 1` over `𝔽₂` (code `19`):
 * its generating function is `X ^ 3 / (1 + X ^ 3 + X ^ 4)`, with the reciprocal polynomial
   `f* = 1 + X ^ 3 + X ^ 4` (code `25`);
 * `X` has order `15` modulo `f` (the remainders of `X ^ 3`, `X ^ 5` and `X ^ 15` modulo `f` are
-  computed by `Cslib.modBits` in the kernel), so the impulse response has least period `15`.
+  computed by `Cslib.modBits` in the kernel), so the impulse response has least period `15`;
+* the denominator of the generating fraction has exponent `15`, and the fraction `1 / 1` has no
+  period.
 
 The period word and the Hankel inverse were computed by an untrusted script.
 -/
@@ -128,6 +131,27 @@ theorem orderOf_root_f : orderOf (root f) = 15 := by
 /-- **The impulse response of `X ^ 4 + X + 1` has least period `15`.** -/
 theorem minimalPeriod_seq : Function.minimalPeriod shift cert.seq = 15 := by
   rw [← galoisSeq_one_eq, minimalPeriod_shift_galoisSeq_one, orderOf_root_f]
+
+/-- The denominator of the generating fraction has exponent `15`, read off from the period. -/
+example : orderOf (root (polyOfCode 25)) = 15 := by
+  have hc : IsCoprime (polyOfCode 25) (X ^ 3) :=
+    (irreducible_X.coprime_iff_not_dvd.mpr fun h =>
+      absurd (X_dvd_iff.mp h) (by rw [coeff_polyOfCode]; decide)).symm.pow_right
+  have hd : (X ^ 3 : (ZMod 2)[X]).degree < (polyOfCode 25).degree := by
+    rw [degree_X_pow]
+    exact lt_of_lt_of_le (by norm_num) (le_degree_of_ne_zero (n := 4)
+      (by rw [coeff_polyOfCode]; decide))
+  rw [← minimalPeriod_seq, minimalPeriod_shift_eq_orderOf_of_mul_eq hc
+    (by simpa using genFun_seq) hd]
+
+/-- The sequence `1, 0, 0, …` is the fraction `1 / 1`. The degrees are equal, so it has no
+period. -/
+example : Function.minimalPeriod shift (fun n => if n = 0 then (1 : ZMod 2) else 0) = 0 := by
+  refine Nat.eq_zero_of_not_pos fun h => ?_
+  rw [minimalPeriod_shift_pos_iff_degree_lt (t := 1) (r := 1) one_ne_zero] at h
+  · exact lt_irrefl _ h
+  · ext n
+    simp [PowerSeries.coeff_one]
 
 section Regression14498
 

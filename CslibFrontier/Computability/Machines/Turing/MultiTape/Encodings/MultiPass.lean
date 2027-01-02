@@ -160,18 +160,20 @@ private theorem multiPassFold_normalized :
   let C : Fin (M + 4) := ⟨M + 3, by omega⟩
   have ⟨hVN, hVF, hNF, hVC⟩ : V ≠ N ∧ V ≠ F ∧ N ≠ F ∧ V ≠ C := by simp [V, N, F, C, Fin.ext_iff]
   obtain ⟨eI, heI⟩ := Fin.exists_embedding_eq (K := M + 4) (by omega) (Fin.last kI) V
-  obtain ⟨eE, hE⟩ := TransformsTapes.exists_extendTapes_self (K := M + 4) _ (by omega) V
+  obtain ⟨eE, hE⟩ := TransformsInSpace.exists_extendTapes_self (K := M + 4) _ (by omega) V
     fun a => (htmE a).inputFromWord true
-  obtain ⟨eN, hN⟩ := TransformsTapes.exists_extendTapes_pair (K := M + 4) _ (by simp [Fin.ext_iff])
+  obtain ⟨eN, hN⟩ := TransformsInSpace.exists_extendTapes_pair (K := M + 4) _
+    (by simp [Fin.ext_iff])
     (by omega) hVN fun a => (htmN a).onWords true
-  obtain ⟨eF, hF⟩ := TransformsTapes.exists_extendTapes_self (K := M + 4) _ (by omega) V
+  obtain ⟨eF, hF⟩ := TransformsInSpace.exists_extendTapes_self (K := M + 4) _ (by omega) V
     fun a => (htmF a).inputFromWord true
-  obtain ⟨ePE, hPE⟩ := TransformsTapes.exists_extendTapes_self (K := M + 4) _ (by omega) V
+  obtain ⟨ePE, hPE⟩ := TransformsInSpace.exists_extendTapes_self (K := M + 4) _ (by omega) V
     fun a => (htmPE a).inputFromWord true
   obtain ⟨ePN, hPN⟩ :=
-    TransformsTapes.exists_extendTapes_pair (K := M + 4) _ (by simp [Fin.ext_iff])
+    TransformsInSpace.exists_extendTapes_pair (K := M + 4) _ (by simp [Fin.ext_iff])
     (by omega) hVN fun a => (htmPN a).onWords true
-  obtain ⟨eC, hC⟩ := TransformsTapes.exists_extendTapes_pair (K := M + 4) _ (by simp [Fin.ext_iff])
+  obtain ⟨eC, hC⟩ := TransformsInSpace.exists_extendTapes_pair (K := M + 4) _
+    (by simp [Fin.ext_iff])
     (by omega) hVC fun a => (htmC a).onWords true
   let pass := passTM r ((tmE.inputFromWord true).extendTapes eE) ((tmN.onWords true).extendTapes eN)
     ((tmPE.inputFromWord true).extendTapes ePE) ((tmPN.onWords true).extendTapes ePN)
@@ -208,7 +210,7 @@ private theorem multiPassFold_normalized :
     | 0 => by simp [cs]
     | i + 1 => by cases h : cont (ps (i + 1)) <;> simp [cs, flagWord, h]
   -- each pass runs the streaming loop, end-of-pass callbacks, flag computation and input rewind
-  have hpass : ∀ i ≤ passes x, TransformsTapes pass
+  have hpass : ∀ i ≤ passes x, TransformsInSpace pass
       (fun inp ws => inp = encIn x ∧ ws = passTapes V C (delimit (encS (ps i))) (cs i))
       (fun _ _ ws' em => ws' = passTapes V C (delimit (encS (ps (i + 1)))) (cs (i + 1)) ∧
         em = streamEmit next (fun p => encE (emit p)) (ps i) l ++

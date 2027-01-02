@@ -648,12 +648,6 @@ private theorem eval_vanishingPoly_gate (flp : FLP F inputLen numMul) (k : Fin n
     flp.vanishingPoly.eval (flp.gatePts k) = 0 :=
   Lagrange.eval_nodal_at_node (Finset.mem_univ k)
 
-private theorem gatePts_pairwise_isUnit (flp : FLP F inputLen numMul) :
-    Set.Pairwise ((Finset.univ : Finset (Fin numMul)) : Set (Fin numMul))
-      fun i j => IsUnit (flp.gatePts i - flp.gatePts j) :=
-  fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr fun h =>
-    hij (flp.gatePts_injective h))
-
 private theorem poly_eq_sum_coeffs {p : F[X]} {n : ℕ} (hdeg : p.natDegree ≤ n) :
     ∑ d : Fin (n + 1), C (p.coeff d.val) * X ^ d.val = p := by
   rw [Fin.sum_univ_eq_sum_range (fun d => C (p.coeff d) * X ^ d)]
@@ -667,13 +661,12 @@ private theorem query_proveWithBlinds_eq (flp : FLP F inputLen numMul)
   rw [query_leftEval_add_const, query_rightEval_add_const, query_checkEval_add_const, ← eval_mul]
   set diff : F[X] := flp.leftPoly x b_f * flp.rightPoly x b_g - flp.targetPoly x
   have hdvd : flp.vanishingPoly ∣ diff := by
-    rw [vanishingPoly, Lagrange.nodal_dvd_iff_eval_eq_zero flp.gatePts_pairwise_isUnit]
+    rw [vanishingPoly, ForMathlib.Lagrange.nodal_dvd_iff_of_injOn flp.gatePts_injective.injOn]
     intro k _
     simp only [diff, eval_sub, eval_mul, eval_leftPoly_gate, eval_rightPoly_gate,
       eval_targetPoly_gate, hx k, sub_self]
   set q : F[X] := diff / flp.vanishingPoly
-  have hmul : flp.vanishingPoly * q = diff := EuclideanDomain.mul_div_cancel'
-    (Lagrange.nodal_monic.ne_zero) hdvd
+  have hmul : flp.vanishingPoly * q = diff := EuclideanDomain.mul_div_cancel hdvd
   have hdiff_deg : diff.natDegree ≤ 2 * numMul := by
     have h1 := flp.natDegree_leftPoly_le x b_f
     have h2 := flp.natDegree_rightPoly_le x b_g

@@ -42,6 +42,10 @@ This module provides:
 * `Cslib.ForMathlib.ContextFreeGrammar.IsProper`: no `ε`-rules and no unit rules.
 * `Cslib.ForMathlib.ContextFreeGrammar.elimNil`, `Cslib.ForMathlib.ContextFreeGrammar.elimUnit`,
   `Cslib.ForMathlib.ContextFreeGrammar.toProper`: effective removal of `ε`-rules and unit rules.
+* `Cslib.ForMathlib.ContextFreeGrammar.nullableNTsImpl`,
+  `Cslib.ForMathlib.ContextFreeGrammar.elimNilRulesImpl`,
+  `Cslib.ForMathlib.ContextFreeGrammar.elimUnitRulesImpl`: early-stopping and hoisted compiler
+  implementations of `nullableNTs`, `elimNilRules`, and `elimUnitRules`.
 * `Cslib.ProperCNFNT`: index-tagged nonterminals for `properRulesToCNF`.
 * `Cslib.properRulesToCNF`: effective conversion of proper rules into a `ChomskyNormalFormGrammar`
   with `nilRule = false`.
@@ -63,6 +67,10 @@ This module provides:
   in `CslibFrontier.Computability.Languages.ChomskyNormalForm.Size`.
 * `Cslib.ForMathlib.ContextFreeGrammar.exists_cnf_of_isProper`: every proper context-free grammar
   has an equivalent `ChomskyNormalFormGrammar` with `nilRule = false`.
+* `Cslib.ForMathlib.ContextFreeGrammar.nullableNTs_eq_nullableNTsImpl`,
+  `Cslib.ForMathlib.ContextFreeGrammar.elimNilRules_eq_elimNilRulesImpl`,
+  `Cslib.ForMathlib.ContextFreeGrammar.elimUnitRules_eq_elimUnitRulesImpl`: unconditional
+  `@[csimp]` compiler replacements for `nullableNTs`, `elimNilRules`, and `elimUnitRules`.
 
 ## References
 
@@ -142,6 +150,191 @@ private theorem nullableStep_fixed (g : ContextFreeGrammar T) [DecidableEq g.NT]
     (fun _ hs => Finset.union_subset hs
       (Finset.image_subset_image (Finset.filter_subset _ _)))
     (Finset.empty_subset _)
+
+/-- State returned by one Gauss-Seidel pass of the finite closure loop. -/
+private structure ClosurePassState (α β : Type*) where
+  /-- Remaining items whose target has not yet been added. -/
+  rem : List α
+  /-- Accumulated closed elements (without duplicates). -/
+  seen : List β
+  /-- Whether at least one new element was added during this pass. -/
+  changed : Bool
+
+/-- One tail-recursive Gauss-Seidel pass over `rem`, adding `target a` to `seen` when `ready seen a`
+holds and dropping items whose target is already in `seen`. -/
+@[specialize]
+private def closurePass {α β : Type*} [BEq β]
+    (target : α → β) (ready : List β → α → Bool)
+    (rem nextRem : List α) (seen : List β) (changed : Bool) : ClosurePassState α β :=
+  match rem with
+  | [] => ⟨nextRem, seen, changed⟩
+  | a :: rest =>
+    if seen.contains (target a) then
+      closurePass target ready rest nextRem seen changed
+    else if ready seen a then
+      closurePass target ready rest nextRem (target a :: seen) true
+    else
+      closurePass target ready rest (a :: nextRem) seen changed
+
+/-- Early-stopping bounded fixed-point loop built on `closurePass`. -/
+@[specialize]
+private def closureLoop {α β : Type*} [BEq β]
+    (target : α → β) (ready : List β → α → Bool) :
+    ℕ → List α → List β → List β
+  | 0, _, seen => seen
+  | fuel + 1, rem, seen =>
+    let st := closurePass target ready rem [] seen false
+    if st.changed then closureLoop target ready fuel st.rem st.seen else st.seen
+
+private theorem closurePass_spec {α β : Type*} [BEq β] [LawfulBEq β]
+    {target : α → β} {ready : List β → α → Bool} {P : β → Prop} {U : α → Prop}
+    (hstep : ∀ {S : List β}, (∀ x ∈ S, P x) → ∀ a, U a → ready S a = true → P (target a))
+    {rem nextRem : List α} {seen : List β} {changed : Bool}
+    (hrem : ∀ a ∈ rem, U a) (hnext : ∀ a ∈ nextRem, U a)
+    (hnd : seen.Nodup) (hP : ∀ x ∈ seen, P x) :
+    let st := closurePass target ready rem nextRem seen changed
+    st.seen.Nodup ∧ (∀ x ∈ seen, x ∈ st.seen) ∧ (∀ x ∈ st.seen, P x) ∧
+      (∀ a ∈ st.rem, U a) ∧ (∀ a ∈ nextRem, a ∈ st.rem) ∧
+      (∀ a ∈ rem, a ∉ st.rem → target a ∈ st.seen) ∧
+      (changed = true → st.changed = true) ∧
+      (st.changed = false → st.seen = seen ∧ ∀ a ∈ rem, ready seen a = true → target a ∈ seen) ∧
+      st.rem.length + (!changed && st.changed).toNat ≤ nextRem.length + rem.length := by
+  induction rem generalizing nextRem seen changed with
+  | nil =>
+    cases changed <;> simp only [closurePass, Bool.not_false, Bool.not_true, Bool.and_false,
+      Bool.false_and, Bool.toNat_false, Nat.add_zero, List.length_nil, le_refl] <;> grind
+  | cons a rest ih =>
+    simp only [closurePass]
+    split_ifs with hmem hrdy
+    · have := ih (changed := changed) (fun b hb => hrem b (List.mem_cons_of_mem _ hb)) hnext hnd hP
+      have := List.contains_iff_mem.mp hmem
+      grind
+    · have := ih (changed := true) (fun b hb => hrem b (List.mem_cons_of_mem _ hb)) hnext
+        (List.nodup_cons.mpr ⟨fun h => hmem (List.contains_iff_mem.mpr h), hnd⟩)
+        fun x hx => (List.mem_cons.mp hx).elim
+          (fun h => h ▸ hstep hP a (hrem a List.mem_cons_self) hrdy) (hP x)
+      have := Bool.toNat_le
+        (!changed && (closurePass target ready rest nextRem (target a :: seen) true).changed)
+      grind
+    · have := ih (changed := changed) (fun b hb => hrem b (List.mem_cons_of_mem _ hb))
+        (fun b hb => (List.mem_cons.mp hb).elim (fun h => h ▸ hrem a List.mem_cons_self) (hnext b))
+        hnd hP
+      grind
+
+private theorem closureLoop_spec {α β : Type*} [BEq β] [LawfulBEq β]
+    {target : α → β} {ready : List β → α → Bool} {P : β → Prop} {U : α → Prop}
+    (hstep : ∀ {S : List β}, (∀ x ∈ S, P x) → ∀ a, U a → ready S a = true → P (target a))
+    {fuel : ℕ} {rem : List α} {seen : List β}
+    (hfuel : rem.length ≤ fuel) (hrem : ∀ a ∈ rem, U a)
+    (hnd : seen.Nodup) (hP : ∀ x ∈ seen, P x)
+    (hclosed : ∀ a, U a → a ∉ rem → target a ∈ seen) :
+    let res := closureLoop target ready fuel rem seen
+    res.Nodup ∧ (∀ x ∈ seen, x ∈ res) ∧ (∀ x ∈ res, P x) ∧
+      (∀ a, U a → ready res a = true → target a ∈ res) := by
+  induction fuel generalizing rem seen with
+  | zero =>
+    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp hfuel)
+    exact ⟨hnd, fun _ h => h, hP, fun a ha _ => hclosed a ha List.not_mem_nil⟩
+  | succ fuel ih =>
+    obtain ⟨h1, h2, h3, h4, -, h6, -, h8, h9⟩ := closurePass_spec (changed := false) hstep hrem
+      (fun _ h => absurd h List.not_mem_nil) hnd hP
+    simp only [closureLoop]
+    split_ifs with hch
+    · obtain ⟨r1, r2, r3, r4⟩ := ih (by grind) h4 h1 h3 fun a ha hn =>
+        Classical.byCases (fun hm => h6 a hm hn) fun hm => h2 _ (hclosed a ha hm)
+      exact ⟨r1, fun x hx => r2 x (h2 x hx), r3, r4⟩
+    · obtain ⟨hseq, hcl⟩ := h8 (Bool.eq_false_iff.mpr hch)
+      exact ⟨h1, h2, h3, fun a ha hr => hseq.symm ▸ Classical.byCases
+        (fun hm => hcl a hm (hseq ▸ hr)) fun hm => hclosed a ha hm⟩
+
+/-- Nonterminal-only symbol test used to prefilter rules for `nullableNTsImpl`. -/
+private def isNTSym {N : Type*} : Symbol T N → Bool
+  | .terminal _ => false
+  | .nonterminal _ => true
+
+/-- Symbol nullability test against a list `S` of known nullable nonterminals. -/
+private def isNullableSymList {N : Type*} [BEq N] (S : List N) : Symbol T N → Bool
+  | .terminal _ => false
+  | .nonterminal B => S.contains B
+
+/-- Early-stopping list worker for `nullableNTsImpl`. -/
+private def nullableNTsList {N : Type*} [DecidableEq N]
+    (rules : List (ContextFreeRule T N)) : List N :=
+  let cand := rules.filter fun r => r.output.all isNTSym
+  closureLoop ContextFreeRule.input (fun S r => r.output.all (isNullableSymList S))
+    cand.length cand []
+
+private theorem nullableNTsList_spec (g : ContextFreeGrammar T) [DecidableEq g.NT]
+    (rules : List (ContextFreeRule T g.NT)) (hr : ∀ r, r ∈ rules ↔ r ∈ g.rules) :
+    (nullableNTsList rules).Nodup ∧ ∀ A, A ∈ nullableNTsList rules ↔ A ∈ nullableNTs g := by
+  let cand := rules.filter fun r => r.output.all isNTSym
+  have hstep : ∀ {S : List g.NT}, (∀ x ∈ S, x ∈ nullableNTs g) →
+      ∀ r, r ∈ cand → r.output.all (isNullableSymList S) = true → r.input ∈ nullableNTs g := by
+    intro S hS r hrc hall
+    rw [← nullableStep_fixed g, nullableStep, Finset.mem_union]
+    refine Or.inr (Finset.mem_image.mpr
+      ⟨r, Finset.mem_filter.mpr ⟨(hr r).mp (List.mem_of_mem_filter hrc), ?_⟩, rfl⟩)
+    refine List.all_eq_true.mpr fun s hs => ?_
+    have hsi := List.all_eq_true.mp hall s hs
+    cases s with
+    | terminal _ => exact absurd hsi Bool.false_ne_true
+    | nonterminal B => exact decide_eq_true (hS B (List.contains_iff_mem.mp hsi))
+  obtain ⟨hnd, -, hsound, hclosed⟩ := closureLoop_spec (U := (· ∈ cand)) hstep le_rfl
+    (fun _ h => h) List.nodup_nil (fun _ h => absurd h List.not_mem_nil) (fun _ h h' => absurd h h')
+  refine ⟨hnd, fun A => ⟨hsound A, fun hA => ?_⟩⟩
+  have hiter : ∀ k B, B ∈ ((nullableStep g)^[k]) ∅ → B ∈ nullableNTsList rules := by
+    intro k
+    induction k with
+    | zero => exact fun _ h => absurd h (Finset.notMem_empty _)
+    | succ k ih =>
+      intro B hB
+      rw [Function.iterate_succ_apply', nullableStep, Finset.mem_union] at hB
+      rcases hB with hB | hB
+      · exact ih B hB
+      · obtain ⟨r, hrf, rfl⟩ := Finset.mem_image.mp hB
+        obtain ⟨hrmem, hall⟩ := Finset.mem_filter.mp hrf
+        have hall' : ∀ s ∈ r.output,
+            isNTSym s = true ∧ isNullableSymList (nullableNTsList rules) s = true := by
+          intro s hs
+          have hsi := List.all_eq_true.mp hall s hs
+          cases s with
+          | terminal _ => exact absurd hsi Bool.false_ne_true
+          | nonterminal C => exact ⟨rfl, List.contains_iff_mem.mpr (ih C (of_decide_eq_true hsi))⟩
+        exact hclosed r
+          (List.mem_filter.mpr ⟨(hr r).mpr hrmem, List.all_eq_true.mpr fun s hs => (hall' s hs).1⟩)
+          (List.all_eq_true.mpr fun s hs => (hall' s hs).2)
+  exact hiter _ A hA
+
+/-- Early-stopping compiler implementation of `nullableNTs` that prefilters terminal-containing
+rules once and terminates as soon as a Gauss-Seidel pass discovers no new nullable nonterminal. -/
+def nullableNTsImpl (g : ContextFreeGrammar T) [DecidableEq g.NT] : Finset g.NT :=
+  Quot.lift
+    (fun l =>
+      ⟨Multiset.ofList (nullableNTsList l),
+        letI := Classical.decEq T
+        Multiset.coe_nodup.mpr
+          (nullableNTsList_spec ⟨g.NT, g.initial, l.toFinset⟩ l
+            (fun _ => List.mem_toFinset.symm)).1⟩)
+    (fun l₁ l₂ hperm =>
+      letI := Classical.decEq T
+      have hfin : l₁.toFinset = l₂.toFinset :=
+        Finset.ext fun _ => List.mem_toFinset.trans (hperm.mem_iff.trans List.mem_toFinset.symm)
+      Finset.ext fun A =>
+        Multiset.mem_coe.trans <|
+        ((nullableNTsList_spec ⟨g.NT, g.initial, l₁.toFinset⟩ l₁
+          (fun _ => List.mem_toFinset.symm)).2 A).trans <|
+        (congrArg (fun s => A ∈ nullableNTs ⟨g.NT, g.initial, s⟩) hfin).to_iff.trans <|
+        ((nullableNTsList_spec ⟨g.NT, g.initial, l₂.toFinset⟩ l₂
+          (fun _ => List.mem_toFinset.symm)).2 A).symm.trans Multiset.mem_coe.symm)
+    g.rules.val
+
+/-- Proved compiler replacement of `nullableNTs` by `nullableNTsImpl`. -/
+@[csimp] theorem nullableNTs_eq_nullableNTsImpl : @nullableNTs = @nullableNTsImpl := by
+  funext T g _
+  rcases g with ⟨NT, init, ⟨⟨l⟩, hnd⟩⟩
+  ext A
+  change A ∈ nullableNTs ⟨NT, init, ⟨Quot.mk _ l, hnd⟩⟩ ↔ A ∈ nullableNTsList l
+  exact ((nullableNTsList_spec ⟨NT, init, ⟨Quot.mk _ l, hnd⟩⟩ l (fun _ => Iff.rfl)).2 A).symm
 
 private theorem derives_nil_of_mem_nullableNTs {g : ContextFreeGrammar T} [DecidableEq g.NT]
     {A : g.NT} (hA : A ∈ nullableNTs g) : g.Derives [.nonterminal A] [] := by
@@ -299,6 +492,84 @@ private theorem mem_elimNilRules [DecidableEq T] {g : ContextFreeGrammar T} [Dec
     exact ⟨hne, r', hr', rfl, hd⟩
   · rintro ⟨hne, r', hr', hin, hd⟩
     exact ⟨r', hr', r.output, ⟨hd, hne⟩, by cases r; simpa using hin⟩
+
+private theorem dropNullable_iff_eq_of_any_false {N : Type*} [DecidableEq N] {S : Finset N}
+    {u v : List (Symbol T N)} (h : u.any (isNullableSym S) = false) :
+    DropNullable S u v ↔ v = u := by
+  induction u generalizing v with
+  | nil =>
+    constructor
+    · intro hd
+      cases hd
+      rfl
+    · rintro rfl
+      exact .nil
+  | cons s rest ih =>
+    simp only [List.any_cons, Bool.or_eq_false_iff] at h
+    refine ⟨fun hd => ?_, fun hv => hv ▸ .keep s ((ih h.2).mpr rfl)⟩
+    cases hd with
+    | keep _ h' => exact congrArg (s :: ·) ((ih h.2).mp h')
+    | drop hB _ =>
+      have h1 := h.1
+      rw [isNullableSym, decide_eq_true hB] at h1
+      exact absurd h1 Bool.false_ne_true.symm
+
+/-- Nonempty-nullable worker for `elimNilRulesImpl`, parameterized by `nulls` so `nullableNTs g`
+is evaluated once and never floated into per-rule filters. -/
+@[noinline]
+private def elimNilWith [DecidableEq T] {N : Type*} [DecidableEq N]
+    (nulls : Finset N) (rules : Finset (ContextFreeRule T N)) : Finset (ContextFreeRule T N) :=
+  let untouched := rules.filter fun r => !r.output.isEmpty && !r.output.any (isNullableSym nulls)
+  let touched := rules.filter fun r => r.output.any (isNullableSym nulls)
+  let extra := touched.biUnion fun r =>
+    ((dropNullableList nulls r.output).filter (· ≠ [])).toFinset.image fun v => ⟨r.input, v⟩
+  extra ∪ untouched
+
+/-- Hoisted compiler implementation of `elimNilRules` that computes `nullableNTs g` once, uses a
+linear filter when no nonterminal is nullable, and splits rules touching nullable nonterminals from
+untouched rules otherwise. -/
+def elimNilRulesImpl [DecidableEq T] (g : ContextFreeGrammar T)
+    [DecidableEq g.NT] : Finset (ContextFreeRule T g.NT) :=
+  let N := nullableNTs g
+  if ∅ = N then
+    g.rules.filter fun r => !r.output.isEmpty
+  else
+    elimNilWith N g.rules
+
+/-- Proved compiler replacement of `elimNilRules` by `elimNilRulesImpl`. -/
+@[csimp] theorem elimNilRules_eq_elimNilRulesImpl : @elimNilRules = @elimNilRulesImpl := by
+  funext T _ g _
+  ext ⟨rA, rv⟩
+  rw [mem_elimNilRules, elimNilRulesImpl]
+  dsimp only
+  split_ifs with hN
+  · have hany : ∀ u : List (Symbol T g.NT), u.any (isNullableSym (nullableNTs g)) = false := by
+      intro u
+      rw [← hN]
+      refine List.any_eq_false.mpr fun s _ => ?_
+      cases s with
+      | terminal _ => exact Bool.false_ne_true
+      | nonterminal B => exact fun h => Finset.notMem_empty B (of_decide_eq_true h)
+    simp only [Finset.mem_filter, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    constructor
+    · rintro ⟨hne, ⟨rA', rv'⟩, hr', rfl, hd⟩
+      obtain rfl := (dropNullable_iff_eq_of_any_false (hany rv')).mp hd
+      exact ⟨hr', hne⟩
+    · rintro ⟨hr, hne⟩
+      exact ⟨hne, ⟨rA, rv⟩, hr, rfl, .refl _⟩
+  · simp only [elimNilWith, Finset.mem_union, Finset.mem_biUnion, Finset.mem_image,
+      Finset.mem_filter, List.mem_toFinset, List.mem_filter, decide_eq_true_eq,
+      mem_dropNullableList, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    constructor
+    · rintro ⟨hne, ⟨rA', rv'⟩, hr', rfl, hd⟩
+      cases hany : rv'.any (isNullableSym (nullableNTs g))
+      · obtain rfl := (dropNullable_iff_eq_of_any_false hany).mp hd
+        exact Or.inr ⟨hr', hne, hany⟩
+      · exact Or.inl ⟨⟨rA', rv'⟩, ⟨hr', hany⟩, rv, ⟨hd, hne⟩, rfl⟩
+    · rintro (⟨r', ⟨hr', _⟩, v, ⟨hd, hne⟩, hmk⟩ | ⟨hr, hne, _⟩)
+      · obtain ⟨rfl, rfl⟩ := ContextFreeRule.mk.inj hmk
+        exact ⟨hne, r', hr', rfl, hd⟩
+      · exact ⟨hne, ⟨rA, rv⟩, hr, rfl, .refl _⟩
 
 private theorem length_dropNullableList_le {N : Type*} [DecidableEq N] (S : Finset N)
     (u : List (Symbol T N)) : (dropNullableList S u).length ≤ 2 ^ u.length := by
@@ -540,6 +811,147 @@ private theorem mem_elimUnitRules [DecidableEq T] {g : ContextFreeGrammar T} [De
       | refl => exact ⟨⟨r.input, r.output⟩, hBr, rfl⟩
       | head hstep _ _ => exact ⟨_, hstep, rfl⟩
     exact ⟨r.input, hA, B, hAB, ⟨B, r.output⟩, ⟨hBr, rfl, hnu⟩, rfl⟩
+
+/-- Disjoint-LHS union of per-source unit-expanded rules over `unitSources`, running early-stopping
+unit reachability over `unitPairs` and prefiltering `nonUnit` to unit-endpoint left-hand sides. -/
+private def buildUnitExtra [DecidableEq T] {N : Type*} [DecidableEq N]
+    (unitSources : Finset N) (unitPairs : List (N × N))
+    (nonUnit : List (ContextFreeRule T N)) : Finset (ContextFreeRule T N) :=
+  let relNonUnit := nonUnit.filter fun r =>
+    decide (r.input ∈ unitSources) || unitPairs.any fun p => decide (r.input = p.2)
+  unitSources.disjiUnion
+    (fun A =>
+      let reach := closureLoop Prod.snd (fun S p => S.contains p.1) unitPairs.length unitPairs [A]
+      ((relNonUnit.filter fun r => reach.contains r.input).map fun r =>
+        (⟨A, r.output⟩ : ContextFreeRule T N)).toFinset)
+    (fun _ _ _ _ hne =>
+      Finset.disjoint_left.mpr fun _ h₁ h₂ =>
+        (List.mem_map.mp (List.mem_toFinset.mp h₁)).elim fun _ ⟨_, heq₁⟩ =>
+          (List.mem_map.mp (List.mem_toFinset.mp h₂)).elim fun _ ⟨_, heq₂⟩ =>
+            hne (congrArg ContextFreeRule.input (heq₁.trans heq₂.symm)))
+
+private theorem mem_buildUnitExtra [DecidableEq T] {N : Type*} [DecidableEq N]
+    {unitSources : Finset N} {unitPairs : List (N × N)}
+    {nonUnit : List (ContextFreeRule T N)} {r : ContextFreeRule T N} :
+    r ∈ buildUnitExtra unitSources unitPairs nonUnit ↔
+      r.input ∈ unitSources ∧
+      ∃ B, Relation.ReflTransGen (fun x y => (x, y) ∈ unitPairs) r.input B ∧
+        ⟨B, r.output⟩ ∈ nonUnit := by
+  unfold buildUnitExtra
+  refine Finset.mem_disjiUnion.trans ?_
+  have hreach (A) : ∀ B,
+      B ∈ closureLoop Prod.snd (fun S p => S.contains p.1) unitPairs.length unitPairs [A] ↔
+        Relation.ReflTransGen (fun x y => (x, y) ∈ unitPairs) A B := by
+    obtain ⟨-, hA, hsound, hclosed⟩ := closureLoop_spec (U := (· ∈ unitPairs))
+      (P := Relation.ReflTransGen (fun x y => (x, y) ∈ unitPairs) A)
+      (fun hS _ hp hm => (hS _ (List.contains_iff_mem.mp hm)).tail hp) le_rfl (fun _ h => h)
+      (List.nodup_singleton A) (fun _ hx => List.mem_singleton.mp hx ▸ .refl) fun _ h => absurd h
+    exact fun B => ⟨hsound B, fun h => h.rec (hA A (List.mem_singleton_self A))
+      fun _ hp ih => hclosed _ hp (List.contains_iff_mem.mpr ih)⟩
+  rcases r with ⟨rA, rv⟩
+  simp only [List.mem_toFinset, List.mem_map, List.mem_filter, List.contains_iff_mem,
+    Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq, hreach]
+  refine ⟨fun ⟨_, hA, _, ⟨⟨hBnu, _⟩, hAB⟩, hmk⟩ => ?_, fun ⟨hA, B, hAB, hBnu⟩ =>
+    ⟨rA, hA, ⟨B, rv⟩, ⟨⟨hBnu, hAB.rec (Or.inl hA) fun _ hp _ => Or.inr ⟨_, hp, rfl⟩⟩, hAB⟩, rfl⟩⟩
+  obtain ⟨rfl, rfl⟩ := ContextFreeRule.mk.inj hmk
+  exact ⟨hA, _, hAB, hBnu⟩
+
+/-- Extract `(A, B)` pairs from unit rules `A → B` via core `List.filterMap`. -/
+private def unitPairsOf {N : Type*} (rs : List (ContextFreeRule T N)) : List (N × N) :=
+  rs.filterMap fun r => match r.output with | [.nonterminal B] => some (r.input, B) | _ => none
+
+private theorem mem_unitPairsOf {N : Type*} {rs : List (ContextFreeRule T N)} {a b : N} :
+    (a, b) ∈ unitPairsOf rs ↔ ⟨a, [.nonterminal b]⟩ ∈ rs := by
+  simp only [unitPairsOf, List.mem_filterMap]
+  refine ⟨fun ⟨⟨_, out⟩, hr, h⟩ => ?_, fun hr => ⟨⟨a, [.nonterminal b]⟩, hr, rfl⟩⟩
+  match out, h with
+  | [.nonterminal _], rfl => exact hr
+
+/-- Nonempty-unit worker for `elimUnitRulesImpl`, parameterized by `unitSources` so
+`unitRules.image ContextFreeRule.input` is evaluated once and never floated into filters. -/
+@[noinline]
+private def elimUnitWith [DecidableEq T] {N : Type*} [DecidableEq N]
+    (unitRules : Finset (ContextFreeRule T N)) (unitSources : Finset N)
+    (nonUnit : Finset (ContextFreeRule T N)) : Finset (ContextFreeRule T N) :=
+  let untouched := nonUnit.filter fun r => !decide (r.input ∈ unitSources)
+  let liftExtra (u n : Multiset (ContextFreeRule T N)) : Finset (ContextFreeRule T N) :=
+    Quotient.lift
+      (fun ul =>
+        Quotient.lift
+          (fun nl => buildUnitExtra unitSources (unitPairsOf ul) nl)
+          (fun _ _ hperm => Finset.ext fun _ =>
+            mem_buildUnitExtra.trans <|
+              (and_congr_right fun _ => exists_congr fun _ =>
+                and_congr_right fun _ => List.Perm.mem_iff hperm).trans mem_buildUnitExtra.symm)
+          n)
+      (fun ul₁ ul₂ hperm =>
+        Quotient.inductionOn n fun _ =>
+          have hp : (fun x y => (x, y) ∈ unitPairsOf ul₁) =
+              (fun x y => (x, y) ∈ unitPairsOf ul₂) :=
+            funext fun _ => funext fun _ =>
+              propext (mem_unitPairsOf.trans ((List.Perm.mem_iff hperm).trans mem_unitPairsOf.symm))
+          Finset.ext fun _ =>
+            mem_buildUnitExtra.trans <|
+              (and_congr_right fun _ => exists_congr fun _ =>
+                and_congr_left fun _ =>
+                  (congrArg (fun rel => Relation.ReflTransGen rel _ _) hp).to_iff).trans
+                mem_buildUnitExtra.symm)
+      u
+  Finset.disjUnion (liftExtra unitRules.val nonUnit.val) untouched <|
+    Finset.disjoint_left.mpr fun r hre hru =>
+      have hnot : r.input ∉ unitSources :=
+        decide_eq_false_iff_not.mp ((Bool.not_eq_true' _).mp (Finset.mem_filter.mp hru).2)
+      hnot (Quotient.inductionOn₂ (motive := fun u n => r ∈ liftExtra u n → r.input ∈ unitSources)
+        unitRules.val nonUnit.val (fun _ _ h => (mem_buildUnitExtra.mp h).1) hre)
+
+/-- Fast compiler implementation of `elimUnitRules` that returns `g.rules` immediately when there
+are no unit rules, pre-splits unit and non-unit rules once, runs early-stopping unit reachability
+only from unit-rule sources over unit pairs, and combines per-source rules via disjoint union. -/
+def elimUnitRulesImpl [DecidableEq T] (g : ContextFreeGrammar T)
+    [DecidableEq g.NT] : Finset (ContextFreeRule T g.NT) :=
+  let unitRules := g.rules.filter fun r => !isNonUnitOutput r.output
+  if ∅ = unitRules then
+    g.rules
+  else
+    let unitSources := unitRules.image ContextFreeRule.input
+    let nonUnit := g.rules.filter fun r => isNonUnitOutput r.output
+    elimUnitWith unitRules unitSources nonUnit
+
+/-- Proved compiler replacement of `elimUnitRules` by `elimUnitRulesImpl`. -/
+@[csimp] theorem elimUnitRules_eq_elimUnitRulesImpl : @elimUnitRules = @elimUnitRulesImpl := by
+  funext T _ g _
+  ext ⟨rA, rv⟩
+  simp only [mem_elimUnitRules, elimUnitRulesImpl]
+  split_ifs with hempty
+  · have hno : ∀ A B, ¬ UnitStep g A B := fun A B h => Finset.notMem_empty _
+      (hempty.symm ▸
+        (Finset.mem_filter (p := fun r : ContextFreeRule T g.NT => !isNonUnitOutput r.output)).mpr
+          ⟨h, rfl⟩)
+    exact ⟨fun ⟨_, _, h, hr⟩ => h.head_induction_on hr fun hs _ _ => absurd hs (hno _ _),
+      fun hr => ⟨fun C hC => hno rA C (Eq.subst (motive := fun l => ⟨rA, l⟩ ∈ g.rules) hC hr),
+        rA, .refl, hr⟩⟩
+  · rw [elimUnitWith, Finset.mem_disjUnion]
+    set unitRules := g.rules.filter fun r => !isNonUnitOutput r.output
+    set nonUnit := g.rules.filter fun r => isNonUnitOutput r.output
+    obtain ⟨ul, hul⟩ := Quotient.exists_rep unitRules.val
+    obtain ⟨nl, hnl⟩ := Quotient.exists_rep nonUnit.val
+    simp only [← hul, ← hnl, Quotient.lift_mk]
+    have hnl_iff : ∀ q, q ∈ nl ↔ q ∈ nonUnit := fun q =>
+      Multiset.mem_coe.symm.trans (congrArg (fun m : Multiset _ => q ∈ m) hnl).to_iff
+    have hpairs : ∀ x y, (x, y) ∈ unitPairsOf ul ↔ UnitStep g x y := fun x y =>
+      mem_unitPairsOf.trans <| Multiset.mem_coe.symm.trans <|
+        (congrArg (fun m : Multiset _ => ⟨x, [.nonterminal y]⟩ ∈ m) hul).to_iff.trans <|
+          (Finset.mem_filter (s := g.rules)).trans ⟨And.left, fun hs => ⟨hs, rfl⟩⟩
+    simp only [mem_buildUnitExtra, hpairs, hnl_iff, nonUnit, Finset.mem_filter,
+      isNonUnitOutput_eq_true_iff, Bool.not_eq_true', decide_eq_false_iff_not]
+    refine ⟨fun ⟨hnu, B, hAB, hBr⟩ => ?_, fun h => h.elim
+      (fun ⟨_, B, hAB, hBr, hnu⟩ => ⟨hnu, B, hAB, hBr⟩) fun ⟨⟨hr, hnu⟩, _⟩ => ⟨hnu, rA, .refl, hr⟩⟩
+    exact hAB.cases_head.elim
+      (fun h => Classical.byCases (fun hA => Or.inl ⟨hA, rA, .refl, h.symm ▸ hBr, hnu⟩)
+        fun hA => Or.inr ⟨⟨h.symm ▸ hBr, hnu⟩, hA⟩)
+      fun ⟨C, hstep, hrest⟩ => Or.inl ⟨Finset.mem_image.mpr
+        ⟨⟨rA, [.nonterminal C]⟩, Finset.mem_filter.mpr ⟨hstep, rfl⟩, rfl⟩,
+        B, .head hstep hrest, hBr, hnu⟩
 
 /-- Every rule of `elimUnit g` combines the left-hand side of a rule of `g` with the right-hand side
 of a rule of `g`. -/

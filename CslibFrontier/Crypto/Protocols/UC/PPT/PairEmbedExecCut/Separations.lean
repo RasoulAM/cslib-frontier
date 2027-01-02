@@ -184,7 +184,7 @@ private theorem not_isReplyBounded_of_unbounded {n : ℕ} {ιI ιE : Type} {I : 
   obtain ⟨q, s, r, hrun, hlt⟩ := h (bd ⟨0, 0, ∅⟩)
   exact not_le_of_gt hlt (hle ⟨0, 0, ∅⟩ q s (r, s) (by
     rw [hrun, ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _))
+    exact Set.mem_singleton_self _))
 
 private def silentProto : Protocol 2 Unit Unit Unit Unit :=
   mkStatelessProto (fun _ => none) (fun _ => ())

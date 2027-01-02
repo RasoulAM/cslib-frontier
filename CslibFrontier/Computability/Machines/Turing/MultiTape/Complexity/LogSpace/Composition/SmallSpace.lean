@@ -56,12 +56,6 @@ section Halting
 
 variable {k : ℕ} {State Symbol : Type*} {tm : MultiTapeTM k Symbol State}
 
-/-- The machine starts in a state, so it halts at a positive time. -/
-public lemma haltsAt_pos {input : List Symbol} {h : ℕ} (hh : tm.HaltsAt (tm.initCfg input) h) :
-    0 < h :=
-  Nat.pos_of_ne_zero fun h0 => by
-    simpa [h0, runFrom, MultiTapeNTM.initCfg, Cfg.Halted] using hh.halted
-
 /-- A space bound bounds the space of every run. -/
 public lemma RunsInSpace.space_le {input : List Symbol} {s : ℕ}
     (h : tm.RunsInSpace input s) (t : ℕ) :

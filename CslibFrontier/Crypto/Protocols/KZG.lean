@@ -225,8 +225,7 @@ variable {P : PairingGroupFamily} {desc : P.G₀.Desc} {d : ℕ}
 theorem kzgQuotient_mul_X_sub_C {F : Type*} [Field F] (f : Polynomial F) (z : F) :
     kzgQuotient f z * (X - C z) = f - C (f.eval z) := by
   rw [kzgQuotient, mul_comm]
-  exact EuclideanDomain.mul_div_cancel' (Polynomial.X_sub_C_ne_zero z)
-    Polynomial.X_sub_C_dvd_sub_C_eval
+  exact EuclideanDomain.mul_div_cancel Polynomial.X_sub_C_dvd_sub_C_eval
 
 theorem kzgQuotient_natDegree_le {F : Type*} [Field F]
     {f : Polynomial F} {z : F} {d : ℕ} (hf : f.natDegree ≤ d) :
@@ -437,8 +436,7 @@ private theorem natDegree_interpolate_le {F : Type*} [Field F] [DecidableEq F]
 private theorem nodal_dvd_sub_interpolate {F : Type*} [Field F] [DecidableEq F]
     (f : Polynomial F) (S : Finset F) :
     _root_.Lagrange.nodal S id ∣ f - _root_.Lagrange.interpolate S id (fun z => f.eval z) := by
-  rw [_root_.Lagrange.nodal_dvd_iff_eval_eq_zero
-    (fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr hij))]
+  rw [ForMathlib.Lagrange.nodal_dvd_iff_of_injOn Function.injective_id.injOn]
   intro z hz
   rw [eval_sub, _root_.Lagrange.eval_interpolate_at_node _ Function.injective_id.injOn hz,
     id_eq, sub_self]
@@ -449,8 +447,7 @@ theorem kzgMultiQuotient_mul_nodal {F : Type*} [Field F] [DecidableEq F]
     kzgMultiQuotient f S * _root_.Lagrange.nodal S id =
       f - _root_.Lagrange.interpolate S id (fun z => f.eval z) := by
   rw [kzgMultiQuotient, mul_comm]
-  exact EuclideanDomain.mul_div_cancel' _root_.Lagrange.nodal_ne_zero
-    (nodal_dvd_sub_interpolate f S)
+  exact EuclideanDomain.mul_div_cancel (nodal_dvd_sub_interpolate f S)
 
 /-- Multi-point KZG quotient on the empty set is the polynomial itself. -/
 theorem kzgMultiQuotient_empty {F : Type*} [Field F] [DecidableEq F] (f : Polynomial F) :

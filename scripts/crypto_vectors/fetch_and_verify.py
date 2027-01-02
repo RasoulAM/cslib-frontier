@@ -63,7 +63,10 @@ ACVP_SYMMETRIC_SUITES: frozenset[str] = frozenset({
     "ctrDRBG-1.0",
 })
 
+ACVP_MLKEM_SUITES = frozenset({"ML-KEM-keyGen-FIPS203", "ML-KEM-encapDecap-FIPS203"})
+
 GROUP_REPOS: dict[str, frozenset[str]] = {
+    "mlkem": frozenset({"usnistgov/ACVP-Server"}),
     "symmetric": frozenset({"usnistgov/ACVP-Server", "cfrg/draft-irtf-cfrg-hpke", "BLAKE2/BLAKE2"}),
     "protocols": frozenset({
         "cfrg/draft-irtf-cfrg-hpke",
@@ -82,6 +85,7 @@ GROUP_REPOS: dict[str, frozenset[str]] = {
 }
 
 GROUP_RFCS: dict[str, frozenset[str]] = {
+    "mlkem": frozenset(),
     "symmetric": frozenset({"rfc5869.txt", "rfc7914.txt", "rfc9106.txt"}),
     "protocols": frozenset({
         "rfc9380.txt",
@@ -279,7 +283,14 @@ def fetch_and_verify_acvp_rfc(
         if repo_key == "usnistgov/ACVP-Server":
             dest = acvp_root
             suites = meta["suites"]
-            wanted_suites = sorted(ACVP_SYMMETRIC_SUITES & set(suites)) if group == "symmetric" else sorted(suites)
+            if group == "mlkem":
+                if missing := ACVP_MLKEM_SUITES.difference(suites):
+                    raise ValueError(f"missing ML-KEM suite pins: {sorted(missing)}")
+                wanted_suites = sorted(ACVP_MLKEM_SUITES)
+            elif group == "symmetric":
+                wanted_suites = sorted(ACVP_SYMMETRIC_SUITES & set(suites))
+            else:
+                wanted_suites = sorted(suites)
             sparse = [f"gen-val/json-files/{s}/internalProjection.json" for s in wanted_suites]
             if not verify_only:
                 _clone_pinned_data_only(url, commit, dest, sparse_paths=sparse)
@@ -458,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     p_acvp.add_argument("--pin", type=Path, required=True)
     p_acvp.add_argument("--acvp-dest", type=Path, required=True)
     p_acvp.add_argument("--rfc-dest", type=Path, required=True)
-    p_acvp.add_argument("--group", choices=("all", "symmetric", "protocols"), default="all")
+    p_acvp.add_argument("--group", choices=tuple(GROUP_REPOS), default="all")
     p_acvp.add_argument("--verify-only", action="store_true")
 
     p_sum = sub.add_parser("summarize", help="Summarize JSON vector reports and gate on unexpected failures.")

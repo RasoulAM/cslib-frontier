@@ -8,15 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Basic
-public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Linear
+public import Cslib.Probability.PMF
+public import Mathlib.Algebra.Field.ZMod
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.SumRing
 
 /-!
-# Vector Oblivious Linear Evaluation (VOLE), IT-MACs, and a Linear Sigma Protocol
+# Vector Oblivious Linear Evaluation (VOLE) and IT-MACs
 
 Vector Oblivious Linear Evaluation (VOLE) ([BoyleCGIKS2019]; [BaumBMRS2023]) is a two-party
 correlation generator over a commutative ring `R`: for a vector length `n`, the sender receives
@@ -40,11 +40,6 @@ if a cheating prover opens `x' ≠ x`, at most one global key `Δ ∈ F` accepts
 degree-2 algebraic identity (`voleMulCheck_sub_eq`, `voleMulCheck`), which collapses to a relation
 linear in `Δ` whenever `x * y = z`.
 
-`voleInTheHeadSigma` is `SigmaProtocol.linear` on `Fin n → ZMod q` (`voleInTheHeadSigma_eq_linear`):
-the response to the challenge `c` is the tag vector of `voleSample x v (ι c)` for the witness `x`
-and a uniform mask `v`. It inherits completeness, special soundness (for prime `q`) and special
-HVZK from that protocol; this does not establish VOLE-in-the-head security ([BaumBMRS2023]).
-
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.VOLE.VOLECorrelation`: sender vectors `(u, v)`, receiver key `delta`, and
@@ -59,10 +54,6 @@ HVZK from that protocol; this does not establish VOLE-in-the-head security ([Bau
 * `Cslib.Crypto.Protocols.VOLE.voleVerifyOpening`: IT-MAC opening verification predicate.
 * `Cslib.Crypto.Protocols.VOLE.voleMulCrossTerm`, `Cslib.Crypto.Protocols.VOLE.voleMulConstTerm`:
   Quicksilver / VOLE degree-2 multiplication check coefficients.
-* `Cslib.Crypto.Protocols.VOLE.voleInTheHeadSigma`,
-  `Cslib.Crypto.Protocols.VOLE.voleInTheHeadExtract`,
-  `Cslib.Crypto.Protocols.VOLE.voleInTheHeadSimulate`: the linear Sigma protocol over `ZMod q` in
-  VOLE notation, with its extractor and simulator.
 
 ## Main results
 
@@ -80,10 +71,6 @@ HVZK from that protocol; this does not establish VOLE-in-the-head security ([Bau
   field.
 * `Cslib.Crypto.Protocols.VOLE.voleMulCheck_sub_eq`, `Cslib.Crypto.Protocols.VOLE.voleMulCheck`:
   degree-2 multiplication check identity.
-* `Cslib.Crypto.Protocols.VOLE.voleInTheHeadSigma_complete`,
-  `Cslib.Crypto.Protocols.VOLE.voleInTheHeadSigma_specialSoundness`,
-  `Cslib.Crypto.Protocols.VOLE.voleInTheHeadSigma_specialHVZK`: completeness, special soundness,
-  and special HVZK of `voleInTheHeadSigma`.
 
 ## References
 
@@ -455,79 +442,5 @@ theorem voleMulCheck_iff_of_ne_zero {F : Type u} [Field F]
   simp [hdelta]
 
 end MulCheck
-
-/-! ### Linear Sigma Protocol in VOLE Notation -/
-
-section VOLEInTheHead
-
-variable {q n : ℕ} [NeZero q] {Y N C : Type} [AddCommGroup N] [Module (ZMod q) N] [DecidableEq N]
-
-/-- **Linear Sigma protocol in VOLE notation** (`SigmaProtocol.linear`) for a linear relation
-`ψ y x = target y` over `ZMod q` with witness `x : Fin n → ZMod q`:
-1. The prover samples a random VOLE mask vector `v ← PMF.uniformOfFintype (Fin n → ZMod q)` and
-   commits to the aggregate MAC mask `t = ψ y v : N`.
-2. The verifier sends a challenge `c : C`, determining the VOLE global key `Δ = ι c : ZMod q`.
-3. The prover forms the VOLE correlation `voleSample x v (ι c)` with sender vectors `(x, v)` and
-   outputs the receiver's VOLE tag vector `w = (voleSample x v (ι c)).w`.
-4. The verifier checks that `ψ y w` equals the IT-MAC tag `t + ι c • target y`. -/
-noncomputable def voleInTheHeadSigma (ψ : Y → (Fin n → ZMod q) →ₗ[ZMod q] N) (target : Y → N)
-    (ι : C ↪ ZMod q) :
-    SigmaProtocol (Fin n → ZMod q) Y N C (Fin n → ZMod q) where
-  State := Fin n → ZMod q
-  commit _ y := (PMF.uniformOfFintype (Fin n → ZMod q)).map fun v => (ψ y v, v)
-  respond x _ v c := (voleSample x v (ι c)).w
-  verify y t c w := decide (ψ y w = t + ι c • target y)
-
-/-- Witness extractor for `voleInTheHeadSigma` from two accepting conversations with a common
-commitment and distinct challenges `c ≠ c'`. -/
-def voleInTheHeadExtract (ι : C ↪ ZMod q) :
-    Y → N → C → (Fin n → ZMod q) → C → (Fin n → ZMod q) → (Fin n → ZMod q) :=
-  SigmaProtocol.linearExtract ι
-
-/-- Simulator for `voleInTheHeadSigma`: samples a uniform VOLE receiver tag vector
-`w : Fin n → ZMod q` and solves the IT-MAC verification equation for the commitment `t`. -/
-noncomputable def voleInTheHeadSimulate (ψ : Y → (Fin n → ZMod q) →ₗ[ZMod q] N) (target : Y → N)
-    (ι : C ↪ ZMod q) (y : Y) (c : C) : PMF (N × (Fin n → ZMod q)) :=
-  SigmaProtocol.linearSimulate ψ target ι y c
-
-variable (ψ : Y → (Fin n → ZMod q) →ₗ[ZMod q] N) (target : Y → N) (ι : C ↪ ZMod q)
-
-omit [NeZero q] in
-/-- The `voleInTheHeadSigma` response `(voleSample x v (ι c)).w` equals the linear Sigma response
-`v + ι c • x`. -/
-theorem voleSample_w_eq_linear_respond (x v : Fin n → ZMod q) (c : C) :
-    (voleSample x v (ι c)).w = v + ι c • x :=
-  funext fun _ => by grind [voleSample_w, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-
-/-- `voleInTheHeadSigma` coincides with `SigmaProtocol.linear` on `Fin n → ZMod q`. -/
-theorem voleInTheHeadSigma_eq_linear :
-    voleInTheHeadSigma ψ target ι = SigmaProtocol.linear ψ target ι := by
-  simp only [voleInTheHeadSigma, SigmaProtocol.linear, voleSample_w_eq_linear_respond]
-
-@[simp]
-theorem voleInTheHeadSigma_accepts_iff {y : Y} {t : N} {c : C} {w : Fin n → ZMod q} :
-    (voleInTheHeadSigma ψ target ι).Accepts y t c w ↔ ψ y w = t + ι c • target y := by
-  simp only [voleInTheHeadSigma_eq_linear, SigmaProtocol.linear_accepts_iff]
-
-/-- Completeness of `voleInTheHeadSigma`, from `SigmaProtocol.linear_complete`. -/
-theorem voleInTheHeadSigma_complete :
-    (voleInTheHeadSigma ψ target ι).Complete fun x y => ψ y x = target y :=
-  voleInTheHeadSigma_eq_linear ψ target ι ▸ SigmaProtocol.linear_complete ψ target ι
-
-/-- Special soundness of `voleInTheHeadSigma` when `q` is prime, from
-`SigmaProtocol.linear_specialSoundness`. -/
-theorem voleInTheHeadSigma_specialSoundness [Fact q.Prime] :
-    (voleInTheHeadSigma ψ target ι).SpecialSoundness (fun x y => ψ y x = target y)
-      (voleInTheHeadExtract ι) :=
-  voleInTheHeadSigma_eq_linear ψ target ι ▸ SigmaProtocol.linear_specialSoundness ψ target ι
-
-/-- Special honest-verifier zero knowledge of `voleInTheHeadSigma`, from
-`SigmaProtocol.linear_specialHVZK`. -/
-theorem voleInTheHeadSigma_specialHVZK :
-    (voleInTheHeadSigma ψ target ι).SpecialHVZK (fun x y => ψ y x = target y)
-      (voleInTheHeadSimulate ψ target ι) :=
-  voleInTheHeadSigma_eq_linear ψ target ι ▸ SigmaProtocol.linear_specialHVZK ψ target ι
-
-end VOLEInTheHead
 
 end Cslib.Crypto.Protocols.VOLE

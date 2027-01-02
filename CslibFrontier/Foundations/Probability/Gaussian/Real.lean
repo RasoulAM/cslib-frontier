@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Davide Paglieri
 -/
 
 module
@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Real
+import CslibFrontier.Foundations.MeasureTheory.Integral.CauchySchwarz
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
 /-!
@@ -45,6 +46,12 @@ Three estimates and a density formula for the real Gaussian distribution `gaussi
 * `ProbabilityTheory.gaussianReal_zero_map_neg`: a centered Gaussian is symmetric.
 * `ProbabilityTheory.gaussianReal_eq_withDensity_div`: the density of a nondegenerate Gaussian
   with respect to the standard Gaussian.
+* `Cslib.ForMathlib.ProbabilityTheory.integral_neg_gaussianReal_zero`: reflection invariance of
+  Bochner integrals under `gaussianReal 0 v`.
+* `Cslib.ForMathlib.ProbabilityTheory.integrable_of_abs_le_poly_gaussianReal`: integrability of
+  a.e. strongly measurable functions of polynomial growth under `gaussianReal m v`.
+* `Cslib.ForMathlib.ProbabilityTheory.gaussianReal_real_Ioo_pos`: positivity of nondegenerate
+  Gaussian mass on nonempty open intervals.
 -/
 
 public section
@@ -188,3 +195,56 @@ theorem gaussianReal_eq_withDensity_div (m : ℝ) {v : ℝ≥0} (hv : v ≠ 0) :
   rw [mul_div_cancel₀ _ (gaussianPDFReal_pos _ _ _ one_ne_zero).ne']
 
 end ProbabilityTheory
+
+namespace Cslib.ForMathlib.ProbabilityTheory
+
+open _root_.ProbabilityTheory
+
+/-- The centered second moment of a real Gaussian is its variance parameter. -/
+theorem integral_sub_mean_sq_gaussianReal (m : ℝ) (v : ℝ≥0) :
+    ∫ x, (x - m) ^ 2 ∂gaussianReal m v = v := by
+  simpa [integral_id_gaussianReal] using
+    (variance_eq_integral (μ := gaussianReal m v) aemeasurable_id).symm.trans
+      variance_id_gaussianReal
+
+/-- Scaling a standard normal by the standard deviation and translating by the mean
+gives the real Gaussian law, including the point mass at zero variance. -/
+theorem gaussianReal_eq_map_affine (μ : ℝ) {v : ℝ≥0} :
+    Measure.map (fun x : ℝ => Real.sqrt (v : ℝ) * x + μ) (gaussianReal 0 1) =
+      gaussianReal μ v := by
+  refine (gaussianReal_add_const (gaussianReal_const_mul HasLaw.id _) μ).map_eq.trans ?_
+  rw [mul_zero, zero_add, mul_one]
+  exact congrArg _ (NNReal.eq (Real.sq_sqrt v.coe_nonneg))
+
+/-- Reflection invariance of Bochner integrals under a centered real Gaussian `gaussianReal 0 v`. -/
+theorem integral_neg_gaussianReal_zero (v : ℝ≥0) (f : ℝ → ℝ) :
+    ∫ z : ℝ, f (-z) ∂(gaussianReal 0 v) = ∫ z : ℝ, f z ∂(gaussianReal 0 v) := by
+  conv_rhs => rw [← gaussianReal_zero_map_neg v]
+  exact (integral_map_equiv (MeasurableEquiv.neg ℝ) f).symm
+
+/-- Every a.e. strongly measurable function of at most polynomial growth
+`|f x| ≤ C * (1 + |x| ^ k)` is integrable under `gaussianReal m v`. -/
+theorem integrable_of_abs_le_poly_gaussianReal (m : ℝ) (v : ℝ≥0) {f : ℝ → ℝ}
+    (hf : AEStronglyMeasurable f (gaussianReal m v))
+    {C : ℝ} {k : ℕ} (hbd : ∀ x : ℝ, |f x| ≤ C * (1 + |x| ^ k)) :
+    Integrable f (gaussianReal m v) := by
+  have habs : Integrable (fun x : ℝ => |x| ^ k) (gaussianReal m v) :=
+    integrable_abs_pow_of_memLp (memLp_id_gaussianReal (μ := m) (v := v) k) le_rfl
+  have hdom := ((integrable_const (1 : ℝ)).add habs).const_mul C
+  exact hdom.mono' hf (ae_of_all _ fun x => by
+    rw [Real.norm_eq_abs]
+    exact hbd x)
+
+/-- Every nonempty open interval `(a, b)` has strictly positive mass under a nondegenerate real
+Gaussian `gaussianReal m v` (`v ≠ 0`). -/
+theorem gaussianReal_real_Ioo_pos (m : ℝ) {v : ℝ≥0} (hv : v ≠ 0) {a b : ℝ} (hab : a < b) :
+    0 < (gaussianReal m v).real (Ioo a b) := by
+  rw [Measure.real, ENNReal.toReal_pos_iff]
+  refine ⟨?_, measure_lt_top _ _⟩
+  by_contra h0
+  have hv0 : volume (Ioo a b) = 0 :=
+    gaussianReal_absolutelyContinuous' m hv (le_antisymm (not_lt.mp h0) bot_le)
+  rw [Real.volume_Ioo] at hv0
+  exact (ENNReal.ofReal_pos.mpr (sub_pos.mpr hab)).ne' hv0
+
+end Cslib.ForMathlib.ProbabilityTheory

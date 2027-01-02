@@ -273,23 +273,27 @@ Diffie–Hellman element alone over a deterministic group schedule `d : ℕ → 
 Shoup's Remark 11.1 and Theorem 11.5), the proof hops from the real KEM game to the real Decisional
 Diffie–Hellman game, across DDH to a random group triple, across key-derivation security
 ({name}`PrimeOrderGroupFamily.SecureKDF`) to a uniform session key, and back to the ideal KEM
-game—carrying the explicit `4 / 2 ^ n` statistical tail of bounded-trial exponent rejection
-sampling:
+game, carrying the explicit `4 * (F.order (d n))⁻¹ + 4 / 2 ^ n` statistical loss of bounded-trial
+nonzero-exponent rejection sampling:
 
 ```lean
 example {F : PrimeOrderGroupFamily} {keyLen : ℕ → ℕ}
+    {isElem : F.Desc × List Bool → Bool}
     {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hDDH : F.DDH (fun n => PMF.pure (d n)))
     (hKDF : F.SecureKDF (fun n => PMF.pure (d n)) H keyLen)
     (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits) :
     Encryption.KEMINDCPA keyLen (F.elGamalKeyGenProb d)
-      (F.hashedElGamalEncapsProb H d) := by
+      (F.hashedElGamalEncapsProb isElem H d) := by
   intro distinguisher hD
   have _ := hDDH _
     (F.isPPT_kdfToDDHDistinguisher hH (F.isPPT_kemToKDFDistinguisher hD))
   have _ := hKDF _ (F.isPPT_kemToKDFDistinguisher hD)
+  have _ := hDDH.negligible_inv_order
   negligible using
-    F.advantage_kemGame_hashedElGamalEncapsProb_le keyLen H d distinguisher
+    F.advantage_kemGame_hashedElGamalEncapsProb_le keyLen isElem hmem H d
+      distinguisher
 ```
 
 Composing that KEM with any uniform one-time semantically secure symmetric cipher yields IND-CPA

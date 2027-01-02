@@ -24,55 +24,76 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# Chen–Han Optimal Lowest-Digit-Removal Polynomials
+# Chen-Han Lowest-Digit-Removal Polynomials and Degree Optimality
 
-Formalizes the optimal-degree integer lowest-digit-retention and lowest-digit-removal polynomials
-modulo prime powers `p ^ e` from [ChenHan2018], Section 3:
+Formalizes integer lowest-digit-retention and lowest-digit-removal polynomials modulo prime powers
+`p ^ e` attaining the degree upper bound `(e - 1) * (p - 1) + 1` of [ChenHan2018], Section 3.2,
+Lemma 3 (EUROCRYPT 2018, LNCS 10820, pp. 315-337; Cryptology ePrint Archive, Report 2018/067),
+together with library-original proofs of the `p`-adic forward-difference law, explicit
+falling-factorial Newton construction, exact degree minimality, and comparison against
+[BeigelTarui1994]:
 
-1. **`p`-adic forward-difference law** (`fwdDiff_mod_modEq_neg_pow`, `pow_dvd_fwdDiff_mod`,
-   `pow_multiplicity_factorial_dvd_fwdDiff_mod`): for a prime `p` and `f(n) := ((n % p : ℕ) : ℤ)`,
-   the `(r * (p - 1) + 1)`-th unit forward difference satisfies
+1. **`p`-adic forward-difference law (library-original)** (`fwdDiff_mod_modEq_neg_pow`,
+   `pow_dvd_fwdDiff_mod`, `pow_multiplicity_factorial_dvd_fwdDiff_mod`): for a prime `p` and
+   `f(n) := ((n % p : ℕ) : ℤ)`, the `(r * (p - 1) + 1)`-th unit forward difference satisfies
    `Δ^[r * (p - 1) + 1] f x ≡ (-p) ^ r [ZMOD p ^ (r + 1)]`, every higher difference is divisible by
    `p ^ (r + 1)`, and Legendre's inequality `(p - 1) * v_p(k!) < k` ensures `p ^ v_p(k!)` divides
    `Δ^[k] f 0` for all `k`.
-2. **Explicit falling-factorial Newton polynomials** (`chenHanLiftPoly`, `chenHanRemovePoly`):
-   truncates the discrete Gregory–Newton expansion at degree `(e - 1) * (p - 1) + 1` using Bézout
-   inverses modulo `p ^ e` for the prime-to-`p` part of `k!`, proving congruence modulo `p ^ e`
-   (`eval_chenHanLiftPoly_modEq`, `eval_chenHanRemovePoly_modEq`), ring-homomorphism evaluation into
-   `ZMod (p ^ e)` (`map_eval₂_chenHanLiftPoly`), and the degree upper bound
-   `natDegree_chenHanLiftPoly_le`.
-3. **Exact degree optimality and comparison** (`le_natDegree_of_eval_modEq_mod`,
-   `natDegree_chenHanLiftPoly_eq`, `natDegree_chenHanLiftPoly_lt_beigelTarui`): any integer
-   polynomial lifting `x % p` modulo `p ^ e` has degree at least `(e - 1) * (p - 1) + 1`, so
-   `chenHanLiftPoly p e` attains the minimum possible degree and strictly improves on the
-   Beigel–Tarui degree bound `(2 * e - 1) * (p - 1)` for all `e ≥ 2`.
+2. **Explicit falling-factorial Newton polynomials realizing the [ChenHan2018] degree bound**
+   (`chenHanLiftPoly`, `chenHanRemovePoly`): whereas [ChenHan2018], Section 3.2, Lemma 3 proves
+   existence of a lowest-digit-removal polynomial of degree at most `(e - 1) * (p - 1) + 1` via a
+   Taylor generating-function argument (using centered residues `|x mod p| ≤ (p - 1) / 2` for odd
+   `p`), this module gives a library-original explicit construction over canonical nonnegative
+   residues `x % p` by truncating the discrete Gregory-Newton expansion at degree
+   `(e - 1) * (p - 1) + 1` with Bézout inverses modulo `p ^ e` for the prime-to-`p` part of `k!`,
+   proving congruence modulo `p ^ e` (`eval_chenHanLiftPoly_modEq`,
+   `eval_chenHanRemovePoly_modEq`), ring-homomorphism evaluation into `ZMod (p ^ e)`
+   (`map_eval₂_chenHanLiftPoly`), and the degree upper bound `natDegree_chenHanLiftPoly_le`.
+3. **Exact degree optimality and Beigel-Tarui comparison (library-original)**
+   (`le_natDegree_of_eval_modEq_mod`, `natDegree_chenHanLiftPoly_eq`,
+   `natDegree_chenHanLiftPoly_lt_beigelTarui`): any integer polynomial lifting `x % p` modulo
+   `p ^ e` has degree at least `(e - 1) * (p - 1) + 1`, so `chenHanLiftPoly p e` attains the minimum
+   possible degree and strictly improves on the [BeigelTarui1994]-based degree bound
+   `(2 * e - 1) * (p - 1)` used in `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean`
+   for all `e ≥ 2`. Neither a degree lower bound nor a Beigel-Tarui comparison appears in
+   [ChenHan2018] (which compares against S. Halevi and V. Shoup, *Bootstrapping for HElib*,
+   EUROCRYPT 2015, LNCS 9056, pp. 641-670; Cryptology ePrint Archive, Report 2014/873, Section 5.3,
+   Corollary 5.5).
 
 ## Scope
 
-All results are pure number-theoretic and polynomial identities over `ℤ` and `ZMod (p ^ e)`. The
-lower-bound theorem holds for arbitrary `P : Polynomial ℤ` satisfying
+All results are pure number-theoretic and polynomial identities over `ℤ` and `ZMod (p ^ e)`. Only
+the existence of lowest-digit-removal/retention polynomials of degree at most
+`(e - 1) * (p - 1) + 1` is attributed to [ChenHan2018], Section 3.2, Lemma 3 (stated there with
+centered residues `|x mod p| ≤ (p - 1) / 2` for odd `p`); the `p`-adic forward-difference law,
+explicit falling-factorial Newton construction over canonical `x % p`, degree optimality lower
+bound, exact degree equality, and Beigel-Tarui comparison are library-original. The lower-bound
+theorem holds for arbitrary `P : Polynomial ℤ` satisfying
 `∀ x : ℤ, P.eval x ≡ x % p [ZMOD (p : ℤ) ^ e]` and does not claim uniqueness of coefficients
 modulo `p ^ e`.
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`: explicit Chen–Han lowest-digit-retention
-  polynomial modulo `p ^ e` in falling-factorial Newton form.
+* `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`: library-original explicit lowest-digit-retention
+  polynomial modulo `p ^ e` in falling-factorial Newton form realizing the [ChenHan2018] Section
+  3.2, Lemma 3 degree bound `(e - 1) * (p - 1) + 1`.
 * `Cslib.ForMathlib.Polynomial.chenHanRemovePoly`: `X - chenHanLiftPoly p e`, clearing the
   least-significant base-`p` digit modulo `p ^ e`.
 
 ## Main results
 
-* `Cslib.ForMathlib.Polynomial.fwdDiff_mod_modEq_neg_pow`:
+* `Cslib.ForMathlib.Polynomial.fwdDiff_mod_modEq_neg_pow`: library-original `p`-adic forward
+  difference law
   `(_root_.fwdDiff (1 : ℕ))^[r * (p - 1) + 1] (fun n => ((n % p : ℕ) : ℤ)) x ≡ (-p) ^ r`
   modulo `p ^ (r + 1)`.
-* `Cslib.ForMathlib.Polynomial.pow_dvd_fwdDiff_mod`: divisibility by `p ^ r` for all orders
-  `k ≥ (r - 1) * (p - 1) + 2`.
-* `Cslib.ForMathlib.Polynomial.pow_multiplicity_factorial_dvd_fwdDiff_mod`: Legendre bridge
-  `((p : ℤ) ^ multiplicity p k.factorial) ∣ Δ^[k] (fun n => ((n % p : ℕ) : ℤ)) 0`.
-* `Cslib.ForMathlib.Polynomial.natDegree_chenHanLiftPoly_le`:
-  `(chenHanLiftPoly p e).natDegree ≤ (e - 1) * (p - 1) + 1`.
+* `Cslib.ForMathlib.Polynomial.pow_dvd_fwdDiff_mod`: library-original divisibility by `p ^ r` for
+  all orders `k ≥ (r - 1) * (p - 1) + 2`.
+* `Cslib.ForMathlib.Polynomial.pow_multiplicity_factorial_dvd_fwdDiff_mod`: library-original
+  Legendre bridge `((p : ℤ) ^ multiplicity p k.factorial) ∣ Δ^[k] (fun n => ((n % p : ℕ) : ℤ)) 0`.
+* `Cslib.ForMathlib.Polynomial.natDegree_chenHanLiftPoly_le`: degree upper bound
+  `(chenHanLiftPoly p e).natDegree ≤ (e - 1) * (p - 1) + 1` matching [ChenHan2018], Section 3.2,
+  Lemma 3.
 * `Cslib.ForMathlib.Polynomial.eval_chenHanLiftPoly_modEq`:
   `(chenHanLiftPoly p e).eval x ≡ x % p [ZMOD (p : ℤ) ^ e]`.
 * `Cslib.ForMathlib.Polynomial.eval_chenHanRemovePoly_modEq`:
@@ -81,17 +102,28 @@ No `CslibFrontierResults/` entry is claimed.
   `ZMod (p ^ e)` for any integer polynomial satisfying `P.eval x ≡ x % p [ZMOD (p : ℤ) ^ e]`.
 * `Cslib.ForMathlib.Polynomial.map_eval₂_chenHanLiftPoly`: evaluation into `ZMod (p ^ e)` via any
   ring homomorphism `φ : R →+* ZMod (p ^ e)`.
-* `Cslib.ForMathlib.Polynomial.le_natDegree_of_eval_modEq_mod`: optimality lower bound
-  `(e - 1) * (p - 1) + 1 ≤ P.natDegree`.
-* `Cslib.ForMathlib.Polynomial.natDegree_chenHanLiftPoly_eq`: exact degree equality
+* `Cslib.ForMathlib.Polynomial.le_natDegree_of_eval_modEq_mod`: library-original degree optimality
+  lower bound `(e - 1) * (p - 1) + 1 ≤ P.natDegree`.
+* `Cslib.ForMathlib.Polynomial.natDegree_chenHanLiftPoly_eq`: library-original exact degree equality
   `(chenHanLiftPoly p e).natDegree = (e - 1) * (p - 1) + 1`.
-* `Cslib.ForMathlib.Polynomial.natDegree_chenHanLiftPoly_lt_beigelTarui`: strict improvement
-  `(chenHanLiftPoly p e).natDegree < (2 * e - 1) * (p - 1)` for `2 ≤ e`.
+* `Cslib.ForMathlib.Polynomial.natDegree_chenHanLiftPoly_lt_beigelTarui`: library-original strict
+  comparison `(chenHanLiftPoly p e).natDegree < (2 * e - 1) * (p - 1)` for `2 ≤ e` against the
+  [BeigelTarui1994]-based degree bound.
 
 ## References
 
+Background references only.
+
 * [H. Chen and K. Han, *Homomorphic Lower Digits Removal and Improved FHE
-  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315–337, Springer, 2018.
+  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315-337, Springer, 2018; Cryptology
+  ePrint Archive, Report 2018/067, Section 3.2, Lemma 3: existence of lowest-digit-removal
+  polynomials of degree at most `(e - 1) * (p - 1) + 1` via generating functions (comparing against
+  S. Halevi and V. Shoup, *Bootstrapping for HElib*, EUROCRYPT 2015, LNCS 9056, pp. 641-670,
+  Cryptology ePrint Archive, Report 2014/873, Section 5.3, Corollary 5.5; no degree lower bound,
+  direct forward-difference proof, or Beigel-Tarui comparison).
+* [R. Beigel and J. Tarui, *On ACC*][BeigelTarui1994], Computational Complexity 4(4), pp. 350-366,
+  1994: background for the modulus-amplification degree bound `(2 * e - 1) * (p - 1)` compared in
+  `natDegree_chenHanLiftPoly_lt_beigelTarui` (not cited in [ChenHan2018]).
 -/
 
 public section
@@ -249,7 +281,7 @@ theorem pow_multiplicity_factorial_dvd_fwdDiff_mod {p : ℕ} (hp : p.Prime) (k x
       nlinarith [hp.two_le]
     exact pow_dvd_fwdDiff_mod hp hbound x
 
-/-! ### Explicit Chen–Han Falling-Factorial Polynomials -/
+/-! ### Explicit Falling-Factorial Digit-Lifting Polynomials -/
 
 private noncomputable def chenHanCoeff (p e k : ℕ) : ℤ :=
   let v := multiplicity p k.factorial
@@ -285,13 +317,14 @@ private lemma chenHanCoeff_mul_factorial_modEq {p e k : ℕ} (hp : p.Prime) :
       _ = d * ((u : ℤ) * Nat.gcdA u (p ^ e)) := by rw [hd_eq]]
   simpa only [mul_one] using hbez.mul_left d
 
-/-- Explicit Chen–Han optimal lowest-digit-retention polynomial modulo `p ^ e` in falling-factorial
-Newton form of degree `(e - 1) * (p - 1) + 1`. -/
+/-- Library-original explicit lowest-digit-retention polynomial modulo `p ^ e` in falling-factorial
+Newton form realizing the [ChenHan2018], Section 3.2, Lemma 3 degree bound `(e - 1) * (p - 1) + 1`
+(proved minimal by `le_natDegree_of_eval_modEq_mod`). -/
 noncomputable def chenHanLiftPoly (p e : ℕ) : Polynomial ℤ :=
   ∑ k ∈ range ((e - 1) * (p - 1) + 2), C (chenHanCoeff p e k) * descPochhammer ℤ k
 
-/-- Explicit Chen–Han optimal lowest-digit-removal polynomial `X - chenHanLiftPoly p e`, mapping
-`x ↦ x - (x % p)` modulo `p ^ e`. -/
+/-- Explicit lowest-digit-removal polynomial `X - chenHanLiftPoly p e`, mapping `x ↦ x - (x % p)`
+modulo `p ^ e` at degree at most `(e - 1) * (p - 1) + 1`. -/
 @[expose] noncomputable def chenHanRemovePoly (p e : ℕ) : Polynomial ℤ :=
   X - chenHanLiftPoly p e
 
@@ -406,10 +439,11 @@ theorem map_eval₂_chenHanLiftPoly {R : Type*} [Ring R] {p e : ℕ} (hp : p.Pri
   have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
   exact map_eval₂_eq_mod_of_eval_modEq φ (chenHanLiftPoly p e) (eval_chenHanLiftPoly_modEq hp) x
 
-/-! ### Exact Degree Optimality -/
+/-! ### Exact Degree Optimality (Library-Original) -/
 
-/-- Any integer polynomial satisfying `P.eval x ≡ x % p [ZMOD (p : ℤ) ^ e]` for all `x : ℤ` has
-degree at least `(e - 1) * (p - 1) + 1`. -/
+/-- Library-original degree lower bound: any integer polynomial satisfying
+`P.eval x ≡ x % p [ZMOD (p : ℤ) ^ e]` for all `x : ℤ` has degree at least
+`(e - 1) * (p - 1) + 1`. -/
 theorem le_natDegree_of_eval_modEq_mod {p e : ℕ} (hp : p.Prime) (he : 1 ≤ e) {P : Polynomial ℤ}
     (hP : ∀ x : ℤ, P.eval x ≡ x % p [ZMOD (p : ℤ) ^ e]) :
     (e - 1) * (p - 1) + 1 ≤ P.natDegree := by
@@ -463,15 +497,15 @@ theorem le_natDegree_of_eval_modEq_mod {p e : ℕ} (hp : p.Prime) (he : 1 ≤ e)
   have hlt_pow : p ^ (e - 1) < p ^ e := Nat.pow_lt_pow_right hp.one_lt (by omega)
   omega
 
-/-- Exact degree of `chenHanLiftPoly p e`: `(chenHanLiftPoly p e).natDegree = (e - 1) * (p - 1) + 1`
-for any prime `p` and `1 ≤ e`. -/
+/-- Library-original exact degree of `chenHanLiftPoly p e`:
+`(chenHanLiftPoly p e).natDegree = (e - 1) * (p - 1) + 1` for any prime `p` and `1 ≤ e`. -/
 theorem natDegree_chenHanLiftPoly_eq {p e : ℕ} (hp : p.Prime) (he : 1 ≤ e) :
     (chenHanLiftPoly p e).natDegree = (e - 1) * (p - 1) + 1 :=
   le_antisymm (natDegree_chenHanLiftPoly_le p e)
     (le_natDegree_of_eval_modEq_mod hp he (eval_chenHanLiftPoly_modEq hp))
 
-/-- For any prime `p` and `2 ≤ e`, `chenHanLiftPoly p e` has strictly smaller degree than the
-Beigel–Tarui degree bound `(2 * e - 1) * (p - 1)`. -/
+/-- Library-original comparison against the [BeigelTarui1994]-based bound: for any prime `p` and
+`2 ≤ e`, `chenHanLiftPoly p e` has strictly smaller degree than `(2 * e - 1) * (p - 1)`. -/
 theorem natDegree_chenHanLiftPoly_lt_beigelTarui {p e : ℕ} (hp : p.Prime) (he : 2 ≤ e) :
     (chenHanLiftPoly p e).natDegree < (2 * e - 1) * (p - 1) := by
   rw [natDegree_chenHanLiftPoly_eq hp (by omega)]

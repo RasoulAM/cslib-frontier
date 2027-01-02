@@ -1128,20 +1128,22 @@ ciphertext privacy step without `idealHeliosScheme`, tallying, or ballot/tally p
 that `(pk, Enc(pk, 0), Enc(pk, 1))` is computationally indistinguishable from
 `(pk, Enc(pk, 1), Enc(pk, 0))` against every uniform strict-PPT adversary. -/
 theorem elGamalTwoVoterSwap_indistinguishable_of_ddh {F : PrimeOrderGroupFamily}
-    {d : ℕ → F.Desc}
+    {isElem : F.Desc × List Bool → Bool} {d : ℕ → F.Desc}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hDDH : F.DDH (fun n => PMF.pure (d n)))
     (hd : ComputableInPolyTime d encUnary F.encDesc) :
     Game.Indistinguishable
       (fun A n => ProbComp.eval
-        (swappedBallotPairGame (F.elGamalKeyGenProb d) (F.elGamalEncryptProb F.encodeBit d)
-          A false n))
+        (swappedBallotPairGame (F.elGamalKeyGenProb d)
+          (F.elGamalEncryptProb isElem F.encodeBit d) A false n))
       (fun A n => ProbComp.eval
-        (swappedBallotPairGame (F.elGamalKeyGenProb d) (F.elGamalEncryptProb F.encodeBit d)
-          A true n))
+        (swappedBallotPairGame (F.elGamalKeyGenProb d)
+          (F.elGamalEncryptProb isElem F.encodeBit d) A true n))
       (Probability.IsPPT encBool) :=
   swappedBallotPair_indistinguishable_of_indcpa
-    (PrimeOrderGroupFamily.DDH.indcpa_elGamalBitEncryptProb hDDH)
-    (F.isPPTOn_elGamalEncryptProb F.computableInPolyTime_encodeBit hd)
+    (PrimeOrderGroupFamily.DDH.indcpa_elGamalBitEncryptProb hmem hDDH)
+    (F.isPPTOn_elGamalEncryptProb hisElem F.computableInPolyTime_encodeBit hd)
 
 /-- Broken plaintext bit encryption sending `[b]` verbatim. -/
 @[expose] def plaintextBitEncrypt : ℕ → List Bool → Bool → ProbComp (List Bool) :=

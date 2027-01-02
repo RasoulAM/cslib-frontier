@@ -14,15 +14,17 @@ public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Basic
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.BoundedGuessSeparation
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.NondeterministicTISP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair
+import CslibFrontier.Computability.Complexity.Classes.Constructible.UnaryClock
+import CslibFrontier.Computability.Complexity.Classes.Promise.Time.Verifier
+import CslibFrontier.Computability.Complexity.Classes.Time.Verifier
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Randomized.Amplification
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Randomized.StreamReplay
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Randomized.Verdict
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.BoundedPrefix
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.ChoiceTable
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.FlipVerdict
 import CslibFrontier.Foundations.Analysis.ENNRealFraction
 import CslibFrontier.Foundations.Data.Nat.AffineBound
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Randomized simultaneous time and space (`BPTISP` and `ExistsBPTISP`)
@@ -69,8 +71,10 @@ bounded two-sided error [Arora and Barak, Definition 7.2][AroraBarak09]:
   `Cslib.Complexity.mem_ExistsBPTISP_of_deterministic_verifier`,
   `Cslib.Complexity.BPTIME_subset_exists_BPTIMERAND`,
   `Cslib.Complexity.BPTISP_subset_exists_BPTIMERAND`,
+  `Cslib.Complexity.BPTIMERAND_subset_BPTIME`,
+  `Cslib.Complexity.SigmaKTIMEGUESS_one_subset_NTIME`,
   `Cslib.Complexity.NTISP_subset_ExistsBPTISP`: canonical bridges to `TISP`, `BPTIME`, `BPSPACE`,
-  `BPTIMERAND`, and `NTISP`.
+  `BPTIMERAND`, `SigmaKTIMEGUESS`, `NTIME`, and `NTISP`.
 * `Cslib.Complexity.mem_BPTISP_iff_error_le`, `Cslib.Complexity.mem_ExistsBPTISP_iff_error_le`:
   space-preserving majority-vote error amplification to `≤ 2 ^ (-r)` for every `r ≥ 2`.
 
@@ -522,7 +526,8 @@ theorem BPTIME_subset_exists_BPTIMERAND {t : ℕ → ℕ} (hA : A ∈ BPTIME enc
   let s' : ℕ → ℕ := fun m =>
     (Finset.range (m + 1)).sup fun n => (k + 2) * ((c + 3) * (n + t n) + (c + 3) + 1)
   refine ⟨c, mem_BPTIMERAND_iff.mpr ⟨V, ⟨c + 3, c + 3, s', k + 2, MultiTapePTM.StreamState State,
-    inferInstance, MultiTapePTM.streamReplay machine, fun p => ?_⟩, fun a => ?_⟩⟩
+    inferInstance, MultiTapePTM.streamReplay machine, fun p => ?_⟩, fun a w hw u => ?_,
+    fun a => ?_⟩⟩
   · have hrun := MultiTapePTM.streamReplay_runFrom machine (enc p.1) p.2 (hM'.runsInTime p.1)
     have hT_le : 3 * (enc p.1).length + 3 + r (enc p.1).length ≤
         (c + 3) * ((enc p.1).length + t (enc p.1).length) + (c + 3) := by
@@ -546,6 +551,12 @@ theorem BPTIME_subset_exists_BPTIMERAND {t : ℕ → ℕ} (hA : A ∈ BPTIME enc
       exact (MultiTapeTM.runsInTime_of_halted hrun.1).mono hT_le
     refine ⟨⟨_, by simpa only [encProd_apply, encBits_apply] using hrun.1, hout⟩, hrt,
       hrt.runsInSpace.mono hS_le⟩
+  · have hlist : (List.ofFn fun i : Fin (r (enc a).length) => (w ++ u).getD i.val false) =
+        List.ofFn fun i : Fin (r (enc a).length) => w.getD i.val false := by
+      refine List.ofFn_inj.mpr (funext fun i => ?_)
+      have hi : i.val < w.length := hw.symm ▸ i.isLt
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left hi]
+    simp only [V, hlist]
   · have hcnt : acceptCount V a (r (enc a).length) =
         machine.acceptCoins (enc a) (r (enc a).length) := by
       have ht := hM'.runsInTime a
@@ -566,6 +577,116 @@ theorem BPTIME_subset_exists_BPTIMERAND {t : ℕ → ℕ} (hA : A ∈ BPTIME enc
 theorem BPTISP_subset_exists_BPTIMERAND {t s : ℕ → ℕ} (hA : A ∈ BPTISP enc t s) :
     ∃ c : ℕ, A ∈ BPTIMERAND enc (fun n => n + t n) (fun n => c * t n + c) :=
   BPTIME_subset_exists_BPTIMERAND (BPTISP_subset_BPTIME hA)
+
+private theorem verifier_computableInO {t : ℕ → ℕ} {V : α × List Bool → Bool} {c₁ c₂ : ℕ}
+    {s : ℕ → ℕ}
+    (hV : DecidableInTimeAndSpace {p : α × List Bool | V p = true} (encProd enc encBits)
+      (fun p => c₁ * t (enc p.1).length + c₂) (fun p => s (encProd enc encBits p).length)) :
+    ComputableInOWithOutput V (encProd enc encBits) encBool
+      (fun p => t (enc p.1).length) (fun p => t (enc p.1).length) := by
+  obtain ⟨g, ⟨k, State, hfin, tm, htm⟩, hg⟩ := decidableInTimeAndSpace_iff.mp hV
+  have hEq : g = V := funext fun p => Bool.eq_iff_iff.mpr (hg p).symm
+  subst hEq
+  have hcomp : ComputableInTimeAndSpace g (encProd enc encBits) encBool
+      (fun p => c₁ * t (enc p.1).length + c₂)
+      (fun p => k * (c₁ * t (enc p.1).length + c₂ + 1)) :=
+    ⟨k, State, hfin, tm, fun p => ⟨(htm p).1, (htm p).2.1, (htm p).2.1.runsInSpace⟩⟩
+  have hbase (p : α × List Bool) :
+      c₁ * t (enc p.1).length + c₂ + 1 ≤ (c₁ + c₂ + 1) * (t (enc p.1).length + 1) := by nlinarith
+  exact ComputableInOWithOutput.of_bounds hcomp ((k + 1) * (c₁ + c₂ + 1))
+    (fun p => (Nat.le_succ _).trans ((hbase p).trans
+      (Nat.mul_assoc (k + 1) _ _ ▸ Nat.le_mul_of_pos_left _ (Nat.succ_pos k))))
+    (fun p => by
+      rw [Nat.mul_assoc]
+      exact Nat.mul_le_mul (Nat.le_succ k) (hbase p))
+    (fun p => by
+      simp only [encBool_apply, List.length_singleton]
+      exact Nat.mul_pos (Nat.mul_pos (Nat.succ_pos k) (Nat.succ_pos _)) (Nat.succ_pos _))
+
+private theorem unaryClock_enc {t : ℕ → ℕ} (ht : TimeConstructible t) (c : ℕ) :
+    ComputableInOWithOutput (fun a : α => c * 2 ^ Nat.size (t (enc a).length)) enc encUnary
+      (fun a => t (enc a).length) (fun a => t (enc a).length) :=
+  ((ht.computableInO_unaryClock c).of_enc_eq (encC := encUnary)
+    (g := fun x : List Bool => c * 2 ^ Nat.size (t x.length)) fun _ => rfl).of_encIn_eq
+    (fun a => enc a) fun _ => rfl
+
+private theorem affine_le_unaryClock (c₁ c₂ m : ℕ) : c₁ * m + c₂ ≤ (c₁ + c₂) * 2 ^ Nat.size m := by
+  have h1 : m ≤ 2 ^ Nat.size m := (Nat.lt_size_self _).le
+  have h2 : 1 ≤ 2 ^ Nat.size m := Nat.two_pow_pos _
+  nlinarith
+
+/-- **Converse bridge from `BPTIMERAND` to native `BPTIME`**: for any time-constructible `t` and
+**arbitrary** (even uncomputable) randomness bound `r`, suffix-padding invariance and time-prefix
+locality place `BPTIMERAND enc t r` inside `BPTIME enc (fun n => n + t n)`. -/
+theorem BPTIMERAND_subset_BPTIME {t r : ℕ → ℕ} (ht : TimeConstructible t) :
+    BPTIMERAND enc t r ⊆ BPTIME enc (fun n => n + t n) := by
+  intro A hA
+  obtain ⟨V, ⟨c₁, c₂, s, hV⟩, hinv, hmem⟩ := mem_BPTIMERAND_iff.mp hA
+  obtain ⟨g, hg, hgV⟩ := decidableInTimeAndSpace_iff.mp hV
+  have hEq : g = V := funext fun p => Bool.eq_iff_iff.mpr (hgV p).symm
+  subst hEq
+  let ℓ : α → ℕ := fun a => (c₁ + c₂) * 2 ^ Nat.size (t (enc a).length)
+  have hT_le (a : α) : c₁ * t (enc a).length + c₂ ≤ ℓ a := affine_le_unaryClock c₁ c₂ _
+  have hraw (a : α) : (a ∈ A → 2 * 2 ^ ℓ a ≤ 3 * acceptCount g a (ℓ a)) ∧
+      (a ∉ A → 3 * acceptCount g a (ℓ a) ≤ 2 ^ ℓ a) := by
+    rcases le_total (r (enc a).length) (ℓ a) with hle | hle
+    · refine (acceptCount_gap_iff_of_take hle fun w => ?_).mpr (hmem a)
+      rcases le_or_gt w.length (r (enc a).length) with hw | hw
+      · rw [List.take_of_length_le hw]
+      · conv_lhs => rw [← List.take_append_drop (r (enc a).length) w]
+        exact hinv a _ (List.length_take_of_le hw.le) _
+    · exact (acceptCount_gap_iff_of_take hle fun w =>
+        (inputClocked_eq_take_of_le (t := fun n => c₁ * t n + c₂) hg a w (hT_le a)).symm).mp
+        (hmem a)
+  exact ofSet_mem_PromiseBPTIME.mp (mem_PromiseBPTIME_of_verifier (Q := PromiseProblem.ofSet A)
+    (unaryClock_enc ht (c₁ + c₂)) (verifier_computableInO hV) (C := 2)
+    (fun a _ _ => by
+      dsimp only
+      omega)
+    (fun a ha => (hraw a).1 ha)
+    (fun a hna => by
+      have hnot := acceptCount_add_acceptCount_not g a (ℓ a)
+      have hle := (hraw a).2 hna
+      dsimp only [ℓ] at hnot hle
+      omega))
+
+/-- **Converse bridge from `SigmaKTIMEGUESS 1` (`NTIMEGUESS`) to native `NTIME`**: for any
+time-constructible `t` and **arbitrary** (even uncomputable) guess bound `g`, suffix-padding
+invariance and time-prefix locality place `SigmaKTIMEGUESS 1 enc t g` inside
+`NTIME enc (fun n => n + t n)`. -/
+theorem SigmaKTIMEGUESS_one_subset_NTIME {t g : ℕ → ℕ} (ht : TimeConstructible t) :
+    SigmaKTIMEGUESS 1 enc t g ⊆ NTIME enc (fun n => n + t n) := by
+  intro A hA
+  obtain ⟨V, ⟨c₁, c₂, s, hV⟩, hinv, hmem⟩ := mem_SigmaKTIMEGUESS_one_iff.mp hA
+  obtain ⟨V', hV', hVV'⟩ := decidableInTimeAndSpace_iff.mp hV
+  have hEq : V' = V := funext fun p => Bool.eq_iff_iff.mpr (hVV' p).symm
+  subst hEq
+  let ℓ : α → ℕ := fun a => (c₁ + c₂) * 2 ^ Nat.size (t (enc a).length)
+  have hT_le (a : α) : c₁ * t (enc a).length + c₂ ≤ ℓ a := affine_le_unaryClock c₁ c₂ _
+  have hset : A = {a | ∃ w : List Bool, w.length = ℓ a ∧ V' (a, w) = true} := by
+    ext a
+    rw [hmem a]
+    rcases le_total (g (enc a).length) (ℓ a) with hle | hle
+    · refine ⟨fun ⟨w, hw, hVw⟩ => ?_, fun ⟨w, hw, hVw⟩ => ?_⟩
+      · exact ⟨w ++ List.replicate (ℓ a - g (enc a).length) false,
+          by simp only [List.length_append, hw, List.length_replicate]; omega,
+          by rw [hinv a w hw, hVw]⟩
+      · refine ⟨w.take (g (enc a).length),
+          by simp only [List.length_take, hw, Nat.min_eq_left hle], ?_⟩
+        rw [← hinv a _ (List.length_take_of_le (hw ▸ hle)) (w.drop (g (enc a).length)),
+          List.take_append_drop, hVw]
+    · refine ⟨fun ⟨w, hw, hVw⟩ => ?_, fun ⟨w, hw, hVw⟩ => ?_⟩
+      · exact ⟨w.take (ℓ a), by simp only [List.length_take, hw, Nat.min_eq_left hle],
+          (inputClocked_eq_take_of_le (t := fun n => c₁ * t n + c₂) hV' a w (hT_le a)).trans hVw⟩
+      · refine ⟨w ++ List.replicate (g (enc a).length - ℓ a) false,
+          by simp only [List.length_append, hw, List.length_replicate]; omega, ?_⟩
+        rw [← inputClocked_eq_take_of_le (t := fun n => c₁ * t n + c₂) hV' a
+          (w ++ List.replicate (g (enc a).length - ℓ a) false) (hw ▸ hT_le a), List.take_left, hVw]
+  rw [hset]
+  exact setOf_exists_mem_NTIME (unaryClock_enc ht (c₁ + c₂)) (verifier_computableInO hV)
+    (C := 2) fun a _ _ => by
+      dsimp only
+      omega
 
 /-- **Bridge from `NTISP` to `ExistsBPTISP`**: every nondeterministic simultaneous time-`t`,
 space-`s` language is verified deterministically (with zero error) in `ExistsBPTISP` with witness

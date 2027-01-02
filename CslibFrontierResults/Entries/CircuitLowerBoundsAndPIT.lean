@@ -357,25 +357,27 @@ register_result "harnik-raz-monotone-real-circuit-lower-bound" where
     Cslib.Circuits.Monotone.RealWPluck.harnikRaz_asymptotic_logb2_lb,
     Cslib.Circuits.Monotone.RealWPluck.harnikRaz_asymptotic_kary_lb
   ]
-  review := .agentReviewed
-  reviewNote := "Agent source and faithfulness audit by reviewer-t1-1c-shard3 on 2026-12-11 \
-    (not human review) against CavalarKumarRossman2022 arXiv:2012.03883v2 \
+  review := .recorded
+  reviewNote := "Prior agent source and faithfulness audit by reviewer-t1-1c-shard3 on \
+    2026-12-11 (not human review) against CavalarKumarRossman2022 arXiv:2012.03883v2 \
     (https://arxiv.org/pdf/2012.03883.pdf, 2022-08-05, 29 pp., SHA-256 6fef00db, §2.7 Theorem \
     2.19 p. 12 as the monotone Boolean analogue) and Pudlak1997 \
     (https://users.math.cas.cz/~pudlak/interpol.ps, 11.6.96, SHA-256 0e2217b2, Sec. 4 Def. 1 \
-    p. 9). Checked all 7 primary theorems, both asymptotic corollaries, MonotoneRealCircuit, \
-    ComputesBoolFn, and harnikRazFn; polynomial-graph encoding, Bernoulli(1/4) negative \
-    distribution, and WPluck real-valued approximator differences from CKR §2.2–2.3 are \
-    documented in scope; historical original HarnikRaz2000 (STOC 2000) was not inspected."
+    p. 9) predated the migration from GaloisField to the canonical computable BinaryField \
+    power-basis encoding; the updated statement and NP-scope disclosure await independent \
+    non-author review. Historical original HarnikRaz2000 (STOC 2000) was not inspected."
   scope := "Independent untruncated monotone-real formulation (CavalarKumarRossman2022 and \
     Pudlak1997 cited as background; no specialization or model bridge recovering \
     CavalarKumarRossman2022 Section 2.7 Theorem 2.19 on the truncated Boolean f_HR family is \
-    registered here). Defines the explicit k-dependent bipartite polynomial-graph monotone Boolean \
-    family harnikRazFn k N on Fin (hrCol k ℓ) × Fin (hrQ k ℓ) over GF(2^{b_k(ℓ)}) padded into \
-    Fin N with no |S_P| ≥ k/2 truncation (so YES acceptance on polynomial graphs is identically \
-    1), paired with a Bernoulli(1/4) negative distribution and real-valued WPluck spread-plucking \
-    approximators (unlike CavalarKumarRossman2022 Sections 2.2-2.3's truncated sets and 1/2-biased \
-    negative distribution N). Proves non-asymptotic pointwise threshold advantage ≤ S · 4^{-ℓ}, \
+    registered here). Defines the computable k-dependent bipartite polynomial-graph monotone \
+    Boolean family harnikRazFn k N on Fin (hrCol k ℓ) × Fin (hrQ k ℓ) over BinaryField \
+    (hrBits k ℓ) (using the canonical leastIrreducible power-basis encoding via hrPolyEval, \
+    hrGraph, and decidableHarnikRazFn; formal NP membership via a polynomial-time Turing-machine \
+    verifier is not yet formalized as a Lean theorem) padded into Fin N with no |S_P| ≥ k/2 \
+    truncation (so YES acceptance on polynomial graphs is identically 1), paired with a \
+    Bernoulli(1/4) negative distribution and real-valued WPluck spread-plucking approximators \
+    (unlike CavalarKumarRossman2022 Sections 2.2-2.3's truncated sets and 1/2-biased negative \
+    distribution N). Proves non-asymptotic pointwise threshold advantage ≤ S · 4^{-ℓ}, \
     bounded-range expectation gap, finite-mixture randomized advantage, exact and weak-advantage \
     size lower bounds for fan-in-k MonotoneRealCircuit and fan-in-2 MonRealDAG N ℝ, and the \
     asymptotic exponent lower bounds (log₂ S ≥ (1 / (4√3) - ε) √N / log₂ N for k = 2) in \
@@ -420,7 +422,8 @@ register_result "harnik-raz-triangle-dag-lower-bound" where
     minTriangleDAGSize_ne_top_of_not_subset to prove that every Triangle-DAG separating \
     (hrYesSet ℓ, hrNoSet ℓ) at ℓ = hrEll 2 N has size ≥ (1 - q_2(ℓ)^{-2ℓ}) · 4^ℓ and \
     asymptotically minTriangleDAGSize ≠ ⊤ in ℕ∞ with \
-    log₂((minTriangleDAGSize ...).toNat) ≥ (1 / (4√3) - ε) √N / log₂ N. Uses padded bipartite \
-    polynomial graphs (hrGraph 2 ℓ P, uniform size hrCol 2 ℓ) for monotone real circuits rather \
-    than the monotone Boolean circuit f_HR minterm truncation of CavalarKumarRossman2022 Section \
-    2.2. Historical original HarnikRaz2000 (STOC 2000, pp. 378-387) is paywalled."
+    log₂((minTriangleDAGSize ...).toNat) ≥ (1 / (4√3) - ε) √N / log₂ N. Uses computable padded \
+    bipartite polynomial graphs over BinaryField (hrBits 2 ℓ) (leastIrreducible power-basis \
+    encoding via hrGraph 2 ℓ P, uniform size hrCol 2 ℓ) for monotone real circuits rather than the \
+    monotone Boolean circuit f_HR minterm truncation of CavalarKumarRossman2022 Section 2.2. \
+    Historical original HarnikRaz2000 (STOC 2000, pp. 378-387) is paywalled."

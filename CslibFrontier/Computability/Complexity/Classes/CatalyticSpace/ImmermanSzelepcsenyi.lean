@@ -17,9 +17,10 @@ import Mathlib.Tactic.Ring
 /-!
 # Catalytic Immerman–Szelepcsényi Theorem (`coCNSPACE(s, c) ⊆ CNSPACE(O(s), O(c))`, KMPS Theorem 4)
 
-Formalizes Theorem 4 of Koucký–Mertz–Pyne–Sami ([KouckyMertzPyneSami2025], arXiv:2504.08444v1,
-§1.3 & §3.1): for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n) ≤ 2 ^ s(n)` (without any
-space-constructibility assumption on `s` or `c`),
+Formalizes Theorem 4 of Koucký-Mertz-Pyne-Sami ([KouckyMertzPyneSami2025], arXiv:2504.08444v1,
+§1.3 & §3.1): for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` and
+`AdmissibleCatalystBound s c` (addressability `c(n) ≤ 2 ^ s(n)` and `O(s)`-space computability
+of `c`, supplied by `coCNSPACE`/`CNSPACE`, without any space-constructibility assumption on `s`),
 
 `coCNSPACE(s, c) ⊆ CNSPACE(O(s), O(c))` and `CNSPACE(s, c) ⊆ coCNSPACE(O(s), O(c))`.
 
@@ -42,10 +43,12 @@ Building on the nondeterministic extended KMPS harness and path/row-sum/escape s
 
 ## Main results
 
-* `Cslib.Complexity.coCNSPACE_subset_CNSPACE`:
-  **`coCNSPACE(s, c) ⊆ CNSPACE(O(s), O(c))`** for all `log n ≤ s ≤ c ≤ 2 ^ s`.
-* `Cslib.Complexity.CNSPACE_subset_coCNSPACE`:
-  **`CNSPACE(s, c) ⊆ coCNSPACE(O(s), O(c))`** for all `log n ≤ s ≤ c ≤ 2 ^ s`.
+* `Cslib.Complexity.coCNSPACE_subset_CNSPACE`, `Cslib.Complexity.coCNSPACE_subset_CNSPACE_of_le`:
+  **`coCNSPACE(s, c) ⊆ CNSPACE(O(s), O(c))`** (and for any admissible catalyst bound `c' ≥ O(c)`)
+  for all `log n ≤ s ≤ c ≤ 2 ^ s`.
+* `Cslib.Complexity.CNSPACE_subset_coCNSPACE`, `Cslib.Complexity.CNSPACE_subset_coCNSPACE_of_le`:
+  **`CNSPACE(s, c) ⊆ coCNSPACE(O(s), O(c))`** (and for any admissible catalyst bound `c' ≥ O(c)`)
+  for all `log n ≤ s ≤ c ≤ 2 ^ s`.
 
 ## References
 
@@ -1339,9 +1342,10 @@ namespace Cslib.Complexity
 open Cslib.Complexity.CatalyticStep
 open _root_.Turing _root_.Turing.MultiTapeTM _root_.Turing.MultiTapeMachine
 
-/-- **Catalytic Immerman–Szelepcsényi Theorem (KMPS Theorem 4)**:
-for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` (with `c(n) ≤ 2 ^ s(n)` supplied by `coCNSPACE`
-and no space-constructibility assumption on `s` or `c`),
+/-- **Catalytic Immerman-Szelepcsényi Theorem (KMPS Theorem 4)**:
+for all `s, c : ℕ → ℕ` with `log n ≤ s(n) ≤ c(n)` (with `AdmissibleCatalystBound s c` supplied by
+`coCNSPACE`, requiring addressability `c(n) ≤ 2 ^ s(n)` and `O(s)`-space computability of `c`
+without any space-constructibility assumption on `s`),
 `coCNSPACE(s, c) ⊆ CNSPACE(O(s), O(c))`. -/
 theorem coCNSPACE_subset_CNSPACE {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
@@ -1355,7 +1359,7 @@ theorem coCNSPACE_subset_CNSPACE {α : Type} {enc : α ↪ List Bool} {s c : ℕ
   let cardS := Fintype.card (MultiTapeNTM.ChoiceTable.ScanState (k + 1) State)
   let D_c := kmpsGenCatFactor k cardS
   let mach := isMach M eS
-  obtain ⟨C_B, hB_enc⟩ := kmpsGen_encNat_regBound_le k cardS hlog haddr
+  obtain ⟨C_B, hB_enc⟩ := kmpsGen_encNat_regBound_le k cardS hlog haddr.addr
   let BFn (n : ℕ) : ℕ := D_c * (c n + 1) + kmpsGenRegBound k cardS n (s n) (c n)
   let LFn (n : ℕ) : ℕ := 2048 * ((C_B + 1) * (s n + 1) + 2) + 1024
   have hL_bound (n : ℕ) : 2048 * ((encNat (BFn n)).length + 1) + 1024 ≤ LFn n := by
@@ -1369,8 +1373,9 @@ theorem coCNSPACE_subset_CNSPACE {α : Type} {enc : α ↪ List Bool} {s c : ℕ
     kmpsExtMachine_inSpace M eS D_c isInitExtra eISExtra (isSolveStep_inSpace b)
   obtain ⟨D0, hD0⟩ := mach.mem_CNSPACE (enc := enc) (encS := encProd eKMPSState eISExtra) (A := A)
     (hStep false) (hStep true) LFn (fun n => D_c * (c n + 1)) (D_c + 2)
-    (fun n => (kmpsGenCatFactor_addr D_c haddr n).trans
-      (Nat.pow_le_pow_right (by decide) (Nat.mul_le_mul_left _ (by dsimp only [LFn]; nlinarith))))
+    (haddr.affine_succ fun n => Nat.mul_le_mul_left _ (by
+      dsimp only [LFn]
+      nlinarith))
     (fun a τ hlen => by
       let n := (enc a).length
       obtain ⟨⟨T, hTo⟩, hEx⟩ := is_genSLoop ntm eS hdec a τ hlen (hlog n) (hsc n)
@@ -1395,13 +1400,42 @@ theorem coCNSPACE_subset_CNSPACE {α : Type} {enc : α ↪ List Bool} {s c : ℕ
     _ ≤ D * (s n + 1) := Nat.mul_le_mul_right _ (by dsimp only [D]; omega)
 
 /-- **Complement symmetry of `CNSPACE` (KMPS Theorem 4 corollary)**:
-`CNSPACE(s, c) ⊆ coCNSPACE(O(s), O(c))` for all `log n ≤ s ≤ c` (with `c ≤ 2 ^ s` supplied by
-`CNSPACE`). -/
+`CNSPACE(s, c) ⊆ coCNSPACE(O(s), O(c))` for all `log n ≤ s ≤ c` (with `AdmissibleCatalystBound s c`
+supplied by `CNSPACE`). -/
 theorem CNSPACE_subset_coCNSPACE {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
     (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
     {A : Set α} (hA : A ∈ CNSPACE enc s c) :
     ∃ D D_c : ℕ, A ∈ coCNSPACE enc (fun n => D * (s n + 1)) (fun n => D_c * (c n + 1)) :=
   coCNSPACE_subset_CNSPACE hlog hsc (A := Aᶜ) (by simpa [coCNSPACE] using hA)
+
+/-- **Catalytic Immerman-Szelepcsényi at any larger admissible catalyst bound**: there exists a
+constant `D_c` such that for any admissible catalyst length `c' n ≥ D_c * (c n + 1)` at clean space
+`O(s)`, `coCNSPACE(s, c)` embeds into `CNSPACE(O(s), c')` via `CNSPACE_mono_catalyst`. -/
+theorem coCNSPACE_subset_CNSPACE_of_le {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
+    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
+    {A : Set α} (hA : A ∈ coCNSPACE enc s c) :
+    ∃ D_c : ℕ, ∀ (D₁ : ℕ) (c' : ℕ → ℕ), (∀ n, D_c * (c n + 1) ≤ c' n) →
+      AdmissibleCatalystBound (fun n => D₁ * (s n + 1)) c' →
+      ∃ D : ℕ, A ∈ CNSPACE enc (fun n => D * (s n + 1)) c' := by
+  obtain ⟨D₀, D_c, hmem⟩ := coCNSPACE_subset_CNSPACE hlog hsc hA
+  refine ⟨D_c, fun D₁ c' hle hc' => ?_⟩
+  let D₂ := max D₀ D₁
+  have hmem₂ : A ∈ CNSPACE enc (fun n => D₂ * (s n + 1)) (fun n => D_c * (c n + 1)) :=
+    CNSPACE_mono_space (fun n => Nat.mul_le_mul_right _ (le_max_left D₀ D₁)) hmem
+  have hc'₂ : AdmissibleCatalystBound (fun n => D₂ * (s n + 1)) c' :=
+    hc'.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D₀ D₁)
+  obtain ⟨Dm, hsub⟩ := CNSPACE_mono_catalyst (enc := enc) hle hc'₂
+  exact ⟨Dm * (D₂ + 1), CNSPACE_mono_space (fun n => by nlinarith) (hsub hmem₂)⟩
+
+/-- **Complement symmetry of `CNSPACE` at any larger admissible catalyst bound**:
+`CNSPACE(s, c) ⊆ coCNSPACE(O(s), c')` via `coCNSPACE_subset_CNSPACE_of_le`. -/
+theorem CNSPACE_subset_coCNSPACE_of_le {α : Type} {enc : α ↪ List Bool} {s c : ℕ → ℕ}
+    (hlog : ∀ n, Nat.log2 n ≤ s n) (hsc : ∀ n, s n ≤ c n)
+    {A : Set α} (hA : A ∈ CNSPACE enc s c) :
+    ∃ D_c : ℕ, ∀ (D₁ : ℕ) (c' : ℕ → ℕ), (∀ n, D_c * (c n + 1) ≤ c' n) →
+      AdmissibleCatalystBound (fun n => D₁ * (s n + 1)) c' →
+      ∃ D : ℕ, A ∈ coCNSPACE enc (fun n => D * (s n + 1)) c' :=
+  coCNSPACE_subset_CNSPACE_of_le hlog hsc (A := Aᶜ) (by simpa [coCNSPACE] using hA)
 
 -- Concrete non-vacuity checks: KMPS Theorem 4 applies to `s(n) = n + 1`, `c(n) = 2 ^ n`.
 private example {α : Type} {enc : α ↪ List Bool} {A : Set α}

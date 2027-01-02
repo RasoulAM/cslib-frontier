@@ -54,7 +54,7 @@ example :
       ext _; norm_num
     rw [← hcomb]
     exact (convex_convexHull ℝ S)
-      (subset_convexHull ℝ S (Set.mem_insert _ _))
+      (subset_convexHull ℝ S (Set.mem_insert_self _ _))
       (subset_convexHull ℝ S (Set.mem_insert_of_mem _ rfl))
       (by norm_num) (by norm_num) (by norm_num)
   exact approx_caratheodory_linf hS h0 zero_lt_one

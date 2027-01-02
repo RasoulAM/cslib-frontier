@@ -7,13 +7,12 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Data.BitString.SortAlong
 public import CslibFrontier.Init
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.InformationTheory.Hamming
 import CslibFrontier.Foundations.Data.BitString.Flip
 import CslibFrontier.Foundations.Data.Hamming.PropertyDistance
-import Mathlib.Data.Pi.Interval
-import Mathlib.Order.Interval.Finset.Basic
 import Mathlib.Tactic.Ring
 
 /-!
@@ -66,12 +65,13 @@ The unnormalized combinatorial results are stated for any finite index type `ι`
 * `Cslib.BitString.violatedEdgeFraction`: the fraction of the edges of the cube that are violated.
 * `Cslib.BitString.distMonotone`, `Cslib.BitString.relDistMonotone`: the absolute and relative
   Hamming distance to the monotone functions.
-* `Cslib.BitString.sortAlong`: sorting the values along the edges in one direction.
+
+(`Cslib.BitString.sortAlong` and `Cslib.BitString.monotone_iff_forall_update_le` are re-exported
+from `CslibFrontier.Foundations.Data.BitString.SortAlong`.)
 
 ## Main results
 
-* `Cslib.BitString.monotone_iff_forall_update_le`,
-  `Cslib.BitString.monotone_iff_forall_violatedEdges_eq_empty`: monotonicity along edges.
+* `Cslib.BitString.monotone_iff_forall_violatedEdges_eq_empty`: monotonicity along edges.
 * `Cslib.BitString.card_endpoints_violatedEdges`: the violated edges in direction `i` have
   `2 |A_i|` endpoints.
 * `Cslib.BitString.hammingDist_sortAlong`, `Cslib.BitString.hammingDist_sortAlong_le`,
@@ -101,27 +101,7 @@ namespace Cslib.BitString
 
 open Finset Function
 
-variable {ι : Type*}
-
-/-! ### Monotonicity along edges -/
-
-/-- A function on a finite cube is monotone exactly when it does not decrease along any edge: for
-every point `x` and direction `i`, its value at `update x i false` is at most its value at
-`update x i true`. -/
-theorem monotone_iff_forall_update_le [Finite ι] [DecidableEq ι] {β : Type*} [Preorder β]
-    {f : (ι → Bool) → β} :
-    Monotone f ↔ ∀ x i, f (update x i false) ≤ f (update x i true) := by
-  classical
-  have := Fintype.ofFinite ι
-  refine ⟨fun hf x i => hf (update_le_update_iff'.2 (Bool.false_le true)), fun h => ?_⟩
-  let _ : LocallyFiniteOrder (ι → Bool) := Fintype.toLocallyFiniteOrder
-  rw [monotone_iff_forall_covBy]
-  intro a b hab
-  obtain ⟨i, c, hc, rfl⟩ := Pi.covBy_iff_exists_right_eq.1 hab
-  obtain ⟨ha, rfl⟩ := Bool.lt_iff.1 hc.lt
-  simpa [(update_eq_self_iff (f := a) (a := i)).2 ha.symm] using h a i
-
-variable [DecidableEq ι]
+variable {ι : Type*} [DecidableEq ι]
 
 /-! ### Violated edges -/
 
@@ -165,37 +145,11 @@ private theorem viol_update (f : (ι → Bool) → Bool) (i : ι) (x : ι → Bo
 
 /-! ### Sorting along a direction -/
 
-/-- **Sorting along direction `i`**: on every edge in direction `i`, the lower endpoint gets the
-smaller and the upper endpoint the larger of the two values of `f`. On a violated edge this swaps
-the two values, and elsewhere it changes nothing [Roughgarden, §8.3.1][Roughgarden2015CC]. -/
-def sortAlong (i : ι) (f : (ι → Bool) → Bool) (x : ι → Bool) : Bool :=
-  if x i then f (update x i false) || f (update x i true)
-  else f (update x i false) && f (update x i true)
-
-/-- Pointwise formula for `sortAlong i f`. -/
-theorem sortAlong_apply (i : ι) (f : (ι → Bool) → Bool) (x : ι → Bool) :
-    sortAlong i f x =
-      if x i then f (update x i false) || f (update x i true)
-      else f (update x i false) && f (update x i true) := by
-  rfl
-
-/-- At the lower endpoint of an edge, sorting takes the smaller value. -/
-@[simp]
-theorem sortAlong_update_false (i : ι) (f : (ι → Bool) → Bool) (x : ι → Bool) :
-    sortAlong i f (update x i false) = (f (update x i false) && f (update x i true)) := by
-  simp only [sortAlong, update_self, update_idem, Bool.false_eq_true, ite_false]
-
-/-- At the upper endpoint of an edge, sorting takes the larger value. -/
-@[simp]
-theorem sortAlong_update_true (i : ι) (f : (ι → Bool) → Bool) (x : ι → Bool) :
-    sortAlong i f (update x i true) = (f (update x i false) || f (update x i true)) := by
-  simp only [sortAlong, update_self, update_idem, ite_true]
-
 /-- Sorting along `i` changes `f` exactly at the endpoints of its violated edges in direction
 `i`. -/
 private theorem ne_sortAlong_iff (f : (ι → Bool) → Bool) (i : ι) (x : ι → Bool) :
     f x ≠ sortAlong i f x ↔ Viol f i x := by
-  unfold sortAlong Viol
+  rw [sortAlong_apply, Viol]
   cases hx : x i <;> rw [(update_eq_self_iff (f := x) (a := i)).2 hx.symm]
   · cases f x <;> cases f (update x i true) <;> simp
   · cases f x <;> cases f (update x i false) <;> simp
@@ -271,7 +225,7 @@ theorem violatedEdges_sortAlong_self (f : (ι → Bool) → Bool) (i : ι) :
     violatedEdges (sortAlong i f) i = ∅ := by
   refine eq_empty_iff_forall_notMem.2 fun x hx => ?_
   obtain ⟨hxi, h1, h2⟩ := mem_violatedEdges.1 hx
-  simp_all [sortAlong]
+  simp_all [sortAlong_apply]
 
 /-- **The Key Claim** [Roughgarden, §8.3.1][Roughgarden2015CC]: sorting along any direction `i`
 does not increase the number of violated edges in any direction `j`. -/

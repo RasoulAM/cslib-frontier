@@ -26,7 +26,7 @@ logic `FO^{k+1}`, and `k`-dimensional Weisfeiler–Leman (`k`-WL) ([CaiFurerImme
 
 * **Specialization of the haven lower bound to `K_m`.** Whenever `2d + 4 ≤ m`, the complete graph
   `⊤ : SimpleGraph (Fin m)` is connected and carries the canonical haven `SimpleGraph.Haven.top` of
-  order `2d + 2 < m`, so the general results of
+  order `2d + 3 ≤ m`, so the general results of
   `CslibFrontier.Logics.FirstOrder.FiniteVariable.CFI.Separator` directly yield Duplicator's win
   in the infinite `(d + 1)`-pebble bijective game (`bijPebbleWinsForever_cfiGraph_zero_single`),
   `d`-WL histogram equality (`wlHistogram_cfiGraph_eq`), and the same-vertex-type separation
@@ -82,10 +82,10 @@ theorem bijPebbleWinsForever_cfiGraph_zero_single {d m : ℕ} (hm : 2 * d + 4 �
     (a : Fin (d + 1) → CFIVertex m 0) (b : Fin (d + 1) → CFIVertex m (Pi.single u₀ 1)) :
     (letI := (cfiGraph m 0).structure; letI := (cfiGraph m (Pi.single u₀ 1)).structure
       BijPebbleWinsForever Language.graph ∅ a b) := by
-  have ht : 2 * d + 2 < Fintype.card (Fin m) := by
+  have ht : 2 * d + 3 ≤ Fintype.card (Fin m) := by
     rw [Fintype.card_fin]
     omega
-  exact bijPebbleWinsForever_cfiGraphOn_zero_single (Haven.top (2 * d + 2) ht) le_rfl (by simp) a b
+  exact bijPebbleWinsForever_cfiGraphOn_zero_single (Haven.top (2 * d + 3) ht) le_rfl (by simp) a b
 
 /-- For every `d ≤ k`, Duplicator wins the infinite `(d + 1)`-pebble bijective game from `∅` between
 `cfiEven k` and `cfiOdd k`. -/
@@ -157,10 +157,10 @@ with identical `d`-WL histograms in every round `n`. -/
 theorem wlHistogram_cfiGraph_eq {d m : ℕ} (hm : 2 * d + 4 ≤ m) (f g : Fin m → ZMod 2) (n : ℕ) :
     (cfiGraph m f).wlHistogram d n = (cfiGraph m g).wlHistogram d n := by
   have : Nonempty (Fin m) := ⟨⟨0, by omega⟩⟩
-  have ht : 2 * d + 2 < Fintype.card (Fin m) := by
+  have ht : 2 * d + 3 ≤ Fintype.card (Fin m) := by
     rw [Fintype.card_fin]
     omega
-  exact wlHistogram_cfiGraphOn_eq connected_top (Haven.top (2 * d + 2) ht) le_rfl f g n
+  exact wlHistogram_cfiGraphOn_eq connected_top (Haven.top (2 * d + 3) ht) le_rfl f g n
 
 /-- For every `d ≤ k` and every round `n`, `cfiEven k` and `cfiOdd k` have the same `d`-WL
 histogram. -/
@@ -210,11 +210,11 @@ theorem exists_nonisomorphic_wlHistogram_eq (k : ℕ) :
           φ.freeVars = ∅ →
             ∀ a b : Fin (k + 1) → V,
               ((letI := G.structure; φ.Realize a) ↔ (letI := H.structure; φ.Realize b)) := by
-  have ht : 2 * k + 2 < Fintype.card (Fin (2 * k + 4)) := by
+  have ht : 2 * k + 3 ≤ Fintype.card (Fin (2 * k + 4)) := by
     rw [Fintype.card_fin]
     omega
   obtain ⟨G, H, hne, -, hwl, hC⟩ :=
-    exists_nonisomorphic_cfiGraphOn_of_haven connected_top (Haven.top (2 * k + 2) ht) le_rfl
+    exists_nonisomorphic_cfiGraphOn_of_haven connected_top (Haven.top (2 * k + 3) ht) le_rfl
   exact ⟨_, inferInstance, ⟨⟨0, Fintype.card_pos⟩⟩, G, H, hne, hwl, hC⟩
 
 end MainResults

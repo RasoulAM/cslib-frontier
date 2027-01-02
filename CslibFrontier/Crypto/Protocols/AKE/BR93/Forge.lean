@@ -62,8 +62,9 @@ private structure ForgeSimState where
 private enc_structure encForgeSimState : ForgeSimState where
   st : encBR93State, forged : encBool, forgedMsg : encBits, forgedSig : encBits
 
-private noncomputable def forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool) (ctx : ForgeSimCtx F)
+private noncomputable def forgeSimHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
+    (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool) (ctx : ForgeSimCtx F.toPrimeOrderGroupFamily)
     (req : BR93Op × List Bool) (fs : ForgeSimState) :
     FunctionOracleComp Unit (List Bool × ForgeSimState) :=
   if fs.forged then
@@ -74,18 +75,19 @@ private noncomputable def forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordS
     if req.1 == .getParams then
       pure (encAKEPublic F.Desc F.encDesc ⟨ctx.d, pkA, pkB⟩, fs)
     else if req.1 == .sendInit then
-      ProbOracleComp.sample (F.sampleExp ctx.n ctx.d) >>= fun a =>
+      ProbOracleComp.sample (F.toPrimeOrderGroupFamily.sampleNonzeroExp ctx.n ctx.d) >>= fun a =>
         let shareX := F.smul (ctx.d, a, F.encode ctx.d (F.generator ctx.d))
         let payload := encSignedDHAuthPayload (.init pkA pkB shareX)
         (if forBob then ProbOracleComp.sample (S.sign ctx.skOther payload)
           else (List.take (sigBound ctx.n payload.length)) <$> ProbOracleComp.query ((), payload))
           >>= fun sigA =>
             let msg1 := encSignedShareMsg ⟨shareX, sigA⟩
-            let slot : BR93Slot := ⟨encNat a, msg1, [], shareX, [], .running, [], false⟩
+            let slot : BR93Slot := ⟨encNat a, msg1, shareX, [], .running, [], false⟩
             pure (msg1, { fs with st := { fs.st with alice := fs.st.alice ++ [slot] } })
     else if req.1 == .sendRespond then
       let w := decSignedShareMsg.decode req.2
       if encSignedShareMsg w == req.2 &&
+          F.isElem (ctx.d, w.share) && (w.share != F.encode ctx.d 0) &&
           S.verify pkA (encSignedDHAuthPayload (.init pkA pkB w.share)) w.sig then
         if !(fs.st.alice.any fun a => a.share1 == w.share) then
           if forBob then pure (encRespondReply ⟨[], false⟩, fs)
@@ -95,7 +97,8 @@ private noncomputable def forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordS
               forgedMsg := encSignedDHAuthPayload (.init pkA pkB w.share),
               forgedSig := w.sig })
         else
-          ProbOracleComp.sample (F.sampleExp ctx.n ctx.d) >>= fun b =>
+          ProbOracleComp.sample (F.toPrimeOrderGroupFamily.sampleNonzeroExp ctx.n ctx.d) >>=
+              fun b =>
             let shareY := F.smul (ctx.d, b, F.encode ctx.d (F.generator ctx.d))
             let payload := encSignedDHAuthPayload (.respond pkA pkB w.share shareY)
             (if forBob then
@@ -103,35 +106,43 @@ private noncomputable def forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordS
               else ProbOracleComp.sample (S.sign ctx.skOther payload)) >>= fun sigB =>
                 let msg2 := encSignedShareMsg ⟨shareY, sigB⟩
                 let key := F.smul (ctx.d, b, w.share)
-                let slot : BR93Slot := ⟨[], req.2, msg2, w.share, shareY, .finished, key, false⟩
+                let slot : BR93Slot := ⟨[], req.2, w.share, shareY, .finished, key, false⟩
                 pure (encRespondReply ⟨msg2, true⟩,
                   { fs with st := { fs.st with bob := fs.st.bob ++ [slot] } })
       else
         pure (encRespondReply ⟨[], false⟩, fs)
     else if req.1 == .sendFinish then
       let f := decBR93FinishReq.decode req.2
-      match fs.st.alice[f.sessionIdx]? with
-      | none => pure (encBool false, fs)
-      | some slot =>
-        if slot.phase == .running then
-          let w1 := decSignedShareMsg.decode slot.msg1
-          let w2 := decSignedShareMsg.decode f.message
-          if encSignedShareMsg w2 == f.message &&
-              S.verify pkB (encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share)) w2.sig then
-            if forBob && !(fs.st.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share) then
-              pure (encBool false,
-                { fs with
-                  forged := true,
-                  forgedMsg := encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share),
-                  forgedSig := w2.sig })
+      if encBR93FinishReq f == req.2 then
+        match fs.st.alice[f.sessionIdx]? with
+        | none => pure (encBool false, fs)
+        | some slot =>
+          if slot.phase == .running then
+            let w1 := decSignedShareMsg.decode slot.msg1
+            let w2 := decSignedShareMsg.decode f.message
+            if F.toPrimeOrderGroupFamily.isScalarWord ctx.d slot.ephState &&
+                (slot.ephState != []) &&
+                encSignedShareMsg w2 == f.message &&
+                F.isElem (ctx.d, w2.share) && (w2.share != F.encode ctx.d 0) &&
+                S.verify pkB
+                  (encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share)) w2.sig then
+              if forBob &&
+                  !(fs.st.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share) then
+                pure (encBool false,
+                  { fs with
+                    forged := true,
+                    forgedMsg := encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share),
+                    forgedSig := w2.sig })
+              else
+                let key := F.smul (ctx.d, ofBits slot.ephState, w2.share)
+                pure (encBool true,
+                  { fs with st := fs.st.finishSlot f.sessionIdx slot w2.share key })
             else
-              let key := F.smul (ctx.d, ofBits slot.ephState, w2.share)
-              pure (encBool true,
-                { fs with st := fs.st.finishSlot f.sessionIdx slot f.message w2.share key })
+              pure (encBool false, fs)
           else
             pure (encBool false, fs)
-        else
-          pure (encBool false, fs)
+      else
+        pure (encBool false, fs)
     else if req.1 == .reveal then
       let p := fs.st.revealStep req.2
       pure (p.1, { fs with st := p.2 })
@@ -145,7 +156,7 @@ private noncomputable def forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordS
         if !ideal then
           pure (encSilentOption encBits (some slot.sessionKey), { fs with st := st' })
         else if fs.st.isAuthenticated st'.testRole slot then do
-          let c ← ProbOracleComp.sample (F.sampleExp ctx.n ctx.d)
+          let c ← ProbOracleComp.sample (F.toPrimeOrderGroupFamily.sampleExp ctx.n ctx.d)
           return (encSilentOption encBits
               (some (F.smul (ctx.d, c, F.encode ctx.d (F.generator ctx.d)))),
             { fs with st := st' })
@@ -153,13 +164,13 @@ private noncomputable def forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordS
           pure (encSilentOption encBits none, { fs with st := st' })
 
 /-- Unified EUF-CMA reduction against Alice (`forBob = false`) or Bob (`forBob = true`). -/
-noncomputable def signedDHToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+noncomputable def signedDHToEUFCMA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
     (adversary : BR93Adversary) : Forger :=
   fun n pkSelf => do
     let d ← ProbOracleComp.sample (setupComp n)
     let keysOther ← ProbOracleComp.sample (S.keyGen n)
-    let ctx : ForgeSimCtx F := ⟨n, d, pkSelf, keysOther.1, keysOther.2⟩
+    let ctx : ForgeSimCtx F.toPrimeOrderGroupFamily := ⟨n, d, pkSelf, keysOther.1, keysOther.2⟩
     let out ← (OracleComp.interpret
       (OracleComp.sumHandler
         (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
@@ -167,14 +178,17 @@ noncomputable def signedDHToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignatur
       (adversary n [])).run {}
     return (out.2.forgedMsg, out.2.forgedSig)
 
-private theorem isOraclePPTOn_forgeSimHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private theorem isOraclePPTOn_forgeSimHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
     (hsigBound : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
       (encProd encUnary encUnary) encUnary) :
-    IsOraclePPTOn (encHandlerCall (encForgeSimCtx F) (encFinEnum BR93Op) encForgeSimState)
+    IsOraclePPTOn
+      (encHandlerCall (encForgeSimCtx F.toPrimeOrderGroupFamily) (encFinEnum BR93Op)
+        encForgeSimState)
       (encProd encBits encForgeSimState)
       (fun ⟨ctx, req, fs⟩ => forgeSimHandler F S sigBound forBob ideal ctx req fs) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _⟩ := br93_step_ppt_facts F S
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := br93_step_ppt_facts F S
   have _ := computableInPolyTime_br93_matchesPartner
   realize_ppt [forgeSimHandler, encHandlerCall, BR93State.isAuthenticated]
 
@@ -210,11 +224,8 @@ private theorem forge_init_sign_branch (S : WordSignatureScheme) (sigBound : ℕ
 private theorem mem_supportWith_ite {α : Type*} {p : Prop} [Decidable p]
     {t e : FunctionOracleComp Unit α} {x : α}
     (h : x ∈ (if p then t else e).supportWith (fun _ => Set.univ)) :
-    (p ∧ x ∈ t.supportWith (fun _ => Set.univ)) ∨
-      (¬ p ∧ x ∈ e.supportWith (fun _ => Set.univ)) := by
-  split_ifs at h with hp
-  · exact Or.inl ⟨hp, h⟩
-  · exact Or.inr ⟨hp, h⟩
+    x ∈ t.supportWith (fun _ => Set.univ) ∨ x ∈ e.supportWith (fun _ => Set.univ) := by
+  split_ifs at h <;> simp [h]
 
 private theorem forgeSim_wrap_step {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
     (C : BR93LenCaps F S) (n pkLen sigExtra wLen : ℕ) (d : F.Desc)
@@ -242,7 +253,7 @@ private theorem forgeSim_wrap_step {F : PrimeOrderGroupFamily} {S : WordSignatur
 
 /-- `signedDHToEUFCMA` is uniform strict oracle-PPT whenever `setupComp`, `sigBound`, and
 `adversary` are PPT. -/
-theorem isOraclePPT_signedDHToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isOraclePPT_signedDHToEUFCMA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
     (adversary : BR93Adversary) (hsetup : IsPPTOn encUnary F.encDesc setupComp)
     (hsigBound : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
@@ -250,22 +261,26 @@ theorem isOraclePPT_signedDHToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignat
     (hadv : IsOraclePPT encBool adversary) :
     IsOraclePPT (encProd encBits encBits)
       (signedDHToEUFCMA F S setupComp sigBound forBob ideal adversary) := by
-  obtain ⟨C⟩ := BR93LenCaps.nonempty F S
+  obtain ⟨C⟩ := BR93LenCaps.nonempty F.toPrimeOrderGroupFamily S
   obtain ⟨cB, dB, hSB⟩ := hsigBound.isPPTOn.length_le
-  let pkL (c : ForgeSimCtx F) := c.pkSelf.length + c.pkOther.length + c.skOther.length
-  let sEx (c : ForgeSimCtx F) (w : ℕ) := cB * (2 * c.n + C.payCap c.n c.d (pkL c) 0 w + 4) ^ dB
+  let pkL (c : ForgeSimCtx F.toPrimeOrderGroupFamily) :=
+    c.pkSelf.length + c.pkOther.length + c.skOther.length
+  let sEx (c : ForgeSimCtx F.toPrimeOrderGroupFamily) (w : ℕ) :=
+    cB * (2 * c.n + C.payCap c.n c.d (pkL c) 0 w + 4) ^ dB
   have hrun := IsOraclePPT.run_interpret_preprocess_open_of_bounded_growth hadv
-    (prepare := fun c : ForgeSimCtx F => (c.n, ([] : List Bool))) (by realize_ppt)
+    (prepare := fun c : ForgeSimCtx F.toPrimeOrderGroupFamily => (c.n, ([] : List Bool)))
+    (by realize_ppt)
     (isOraclePPTOn_forgeSimHandler F S sigBound forBob ideal hsigBound)
     (initial := fun _ => {}) (by realize_ppt)
     (growth := fun c w => 2 * C.stepGrowth c.n c.d (pkL c) 0 (sEx c w.length) w.length)
     (fun c fs => BR93LenInv (C.expCap c.n c.d) (C.shareCap c.n c.d 0) fs.st)
     (fun _ => br93LenInv_empty _ _) (by
-      let sz (p : ForgeSimCtx F × List Bool) := (encProd (encForgeSimCtx F) encBits p).length
-      have hle (f : ForgeSimCtx F × List Bool → ℕ) (h : ∀ p, f p ≤ sz p) : PolyBounded sz f :=
+      let Fp := F.toPrimeOrderGroupFamily
+      let sz (p : ForgeSimCtx Fp × List Bool) := (encProd (encForgeSimCtx Fp) encBits p).length
+      have hle (f : ForgeSimCtx Fp × List Bool → ℕ) (h : ∀ p, f p ≤ sz p) : PolyBounded sz f :=
         ⟨id, ⟨1, Filter.Eventually.of_forall fun _ => by simp⟩, h⟩
       have hn := hle (fun p => p.1.n) fun p => by enc_len [sz, encForgeSimCtx_apply]
-      have hd := hle (fun p => (F.encDesc p.1.d).length) fun p => by
+      have hd := hle (fun p => (Fp.encDesc p.1.d).length) fun p => by
         enc_len [sz, encForgeSimCtx_apply]
       have hpk := hle (fun p => pkL p.1) fun p => by enc_len [sz, pkL, encForgeSimCtx_apply]
       have hw := hle (fun p => p.2.length) fun p => by enc_len [sz]
@@ -286,10 +301,8 @@ theorem isOraclePPT_signedDHToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignat
       have ⟨hpkA, hpkB, hskO⟩ : (if forBob then c.pkOther else c.pkSelf).length ≤ pkL c ∧
           (if forBob then c.pkSelf else c.pkOther).length ≤ pkL c ∧ c.skOther.length ≤ pkL c := by
         cases forBob <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> dsimp only [pkL] <;> omega
-      cases fg with
-      | true => exact hId (by simpa [forgeSimHandler] using hout)
-      | false =>
-        simp only [forgeSimHandler, Bool.false_eq_true, ↓reduceIte] at hout
+      cases fg
+      · simp only [forgeSimHandler, Bool.false_eq_true, ↓reduceIte] at hout
         cases op <;> simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at hout
         · exact hId hout
         · supp_cases hout with ⟨a, ha, sigA, hsigA, rfl, rfl⟩
@@ -297,86 +310,94 @@ theorem isOraclePPT_signedDHToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignat
           exact hW hP (C.sample_alice_step hinv ha' (forge_sig_branch_le C hSB hskO
             (C.init_payload_le hpkA hpkB ((C.smul_gen_le ha').trans (Nat.le_add_right _ _)))
             (hsigA.elim (fun h => .inr h.2) fun ⟨_, u, _, hu⟩ => .inl ⟨u, hu⟩)))
-        · rcases mem_supportWith_ite hout with ⟨_, hout⟩ | ⟨_, hout⟩
-          · rcases mem_supportWith_ite hout with ⟨_, hout⟩ | ⟨_, hout⟩
-            · rcases mem_supportWith_ite hout with ⟨_, hout⟩ | ⟨_, hout⟩
-              · exact hId hout
-              · exact forgeSim_wrap_step C c.n (pkL c) (sEx c req.length) req.length c.d
-                  (fg := false) hout ⟨hinv, Nat.le_add_right _ _⟩ ((C.init_payload_le hpkA hpkB
-                    ((C.decWire_share_le_req req).trans (Nat.le_add_left _ _))).trans
-                    (Nat.le_add_left _ _)) (((C.decWire_le req).2.trans (C.wireCap_mono
-                    (Nat.le_add_left _ _))).trans (Nat.le_add_left _ _))
-            · supp_cases hout with ⟨b, hb, sigB, hsigB, rfl, rfl⟩
-              have hb' := (ProbOracleComp.support_sample _).subset hb
-              exact hW hP (C.sample_bob_step hinv hb' (Nat.zero_le _) (forge_sig_branch_le C
-                hSB hskO (C.respond_payload_le hpkA hpkB ((Nat.add_comm _ _).le.trans
-                  (Nat.add_le_add (C.smul_gen_le hb') (C.decWire_share_le_req req))))
-                (hsigB.elim (fun ⟨_, u, _, hu⟩ => .inl ⟨u, hu⟩) fun h => .inr h.2)))
-          · exact hId hout
-        · cases hget : st.alice[(decBR93FinishReq.decode req).sessionIdx]? with
+        · rcases mem_supportWith_ite hout with hout | hout <;> try exact hId hout
+          rcases mem_supportWith_ite hout with hout | hout
+          · rcases mem_supportWith_ite hout with hout | hout <;> try exact hId hout
+            exact forgeSim_wrap_step C c.n (pkL c) (sEx c req.length) req.length c.d
+              (fg := false) hout ⟨hinv, Nat.le_add_right _ _⟩ ((C.init_payload_le hpkA hpkB
+                ((C.decWire_share_le_req req).trans (Nat.le_add_left _ _))).trans
+                (Nat.le_add_left _ _)) (((C.decWire_le req).2.trans (C.wireCap_mono
+                (Nat.le_add_left _ _))).trans (Nat.le_add_left _ _))
+          · supp_cases hout with ⟨b, hb, sigB, _, rfl, rfl⟩
+            exact hW hP (C.sample_bob_step hinv ((ProbOracleComp.support_sample _).subset hb)
+              (Nat.zero_le _))
+        · rcases mem_supportWith_ite hout with hout | hout <;> try exact hId hout
+          cases hget : st.alice[(decBR93FinishReq.decode req).sessionIdx]? with
           | none => exact hId (by simpa [hget] using hout)
           | some sl =>
             simp only [hget] at hout
-            rcases mem_supportWith_ite hout with ⟨_, hout⟩ | ⟨_, hout⟩
-            · rcases mem_supportWith_ite hout with ⟨_, hout⟩ | ⟨_, hout⟩
-              · rcases mem_supportWith_ite hout with ⟨_, hout⟩ | ⟨_, hout⟩
-                · obtain ⟨_, hsh1, hw1⟩ := hinv.1 _ (List.mem_of_getElem? hget)
-                  exact forgeSim_wrap_step C c.n (pkL c) (sEx c req.length) req.length c.d
-                    (fg := false) hout ⟨hinv, Nat.le_add_right _ _⟩ ((C.respond_payload_le hpkA hpkB
-                      (Nat.add_le_add (hw1 ▸ hsh1) (C.decWire_share_le_fin req))).trans
-                      (Nat.le_add_left _ _)) (((C.decWire_le _).2.trans (C.wireCap_mono
-                      ((C.decFin_le req).trans (Nat.le_add_right _ _)))).trans
-                      (Nat.le_add_left _ _))
-                · exact hW hout (C.finishSlot_smul_step hinv hget)
-              · exact hId hout
-            · exact hId hout
+            rcases mem_supportWith_ite hout with hout | hout <;> try exact hId hout
+            rcases mem_supportWith_ite hout with hout | hout <;> try exact hId hout
+            rcases mem_supportWith_ite hout with hout | hout
+            · obtain ⟨_, hsh1, hw1⟩ := hinv.1 _ (List.mem_of_getElem? hget)
+              exact forgeSim_wrap_step C c.n (pkL c) (sEx c req.length) req.length c.d
+                (fg := false) hout ⟨hinv, Nat.le_add_right _ _⟩
+                ((C.respond_payload_le hpkA hpkB
+                  (Nat.add_le_add (hw1 ▸ hsh1) (C.decWire_share_le_fin req))).trans
+                  (Nat.le_add_left _ _)) (((C.decWire_le _).2.trans (C.wireCap_mono
+                  ((C.decFin_le req).trans (Nat.le_add_right _ _)))).trans
+                  (Nat.le_add_left _ _))
+            · exact hW hout (C.finishSlot_smul_step hinv hget)
         · exact hW hout (C.revealStep_step hinv req)
         · exact hW hout (C.corruptStep_step hinv req)
         · cases htc : st.testCheck req with
           | none => exact hId (by simpa [htc] using hout)
           | some _ =>
-            have hT := C.testCheck_step (pkLen := pkL c) (sigExtra := sEx c req.length) hinv req htc
             simp only [htc] at hout
-            split_ifs at hout <;> supp_cases hout <;> exact hW hP hT
+            split_ifs at hout <;> supp_cases hout <;>
+              exact hW hP (C.testCheck_step (pkLen := pkL c) (sigExtra := sEx c req.length)
+                hinv req htc)
+      · exact hId (by simpa [forgeSimHandler] using hout)
   have _ := S.keyGen_ppt
   realize_ppt [signedDHToEUFCMA]
 
 /-! ### Hop 2 advantage bound -/
 
-private def forgeBad (S : WordSignatureScheme) (pkA pkB : List Bool) (forBob : Bool)
-    (s : BR93State) : BR93Op × List Bool → Bool
+private def forgeBad (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme) (d : F.Desc)
+    (pkA pkB : List Bool) (forBob : Bool) (s : BR93State) : BR93Op × List Bool → Bool
   | (.sendRespond, req) =>
     let w := decSignedShareMsg.decode req
     !forBob && encSignedShareMsg w == req &&
+      F.isElem (d, w.share) && (w.share != F.encode d 0) &&
       S.verify pkA (encSignedDHAuthPayload (.init pkA pkB w.share)) w.sig &&
       !(s.alice.any fun a => a.share1 == w.share)
   | (.sendFinish, req) =>
     let f := decBR93FinishReq.decode req
-    match s.alice[f.sessionIdx]? with
-    | none => false
-    | some slot =>
-      let w1 := decSignedShareMsg.decode slot.msg1
-      let w2 := decSignedShareMsg.decode f.message
-      forBob && (slot.phase == .running) && encSignedShareMsg w2 == f.message &&
-        S.verify pkB (encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share)) w2.sig &&
-        !(s.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share)
+    if encBR93FinishReq f == req then
+      match s.alice[f.sessionIdx]? with
+      | none => false
+      | some slot =>
+        let w1 := decSignedShareMsg.decode slot.msg1
+        let w2 := decSignedShareMsg.decode f.message
+        forBob && (slot.phase == .running) &&
+          F.toPrimeOrderGroupFamily.isScalarWord d slot.ephState && (slot.ephState != []) &&
+          encSignedShareMsg w2 == f.message &&
+          F.isElem (d, w2.share) && (w2.share != F.encode d 0) &&
+          S.verify pkB (encSignedDHAuthPayload (.respond pkA pkB w1.share w2.share)) w2.sig &&
+          !(s.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share)
+    else
+      false
   | _ => false
 
-private noncomputable abbrev forgeFlagHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private noncomputable abbrev forgeFlagHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (forBob ideal rejectTarget : Bool) :
     BR93Op × List Bool → StateT (BR93State × Bool) PMF (List Bool) :=
   OracleComp.withLatch (simBR93Challenger F S n d pkA skA pkB skB false (forBob || rejectTarget)
-    (forBob && rejectTarget) (if ideal then some (sampleExpKeyLaw F n d) else none))
-    fun s q _ _ => forgeBad S pkA pkB forBob s q
+    (forBob && rejectTarget)
+    (if ideal then some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d) else none))
+    fun s q _ _ => forgeBad F S d pkA pkB forBob s q
 
-private noncomputable def forgeStopStep (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private noncomputable def forgeStopStep (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (forBob ideal : Bool) :
     BR93Op × List Bool → StateT (BR93State × Bool) PMF (List Bool) :=
   fun q st =>
     if st.2 then PMF.pure ([], (st.1, true))
     else forgeFlagHandler F S n d pkA skA pkB skB forBob ideal true q (st.1, false)
 
-private noncomputable def forgeCombStep (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private noncomputable def forgeCombStep (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (sigBound : ℕ → ℕ → ℕ) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool)
     (forBob ideal : Bool) :
     BR93Op × List Bool → StateT (ForgeSimState × List (List Bool)) PMF (List Bool) :=
@@ -426,7 +447,7 @@ private theorem forge_pk_ite {α : Type*} (forBob : Bool) (a b : α) :
     (if forBob then (if forBob then b else a) else (if forBob then a else b)) = b := by
   cases forBob <;> exact ⟨rfl, rfl⟩
 
-private theorem forgeCombStep_map (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private theorem forgeCombStep_map (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (sigBound : ℕ → ℕ → ℕ) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool)
     (forBob ideal : Bool)
     (hBnd : ∀ msg sig, sig ∈ (ProbComp.eval (S.sign (if forBob then skB else skA) msg)).support →
@@ -455,39 +476,44 @@ private theorem forgeCombStep_map (F : PrimeOrderGroupFamily) (S : WordSignature
         hBnd (by cases forBob <;> rfl), PMF.bind_map]
       simp only [Function.comp_def, decSignedShareMsg.decode_enc]
     · set w := decSignedShareMsg.decode req
-      by_cases h1 : (encSignedShareMsg w == req &&
-          S.verify pkA (encSignedDHAuthPayload (.init pkA pkB w.share)) w.sig) = true
+      by_cases h1 : (encSignedShareMsg w == req && F.isElem (d, w.share) && w.share != F.encode d 0
+          && S.verify pkA (encSignedDHAuthPayload (.init pkA pkB w.share)) w.sig) = true
       · by_cases h2 : (!(fs.st.alice.any fun a => a.share1 == w.share)) = true
-        · rcases Bool.and_eq_true _ _ |>.mp h1 with ⟨hc, hv⟩
-          cases forBob <;> simp only [w, hc, hv, h2, hfg, Bool.not_false, Bool.not_true,
-            Bool.true_and, Bool.false_and, Bool.or_true, Bool.false_eq_true, ↓reduceIte,
+        · cases forBob <;> simp only [w, h1, h2, hfg, Bool.not_false, Bool.not_true, Bool.true_and,
+            Bool.false_and, Bool.or_true, Bool.false_eq_true, ↓reduceIte,
             ProbOracleComp.runWith_pure, PMF.pure_map]
         · simp only [w, h1, Bool.eq_false_iff.mpr h2, Bool.and_false, Bool.false_eq_true,
-            ↓reduceIte, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-            ProbOracleComp.runWith_pure, PMF.map_bind, PMF.bind_map, PMF.pure_map,
-            Function.comp_def]
+            ↓reduceIte, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, PMF.map_bind,
+            ProbOracleComp.runWith_pure, PMF.bind_map, PMF.pure_map, Function.comp_def]
           refine congrArg (PMF.bind _) (funext fun b => ?_)
           rw [runWith_signingOracle_branch S sigBound n _ _ skB _ forBob log hBnd
             (by cases forBob <;> rfl), PMF.bind_map]
           simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
       · simp only [w, ite_eq_right h1, hfg, ProbOracleComp.runWith_pure, PMF.pure_map]
-        congr 3
-        grind
-    · cases fs.st.alice[(decBR93FinishReq.decode req).sessionIdx]? with
-      | none => simp [hfg, ProbOracleComp.runWith_pure]
-      | some slot =>
-        simp only [Bool.and_true]
-        split_ifs <;> simp only [hfg, ProbOracleComp.runWith_pure, PMF.pure_map] <;> congr 3 <;>
-          grind
+        exact congrArg PMF.pure (by grind)
+    · set f := decBR93FinishReq.decode req
+      by_cases hcan : encBR93FinishReq f = req
+      · simp only [f, hcan, ↓reduceIte]
+        cases fs.st.alice[f.sessionIdx]? with
+        | none => simp [hfg, ProbOracleComp.runWith_pure]
+        | some slot =>
+          by_cases hp : slot.phase = .running
+          · cases forBob <;> simp only [hp, beq_self_eq_true, Bool.true_and, Bool.false_and,
+              Bool.and_true, Bool.false_eq_true, ↓reduceIte] <;>
+              (repeat rw [apply_ite (ProbOracleComp.runWith _ · log)]) <;>
+              simp only [apply_ite (PMF.map _), ProbOracleComp.runWith_pure, PMF.pure_map, hfg]
+            split_ifs <;> grind
+          · simp only [hp, beq_false_of_ne hp, Bool.and_false, Bool.false_and, ↓reduceIte, hfg,
+              ProbOracleComp.runWith_pure, PMF.pure_map]
+      · simp only [f, hcan, ↓reduceIte, hfg, ProbOracleComp.runWith_pure, PMF.pure_map]
     · simp [ProbOracleComp.runWith_pure]
     · simp [ProbOracleComp.runWith_pure, BR93State.corruptStep]
-    · simp only [sampleExpKeyLaw]
-      cases fs.st.testCheck req with
+    · cases fs.st.testCheck req with
       | none => simp [ProbOracleComp.runWith_pure, hfg]
-      | some p =>
+      | some _ =>
         cases ideal
-        · simp [Bool.not_false, ProbOracleComp.runWith_pure]
-        · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        · simp [ProbOracleComp.runWith_pure]
+        · simp only [sampleExpKeyLaw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           split_ifs <;> simp [ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
             PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
 
@@ -555,7 +581,7 @@ private theorem forge_sign_comb_support (S : WordSignatureScheme) (sigBound : �
   rcases hEq with ⟨rfl, rfl, rfl⟩
   exact ⟨e, sig, rfl, rfl⟩
 
-private theorem forgeCombStep_inv (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+private theorem forgeCombStep_inv (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (sigBound : ℕ → ℕ → ℕ) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool)
     (forBob ideal : Bool)
     (hBnd : ∀ msg sig, sig ∈ (ProbComp.eval (S.sign (if forBob then skB else skA) msg)).support →
@@ -629,23 +655,25 @@ private theorem forgeCombStep_inv (F : PrimeOrderGroupFamily) (S : WordSignature
           · exact hOld
           · exact forge_log_extend (b := true) hOld rfl
       · exact hNoFg hm hfg
-    · cases hget : fs.st.alice[(decBR93FinishReq.decode req).sessionIdx]? with
-      | none => exact hNoFg (by simpa only [hget] using hm) hfg
-      | some sl =>
-        simp only [hget] at hm
-        rcases mem_support_map_runWith_ite (h := step) hm with ⟨_, hm⟩ | ⟨_, hm⟩
-        · rcases mem_support_map_runWith_ite (h := step) hm with ⟨hver, hm⟩ | ⟨_, hm⟩
-          · rcases mem_support_map_runWith_ite (h := step) hm with ⟨hfgB, hm⟩ | ⟨_, hm⟩
-            · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false,
-                beq_iff_eq] at hfgB hver
-              exact forge_inv_forged S pkA pkB
-                (fun b => encSignedDHAuthPayload (.respond pkA pkB b.share1 b.share2))
-                hOld hfgB.1 hm (by simpa only [hfgB.1, ↓reduceIte] using hlog) (fun b hb heq => by
-                  injection encSignedDHAuthPayload.injective heq with _ _ hs1 hs2
-                  exact hfgB.2 b hb ⟨hs1, hs2⟩) hver.2
-            · exact hNoFg hm rfl
+    · rcases mem_support_map_runWith_ite (h := step) hm with ⟨_, hm⟩ | ⟨_, hm⟩
+      · cases hget : fs.st.alice[(decBR93FinishReq.decode req).sessionIdx]? with
+        | none => exact hNoFg (by simpa only [hget] using hm) hfg
+        | some sl =>
+          simp only [hget] at hm
+          rcases mem_support_map_runWith_ite (h := step) hm with ⟨_, hm⟩ | ⟨_, hm⟩
+          · rcases mem_support_map_runWith_ite (h := step) hm with ⟨hver, hm⟩ | ⟨_, hm⟩
+            · rcases mem_support_map_runWith_ite (h := step) hm with ⟨hfgB, hm⟩ | ⟨_, hm⟩
+              · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false,
+                  beq_iff_eq] at hfgB hver
+                exact forge_inv_forged S pkA pkB
+                  (fun b => encSignedDHAuthPayload (.respond pkA pkB b.share1 b.share2))
+                  hOld hfgB.1 hm (by simpa only [hfgB.1, ↓reduceIte] using hlog) (fun b hb heq => by
+                    injection encSignedDHAuthPayload.injective heq with _ _ hs1 hs2
+                    exact hfgB.2 b hb ⟨hs1, hs2⟩) hver.2
+              · exact hNoFg hm rfl
+            · exact hNoFg hm hfg
           · exact hNoFg hm hfg
-        · exact hNoFg hm hfg
+      · exact hNoFg hm hfg
     · exact hNoFg hm rfl
     · exact hNoFg hm rfl
     · cases htc : fs.st.testCheck req with
@@ -664,16 +692,19 @@ private theorem forgeCombStep_inv (F : PrimeOrderGroupFamily) (S : WordSignature
 /-- Unified Hop 2 advantage bound: toggling `rejectForgeA` (`forBob = false`) or `rejectForgeB`
 (`forBob = true`, with `rejectForgeA = true`) changes `simBR93Game` by at most the EUF-CMA success
 probability of `signedDHToEUFCMA`. -/
-theorem advantage_simBR93Game_forge_le (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem advantage_simBR93Game_forge_le (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
     (adversary : BR93Adversary) (n : ℕ)
     (hsigBound : ∀ keys ∈ (ProbComp.eval (S.keyGen n)).support, ∀ msg sig,
       sig ∈ (ProbComp.eval (S.sign keys.2 msg)).support → sig.length ≤ sigBound n msg.length) :
     Game.advantage
       (simBR93Game F S (fun m => ProbComp.eval (setupComp m)) forBob false
-        (fun d => if ideal then some (sampleExpKeyLaw F n d) else none) adversary n)
+        (fun d => if ideal then some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d) else none)
+        adversary n)
       (simBR93Game F S (fun m => ProbComp.eval (setupComp m)) true forBob
-        (fun d => if ideal then some (sampleExpKeyLaw F n d) else none) adversary n) ≤
+        (fun d => if ideal then some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d) else none)
+        adversary n) ≤
       Game.succProbability (ProbComp.eval (S.eufCmaGame
         (signedDHToEUFCMA F S setupComp sigBound forBob ideal adversary) n)) := by
   have hEuf : ProbComp.eval
@@ -712,12 +743,15 @@ theorem advantage_simBR93Game_forge_le (F : PrimeOrderGroupFamily) (S : WordSign
       simp only [forgeBad, simBR93Challenger, Bool.false_or, Bool.false_and, Bool.not_false,
         Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hbf ⊢ <;> try rfl
     · split_ifs <;> first | rfl | grind
-    · cases hs : s.alice[(decBR93FinishReq.decode req).sessionIdx]? with
-      | none => rfl
-      | some _ =>
-        simp only [hs] at hbf
-        dsimp only
-        split_ifs <;> first | rfl | grind
+    · by_cases hcan : encBR93FinishReq (decBR93FinishReq.decode req) = req
+      · simp only [hcan, beq_iff_eq, ↓reduceIte] at hbf ⊢
+        cases hs : s.alice[(decBR93FinishReq.decode req).sessionIdx]? with
+        | none => rfl
+        | some _ =>
+          simp only [hs] at hbf
+          dsimp only
+          split_ifs <;> first | rfl | grind
+      · simp only [hcan, beq_iff_eq, ↓reduceIte]
   have hiub1S : ProbOracleComp.IdenticalUntilBad (hFlag true) hStop OracleComp.FlagBad :=
     ProbOracleComp.IdenticalUntilBad.of_flag (OracleComp.isFlagMonotone_withLatch _ _)
       (fun q s x hx => by
@@ -729,10 +763,11 @@ theorem advantage_simBR93Game_forge_le (F : PrimeOrderGroupFamily) (S : WordSign
   have hBind (rej : Bool) : (ProbOracleComp.runWith (hFlag rej)
       (adversary n []) ({}, false)).bind next = (ProbOracleComp.runWith (simBR93Challenger F S
       n d keysA.1 keysA.2 keysB.1 keysB.2 false (forBob || rej) (forBob && rej)
-      (if ideal then some (sampleExpKeyLaw F n d) else none)) (adversary n []) {}).map
+      (if ideal then some (sampleExpKeyLaw F.toPrimeOrderGroupFamily n d) else none))
+      (adversary n []) {}).map
       fun p => p.1 && !(p.2.corruptedAlice || p.2.corruptedBob) := by
     rw [← ProbOracleComp.runWith_withLatch_map_fst _
-      (fun s q _ _ => forgeBad S keysA.1 keysB.1 forBob s q) (adversary n []) {} false,
+      (fun s q _ _ => forgeBad F S d keysA.1 keysB.1 forBob s q) (adversary n []) {} false,
       PMF.map_comp, PMF.map]
     rfl
   have hInv0 : inv ({}, []) := ⟨fun _ h => by simp at h, by simp⟩

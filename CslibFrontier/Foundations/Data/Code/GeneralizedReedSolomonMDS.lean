@@ -9,14 +9,13 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonCode
 public import CslibFrontier.Foundations.Data.Code.ParityCheck
-public import CslibFrontier.Foundations.Data.Code.WeightedChecks
+import CslibFrontier.Foundations.Data.Code.WeightedChecks
 public import CslibFrontier.Foundations.Data.BitString.ZModSpace
 import CslibFrontier.Foundations.Data.Code.LinearCodeIOPP.ReedSolomonDual
 public import CslibFrontier.Foundations.Data.Matrix.TotallyRegular
 public import Mathlib.Data.Matrix.ColumnRowPartitioned
 import CslibFrontier.Foundations.Data.Code.RootGenerator
 import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusPolynomial
-import Mathlib.FieldTheory.Finite.Basic
 
 /-!
 # Generalized Reed–Solomon codes are MDS, and their duals are GRS codes
@@ -159,6 +158,31 @@ theorem orthogonal_generalizedReedSolomon (hk : k ≤ N) (hα : Function.Injecti
     field_simp [hw i, hv i]
   rw [hgrs, orthogonal_parityCheckCode, range_transpose_grsParityCheck]
 
+private theorem generalizedReedSolomon_neg :
+    generalizedReedSolomon α (-v) k = generalizedReedSolomon α v k := by
+  unfold generalizedReedSolomon
+  rw [show (LinearMap.pi fun i => (-v) i • (LinearMap.proj i : (Fin N → F) →ₗ[F] F)) =
+    -(LinearMap.pi fun i => v i • LinearMap.proj i) by
+      apply LinearMap.ext
+      intro x
+      funext i
+      simp only [LinearMap.pi_apply, LinearMap.smul_apply, Pi.neg_apply, LinearMap.neg_apply,
+        LinearMap.proj_apply, smul_eq_mul, neg_mul],
+    Submodule.map_neg]
+
+/-- Unit column multipliers recover the ordinary evaluation code. -/
+theorem generalizedReedSolomon_one :
+    generalizedReedSolomon α 1 k = reedSolomon α k := by
+  ext x
+  simp [mem_generalizedReedSolomon]
+
+private theorem orthogonal_reedSolomon_of_nodalWeight (hk : k ≤ N)
+    (hα : Function.Injective α) (hw : ∀ i, Lagrange.nodalWeight univ α i = -v i) :
+    Cslib.BitString.orthogonal (reedSolomon α k) = generalizedReedSolomon α v (N - k) := by
+  rw [← generalizedReedSolomon_one, orthogonal_generalizedReedSolomon (v := 1) hk hα
+    (fun _ => one_ne_zero), show (fun i => Lagrange.nodalWeight univ α i / (1 : Fin N → F) i) =
+      -v by funext i; simp [hw], generalizedReedSolomon_neg]
+
 -- Converting the target parity checks to evaluation form identifies the dual when its
 -- multipliers agree with the original ones up to a common sign.
 private theorem orthogonal_grsParityCheck_of_nodalWeight {u : Fin N → F}
@@ -175,15 +199,7 @@ private theorem orthogonal_grsParityCheck_of_nodalWeight {u : Fin N → F}
   rw [show N - (N - k) = k by omega, show (fun i => Lagrange.nodalWeight univ α i / u i) =
       -v from funext hWeight] at hParity
   rw [range_transpose_grsParityCheck, hParity]
-  unfold generalizedReedSolomon
-  rw [show (LinearMap.pi fun i => (-v) i • (LinearMap.proj i : (Fin N → F) →ₗ[F] F)) =
-    -(LinearMap.pi fun i => v i • LinearMap.proj i) by
-      apply LinearMap.ext
-      intro x
-      funext i
-      simp only [LinearMap.pi_apply, LinearMap.smul_apply, Pi.neg_apply, LinearMap.neg_apply,
-        LinearMap.proj_apply, smul_eq_mul, neg_mul],
-    Submodule.map_neg]
+  exact generalizedReedSolomon_neg.symm
 
 end Locators
 
@@ -228,6 +244,13 @@ private theorem nodalWeight_primitive (hN : N = Fintype.card F - 1) (hα : Funct
   rw [neg_one_mul, neg_mul_neg, ← pow_succ, Nat.sub_add_cancel hNpos, hN]
   exact FiniteField.pow_card_sub_one_eq_one _ (hα0 i)
 
+/-- Over all nonzero field elements the dual consists of evaluations of `X * m(X)`
+for `deg m < N - k` [GuruswamiRudraSudan2025, Exercise 5.10(3)]. -/
+theorem orthogonal_reedSolomon_primitive (hk : k ≤ N) (hN : N = Fintype.card F - 1)
+    (hα : Function.Injective α) (hα0 : ∀ i, α i ≠ 0) :
+    Cslib.BitString.orthogonal (reedSolomon α k) = generalizedReedSolomon α α (N - k) :=
+  orthogonal_reedSolomon_of_nodalWeight hk hα (nodalWeight_primitive hN hα hα0)
+
 /-- The dual of a primitive GRS code in Roth's parity-check convention has multipliers
 equal to the locators divided by the original multipliers [Roth2006], Example 5.1.
 Roth assumes `k < N`. This statement also covers `k ≥ N`, when the dual is zero. -/
@@ -270,6 +293,14 @@ private theorem nodalWeight_fullField (hN : N = Fintype.card F)
   rw [Lagrange.nodalWeight_eq_eval_derivative_nodal (mem_univ i), hNodal,
     derivative_sub, derivative_X, derivative_X_pow, Nat.cast_card_eq_zero F, C_0,
     zero_mul, zero_sub, eval_neg, eval_one, inv_neg, inv_one]
+
+/-- Evaluating at every element of a finite field interchanges dimensions `k` and
+`N - k` under duality [GuruswamiRudraSudan2025, Exercises 5.8 and 5.10(4)]. -/
+theorem orthogonal_reedSolomon_fullField (hk : k ≤ N) (hN : N = Fintype.card F)
+    (hα : Function.Injective α) :
+    Cslib.BitString.orthogonal (reedSolomon α k) = reedSolomon α (N - k) :=
+  (orthogonal_reedSolomon_of_nodalWeight (v := 1) hk hα
+    (nodalWeight_fullField hN hα)).trans generalizedReedSolomon_one
 
 /-- The dual of a normalized singly extended primitive GRS code is again normalized
 and singly extended [Roth2006], Problem 5.1. The locators enumerate the whole field,

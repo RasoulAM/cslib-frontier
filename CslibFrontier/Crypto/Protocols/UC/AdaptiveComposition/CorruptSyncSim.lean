@@ -136,7 +136,7 @@ theorem fst_mem_support_of_runFrom_liftAdaptiveNet {In₁ Out₁ NQ NR V : Type}
   | pure a =>
     change x ∈ (closeEval (pure (a, s))).support at hx
     supp_cases hx [Machine.closeEval_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   | query_bind q k ih =>
     obtain ⟨⟨r, s₁⟩, -, h⟩ := mem_support_runFrom_liftAdaptiveNet_bind hx
     exact OracleComp.mem_supportWith_bind_iff.mpr ⟨r, by simp, ih r s₁ h⟩

@@ -37,8 +37,8 @@ order, and the cursor of the root follows the shape grid.
 * `BinaryLane.ButterflyRoot.DecisionRoot.initial_bounded`,
   `BinaryLane.ButterflyRoot.DecisionRoot.prepareState_bounded`: the initial states of the root
   program and of the preparation are bounded when the memory, the base of the root's cursor and,
-  respectively, `W` or `W + 1` and the field growth fit (the preparation also needs its
-  configurations below `src` and a nonempty degree list).
+  respectively, the arc count and `W` or `W + 1` and the field growth fit (the preparation also
+  needs its configurations below `src`).
 * `BinaryLane.ButterflyRoot.DecisionRoot.base_fits`: the base of the root's cursor fits when the
   table bound of the iteration does.
 * `BinaryLane.ButterflyRoot.DecisionRoot.program_exec`: on every charged bit string, `program`
@@ -129,33 +129,27 @@ private theorem append_le {m n M : ℕ} {a : Fin m → ℕ} {b : Fin n → ℕ} 
     (high : ∀ i, b i ≤ M) : ∀ i, Fin.append a b i ≤ M :=
   Fin.addCases (fun i => by simpa using low i) fun i => by simpa using high i
 
-/-- The initial state of the root program is bounded when the base of the root's cursor, `W` and
-the memory fit: each register is an address below that base, a count or a constant below it, or
-`W`. -/
-theorem initial_bounded {R port suffix j w : ℕ} {js : List ℕ} {shapes g W : ℕ} {mem : ℕ → ℕ}
-    (room : Fits w (cursor R (laneBits port suffix (j :: js)) j shapes g W).base)
+/-- The initial state of the root program is bounded when the base of the root's cursor, the arc
+count `2 ^ shrinkBits j tail` of its shrinking step, `W` and the memory fit: each register is an
+address below that base, a count or a constant below that base or the arc count, or `W`. -/
+theorem initial_bounded {R h j tail w : ℕ} {shapes g W : ℕ} {mem : ℕ → ℕ}
+    (room : Fits w (cursor R h j shapes g W).base) (arcs : Fits w (2 ^ shrinkBits j tail))
     (width : Fits w W) (fit : ∀ a, Fits w (mem a)) :
-    (initial R (laneBits port suffix (j :: js)) j (laneBits port suffix js) shapes W
-      mem).Bounded w := by
-  suffices le : ∀ a, (initial R (laneBits port suffix (j :: js)) j (laneBits port suffix js)
-      shapes W mem).regs a ≤ max (cursor R (laneBits port suffix (j :: js)) j shapes g W).base
-        W from
-    ⟨fun a => Fits.of_le (max_lt_iff.mpr ⟨room, width⟩) (le a), fit⟩
-  have lanes : 2 * 2 ^ j + 1 + j + tagBits (2 ^ j) ≤ laneBits port suffix (j :: js) := by
-    simp only [laneBits]
-    omega
-  have tags : 2 ^ tagBits (2 ^ j) ≤ 2 ^ laneBits port suffix (j :: js) :=
+    (initial R h j tail shapes W mem).Bounded w := by
+  suffices le : ∀ a, (initial R h j tail shapes W mem).regs a ≤
+      max (max (cursor R h j shapes g W).base W) (2 ^ shrinkBits j tail) from
+    ⟨fun a => Fits.of_le (max_lt_iff.mpr ⟨max_lt_iff.mpr ⟨room, width⟩, arcs⟩) (le a), fit⟩
+  have bits : shrinkBits j tail = (2 * 2 ^ j + 1) + (j + (tagBits (2 ^ j) + tail)) := rfl
+  have tags : 2 ^ tagBits (2 ^ j) ≤ 2 ^ shrinkBits j tail :=
     Nat.pow_le_pow_right (by norm_num) (by omega)
-  have lanes' : shrinkBits j (laneBits port suffix js) = laneBits port suffix (j :: js) := rfl
+  have count : shrinkBits j tail < 2 ^ shrinkBits j tail := Nat.lt_two_pow_self
+  have degree : 2 ^ j ≤ 2 ^ shrinkBits j tail := Nat.pow_le_pow_right (by norm_num) (by omega)
   dsimp only [initial, rootInitial, ForbiddenRows.NativeNextLabels.routeRegs,
     ForbiddenRows.NativeNextLabels.initial]
   refine banks_le ?shape (banks_le ?_ (banks_le ?_ fun i =>
     banks_le (r := 10) (s := 17 + 23) ?_ (banks_le ?_ ?_) i))
   case shape =>
-    have one : 1 ≤ (cursor R (laneBits port suffix (j :: js)) j shapes g W).base := by
-      simp only [cursor, entryCursor, ForbiddenRows.NativeNextLabels.frontier,
-        ForbiddenRows.NativeNextLabels.scratchBase]
-      omega
+    have one : 1 ≤ 2 ^ shrinkBits j tail := Nat.one_le_two_pow
     intro i
     fin_cases i <;> simp [NativeShapeGrid.initial, LayoutExpression.Row.initial, Fin.append,
       Fin.addCases, shapes_le_cursor, le_max_iff, one]
@@ -165,22 +159,24 @@ theorem initial_bounded {R port suffix j w : ℕ} {js : List ℕ} {shapes g W : 
       ForbiddenRows.NativeNextLabels.coloring, ForbiddenRows.NativeNextLabels.output,
       ForbiddenRows.NativeNextLabels.scratchBase, ForbiddenRows.NativeNextLabels.labelBase,
       NativeChildGraph.rawGraph, widthBase, rootBase, cursor, entryCursor,
-      ForbiddenRows.NativeNextLabels.frontier, lanes', Fintype.card_sum, Fintype.card_fin,
+      ForbiddenRows.NativeNextLabels.frontier, Fintype.card_sum, Fintype.card_fin,
       Fin.forall_fin_succ, IsEmpty.forall_iff, Matrix.cons_val_zero, Matrix.cons_val_succ,
       and_true]
   all_goals
-    generalize laneBits port suffix (j :: js) = h at lanes tags ⊢
+    generalize 2 ^ shrinkBits j tail = A at tags count degree ⊢
+    generalize shrinkBits j tail = S at bits count ⊢
   all_goals
-    have arcs : 2 ^ h ≤ h * 2 ^ j * 2 ^ h :=
-      Nat.le_mul_of_pos_left _ (Nat.mul_pos (by omega) (by positivity))
-    have darts : 2 ^ j ≤ h * 2 ^ j := Nat.le_mul_of_pos_left _ (by omega)
+    have lanes : 2 ^ h ≤ max (h * 2 ^ j * 2 ^ h) 1 := by
+      rcases Nat.eq_zero_or_pos h with rfl | pos
+      · simp
+      · exact le_max_of_le_left (Nat.le_mul_of_pos_left _ (Nat.mul_pos pos (by positivity)))
     omega
 
 /-- The initial state of the preparation at `stateAt` is bounded when the base of the root's
-cursor, `W + 1`, the field growth and the memory fit, the packing configurations end at or below
-`src`, and the degree list is nonempty: each register is an address below that base, a size of
-the iteration's arrays, or at most `W + 1` or the field growth. -/
-theorem prepareState_bounded (ne : T.degrees ≠ []) {i t : Params} {extra cfg src r k W w : ℕ}
+cursor, `W + 1`, the field growth and the memory fit and the packing configurations end at or
+below `src`: each register is an address below that base, a size of the iteration's arrays, or at
+most `W + 1` or the field growth. -/
+theorem prepareState_bounded {i t : Params} {extra cfg src r k W w : ℕ}
     {mem : ℕ → ℕ} (configuration : cfg + 28 * (k + 1) ≤ src)
     (width : Fits w (W + 1)) (growth : Fits w T.fieldGrowth)
     (base : Fits w (stateAt T i t src r (k + 1) W).cursor.base) (fit : ∀ a, Fits w (mem a)) :
@@ -191,7 +187,7 @@ theorem prepareState_bounded (ne : T.degrees ≠ []) {i t : Params} {extra cfg s
     ⟨fun a => Fits.of_le (max_lt_iff.mpr ⟨base, max_lt_iff.mpr ⟨width, growth⟩⟩) (le a), fit⟩
   have clog : Nat.clog 2 (T.fieldGrowth + 1) ≤ T.fieldGrowth :=
     Nat.clog_le_of_le_pow Nat.lt_two_pow_self
-  have two := T.inputLanes_two_le ne r (k + 1) (Nat.succ_pos k)
+  have two := T.depth_le_inputLanes r (k + 1)
   have lanes : laneBits T.port 0 T.degrees ≤ T.inputLanes r (k + 1) := by
     rw [T.inputLanes_eq]
     nlinarith
@@ -204,7 +200,7 @@ theorem prepareState_bounded (ne : T.degrees ≠ []) {i t : Params} {extra cfg s
     (Nat.le_of_dvd (Nat.two_pow_pos _)
       (Dvd.intro_left _ ((T.positions_eq 1 0).symm.trans (one_mul _)))).trans block
   have copies : 1 ≤ T.inputLanes r (k + 1) * 2 ^ T.inputLanes r k :=
-    Nat.one_le_iff_ne_zero.mpr (by positivity)
+    Nat.mul_pos (by omega) (Nat.two_pow_pos _)
   have guesses : guessRows T.port 0 T.degrees 1 * 8 ≤
       guessSize T r (k + 1) (T.inputLanes r (k + 1)) := by
     have scale := guessRows_scale T.port (T.inputLanes r k) (T.inputLanes r (k + 1)) T.degrees 1
@@ -275,7 +271,14 @@ private theorem root_exec (ne : T.degrees ≠ []) (r k W w g shapes : ℕ)
       obtain ⟨y, run, started, kept⟩ := exec S port (T.inputLanes r k) j js
         (T.inputLanes_two_le ne r (k + 1) (Nat.zero_lt_succ k)) N W shapes g w mem widths grid
         guesses room
-      exact ⟨y, run, started, kept, run.bounded (initial_bounded room width fit)⟩
+      have arcs : 2 ^ h ≤ (cursor S.resolution h j shapes g W).base := by
+        have pos : 0 < h := Nat.zero_lt_two.trans_le (T.inputLanes_two_le ne r (k + 1) k.succ_pos)
+        have := Nat.le_mul_of_pos_left (2 ^ h) (Nat.mul_pos pos (Nat.two_pow_pos j))
+        simp only [cursor, entryCursor, rootBase, ForbiddenRows.NativeNextLabels.frontier,
+          ForbiddenRows.NativeNextLabels.scratchBase, ForbiddenRows.NativeNextLabels.labelBase,
+          NativeChildGraph.rawGraph]
+        omega
+      exact ⟨y, run, started, kept, run.bounded (initial_bounded room (room.of_le arcs) width fit)⟩
 
 variable [CommSemiring K] [DecidableEq D]
 
@@ -354,7 +357,7 @@ theorem program_exec (v : T.Valid) (e : D ≃ Fin (Fintype.card D)) {i t : Param
   obtain ⟨z, chargedRun, verdict, chargedFrame, retained⟩ :=
     charged_exec_retained T v e machine decision s.cursor s.shapes w s.shapes s.raw s.address
       cfg src tape p.mem (prepRun.bounded
-        (prepareState_bounded T v.degrees_ne_nil configuration
+        (prepareState_bounded T configuration
         (seed.of_le ((Nat.le_succ _).trans stage)) (seed.of_le ((Nat.le_succ _).trans growth)) base
         rootFit.2)).2
       (seed.of_le (Nat.one_le_iff_ne_zero.mpr (by positivity))) pack

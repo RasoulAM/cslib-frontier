@@ -43,10 +43,12 @@ import Mathlib.Tactic.Ring
 This module implements intermediate conditional wire-evaluator SAT-to-lower-bound bridges
 (after [Williams2014], July 31, 2012 full version, Section 3, Theorem 3.2, pp. 8, 13, and
 Section 5) for constant-depth majority (`Unbounded.extSignature` under `majority`, reusing
-`HasSuperpolyMajDepthSATDecider` from `HofmeisterCompiler`) and binary-encoded integer-weight
-threshold (`IntThreshold.signature`, reusing `HasSuperpolyIntThrDepthSATDecider`) circuits.
-Discharging the assumed superpolynomial-savings `TC⁰`-SAT hypotheses remains open; no unconditional
-`TC⁰` lower bound or `register_result` entry is claimed.
+`HasForallPolySavingsMajDepthSATDecider` from `HofmeisterCompiler`) and binary-encoded
+integer-weight threshold (`IntThreshold.signature`, reusing
+`HasForallPolySavingsIntThrDepthSATDecider`) circuits. Taking the weaker `(a, k)`-dependent
+`O(2 ^ n / (n + 1) ^ k)` hypotheses (implied by the `k`-uniform `HasSuperpolySavings*` predicates)
+makes the conditional lower-bound transfers strictly stronger. Discharging the assumed `TC⁰`-SAT
+hypotheses remains open; no unconditional `TC⁰` lower bound or `register_result` entry is claimed.
 
 1. **Gate-consistency + UNSAT verifier (`verifyUnsatDeMorganExt`)**: composes
    `AlgorithmsToLowerBounds.verifyDeMorganExt` with `AlgorithmsToLowerBounds.extractOutput0Ext` via
@@ -59,7 +61,7 @@ Discharging the assumed superpolynomial-savings `TC⁰`-SAT hypotheses remains o
    (`exists_mem_NEXP_notMem_TC0_of_extMajSAT`, `exists_mem_ENP_notMem_TC0_of_extMajSAT`).
 3. **Pullback from constant-depth `IntThreshold`-SAT**: pulls back directly through the
    depth-preserving gate embedding `extToIntThresholdSigma` (`Hofmeister.Encoding`) via
-   `lift_superpoly_savings_via_polytime` (without invoking Hofmeister weight reduction), yielding
+   `lift_forall_poly_savings_via_polytime` (without invoking Hofmeister weight reduction), yielding
    `exists_mem_NEXP_notMem_TC0_of_superpoly_intThrSAT` and
    `exists_mem_ENP_notMem_TC0_of_superpoly_intThrSAT`.
 
@@ -67,12 +69,12 @@ Discharging the assumed superpolynomial-savings `TC⁰`-SAT hypotheses remains o
 
 * `Cslib.Circuits.Boolean.WeightedThreshold.exists_mem_NEXP_notMem_TC0_of_extMajSAT`,
   `Cslib.Circuits.Boolean.WeightedThreshold.exists_mem_ENP_notMem_TC0_of_extMajSAT`:
-  conditional wire-evaluator bridges from `∀ d, HasSuperpolyMajDepthSATDecider d` to `NEXP ⊄ TC⁰`
-  and `E^NP ⊄ TC⁰`.
+  conditional wire-evaluator bridges from `∀ d, HasForallPolySavingsMajDepthSATDecider d` to
+  `NEXP ⊄ TC⁰` and `E^NP ⊄ TC⁰`.
 * `Cslib.Circuits.Boolean.WeightedThreshold.exists_mem_NEXP_notMem_TC0_of_superpoly_intThrSAT`,
   `Cslib.Circuits.Boolean.WeightedThreshold.exists_mem_ENP_notMem_TC0_of_superpoly_intThrSAT`:
-  conditional pullback corollaries from `∀ d, HasSuperpolyIntThrDepthSATDecider d` to `NEXP ⊄ TC⁰`
-  and `E^NP ⊄ TC⁰`.
+  conditional pullback corollaries from `∀ d, HasForallPolySavingsIntThrDepthSATDecider d` to
+  `NEXP ⊄ TC⁰` and `E^NP ⊄ TC⁰`.
 
 ## References
 
@@ -260,7 +262,7 @@ private theorem computableInPolyTime_padTc0VerifyCircuit (dE : ℕ) {q r : List 
   Unbounded.computableInPolyTime_padTo (fun p => le_max_right p.1.length (q p.1))
     (computableInPolyTime_tc0VerifyCircuit dE D s hq hr hs hD) (by polytime)
 
-/-! ### 2. `NTIME(2^n / (n + 1)^k)` simulation from `HasSuperpolyMajDepthSATDecider` -/
+/-! ### 2. `NTIME(2^n / (n + 1)^k)` simulation from `HasForallPolySavingsMajDepthSATDecider` -/
 
 private theorem two_pow_div_quasilinear_le {c s k_t n m : ℕ}
     (hnm : n ≤ m) (hm : m ≤ n + c * Nat.log 2 (n + 2) + s) :
@@ -289,7 +291,7 @@ private theorem two_pow_div_quasilinear_le {c s k_t n m : ℕ}
       _ = (n + 1) ^ k_t * (2 ^ (s + c) * (2 ^ n / (n + 1) ^ k_t) + 2 ^ (s + c)) := by ring)
 
 private theorem mem_NTIME_two_pow_div_pow_of_unsat
-    (hSAT : ∀ d : ℕ, HasSuperpolyMajDepthSATDecider d) (k_t d_max c_ql s_ql : ℕ)
+    (hSAT : ∀ d : ℕ, HasForallPolySavingsMajDepthSATDecider d) (k_t d_max c_ql s_ql : ℕ)
     {H : Set (List Bool)} {ℓ : List Bool → ℕ}
     {g : List Bool × List Bool → Σ n, Circuit Unbounded.extSignature n 1}
     (hℓ_pt : ComputableInPolyTime ℓ encBits encUnary)
@@ -452,7 +454,7 @@ private theorem mem_iff_exists_padTc0VerifyCircuit_unsat
         ((CookLevin.Quasilinear.satisfiable_toCNF_iff_formula R (hD_eval x)).1 ⟨_, hW_cnf⟩)
 
 private theorem mem_NTIME_two_pow_div_pow_of_polyWitness
-    (hSAT : ∀ d : ℕ, HasSuperpolyMajDepthSATDecider d) (k_t : ℕ)
+    (hSAT : ∀ d : ℕ, HasForallPolySavingsMajDepthSATDecider d) (k_t : ℕ)
     (hEval_tc0 : circuitEvalLanguage ∈ TC0)
     {H : Set (List Bool)} (R : CookLevin.Quasilinear.PolySuccinctReduction H)
     {cW kW : ℕ}
@@ -498,12 +500,13 @@ private theorem mem_NTIME_two_pow_div_pow_of_polyWitness
 /-! ### 3. `NEXP ⊄ TC⁰` and `E^NP ⊄ TC⁰` from constant-depth `majority` / `IntThreshold`-SAT -/
 
 /-- **Conditional `TC⁰` lower-bound transfer for `NEXP`** (wire-evaluator SAT-to-lower-bound step
-after [Williams2014], July 31, 2012 full version, Section 3, Theorem 3.2, pp. 8, 13): assuming a
-superpolynomial-savings exact SAT algorithm across all constant majority depths
-(`∀ d, HasSuperpolyMajDepthSATDecider d`, which remains open), `NEXP ⊄ TC⁰`. No unconditional
-`TC⁰` separation is claimed. -/
+after [Williams2014], July 31, 2012 full version, Section 3, Theorem 3.2, pp. 8, 13): assuming an
+`(a, k)`-dependent `O(2 ^ n / (n + 1) ^ k)` exact SAT algorithm family across all constant majority
+depths (`∀ d, HasForallPolySavingsMajDepthSATDecider d`, strictly weaker than `k`-uniform
+`HasSuperpolySavingsMajDepthSATDecider`, and still open), `NEXP ⊄ TC⁰`. No unconditional `TC⁰`
+separation is claimed. -/
 theorem exists_mem_NEXP_notMem_TC0_of_extMajSAT
-    (hSAT : ∀ d : ℕ, HasSuperpolyMajDepthSATDecider d) :
+    (hSAT : ∀ d : ℕ, HasForallPolySavingsMajDepthSATDecider d) :
     ∃ L : Language Bool, (L : Set (List Bool)) ∈ NEXP encBits ∧ L ∉ TC0 := by
   by_contra h
   push Not at h
@@ -519,10 +522,11 @@ theorem exists_mem_NEXP_notMem_TC0_of_extMajSAT
 
 /-- **Conditional `TC⁰` lower-bound transfer for `E^NP`** (wire-evaluator SAT-to-lower-bound step
 after [Williams2014], July 31, 2012 full version, Section 3, Theorem 3.2, pp. 8, 13, and Section 5):
-assuming `∀ d, HasSuperpolyMajDepthSATDecider d` (which remains open), `E^NP ⊄ TC⁰`. No
-unconditional `TC⁰` separation is claimed. -/
+assuming `∀ d, HasForallPolySavingsMajDepthSATDecider d` (strictly weaker than `k`-uniform
+`HasSuperpolySavingsMajDepthSATDecider`, and still open), `E^NP ⊄ TC⁰`. No unconditional `TC⁰`
+separation is claimed. -/
 theorem exists_mem_ENP_notMem_TC0_of_extMajSAT
-    (hSAT : ∀ d : ℕ, HasSuperpolyMajDepthSATDecider d) :
+    (hSAT : ∀ d : ℕ, HasForallPolySavingsMajDepthSATDecider d) :
     ∃ L : Language Bool, (L : Set (List Bool)) ∈ ENP encBits ∧ L ∉ TC0 := by
   classical
   by_contra h
@@ -568,12 +572,12 @@ theorem exists_mem_ENP_notMem_TC0_of_extMajSAT
   simp only [single_apply, Language.slice, happ, decide_eq_true_eq]
   exact R.delimit_append_mem_witnessLanguage_iff x bv
 
-private theorem hasSuperpolyMajDepthSAT_of_intThrDepthSAT (d : ℕ)
-    (hSAT : HasSuperpolyIntThrDepthSATDecider (2 * (d + 1))) :
-    HasSuperpolyMajDepthSATDecider d :=
+private theorem hasForallPolySavingsMajDepthSAT_of_intThrDepthSAT (d : ℕ)
+    (hSAT : HasForallPolySavingsIntThrDepthSATDecider (2 * (d + 1))) :
+    HasForallPolySavingsMajDepthSATDecider d :=
   fun a k => by
     obtain ⟨n₀, alg, T, S, hO, hSpec, M, hT⟩ :=
-      lift_superpoly_savings_via_polytime
+      lift_forall_poly_savings_via_polytime
         (encG := encBool) (sizeA := Sigma.fst) (sizeB := Sigma.fst)
         (P := fun c : Σ n, Circuit Unbounded.extSignature n 1 =>
           c.snd.depthWith majorityCost ≤ d ∧ c.snd.depth ≤ 2 * (d + 1))
@@ -594,27 +598,29 @@ private theorem hasSuperpolyMajDepthSAT_of_intThrDepthSAT (d : ℕ)
 
 /-- **Conditional `TC⁰` lower-bound transfer for `NEXP` from `IntThreshold`-SAT** (pullback
 corollary of `exists_mem_NEXP_notMem_TC0_of_extMajSAT` via the depth-preserving gate embedding
-`extToIntThresholdSigma` and `lift_superpoly_savings_via_polytime`, without invoking Hofmeister
+`extToIntThresholdSigma` and `lift_forall_poly_savings_via_polytime`, without invoking Hofmeister
 weight reduction; after [Williams2014], July 31, 2012 full version, Section 3, Theorem 3.2,
-pp. 8, 13): assuming `∀ d, HasSuperpolyIntThrDepthSATDecider d` (which remains open), `NEXP ⊄ TC⁰`.
-No unconditional `TC⁰` separation is claimed. -/
+pp. 8, 13): assuming `∀ d, HasForallPolySavingsIntThrDepthSATDecider d` (strictly weaker than
+`k`-uniform `HasSuperpolySavingsIntThrDepthSATDecider`, and still open), `NEXP ⊄ TC⁰`. No
+unconditional `TC⁰` separation is claimed. -/
 theorem exists_mem_NEXP_notMem_TC0_of_superpoly_intThrSAT
-    (hSAT : ∀ d : ℕ, HasSuperpolyIntThrDepthSATDecider d) :
+    (hSAT : ∀ d : ℕ, HasForallPolySavingsIntThrDepthSATDecider d) :
     ∃ L : Language Bool, (L : Set (List Bool)) ∈ NEXP encBits ∧ L ∉ TC0 :=
   exists_mem_NEXP_notMem_TC0_of_extMajSAT fun d =>
-    hasSuperpolyMajDepthSAT_of_intThrDepthSAT d (hSAT (2 * (d + 1)))
+    hasForallPolySavingsMajDepthSAT_of_intThrDepthSAT d (hSAT (2 * (d + 1)))
 
 /-- **Conditional `TC⁰` lower-bound transfer for `E^NP` from `IntThreshold`-SAT** (pullback
 corollary of `exists_mem_ENP_notMem_TC0_of_extMajSAT` via the depth-preserving gate embedding
-`extToIntThresholdSigma` and `lift_superpoly_savings_via_polytime`, without invoking Hofmeister
+`extToIntThresholdSigma` and `lift_forall_poly_savings_via_polytime`, without invoking Hofmeister
 weight reduction; after [Williams2014], July 31, 2012 full version, Section 3, Theorem 3.2,
-pp. 8, 13, and Section 5): assuming `∀ d, HasSuperpolyIntThrDepthSATDecider d` (which remains open),
-`E^NP ⊄ TC⁰`. No unconditional `TC⁰` separation is claimed. -/
+pp. 8, 13, and Section 5): assuming `∀ d, HasForallPolySavingsIntThrDepthSATDecider d` (strictly
+weaker than `k`-uniform `HasSuperpolySavingsIntThrDepthSATDecider`, and still open), `E^NP ⊄ TC⁰`.
+No unconditional `TC⁰` separation is claimed. -/
 theorem exists_mem_ENP_notMem_TC0_of_superpoly_intThrSAT
-    (hSAT : ∀ d : ℕ, HasSuperpolyIntThrDepthSATDecider d) :
+    (hSAT : ∀ d : ℕ, HasForallPolySavingsIntThrDepthSATDecider d) :
     ∃ L : Language Bool, (L : Set (List Bool)) ∈ ENP encBits ∧ L ∉ TC0 :=
   exists_mem_ENP_notMem_TC0_of_extMajSAT fun d =>
-    hasSuperpolyMajDepthSAT_of_intThrDepthSAT d (hSAT (2 * (d + 1)))
+    hasForallPolySavingsMajDepthSAT_of_intThrDepthSAT d (hSAT (2 * (d + 1)))
 
 /-! ### 4. Inline boundary witnesses for `verifyUnsatDeMorganExt` -/
 

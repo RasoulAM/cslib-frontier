@@ -53,7 +53,8 @@ the related-key dual-PRF indistinguishability assumption stated via `Game.Indist
 
 ## Defensive Counterexample (Equal-Pad Failure)
 
-When the RFC 2104 pad-distinctness requirement (`ipad ≠ opad`) is omitted (`ipad n = opad n`),
+When the FIPS 198-1 Section 2.3 pad-distinctness requirement (`ipad ≠ opad`) is omitted
+(`ipad n = opad n`),
 the two derived NMAC keys collapse (`hmacInnerKey = hmacOuterKey`), and the explicit 2-query
 uniform strict oracle-PPT distinguisher `hmacEqualPadDistinguisher` achieves exact distinguishing
 advantage `1 - 1 / 2 ^ n` (`advantage_hmacEqualPadDistinguisher_eq`), refuting related-key
@@ -110,14 +111,16 @@ open scoped ENNReal NNReal
   query.length == n + 1
 
 /-- Related-key dual-PRF oracle for the compression function `F` under pads `(ipad, opad)` and
-single key `key`: on `false :: x` with `x.length = n` return `F x (K0 ⊕ ipad)`, on `true :: x`
-with `x.length = n` return `F x (K0 ⊕ opad)`, and on malformed words return `[]`. -/
+single block-fitting key `key`: on `false :: x` with `x.length = n` and `key.length ≤ width n`
+return `F x (K0 ⊕ ipad)`, on `true :: x` with `x.length = n` and `key.length ≤ width n` return
+`F x (K0 ⊕ opad)`, and on malformed queries or overlong keys return `[]`. -/
 @[expose] def hmacDualRKOracle (width : ℕ → ℕ) (ipad opad : ℕ → List Bool)
     (F : List Bool → List Bool → List Bool) (n : ℕ) (key query : List Bool) : List Bool :=
   match query with
   | b :: x =>
-    if x.length == n then
-      F x (if b then hmacOuterBlock width opad n key else hmacInnerBlock width ipad n key)
+    if x.length == n && decide (key.length ≤ width n) then
+      let paddedKey := key ++ List.replicate (width n - key.length) false
+      F x (paddedKey.zipWith xor (if b then opad n else ipad n))
     else []
   | [] => []
 
@@ -129,21 +132,21 @@ with `x.length = n` return `F x (K0 ⊕ opad)`, and on malformed words return `[
   let key ← BitString.sampleList n
   (B n []).run fun req => pure (hmacDualRKOracle width ipad opad F n key req.2)
 
-/-- Simplification of `hmacDualRKOracle` on `(false :: iv n)`. -/
+/-- Simplification of `hmacDualRKOracle` on `(false :: x)` for a block-fitting key. -/
 @[simp, scoped grind =] theorem hmacDualRKOracle_false {width : ℕ → ℕ}
     {ipad opad : ℕ → List Bool} {F : List Bool → List Bool → List Bool} {n : ℕ}
-    {key x : List Bool} (hx : x.length = n) :
+    {key x : List Bool} (hx : x.length = n) (hk : key.length ≤ width n) :
     hmacDualRKOracle width ipad opad F n key (false :: x) =
-      F x (hmacInnerBlock width ipad n key) := by
-  simp [hmacDualRKOracle, hx]
+      F x ((key ++ List.replicate (width n - key.length) false).zipWith xor (ipad n)) := by
+  simp [hmacDualRKOracle, hx, hk]
 
-/-- Simplification of `hmacDualRKOracle` on `(true :: iv n)`. -/
+/-- Simplification of `hmacDualRKOracle` on `(true :: x)` for a block-fitting key. -/
 @[simp, scoped grind =] theorem hmacDualRKOracle_true {width : ℕ → ℕ}
     {ipad opad : ℕ → List Bool} {F : List Bool → List Bool → List Bool} {n : ℕ}
-    {key x : List Bool} (hx : x.length = n) :
+    {key x : List Bool} (hx : x.length = n) (hk : key.length ≤ width n) :
     hmacDualRKOracle width ipad opad F n key (true :: x) =
-      F x (hmacOuterBlock width opad n key) := by
-  simp [hmacDualRKOracle, hx]
+      F x ((key ++ List.replicate (width n - key.length) false).zipWith xor (opad n)) := by
+  simp [hmacDualRKOracle, hx, hk]
 
 /-! ### 2. Explicit 2-Query Certified Uniform Reduction `hmacToDualRK` -/
 
@@ -240,7 +243,7 @@ theorem eval_hmacDualRKRealGame_hmacToDualRK {width ℓ : ℕ → ℕ} {iv ipad 
     {F : List Bool → List Bool → List Bool}
     (hLen : ∀ state block,
       block.length = width state.length → (F state block).length = state.length)
-    (A : OracleDistinguisher) {n : ℕ} (hPos : 0 < width n) (hFits : n ≤ width n)
+    (A : OracleDistinguisher) {n : ℕ} (hFits : n ≤ width n)
     (hiv : (iv n).length = n) (hipad : (ipad n).length = width n)
     (hopad : (opad n).length = width n) :
     ProbComp.eval (hmacDualRKRealGame width ipad opad F (hmacToDualRK width ℓ iv F A) n) =
@@ -250,19 +253,26 @@ theorem eval_hmacDualRKRealGame_hmacToDualRK {width ℓ : ℕ → ℕ} {iv ipad 
   refine PMF.bind_congr_on_support _ _ _ fun key hkey => ?_
   have hkLen : key.length = n := BitString.length_of_mem_support_uniformList hkey
   have hkFits : key.length ≤ width n := hkLen.trans_le hFits
-  have hInLen : (F (iv n) (hmacInnerBlock width ipad n key)).length = n :=
-    length_hmacInnerKey hLen hiv hkFits hipad
-  have hOutLen : (F (iv n) (hmacOuterBlock width opad n key)).length = n :=
-    length_hmacOuterKey hLen hiv hkFits hopad
+  have hInEq :
+      F (iv n) ((key ++ List.replicate (width n - key.length) false).zipWith xor (ipad n)) =
+        hmacInnerKey width iv ipad F n key := by
+    simp [hmacInnerKey, hmacInnerBlock, hmacPadKey_of_le hkFits]
+  have hOutEq :
+      F (iv n) ((key ++ List.replicate (width n - key.length) false).zipWith xor (opad n)) =
+        hmacOuterKey width iv opad F n key := by
+    simp [hmacOuterKey, hmacOuterBlock, hmacPadKey_of_le hkFits]
+  have hInLen : (hmacInnerKey width iv ipad F n key).length = n :=
+    length_hmacInnerKey hLen hiv hipad key
+  have hOutLen : (hmacOuterKey width iv opad F n key).length = n :=
+    length_hmacOuterKey hLen hiv hopad key
   simp only [ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query,
-    hmacDualRKOracle_false hiv, hmacDualRKOracle_true hiv, map_pure, pure_bind,
-    List.take_of_length_le hInLen.le, List.take_of_length_le hOutLen.le]
+    hmacDualRKOracle_false hiv hkFits, hmacDualRKOracle_true hiv hkFits, hInEq, hOutEq,
+    map_pure, pure_bind, List.take_of_length_le hInLen.le, List.take_of_length_le hOutLen.le]
   rw [eval_run_simulate_pure]
   congr 2
   funext req
   by_cases hv : PRF.boundedBlockWordValid width ℓ n req.2 = true
-  · simp only [hv, ↓reduceIte,
-      hmacWord_eq_nmac hLen hPos hFits hiv hkFits hipad hopad req.2, hmacInnerKey, hmacOuterKey]
+  · simp only [hv, ↓reduceIte, hmacWord_eq_nmac hLen hFits hiv hipad hopad req.2]
   · simp [hv]
 
 private lemma run_interpret_simulate_pure {α : Type} (f : Unit × List Bool → List Bool)
@@ -365,7 +375,7 @@ theorem advantage_hmac_le_rk_add_nmac {width ℓ : ℕ → ℕ} {iv ipad opad : 
     {F : List Bool → List Bool → List Bool}
     (hLen : ∀ state block,
       block.length = width state.length → (F state block).length = state.length)
-    (A : OracleDistinguisher) {n : ℕ} (hPos : 0 < width n) (hFits : n ≤ width n)
+    (A : OracleDistinguisher) {n : ℕ} (hFits : n ≤ width n)
     (hiv : (iv n).length = n) (hipad : (ipad n).length = width n)
     (hopad : (opad n).length = width n) :
     let valid := PRF.boundedBlockWordValid width ℓ
@@ -378,7 +388,7 @@ theorem advantage_hmac_le_rk_add_nmac {width ℓ : ℕ → ℕ} {iv ipad opad : 
           (ProbComp.eval (PRF.hashThenPRFWordRealGame id valid (PRF.nmacDigest width F) F A n))
           ((ProbComp.eval (PRF.hashThenPRFWordIdealRun id valid A (n, []))).map Prod.fst) := by
   intro valid B
-  rw [eval_hmacDualRKRealGame_hmacToDualRK hLen A hPos hFits hiv hipad hopad,
+  rw [eval_hmacDualRKRealGame_hmacToDualRK hLen A hFits hiv hipad hopad,
     eval_hmacDualRKIdealGame_hmacToDualRK width ℓ iv F A hiv]
   exact Game.advantage_triangle _ _ _
 
@@ -392,7 +402,7 @@ theorem advantage_hmac_le {width ℓ Q : ℕ → ℕ} {iv ipad opad : ℕ → Li
     (hLen : ∀ state block,
       block.length = width state.length → (F state block).length = state.length)
     (A : OracleDistinguisher) {n : ℕ} (hQ : (A n []).IsQueryBounded (Q n))
-    (hPos : 0 < width n) (hFits : n ≤ width n) (hiv : (iv n).length = n)
+    (hFits : n ≤ width n) (hiv : (iv n).length = n)
     (hipad : (ipad n).length = width n) (hopad : (opad n).length = width n) :
     let valid := PRF.boundedBlockWordValid width ℓ
     let rkAdv := hmacToDualRK width ℓ iv F A
@@ -410,7 +420,7 @@ theorem advantage_hmac_le {width ℓ Q : ℕ → ℕ} {iv ipad opad : ℕ → Li
                 (ProbComp.eval (prfIdealGame width id inner n)) +
             (Q n).choose 2 / (2 : ℝ≥0) ^ n)) := by
   intro valid rkAdv outer inner
-  refine (advantage_hmac_le_rk_add_nmac hLen A hPos hFits hiv hipad hopad).trans ?_
+  refine (advantage_hmac_le_rk_add_nmac hLen A hFits hiv hipad hopad).trans ?_
   exact add_le_add le_rfl (PRF.advantage_nmac_le hLen A n hQ hFits)
 
 end Cslib.Crypto.PRF
@@ -432,7 +442,7 @@ theorem PseudorandomFunctionOver.hmac_indistinguishable
     (hWidth : ComputableInPolyTime width encUnary encUnary)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
     (hIV : ComputableInPolyTime iv encUnary encBits)
-    (hPos : ∀ n, 0 < width n) (hFits : ∀ n, n ≤ width n)
+    (hFits : ∀ n, n ≤ width n)
     (hiv : ∀ n, (iv n).length = n) (hipad : ∀ n, (ipad n).length = width n)
     (hopad : ∀ n, (opad n).length = width n)
     (hRK : Game.Indistinguishable
@@ -448,7 +458,7 @@ theorem PseudorandomFunctionOver.hmac_indistinguishable
   have hDual := hRK (PRF.hmacToDualRK width ℓ iv F A)
     (PRF.isOraclePPT_hmacToDualRK hWidth hℓ hIV hF.length_eq hF.polyTime hA)
   negligible using fun n =>
-    PRF.advantage_hmac_le_rk_add_nmac hF.length_eq A (hPos n) (hFits n) (hiv n) (hipad n) (hopad n)
+    PRF.advantage_hmac_le_rk_add_nmac hF.length_eq A (hFits n) (hiv n) (hipad n) (hopad n)
 
 end Cslib.Crypto
 
@@ -513,14 +523,13 @@ theorem isOraclePPT_hmacEqualPadDistinguisher {iv : ℕ → List Bool}
 `hmacDualRKRealGame`. -/
 theorem eval_hmacDualRKRealGame_equalPadDistinguisher {width : ℕ → ℕ}
     {iv ipad opad : ℕ → List Bool} {F : List Bool → List Bool → List Bool} {n : ℕ}
-    (hiv : (iv n).length = n) (hpad : ipad n = opad n) :
+    (hpad : ipad n = opad n) :
     ProbComp.eval (hmacDualRKRealGame width ipad opad F (hmacEqualPadDistinguisher iv) n) =
       PMF.pure true := by
   simp only [hmacDualRKRealGame, hmacEqualPadDistinguisher, ProbComp.eval_bind,
     ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query,
-    ProbOracleComp.run_pure, hmacDualRKOracle_false hiv, hmacDualRKOracle_true hiv,
-    hmacInnerBlock, hmacOuterBlock, hpad, map_pure, pure_bind, beq_self_eq_true,
-    ProbComp.eval_pure, PMF.bind_const]
+    ProbOracleComp.run_pure, hmacDualRKOracle, hpad, ite_self, map_pure, pure_bind,
+    beq_self_eq_true, ProbComp.eval_pure, PMF.bind_const]
 
 /-- Against `prfIdealGameOn hmacDualRKValid id`, `hmacEqualPadDistinguisher` outputs `true` with
 probability `(2 ^ n)⁻¹` (collision probability of two independent uniform `n`-bit keys). -/
@@ -557,7 +566,7 @@ theorem advantage_hmacEqualPadDistinguisher_eq {width : ℕ → ℕ}
         (ProbComp.eval (hmacDualRKRealGame width ipad opad F (hmacEqualPadDistinguisher iv) n))
         (ProbComp.eval (prfIdealGameOn hmacDualRKValid id (hmacEqualPadDistinguisher iv) n)) =
       1 - ((2 : ℝ≥0) ^ n)⁻¹ := by
-  rw [eval_hmacDualRKRealGame_equalPadDistinguisher hiv hpad]
+  rw [eval_hmacDualRKRealGame_equalPadDistinguisher hpad]
   have hreal : Game.succProbability (PMF.pure true) = 1 := by
     apply NNReal.coe_injective
     simp [Game.coe_succProbability]

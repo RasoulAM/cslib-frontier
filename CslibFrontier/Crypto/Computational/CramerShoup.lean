@@ -32,8 +32,13 @@ over a `PrimeOrderGroupFamily`, in the standard model under:
 3. a positive group-order lower bound $m(n) > 0$ with $m(n) \le q$ and negligible inverse order
    $1 / m(n)$,
 
-following the Games 0–6 proof template of [Boneh and Shoup, Section 12.5.3, Theorem 12.9 and
-Remark 12.3, printed pp. 488–493][BonehShoup2023].
+using this formalization's seven-game sequence (Games 0-5 plus Game 3.5,
+`cramerShoupMsgCCA2Game` through `cramerShoupGame5`, with `cramerShoupGame3Half` splitting the
+projective-hash rejection step), adapted for $\mathcal{E}_{\mathrm{MCS}}$ from Games 0-6 of
+[Boneh and Shoup, Section 12.5.3, Theorem 12.9 and Remark 12.3, printed
+pp. 488-493][BonehShoup2023], whose proof for $\mathcal{E}_{\mathrm{CS}}$ uses an eight-game
+sequence (`Game j` for `j = 0, ..., 7`, printed pp. 490-493, ending with Game 7's KDF and 1CCA
+bounds (12.29)-(12.30) on p. 493).
 
 We first prove the concrete and asymptotic 1CCA bounds for the **ideal exact-uniform PMF** games
 (`cramerShoupMsgCCA2Game`, `cramerShoupADGroupCCA2Game`, `cramerShoupADGroupIdealINDCCA2`,
@@ -58,7 +63,9 @@ library's **native strict-PPT PKE 1CCA notions** (`Encryption.cca2ADGameOn`,
 
 ## Source Statements ([BonehShoup2023], Section 12.5.3 & Exercise 12.27)
 
-Verbatim from [BonehShoup2023], Section 12.5.3 (printed pp. 489–492):
+Verbatim from [BonehShoup2023], Section 12.5.3 (printed pp. 488-493), Theorem 12.9 (printed
+pp. 489-493; the excerpt below covers pp. 489-492, with Games 5-6 and Remark 12.3 quoted in
+`CslibFrontier.Crypto.Computational.CramerShoup.Scheme`):
 
 > **Theorem 12.9.** If the DDH assumption holds in $\mathbb{G}$, $\mathcal{E}_s$ is 1CCA secure,
 > $H$ is a secure KDF, and $H'$ is collision resistant, then $\mathcal{E}_{\mathrm{CS}}$ is CCA
@@ -160,10 +167,13 @@ Verbatim from [BonehShoup2023], Exercise 12.27 (printed pp. 521–522):
   `cramerShoupDecrypt` and `decodeCramerShoup` reject `v = 0` or `w = 0`; `cramerShoupKeyGenProb`
   samples nonzero `a` via `sampleNonzeroExp` and conditions the three secret-key pairs via
   `sampleCramerShoupNonzeroSK` so all four public-key elements `(u, h, h₁, h₂)` are non-identity
-  for every prime order `q ≥ 2`; `cramerShoupADEncryptProb` and `cramerShoupEncryptProb` validate
-  canonical public-key framing, canonical group membership (`isElem`), and non-identity components
-  via `isWellFormedCramerShoupPublicKey` (returning `[]` on malformed, non-subgroup, or degenerate
-  public keys) and sample nonzero `b` via `sampleNonzeroExp`; and `cramerShoupADDecryptOpt` and
+  for every prime order `q ≥ 2`; `cramerShoupValid` checks `isWellFormedCramerShoupPublicKey`
+  together with `isElem` on both challenge words; `cramerShoupADEncryptProb` and
+  `cramerShoupEncryptProb` validate canonical public-key framing, canonical group membership
+  (`isElem`), and non-identity components via `isWellFormedCramerShoupPublicKey` as well as
+  plaintext group membership via `isElem` (returning `[]` on malformed, non-subgroup, or degenerate
+  public keys or out-of-group plaintexts) and sample nonzero `b` via `sampleNonzeroExp`; and
+  `cramerShoupADDecryptOpt` and
   `cramerShoupDecryptOpt` validate canonical
   `skBits` framing, canonical ranges, and non-degeneracy (`isValidCramerShoupSK`). The five
   nonzero draws (`a`, the three projected-key offsets, and `b`) produce the `5 * q⁻¹` per-bit
@@ -777,8 +787,9 @@ theorem advantage_cramerShoupMsgCCA2Game_le_ideal
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ => hQ.2 n _ _)
 
 /-- Ideal-sampling step toward [BonehShoup2023], Theorem 12.9 and Exercise 12.27, not the cited
-result (after Section 12.5.3, Theorem 12.9 and Remark 12.3, printed pp. 488–493, Section 12.7,
-printed pp. 501–502, and Exercise 12.27, printed pp. 521–522): an adaptation of the concrete
+result (after Section 12.5.3, Theorem 12.9 and Remark 12.3, printed pp. 488-493, Section 12.7,
+Definition 12.7, printed pp. 501-502, and Exercise 12.27, printed pp. 521-522): an adaptation of the
+concrete
 bound (12.19) to the ideal exact-uniform PMF 1CCA game `cramerShoupADGroupCCA2Game` for
 Multiplicative Cramer–Shoup $\mathcal{E}_{\mathrm{MCS}}$ with associated data and group-element
 messages, in the two-run single-bit reduction style (with `42 / 2 ^ n` from the approximate
@@ -851,7 +862,8 @@ private theorem length_encodeCramerShoupPublicKey_le {d : F.Desc} {B : ℕ}
 `DDH.indcca2On_cramerShoup`, not
 the cited result: asymptotic 1CCA security of Multiplicative Cramer–Shoup for general message and
 associated-data encodings in the ideal exact-uniform PMF game (after [BonehShoup2023],
-Theorem 12.9, Section 12.7 & Exercise 12.27, printed pp. 488–493, 501–502, 521–522). If DDH holds
+Section 12.5.3, Theorem 12.9, printed pp. 488-493; Section 12.7, Definition 12.7, printed
+pp. 501-502; and Exercise 12.27, printed pp. 521-522). If DDH holds
 for an arbitrary setup law `setup`, `cramerShoupHashMod H` is collision-resistant for `setup` on
 its well-formed inputs `isCramerShoupHashInput hasAD isElem`, every supported group at parameter
 `n` has order at least `m n > 0` with `1 / m n` negligible, and supported group descriptions have
@@ -1132,18 +1144,21 @@ private theorem cramerShoupCCA2InnerSK_false_eq
       (adversary.choose n pk)).run ())).bind (fun p =>
         ProbComp.eval
           (if (isElem (d, p.1.msg₀) &&
-              isElem (d, p.1.msg₁)) = true then do
-            let b ← F.sampleNonzeroExp n d
-            let ct := F.encodeCramerShoupEncrypt H d
-              (decodeCramerShoupPublicKeyWords (dropDelimited pk))
-              (if bit then p.1.msg₁ else p.1.msg₀)
-              (encodeAD (d, p.1.ad)) b
-            let (guessBit, _) ← (OracleComp.interpret
-              (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-                (F.cramerShoupPhase2Oracle hasAD H isElem d sk ct
-                  (encodeAD (d, p.1.ad))))
-              (adversary.guess n p.1.state ct)).run ()
-            return guessBit
+              isElem (d, p.1.msg₁)) = true then
+            F.sampleNonzeroExp n d >>= fun b =>
+              (if isElem (d, if bit then p.1.msg₁ else p.1.msg₀) = true then
+                pure (F.encodeCramerShoupEncrypt H d
+                  (decodeCramerShoupPublicKeyWords (dropDelimited pk))
+                  (if bit then p.1.msg₁ else p.1.msg₀)
+                  (encodeAD (d, p.1.ad)) b)
+              else
+                pure []) >>= fun ct => do
+                let (guessBit, _) ← (OracleComp.interpret
+                  (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
+                    (F.cramerShoupPhase2Oracle hasAD H isElem d sk ct
+                      (encodeAD (d, p.1.ad))))
+                  (adversary.guess n p.1.state ct)).run ()
+                return guessBit
           else
             return false)) =
     F.cramerShoupCCA2InnerSK hasAD encodeAD H isElem d adversary bit n
@@ -1156,7 +1171,12 @@ private theorem cramerShoupCCA2InnerSK_false_eq
     F.cramerShoupPhase1Oracle_eq_skNatOfZMod hasAD H isElem hmem d sk]
   peel_binds choice
   by_cases h : (isElem (d, choice.1.msg₀) && isElem (d, choice.1.msg₁)) = true
-  · simp only [pmf_norm, h, ↓reduceIte, Bool.false_eq_true, cramerShoupCCA2InnerB,
+  · have hm : isElem (d, if bit then choice.1.msg₁ else choice.1.msg₀) = true := by
+      simp only [Bool.and_eq_true] at h
+      cases bit
+      · exact h.1
+      · exact h.2
+    simp only [pmf_norm, h, hm, ↓reduceIte, Bool.false_eq_true, cramerShoupCCA2InnerB,
       F.decodeCramerShoupPublicKeyWords_dropDelimited_encodeCramerShoupPublicKey]
     peel_binds b
     rw [F.encodeCramerShoupEncrypt_skNatOfZMod,
@@ -1276,7 +1296,7 @@ theorem advantage_cca2ADGameOn_cramerShoupADGroupCCA2Game_le
   have hsk := F.withKey.isValidCramerShoupSK_of_mem_support_sampleCramerShoupNonzeroSK hskMem
   have hpk := F.isWellFormedCramerShoupPublicKey_of_mem_support hmem ha hskMem
   rw [F.smul_encode] at hpk
-  simp only [F.smul_encode, hpk, ↓reduceIte, pure_bind,
+  simp only [F.smul_encode, hpk, Bool.true_and,
     F.cca2ADPhase1Oracle_cramerShoupADDecryptOpt _ _ _ _ _ _ hsk,
     F.cca2ADPhase2Oracle_cramerShoupADDecryptOpt _ _ _ _ _ _ hsk,
     cramerShoupPkHashKey_encodeCramerShoupPublicKey]
@@ -1309,7 +1329,8 @@ is the fixed description `d n`; it is not sampled. [CramerShoup2003], Theorem 1,
 target collision resistance of the keyed hash. Unlike Exercise 12.27 (and [CramerShoup2003],
 Section 6.1, Figure 1), this hardened variant conditions `a`, the projected public-key elements,
 and `b` to be nonzero/non-identity, returns `[]` on malformed, non-subgroup, or degenerate public
-keys, and rejects `v = 0` or `w = 0` (and malformed or degenerate `skBits`) in decryption; see
+keys or out-of-group plaintexts, and rejects `v = 0` or `w = 0` (and malformed or degenerate
+`skBits`) in decryption; see
 "Hardened non-degenerate sampling and non-identity validation" under "Scope and Quantitative
 Adaptation" in the module docstring. -/
 theorem DDH.indcca2ADOn_cramerShoup_bitStringAD
@@ -1372,7 +1393,7 @@ theorem advantage_cca2GameOn_cramerShoupGroupCCA2Game_le
   have hsk := F.withKey.isValidCramerShoupSK_of_mem_support_sampleCramerShoupNonzeroSK hskMem
   have hpk := F.isWellFormedCramerShoupPublicKey_of_mem_support hmem ha hskMem
   rw [F.smul_encode] at hpk
-  simp only [F.smul_encode, hpk, ↓reduceIte, pure_bind,
+  simp only [F.smul_encode, hpk, Bool.true_and,
     F.cca2Phase1Oracle_cramerShoupDecryptOpt _ _ _ _ _ _ hsk,
     F.cca2Phase2Oracle_cramerShoupDecryptOpt _ _ _ _ _ _ hsk,
     cramerShoupPkHashKey_encodeCramerShoupPublicKey]
@@ -1399,7 +1420,8 @@ is the fixed description `d n`; it is not sampled. [CramerShoup2003], Theorem 1,
 target collision resistance of the keyed hash. Unlike Exercise 12.27 (and [CramerShoup2003],
 Section 6.1, Figure 1), this hardened variant conditions `a`, the projected public-key elements,
 and `b` to be nonzero/non-identity, returns `[]` on malformed, non-subgroup, or degenerate public
-keys, and rejects `v = 0` or `w = 0` (and malformed or degenerate `skBits`) in decryption; see
+keys or out-of-group plaintexts, and rejects `v = 0` or `w = 0` (and malformed or degenerate
+`skBits`) in decryption; see
 "Hardened non-degenerate sampling and non-identity validation" under "Scope and Quantitative
 Adaptation" in the module docstring. -/
 theorem DDH.indcca2On_cramerShoup

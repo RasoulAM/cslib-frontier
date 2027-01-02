@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.MacWilliamsGleasonAndMDS.MacWilliams
 import CslibFrontier.Foundations.Data.Code.MacWilliamsGleasonAndMDS.PlessAndDelsarte
+import CslibFrontier.Foundations.Data.Nat.Choose.Alternating
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
@@ -24,6 +25,8 @@ import Mathlib.LinearAlgebra.Dimension.LinearMap
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
 import Mathlib.LinearAlgebra.Finsupp.LinearCombination
 import Mathlib.LinearAlgebra.LinearIndependent.Defs
+import Mathlib.LinearAlgebra.Matrix.Block
+import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 import Mathlib.LinearAlgebra.Span.Basic
 import Mathlib.Order.Interval.Finset.Nat
 import Mathlib.RingTheory.Polynomial.Basic
@@ -172,23 +175,6 @@ end MDSDuality
 
 /-! ### Closed-form MDS weight distribution -/
 
-private theorem sum_alternating_choose_mul_choose {s t : ℕ} (hts : t ≤ s) :
-    ∑ r ∈ Icc t s, (-1 : ℤ) ^ (r - t) * (s.choose r : ℤ) * (r.choose t : ℤ) =
-      if s = t then 1 else 0 := by
-  rw [← Ico_add_one_right_eq_Icc, sum_Ico_eq_sum_range, Nat.sub_add_comm hts]
-  have hterm (j : ℕ) :
-      (-1 : ℤ) ^ (t + j - t) * (s.choose (t + j) : ℤ) * ((t + j).choose t : ℤ) =
-        (s.choose t : ℤ) * ((-1 : ℤ) ^ j * ((s - t).choose j : ℤ)) := by
-    have hcm := Nat.choose_mul (n := s) (Nat.le_add_right t j)
-    rw [Nat.add_sub_cancel_left] at hcm ⊢
-    rw [mul_assoc, show (s.choose (t + j) : ℤ) * ((t + j).choose t : ℤ) =
-      (s.choose t : ℤ) * ((s - t).choose j : ℤ) by exact_mod_cast hcm]
-    ring
-  rw [sum_congr rfl fun j _ => hterm j, ← mul_sum, Int.alternating_sum_range_choose]
-  rcases eq_or_ne s t with rfl | hne
-  · simp
-  · simp [hne, Nat.sub_ne_zero_of_lt (lt_of_le_of_ne hts hne.symm)]
-
 private theorem mds_pascal_telescope (q : ℤ) (w' d : ℕ) :
     ∑ j ∈ range (d + 1), (-1 : ℤ) ^ j * ((w' + 1).choose j : ℤ) * (q ^ (d + 1 - j) - 1) =
       (q - 1) * ∑ j ∈ range (d + 1), (-1 : ℤ) ^ j * (w'.choose j : ℤ) * q ^ (d - j) := by
@@ -211,28 +197,82 @@ private theorem mds_pascal_telescope (q : ℤ) (w' d : ℕ) :
 
 /-- Finite binomial inversion over `range k`: recovers `B t` from its binomial moments
 `∑ s < k, B s * s.choose r` for `t ≤ r < k`. -/
-private theorem binomial_inversion_range {k t : ℕ} (htk : t < k) (B M : ℕ → ℤ)
-    (hmoment : ∀ r ∈ range k, ∑ s ∈ range k, B s * (s.choose r : ℤ) = M r) :
-    B t = ∑ r ∈ Icc t (k - 1), (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * M r := by
-  rw [show ∑ r ∈ Icc t (k - 1), (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * M r =
+private theorem binomial_inversion_range {R : Type*} [CommRing R] {k t : ℕ}
+    (htk : t < k) (B M : ℕ → R)
+    (hmoment : ∀ r ∈ range k, ∑ s ∈ range k, B s * (s.choose r : R) = M r) :
+    B t = ∑ r ∈ Icc t (k - 1), (-1 : R) ^ (r - t) * (r.choose t : R) * M r := by
+  rw [show ∑ r ∈ Icc t (k - 1), (-1 : R) ^ (r - t) * (r.choose t : R) * M r =
       ∑ s ∈ range k, B s *
-        ∑ r ∈ Icc t (k - 1), (-1 : ℤ) ^ (r - t) * (s.choose r : ℤ) * (r.choose t : ℤ) by
+        ∑ r ∈ Icc t (k - 1), (-1 : R) ^ (r - t) * (s.choose r : R) * (r.choose t : R) by
     rw [sum_congr rfl fun r hr => by
       have := (mem_Icc.mp hr).2
       rw [← hmoment r (mem_range.mpr (by omega))]]
     sum_ring]
-  rw [sum_congr rfl fun s hs => congrArg (B s * ·) (show _ = if s = t then 1 else 0 by
-    by_cases hts : t ≤ s
-    · rw [← sum_subset (Icc_subset_Icc_right (Nat.le_sub_one_of_lt (mem_range.mp hs)))
-          fun r hr hnot => by
-            simp only [mem_Icc] at hr hnot
-            rw [Nat.choose_eq_zero_of_lt (by omega), Nat.cast_zero, mul_zero, zero_mul],
-        sum_alternating_choose_mul_choose hts]
-    · rw [ite_eq_right (by omega)]
-      exact sum_eq_zero fun r hr => by
-        have := (mem_Icc.mp hr).1
-        rw [Nat.choose_eq_zero_of_lt (by omega), Nat.cast_zero, mul_zero, zero_mul])]
+  rw [sum_congr rfl fun s hs => congrArg (B s * ·)
+    (Cslib.ForMathlib.sum_Icc_alternating_choose_mul_choose (R := R)
+      (Nat.le_sub_one_of_lt (mem_range.mp hs)) t)]
   simp [htk]
+
+/-- A specified triangular array of binomial moments uniquely determines the
+underlying finite list of weights. In particular this gives the uniqueness
+assertion of [Roth2006], Chapter 4, Problem 4.18(1), p. 125. -/
+theorem existsUnique_weights_of_binomial_moments {K : Type*} [Field K] {k : ℕ}
+    (M : Fin k → K) :
+    ∃! B : Fin k → K, ∀ r, ∑ s : Fin k, (s.val.choose r.val : K) * B s = M r := by
+  classical
+  let T : Matrix (Fin k) (Fin k) K := Matrix.of fun r s => (s.val.choose r.val : K)
+  have ht : T.IsUpperTriangular := by
+    intro r s h
+    change (s.val.choose r.val : K) = 0
+    rw [Nat.choose_eq_zero_of_lt (show s.val < r.val from h), Nat.cast_zero]
+  have hdet : T.det = 1 := by
+    rw [Matrix.det_of_isUpperTriangular ht]
+    simp only [T, Matrix.of_apply, Nat.choose_self, Nat.cast_one, prod_const_one]
+  have hu : IsUnit T := (Matrix.isUnit_iff_isUnit_det T).mpr (hdet.symm ▸ isUnit_one)
+  have hb : Function.Bijective T.mulVec :=
+    ⟨Matrix.mulVec_injective_iff_isUnit.mpr hu, Matrix.mulVec_surjective_iff_isUnit.mpr hu⟩
+  obtain ⟨B, hB, huB⟩ := hb.existsUnique M
+  refine ⟨B, fun r => congrFun hB r, fun B' h => huB B' (funext h)⟩
+
+/-- The two formulas for the solution of the MDS weight equations in
+[Roth2006], Problem 4.18, p. 125. The unknown `B s` is the weight count at
+weight `n-s`. The binomial moments determine both expressions without
+assuming that a code with the prescribed parameters exists. -/
+theorem mds_binomial_moment_solution {R : Type*} [CommRing R] {n k w : ℕ}
+    (hw : w ≤ n) (ht : n - w < k) (hk : k ≤ n) (q : ℤ) (B : ℕ → R)
+    (hB : ∀ r ∈ range k, ∑ s ∈ range k, B s * (s.choose r : R) =
+      ((q : R) ^ (k - r) - 1) * (n.choose r : R)) :
+    let m := k - (n - w)
+    B (n - w) = (n.choose w : R) *
+        ∑ j ∈ range m, (-1 : R) ^ j * (w.choose j : R) * ((q : R) ^ (m - j) - 1) ∧
+      B (n - w) = (n.choose w : R) * ((q : R) - 1) *
+        ∑ j ∈ range m, (-1 : R) ^ j * ((w - 1).choose j : R) *
+          (q : R) ^ (m - 1 - j) := by
+  let t := n - w
+  let m := k - t
+  have hnt : n - t = w := by omega
+  have h1 : B t = (n.choose w : R) *
+      ∑ j ∈ range m, (-1 : R) ^ j * (w.choose j : R) * ((q : R) ^ (m - j) - 1) := by
+    rw [binomial_inversion_range ht B (fun r => ((q : R) ^ (k - r) - 1) * n.choose r) hB,
+      show Icc t (k - 1) = Ico t k by
+        rw [← Ico_add_one_right_eq_Icc, Nat.sub_add_cancel (by omega)],
+      sum_Ico_eq_sum_range, mul_sum]
+    refine sum_congr rfl fun j _ => ?_
+    have hcm : (n.choose (t + j) : R) * ((t + j).choose t : R) =
+        (n.choose w : R) * (w.choose j : R) := by
+      have h := Nat.choose_mul (n := n) (Nat.le_add_right t j)
+      rw [Nat.add_sub_cancel_left, hnt, Nat.choose_symm hw] at h
+      simp only [← Nat.cast_mul, h]
+    rw [Nat.add_sub_cancel_left, show k - (t + j) = m - j by omega, mul_assoc,
+      mul_left_comm ((t + j).choose t : R), mul_comm ((t + j).choose t : R), hcm]
+    ring
+  refine ⟨h1, ?_⟩
+  rw [h1, show m = (m - 1) + 1 by omega,
+    show w.choose = ((w - 1) + 1).choose by rw [Nat.sub_add_cancel (by omega)]]
+  have htel := congrArg (Int.castRingHom R) (mds_pascal_telescope q (w - 1) (m - 1))
+  simp only [Int.coe_castRingHom, Int.cast_sum, Int.cast_mul, Int.cast_neg, Int.cast_one,
+    Int.cast_sub, Int.cast_natCast, Int.cast_pow] at htel
+  rw [htel, mul_assoc, show m - 1 + 1 = m by omega]
 
 section MDSWeightDistribution
 
@@ -309,32 +349,12 @@ theorem weightCount_of_isMDSCode (C : Submodule F (Fin n → F)) [DecidablePred 
     set k := Module.finrank F C
     set q := Fintype.card F
     have hdim := Fintype.card_fin n ▸ finrank_orthogonal_add_finrank C
-    set t := n - w
-    set m := w - (n - k)
-    have hnt : n - t = w := by omega
-    rw [← show (weightCount C (n - t) : ℤ) = weightCount C w by rw [hnt],
-      binomial_inversion_range (by omega : t < k) _
-        (fun r => ((q : ℤ) ^ (k - r) - 1) * (n.choose r : ℤ))
-        fun r hr => mds_binomial_moment C hmds (mem_range.mp hr),
-      show Icc t (k - 1) = Ico t k by
-        rw [← Ico_add_one_right_eq_Icc, Nat.sub_add_cancel (by omega)],
-      sum_Ico_eq_sum_range, show k - t = m by omega]
-    have hterm (j : ℕ) :
-        (-1 : ℤ) ^ (t + j - t) * ((t + j).choose t : ℤ) *
-            (((q : ℤ) ^ (k - (t + j)) - 1) * (n.choose (t + j) : ℤ)) =
-          (n.choose w : ℤ) * ((-1 : ℤ) ^ j * (w.choose j : ℤ) * ((q : ℤ) ^ (m - j) - 1)) := by
-      have hcm : (n.choose (t + j) : ℤ) * ((t + j).choose t : ℤ) =
-          (n.choose w : ℤ) * (w.choose j : ℤ) := by
-        have := Nat.choose_mul (n := n) (Nat.le_add_right t j)
-        rw [Nat.add_sub_cancel_left, hnt, Nat.choose_symm hw_out.2] at this
-        exact_mod_cast this
-      rw [Nat.add_sub_cancel_left, show k - (t + j) = m - j by omega, mul_assoc,
-        mul_left_comm ((t + j).choose t : ℤ), mul_comm ((t + j).choose t : ℤ), hcm]
-      ring
-    rw [sum_congr rfl fun j _ => hterm j, ← mul_sum, show m = (m - 1) + 1 by omega,
-      show w.choose = ((w - 1) + 1).choose by rw [Nat.sub_add_cancel (by omega)],
-      mds_pascal_telescope]
-    simp only [Nat.add_sub_cancel, mul_assoc]
+    have hs := (mds_binomial_moment_solution (R := ℤ) (k := k) hw_out.2 (by omega) (by omega)
+      (q : ℤ) (fun s => (weightCount C (n - s) : ℤ))
+      (fun r hr => by simpa only [Int.cast_id] using
+        mds_binomial_moment C hmds (mem_range.mp hr))).2
+    simpa only [Nat.sub_sub_self hw_out.2, Int.cast_id,
+      show k - (n - w) = w - (n - k) by omega] using hs
 
 end MDSWeightDistribution
 

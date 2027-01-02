@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.GameTheory.Congestion.FiveArcNetwork
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Basic.Real.Basic
@@ -18,7 +19,6 @@ import Mathlib.Tactic.FinCases
 import CslibFrontier.Foundations.Data.Finset.Update
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
@@ -52,9 +52,11 @@ Catoni and Pallottino, 1991):
   costs, and therefore leaves the optimal cost unchanged ([Roughgarden2007Routing], Exercise 18.9,
   p. 486).
 * **Player-splitting paradox (Exercise 18.9)** (`splittingParadoxGame`,
-  `splitting_strictly_decreases_equilibrium_cost`): on a two-commodity, three-edge affine network
-  with latencies `x`, `2x`, and `2` and two unit-demand players, the optimal cost before and after
-  splitting player `0` is `5 / 2`. Before splitting, every equilibrium has cost `64 / 25`
+  `isDipath_splittingParadox_iff`, `splitting_strictly_decreases_equilibrium_cost`): on a
+  four-vertex, five-arc (three nonzero-latency arcs `x`, `2x`, and `2` plus two zero-latency feeder
+  arcs `s_0 → u` and `s_1 → u`) two-commodity affine directed network whose path set `Fin 4`
+  enumerates all simple `s_k`-`t` dipaths (`Multidigraph.IsDipath`), the optimal cost before and
+  after splitting player `0` is `5 / 2`. Before splitting, every equilibrium has cost `64 / 25`
   (`PoA = 128 / 125`); after splitting player `0` into two demand-`1/2` players, every equilibrium
   has cost `124 / 49 < 64 / 25` (`PoA = 248 / 245 < 128 / 125`), proving that splitting a player in
   two can strictly decrease the price of anarchy.
@@ -67,8 +69,10 @@ Catoni and Pallottino, 1991):
   `HasAffineLatencies`.
 * `Cslib.GameTheory.AtomicSplittableGame.splitPlayer`, `splitFlow`, `mergeFlow`: splitting one
   player of demand `r` into two players of demand `r / 2`.
-* `Cslib.GameTheory.AtomicSplittableGame.splittingParadoxGame`: two-commodity, three-edge affine
-  instance witnessing Exercise 18.9.
+* `Cslib.GameTheory.AtomicSplittableGame.splittingParadoxPathArcs`,
+  `Cslib.GameTheory.AtomicSplittableGame.splittingParadoxGame`: two-commodity, five-arc (three
+  nonzero-latency arcs plus two zero-latency feeder arcs on `Cslib.GameTheory.FiveArcNetwork`)
+  directed affine network witnessing Exercise 18.9.
 
 ## Main results
 
@@ -81,8 +85,11 @@ Catoni and Pallottino, 1991):
   characterization and essential uniqueness of equilibrium cost for affine latencies.
 * `Cslib.GameTheory.AtomicSplittableGame.isOptimal_splitFlow_iff` ([Roughgarden2007Routing],
   Exercise 18.9, p. 486): splitting a player leaves the optimal cost unchanged.
+* `Cslib.GameTheory.AtomicSplittableGame.isDipath_splittingParadox_iff`: `Fin 4` enumerates all
+  simple `s_k`-`t` directed paths (`Multidigraph.IsDipath`) in the five-arc player-splitting
+  network.
 * `Cslib.GameTheory.AtomicSplittableGame.splitting_strictly_decreases_equilibrium_cost`
-  ([Roughgarden2007Routing], Exercise 18.9, pp. 485–486): splitting player `0` in
+  ([Roughgarden2007Routing], Exercise 18.9, pp. 485-486): splitting player `0` in
   `splittingParadoxGame` preserves optimal cost `5 / 2` while strictly reducing every equilibrium's
   cost from `64 / 25` to `124 / 49`.
 
@@ -512,29 +519,66 @@ end PlayerSplitting
 
 section SplittingParadox
 
-/-- **Two-commodity, three-edge affine atomic splittable network** witnessing Exercise 18.9
-([Roughgarden2007Routing], pp. 485–486; cf. Catoni and Pallottino, 1991):
-* Resources `Fin 3` have affine latencies `c_0(x) = x`, `c_1(x) = 2x`, `c_2(x) = 2`.
-* Paths `Fin 4`: commodity `0` has `{0}` (path `0`) and `{1}` (path `1`); commodity `1` has `{1}`
-  (path `2`) and `{2}` (path `3`).
+/-- Ordered arc list of each of the four simple `s_k`-`t` directed paths in the shared five-arc
+network `FiveArcNetwork`: `[0]` and `[1, 2]` for commodity `0`, `[3, 2]` and `[4]` for
+commodity `1`. -/
+@[expose] def splittingParadoxPathArcs : Fin 4 → List (Fin 5)
+  | 0 => FiveArcNetwork.pathArcs 0 false
+  | 1 => FiveArcNetwork.pathArcs 0 true
+  | 2 => FiveArcNetwork.pathArcs 1 false
+  | 3 => FiveArcNetwork.pathArcs 1 true
+
+/-- **Two-commodity, five-arc (three nonzero-latency arcs plus two zero-latency feeder arcs)
+affine atomic splittable directed network** witnessing Exercise 18.9 ([Roughgarden2007Routing],
+pp. 485-486; cf. Catoni and Pallottino, 1991) on `FiveArcNetwork`:
+* Vertices `Fin 4` (`0 = s_0`, `1 = s_1`, `2 = u`, `3 = t`) and arcs `Fin 5`
+  (`FiveArcNetwork.src`, `FiveArcNetwork.tgt`) have affine latencies `c_0(x) = x` (`s_0 -> t`),
+  `c_1(x) = 0` (`s_0 -> u`), `c_2(x) = 2x` (`u -> t`), `c_3(x) = 0` (`s_1 -> u`), and
+  `c_4(x) = 2` (`s_1 -> t`).
+* Paths `Fin 4` enumerate all simple `s_k`-`t` dipaths (`isDipath_splittingParadox_iff`):
+  commodity `0` has `{0}` (path `0`, `[0]`) and `{1, 2}` (path `1`, `[1, 2]`);
+  commodity `1` has `{3, 2}` (path `2`, `[3, 2]`) and `{4}` (path `3`, `[4]`).
 * Players `Fin 2`: player `0` routes rate `1` on commodity `0`; player `1` routes rate `1` on
   commodity `1`. -/
-@[expose] def splittingParadoxGame : AtomicSplittableGame (Fin 2) (Fin 2) (Fin 4) (Fin 3) where
+@[expose] def splittingParadoxGame : AtomicSplittableGame (Fin 2) (Fin 2) (Fin 4) (Fin 5) where
   commodity p := if p.val < 2 then 0 else 1
-  resources
-    | 0 => {0}
-    | 1 => {1}
-    | 2 => {1}
-    | 3 => {2}
+  resources p := (splittingParadoxPathArcs p).toFinset
   playerCommodity i := i
   rate _ := 1
   latency
     | 0, x => x
-    | 1, x => 2 * x
-    | 2, _ => 2
+    | 1, _ => 0
+    | 2, x => 2 * x
+    | 3, _ => 0
+    | 4, _ => 2
 
+/-- **Exact dipath enumeration for `splittingParadoxGame`**: for each commodity `k : Fin 2`, the
+simple directed `s_k`-`t` paths (`Multidigraph.IsDipath`) in `FiveArcNetwork` are in unique
+bijection with the commodity-`k` path indices `p : Fin 4` via `splittingParadoxPathArcs`. -/
+theorem isDipath_splittingParadox_iff (k : Fin 2) (q : List (Fin 5)) :
+    Multidigraph.IsDipath FiveArcNetwork.src FiveArcNetwork.tgt
+      (FiveArcNetwork.source k) FiveArcNetwork.sink q ↔
+      ∃! p : Fin 4, splittingParadoxGame.commodity p = k ∧ splittingParadoxPathArcs p = q := by
+  rw [FiveArcNetwork.isDipath_iff]
+  constructor
+  · rintro ⟨b, rfl, _⟩
+    let p₀ : Fin 4 := match k, b with
+      | 0, false => 0 | 0, true => 1 | 1, false => 2 | 1, true => 3
+    refine ⟨p₀, by fin_cases k <;> cases b <;> exact ⟨rfl, rfl⟩, fun p ⟨h1, h2⟩ => ?_⟩
+    fin_cases k <;> cases b <;> fin_cases p <;>
+      simp [p₀, splittingParadoxGame, splittingParadoxPathArcs,
+        FiveArcNetwork.pathArcs] at h1 h2 ⊢
+  · rintro ⟨p, ⟨rfl, rfl⟩, _⟩
+    exact (FiveArcNetwork.isDipath_iff _ _).1 (by
+      fin_cases p
+      · exact FiveArcNetwork.isDipath_pathArcs 0 false
+      · exact FiveArcNetwork.isDipath_pathArcs 0 true
+      · exact FiveArcNetwork.isDipath_pathArcs 1 false
+      · exact FiveArcNetwork.isDipath_pathArcs 1 true)
+
+/-- `splittingParadoxGame` has nonnegative affine latencies. -/
 theorem splittingParadoxGame_hasAffineLatencies : splittingParadoxGame.HasAffineLatencies :=
-  ⟨![1, 2, 0], ![0, 0, 2],
+  ⟨![1, 0, 2, 0, 0], ![0, 0, 0, 0, 2],
     fun e => by fin_cases e <;> norm_num,
     fun e => by fin_cases e <;> norm_num,
     fun e x => by fin_cases e <;> simp [splittingParadoxGame]⟩
@@ -544,37 +588,42 @@ theorem splittingParadoxGame_split_hasAffineLatencies :
   splittingParadoxGame_hasAffineLatencies
 
 /-- Socially optimal flow profile of `splittingParadoxGame` (cost `5 / 2`): player `0` puts all
-flow on edge `0` and player `1` splits evenly `(1 / 2, 1 / 2)` across edges `1` and `2`. -/
+flow on path `0` (`[0]`) and player `1` splits evenly `(1 / 2, 1 / 2)` across paths `2` (`[3, 2]`)
+and `3` (`[4]`). -/
 @[expose] noncomputable def splittingParadoxOpt : Fin 2 → Fin 4 → ℝ
   | 0 => ![1, 0, 0, 0]
   | 1 => ![0, 0, 1 / 2, 1 / 2]
 
 /-- Equilibrium flow profile of `splittingParadoxGame` before splitting (cost `64 / 25`): player `0`
-routes `(4 / 5, 1 / 5)` on `(e_0, e_1)` and player `1` routes `(2 / 5, 3 / 5)` on `(e_1, e_2)`. -/
+routes `(4 / 5, 1 / 5)` on `([0], [1, 2])` and player `1` routes `(2 / 5, 3 / 5)` on
+`([3, 2], [4])`. -/
 @[expose] noncomputable def splittingParadoxEq : Fin 2 → Fin 4 → ℝ
   | 0 => ![4 / 5, 1 / 5, 0, 0]
   | 1 => ![0, 0, 2 / 5, 3 / 5]
 
 /-- Equilibrium flow profile of `splittingParadoxGame.splitPlayer 0` after splitting player `0` into
 two demand-`1 / 2` players (cost `124 / 49 < 64 / 25`): each half-player routes `(3 / 7, 1 / 14)` on
-`(e_0, e_1)` and player `1` routes `(3 / 7, 4 / 7)` on `(e_1, e_2)`. -/
+`([0], [1, 2])` and player `1` routes `(3 / 7, 4 / 7)` on `([3, 2], [4])`. -/
 @[expose] noncomputable def splittingParadoxSplitEq : SplitPlayer (Fin 2) 0 → Fin 4 → ℝ
   | .inl _ => ![3 / 7, 1 / 14, 0, 0]
   | .inr _ => ![0, 0, 3 / 7, 4 / 7]
 
 private theorem splittingParadox_sum_resources {ι : Type*}
-    {G : AtomicSplittableGame (Fin 2) ι (Fin 4) (Fin 3)}
-    (hres : G.resources = splittingParadoxGame.resources) (g : Fin 4 → ℝ) (e : Fin 3) :
+    {G : AtomicSplittableGame (Fin 2) ι (Fin 4) (Fin 5)}
+    (hres : G.resources = splittingParadoxGame.resources) (g : Fin 4 → ℝ) (e : Fin 5) :
     (∑ p with e ∈ G.resources p, g p) =
       match e with
       | 0 => g 0
-      | 1 => g 1 + g 2
-      | 2 => g 3 := by
+      | 1 => g 1
+      | 2 => g 1 + g 2
+      | 3 => g 2
+      | 4 => g 3 := by
   rw [Finset.sum_filter, Fin.sum_univ_four]
-  fin_cases e <;> simp [hres, splittingParadoxGame]
+  fin_cases e <;> simp [hres, splittingParadoxGame, splittingParadoxPathArcs,
+    FiveArcNetwork.pathArcs]
 
 private theorem splittingParadox_isPlayerFeasible_iff {ι : Type*}
-    {G : AtomicSplittableGame (Fin 2) ι (Fin 4) (Fin 3)}
+    {G : AtomicSplittableGame (Fin 2) ι (Fin 4) (Fin 5)}
     (hcomm : G.commodity = splittingParadoxGame.commodity) (i : ι) (g : Fin 4 → ℝ) :
     G.IsPlayerFeasible i g ↔
       match G.playerCommodity i with
@@ -606,14 +655,14 @@ theorem splittingParadoxOpt_isOptimal :
     splittingParadoxGame.IsOptimal splittingParadoxOpt ∧
       splittingParadoxGame.cost splittingParadoxOpt = 5 / 2 := by
   have hopt_cost : splittingParadoxGame.cost splittingParadoxOpt = 5 / 2 := by
-    rw [splittingParadoxGame.cost_eq_sum_edgeFlow, Fin.sum_univ_three]
+    rw [splittingParadoxGame.cost_eq_sum_edgeFlow, Fin.sum_univ_five]
     simp_rw [edgeFlow, Fin.sum_univ_two, playerEdgeFlow,
       splittingParadox_sum_resources (G := splittingParadoxGame) rfl]
     norm_num [splittingParadoxOpt, splittingParadoxGame]
   refine ⟨⟨fun i => ?_, fun g hg => ?_⟩, hopt_cost⟩
   · rw [splittingParadox_isPlayerFeasible_iff (G := splittingParadoxGame) rfl]
     fin_cases i <;> norm_num [splittingParadoxGame, splittingParadoxOpt]
-  · rw [hopt_cost, splittingParadoxGame.cost_eq_sum_edgeFlow, Fin.sum_univ_three]
+  · rw [hopt_cost, splittingParadoxGame.cost_eq_sum_edgeFlow, Fin.sum_univ_five]
     simp_rw [edgeFlow, Fin.sum_univ_two, playerEdgeFlow,
       splittingParadox_sum_resources (G := splittingParadoxGame) rfl]
     simp only [splittingParadoxGame]
@@ -629,18 +678,18 @@ theorem splittingParadoxEq_isEquilibrium :
     splittingParadoxGame.IsEquilibrium splittingParadoxEq ∧
       splittingParadoxGame.cost splittingParadoxEq = 64 / 25 := by
   have hcost : splittingParadoxGame.cost splittingParadoxEq = 64 / 25 := by
-    rw [splittingParadoxGame.cost_eq_sum_edgeFlow, Fin.sum_univ_three]
+    rw [splittingParadoxGame.cost_eq_sum_edgeFlow, Fin.sum_univ_five]
     simp_rw [edgeFlow, Fin.sum_univ_two, playerEdgeFlow,
       splittingParadox_sum_resources (G := splittingParadoxGame) rfl]
     norm_num [splittingParadoxEq, splittingParadoxGame]
-  refine ⟨(isEquilibrium_iff_affine_vi (a := ![1, 2, 0]) (b := ![0, 0, 2])
+  refine ⟨(isEquilibrium_iff_affine_vi (a := ![1, 0, 2, 0, 0]) (b := ![0, 0, 0, 0, 2])
     (fun e => by fin_cases e <;> norm_num)
     (fun e x => by fin_cases e <;> simp [splittingParadoxGame])).2 ⟨fun i => ?_, fun i g hg => ?_⟩,
     hcost⟩
   · rw [splittingParadox_isPlayerFeasible_iff (G := splittingParadoxGame) rfl]
     fin_cases i <;> norm_num [splittingParadoxGame, splittingParadoxEq]
   · rw [splittingParadox_isPlayerFeasible_iff (G := splittingParadoxGame) rfl] at hg
-    rw [Fin.sum_univ_three]
+    rw [Fin.sum_univ_five]
     simp_rw [splittingParadox_sum_resources (G := splittingParadoxGame) rfl, edgeFlow,
       Fin.sum_univ_two, playerEdgeFlow,
       splittingParadox_sum_resources (G := splittingParadoxGame) rfl]
@@ -659,19 +708,19 @@ theorem splittingParadoxSplitEq_isEquilibrium :
     fin_cases j
     · exact absurd rfl hj
     · simp
-  have hedge (e : Fin 3) :
+  have hedge (e : Fin 5) :
       (splittingParadoxGame.splitPlayer 0).edgeFlow splittingParadoxSplitEq e =
-        match e with | 0 => 6 / 7 | 1 => 4 / 7 | 2 => 4 / 7 := by
+        match e with | 0 => 6 / 7 | 1 => 1 / 7 | 2 => 4 / 7 | 3 => 3 / 7 | 4 => 4 / 7 := by
     rw [edgeFlow, Fintype.sum_sum_type, Fintype.sum_bool, hsub, Finset.sum_singleton]
     simp_rw [playerEdgeFlow,
       splittingParadox_sum_resources (G := splittingParadoxGame.splitPlayer 0) rfl]
     fin_cases e <;> norm_num [splittingParadoxSplitEq]
   have hcost : (splittingParadoxGame.splitPlayer 0).cost splittingParadoxSplitEq = 124 / 49 := by
-    rw [(splittingParadoxGame.splitPlayer 0).cost_eq_sum_edgeFlow, Fin.sum_univ_three]
+    rw [(splittingParadoxGame.splitPlayer 0).cost_eq_sum_edgeFlow, Fin.sum_univ_five]
     simp_rw [hedge]
     norm_num [splitPlayer, splittingParadoxGame]
   refine ⟨(isEquilibrium_iff_affine_vi (G := splittingParadoxGame.splitPlayer 0)
-    (a := ![1, 2, 0]) (b := ![0, 0, 2])
+    (a := ![1, 0, 2, 0, 0]) (b := ![0, 0, 0, 0, 2])
     (fun e => by fin_cases e <;> norm_num)
     (fun e x => by fin_cases e <;> simp [splitPlayer, splittingParadoxGame])).2
       ⟨fun i => ?_, fun i g hg => ?_⟩, hcost⟩
@@ -681,7 +730,7 @@ theorem splittingParadoxSplitEq_isEquilibrium :
     · obtain rfl : j = 1 := by omega
       norm_num [splitPlayer, splittingParadoxGame, splittingParadoxSplitEq]
   · rw [splittingParadox_isPlayerFeasible_iff (G := splittingParadoxGame.splitPlayer 0) rfl] at hg
-    rw [Fin.sum_univ_three]
+    rw [Fin.sum_univ_five]
     simp_rw [splittingParadox_sum_resources (G := splittingParadoxGame.splitPlayer 0) rfl, hedge,
       playerEdgeFlow, splittingParadox_sum_resources (G := splittingParadoxGame.splitPlayer 0) rfl]
     rcases i with b | ⟨j, hj⟩
@@ -693,11 +742,13 @@ theorem splittingParadoxSplitEq_isEquilibrium :
         Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val] at hg ⊢
       linarith
 
-/-- **Player-splitting paradox** ([Roughgarden2007Routing], Exercise 18.9, pp. 485–486;
-Catoni–Pallottino 1991): in the multicommodity affine atomic splittable network
-`splittingParadoxGame`, splitting player `0` into two half-demand players preserves the positive
-optimal cost (`5 / 2`), while strictly decreasing the cost of **every** equilibrium from `64 / 25`
-to `124 / 49` (lowering the price of anarchy from `128 / 125` to `248 / 245`). -/
+/-- **Player-splitting paradox** ([Roughgarden2007Routing], Exercise 18.9, pp. 485-486;
+Catoni and Pallottino, 1991): in the two-commodity, five-arc (three nonzero-latency arcs plus two
+zero-latency feeder arcs) directed affine atomic splittable network `splittingParadoxGame` (whose
+paths `Fin 4` enumerate all simple `s_k`-`t` dipaths by `isDipath_splittingParadox_iff`), splitting
+player `0` into two half-demand players preserves the positive optimal cost (`5 / 2`), while
+strictly decreasing the cost of **every** equilibrium from `64 / 25` to `124 / 49` (lowering the
+price of anarchy from `128 / 125` to `248 / 245`). -/
 theorem splitting_strictly_decreases_equilibrium_cost :
     splittingParadoxGame.IsOptimal splittingParadoxOpt ∧
       (splittingParadoxGame.splitPlayer 0).IsOptimal (splitFlow 0 splittingParadoxOpt) ∧

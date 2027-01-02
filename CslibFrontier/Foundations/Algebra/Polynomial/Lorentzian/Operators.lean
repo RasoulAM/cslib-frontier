@@ -51,7 +51,7 @@ public section
 namespace Cslib.Lorentzian
 
 open Finset Matrix MvPolynomial
-open Cslib.ForMathlib.MvPolynomial (linearSubst pderiv_linearSubst)
+open Cslib.ForMathlib.MvPolynomial (eval_linearSubst linearSubst pderiv_linearSubst)
 open Cslib.ForMathlib.MvPolynomial.IsHomogeneous (dotProduct_gradient)
 open scoped BigOperators
 
@@ -166,14 +166,6 @@ end DirDeriv
 section LinearSubst
 
 variable {σ τ : Type*}
-
-private lemma eval_linearSubst [Fintype τ] (A : Matrix σ τ ℝ)
-    (P : MvPolynomial σ ℝ) (x : τ → ℝ) :
-    MvPolynomial.eval x (linearSubst A P) =
-      MvPolynomial.eval (A.mulVec x) P := by
-  rw [← MvPolynomial.coe_aeval_eq_eval, ← MvPolynomial.coe_aeval_eq_eval]
-  exact AlgHom.congr_fun (MvPolynomial.algHom_ext (f := (aeval x).comp (linearSubst A))
-    (g := aeval (A.mulVec x)) fun i => by simp [linearSubst, mulVec, dotProduct]) P
 
 private lemma linearSubst_monomial [Fintype τ] (A : Matrix σ τ ℝ) (α : σ →₀ ℕ) (c : ℝ) :
     linearSubst A (MvPolynomial.monomial α c) =

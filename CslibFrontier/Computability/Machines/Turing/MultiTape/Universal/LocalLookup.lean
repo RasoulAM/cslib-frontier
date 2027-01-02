@@ -95,7 +95,7 @@ private theorem clearPacked_run {k : ℕ} (i : Fin k) (x : List Bool) (p : ℕ)
     (ws : Fin k → List Bool) :
     TransformsWordsAt ((clearWork Bool).extendTapes (tapeEmb i)).freezeInput x p p ws
       (Function.update ws i []) [] (3 * ((ws i).length + 1)) ((ws i).length + 1 + k) :=
-  ((transformsTapes_clearWork_tapeEmb i (ws i)).words
+  ((transformsInSpace_clearWork_tapeEmb i (ws i)).words
     (fun _ => rfl) (fun _ _ _ h => h)).freezeInput x p
 
 private def words (s : ℕ) (r : Request) (result instruction packed : List Bool) :

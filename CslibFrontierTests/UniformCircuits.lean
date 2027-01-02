@@ -5,6 +5,9 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Compilation
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import Mathlib.Data.Fin.VecNotation
 
 /-! Clients of uniform function-family compilation. Input and output widths may vary with the
 instance, the constructor is certified, and correctness covers every assignment to live inputs. -/
@@ -12,6 +15,30 @@ instance, the constructor is certified, and correctness covers every assignment 
 namespace CslibFrontierTests.UniformCircuits
 
 open Cslib Cslib.Complexity Cslib.Circuits Cslib.Circuits.Boolean Turing.MultiTapeTM
+
+/-- Print a circuit for `a ++ reverse x`, where the instance supplies both `a` and the
+requested output width. The same truncated circuit distinguishes two live assignments.
+The other instances test false padding and the two zero-width boundaries. -/
+example : ∃ cs : (p : List Bool × ℕ) → Circuit signature p.1.length p.2,
+    ComputableInLogSpace (fun p => (cs p).code) (encProd encBits encUnary) encCode ∧
+    List.ofFn ((cs ([true, false], 3)).eval interpretation ![false, true]) =
+      [true, false, true] ∧
+    List.ofFn ((cs ([true, false], 3)).eval interpretation ![true, false]) =
+      [true, false, false] ∧
+    List.ofFn ((cs ([false, true], 5)).eval interpretation ![false, true]) =
+      [false, true, true, false, false] ∧
+    List.ofFn ((cs ([], 2)).eval interpretation Fin.elim0) = [false, false] ∧
+    List.ofFn ((cs ([true], 0)).eval interpretation ![false]) = [] ∧
+    List.ofFn ((cs ([], 0)).eval interpretation Fin.elim0) = [] := by
+  obtain ⟨cs, hcode, hsem⟩ := CircuitValue.exists_logspaceUniformCircuitFamily
+    (F := fun p : (List Bool × ℕ) × List Bool => p.1.1 ++ p.2.reverse)
+    (ComputableInLogSpace.bitsLength.comp' (ComputableInLogSpace.fst encBits encUnary))
+    (ComputableInLogSpace.snd encBits encUnary) (by fun_prop)
+  have heval (p : List Bool × ℕ) (x : Fin p.1.length → Bool) :
+      (cs p).eval interpretation x =
+        fun j => (p.1 ++ (List.ofFn x).reverse).getD j.val false :=
+    funext (hsem p x)
+  refine ⟨cs, hcode, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [heval] <;> decide
 
 /-- One constructor builds reversal circuits at every instance-dependent input length. -/
 theorem reverseFamily :

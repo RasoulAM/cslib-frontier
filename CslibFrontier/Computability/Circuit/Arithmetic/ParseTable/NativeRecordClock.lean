@@ -67,13 +67,17 @@ theorem exists_large_clock {b : ℝ} (hb : 0 < b) (processors : ℕ → ℕ)
   have hcost : PolynomiallyBounded cost := by
     dsimp [cost]
     fun_prop
-  obtain ⟨ρ, pos, small, cap⟩ := exists_border_scan_large_clock hb hcost
-  refine ⟨ρ, pos, small, fun σ hσ hσρ aux haux => ?_⟩
+  obtain ⟨η, hη, cap⟩ := exists_border_scan_large_clock hb hcost
+  let ρ := min η b / 2
+  have pos : 0 < ρ := by positivity
+  have small : ρ < min η b := half_lt_self (lt_min hη hb)
+  refine ⟨ρ, pos, small.trans_le (min_le_right ..), fun σ hσ hσρ aux haux => ?_⟩
   let work (M : ℕ) := 14 * counterSpan (M * 2) M M + 19 + aux M
   have hwork : PolynomiallyBounded work := by
     dsimp [work, counterSpan]
     fun_prop
-  filter_upwards [cap σ hσ hσρ work hwork, eventually_ge_atTop 1] with n hclock hn
+  filter_upwards [cap ρ pos (small.trans_le (min_le_left ..)) σ hσ hσρ work hwork,
+    eventually_ge_atTop 1] with n hclock hn
   let R := 2 ^ ⌈(n : ℝ) ^ ρ⌉₊
   let w := ⌈20 * logb 2 ((n : ℝ) * (R : ℕ))⌉₊
   let s := ⌊(2 : ℝ) ^ ((n : ℝ) ^ σ)⌋₊

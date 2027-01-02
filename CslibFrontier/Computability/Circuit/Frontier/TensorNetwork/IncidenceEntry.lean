@@ -14,7 +14,6 @@ public import CslibFrontier.Computability.GenericRAM.Native.BooleanFold
 public import CslibFrontier.Computability.PolyTime.ParityFactorEval
 public import CslibFrontier.Foundations.Data.BitString.Combination
 public import CslibFrontier.Foundations.Data.BitString.Enumeration
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 
 /-!
 # The entries of the incidence network of Lemma D.2
@@ -100,10 +99,11 @@ combination of that rank. -/
 @[expose] def selected (blocks : List Block) (idx : List ℕ) : List (ℕ × ℕ) :=
   (blocks.zip idx).flatMap fun (b, ι) => selectBlock b ι
 
-/-- **Valid indices**: the index of every block of `N` incidences with `d` selected is below
-`C(N, d)`. -/
+/-- **Valid indices**: `idx` has one index per block (`idx.length = blocks.length`) and the index
+of every block of `N` incidences with `d` selected is below `C(N, d)`. -/
 @[expose] def validIndices (blocks : List Block) (idx : List ℕ) : Bool :=
-  (blocks.zip idx).all fun (b, ι) => decide (ι < b.incidences.length.choose b.selected)
+  decide (idx.length = blocks.length) &&
+    (blocks.zip idx).all fun (b, ι) => decide (ι < b.incidences.length.choose b.selected)
 
 /-! ### Rows -/
 

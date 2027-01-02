@@ -14,6 +14,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.BindFailure
@@ -244,7 +245,7 @@ theorem succProbability_bfvAsymModSwitchDecodeErrorGame_noiseShift_eq_one {d q t
 
 /-! ### 4. Concrete Truly Asymmetric (`qB < qA < q`) Non-Degenerate Witnesses -/
 
-private def witCoinVal (x : Bool) : ℤ := if x then 1 else -1
+open NoiseWitness
 
 private theorem wit_margin :
     2 * (4 * (8 + asymModSwitchNoiseBound 65537 2048 512 4 8) + (65537 % 4) * (4 - 1)) < 65537 := by
@@ -252,34 +253,25 @@ private theorem wit_margin :
   decide
 
 private theorem wit_coin_tail_zero :
-    ((Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map fun ω =>
-        Negacyclic.ofCoeffs fun r => witCoinVal (ω r)).toOuterMeasure
-      {e | ¬ ∀ i, |e.coeffs i| ≤ (8 : ℤ)} ≤ 0 := by
-  rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-  rw [PMF.mem_support_map_iff] at he
-  obtain ⟨ω, _, rfl⟩ := he
-  refine hbad fun i => ?_
-  dsimp only [witCoinVal, Negacyclic.coeffs_ofCoeffs]
-  cases ω i
-  · norm_num
-  · norm_num
+    (coinPolyLaw 4).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (8 : ℤ)} ≤ 0 :=
+  (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ he =>
+    not_not.mpr fun i => (abs_coeffs_le_of_mem_coinPolyLaw he i).trans (by decide)).le
 
 /-- Non-degenerate strictly `< 1` sub-Gaussian witness for truly asymmetric compression
 `qB = 512 < qA = 2048 < q = 65537` at `d = 4, t = 4, B_s = B_v = 8, σ_s = σ_v = 1` (`q % t = 1`,
 `asymModSwitchNoiseBound = 576`, fair `±1` coin secret and encryption error, nonzero non-constant
 plaintext `1 + 2X + 3X³`, and tail `16 * exp (-81 / 2) ≤ 16 / 41 < 1`). -/
 private example :
-    let coinLaw := (Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map fun ω =>
-      Negacyclic.ofCoeffs fun r => witCoinVal (ω r)
+    let coinLaw := coinPolyLaw 4
     let msg : Negacyclic (ZMod 4) 4 := Negacyclic.ofCoeffs ![1, 2, 0, 3]
     512 < 2048 ∧ 2048 < 65537 ∧
       (bfvAsymModSwitchDecodeErrorGame (q := 65537) 2048 512 coinLaw coinLaw msg
         msg).succProbability < 1 := by
   have hle := succProbability_bfvAsymModSwitchDecodeErrorGame_le_of_subgaussian
     (d := 4) (q := 65537) (t := 4) 2048 512 8 8 (by decide) (by decide)
-    (fun _ => PMF.uniformOfFintype Bool) witCoinVal 1
+    (fun _ => PMF.uniformOfFintype Bool) coinSign 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    (fun _ => PMF.uniformOfFintype Bool) witCoinVal 1
+    (fun _ => PMF.uniformOfFintype Bool) coinSign 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     (Negacyclic.ofCoeffs ![1, 2, 0, 3]) wit_margin
   refine ⟨by decide, by decide, lt_of_le_of_lt hle ?_⟩
@@ -299,8 +291,7 @@ q = 65537`, `d = 4, t = 4`, randomized fair `±1` coin secret and residual error
 constant-term shift `(BFV.delta 65537 4 : ℤ) • 1 = 16384 • 1` flips decryption to
 `msg' = 2 + 2X + 3X³ ≠ msg`. -/
 private example :
-    let coinLaw := (Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map fun ω =>
-      Negacyclic.ofCoeffs fun r => witCoinVal (ω r)
+    let coinLaw := coinPolyLaw 4
     let msg : Negacyclic (ZMod 4) 4 := Negacyclic.ofCoeffs ![1, 2, 0, 3]
     let shift : Negacyclic ℤ 4 := (BFV.delta 65537 4 : ℤ) • (1 : Negacyclic ℤ 4)
     (bfvAsymModSwitchDecodeErrorGame (q := 65537) 2048 512 coinLaw (coinLaw.map (shift + ·)) msg

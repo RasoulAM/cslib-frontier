@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Protocols.UC.PPT.AdaptiveHybridSimPPT
 public import CslibFrontier.Crypto.Protocols.UC.PPT.ReachableReplyBound
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
-import CslibFrontier.Crypto.Protocols.UC.PPT.Execution
 import CslibFrontier.Languages.Probabilistic.Sum.Lift
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -69,6 +68,7 @@ non-erasing storage ([Canetti2020], Section 7.1.1).
   `Computational.ReplyCapOn`.
 * `Cslib.Crypto.Protocols.UC.AdaptiveMachineReplyBounded.of_isReplyBounded`,
   `Cslib.Crypto.Protocols.UC.AdaptiveProtocol.IsReachableReplyBounded.toHybrid`,
+  `Cslib.Crypto.Protocols.UC.AdaptiveProtocol.IsReachableReplyBounded.adaptiveRouter`,
   `Cslib.Crypto.Protocols.UC.AdaptiveProtocol.IsReachableReplyBounded.replyCapOn_router`,
   `Cslib.Crypto.Protocols.UC.AdaptiveHybridProtocol.IsReachableReplyBounded.replyCapOn_absorb`:
   reachable reply-cap discharges for `.erasing` adaptive protocols and hybrid parents.
@@ -217,7 +217,8 @@ private theorem length_toRoutedNetR_le (rep : AdaptiveNetR SubOut NR View₁) {B
 
 end SharedHelpers
 
-private theorem length_erasing_corruptionReport_le {View : Type} {encView : View ↪ List Bool}
+/-- Encoded-length bound for an erasing corruption report carrying no view history. -/
+theorem length_erasing_corruptionReport_le {View : Type} {encView : View ↪ List Bool}
     (v : View) {B : ℕ} (hv : (encView v).length ≤ B) :
     (encCorruptionReport View encView ⟨v, none⟩).length ≤ 2 * B + 2 := by
   change (encProd encView (encSilentOption (encList encView)) (v, none)).length ≤ _
@@ -235,7 +236,9 @@ private theorem inv_foldl_onCorrupt {n : ℕ} {S : Type} (onC : Fin n → S → 
     · exact ih (hC i s hs)
     · exact ih hs
 
-private theorem reply_le_of_mem_lowerWith_query {ι : Type} {E : ι → Type}
+/-- Bound the encoded length of any reply in the support of a `replyBound`-lowered oracle query
+from a uniform length bound on decoded truncated reply words. -/
+theorem reply_le_of_mem_lowerWith_query {ι : Type} {E : ι → Type}
     (iE : WordInterface E) {b : PPTParam 0 → ℕ}
     (hle : ∀ (p : PPTParam 0) (q : ι) (w : List Bool),
       (iE.reply q (iE.decodeReply q (w.take p.replyBound))).length ≤ b p)
@@ -499,25 +502,29 @@ theorem AdaptiveProtocol.IsReachableReplyBounded.toHybrid
   exact mem_support_lowerWith_empty_of_mem_closeProgram p.replyBound _ hx
 
 /-- Library theorem (no cited result): an `.erasing` `AdaptiveProtocol` with a reachable reply and
-view bound satisfies `Computational.ReplyCapOn` on `adaptiveRouter` for every `mode`, initial
-corruption schedule `C₀`, and environment `Z`. -/
-theorem AdaptiveProtocol.IsReachableReplyBounded.replyCapOn_router
+view bound yields a `mode`- and `C₀`-uniform reachable reply bound on `adaptiveRouter`. -/
+theorem AdaptiveProtocol.IsReachableReplyBounded.adaptiveRouter
     {P : AdaptiveProtocol n In Out NetQ NetR View}
     {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
     {encView : View ↪ List Bool} (dView : Decoder encView)
-    (hP : P.IsReachableReplyBounded party net encView) (herasing : P.memory = .erasing)
-    (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n))
-    (Z : AdaptiveEnvironment n In Out (AdaptiveNetQ n In NetQ) (AdaptiveNetR Out NetR View)) :
-    Computational.ReplyCapOn (n := 0) (fun κ _ => adaptiveRouter mode P κ (C₀ κ))
-      WordInterface.empty
-      (WordInterface.adaptiveExec party (WordPort.adaptiveNet party net dView)) ∅ Z := by
+    (hP : P.IsReachableReplyBounded party net encView) (herasing : P.memory = .erasing) :
+    ∃ bound : PPTParam 0 → ℕ,
+      Turing.MultiTapeTM.PolyBounded (fun p => (encPPTParam 0 p).length) bound ∧
+      ∀ (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n)),
+        ∃ inv : (p : PPTParam 0) →
+            (UC.adaptiveRouter mode P p.secParam (C₀ p.secParam)).State → Prop,
+          (∀ (p : PPTParam 0), ∀ s ∈
+            (UC.adaptiveRouter mode P p.secParam (C₀ p.secParam)).init.eval.support, inv p s) ∧
+          ∀ p q s, inv p s →
+            ∀ x ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty p.replyBound
+              (((UC.adaptiveRouter mode P p.secParam (C₀ p.secParam)).handle q).run s)),
+              ((WordInterface.adaptiveExec party (WordPort.adaptiveNet party net dView)).reply
+                q x.1).length ≤ bound p ∧ inv p x.2 := by
   obtain ⟨b, inv, hb, hinit, hcor, hview, hstep⟩ := hP
   let c0 := (party.reply none).length + Nat.card (Finset (Fin n)) + 6
-  refine Machine.IsReachableReplyBounded.replyCapOn
-    (M := fun κ _ => adaptiveRouter mode P κ (C₀ κ))
-    ⟨fun p => 2 * b p + c0, fun p s => inv p s.inner, by growth_poly [hb],
-      fun p s hs => ?_, fun p q s hs ⟨rx, sx⟩ hx => ?_⟩ Z ∅
-  · supp_cases hs [adaptiveRouter, ProbComp.eval_bind, ProbComp.eval_pure] with ⟨s0, hs0, rfl⟩
+  refine ⟨fun p => 2 * b p + c0, by growth_poly [hb], fun mode C₀ =>
+    ⟨fun p s => inv p s.inner, fun p s hs => ?_, fun p q s hs ⟨rx, sx⟩ hx => ?_⟩⟩
+  · supp_cases hs [UC.adaptiveRouter, ProbComp.eval_bind, ProbComp.eval_pure] with ⟨s0, hs0, rfl⟩
     exact inv_foldl_onCorrupt (P.onCorrupt p.secParam) (C₀ p.secParam) (inv p) (hcor p) _
       (hinit p s0 hs0)
   · have hrep : ∀ (i : Fin n) (s' : AdaptiveRouterState (P.machine p.secParam).State View n),
@@ -529,7 +536,7 @@ theorem AdaptiveProtocol.IsReachableReplyBounded.replyCapOn_router
       have h1 := length_erasing_corruptionReport_le (P.view p.secParam i s'.inner) (hview p i _ hs')
       exact show (encCorruptionReport View encView _).length + 3 ≤ _ by omega
     rcases q with (⟨i, x⟩ | _) | (⟨i, x⟩ | i | nq) <;>
-      dsimp only [adaptiveRouter, StateT.run, WordInterface.adaptiveExec,
+      dsimp only [UC.adaptiveRouter, StateT.run, WordInterface.adaptiveExec,
         WordInterface.adaptiveParty, WordInterface.sum, WordInterface.net] at hx ⊢
     · split_ifs at hx
       · supp_cases hx [ProbOracleComp.lowerWith_pure]
@@ -561,6 +568,24 @@ theorem AdaptiveProtocol.IsReachableReplyBounded.replyCapOn_router
         ⟨y, hy, rfl, rfl⟩
       obtain ⟨hl, hi⟩ := hstep p (.inr nq) s.inner hs y hy
       exact ⟨(Nat.add_le_add_right hl 2).trans (by omega), hi⟩
+
+/-- Library theorem (no cited result): an `.erasing` `AdaptiveProtocol` with a reachable reply and
+view bound satisfies `Computational.ReplyCapOn` on `adaptiveRouter` for every `mode`, initial
+corruption schedule `C₀`, and environment `Z`. -/
+theorem AdaptiveProtocol.IsReachableReplyBounded.replyCapOn_router
+    {P : AdaptiveProtocol n In Out NetQ NetR View}
+    {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
+    {encView : View ↪ List Bool} (dView : Decoder encView)
+    (hP : P.IsReachableReplyBounded party net encView) (herasing : P.memory = .erasing)
+    (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n))
+    (Z : AdaptiveEnvironment n In Out (AdaptiveNetQ n In NetQ) (AdaptiveNetR Out NetR View)) :
+    Computational.ReplyCapOn (n := 0) (fun κ _ => UC.adaptiveRouter mode P κ (C₀ κ))
+      WordInterface.empty
+      (WordInterface.adaptiveExec party (WordPort.adaptiveNet party net dView)) ∅ Z :=
+  let ⟨bound, hbound, hR⟩ := hP.adaptiveRouter dView herasing
+  let ⟨inv, hinit, hstep⟩ := hR mode C₀
+  Machine.IsReachableReplyBounded.replyCapOn
+    (M := fun κ _ => UC.adaptiveRouter mode P κ (C₀ κ)) ⟨bound, inv, hbound, hinit, hstep⟩ Z ∅
 
 /-- Library theorem (no cited result): an `.erasing` `AdaptiveHybridProtocol` with a reachable reply
 and view bound satisfies `Computational.ReplyCapOn` on `absorbAdaptiveMachine` for every `mode`,

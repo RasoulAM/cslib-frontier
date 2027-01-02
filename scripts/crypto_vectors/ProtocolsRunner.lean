@@ -44,8 +44,8 @@ import CslibFrontier.Crypto.Protocols.PrivacyPass.Spec
 
 open Cslib Cslib.Crypto
 open Cslib.Crypto.Protocols.AEAD.Committing
-open Cslib.Crypto.Protocols.OPRF
-open Cslib.Crypto.Protocols.OPRF.RFC9497
+open Cslib.Crypto.Protocols.OPRF Cslib.Crypto.Protocols.OPRF.RFC9497
+open Cslib.Crypto.Protocols.HPKE (HPKEContext HPKEState)
 
 namespace CryptoVectors.Protocols
 
@@ -392,6 +392,25 @@ theorem decodeFastP256Uncomp_encode (x : FastP256) :
   rw [P256.decodeSEC1_encodeUncompressed x.toCarrier.val, Option.bind_some]
   simp only [↓reduceIte]
   exact congrArg some (FastElem.ofCarrier_toCarrier x)
+
+theorem encodeFastP256Uncomp_of_decode (bs : List Byte) (x : FastP256)
+    (h : decodeFastP256Uncomp bs = some x) :
+    encodeFastP256Uncomp x = bs := by
+  dsimp only [decodeFastP256Uncomp] at h
+  cases hdec : P256.decodeSEC1 bs with
+  | none =>
+    rw [hdec, Option.bind_none] at h
+    cases h
+  | some P =>
+    rw [hdec, Option.bind_some] at h
+    split_ifs at h with heq
+    cases h
+    have htc :
+        (FastElem.ofCarrier (F := P256.p256DecodableGroupFamily) (d := p256Desc)
+          ⟨P, P256.mem_zmultiples_G P⟩).toCarrier =
+        (⟨P, P256.mem_zmultiples_G P⟩ : P256.p256DecodableGroupFamily.Carrier p256Desc) :=
+      FastElem.toCarrier_ofCarrier _
+    exact (congrArg (fun c => P256.encodeUncompressed c.val) htc).trans heq.symm
 
 def encodeFastR255 (x : FastR255) : List Byte :=
   Ristretto255.encode x.toCarrier
@@ -1140,6 +1159,7 @@ def p256DhkemParams (kdf : KDF.ByteKDF) (hnLe : 32 ≤ kdf.maxExpandLen) :
   encode := encodeFastP256Uncomp
   decode := decodeFastP256Uncomp
   decode_encode := decodeFastP256Uncomp_encode
+  encode_of_decode := encodeFastP256Uncomp_of_decode
   encodeShared := fun P => (P256.encodeXCoord P.toCarrier.val).getD []
 
 def byteKDFSHA512 : KDF.ByteKDF where
@@ -1252,7 +1272,7 @@ def evalHpkeRow (cols : List String) : Bool :=
           (hexToBytes pskH) (hexToBytes pskIdH) with
       | none => false
       | some kso =>
-        let ctx0 : Protocols.HPKE.HPKEContext := ⟨kso.key, kso.baseNonce, kso.exporterSecret, 0⟩
+        let ctx0 := HPKEState.ofKeySchedule kso
         let expGot := Protocols.OHTTP.hpkeContextExport suite ctx0 (hexToBytes expCtxH) expLS.toNat!
         let expOk := expGot == some (hexToBytes expValH)
         let ksOk :=
@@ -1263,10 +1283,10 @@ def evalHpkeRow (cols : List String) : Bool :=
         let aeadOk :=
           if aeadId == 0xFFFF then true
           else
-            match ctx0.seal suite (hexToBytes aad0H) (hexToBytes pt0H),
-                  ctx0.open suite (hexToBytes aad0H) (hexToBytes ct0H) with
+            match HPKEContext.seal suite ⟨ctx0⟩ (hexToBytes aad0H) (hexToBytes pt0H),
+                  HPKEContext.open suite ⟨ctx0⟩ (hexToBytes aad0H) (hexToBytes ct0H) with
             | some (c0, ctx1S), some (p0, ctx1R) =>
-              let badOpen := ctx0.open suite (hexToBytes aad0H) (flipByteAt 0 c0)
+              let badOpen := HPKEContext.open suite ⟨ctx0⟩ (hexToBytes aad0H) (flipByteAt 0 c0)
               match ctx1S.seal suite (hexToBytes aad1H) (hexToBytes pt1H),
                     ctx1R.open suite (hexToBytes aad1H) (hexToBytes ct1H) with
               | some (c1, _), some (p1, _) =>
@@ -1337,7 +1357,27 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
         SHA2.sha512Bytes ((Wire.poprfFinalizeInput x inf (encodeFastR255 unb)).getD [])
       let h3 (inf : List Byte) : ZMod q :=
         r255HashToScalar Wire.modePOPRF ((Wire.framedInfo inf).getD [])
-      match RFC9497.blind h1 inp r with
+      if modeByte == Wire.modePOPRF then
+        let pk := sk • fastR255Gen
+        match RFC9497.poprfBlind fastR255Gen h1 h3 pk inp info r with
+        | none => false
+        | some st =>
+          let bOk := bytesToHex (encodeFastR255 st.blinded) == blindedH
+          let nonce : ZMod q := (bytesToNatLE (hexToBytes proofRandH) : ZMod q)
+          let hashes := r255DLEQHashes Wire.modePOPRF
+          match RFC9497.poprfBlindEvaluate fastR255Gen hashes h3 sk info st.blinded nonce with
+          | none => false
+          | some ve =>
+            let prfBytes := natToBytesLE 32 ve.proof.c.val ++ natToBytesLE 32 ve.proof.s.val
+            let fin := RFC9497.poprfFinalize fastR255Gen hashes h2Poprf h3 pk inp info st ve
+            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
+            let badFin := RFC9497.poprfFinalize
+              fastR255Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) st ve
+            bOk && bytesToHex (encodeFastR255 pk) == pkH &&
+            bytesToHex (encodeFastR255 ve.evaluatedElement) == evalH &&
+            bytesToHex prfBytes == proofH &&
+            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+      else match RFC9497.blind h1 inp r with
       | none => false
       | some blinded =>
         let bOk := bytesToHex (encodeFastR255 blinded) == blindedH
@@ -1364,22 +1404,7 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
             bytesToHex (encodeFastR255 ve.evaluatedElement) == evalH &&
             bytesToHex prfBytes == proofH &&
             fin == some (hexToBytes outH) && badFin.isNone
-        else
-          let pk := sk • fastR255Gen
-          let nonce : ZMod q := (bytesToNatLE (hexToBytes proofRandH) : ZMod q)
-          let hashes := r255DLEQHashes Wire.modePOPRF
-          match RFC9497.poprfBlindEvaluate fastR255Gen hashes h3 sk info blinded nonce with
-          | none => false
-          | some ve =>
-            let prfBytes := natToBytesLE 32 ve.proof.c.val ++ natToBytesLE 32 ve.proof.s.val
-            let fin := RFC9497.poprfFinalize fastR255Gen hashes h2Poprf h3 pk inp info r blinded ve
-            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
-            let badFin := RFC9497.poprfFinalize
-              fastR255Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) r blinded ve
-            bOk && bytesToHex (encodeFastR255 pk) == pkH &&
-            bytesToHex (encodeFastR255 ve.evaluatedElement) == evalH &&
-            bytesToHex prfBytes == proofH &&
-            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+        else false
     else
       let q := P256.p256N
       let sk : ZMod q := (os2ip (hexToBytes skH) : ZMod q)
@@ -1398,7 +1423,27 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
         SHA2.sha256Bytes ((Wire.poprfFinalizeInput x inf (encodeFastP256Comp unb)).getD [])
       let h3 (inf : List Byte) : ZMod q :=
         p256HashToScalar Wire.modePOPRF ((Wire.framedInfo inf).getD [])
-      match RFC9497.blind h1 inp r with
+      if modeByte == Wire.modePOPRF then
+        let pk := sk • fastP256Gen
+        match RFC9497.poprfBlind fastP256Gen h1 h3 pk inp info r with
+        | none => false
+        | some st =>
+          let bOk := bytesToHex (encodeFastP256Comp st.blinded) == blindedH
+          let nonce : ZMod q := (os2ip (hexToBytes proofRandH) : ZMod q)
+          let hashes := p256DLEQHashes Wire.modePOPRF
+          match RFC9497.poprfBlindEvaluate fastP256Gen hashes h3 sk info st.blinded nonce with
+          | none => false
+          | some ve =>
+            let prfBytes := (i2osp 32 ve.proof.c.val).getD [] ++ (i2osp 32 ve.proof.s.val).getD []
+            let fin := RFC9497.poprfFinalize fastP256Gen hashes h2Poprf h3 pk inp info st ve
+            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
+            let badFin := RFC9497.poprfFinalize
+              fastP256Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) st ve
+            bOk && bytesToHex (encodeFastP256Comp pk) == pkH &&
+            bytesToHex (encodeFastP256Comp ve.evaluatedElement) == evalH &&
+            bytesToHex prfBytes == proofH &&
+            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+      else match RFC9497.blind h1 inp r with
       | none => false
       | some blinded =>
         let bOk := bytesToHex (encodeFastP256Comp blinded) == blindedH
@@ -1425,22 +1470,7 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
             bytesToHex (encodeFastP256Comp ve.evaluatedElement) == evalH &&
             bytesToHex prfBytes == proofH &&
             fin == some (hexToBytes outH) && badFin.isNone
-        else
-          let pk := sk • fastP256Gen
-          let nonce : ZMod q := (os2ip (hexToBytes proofRandH) : ZMod q)
-          let hashes := p256DLEQHashes Wire.modePOPRF
-          match RFC9497.poprfBlindEvaluate fastP256Gen hashes h3 sk info blinded nonce with
-          | none => false
-          | some ve =>
-            let prfBytes := (i2osp 32 ve.proof.c.val).getD [] ++ (i2osp 32 ve.proof.s.val).getD []
-            let fin := RFC9497.poprfFinalize fastP256Gen hashes h2Poprf h3 pk inp info r blinded ve
-            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
-            let badFin := RFC9497.poprfFinalize
-              fastP256Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) r blinded ve
-            bOk && bytesToHex (encodeFastP256Comp pk) == pkH &&
-            bytesToHex (encodeFastP256Comp ve.evaluatedElement) == evalH &&
-            bytesToHex prfBytes == proofH &&
-            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+        else false
   | _ => false
 
 /-! ### 8. Row Dispatcher & Result Accounting -/
@@ -1473,12 +1503,13 @@ def evalRow (cols : List String) : Except FailureRecord String :=
     let enc := Protocols.SFrame.encodeHeader h
     let dec := Protocols.SFrame.decodeHeader (hexToBytes encH)
     let stream := Protocols.SFrame.parseHeader (hexToBytes encH ++ [0xaa])
-    if bytesToHex enc == encH && dec == some h && stream == some (h, [0xaa]) then
+    if enc.map bytesToHex == some encH && dec == some h && stream == some (h, [0xaa]) then
       .ok "rfc9605_sframe"
     else
       .error ⟨"rfc9605_sframe", "header_ok", cid,
         "CslibFrontier/Crypto/Protocols/SFrame/Spec.lean",
-        "Cslib.Crypto.Protocols.SFrame.encodeHeader", 335, encH, bytesToHex enc⟩
+        "Cslib.Crypto.Protocols.SFrame.encodeHeader", 380, encH,
+        match enc with | some b => bytesToHex b | none => "none"⟩
 
   | "rfc9605_sframe" :: "header_reject" :: cid :: badH :: _ =>
     let dec := Protocols.SFrame.decodeHeader (hexToBytes badH)
@@ -1533,7 +1564,8 @@ def evalRow (cols : List String) : Except FailureRecord String :=
           some ⟨hexToBytes sfKeyH, sfSalt⟩ &&
         Protocols.SFrame.deriveNonce suite.nonceLen sfSalt ctr ==
           some (hexToBytes nonceH) &&
-        Protocols.SFrame.frameAAD (Protocols.SFrame.encodeHeader h) metaB == hexToBytes aadH &&
+        ((Protocols.SFrame.encodeHeader h).map fun hdr =>
+          Protocols.SFrame.frameAAD hdr metaB) == some (hexToBytes aadH) &&
         (Protocols.SFrame.ratchetBaseKey suite baseK).length == suite.hashLen
       let frameOk :=
         if suite.isCtrHmac then
@@ -1764,17 +1796,17 @@ def evalRow (cols : List String) : Except FailureRecord String :=
         match Protocols.HPKE.keySchedule suite .modeBase ss reqInfo [] [] with
         | none => false
         | some kso =>
-          let ctx0 : Protocols.HPKE.HPKEContext := ⟨kso.key, kso.baseNonce, kso.exporterSecret, 0⟩
-          match ctx0.seal suite [] (hexToBytes reqH),
-                ctx0.open suite [] ((hexToBytes encReqH).drop 39) with
-          | some (ctReq, ctx1), some (ptReq, _) =>
+          let ctx0 := HPKEState.ofKeySchedule kso
+          match HPKEContext.seal suite ⟨ctx0⟩ [] (hexToBytes reqH),
+                HPKEContext.open suite ⟨ctx0⟩ [] ((hexToBytes encReqH).drop 39) with
+          | some (ctReq, client), some (ptReq, gateway) =>
             let wireReq : Protocols.OHTTP.EncapsulatedRequest := ⟨hdrBytes, hexToBytes encH, ctReq⟩
-            let rKeys := Protocols.OHTTP.deriveResponseKeys suite ctx1 (hexToBytes encH)
-              (hexToBytes respNonceH) Protocols.OHTTP.ohttpResponseLabel
-            let encResp := Protocols.OHTTP.encapsulateResponse suite ctx1 (hexToBytes encH)
+            let rKeys := Protocols.OHTTP.deriveResponseKeys suite gateway.toHPKEState
+              (hexToBytes encH) (hexToBytes respNonceH) Protocols.OHTTP.ohttpResponseLabel
+            let encResp := Protocols.OHTTP.encapsulateResponse suite gateway (hexToBytes encH)
               (hexToBytes respNonceH) (hexToBytes respH)
             let decResp := encResp.bind
-              (Protocols.OHTTP.decapsulateResponse suite ctx1 (hexToBytes encH))
+              (Protocols.OHTTP.decapsulateResponse suite client (hexToBytes encH))
             let encRespBytes := encResp.map Protocols.OHTTP.EncapsulatedResponse.toBytes
             dh == dhR &&
             bytesToHex wireReq.toBytes == encReqH &&
@@ -1824,7 +1856,7 @@ def evalRow (cols : List String) : Except FailureRecord String :=
     if evalOprfRow op rest then .ok "rfc9497_oprf"
     else .error ⟨"rfc9497_oprf", op, cid,
       "CslibFrontier/Crypto/Protocols/OPRF/RFC9497/Spec.lean",
-      "Cslib.Crypto.Protocols.OPRF.RFC9497.blind", 167, "true", "false"⟩
+      "Cslib.Crypto.Protocols.OPRF.RFC9497.blind", 172, "true", "false"⟩
 
   | "rfc9578_privacy_pass" :: "privacypass_a1" :: cid ::
       _skIH :: pkIH :: chalH :: nonceH :: _blindH :: reqH :: respH :: tokH :: _ =>

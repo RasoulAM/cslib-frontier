@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Fr
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.WorkCursor
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Sequential
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # The guess-then-verify alternating machine
@@ -25,12 +26,11 @@ The machine is assembled from one deterministic machine for each move
 (`Turing.MultiTapeATM.ofTMs`). The machine of the move `b`
 (`Turing.MultiTapeATM.GuessVerify.machine`) runs, in sequence (`Turing.MultiTapeTM.seq`):
 
-1. a deterministic machine `prep`, which writes on work tape `B` the frame of `L` bits `true`
+1. a deterministic machine `prep`, which writes on work tape `B` the frame of the initial cells
    (`Cslib.Encoding.delimit`) followed by the input;
-2. the guessing machine (`Turing.MultiTapeATM.GuessVerify.guess`), which walks along the pairs
-   `true, true` of the frame and writes the move `b` over the second cell of each pair; its states
-   record which player is to move, and the states of the universal player's moves are the
-   universal states;
+2. the guessing machine (`Turing.MultiTapeATM.GuessVerify.guess`), which walks along the pairs of
+   the frame and writes the move `b` over the second cell of each pair. The owner can alternate on
+   each bit or, in marker mode, be read from the cell just before it is overwritten;
 3. a rewind of tape `B` (`Turing.MultiTapeTM.rewindWork`), and a deterministic machine `verify`,
    started on the frame of the moves followed by the input.
 
@@ -51,9 +51,8 @@ steps (`Turing.MultiTapeATM.acceptsWithin_add_iff_of_next_eq`,
   `Turing.MultiTapeATM.haltsWithin_add_iff_of_next_eq`: moves that do not matter.
 * `Turing.MultiTapeATM.acceptsWithin_iff_of_phase`, `Turing.MultiTapeATM.haltsWithin_iff_of_phase`:
   a phase of `τ` running steps whose two moves agree.
-* `Turing.MultiTapeATM.exists_phase_of_lift`: a lifted deterministic run forms a phase, ending
-  at the lift of the final configuration within the source clock.
-  `Turing.MultiTapeATM.exists_acceptsWithin_iff_of_lift` applies this phase to acceptance.
+* `Turing.MultiTapeATM.exists_traced_phase_of_lift`: a lifted deterministic run forms a phase
+  ending at the lift of the final configuration within the source clock.
 * `Turing.MultiTapeATM.acceptsWithin_iff_of_phase_trans`: consecutive phases form one phase.
 * `Turing.MultiTapeATM.HaltsWithin.mono`: halting within `n` moves is halting within more.
 * `Turing.MultiTapeATM.GuessVerify.haltsWithin_lift_tag`: halting through the guessing phase.
@@ -84,6 +83,26 @@ theorem tapeOfList_set {Symbol : Type*} (w : List Symbol) {i : ℕ} (hi : i < w.
     · subst h
       simp [hi]
     · simp [h, Ne.symm h]
+
+/-- At any step in a space-bounded deterministic run, a head that started at the origin lies
+in the corresponding window. The other heads need not start at the origin. -/
+lemma MultiTapeTM.workTapePos_runFrom_mem_window {k : ℕ} {State Symbol : Type*}
+    {input : List Symbol} {tm : MultiTapeTM k Symbol State}
+    {cfg : Cfg k Symbol State input} {t j s : ℕ} {i : Fin k}
+    (h0 : cfg.workTapePos i = 0) (hj : j ≤ t)
+    (hspace : (MultiTapeNTM.RunPath.ofDeterministic tm cfg t).space ≤ s) :
+    (tm.runFrom cfg j).workTapePos i ∈ window s := by
+  let p := MultiTapeNTM.RunPath.ofDeterministic tm cfg t
+  have hmem : (tm.runFrom cfg j).workTapePos i ∈ p.visitedByTapeHead i := by
+    simp only [p, MultiTapeNTM.RunPath.visitedByTapeHead, Finset.mem_image, Finset.mem_univ,
+      true_and]
+    exact ⟨⟨j, Nat.lt_succ_of_le hj⟩, rfl⟩
+  have hdist : ((tm.runFrom cfg j).workTapePos i - cfg.workTapePos i).natAbs ≤
+      p.spaceUsedByTape i := MultiTapeNTM.RunPath.natAbs_le_spaceUsedByTape_of_mem_visited p hmem
+  have hs : p.spaceUsedByTape i ≤ s :=
+    (Finset.single_le_sum (fun j _ => Nat.zero_le (p.spaceUsedByTape j))
+      (Finset.mem_univ i)).trans hspace
+  exact mem_window.mpr (by simpa only [h0, sub_zero] using hdist.trans hs)
 
 namespace MultiTapeATM
 
@@ -211,10 +230,9 @@ private theorem exists_running_prefix {k : ℕ} {Symbol S : Type*} {input : List
     rw [D.runFrom_eq_of_halt c hj.le hhalt]
     exact hhalt
 
-/-- If both moves lift each running source step of `D`, a `t`-step run of `D` gives a phase
-of at most `t` moves. The two moves agree throughout the phase, whose configurations are running
-before the endpoint. The endpoint is the lift of the source configuration at time `t`. -/
-theorem exists_phase_of_lift {k : ℕ} {Symbol State : Type} {input : List Symbol}
+/-- A lifted deterministic phase agrees with the source run at every step up to its endpoint.
+It can be shorter than the source run when the supplied source fuel includes padding after halt. -/
+theorem exists_traced_phase_of_lift {k : ℕ} {Symbol State : Type} {input : List Symbol}
     {S : Type*} {D : MultiTapeTM k Symbol S} {atm : MultiTapeATM k Symbol State}
     (L : Cfg k Symbol S input → Cfg k Symbol State input)
     (hstep : ∀ b (c : Cfg k Symbol S input), c.state ≠ none → atm.next b (L c) = L (D.step c))
@@ -222,7 +240,8 @@ theorem exists_phase_of_lift {k : ℕ} {Symbol State : Type} {input : List Symbo
     ∃ τ ≤ t, (∀ j < τ, ∀ b, atm.next b ((atm.next false)^[j] (L c)) =
         (atm.next false)^[j + 1] (L c)) ∧
       (∀ j < τ, ((atm.next false)^[j] (L c)).state ≠ none) ∧
-      (atm.next false)^[τ] (L c) = L (D.runFrom c t) := by
+      (atm.next false)^[τ] (L c) = L (D.runFrom c t) ∧
+      (∀ j ≤ τ, (atm.next false)^[j] (L c) = L (D.runFrom c j)) := by
   obtain ⟨u, hu, hrun, hfinal⟩ := exists_running_prefix D c t
   have htrace : ∀ j ≤ u, (atm.next false)^[j] (L c) = L (D.runFrom c j) := by
     intro j hj
@@ -232,7 +251,7 @@ theorem exists_phase_of_lift {k : ℕ} {Symbol State : Type} {input : List Symbo
       rw [Function.iterate_succ_apply', ih (Nat.le_of_succ_le hj), MultiTapeTM.runFrom_succ,
         hstep false _ (hrun j hj)]
   obtain ⟨τ, hτ, hrunning, hend⟩ := exists_running_prefix (atm.toPTM.withCoin false).toTM (L c) u
-  refine ⟨τ, hτ.trans hu, fun j hj b => ?_, hrunning, ?_⟩
+  refine ⟨τ, hτ.trans hu, fun j hj b => ?_, hrunning, ?_, fun j hj => htrace j (hj.trans hτ)⟩
   · have hj' := hj.trans_le hτ
     rw [Function.iterate_succ_apply', htrace j hj'.le, hstep b _ (hrun j hj'),
       hstep false _ (hrun j hj')]
@@ -286,18 +305,6 @@ theorem acceptsWithin_iff_of_phase {f : Cfg k Bool State input → Cfg k Bool St
     rw [← add_zero n, acceptsWithin_add_iff_of_next_eq fun j hj => hnext j (by omega)]
     exact iff_of_false (not_acceptsWithin_zero atm hq) fun h => hn h.1
 
-/-- Suppose both moves of `atm` lift each running step of `D`. A deterministic run from `c` to
-`d` then lifts to a phase of some length `τ` such that `L c` accepts within `n` moves exactly when
-`τ ≤ n` and `L d` accepts within `n - τ`. -/
-theorem exists_acceptsWithin_iff_of_lift {S : Type*} {D : MultiTapeTM k Bool S}
-    (L : Cfg k Bool S input → Cfg k Bool State input)
-    (hstep : ∀ b (c : Cfg k Bool S input), c.state ≠ none → atm.next b (L c) = L (D.step c))
-    {t : ℕ} {c d : Cfg k Bool S input} (hd : D.runFrom c t = d) :
-    ∃ τ, ∀ n, atm.AcceptsWithin n (L c) ↔ τ ≤ n ∧ atm.AcceptsWithin (n - τ) (L d) := by
-  subst hd
-  obtain ⟨τ, -, hnext, hrun, hend⟩ := exists_phase_of_lift L hstep c t
-  exact ⟨τ, acceptsWithin_iff_of_phase hnext hrun hend⟩
-
 /-- **Consecutive phases.** A phase of `τ₁` moves from `c` to `d` followed by a phase of `τ₂` moves
 from `d` to `e` is a phase of `τ₁ + τ₂` moves from `c` to `e`. -/
 theorem acceptsWithin_iff_of_phase_trans {c d e : Cfg k Bool State input} {τ₁ τ₂ : ℕ}
@@ -311,35 +318,57 @@ end Deterministic
 
 /-! ### The guessing machine -/
 
-/-- The states of the guessing machine: at a tag cell, or at a cell receiving a move, with the
-label of the player of the next move (`true` for universal). -/
+/-- The states of the guessing machine: at a tag, reading an owner marker, or writing a move.
+In marker mode the tag and read states keep the previous owner until the marker has been read. -/
 inductive GuessState
   | tag (universal : Bool)
   | move (universal : Bool)
+  | read (universal : Bool)
   deriving DecidableEq
 
 instance : Finite GuessState :=
   Finite.of_injective (fun s : GuessState => match s with
-    | .tag u => (false, u)
-    | .move u => (true, u)) (by
-      rintro (_ | _) (_ | _) h <;> simp_all)
+    | .tag u => ((none : Option Bool), u)
+    | .move u => (some false, u)
+    | .read u => (some true, u)) (by
+      rintro (_ | _ | _) (_ | _ | _) h <;> simp_all)
 
 namespace GuessVerify
+
+/-- How the guessing machine assigns the owner of each bit. In marker mode, `true` means universal
+both for the markers and for the labels of the deterministic prefix and suffix. -/
+inductive GuessMode
+  | alternate
+  | markers (first last : Bool)
+
+/-- The owner before the first move. -/
+def GuessMode.first : GuessMode → Bool
+  | .alternate => false
+  | .markers first _ => first
 
 section Guess
 
 variable {k : ℕ}
 
-/-- The guessing machine with move `b` on work tape `B`: at a cell `true` it moves right to the
-next cell, which receives the move `b`, and the player alternates; at any other cell it halts. -/
-def guess (B : Fin k) (b : Bool) : MultiTapeTM k Bool GuessState :=
-  MultiTapeTM.ofTr (.tag false) fun q _ work =>
+/-- At a tag `true`, move right to the cell that will receive `b`. In marker mode, read
+the owner without moving the head before writing `b`; the write ignores the scanned symbol.
+In alternating mode, the owner flips after each write. At any other tag, hand off to rewind. -/
+def guess (B : Fin k) (b : Bool) (mode : GuessMode := .alternate) :
+    MultiTapeTM k Bool GuessState :=
+  MultiTapeTM.ofTr (.tag mode.first) fun q _ work =>
     match q, work B with
     | .tag u, some true =>
-      ⟨0, Function.update (fun _ => (none, 0)) B (none, 1), none, some (.move u)⟩
+      ⟨0, Function.update (fun _ => (none, 0)) B (none, 1), none, some (match mode with
+        | .alternate => .move u
+        | .markers .. => .read u)⟩
     | .tag _, _ => ⟨0, fun _ => (none, 0), none, none⟩
+    | .read u, marker =>
+      ⟨0, fun _ => (none, 0), none, some (.move (marker.getD u))⟩
     | .move u, _ =>
-      ⟨0, Function.update (fun _ => (none, 0)) B (some (some b), 1), none, some (.tag !u)⟩
+      ⟨0, Function.update (fun _ => (none, 0)) B (some (some b), 1), none,
+        some (.tag (match mode with
+          | .alternate => !u
+          | .markers .. => u))⟩
 
 variable {input : List Bool}
 
@@ -377,8 +406,8 @@ theorem step_guess_move (h : pos < w.length) :
   tm_step [tapeOfList_set w h]
 
 /-- At any other cell, the guessing machine halts. -/
-theorem step_guess_halt (h : w[pos]? ≠ some true) :
-    (guess B b).step (cfg (input := input) B (some (.tag u)) w pos) =
+theorem step_guess_halt (h : w[pos]? ≠ some true) (mode : GuessMode := .alternate) :
+    (guess B b mode).step (cfg (input := input) B (some (.tag u)) w pos) =
       cfg B none w pos := by
   rw [MultiTapeTM.step_of_state rfl]
   have hread : (cfg (input := input) (State := GuessState) B (some (.tag u)) w
@@ -407,15 +436,23 @@ noncomputable def rewindVerify : MultiTapeTM k Bool (RewindWorkState ⊕ S₂) :
 
 /-- The deterministic machine of the move `b`: run `prep`, guess with the move `b`, rewind tape
 `B` and run `verify`. -/
-noncomputable def machine (b : Bool) :
+noncomputable def machine (b : Bool) (mode : GuessMode := .alternate) :
     MultiTapeTM k Bool (S₁ ⊕ GuessState ⊕ RewindWorkState ⊕ S₂) :=
-  prep.seq ((guess B b).seq (rewindVerify B verify))
+  prep.seq ((guess B b mode).seq (rewindVerify B verify))
 
-/-- The universal states of the guess-then-verify machine: the cells of the moves of the universal
-player. -/
-def isUniversal : S₁ ⊕ GuessState ⊕ RewindWorkState ⊕ S₂ → Bool
+/-- In marker mode the entire prefix and suffix have the first and last block's labels,
+respectively, and tag and read states retain the previous move's label. -/
+def isUniversal (mode : GuessMode := .alternate) :
+    S₁ ⊕ GuessState ⊕ RewindWorkState ⊕ S₂ → Bool
+  | .inl _ => mode.first
   | .inr (.inl (.move u)) => u
-  | _ => false
+  | .inr (.inl (.tag u))
+  | .inr (.inl (.read u)) => match mode with
+    | .alternate => false
+    | .markers .. => u
+  | .inr (.inr _) => match mode with
+    | .alternate => false
+    | .markers _ last => last
 
 end Machine
 
@@ -428,12 +465,12 @@ open MultiTapeTM
 variable {k : ℕ} {S₁ S₂ : Type} (B : Fin k) (prep : MultiTapeTM k Bool S₁)
   (verify : MultiTapeTM k Bool S₂)
 
-/-- **The guess-then-verify machine**: it prepares tape `B` by `prep`, writes the moves of the two
-players, alternately, over the second cells of the pairs `true, true` that follow the tape's
-initial pairs, rewinds tape `B` and runs `verify`. -/
-noncomputable def guessVerify :
+/-- **The guess-then-verify machine**: it prepares tape `B` by `prep`, writes moves over the second
+cells of the initial tagged pairs on `B`, rewinds tape `B`, and runs `verify`. The default mode
+alternates on each write; marker mode gets the write's owner from the cell being overwritten. -/
+noncomputable def guessVerify (mode : GuessVerify.GuessMode := .alternate) :
     MultiTapeATM k Bool (S₁ ⊕ GuessState ⊕ RewindWorkState ⊕ S₂) :=
-  ofTMs (GuessVerify.machine B prep verify) GuessVerify.isUniversal
+  ofTMs (fun b => GuessVerify.machine B prep verify b mode) (GuessVerify.isUniversal mode)
 
 end Machine
 
@@ -448,20 +485,22 @@ variable {k : ℕ} {S₁ S₂ : Type} {B : Fin k} {prep : MultiTapeTM k Bool S�
 
 /-- Outside the cells of the moves, the two moves agree. -/
 theorem step_machine {c : Cfg k Bool (S₁ ⊕ GuessState ⊕ RewindWorkState ⊕ S₂) input}
-    (h : ∀ u, c.state ≠ some (.inr (.inl (.move u)))) (b : Bool) :
-    (machine B prep verify b).step c = (machine B prep verify false).step c := by
+    (h : ∀ u, c.state ≠ some (.inr (.inl (.move u)))) (b : Bool)
+    (mode : GuessMode := .alternate) :
+    (machine B prep verify b mode).step c = (machine B prep verify false mode).step c := by
   rcases hs : c.state with _ | s
   · rw [MultiTapeTM.step_of_halt hs, MultiTapeTM.step_of_halt hs]
   · rw [MultiTapeTM.step_of_state hs, MultiTapeTM.step_of_state hs]
     congr 1
     rcases s with q | (g | r)
     · simp [machine, MultiTapeTM.seq, MultiTapeTM.combine, guess]
-    · rcases g with u | u
+    · rcases g with u | u | u
       · simp only [machine, MultiTapeTM.seq, MultiTapeTM.combine, MultiTapeTM.tr_ofTr,
           Sum.elim_inr, Sum.elim_inl, MultiTapeTM.adaptedTr, MultiTapeNTM.Adapter.mapState,
           id_eq, guess]
         rcases c.workTapeSymbols B with _ | _ | _ <;> rfl
       · exact absurd hs (h u)
+      · rfl
     · simp [machine, MultiTapeTM.seq, MultiTapeTM.combine, MultiTapeTM.adaptedTr]
 
 variable (S₁ B verify) in
@@ -472,20 +511,21 @@ noncomputable def lift (c : Cfg k Bool GuessState input) :
   (c.mapState (handOver (rewindVerify B verify).q₀)).mapState (Option.map .inr)
 
 /-- In the guessing phase, the move `b` is a step of the guessing machine with the move `b`. -/
-theorem next_lift {c : Cfg k Bool GuessState input} (h : c.state ≠ none) (b : Bool) :
-    (guessVerify B prep verify).next b (lift S₁ B verify c) =
-      lift S₁ B verify ((guess B b).step c) := by
+theorem next_lift {c : Cfg k Bool GuessState input} (h : c.state ≠ none) (b : Bool)
+    (mode : GuessMode := .alternate) :
+    (guessVerify B prep verify mode).next b (lift S₁ B verify c) =
+      lift S₁ B verify ((guess B b mode).step c) := by
   rw [guessVerify, next_ofTMs, machine, lift, step_combine_right,
     step_combine_left (handOver_some _) h]
   rfl
 
 /-- At the terminator of the frame, the guessing phase ends. -/
-theorem next_lift_halt (zd : List Bool) (u b : Bool) :
-    (guessVerify B prep verify).next b (lift S₁ B verify (cfg (input := input) B
+theorem next_lift_halt (zd : List Bool) (u b : Bool) (mode : GuessMode := .alternate) :
+    (guessVerify B prep verify mode).next b (lift S₁ B verify (cfg (input := input) B
       (some (.tag u)) (delimit zd ++ input) (2 * zd.length))) =
       lift S₁ B verify (cfg (input := input) B none (delimit zd ++ input)
         (2 * zd.length)) := by
-  rw [next_lift (by simp [cfg]), step_guess_halt]
+  rw [next_lift (by simp [cfg]) _ mode, step_guess_halt _ _ _ _ mode]
   simp [getElem?_delimit_append_length]
 
 /-- At the tag of a pair, the head moves to its second cell. -/
@@ -559,8 +599,8 @@ theorem runFrom_rewindWork_cfg {w : List Bool} {pos : ℕ} (hpos : pos ≤ w.len
 /-- After the guessing phase, the machine rewinds tape `B` and runs `verify`. -/
 theorem runFrom_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ w.length)
     (hfin : (verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
-      []) t).state = none) (b : Bool) :
-    (machine B prep verify b).runFrom
+      []) t).state = none) (b : Bool) (mode : GuessMode := .alternate) :
+    (machine B prep verify b mode).runFrom
       (lift S₁ B verify (cfg (input := input) B none w pos)) (pos + 2 + t) =
       (((verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
         []) t).mapState (Option.map .inr)).mapState (Option.map .inr)).mapState
@@ -580,17 +620,17 @@ theorem runFrom_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ w.length
 /-- The configurations reached by the deterministic machine of the move `false` agree with those of
 every move, outside the moves. -/
 theorem next_iterate_mapState_inr (c : Cfg k Bool (RewindWorkState ⊕ S₂) input) (j : ℕ)
-    (b : Bool) : (guessVerify B prep verify).next b
-      ((machine B prep verify false).step^[j]
+    (b : Bool) (mode : GuessMode := .alternate) : (guessVerify B prep verify mode).next b
+      ((machine B prep verify false mode).step^[j]
         ((c.mapState (Option.map .inr)).mapState (Option.map .inr))) =
-      (machine B prep verify false).step^[j + 1]
+      (machine B prep verify false mode).step^[j + 1]
         ((c.mapState (Option.map .inr)).mapState (Option.map .inr)) := by
-  rw [guessVerify, next_ofTMs, Function.iterate_succ_apply', step_machine]
-  have : (machine B prep verify false).step^[j]
+  rw [guessVerify, next_ofTMs, Function.iterate_succ_apply', step_machine (mode := mode)]
+  have : (machine B prep verify false mode).step^[j]
       ((c.mapState (Option.map .inr)).mapState (Option.map .inr)) =
       (((rewindVerify B verify).runFrom c j).mapState (Option.map .inr)).mapState
         (Option.map .inr) := by
-    change (machine B prep verify false).runFrom _ j = _
+    change (machine B prep verify false mode).runFrom _ j = _
     rw [machine, runFrom_combine_right, runFrom_combine_right]
   rw [this]
   exact state_mapState_inr_mapState_inr_ne _
@@ -599,12 +639,12 @@ theorem next_iterate_mapState_inr (c : Cfg k Bool (RewindWorkState ⊕ S₂) inp
 configuration of `verify`. -/
 private theorem iterate_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ w.length)
     (hfin : (verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
-      []) t).state = none) :
-    (∀ j < pos + 2 + t, ∀ b, (guessVerify B prep verify).next b
-      ((machine B prep verify false).step^[j] (lift S₁ B verify (cfg (input := input) B none w
-        pos))) = (machine B prep verify false).step^[j + 1]
+      []) t).state = none) (mode : GuessMode) :
+    (∀ j < pos + 2 + t, ∀ b, (guessVerify B prep verify mode).next b
+      ((machine B prep verify false mode).step^[j] (lift S₁ B verify
+        (cfg (input := input) B none w pos))) = (machine B prep verify false mode).step^[j + 1]
           (lift S₁ B verify (cfg (input := input) B none w pos))) ∧
-    (machine B prep verify false).step^[pos + 2 + t]
+    (machine B prep verify false mode).step^[pos + 2 + t]
       (lift S₁ B verify (cfg (input := input) B none w pos)) =
       (((verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
         []) t).mapState (Option.map .inr)).mapState (Option.map .inr)).mapState
@@ -614,21 +654,21 @@ private theorem iterate_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ 
         (some (rewindVerify B verify).q₀)).mapState (Option.map .inr)).mapState
           (Option.map .inr) := by
     rw [lift, mapState_handOver_of_halted rfl]
-  have hend := runFrom_lift_none (S₁ := S₁) (prep := prep) hpos hfin false
+  have hend := runFrom_lift_none (S₁ := S₁) (prep := prep) hpos hfin false mode
   rw [hstart] at hend ⊢
-  exact ⟨fun j _ b => next_iterate_mapState_inr _ j b, hend⟩
+  exact ⟨fun j _ b => next_iterate_mapState_inr _ j b mode, hend⟩
 
 /-- **The verifying phase.** After the guessing phase, with the word `w` on tape `B`, if `verify`
 halts within `t` steps on `w`, the machine accepts within `pos + 2 + t` moves exactly when the
 output of `verify` is `[true]`. -/
 theorem acceptsWithin_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ w.length)
     (hfin : (verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
-      []) t).state = none) :
-    (guessVerify B prep verify).AcceptsWithin (pos + 2 + t)
+      []) t).state = none) (mode : GuessMode := .alternate) :
+    (guessVerify B prep verify mode).AcceptsWithin (pos + 2 + t)
       (lift S₁ B verify (cfg (input := input) B none w pos)) ↔
       (verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
         []) t).output = [true] := by
-  obtain ⟨hdet, hend⟩ := iterate_lift_none (prep := prep) hpos hfin
+  obtain ⟨hdet, hend⟩ := iterate_lift_none (prep := prep) hpos hfin mode
   rw [← add_zero (pos + 2 + t), acceptsWithin_add_iff_of_next_eq hdet, hend,
     acceptsWithin_of_halted _ (by simp [Cfg.mapState, hfin])]
   rfl
@@ -638,10 +678,10 @@ theorem acceptsWithin_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ w.
 configuration. -/
 theorem haltsWithin_lift_none {w : List Bool} {pos t : ℕ} (hpos : pos ≤ w.length)
     (hfin : (verify.runFrom (wordsCfg input (some verify.q₀) (Function.update (fun _ => []) B w)
-      []) t).state = none) :
-    (guessVerify B prep verify).HaltsWithin (pos + 2 + t)
+      []) t).state = none) (mode : GuessMode := .alternate) :
+    (guessVerify B prep verify mode).HaltsWithin (pos + 2 + t)
       (lift S₁ B verify (cfg (input := input) B none w pos)) := by
-  obtain ⟨hdet, hend⟩ := iterate_lift_none (prep := prep) hpos hfin
+  obtain ⟨hdet, hend⟩ := iterate_lift_none (prep := prep) hpos hfin mode
   rw [← add_zero (pos + 2 + t), haltsWithin_add_iff_of_next_eq hdet, hend, haltsWithin_zero]
   simp [Cfg.mapState, hfin]
 
@@ -650,34 +690,35 @@ other work tape blank, then from the initial configuration the machine reaches t
 guessing phase in `u` moves that do not matter. -/
 theorem prepare_spec {w : List Bool} {u : ℕ} (hu : prep.HaltsAt (Cfg.init prep.q₀ input) u)
     (hprep : prep.runFrom (Cfg.init prep.q₀ input) u =
-      wordsCfg input none (Function.update (fun _ => []) B w) []) :
-    (∀ j < u, ∀ b, (guessVerify B prep verify).next b
-      ((machine B prep verify false).step^[j]
-        ((guessVerify B prep verify).toPTM.toNTM.initCfg input)) =
-      (machine B prep verify false).step^[j + 1]
-        ((guessVerify B prep verify).toPTM.toNTM.initCfg input)) ∧
-    (machine B prep verify false).step^[u]
-      ((guessVerify B prep verify).toPTM.toNTM.initCfg input) =
-      lift S₁ B verify (cfg (input := input) B (some (.tag false)) w 0) := by
-  have hinit : (guessVerify B prep verify).toPTM.toNTM.initCfg input =
+      wordsCfg input none (Function.update (fun _ => []) B w) [])
+    (mode : GuessMode := .alternate) :
+    (∀ j < u, ∀ b, (guessVerify B prep verify mode).next b
+      ((machine B prep verify false mode).step^[j]
+        ((guessVerify B prep verify mode).toPTM.toNTM.initCfg input)) =
+      (machine B prep verify false mode).step^[j + 1]
+        ((guessVerify B prep verify mode).toPTM.toNTM.initCfg input)) ∧
+    (machine B prep verify false mode).step^[u]
+      ((guessVerify B prep verify mode).toPTM.toNTM.initCfg input) =
+      lift S₁ B verify (cfg (input := input) B (some (.tag mode.first)) w 0) := by
+  have hinit : (guessVerify B prep verify mode).toPTM.toNTM.initCfg input =
       (Cfg.init prep.q₀ input).mapState
-        (handOver ((guess B false).seq (rewindVerify B verify)).q₀) :=
+        (handOver ((guess B false mode).seq (rewindVerify B verify)).q₀) :=
     rfl
   rw [hinit]
   refine ⟨fun j hj b => ?_, ?_⟩
-  · rw [guessVerify, next_ofTMs, Function.iterate_succ_apply', step_machine]
+  · rw [guessVerify, next_ofTMs, Function.iterate_succ_apply', step_machine (mode := mode)]
     intro v
-    have hrun : (machine B prep verify false).runFrom ((Cfg.init prep.q₀ input).mapState
-        (handOver ((guess B false).seq (rewindVerify B verify)).q₀)) j =
+    have hrun : (machine B prep verify false mode).runFrom ((Cfg.init prep.q₀ input).mapState
+        (handOver ((guess B false mode).seq (rewindVerify B verify)).q₀)) j =
         (prep.runFrom (Cfg.init prep.q₀ input) j).mapState
-          (handOver ((guess B false).seq (rewindVerify B verify)).q₀) :=
+          (handOver ((guess B false mode).seq (rewindVerify B verify)).q₀) :=
       runFrom_combine_left (handOver_some _) _ fun m hm => hu.not_halted (by omega)
-    rw [show (machine B prep verify false).step^[j] _ =
-      (machine B prep verify false).runFrom _ j from rfl, hrun]
+    rw [show (machine B prep verify false mode).step^[j] _ =
+      (machine B prep verify false mode).runFrom _ j from rfl, hrun]
     obtain ⟨q, hq⟩ := Option.ne_none_iff_exists'.mp (hu.not_halted hj)
     simp only [Cfg.mapState, hq]
     simp
-  · change (machine B prep verify false).runFrom _ (u + 0) = _
+  · change (machine B prep verify false mode).runFrom _ (u + 0) = _
     rw [machine, hu.runFrom_seq, hprep, MultiTapeTM.runFrom, Function.iterate_zero,
       id_eq, lift, cfg_zero]
     rfl

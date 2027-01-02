@@ -138,11 +138,8 @@ theorem IsFeasibleRealFlow.realNetOut_eq_sub (hf : IsFeasibleRealFlow W s t f) {
   change ∑ x ∈ X, (signedIncidence K Prod.fst Prod.snd *ᵥ f) x = _
   rw [sum_signedIncidence_mulVec, Fintype.sum_prod_type, Fintype.sum_prod_type,
     sum_comm (f := fun u v => if v ∈ X ∧ u ∉ X then f (u, v) else 0)]
-  have hout (g : V → V → K) :
-      (∑ x, ∑ y, if x ∈ X ∧ y ∉ X then g x y else 0) = ∑ x ∈ X, ∑ y ∈ univ \ X, g x y := by
-    simp only [ite_and, sum_ite_irrel, sum_const_zero, sum_ite_mem, univ_inter, sdiff_eq_filter,
-      sum_filter]
-  exact congrArg₂ (· - ·) (hout fun x y => f (x, y)) (hout fun x y => f (y, x))
+  exact congrArg₂ (· - ·) (cutWeight_eq_sum_ite (fun x y => f (x, y)) X).symm
+    (cutWeight_eq_sum_ite (fun x y => f (y, x)) X).symm
 
 variable [IsStrictOrderedRing K]
 

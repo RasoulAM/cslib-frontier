@@ -36,6 +36,7 @@ register_result "promise-bptime-polynomial-hierarchy" where
     Cslib.Complexity.PromiseBPTIME_succ_pow_ssubset_PromiseBPTIME_succ_pow
   ]
   corollaries := [
+    Cslib.Complexity.exists_mem_PromiseBPTIME_pow_not_solves_on_promise,
     Cslib.Complexity.PromiseBPTIME_succ_pow_ssubset_PromiseBPTIME_succ_pow_of_le,
     Cslib.Complexity.PromiseBPTIME_pow_mul_subset_of_subset,
     Cslib.Complexity.mem_PromiseBPP_iff_exists_mem_PromiseBPTIME
@@ -61,10 +62,9 @@ register_result "promise-bptime-polynomial-hierarchy" where
     branch to halt within the step bound on all encoded inputs (including instances outside the \
     promise), while enforcing the >= 2/3 correctness bound only on promised yes- and \
     no-instances; by contrast, ECCC TR25-004 Revision 1, Definition 1 (p. 3) leaves runtime and \
-    behavior outside the promise unrestricted. Thus the upper bound is at least as strong as the \
-    source model, while excluding a solver from the narrower native total-halting class does not \
-    by itself exclude a solver in He's broader source model; a checked degree-preserving bridge \
-    to that model remains open. The advice-free language hierarchy \
+    behavior outside the promise unrestricted. Native unary clocking allows the lower bound \
+    to exclude native solvers with unrestricted off-promise runtime. This does not give a \
+    translation from He's machine model or time convention. The advice-free language hierarchy \
     BPTIME (n ^ a) ⊊ BPTIME (n ^ b) remains open and is not claimed. Background proof methods: \
     delayed diagonalization (Zak1983, not verified directly here) and translational padding \
     (FortnowSanthanam2006, Section 3.3, Lemma 5)."

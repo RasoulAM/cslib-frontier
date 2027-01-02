@@ -202,7 +202,7 @@ theorem IsDistanceMatrix.exists_isFeasiblePotential_apply_eq_iff [Finite V]
           simpa [hij.symm] using this
         · simp [hd.self])
     refine ⟨s, hs, ?_, ?_⟩
-    · simpa using hst (Set.mem_insert i {j})
+    · simpa using hst (Set.mem_insert_self i {j})
     · simpa [hij.symm] using hst (Set.mem_insert_of_mem i rfl)
 
 /-- Any `b` within a distance is reached: some feasible potential is at least `b` greater at `j`

@@ -105,7 +105,8 @@ open scoped Classical in
     (F : Type*) [Field F] (S : Finset (ι → Bool)) : Finset (Finset ι) :=
   Finset.univ.filter fun T => ¬ IsLeadingVanishing ord F S T
 
-private def vanishingIdeal (F : Type*) [Field F] (S : Finset (ι → Bool)) :
+/-- Ideal of field-valued cube functions that vanish on the given points. -/
+@[expose] public def vanishingIdeal (F : Type*) [Field F] (S : Finset (ι → Bool)) :
     Ideal ((ι → Bool) → F) where
   carrier := {g | ∀ x ∈ S, g x = 0}
   add_mem' ha hb x hx := by simp [ha x hx, hb x hx]
@@ -143,7 +144,8 @@ private lemma isLeadingVanishing_iff_not_isStandard (ord : AdmissibleOrder ι) (
       exact hgI x hx
     · exact not_lt.1 fun hlt => hU (hlead.2 U hlt)
 
-private lemma mem_normalDownset_iff (ord : AdmissibleOrder ι) (F : Type*) [Field F]
+/-- The normal downset consists of the standard monomials of the vanishing ideal. -/
+public theorem mem_normalDownset_iff (ord : AdmissibleOrder ι) (F : Type*) [Field F]
     (S : Finset (ι → Bool)) (T : Finset ι) :
     T ∈ normalDownset ord F S ↔ IsStandard ord (vanishingIdeal F S) T := by
   classical

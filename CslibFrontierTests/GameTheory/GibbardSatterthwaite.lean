@@ -246,7 +246,7 @@ theorem not_isDictator_pairMajority {a b : A} (hab : a ≠ b) (hV : 2 ≤ Fintyp
     rw [hsupp, ite_eq_right (by omega)]
   have ha : a ∈ Set.range (pairMajority (V := V) a b) := by
     rw [range_pairMajority hab]
-    exact Set.mem_insert a _
+    exact Set.mem_insert_self a _
   have h := hi P a ha (by rw [hPb]; exact hab)
   rw [hPb] at h
   have hPi : P i = r := by simp only [P, ite_true]

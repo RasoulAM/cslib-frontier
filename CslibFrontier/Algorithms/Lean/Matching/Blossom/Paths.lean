@@ -24,10 +24,15 @@ and polynomial-time Christofides `3/2`-approximation for metric TSP.
 
 * `Cslib.Algorithms.Lean.Matching.PhaseState.rootPath`: trace ancestor indices from an exposed root
   down to a forest entry.
+* `Cslib.Algorithms.Lean.Matching.PhaseState.rootPathImpl`: linear-time array-backed compiler
+  implementation of `rootPath`.
 * `Cslib.Algorithms.Lean.Matching.PhaseState.RootPathSpec`: alternating-path invariant along a
   root path.
 
 ## Main results
+
+* `Cslib.Algorithms.Lean.Matching.PhaseState.rootPath_eq_rootPathImpl`: unconditional `@[csimp]`
+  compiler replacement of `rootPath` by `rootPathImpl`.
 
 * `Cslib.Algorithms.Lean.Matching.PhaseState.rootPath_eq_singleton_of_none`,
   `Cslib.Algorithms.Lean.Matching.PhaseState.rootPath_eq_append_singleton_of_parent`: unfolding
@@ -612,6 +617,213 @@ theorem lca_spec {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
   have hgt2 : ∀ x ∈ rem₂, ∀ y ∈ common, y < x := fun x hx y hy =>
     (List.pairwise_append.mp (heq₂.symm ▸ hs₂.increasing)).2.2 y hy x hx
   exact ⟨hne_c, hc_odd, by omega, by omega, hsum_pos, hdisj, hgt1, hgt2⟩
+
+/-! ### Linear-time compiled implementation (`@[csimp]`) -/
+
+section Compiled
+
+mutual
+/-- Write `idx` into `owner[v]` for every vertex `v ∈ b.verts` in `O(b.treeSize)` time. -/
+private def markBlossom (idx : ℕ) : Blossom n → Array ℕ → Array ℕ
+  | .leaf v, owner => owner.setIfInBounds v.val idx
+  | .node _ head tail, owner => markSlots idx tail (markBlossom idx head.sub owner)
+termination_by b => sizeOf b
+decreasing_by
+  · simpa only [Blossom.node.sizeOf_spec] using Blossom.sizeOf_sub_lt_node_head _ head tail
+  · simp [Blossom.node.sizeOf_spec]
+
+/-- Tail-recursive helper writing `idx` into `owner` for every slot's sub-blossom. -/
+private def markSlots (idx : ℕ) : List (BlossomSlot (Blossom n) n) → Array ℕ → Array ℕ
+  | [], owner => owner
+  | s :: rest, owner => markSlots idx rest (markBlossom idx s.sub owner)
+termination_by l => sizeOf l
+decreasing_by
+  · have := Blossom.sizeOf_sub_lt_slot s
+    simp only [List.cons.sizeOf_spec]
+    omega
+  · simp only [List.cons.sizeOf_spec]
+    omega
+end
+
+/-- Populate `owner[v]` with the smallest index `k < bound` whose entry covers `v` (or `bound` if
+none), scanning downward so earlier entries overwrite later ones in place. -/
+private def buildOwner (entriesArr : Array (ForestEntry n)) : ℕ → Array ℕ → Array ℕ
+  | 0, owner => owner
+  | k + 1, owner =>
+      if hk : k < entriesArr.size then
+        buildOwner entriesArr k (markBlossom k (entriesArr[k]'hk).blossom owner)
+      else
+        buildOwner entriesArr k owner
+
+/-- Tail-recursively trace ancestors from `curr` back to an exposed root using `O(1)` array lookups
+in `entriesArr` and `owner`, accumulating the forward path `[root, ..., curr] ++ acc`. -/
+private def traceRootPath (entriesArr : Array (ForestEntry n)) (owner : Array ℕ)
+    (bound curr : ℕ) (acc : List ℕ) : List ℕ :=
+  if h : curr < entriesArr.size then
+    match (entriesArr[curr]'h).parentEdge with
+    | none => curr :: acc
+    | some (u, _) =>
+        let j := owner.getD u.val bound
+        if _hj : j < curr then
+          traceRootPath entriesArr owner bound j (curr :: acc)
+        else
+          curr :: acc
+  else acc
+termination_by curr
+decreasing_by exact _hj
+
+/-- Linear-time array-backed compiler implementation of `rootPath`.
+
+Materializes `entries` into an `Array` (`O(|entries|)`) and builds an `n`-entry vertex-to-entry
+lookup table over `entries[0 .. i - 1]` in `O(n + ∑_{k < i} treeSize(entries[k]))` time without
+constructing `Finset` vertex sets, then traces ancestors in `O(pathLength)` via `O(1)` lookups
+(short-circuiting in `O(|entries|)` without allocating the lookup table when `i ≥ entries.length`,
+`i = 0`, or `entries[i].parentEdge = none`).
+
+Tradeoff: incurs `O(n)` upfront table initialization when tracing from a non-root entry `i > 0`
+even if `i ≪ n`, eliminating the `Theta(n^2)` linked-list indexing and linear `Finset` scans of
+`ancestorsOf`. -/
+def rootPathImpl (entries : List (ForestEntry n)) (i : ℕ) : List ℕ :=
+  let entriesArr := entries.toArray
+  if hi : i < entriesArr.size then
+    match (entriesArr[i]'hi).parentEdge with
+    | none => [i]
+    | some _ =>
+        if i == 0 then [0]
+        else
+          let owner := buildOwner entriesArr i (Array.replicate n i)
+          traceRootPath entriesArr owner i i []
+  else []
+
+mutual
+private theorem markBlossom_spec (idx d : ℕ) :
+    ∀ (b : Blossom n) (owner : Array ℕ), owner.size = n →
+      (markBlossom idx b owner).size = n ∧
+      ∀ u : Fin n, (markBlossom idx b owner).getD u.val d =
+        if u ∈ b.verts then idx else owner.getD u.val d
+  | .leaf v, owner, hsz => by
+    refine ⟨by simp [markBlossom, hsz], fun u => ?_⟩
+    have hu : u.val < owner.size := hsz ▸ u.isLt
+    simp only [markBlossom, Blossom.verts_leaf, Finset.mem_singleton,
+      Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds]
+    by_cases huv : v.val = u.val
+    · have heq : u = v := Fin.ext huv.symm
+      simp [hu, huv, heq]
+    · have hne : u ≠ v := fun h => huv (congrArg Fin.val h).symm
+      simp [huv, hne]
+  | .node w head tail, owner, hsz => by
+    have hhead := markBlossom_spec idx d head.sub owner hsz
+    have htail := markSlots_spec idx d tail (markBlossom idx head.sub owner) hhead.1
+    refine ⟨by simpa only [markBlossom] using htail.1, fun u => ?_⟩
+    simp only [markBlossom, htail.2 u, hhead.2 u, Blossom.mem_verts_node_iff, List.mem_cons,
+      exists_eq_or_imp]
+    split_ifs <;> grind
+termination_by b => sizeOf b
+decreasing_by
+  · simpa only [Blossom.node.sizeOf_spec] using Blossom.sizeOf_sub_lt_node_head w head tail
+  · simp [Blossom.node.sizeOf_spec]
+
+private theorem markSlots_spec (idx d : ℕ) :
+    ∀ (l : List (BlossomSlot (Blossom n) n)) (owner : Array ℕ), owner.size = n →
+      (markSlots idx l owner).size = n ∧
+      ∀ u : Fin n, (markSlots idx l owner).getD u.val d =
+        if ∃ s ∈ l, u ∈ s.sub.verts then idx else owner.getD u.val d
+  | [], owner, hsz => ⟨by simpa only [markSlots] using hsz, fun _ => by simp [markSlots]⟩
+  | s :: rest, owner, hsz => by
+    have hs := markBlossom_spec idx d s.sub owner hsz
+    have hrest := markSlots_spec idx d rest (markBlossom idx s.sub owner) hs.1
+    refine ⟨by simpa only [markSlots] using hrest.1, fun u => ?_⟩
+    simp only [markSlots, hrest.2 u, hs.2 u, List.mem_cons, exists_eq_or_imp]
+    split_ifs <;> grind
+termination_by l => sizeOf l
+decreasing_by
+  · have := Blossom.sizeOf_sub_lt_slot s
+    simp only [List.cons.sizeOf_spec]
+    omega
+  · simp only [List.cons.sizeOf_spec]
+    omega
+end
+
+private theorem buildOwner_spec (entries : List (ForestEntry n)) (bound : ℕ)
+    (hbound : bound ≤ entries.length) :
+    ∀ (k : ℕ), k ≤ bound → ∀ (owner : Array ℕ),
+      owner.size = n →
+      (∀ u : Fin n, owner.getD u.val bound =
+        min bound (k + (entries.drop k).findIdx fun fe => decide (u ∈ fe.blossom.verts))) →
+      ∀ u : Fin n, (buildOwner entries.toArray k owner).getD u.val bound =
+        min bound (entries.findIdx fun fe => decide (u ∈ fe.blossom.verts))
+  | 0, _, owner, _, hinv, u => by
+    simpa only [buildOwner, Nat.zero_add, List.drop_zero] using hinv u
+  | k + 1, hk, owner, hsz, hinv, u => by
+    have hltL : k < entries.length := by omega
+    have hlt : k < entries.toArray.size := List.size_toArray ▸ hltL
+    have hmark := markBlossom_spec k bound (entries.toArray[k]'hlt).blossom owner hsz
+    rw [buildOwner, dite_eq_left hlt]
+    refine buildOwner_spec entries bound hbound k (by omega) _ hmark.1 (fun w => ?_) u
+    rw [hmark.2 w, hinv w, List.getElem_toArray, List.drop_eq_getElem_cons hltL, List.findIdx_cons]
+    by_cases hw : w ∈ (entries[k]'hltL).blossom.verts
+    · simp only [hw, decide_true, ↓reduceIte, Nat.add_zero]
+      omega
+    · simp only [hw, decide_false, Bool.false_eq_true, ↓reduceIte]
+      congr 1
+      omega
+
+private theorem traceRootPath_eq (entries : List (ForestEntry n)) (owner : Array ℕ) (bound : ℕ)
+    (howner : ∀ u : Fin n, owner.getD u.val bound =
+      min bound (entries.findIdx fun fe => decide (u ∈ fe.blossom.verts))) :
+    ∀ (curr : ℕ) (_hcurr : curr ≤ bound) (acc : List ℕ),
+      traceRootPath entries.toArray owner bound curr acc = (ancestorsOf entries curr).reverse ++ acc
+  | curr, _hcurr, acc => by
+    conv_lhs => unfold traceRootPath
+    conv_rhs => unfold ancestorsOf
+    by_cases hi : curr < entries.length
+    · have hiA : curr < entries.toArray.size := by simpa using hi
+      simp only [hiA, hi, ↓reduceDIte, List.getElem_toArray]
+      cases hpar : entries[curr].parentEdge with
+      | none => simp
+      | some p =>
+        rcases p with ⟨u, v⟩
+        simp only [howner u]
+        set j := entries.findIdx fun fe => decide (u ∈ fe.blossom.verts)
+        by_cases hj : j < curr
+        · have hm : min bound j = j := Nat.min_eq_right (by omega)
+          simp only [hm, hj, ↓reduceDIte, List.reverse_cons, List.append_assoc,
+            List.singleton_append]
+          exact traceRootPath_eq entries owner bound howner j (by omega) (curr :: acc)
+        · have hjm : ¬ min bound j < curr := by omega
+          simp only [hjm, hj, ↓reduceDIte, List.reverse_singleton, List.singleton_append]
+    · have hiA : ¬ curr < entries.toArray.size := by simpa using hi
+      simp only [hiA, hi, ↓reduceDIte, List.reverse_nil, List.nil_append]
+termination_by curr => curr
+
+/-- Unconditional `@[csimp]` compiler replacement of `rootPath` by `rootPathImpl`. -/
+@[csimp] theorem rootPath_eq_rootPathImpl : @rootPath = @rootPathImpl := by
+  funext n entries i
+  unfold rootPathImpl
+  by_cases hi : i < entries.length
+  · have hiA : i < entries.toArray.size := by simpa using hi
+    simp only [hiA, ↓reduceDIte, List.getElem_toArray]
+    cases hpar : entries[i].parentEdge with
+    | none => exact rootPath_eq_singleton_of_none hi hpar
+    | some p =>
+      by_cases hi0 : i = 0
+      · subst hi0
+        unfold rootPath
+        conv_lhs => unfold ancestorsOf
+        simp [hi, hpar]
+      · simp only [beq_iff_eq, hi0, ↓reduceIte]
+        have hown := buildOwner_spec entries i (Nat.le_of_lt hi) i le_rfl (Array.replicate n i)
+          (Array.size_replicate) fun u => by
+            simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, u.isLt, ↓reduceIte,
+              Option.getD_some]
+            omega
+        simpa only [rootPath, List.append_nil] using
+          (traceRootPath_eq entries _ i hown i le_rfl []).symm
+  · have hiA : ¬ i < entries.toArray.size := by simpa using hi
+    simp only [hiA, ↓reduceDIte]
+    exact rootPath_eq_nil_of_ge (Nat.le_of_not_lt hi)
+
+end Compiled
 
 end PhaseState
 

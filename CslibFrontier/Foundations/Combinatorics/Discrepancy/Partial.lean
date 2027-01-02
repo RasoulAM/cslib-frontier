@@ -44,10 +44,11 @@ discrepancy notions and lower bounds from [Vadhan2016, §5.1]:
   `|n| / 20 < PDisc(A)` ([Vadhan2016, §5.1.1, p. 35; §5.1.3, Proposition 5.11(2) proof, p. 39]).
 * `Cslib.Combinatorics.Discrepancy.sqrt_div_ten_mul_singularValues_lt_partialDiscrepancy`,
   `Cslib.Combinatorics.Discrepancy.sqrt_div_ten_mul_singularValues_le_partialDiscrepancy`,
+  `Cslib.Combinatorics.Discrepancy.singularValues_mul_sqrt_le_partialDiscrepancy`,
   `Cslib.Combinatorics.Discrepancy.singularValues_submatrix_lt_partialDiscrepancy`, and
   `Cslib.Combinatorics.Discrepancy.singularValues_submatrix_le_partialDiscrepancy`: sharper
-  spectral lower bound `√(|n| / (10 |m|)) σ_min(A) < PDisc(A)` and the printed submatrix form
-  `PDisc(A_S) > (1 / 10) √(|S| / |T|) σ_min(A_S^T)` (and non-strict companions)
+  spectral lower bound `√(|n| / (10 |m|)) σ_min(A) < PDisc(A)` and the printed `(1 / 10)` full- and
+  submatrix forms `PDisc(A_S) > (1 / 10) √(|S| / |T|) σ_min(A_S^T)` (and non-strict companions)
   ([Vadhan2016, §5.1.3, Proposition 5.11(1), printed p. 39 / PDF p. 40]).
 
 ## Scope and model notes
@@ -507,6 +508,29 @@ theorem sqrt_div_ten_mul_singularValues_le_partialDiscrepancy [Nonempty m] [None
     exact partialDiscrepancy_nonneg A
   · exact (sqrt_div_ten_mul_singularValues_lt_partialDiscrepancy A hpos).le
 
+private theorem one_tenth_mul_sqrt_div_le_sqrt_div_ten {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
+    (1 / 10 : ℝ) * Real.sqrt (a / b) ≤ Real.sqrt (a / (10 * b)) := by
+  have hsq : ((1 / 10 : ℝ) * Real.sqrt (a / b)) ^ 2 ≤ Real.sqrt (a / (10 * b)) ^ 2 := by
+    rw [mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by positivity),
+      div_mul_eq_div_div_swap]
+    have hnn : 0 ≤ a / b := by positivity
+    linarith
+  exact le_of_pow_le_pow_left₀ (by norm_num) (Real.sqrt_nonneg _) hsq
+
+/-- **Spectral lower bound on partial discrepancy, printed constant**
+([Vadhan2016, §5.1.3, Proposition 5.11(1), p. 39]): for nonempty `m` and `n`,
+`(1 / 10) √(|n| / |m|) · σ_min(A) ≤ PDisc(A)`. -/
+theorem singularValues_mul_sqrt_le_partialDiscrepancy [Nonempty m] [Nonempty n]
+    (A : Matrix m n ℝ) :
+    (1 / 10 : ℝ) * Real.sqrt ((Fintype.card n : ℝ) / Fintype.card m) *
+        Cslib.ForMathlib.Matrix.singularValues A
+          ⟨Fintype.card n - 1, Nat.sub_lt Fintype.card_pos one_pos⟩ ≤
+      partialDiscrepancy A :=
+  (mul_le_mul_of_nonneg_right
+      (one_tenth_mul_sqrt_div_le_sqrt_div_ten (Nat.cast_nonneg _) (Nat.cast_nonneg _))
+      (Cslib.ForMathlib.Matrix.singularValues_nonneg _ _)).trans
+    (sqrt_div_ten_mul_singularValues_le_partialDiscrepancy A)
+
 omit [Fintype n] in
 /-- **Submatrix spectral lower bound on partial discrepancy, strict form** ([Vadhan2016, §5.1.3,
 Proposition 5.11(1), printed p. 39 / PDF p. 40]): for nonempty `S : Finset n` and `T : Finset m`,
@@ -529,16 +553,9 @@ theorem singularValues_submatrix_lt_partialDiscrepancy
     simpa only [Matrix.submatrix_submatrix, Function.id_comp, Function.comp_id] using
       partialDiscrepancy_submatrix_rows_le (A.submatrix id (Subtype.val : S → n))
         (Subtype.val : T → m)
-  have hconst : (1 / 10 : ℝ) * Real.sqrt ((Fintype.card S : ℝ) / Fintype.card T) ≤
-      Real.sqrt ((Fintype.card S : ℝ) / (10 * Fintype.card T)) := by
-    have hsq : ((1 / 10 : ℝ) * Real.sqrt ((Fintype.card S : ℝ) / Fintype.card T)) ^ 2 ≤
-        Real.sqrt ((Fintype.card S : ℝ) / (10 * Fintype.card T)) ^ 2 := by
-      rw [mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by positivity),
-        div_mul_eq_div_div_swap]
-      have hnn : 0 ≤ (Fintype.card S : ℝ) / Fintype.card T := by positivity
-      linarith
-    exact le_of_pow_le_pow_left₀ (by norm_num) (Real.sqrt_nonneg _) hsq
-  have hmul := mul_le_mul_of_nonneg_right hconst hσ.le
+  have hmul := mul_le_mul_of_nonneg_right
+    (one_tenth_mul_sqrt_div_le_sqrt_div_ten (Nat.cast_nonneg (Fintype.card S))
+      (Nat.cast_nonneg (Fintype.card T))) hσ.le
   have hratio : (S.card : ℝ) / T.card = (Fintype.card S : ℝ) / Fintype.card T := by simp
   rw [hratio]
   exact (hmul.trans_lt h1).trans_le h2

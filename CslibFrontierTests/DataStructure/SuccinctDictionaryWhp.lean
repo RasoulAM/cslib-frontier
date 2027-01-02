@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhp
 import CslibFrontier.Computability.WordRAM.FlatEndpoint
-import CslibFrontier.Computability.WordRAM.Width
 
 /-!
 # High-Probability Fixed-Capacity Succinct Dynamic Dictionary Tests
@@ -21,7 +20,11 @@ across both parameter regimes (`< whpThreshold c` and `≥ whpThreshold c`):
 1. **Width independence (`¬ReadsWidth`)**:
    - `not_readsWidth_subroutineCode` on `initFresh`, `initClear`, and `code`, lifted to
      `Basis.standard` (`.toStandard`) and to flat `Program`s (`Code.not_readsWidth_program`).
-2. **Small-regime (`< whpThreshold c`) parameter, space, and end-to-end lifecycle tests**:
+2. **Shared 7-operation dictionary lifecycle**:
+   - Generic 7-operation sequence (`insert → insert → overwrite → query → delete → query → query`),
+     validity (`validHistory_sampleOpsOf`), specification transcript (`run_sampleOpsOf`), and
+     sentinel-memory initial state (`sampleInitData`).
+3. **Small-regime (`< whpThreshold c`) parameter, space, and end-to-end lifecycle tests**:
    - Concrete evaluation of `whpSpace c (2 ^ 32) (2 ^ 16) 64 16 = 51`, `Fits`, `impl`,
      `implStandard`, and `initTime_impl_le` at `(c, U, V, w, n_max, base) = (1, 2 ^ 32, 2 ^ 16, 64,
      16, 100)`.
@@ -30,20 +33,25 @@ across both parameter regimes (`< whpThreshold c` and `≥ whpThreshold c`):
      some 200]` and `Modifies` preservation of caller memory outside `[100, 151)`),
      `poly_seq_whp`, and `reachable_step_whp` (clocked `evalRand` at horizon
      `worstCaseTimeWhp 1 + 1`).
-3. **Large-regime (`≥ whpThreshold 1`) parameter, `Fits`, and end-to-end lifecycle tests**:
+4. **Large-regime (`≥ whpThreshold 1`) parameter, `Fits`, and end-to-end lifecycle tests**:
    - Non-vacuous instantiation at `(c, U, V, w, n_max, base) = (1, whpThreshold 1, 2 ^ 16,
      3 * bMinWhp 1 + 64, whpThreshold 1, 100)` exercising the two-stage double-tabulation + SWAR
      B+-tree + `BufTrie` regime (`impl`, `implStandard`, `initTime_impl_le`, `seq_whp`, and
      `reachable_step_whp`) on the 7-operation lifecycle.
-4. **Negative `[.halt outReg]` clocked `evalRand` rejection**:
+5. **Negative `[.halt outReg]` clocked `evalRand` rejection**:
    - Proves `evalRand_halt_succ`, `not_halt_program_reachable_step_whp`, and
      `subroutineCode_program_ne_halt`: a flat `[.halt outReg]` program cannot satisfy the clocked
      `evalRand` correctness postcondition across empty-dictionary `.query` (`none`) and post-insert
      `.query` (`some 100`) from states agreeing outside `input`, and the compiled operation program
      is distinct from `[.halt outReg]`.
-5. **`SeedWhp` structure behavioral checks**:
+6. **`SeedWhp` structure behavioral checks**:
    - Distinguishes concrete `SeedWhp` values varying `bkt` and `fp` independently, evaluates
      `fpReducedKey` via `decide`, and checks `Fintype.card` via `SeedWhp.equivProd` across the
+     strict `module` boundary.
+7. **Strict output-register decoding (`decode`)**:
+   - Positive checks on canonical `(0, 0)` and `(1, val)` register banks and negative rejection
+     (`none`) on non-boolean tags `≥ 2`, malformed `(0, nonZero)` query outputs, and nonzero
+     output registers on `.insert` / `.delete`, exercising `resTagReg_ne_resValReg` across the
      strict `module` boundary.
 -/
 
@@ -779,6 +787,58 @@ example (c U n_max : ℕ) :
     Fintype.card (SeedWhp c U n_max) =
       Fintype.card (BktSeed c U n_max) * Fintype.card (FpSeed c U n_max) :=
   (Fintype.card_congr SeedWhp.equivProd).trans (Fintype.card_prod _ _)
+
+/-! ## 7. Strict Output-Register Decoding (`decode`) -/
+
+example :
+    let k3 : Fin (2 ^ 32) := ⟨3, by decide⟩
+    let regs (tag val : ℕ) : Fin rWhp → ℕ :=
+      Function.update (Function.update (fun _ => 0) resTagReg tag) resValReg val
+    WordRAM.SuccinctWhp.decode (.query k3) (regs 0 0) = some none ∧
+    WordRAM.SuccinctWhp.decode (.query k3) (regs 1 42) = some (some 42) ∧
+    WordRAM.SuccinctWhp.decode (.insert k3 100) (regs 0 0) = some () ∧
+    WordRAM.SuccinctWhp.decode (.delete k3) (regs 0 0) = some () := by
+  simp [WordRAM.SuccinctWhp.decode]
+
+example :
+    let k3 : Fin (2 ^ 32) := ⟨3, by decide⟩
+    let regs (tag val : ℕ) : Fin rWhp → ℕ :=
+      Function.update (Function.update (fun _ => 0) resTagReg tag) resValReg val
+    WordRAM.SuccinctWhp.decode (.query k3) (regs 2 42) = none ∧
+    WordRAM.SuccinctWhp.decode (.query k3) (regs 99 7) = none ∧
+    WordRAM.SuccinctWhp.decode (.query k3) (regs 0 1) = none ∧
+    WordRAM.SuccinctWhp.decode (.insert k3 100) (regs 1 0) = none ∧
+    WordRAM.SuccinctWhp.decode (.insert k3 100) (regs 0 1) = none ∧
+    WordRAM.SuccinctWhp.decode (.insert k3 100) (regs 2 7) = none ∧
+    WordRAM.SuccinctWhp.decode (.delete k3) (regs 1 0) = none ∧
+    WordRAM.SuccinctWhp.decode (.delete k3) (regs 0 1) = none ∧
+    WordRAM.SuccinctWhp.decode (.delete k3) (regs 2 7) = none := by
+  simp [WordRAM.SuccinctWhp.decode]
+
+example (t v : ℕ) (ht : 2 ≤ t) :
+    let k3 : Fin (2 ^ 32) := ⟨3, by decide⟩
+    WordRAM.SuccinctWhp.decode (.query k3)
+      (Function.update (Function.update (fun _ => 0) resTagReg t) resValReg v) = none := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' ht
+  simp [WordRAM.SuccinctWhp.decode]
+
+example (v : ℕ) (hv : v ≠ 0) :
+    let k3 : Fin (2 ^ 32) := ⟨3, by decide⟩
+    WordRAM.SuccinctWhp.decode (.query k3)
+      (Function.update (Function.update (fun _ => 0) resTagReg 0) resValReg v) = none := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hv
+  simp [WordRAM.SuccinctWhp.decode]
+
+example (t v : ℕ) (h : t ≠ 0 ∨ v ≠ 0) :
+    let k3 : Fin (2 ^ 32) := ⟨3, by decide⟩
+    let regs := Function.update (Function.update (fun _ => 0) resTagReg t) resValReg v
+    WordRAM.SuccinctWhp.decode (.insert k3 100) regs = none ∧
+    WordRAM.SuccinctWhp.decode (.delete k3) regs = none := by
+  rcases h with ht | hv
+  · obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero ht
+    simp [WordRAM.SuccinctWhp.decode]
+  · obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hv
+    cases t <;> simp [WordRAM.SuccinctWhp.decode]
 
 end CslibFrontierTests.DataStructure.SuccinctDictionaryWhp
 

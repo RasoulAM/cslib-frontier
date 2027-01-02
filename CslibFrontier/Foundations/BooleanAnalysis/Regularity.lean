@@ -98,9 +98,9 @@ Propositions 6.12(1) and 6.13(1) require `0 ≤ ε` (otherwise `J = ∅` or a co
 `k = 0`), whereas Propositions 6.12(2) and 6.13(2) hold for all real `ε`. The checked clients in
 [CslibFrontierTests/BooleanAnalysis.lean](https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/BooleanAnalysis.lean)
 show that constants are `0`-regular and that `χ_{0}` on three bits is not constant and is
-`1`-regular. The other cases of
-[O'Donnell, Example 6.4][ODonnell2014] (random functions, indicators of affine subspaces, inner
-product and complete quadratic, majority) are not formalized here.
+`1`-regular. The random-function case of [O'Donnell, Example 6.4][ODonnell2014] lives in
+`CslibFrontier.Probability.BitString.RandomRegularity`; the other cases (indicators of affine
+subspaces, inner product and complete quadratic, majority) are not formalized here.
 
 ## References
 

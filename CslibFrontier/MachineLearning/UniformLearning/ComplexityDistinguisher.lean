@@ -411,23 +411,14 @@ private theorem card_filter_exists_agree_le (T : ℕ) {t : ℝ} (ht : 0 ≤ t)
         (2 : ℝ) ^ n / 2 + t ≤ #{x | H w x = g x}} : ℝ) ≤
       2 ^ (T + 1) * (2 ^ 2 ^ n * Real.exp (-(2 * t ^ 2 / 2 ^ n))) := by
   classical
-  have hunion : #{g : BooleanFunction n | ∃ w ∈ BitString.shortWords T,
-        (2 : ℝ) ^ n / 2 + t ≤ #{x | H w x = g x}} ≤
-      ∑ w ∈ BitString.shortWords T,
-        #{g : BooleanFunction n | (2 : ℝ) ^ n / 2 + t ≤ #{x | H w x = g x}} := by
-    refine (card_le_card fun g hg => ?_).trans card_biUnion_le
-    simpa using hg
-  calc _ ≤ ∑ w ∈ BitString.shortWords T,
-        (#{g : BooleanFunction n | (2 : ℝ) ^ n / 2 + t ≤ #{x | H w x = g x}} : ℝ) := by
-        exact_mod_cast hunion
-    _ ≤ ∑ _w ∈ BitString.shortWords T, 2 ^ 2 ^ n * Real.exp (-(2 * t ^ 2 / 2 ^ n)) :=
-        sum_le_sum fun w _ => by
-          simpa only [BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
-            Nat.cast_pow, Nat.cast_ofNat] using BitString.card_filter_add_le_card_agree_le (H w) ht
-    _ ≤ 2 ^ (T + 1) * (2 ^ 2 ^ n * Real.exp (-(2 * t ^ 2 / 2 ^ n))) := by
-        rw [sum_const, nsmul_eq_mul]
-        gcongr
-        exact_mod_cast (BitString.card_shortWords_lt T).le
+  let A : Finset (BooleanFunction n) :=
+    {g | ∃ w ∈ BitString.shortWords T, (2 : ℝ) ^ n / 2 + t ≤ #{x | H w x = g x}}
+  have h := BitString.card_le_of_agreement_cover (BitString.shortWords T) H ht (A := A)
+  simp only [BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+    Nat.cast_pow, Nat.cast_ofNat] at h
+  refine (h fun _ hg => (mem_filter.mp hg).2).trans ?_
+  gcongr
+  exact_mod_cast (BitString.card_shortWords_lt T).le
 
 /-- **A random function agrees well with no short description.** If `T n ^ (2 k) ≤ 2 ^ n` and
 `3 n ^ (2 k) ≤ 2 ^ n`, then at most a third of the functions on `n` bits agree on at least a

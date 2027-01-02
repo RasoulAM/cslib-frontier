@@ -12,6 +12,7 @@ public import Mathlib.Analysis.SpecialFunctions.Complex.CircleAddChar
 public import Mathlib.NumberTheory.JacobiSum.Basic
 public import Mathlib.NumberTheory.LegendreSymbol.QuadraticChar.Basic
 
+import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusRoots
 import CslibFrontier.Foundations.NumberTheory.GaussJacobiAndWeil.CharacterSums
 
 /-!
@@ -146,18 +147,9 @@ theorem trace_algEquiv {F₁ F₂ : Type*} [Field F₁] [Finite F₁] [Algebra (
 
 /-- Artin–Schreier telescoping identity: `Tr_{F / ZMod p}(y ^ p - y) = 0` for all `y : F`. -/
 @[simp, scoped grind =]
-theorem trace_pow_sub_self (F : Type*) [Field F] [Finite F] [Algebra (ZMod p) F] (y : F) :
+theorem trace_pow_sub_self (F : Type*) [Field F] [Algebra (ZMod p) F] (y : F) :
     Algebra.trace (ZMod p) F (y ^ p - y) = 0 := by
-  let _ : Fintype F := Fintype.ofFinite F
-  have : CharP F p := (Algebra.charP_iff (ZMod p) F p).mp (ZMod.charP p)
-  have : ExpChar F p := ExpChar.prime Fact.out
-  apply (algebraMap (ZMod p) F).injective
-  rw [map_zero, FiniteField.algebraMap_trace_eq_sum_pow (ZMod p) F (y ^ p - y), Nat.card_zmod]
-  have hstep : ∀ i : ℕ, (y ^ p - y) ^ (p ^ i) = y ^ (p ^ (i + 1)) - y ^ (p ^ i) := fun i => by
-    rw [sub_pow_expChar_pow_of_commute _ _ (Commute.all _ _), ← pow_mul, pow_succ']
-  simp_rw [hstep]
-  rw [sum_range_sub (fun i => y ^ (p ^ i)), pow_zero, pow_one,
-    ← (card_eq_pow_finrank_and_pos p F).1, FiniteField.pow_card, sub_self]
+  simpa [ZMod.card, sub_eq_zero] using trace_pow_card_pow (F := ZMod p) y 1
 
 /-- Every nontrivial additive character `ψ : AddChar F ℂ` on a finite `ZMod p`-field `F` has the
 form `(traceAddChar p F).mulShift u` for some nonzero `u : F`. -/

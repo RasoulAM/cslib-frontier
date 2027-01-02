@@ -488,39 +488,45 @@ private lemma graphCompCount_le_faceCount (R : GraphRotationSystem G) :
   rw [Finset.card_disjSum] at hle
   exact hle
 
-/-- Combinatorial Euler–Poincaré identity, edge-deletion trichotomy (bridge / face merge / handle
-cut), genus monotonicity, and empty/edgeless/forest genus-`0` laws for ALL finite simple graphs. -/
+/-- Combinatorial Euler-Poincare identity, `eulerGenus R = 2 * orientableGenus R`, edge-deletion
+trichotomy (bridge / face merge / handle cut), orientable genus monotonicity, and
+empty/edgeless/forest genus-`0` laws for all finite simple graphs. -/
 theorem euler_poincare_and_deleteEdge_laws (R : GraphRotationSystem G) :
     Fintype.card V + faceCount R ≤ G.edgeFinset.card + 2 * graphCompCount G ∧
-    Even (G.edgeFinset.card + 2 * graphCompCount G - (Fintype.card V + faceCount R)) ∧
-    Fintype.card V + faceCount R + 2 * eulerGenus R = G.edgeFinset.card + 2 * graphCompCount G ∧
+    eulerGenus R = 2 * orientableGenus R ∧
+    Fintype.card V + faceCount R + 2 * orientableGenus R =
+      G.edgeFinset.card + 2 * graphCompCount G ∧
     (∀ {u v : V} (huv : G.Adj u v),
       (G.deleteEdges {s(u, v)}).edgeFinset.card + 1 = G.edgeFinset.card ∧
-      eulerGenus (deleteEdgeRot R huv) ≤ eulerGenus R ∧
+      orientableGenus (deleteEdgeRot R huv) ≤ orientableGenus R ∧
       ((¬ (G.deleteEdges {s(u, v)}).Reachable u v ∧
           graphCompCount (G.deleteEdges {s(u, v)}) = graphCompCount G + 1 ∧
           faceCount (deleteEdgeRot R huv) = faceCount R + 1 ∧
-          eulerGenus (deleteEdgeRot R huv) = eulerGenus R) ∨
+          orientableGenus (deleteEdgeRot R huv) = orientableGenus R) ∨
         ((G.deleteEdges {s(u, v)}).Reachable u v ∧
           graphCompCount (G.deleteEdges {s(u, v)}) = graphCompCount G ∧
           ((faceCount (deleteEdgeRot R huv) + 1 = faceCount R ∧
-              eulerGenus (deleteEdgeRot R huv) = eulerGenus R) ∨
+              orientableGenus (deleteEdgeRot R huv) = orientableGenus R) ∨
             (faceCount (deleteEdgeRot R huv) = faceCount R + 1 ∧
-              eulerGenus (deleteEdgeRot R huv) + 1 = eulerGenus R))))) ∧
+              orientableGenus (deleteEdgeRot R huv) + 1 = orientableGenus R))))) ∧
     (G.edgeFinset.card + graphCompCount G = Fintype.card V →
-      faceCount R = graphCompCount G ∧ eulerGenus R = 0) := by
+      faceCount R = graphCompCount G ∧ orientableGenus R = 0) := by
   have heuler_of : ∀ {G : SimpleGraph V} [DecidableRel G.Adj] (R : GraphRotationSystem G),
       Fintype.card V + faceCount R ≤ G.edgeFinset.card + 2 * graphCompCount G ∧
-      Even (G.edgeFinset.card + 2 * graphCompCount G - (Fintype.card V + faceCount R)) ∧
-      Fintype.card V + faceCount R + 2 * eulerGenus R =
+      eulerGenus R = 2 * orientableGenus R ∧
+      Fintype.card V + faceCount R + 2 * orientableGenus R =
       G.edgeFinset.card + 2 * graphCompCount G := by
     intro G _ R
     obtain ⟨hle, m, hm⟩ := euler_induction G.edgeFinset.card G R rfl
-    exact ⟨hle, ⟨m, hm⟩, by dsimp only [eulerGenus]; omega⟩
-  obtain ⟨hle, hev, heuler⟩ := heuler_of R
-  refine ⟨hle, hev, heuler, fun huv => ?_, fun hforest => ?_⟩
+    refine ⟨hle, ?_, ?_⟩
+    · dsimp only [eulerGenus, orientableGenus]
+      omega
+    · dsimp only [eulerGenus, orientableGenus]
+      omega
+  obtain ⟨hle, heg, heuler⟩ := heuler_of R
+  refine ⟨hle, heg, heuler, fun huv => ?_, fun hforest => ?_⟩
   · have hedge := graphEdgeCount_delEdgeGraph huv
-    have heuler' := (heuler_of (deleteEdgeRot R huv)).2.2
+    obtain ⟨_, _, heuler'⟩ := heuler_of (deleteEdgeRot R huv)
     rcases deleteEdge_trichotomy R huv with ⟨hnr, hC, hF⟩ | ⟨hr, hC, hF | hF⟩
     · exact ⟨hedge, by omega, Or.inl ⟨hnr, hC, hF, by omega⟩⟩
     · exact ⟨hedge, by omega, Or.inr ⟨hr, hC, Or.inl ⟨hF, by omega⟩⟩⟩

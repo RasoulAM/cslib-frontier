@@ -12,10 +12,8 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ModRaise
 public import CslibFrontier.Crypto.Computational.RLWE.InspiRING.Pack
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
+import CslibFrontier.Foundations.Data.Fin.FoldSum
 
 /-!
 # Bidirectional CKKS ↔ TFHE Scheme Switching
@@ -56,6 +54,11 @@ reductions, and runtime certificates are outside scope. This complements
 `CslibFrontier/Crypto/Computational/RLWE/CKKS/ModRaise.lean` (CKKS-internal transforms),
 `CslibFrontier/Crypto/Computational/RLWE/TFHE.lean` (LWE-to-LWE PBS), and
 `CslibFrontier/Crypto/Computational/RLWE/InspiRING/Pack.lean` (LWE-to-RLWE packing alone).
+Compiled execution replaces `ckksToLWE`, `lweToCKKSHalf`, and `lweToCKKS` via `@[csimp]` with flat
+`Vector`-materialized implementations (`ckksToLWEImpl`, `lweToCKKSHalfImpl`, `lweToCKKSImpl`) that
+tabulate rotation keys, Galois automorphisms, gadget digits, packed ciphertexts, and extracted LWE
+ciphertexts once per call instead of stacking unmemoized closures; no asymptotic runtime theorem or
+compiled benchmark certificate is claimed.
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
@@ -69,11 +72,17 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSError`,
   `Cslib.Crypto.RLWE.SchemeSwitch.brNoiseBound`: closed-form noise and canonical-embedding error
   bounds across switching stages.
-* `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWE`: switch `(ctLo, ctHi)` into `2 ^ m` scalar LWE
-  ciphertexts via `CKKS.slotToCoeff` and `sampleExtractAt`.
+* `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWE`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWETable`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWEImpl`: switch `(ctLo, ctHi)` into `2 ^ m` scalar LWE
+  ciphertexts via `CKKS.slotToCoeff` and `sampleExtractAt`, together with its `Vector`-materialized
+  table builder and `@[csimp]` compiler implementation.
 * `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSHalf`,
-  `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKS`: pack `2 ^ m` scalar LWE ciphertexts via
-  `InspiRING.pack` and apply `CKKS.coeffToSlotHalf` for one or both halves.
+  `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSHalfImpl`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKS`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSImpl`: pack `2 ^ m` scalar LWE ciphertexts via
+  `InspiRING.pack` and apply `CKKS.coeffToSlotHalf` for one or both halves, together with their
+  `Vector`-materialized `@[csimp]` compiler implementations.
 * `Cslib.Crypto.RLWE.SchemeSwitch.lweEvalLUT`,
   `Cslib.Crypto.RLWE.SchemeSwitch.ckksEvalLUT`: single-ciphertext LWE LUT evaluation under
   `S.coeffs` and end-to-end slotwise CKKS LUT evaluation.
@@ -82,6 +91,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.SchemeSwitch.phase_sampleExtractAt`: exact zero-noise phase identity for
   `sampleExtractAt`.
+* `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWETable_getElem`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWE_eq_ckksToLWEImpl`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSHalf_eq_lweToCKKSHalfImpl`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKS_eq_lweToCKKSImpl`: table indexing identity and
+  `@[csimp]` compiler-replacement equalities for `ckksToLWE`, `lweToCKKSHalf`, and `lweToCKKS`.
 * `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWE_phase_and_error_le`: coefficientwise phase and `ℓ_∞`
   error bound for `ckksToLWE` via `CKKS.canonicalEmbedReal_eq_slotToCoeff` and
   `CKKS.abs_coeffs_le_of_canonicalEmbed`.
@@ -129,6 +143,56 @@ private theorem norm_mulVec_sub_le {n : ℕ} (M : Matrix (Fin n) (Fin n) ℂ)
     _ ≤ ∑ _i : Fin n, ε := Finset.sum_le_sum fun i _ => by
         rw [norm_mul, hM j i, one_mul]; exact hvw i
     _ = (n : ℝ) * ε := by simp
+
+private def diagLinearVec {m q ℓ : ℕ} (b : ℕ)
+    (rotVec : Vector (Vector (CtVec (2 ^ m) q) ℓ) (2 ^ m / 2))
+    (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (ct : CtVec (2 ^ m) q) : CtVec (2 ^ m) q :=
+  Fin.foldl (2 ^ m / 2) (fun acc k =>
+    let exp := Nat.powMod 5 k.val (2 * 2 ^ m)
+    let rot := automorphKeySwitchVec b exp rotVec[k.val] ct
+    let dVec : Vector (ZMod q) (2 ^ m) := Vector.ofFn fun i => ((diagPt k).coeffs i : ZMod q)
+    ctVecMulAdd acc dVec rot)
+    (ctVecZero (2 ^ m) q)
+
+private theorem vecToCt_diagLinearVec {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
+    (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (ct : CtVec (2 ^ m) q) :
+    vecToCt (diagLinearVec b (Vector.ofFn fun k => kskToVec (rotPow k)) diagPt ct) =
+      diagLinear b rotPow diagPt (vecToCt ct) := by
+  have hd (k : Fin (2 ^ m / 2)) :
+      vecToPoly (Vector.ofFn fun i : Fin (2 ^ m) => ((diagPt k).coeffs i : ZMod q)) =
+        castPoly (diagPt k) := by
+    ext i
+    simp only [vecToPoly, castPoly, coeffs_mapPoly, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+      Vector.getElem_ofFn, Int.coe_castRingHom]
+  have hfold := Cslib.ForMathlib.Fin.map_foldl_add
+    (M := Negacyclic (ZMod q) (2 ^ m) × Negacyclic (ZMod q) (2 ^ m))
+    (fun c : CtVec (2 ^ m) q => ((vecToCt c).mask, (vecToCt c).body))
+    (fun acc k =>
+      let rot := automorphKeySwitchVec b (Nat.powMod 5 k.val (2 * 2 ^ m))
+        (Vector.ofFn fun k => kskToVec (rotPow k))[k.val] ct
+      let dVec : Vector (ZMod q) (2 ^ m) := Vector.ofFn fun i => ((diagPt k).coeffs i : ZMod q)
+      ctVecMulAdd acc dVec rot)
+    (fun k =>
+      (((automorphKeySwitch b ℓ (5 ^ k.val) (Odd.pow odd_five) (rotPow k)
+          (vecToCt ct)).mulConst (castPoly (diagPt k))).mask,
+       ((automorphKeySwitch b ℓ (5 ^ k.val) (Odd.pow odd_five) (rotPow k)
+          (vecToCt ct)).mulConst (castPoly (diagPt k))).body))
+    (fun acc k => by
+      dsimp only
+      rw [vecToCt_ctVecMulAdd]
+      simp only [hd, Vector.getElem_ofFn, Fin.eta,
+        vecToCt_automorphKeySwitchVec b _ (odd_powMod_five m k.val) (rotPow k),
+        automorphKeySwitch, Ciphertext.mapAut, galoisAutomorph_powMod_five,
+        Ciphertext.mask_add, Ciphertext.body_add, Prod.mk_add_mk])
+    (ctVecZero (2 ^ m) q)
+  apply Ciphertext.ext
+  · simpa only [diagLinearVec, diagLinear_mask, vecToCt_ctVecZero, Ciphertext.mask_zero,
+      Prod.fst_add, Prod.fst_sum, zero_add] using congrArg Prod.fst hfold
+  · simpa only [diagLinearVec, diagLinear_body, vecToCt_ctVecZero, Ciphertext.body_zero,
+      Prod.snd_add, Prod.snd_sum, zero_add] using congrArg Prod.snd hfold
 
 /-! ### 1. Arbitrary-Index Sample Extraction (`sampleExtractAt`) -/
 
@@ -199,6 +263,84 @@ under `S.coeffs` via `CKKS.slotToCoeff` followed by `sampleExtractAt`. -/
     (ctLo ctHi : Ciphertext (2 ^ m) q) : Fin (2 ^ m) → LWECiphertext (2 ^ m) q :=
   let ct := slotToCoeff b rotPow diagLo diagHi ctLo ctHi
   fun r => sampleExtractAt r ct
+
+private def sampleExtractAtVec {d q : ℕ} (ct : CtVec d q) (r : Fin d) : LWECiphertext d q :=
+  let m : Vector (ZMod q) d := Vector.ofFn fun j : Fin d =>
+    if h : j.val ≤ r.val then ct.1[r.val - j.val]'(by omega)
+    else -ct.1[d + r.val - j.val]'(by omega)
+  ⟨vecGetFn m, ct.2[r.val]⟩
+
+private theorem sampleExtractAtVec_eq {d q : ℕ} [NeZero d] (ct : CtVec d q) (r : Fin d) :
+    sampleExtractAtVec ct r = sampleExtractAt r (vecToCt ct) := by
+  apply LWECiphertext.ext
+  · funext j
+    simp only [sampleExtractAtVec, vecGetFn_apply, Vector.getElem_ofFn, sampleExtractAt]
+    by_cases hr : r.val = 0
+    · simp only [ite_eq_left hr, sampleExtract_mask, vecToCt, vecToPoly, vecGetFn_apply]
+      by_cases hj : j.val = 0
+      · rw [dite_eq_left (by omega : j.val ≤ r.val), dite_eq_left hj]
+        simp only [hr, hj, Nat.sub_zero, Fin.val_zero]
+      · rw [dite_eq_right (by omega : ¬ j.val ≤ r.val), dite_eq_right hj]
+        simp only [hr, add_zero]
+    · simp only [ite_eq_right hr, sampleExtract_mask, Ciphertext.mulConst,
+        coeffs_negacyclicMonomial_two_mul_sub_mul r.isLt.le, vecToCt, vecToPoly, vecGetFn_apply]
+      by_cases hj : j.val = 0
+      · rw [dite_eq_left (by omega : j.val ≤ r.val), dite_eq_left hj,
+          dite_eq_left (by simpa only [Fin.val_zero, zero_add] using r.isLt)]
+        simp only [hj, Nat.sub_zero, Fin.val_zero, zero_add]
+      · rw [dite_eq_right hj]
+        by_cases hle : j.val ≤ r.val
+        · rw [dite_eq_left hle, dite_eq_right (by omega), neg_neg]
+          simp only [show r.val - j.val = d - j.val + r.val - d by omega]
+        · rw [dite_eq_right hle, dite_eq_left (by omega)]
+          simp only [show d + r.val - j.val = d - j.val + r.val by omega]
+  · simp only [sampleExtractAtVec, sampleExtractAt]
+    by_cases hr : r.val = 0
+    · simp only [ite_eq_left hr, sampleExtract_body, vecToCt, vecToPoly, vecGetFn_apply]
+      exact congrArg (fun idx : Fin d => ct.2[idx.val]) (Fin.ext hr)
+    · simp only [ite_eq_right hr, sampleExtract_body, Ciphertext.mulConst,
+        coeffs_negacyclicMonomial_two_mul_sub_mul r.isLt.le, vecToCt, vecToPoly,
+        vecGetFn_apply, Fin.val_zero, zero_add, r.isLt, ↓reduceDIte]
+
+/-- Materialized `Vector`-backed table builder for `ckksToLWE`: tabulates `rotPow`, evaluates
+`CKKS.slotToCoeff` once in flat `Vector (ZMod q) (2 ^ m)` buffers, and extracts all `2 ^ m` scalar
+LWE ciphertexts into a single `Vector`. -/
+def ckksToLWETable {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
+    (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (ctLo ctHi : Ciphertext (2 ^ m) q) : Vector (LWECiphertext (2 ^ m) q) (2 ^ m) :=
+  let rotVec : Vector (Vector (CtVec (2 ^ m) q) ℓ) (2 ^ m / 2) :=
+    Vector.ofFn fun k => kskToVec (rotPow k)
+  let ct := ctVecAdd (diagLinearVec b rotVec diagLo (ctToVec ctLo))
+    (diagLinearVec b rotVec diagHi (ctToVec ctHi))
+  Vector.ofFn fun r => sampleExtractAtVec ct r
+
+/-- Every entry of `ckksToLWETable` equals `ckksToLWE` at the corresponding slot index. -/
+theorem ckksToLWETable_getElem {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
+    (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (ctLo ctHi : Ciphertext (2 ^ m) q) (r : Fin (2 ^ m)) :
+    (ckksToLWETable b rotPow diagLo diagHi ctLo ctHi)[r.val] =
+      ckksToLWE b rotPow diagLo diagHi ctLo ctHi r := by
+  simp only [ckksToLWETable, ckksToLWE, Vector.getElem_ofFn, sampleExtractAtVec_eq,
+    vecToCt_ctVecAdd, vecToCt_diagLinearVec, vecToCt_ctToVec, slotToCoeff]
+
+/-- Materialized `Vector`-backed compiler implementation of `ckksToLWE`, memoizing
+`ckksToLWETable` in a shared `Thunk` so repeated slot lookups on a bound switch function index the
+cached LWE ciphertext table directly (intended for `O(1)` compiled lookup instead of re-evaluating
+`CKKS.slotToCoeff` under arity lifting; no runtime bound is proved). -/
+@[expose, macro_inline] def ckksToLWEImpl {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
+    (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (ctLo ctHi : Ciphertext (2 ^ m) q) : Fin (2 ^ m) → LWECiphertext (2 ^ m) q :=
+  let tbl := Thunk.mk fun _ => ckksToLWETable b rotPow diagLo diagHi ctLo ctHi
+  fun r => tbl.get[r.val]
+
+/-- Compiled code replaces `ckksToLWE` with `ckksToLWEImpl`, materializing `slotToCoeff` and all
+extracted LWE ciphertexts once per call. -/
+@[csimp] theorem ckksToLWE_eq_ckksToLWEImpl : @ckksToLWE = @ckksToLWEImpl := by
+  funext m q ℓ b rotPow diagLo diagHi ctLo ctHi r
+  exact (ckksToLWETable_getElem b rotPow diagLo diagHi ctLo ctHi r).symm
 
 /-- **`ckksToLWE` phase and `ℓ_∞` error bound**: when `msgLo` and `msgHi` encode real slot vectors
 `zLo, zHi` within `ε_in` in canonical embedding and `diagLo, diagHi` approximate
@@ -302,6 +444,156 @@ using the chosen half-transform diagonals `diagPt`. -/
   let packed := InspiRING.pack pre (fun r => (cts r).body)
   coeffToSlotHalf b_c2s rotPow ck diagPt packed
 
+private structure LWEVec (d q : ℕ) where
+  mask : Vector (ZMod q) d
+  body : ZMod q
+
+private def fiveChainStepsVec {d q ℓ : ℕ} (b : ℕ) (ksk5 : Vector (CtVec d q) ℓ)
+    (ct : CtVec d q) : ℕ → CtVec d q
+  | 0 => ct
+  | n + 1 =>
+    let prev := fiveChainStepsVec b ksk5 ct n
+    ctVecAdd ct (automorphKeySwitchVec b 5 ksk5 prev)
+
+private theorem vecToCt_fiveChainStepsVec {d q ℓ : ℕ} (b : ℕ) (ksk5 : KeySwitchKey d q ℓ)
+    (ct : CtVec d q) (n : ℕ) :
+    vecToCt (fiveChainStepsVec b (kskToVec ksk5) ct n) =
+      InspiRING.fiveChainSteps b ℓ ksk5 (vecToCt ct) n := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    simp only [fiveChainStepsVec, InspiRING.fiveChainSteps, vecToCt_ctVecAdd,
+      vecToCt_automorphKeySwitchVec b 5 odd_five ksk5, ih]
+
+private def traceChain2KSKVec {m q ℓ : ℕ} (b : ℕ)
+    (ksk5 kskNeg : Vector (CtVec (2 ^ m) q) ℓ) (ct : CtVec (2 ^ m) q) : CtVec (2 ^ m) q :=
+  let sum5 := fiveChainStepsVec b ksk5 ct (2 ^ m / 2 - 1)
+  ctVecAdd sum5 (conjKeySwitchVec b kskNeg sum5)
+
+private theorem vecToCt_traceChain2KSKVec {m q ℓ : ℕ} (b : ℕ)
+    (kb : InspiRING.KeyBundle (2 ^ m) q ℓ) (ct : CtVec (2 ^ m) q) :
+    vecToCt (traceChain2KSKVec b (kskToVec kb.ksk5) (kskToVec kb.kskNeg) ct) =
+      InspiRING.traceChain2KSK b kb (vecToCt ct) := by
+  simp only [traceChain2KSKVec, InspiRING.traceChain2KSK, vecToCt_ctVecAdd,
+    vecToCt_conjKeySwitchVec b (odd_two_mul_two_pow_sub_one m) kb.kskNeg,
+    vecToCt_fiveChainStepsVec]
+
+private def scaledRevVec {d q : ℕ} (scale : ZMod q) (a : Vector (ZMod q) d) : Vector (ZMod q) d :=
+  Vector.ofFn fun j : Fin d =>
+    scale * (if h : j.val = 0 then a[j.val] else -a[d - j.val]'(by omega))
+
+private theorem vecToPoly_scaledRevVec {d q : ℕ} (scale : ZMod q) (a : Fin d → ZMod q) :
+    vecToPoly (scaledRevVec scale (Vector.ofFn a)) =
+      scale • InspiRING.negacyclicRev a := by
+  ext j
+  simp only [vecToPoly, scaledRevVec, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+    Vector.getElem_ofFn, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
+    InspiRING.coeffs_negacyclicRev]
+
+private def packLWEsVec {m q ℓ : ℕ} (b : ℕ) (cts : Vector (LWEVec (2 ^ m) q) (2 ^ m))
+    (kb : InspiRING.KeyBundle (2 ^ m) q ℓ) : CtVec (2 ^ m) q :=
+  let ksk5 := kskToVec kb.ksk5
+  let kskNeg := kskToVec kb.kskNeg
+  let invD : ZMod q := (2 ^ m : ZMod q)⁻¹
+  let zeroVec : Vector (ZMod q) (2 ^ m) := Vector.replicate (2 ^ m) 0
+  let pre : CtVec (2 ^ m) q := Fin.foldl (2 ^ m) (fun acc i =>
+    let tr := traceChain2KSKVec b ksk5 kskNeg (scaledRevVec invD cts[i.val].mask, zeroVec)
+    ctVecAdd acc (ctVecMulMonomial i.val tr))
+    (ctVecZero (2 ^ m) q)
+  (pre.1, Vector.ofFn fun i : Fin (2 ^ m) => cts[i.val].body + pre.2[i.val])
+
+private theorem vecToCt_packLWEsVec {m q ℓ : ℕ} (b : ℕ)
+    (kb : InspiRING.KeyBundle (2 ^ m) q ℓ)
+    (cts : Fin (2 ^ m) → LWECiphertext (2 ^ m) q) :
+    let ctVec : Vector (LWEVec (2 ^ m) q) (2 ^ m) :=
+      Vector.ofFn fun r => ⟨Vector.ofFn (cts r).mask, (cts r).body⟩
+    vecToCt (packLWEsVec b ctVec kb) =
+      InspiRING.pack (InspiRING.preprocessPack b (fun r => (cts r).mask) kb)
+        (fun r => (cts r).body) := by
+  intro ctVec
+  have hfold := Cslib.ForMathlib.Fin.map_foldl_add
+    (M := Negacyclic (ZMod q) (2 ^ m) × Negacyclic (ZMod q) (2 ^ m))
+    (fun c : CtVec (2 ^ m) q => ((vecToCt c).mask, (vecToCt c).body))
+    (fun acc i =>
+      let tr := traceChain2KSKVec b (kskToVec kb.ksk5) (kskToVec kb.kskNeg)
+        (scaledRevVec (2 ^ m : ZMod q)⁻¹ ctVec[i.val].mask, Vector.replicate (2 ^ m) 0)
+      ctVecAdd acc (ctVecMulMonomial i.val tr))
+    (fun i =>
+      (((InspiRING.traceChain2KSK b kb
+          ⟨(2 ^ m : ZMod q)⁻¹ • InspiRING.negacyclicRev (cts i).mask, 0⟩).mulConst
+          (negacyclicMonomial i.val)).mask,
+       ((InspiRING.traceChain2KSK b kb
+          ⟨(2 ^ m : ZMod q)⁻¹ • InspiRING.negacyclicRev (cts i).mask, 0⟩).mulConst
+          (negacyclicMonomial i.val)).body))
+    (fun acc i => by
+      dsimp only
+      set tr := traceChain2KSKVec b (kskToVec kb.ksk5) (kskToVec kb.kskNeg)
+        (scaledRevVec (2 ^ m : ZMod q)⁻¹ ctVec[i.val].mask, Vector.replicate (2 ^ m) 0)
+      have htr : vecToCt tr = InspiRING.traceChain2KSK b kb
+          ⟨(2 ^ m : ZMod q)⁻¹ • InspiRING.negacyclicRev (cts i).mask, 0⟩ := by
+        rw [vecToCt_traceChain2KSKVec]
+        congr 1
+        simp only [vecToCt, ctVec, Vector.getElem_ofFn, Fin.eta, vecToPoly_scaledRevVec,
+          vecToPoly_replicate_zero]
+      rw [vecToCt_ctVecAdd, vecToCt_ctVecMulMonomial, htr]
+      simp only [Ciphertext.mask_add, Ciphertext.body_add, Prod.mk_add_mk])
+    (ctVecZero (2 ^ m) q)
+  have hm := congrArg Prod.fst hfold
+  have hb := congrArg Prod.snd hfold
+  simp only [vecToCt_ctVecZero, Ciphertext.mask_zero, Ciphertext.body_zero, Prod.fst_add,
+    Prod.snd_add, Prod.fst_sum, Prod.snd_sum, zero_add] at hm hb
+  apply Ciphertext.ext
+  · simpa only [vecToCt, packLWEsVec, InspiRING.pack, InspiRING.preprocessPack] using hm
+  · ext r
+    have hr := congrArg (fun p : Negacyclic (ZMod q) (2 ^ m) => p.coeffs r) hb
+    simpa only [vecToCt, packLWEsVec, vecToPoly, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+      Vector.getElem_ofFn, ctVec, Negacyclic.coeffs_add, Pi.add_apply, InspiRING.pack,
+      InspiRING.preprocessPack] using congrArg ((cts r).body + ·) hr
+
+private def coeffToSlotHalfVec {m q ℓ : ℕ} (b : ℕ)
+    (rotVec : Vector (Vector (CtVec (2 ^ m) q) ℓ) (2 ^ m / 2))
+    (ckVec : Vector (CtVec (2 ^ m) q) ℓ)
+    (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (ct : CtVec (2 ^ m) q) : CtVec (2 ^ m) q :=
+  let u := diagLinearVec b rotVec diagPt ct
+  ctVecAdd u (conjKeySwitchVec b ckVec u)
+
+private theorem vecToCt_coeffToSlotHalfVec {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ) (ck : KeySwitchKey (2 ^ m) q ℓ)
+    (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) (ct : CtVec (2 ^ m) q) :
+    vecToCt (coeffToSlotHalfVec b (Vector.ofFn fun k => kskToVec (rotPow k))
+        (kskToVec ck) diagPt ct) =
+      coeffToSlotHalf b rotPow ck diagPt (vecToCt ct) := by
+  simp only [coeffToSlotHalfVec, coeffToSlotHalf, conjugate, vecToCt_ctVecAdd,
+    vecToCt_conjKeySwitchVec b (odd_two_mul_sub_one (pow_ne_zero m two_ne_zero)) ck,
+    vecToCt_diagLinearVec]
+
+/-- Materialized `Vector`-backed compiler implementation of `lweToCKKSHalf`: tabulates the input
+LWE ciphertexts, key-switching keys, `InspiRING.preprocessPack` trace-chain intermediates, packed
+ciphertext, `diagLinear` sum, and slotwise conjugate in flat `Vector (ZMod q) (2 ^ m)` buffers. -/
+def lweToCKKSHalfImpl {m q ℓ_pk ℓ_c2s : ℕ} (b_pk b_c2s : ℕ)
+    (kb : InspiRING.KeyBundle (2 ^ m) q ℓ_pk)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ_c2s)
+    (ck : KeySwitchKey (2 ^ m) q ℓ_c2s)
+    (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (cts : Fin (2 ^ m) → LWECiphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
+  let ctVec : Vector (LWEVec (2 ^ m) q) (2 ^ m) :=
+    Vector.ofFn fun r =>
+      let c := cts r
+      ⟨Vector.ofFn c.mask, c.body⟩
+  let packed := packLWEsVec b_pk ctVec kb
+  let rotVec : Vector (Vector (CtVec (2 ^ m) q) ℓ_c2s) (2 ^ m / 2) :=
+    Vector.ofFn fun k => kskToVec (rotPow k)
+  let ckVec := kskToVec ck
+  vecToCt (coeffToSlotHalfVec b_c2s rotVec ckVec diagPt packed)
+
+/-- Compiled code replaces `lweToCKKSHalf` with `lweToCKKSHalfImpl`, materializing every
+intermediate ciphertext across `InspiRING.pack` and `CKKS.coeffToSlotHalf`. -/
+@[csimp] theorem lweToCKKSHalf_eq_lweToCKKSHalfImpl :
+    @lweToCKKSHalf = @lweToCKKSHalfImpl := by
+  funext m q ℓ_pk ℓ_c2s b_pk b_c2s kb rotPow ck diagPt cts
+  simp only [lweToCKKSHalf, lweToCKKSHalfImpl, vecToCt_coeffToSlotHalfVec, vecToCt_packLWEsVec]
+
 /-- Switch `2 ^ m` scalar LWE ciphertexts (under `s.coeffs`) into a pair of packed CKKS
 ciphertexts `(ctLo, ctHi)` holding the lower and upper halves of the scaled LWE phases, sharing
 the `InspiRING.preprocessPack` and `InspiRING.pack` step across both halves. -/
@@ -316,6 +608,33 @@ the `InspiRING.preprocessPack` and `InspiRING.pack` step across both halves. -/
   let packed := InspiRING.pack pre (fun r => (cts r).body)
   (coeffToSlotHalf b_c2s rotPow ck diagLo packed,
    coeffToSlotHalf b_c2s rotPow ck diagHi packed)
+
+/-- Materialized `Vector`-backed compiler implementation of `lweToCKKS`: evaluates and materializes
+the input LWE ciphertexts, packed RLWE ciphertext, rotation keys, and conjugation key once in flat
+`Vector (ZMod q) (2 ^ m)` buffers and shares them across both `CKKS.coeffToSlotHalf` halves. -/
+def lweToCKKSImpl {m q ℓ_pk ℓ_c2s : ℕ} (b_pk b_c2s : ℕ)
+    (kb : InspiRING.KeyBundle (2 ^ m) q ℓ_pk)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ_c2s)
+    (ck : KeySwitchKey (2 ^ m) q ℓ_c2s)
+    (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (cts : Fin (2 ^ m) → LWECiphertext (2 ^ m) q) :
+    Ciphertext (2 ^ m) q × Ciphertext (2 ^ m) q :=
+  let ctVec : Vector (LWEVec (2 ^ m) q) (2 ^ m) :=
+    Vector.ofFn fun r =>
+      let c := cts r
+      ⟨Vector.ofFn c.mask, c.body⟩
+  let packed := packLWEsVec b_pk ctVec kb
+  let rotVec : Vector (Vector (CtVec (2 ^ m) q) ℓ_c2s) (2 ^ m / 2) :=
+    Vector.ofFn fun k => kskToVec (rotPow k)
+  let ckVec := kskToVec ck
+  (vecToCt (coeffToSlotHalfVec b_c2s rotVec ckVec diagLo packed),
+   vecToCt (coeffToSlotHalfVec b_c2s rotVec ckVec diagHi packed))
+
+/-- Compiled code replaces `lweToCKKS` with `lweToCKKSImpl`, sharing the materialized packed
+ciphertext and key tables across both halves without closure blowup. -/
+@[csimp] theorem lweToCKKS_eq_lweToCKKSImpl : @lweToCKKS = @lweToCKKSImpl := by
+  funext m q ℓ_pk ℓ_c2s b_pk b_c2s kb rotPow ck diagLo diagHi cts
+  simp only [lweToCKKS, lweToCKKSImpl, vecToCt_coeffToSlotHalfVec, vecToCt_packLWEsVec]
 
 /-- Canonical-embedding phase and error bound for one half of `lweToCKKS` (`1 ≤ m`, odd `q`;
 `[NeZero q]` is derived from `hq_odd`). -/
@@ -1025,5 +1344,39 @@ private example :
     fun j => lt_of_le_of_lt (by
       simpa [witFVal, show ¬ (2 ^ 3 / 2 + j.val < 4) by omega] using hbdHi j) hE_lt,
     by norm_num [witQ]⟩
+
+-- Witness 5: independent `decide +kernel` check of `packLWEsVec` against `InspiRING.pack` and
+-- `InspiRING.preprocessPack` at `m = 1` (`d = 2, q = 17, b = 2, ℓ = 2`) and at the `m = 0`
+-- (`d = 1`) boundary.
+private example :
+    let rot1 : Fin (2 ^ 1 / 2) → KeySwitchKey (2 ^ 1) 17 2 := fun _ =>
+      ⟨fun j => ⟨Negacyclic.ofCoeffs ![j.val + 1, j.val + 2],
+        Negacyclic.ofCoeffs ![j.val + 3, j.val + 4]⟩⟩
+    let kb1 : InspiRING.KeyBundle (2 ^ 1) 17 2 := ⟨rot1 ⟨0, by decide⟩, rot1 ⟨0, by decide⟩⟩
+    let cts1 : Fin (2 ^ 1) → LWECiphertext (2 ^ 1) 17 := fun r =>
+      ⟨fun i => (r.val + i.val + 1 : ZMod 17), (r.val + 3 : ZMod 17)⟩
+    let ctVec1 : Vector (LWEVec (2 ^ 1) 17) (2 ^ 1) :=
+      Vector.ofFn fun r => ⟨Vector.ofFn (cts1 r).mask, (cts1 r).body⟩
+    let ck0 : KeySwitchKey (2 ^ 0) 17 2 :=
+      ⟨fun _ => ⟨Negacyclic.ofCoeffs ![1], Negacyclic.ofCoeffs ![2]⟩⟩
+    let kb0 : InspiRING.KeyBundle (2 ^ 0) 17 2 := ⟨ck0, ck0⟩
+    let cts0 : Fin (2 ^ 0) → LWECiphertext (2 ^ 0) 17 := fun _ => ⟨fun _ => 2, 4⟩
+    let ctVec0 : Vector (LWEVec (2 ^ 0) 17) (2 ^ 0) :=
+      Vector.ofFn fun r => ⟨Vector.ofFn (cts0 r).mask, (cts0 r).body⟩
+    (∀ i : Fin (2 ^ 1),
+      (vecToCt (packLWEsVec 2 ctVec1 kb1)).mask.coeffs i =
+        (InspiRING.pack (InspiRING.preprocessPack 2 (fun r => (cts1 r).mask) kb1)
+          (fun r => (cts1 r).body)).mask.coeffs i ∧
+      (vecToCt (packLWEsVec 2 ctVec1 kb1)).body.coeffs i =
+        (InspiRING.pack (InspiRING.preprocessPack 2 (fun r => (cts1 r).mask) kb1)
+          (fun r => (cts1 r).body)).body.coeffs i) ∧
+    ((vecToCt (packLWEsVec 2 ctVec0 kb0)).mask.coeffs ⟨0, by decide⟩ =
+      (InspiRING.pack (InspiRING.preprocessPack 2 (fun r => (cts0 r).mask) kb0)
+        (fun r => (cts0 r).body)).mask.coeffs ⟨0, by decide⟩) ∧
+    ((vecToCt (packLWEsVec 2 ctVec0 kb0)).body.coeffs ⟨0, by decide⟩ =
+      (InspiRING.pack (InspiRING.preprocessPack 2 (fun r => (cts0 r).mask) kb0)
+        (fun r => (cts0 r).body)).body.coeffs ⟨0, by decide⟩) := by
+  intro rot1 kb1 cts1 ctVec1 ck0 kb0 cts0 ctVec0
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 end Cslib.Crypto.RLWE.SchemeSwitch

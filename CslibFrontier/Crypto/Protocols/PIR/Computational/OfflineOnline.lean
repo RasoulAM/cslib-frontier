@@ -32,19 +32,21 @@ Layer 1 lattice instantiations, tracked under `#12909`:
   `SingleServerCPIR.toOfflineOnline` bridge (correctness equivalence, wire bounds, concrete
   `Q`-term chosen-index advantage bound, and asymptotic `IsMultiQueryCompPrivate` lifting).
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.SimplePIR`:
-  true offline-hint SimplePIR (`simplePIROfflineOnline`) with `0` setup upload, `r * n κ * w κ`
-  offline DB hint, `c * w κ` online upload, `r * w κ` online download, unbounded-query exact
-  correctness under a worst-case noise margin, `Q`-query sampled-noise statistical correctness with
-  no noise-margin hypothesis (`isStatCorrectFor_simplePIROfflineOnline`), concrete shared-CRS
+  true offline-hint SimplePIR (`simplePIROfflineOnline`) with nonzero CRS and query-secret
+  sampling, fail-closed exact-length wire validation, `0` setup upload, `r * n κ * w κ` offline
+  DB hint, `c * w κ` online upload, `r * w κ` online download, unbounded-query exact correctness
+  under a worst-case noise margin, `Q`-query sampled-noise statistical correctness with no
+  noise-margin hypothesis (`isStatCorrectFor_simplePIROfflineOnline`), concrete shared-CRS
   `Q`-query adaptive LWE privacy bound, and asymptotic uniform strict-PPT
   `IsMultiQueryCompPrivate` under `DecisionLWE`.
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.HintlessPIR`:
-  zero-hint HintlessPIR (`hintlessPIROfflineOnline`) with `0` setup upload, `0` offline DB hint
-  (server-cached `simplePIRHint D A`), exact fixed-width wire codecs (`hintlessUploadBits`
-  upload, `hintlessDownloadBits` download), unbounded-query exact correctness, concrete `2 * Q`-term
-  `ModuleLWE.advantage + LWE.advantage` adaptive privacy bound, and asymptotic uniform strict-PPT
-  `IsMultiQueryCompPrivate` under `DecisionLWE` and rank-1 `DecisionModuleLWE` with zero
-  circular security.
+  zero-hint HintlessPIR (`hintlessPIROfflineOnline`) with nonzero CRS/secret/RLWE-mask sampling,
+  fail-closed canonical wire validation (`validHintlessQueryWord`, `validHintlessAnswerWord`),
+  `0` setup upload, `0` offline DB hint (server-cached `simplePIRHint D A`), exact fixed-width
+  wire codecs (`hintlessUploadBits` upload, `hintlessDownloadBits` download), unbounded-query
+  exact correctness, concrete `ModuleLWE.advantage + LWE.advantage` adaptive privacy bound, and
+  asymptotic uniform strict-PPT `IsMultiQueryCompPrivate` under `DecisionLWE` and rank-1
+  `DecisionModuleLWE` with zero circular security.
 
 ## Scope and modeling boundaries
 

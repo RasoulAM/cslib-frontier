@@ -5,12 +5,16 @@ Authors: Christian Reitwiessner
 -/
 
 import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.Promise
+import CslibFrontier.Computability.Complexity.Classes.Promise.Time.Clock
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Deterministic
 import CslibFrontierTests.PromisePP
 
 /-! A fixed-clock native counting simulation on a genuinely partial promise.
 
-The native machine answers the promised singleton words without error and uses a fair coin on the
-empty word. The deterministic completion retains the caller's explicit quadratic clock.
+One native machine uses a fair coin on the empty word; a second machine loops there, so it needs
+promise-only clocking before it can supply a total-halting witness. Both answer the promised
+singleton words without error. The deterministic completion retains the caller's explicit
+quadratic clock.
 -/
 
 namespace CslibFrontierTests.PromiseCountingSimulation
@@ -60,24 +64,80 @@ private theorem partialMachine_halts_clock (input : List Bool) :
     (clock_pos input.length) (partialMachine_halts input)]
   exact partialMachine_halts input
 
-/-- Both sides of the promise have native witnesses with this same explicit clock. -/
+/-- Output the first bit and halt when there is a bit; otherwise stay in the initial state. -/
+private def partialLoopMachine : MultiTapeTM 0 Bool Unit :=
+  .ofTr () fun _ symbol _ =>
+    { inputTape := 0, workTapes := Fin.elim0, output := symbol,
+      state := if symbol.isSome then none else some () }
+
+private theorem partialLoopMachine_step (b : Option Bool) :
+    partialLoopMachine.step (partialLoopMachine.initCfg b.toList) =
+      { partialLoopMachine.initCfg b.toList with
+        state := if b.isSome then none else some (), output := b.toList } := by
+  rw [step_of_state (cfg := partialLoopMachine.initCfg b.toList) (q := ()) rfl,
+    partialLoopMachine, tr_ofTr]
+  apply Cfg.ext_zero_tapes
+  · cases b <;> rfl
+  · simp only [Action.apply_inputPos, moveInputPos_zero]
+  · cases b <;> rfl
+
+/-- The unclocked machine never halts at the empty word, no matter how much fuel it gets. -/
+example :
+    let M : MultiTapePTM 0 Bool Unit := MultiTapePTM.ofDeterministic partialLoopMachine
+    ([] : List Bool) ∉ partialSingletonBit.promise ∧
+      ∀ fuel, ∃ final ∈ (ProbComp.eval
+        (M.runClosedConfigFrom fuel (M.initialConfig []))).support, final.tapes.state ≠ none := by
+  refine ⟨by simp [partialSingletonBit, PromiseProblem.promise], fun fuel => ?_⟩
+  have hrun : partialLoopMachine.runFrom (partialLoopMachine.initCfg []) fuel =
+      partialLoopMachine.initCfg [] := by
+    induction fuel with
+    | zero => rfl
+    | succ fuel ih =>
+      rw [runFrom_succ, ih]
+      have hs := partialLoopMachine_step none
+      simp only [Option.toList_none, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hs
+      exact hs.trans (Cfg.ext_zero_tapes rfl rfl rfl)
+  rw [MultiTapePTM.eval_runClosedConfigFrom_ofDeterministic, PMF.support_pure]
+  refine ⟨_, rfl, ?_⟩
+  change (partialLoopMachine.runFrom (partialLoopMachine.initCfg []) fuel).state ≠ none
+  rw [hrun]
+  exact Option.some_ne_none _
+
+/-- The divergent machine gives a total-halting witness at the zero time scale, which does not
+dominate input length. The additive constant allows one step of the original machine. -/
 private theorem partialSingletonBit_mem_PromiseBPTIME :
-    partialSingletonBit ∈ PromiseBPTIME encBits clock := by
-  refine ⟨1, 0, 0, Unit, inferInstance, partialMachine, fun input => ?_⟩
-  simp only [Nat.one_mul, Nat.add_zero]
-  refine ⟨partialMachine_halts_clock input, ?_, ?_⟩
-  · intro hyes
-    obtain rfl : input = [true] := hyes
-    simp only [encBits_apply]
-    rw [MultiTapePTM.eval_runClosed_eq_of_halted partialMachine _
-      (clock_pos _) (partialMachine_halts _), partialMachine_singleton]
+    partialSingletonBit ∈ PromiseBPTIME encBits (fun _ => 0) := by
+  let M : MultiTapePTM 0 Bool Unit := MultiTapePTM.ofDeterministic partialLoopMachine
+  have hrun (b : Bool) : partialLoopMachine.runFrom (partialLoopMachine.initCfg [b]) 1 =
+      { partialLoopMachine.initCfg [b] with state := none, output := [b] } := by
+    simpa only [runFrom_one, Option.toList_some, Option.isSome_some, ↓reduceIte] using
+      partialLoopMachine_step (some b)
+  have hhalt (b : Bool) :
+      ∀ final ∈ (ProbComp.eval (M.runClosedConfigFrom 1 (M.initialConfig [b]))).support,
+        final.tapes.state = none :=
+    MultiTapePTM.ofDeterministic_halted partialLoopMachine (by
+      change (partialLoopMachine.runFrom (partialLoopMachine.initCfg [b]) 1).state = none
+      rw [hrun])
+  have hprob (b : Bool) : 2 / 3 ≤ ProbComp.eval (M.runClosed 1 [b]) [b] := by
+    rw [MultiTapePTM.eval_runClosed_ofDeterministic, hrun]
+    change 2 / 3 ≤ (PMF.pure [b]) [b]
+    rw [PMF.pure_apply_self]
     exact ENNReal.div_le_of_le_mul (by norm_num)
-  · intro hno
-    obtain rfl : input = [false] := hno
-    simp only [encBits_apply]
-    rw [MultiTapePTM.eval_runClosed_eq_of_halted partialMachine _
-      (clock_pos _) (partialMachine_halts _), partialMachine_singleton]
-    exact ENNReal.div_le_of_le_mul (by norm_num)
+  refine mem_PromiseBPTIME_of_promise_halts (time := fun _ => 1) (c₁ := 0) (c₂ := 1)
+    (machine := M) (timeConstructible_const 0) (fun _ _ => le_rfl) ?_
+  intro a ha
+  simp only [encBits_apply]
+  refine ⟨?_, ?_, ?_⟩
+  · change a = [true] ∨ a = [false] at ha
+    rcases ha with rfl | rfl
+    · exact hhalt true
+    · exact hhalt false
+  · intro hy
+    obtain rfl : a = [true] := hy
+    exact hprob true
+  · intro hn
+    obtain rfl : a = [false] := hn
+    exact hprob false
 
 /-- The native machine's unpromised empty input is an exact tie at the declared clock. -/
 example : ([] : List Bool) ∉ partialSingletonBit.promise ∧
@@ -104,7 +164,8 @@ example : ∃ (L : Set (List Bool)) (C d : ℕ), [true] ∈ L ∧ [false] ∉ L 
     unfold clock
     omega
   obtain ⟨L, C, d, hyes, hno, h⟩ :=
-    exists_completion_of_mem_PromiseBPTIME hT hbound partialSingletonBit_mem_PromiseBPTIME
+    exists_completion_of_mem_PromiseBPTIME hT hbound
+      (PromiseBPTIME_mono (fun n => Nat.zero_le (clock n)) partialSingletonBit_mem_PromiseBPTIME)
   refine ⟨L, C, d, hyes rfl, ?_, h⟩
   exact Set.disjoint_right.mp hno rfl
 

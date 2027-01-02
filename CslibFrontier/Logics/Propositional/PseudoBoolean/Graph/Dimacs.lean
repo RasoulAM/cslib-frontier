@@ -18,19 +18,22 @@ The DIMACS graph format of the Second DIMACS Implementation Challenge, as read b
 ends of CakePB [Gocht, McCreesh, Myreen, Nordström, Oertel and
 Tan][GochtMcCreeshMyreenNordstromOertelTan2024] (`parse_dimacs` in `graph_basicScript.sml`,
 CakeML commit `14856fcf`, `examples/pseudo_bool/graph_encoding/`): a header `p edge n m` (or
-`p col n m`) giving the number of vertices `n`, then one line `e u v` per edge, with
-`1 ≤ u, v ≤ n`. Lines whose first word starts with `c` are comments, and empty lines are skipped.
+`p col n m`) giving the number of vertices `n` and the number of edges `m`, then `m` lines `e u v`,
+one per edge, with `1 ≤ u, v ≤ n`. Lines whose first word starts with `c` are comments, and empty
+lines are skipped.
 
 `Cslib.Logic.PL.VeriPB.Graph.parseDIMACSGraph` reads the vertex `u` of the file as the vertex
-`u - 1` of `Fin n`, as CakePB numbers it from `0`. It fails on a missing or malformed header and on
-any other line that is not an edge line with both ends in `1, …, n`: that is CakePB's
-well-formedness check (`parse_dimacs_edge`). The edges are read as elements of `Fin n × Fin n`, so
-that a parsed graph is well formed by its type: CakePB's `parse_dimacs_good_graph` (the graph is
-undirected and mentions only vertices below `n`) holds by construction, and the graph
-`Cslib.Logic.PL.VeriPB.Graph.DimacsGraph.graph` is a `SimpleGraph (Fin n)` with decidable
-adjacency. As in CakePB, an edge may be listed in either direction or both, repeated edges are
-allowed, and the edge count `m` of the header is not checked. A loop `e u u` is accepted and
-dropped, since a simple graph has none; it changes no clique.
+`u - 1` of `Fin n`, as CakePB numbers it from `0`. It fails on a missing or malformed header, on a
+number of edge lines other than `m`, and on any other line that is not an edge line with both ends
+in `1, …, n`: that is CakePB's well-formedness check (`parse_dimacs_edge`), tightened with the
+header edge-count check (matching `Cslib.Logic.PL.CNF.ofDIMACS`). The edges are read as elements of
+`Fin n × Fin n`, so that a parsed graph is well formed by its type: CakePB's
+`parse_dimacs_good_graph` (the graph is undirected and mentions only vertices below `n`) holds by
+construction, and the graph `Cslib.Logic.PL.VeriPB.Graph.DimacsGraph.graph` is a
+`SimpleGraph (Fin n)` with decidable adjacency. As in CakePB, an edge may be listed in either
+direction or both, and repeated edges are allowed; unlike CakePB, the declared edge count `m` of the
+header is enforced, rejecting truncated files and files with extra edge lines. A loop `e u u` is
+accepted and dropped, since a simple graph has none; it changes no clique.
 
 The reader accepts some files that `parse_dimacs` rejects, and reads them as CakePB reads the same
 file once the difference is removed:
@@ -88,8 +91,9 @@ instance (g : DimacsGraph) : DecidableRel g.graph.Adj :=
 end DimacsGraph
 
 /-- **Reading a DIMACS graph**: the header `p edge n m` or `p col n m` as the first line that is
-neither empty nor a comment, then the edge lines `e u v` with `1 ≤ u, v ≤ n`, the vertex `u` read
-as `u - 1`. Fails on a missing or malformed header and on any other line. -/
+neither empty nor a comment, then `m` edge lines `e u v` with `1 ≤ u, v ≤ n`, the vertex `u` read
+as `u - 1`. Fails on a missing or malformed header, on an edge count other than `m`, and on any
+other line. -/
 @[expose] def parseDIMACSGraph (s : String) : Option DimacsGraph :=
   let vertex? (n : ℕ) (w : List Char) : Option (Fin n) :=
     (natOfChars? w).bind fun u => if h : 0 < u ∧ u ≤ n then some ⟨u - 1, by omega⟩ else none
@@ -107,6 +111,8 @@ as `u - 1`. Fails on a missing or malformed header and on any other line. -/
     | w :: _ => w.head? != some 'c'
   match ((Text.splitChars (· == '\n') s.toList).map (words · [])).filter isRead with
   | [] => none
-  | h :: ls => (header? h).bind fun (n, _) => (ls.mapM (edge? n)).map fun es => ⟨n, es⟩
+  | h :: ls =>
+    (header? h).bind fun (n, m) =>
+      if ls.length = m then (ls.mapM (edge? n)).map fun es => ⟨n, es⟩ else none
 
 end Cslib.Logic.PL.VeriPB.Graph

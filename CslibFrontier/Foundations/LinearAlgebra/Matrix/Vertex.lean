@@ -14,8 +14,6 @@ public import Mathlib.Data.Set.Finite.Basic
 public import Mathlib.LinearAlgebra.LinearIndependent.Defs
 public import Mathlib.LinearAlgebra.Matrix.DotProduct
 import Mathlib.LinearAlgebra.Dual.Lemmas
-import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
-import Mathlib.Tactic.Linarith
 
 /-!
 # Vertices of polyhedra given by inequality systems
@@ -40,10 +38,11 @@ Lemke–Howson algorithm walks on. Under nondegeneracy and the boundedness hypot
   `Matrix.pivotVertex A b x l` at which all tight rows of `x` except `l` stay tight
   (`Matrix.IsVertex.pivotVertex_spec`, `Matrix.IsVertex.eq_pivotVertex`); it is the other end
   of the edge obtained by relaxing row `l`, found by the minimum ratio test;
-* two vertices are adjacent (`Matrix.VertexAdj`: they share `card ι - 1` tight rows) iff one is
-  obtained from the other by a pivot (`Matrix.vertexAdj_iff_exists_pivotVertex`), and distinct
-  dropped rows give distinct neighbours (`Matrix.IsVertex.pivotVertex_injOn`). So a vertex has
-  exactly `card ι` neighbours.
+* two vertices are adjacent (`Matrix.VertexAdj`: the normals of their shared tight rows have a
+  one-dimensional kernel, equivalently they share `card ι - 1` tight rows in a nondegenerate
+  system via `Cslib.ForMathlib.Matrix.vertexAdj_iff_card`) iff one is obtained from the other by a
+  pivot (`Matrix.vertexAdj_iff_exists_pivotVertex`), and distinct dropped rows give distinct
+  neighbours (`Matrix.IsVertex.pivotVertex_injOn`). So a vertex has exactly `card ι` neighbours.
 
 Vertices are determined by their tight rows (`Matrix.IsVertex.eq_of_tightRows_subset`), so a
 polyhedron has finitely many vertices (`Matrix.setOf_isVertex_finite`).
@@ -54,7 +53,8 @@ polyhedron has finitely many vertices (`Matrix.setOf_isVertex_finite`).
 * `Matrix.IsVertex`: `x` is a vertex of `{x | A *ᵥ x ≤ b}`.
 * `Matrix.IsNondegenerateSystem`: no feasible point has more than `card ι` tight rows.
 * `Matrix.pivotVertex`: the vertex reached from `x` by dropping the tight row `l`.
-* `Matrix.VertexAdj`: adjacency of vertices of a nondegenerate system.
+* `Matrix.VertexAdj`: degeneracy-safe adjacency of vertices via a one-dimensional shared-tight-row
+  kernel.
 
 ## Main results
 
@@ -70,7 +70,9 @@ polyhedron has finitely many vertices (`Matrix.setOf_isVertex_finite`).
   normals are linearly independent over `K`.
 * `Matrix.IsVertex.exists_pivot`, `Matrix.IsVertex.eq_of_erase_subset`: existence and uniqueness
   of the pivot.
-* `Matrix.vertexAdj_iff_exists_pivotVertex`, `Matrix.IsVertex.pivotVertex_injOn`.
+* `Cslib.ForMathlib.Matrix.vertexAdj_card_le_card_inter_add_one`,
+  `Cslib.ForMathlib.Matrix.vertexAdj_iff_card`,
+  `Matrix.vertexAdj_iff_exists_pivotVertex`, `Matrix.IsVertex.pivotVertex_injOn`.
 
 ## References
 
@@ -101,13 +103,17 @@ rows. -/
 def IsNondegenerateSystem (A : Matrix κ ι K) (b : κ → K) : Prop :=
   ∀ x, A *ᵥ x ≤ b → #(tightRows A b x) ≤ Fintype.card ι
 
-/-- Two vertices of `A *ᵥ x ≤ b` are *adjacent* if they are distinct and share at least
-`card ι - 1` tight rows. For a bounded nondegenerate system adjacent pairs correspond to the edges
-of the polyhedron ([Schrijver1986], Section 8.5); that geometric statement is not formalized here.
-What is proved is the pivot characterization `Matrix.vertexAdj_iff_exists_pivotVertex`. -/
-def VertexAdj [DecidableEq κ] (A : Matrix κ ι K) (b : κ → K) (x y : ι → K) : Prop :=
+/-- Two vertices of `A *ᵥ x ≤ b` are *adjacent* if they are distinct and the normals of their
+shared tight rows have a one-dimensional kernel (necessarily spanned by `y - x`). This
+degeneracy-safe condition matches `Matrix.IsVertex` and characterizes `1`-face adjacency on all
+polyhedra ([Schrijver1986], Section 8.5; [Ziegler1995], Lecture 2). For nondegenerate systems it
+is equivalent to sharing at least `card ι - 1` tight rows
+(`Cslib.ForMathlib.Matrix.vertexAdj_iff_card`), and for bounded nondegenerate systems to pivoting
+(`Matrix.vertexAdj_iff_exists_pivotVertex`). -/
+def VertexAdj (A : Matrix κ ι K) (b : κ → K) (x y : ι → K) : Prop :=
   IsVertex A b x ∧ IsVertex A b y ∧ x ≠ y ∧
-    Fintype.card ι ≤ #(tightRows A b x ∩ tightRows A b y) + 1
+    ∀ v : ι → K, (∀ k ∈ tightRows A b x, k ∈ tightRows A b y → (A *ᵥ v) k = 0) →
+      ∃ t : K, v = t • (y - x)
 
 variable {A : Matrix κ ι K} {b : κ → K} {x y : ι → K}
 
@@ -126,15 +132,18 @@ theorem isNondegenerateSystem_iff :
 /-- A vertex is feasible. -/
 theorem IsVertex.mulVec_le (h : IsVertex A b x) : A *ᵥ x ≤ b := h.1
 
-theorem vertexAdj_iff [DecidableEq κ] :
+theorem vertexAdj_iff :
     VertexAdj A b x y ↔ IsVertex A b x ∧ IsVertex A b y ∧ x ≠ y ∧
-    Fintype.card ι ≤ #(tightRows A b x ∩ tightRows A b y) + 1 :=
+      ∀ v : ι → K, (∀ k ∈ tightRows A b x, k ∈ tightRows A b y → (A *ᵥ v) k = 0) →
+        ∃ t : K, v = t • (y - x) :=
   Iff.rfl
 
-theorem VertexAdj.symm [DecidableEq κ] (h : VertexAdj A b x y) : VertexAdj A b y x :=
-  ⟨h.2.1, h.1, h.2.2.1.symm, inter_comm (tightRows A b x) _ ▸ h.2.2.2⟩
+theorem VertexAdj.symm (h : VertexAdj A b x y) : VertexAdj A b y x :=
+  ⟨h.2.1, h.1, h.2.2.1.symm, fun v hv =>
+    let ⟨t, ht⟩ := h.2.2.2 v fun k hkx hky => hv k hky hkx
+    ⟨-t, by rw [ht, neg_smul, ← smul_neg, neg_sub]⟩⟩
 
-theorem VertexAdj.ne [DecidableEq κ] (h : VertexAdj A b x y) : x ≠ y := h.2.2.1
+theorem VertexAdj.ne (h : VertexAdj A b x y) : x ≠ y := h.2.2.1
 
 
 /-- The linear map `v ↦ A *ᵥ v` followed by restriction to the rows in `s`. -/
@@ -173,6 +182,73 @@ theorem setOf_isVertex_finite : {x | IsVertex A b x}.Finite :=
 theorem IsVertex.card_tightRows (hnd : IsNondegenerateSystem A b) (hx : IsVertex A b x) :
     #(tightRows A b x) = Fintype.card ι :=
   le_antisymm (hnd x hx.1) hx.card_le_card_tightRows
+
+private theorem exists_dropped_tightRow_eq_inter [DecidableEq κ]
+    (hnd : IsNondegenerateSystem A b) (hx : IsVertex A b x) (hxy : x ≠ y)
+    (hcard : Fintype.card ι ≤ #(tightRows A b x ∩ tightRows A b y) + 1) :
+    ∃ l ∈ tightRows A b x, l ∉ tightRows A b y ∧
+      tightRows A b x ∩ tightRows A b y = (tightRows A b x).erase l := by
+  obtain ⟨l, hlx, hly⟩ := not_subset.1 fun h => hxy (hx.eq_of_tightRows_subset h).symm
+  refine ⟨l, hlx, hly, eq_of_subset_of_card_le
+    (fun k hk => mem_erase.2 ⟨fun h => hly (h ▸ (mem_inter.1 hk).2), (mem_inter.1 hk).1⟩)
+    (Nat.le_of_add_le_add_right (b := 1) <| by
+      simpa only [card_erase_add_one hlx, hx.card_tightRows hnd] using hcard)⟩
+
+end Matrix
+
+namespace Cslib.ForMathlib.Matrix
+
+open _root_.Matrix Finset
+
+variable {K : Type*} [Field K] [LinearOrder K]
+variable {ι κ : Type*} [Fintype ι] [Fintype κ]
+variable {A : Matrix κ ι K} {b : κ → K} {x y : ι → K}
+
+/-- Adjacent vertices share at least `card ι - 1` tight rows (unconditionally, via rank-nullity on
+the shared tight rows). -/
+theorem vertexAdj_card_le_card_inter_add_one [DecidableEq κ] (h : VertexAdj A b x y) :
+    Fintype.card ι ≤ #(tightRows A b x ∩ tightRows A b y) + 1 := by
+  set f := _root_.Matrix.restrictRows A (tightRows A b x ∩ tightRows A b y)
+  have hker : LinearMap.ker f ≤ Submodule.span K {y - x} := fun v hv => by
+    obtain ⟨t, rfl⟩ := h.2.2.2 v fun k hkx hky => congrFun hv ⟨k, mem_inter.2 ⟨hkx, hky⟩⟩
+    exact Submodule.smul_mem _ t (Submodule.subset_span rfl)
+  have hker_dim : Module.finrank K (LinearMap.ker f) ≤ 1 :=
+    (Submodule.finrank_mono hker).trans <|
+      (finrank_span_singleton (sub_ne_zero.2 h.2.2.1.symm)).le
+  have hrange_dim : Module.finrank K (LinearMap.range f) ≤
+      #(tightRows A b x ∩ tightRows A b y) := by
+    simpa only [Module.finrank_fintype_fun_eq_card, Fintype.card_coe] using
+      Submodule.finrank_le (LinearMap.range f)
+  have hrn := LinearMap.finrank_range_add_finrank_ker f
+  rw [Module.finrank_fintype_fun_eq_card] at hrn
+  omega
+
+/-- In a nondegenerate system (even without boundedness), two vertices are adjacent iff they are
+distinct and share at least `card ι - 1` tight rows. -/
+theorem vertexAdj_iff_card [DecidableEq κ] (hnd : IsNondegenerateSystem A b) :
+    VertexAdj A b x y ↔ IsVertex A b x ∧ IsVertex A b y ∧ x ≠ y ∧
+      Fintype.card ι ≤ #(tightRows A b x ∩ tightRows A b y) + 1 := by
+  refine ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, vertexAdj_card_le_card_inter_add_one h⟩,
+    fun ⟨hx, hy, hxy, hcard⟩ => ⟨hx, hy, hxy, fun v hv => ?_⟩⟩
+  obtain ⟨l, hlx, hly, heq⟩ := _root_.Matrix.exists_dropped_tightRow_eq_inter hnd hx hxy hcard
+  have hyl : (A *ᵥ (y - x)) l ≠ 0 := by
+    rw [mulVec_sub, Pi.sub_apply, mem_tightRows.1 hlx]
+    exact sub_ne_zero.2 fun h => hly (mem_tightRows.2 h)
+  refine ⟨(A *ᵥ v) l / (A *ᵥ (y - x)) l, sub_eq_zero.1 <| hx.2 _ fun k hk => ?_⟩
+  rw [mulVec_sub, mulVec_smul, Pi.sub_apply, Pi.smul_apply, smul_eq_mul]
+  rcases eq_or_ne k l with rfl | hkl
+  · rw [div_mul_cancel₀ _ hyl, sub_self]
+  · have hky : k ∈ tightRows A b y :=
+      (mem_inter.1 (heq.symm ▸ mem_erase.2 ⟨hkl, hk⟩)).2
+    simp [hv k hk hky, mulVec_sub, mem_tightRows.1 hk, mem_tightRows.1 hky]
+
+end Cslib.ForMathlib.Matrix
+
+namespace Matrix
+
+variable {K : Type*} [Field K] [LinearOrder K]
+variable {ι κ : Type*} [Fintype ι] [Fintype κ]
+variable {A : Matrix κ ι K} {b : κ → K} {x y : ι → K}
 
 omit [LinearOrder K] [Fintype κ] in
 private theorem submatrix_id_mulVec {κ' : Type*} (e : κ' ≃ κ) (A : Matrix κ ι K) (v : ι → K) :
@@ -354,17 +430,15 @@ theorem IsVertex.notMem_tightRows_pivotVertex (hnd : IsNondegenerateSystem A b)
   exact let ⟨_, h2, h3⟩ := hx.pivotVertex_spec hnd hrec hl
     hx.notMem_tightRows_of_erase_subset h2 h3
 
+omit [DecidableEq κ] in
 /-- In a bounded nondegenerate system, the neighbours of a vertex `x` are exactly its pivots. -/
 theorem vertexAdj_iff_exists_pivotVertex (hnd : IsNondegenerateSystem A b)
     (hrec : ∀ v, A *ᵥ v ≤ 0 → v = 0) (hx : IsVertex A b x) :
     VertexAdj A b x y ↔ ∃ l ∈ tightRows A b x, y = pivotVertex A b x l := by
+  classical
+  rw [Cslib.ForMathlib.Matrix.vertexAdj_iff_card hnd]
   refine ⟨fun ⟨_, hy, hxy, hcard⟩ => ?_, fun ⟨l, hl, h⟩ => h ▸ ?_⟩
-  · obtain ⟨l, hlx, hly⟩ := not_subset.1 fun h => hxy (hx.eq_of_tightRows_subset h).symm
-    have heq : tightRows A b x ∩ tightRows A b y = (tightRows A b x).erase l :=
-      eq_of_subset_of_card_le
-        (fun k hk => mem_erase.2 ⟨fun h => hly (h ▸ (mem_inter.1 hk).2), (mem_inter.1 hk).1⟩)
-        (Nat.le_of_add_le_add_right (b := 1) <| by
-          simpa only [card_erase_add_one hlx, hx.card_tightRows hnd] using hcard)
+  · obtain ⟨l, hlx, -, heq⟩ := exists_dropped_tightRow_eq_inter hnd hx hxy hcard
     exact ⟨l, hlx, hx.eq_pivotVertex hnd hrec hlx hy hxy.symm (heq ▸ inter_subset_right)⟩
   · obtain ⟨h1, h2, h3⟩ := hx.pivotVertex_spec hnd hrec hl
     exact ⟨hx, h1, h2.symm, by

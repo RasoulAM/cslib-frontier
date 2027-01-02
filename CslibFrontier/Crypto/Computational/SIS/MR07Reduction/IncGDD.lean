@@ -760,14 +760,6 @@ private theorem closeTo_eval_sampleModNat_fin (extraBits M : ℕ) [NeZero M] :
           ENNReal.ofReal_pow (by norm_num), ENNReal.ofReal_ofNat]] at hc
     exact hc
 
-private theorem mem_support_mapM_range_getD {β : Type} {k : ℕ} {f : ℕ → ProbComp β}
-    {xs : List β} (hxs : xs ∈ (ProbComp.eval ((List.range k).mapM f)).support) (d : β) :
-    ∀ i : Fin k, xs.getD i.val d ∈ (ProbComp.eval (f i.val)).support := by
-  rw [ProbComp.eval_mapM_range, PMF.mem_support_map_iff] at hxs
-  obtain ⟨g, hg, rfl⟩ := hxs
-  intro i
-  simpa only [List.getD_ofFn] using (PMF.mem_support_piFin_iff _ _).mp hg i
-
 /-- Unconditional lattice membership on 100% of the support of `singleIncGDDCall` (even when the
 SIS solver `F` fails or returns arbitrary vectors). -/
 theorem mem_support_singleIncGDDCall_mem_intLattice
@@ -793,7 +785,7 @@ theorem mem_support_singleIncGDDCall_mem_intLattice
           (∀ r : Fin (P.n inp.secParam),
             ((cys.getD c.val ([], [])).2.getD r.val 0 : ℝ) =
               WithLp.ofLp (cy.2 : EuclideanSpace ℝ (Fin (P.n inp.secParam))) r) := by
-      have h := mem_support_mapM_range_getD hcys ([], []) c
+      have h := mem_support_mapM_range_getD hcys ([], []) c.isLt
       rw [hB_eq] at h
       obtain ⟨cy, hlist, _⟩ := mem_support_sampleGridGaussian_exists_gridRep _ B rfl rfl
         (fun i j => RowTable.entry_ofMatrix_of_lt B i.isLt j.isLt) hB hq h
@@ -803,7 +795,7 @@ theorem mem_support_singleIncGDDCall_mem_intLattice
         ∃ vr : SublatticeQuot B S,
           ∀ r : Fin (P.n inp.secParam),
             ((vs.getD c.val []).getD r.val 0 : ℝ) = WithLp.ofLp vr.toVec r := by
-      have h := mem_support_mapM_range_getD hvs [] c
+      have h := mem_support_mapM_range_getD hvs [] c.isLt
       rw [hB_eq, hS_eq] at h
       obtain ⟨vr, hlist, _⟩ := mem_support_sampleQuotientModS_exists_sublatticeQuot _ B S
         rfl rfl (fun i j => RowTable.entry_ofMatrix_of_lt B i.isLt j.isLt)

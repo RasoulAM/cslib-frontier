@@ -29,6 +29,7 @@ plus one. The constant depends only on the grid, the port width and the degrees.
 
 * `NativeBlock.fits_roomBound_iff`: `roomBound` fits in the word size exactly when
   `NativeBlock.Room` holds.
+* `NativeBlock.two_pow_laneBits_le_roomBound`: `roomBound` bounds the lane span of the block.
 * `NativeBlock.exists_roomBound_le`: for fixed grid, port width and degrees, `roomBound` is at
   most the cursor's base plus a constant times the mass of the block, when the block has at
   least one base.
@@ -78,6 +79,19 @@ theorem fits_roomBound_iff {S : ShrinkGrid K} {w port suffix : ℕ} {js : List �
     rw [max_lt_iff]
     exact ⟨fun ⟨h, t⟩ => ⟨(levelBound_fits_iff.mp h).1, (levelBound_fits_iff.mp h).2, ih.mp t⟩,
       fun ⟨a, e, t⟩ => ⟨levelBound_fits_iff.mpr ⟨a, e⟩, ih.mpr t⟩⟩
+
+/-- The lane span `2 ^ laneBits port suffix (j :: js)` of the block is a word of its first
+level's paired-dart envelope, so `roomBound` bounds it, whatever the number of bases. -/
+theorem two_pow_laneBits_le_roomBound (S : ShrinkGrid K) (port suffix : ℕ) (js : List ℕ)
+    (n j : ℕ) (c : Cursor) :
+    2 ^ laneBits port suffix (j :: js) ≤ roomBound S port suffix js n j c := by
+  have level (r out : ℕ) : 2 ^ shrinkBits j r ≤ levelBound S n j r out c.widthBound c.base := by
+    refine le_max_of_le_right (le_max_of_le_right ?_)
+    simp only [NativePairedDarts.wordEnvelope]
+    exact (Nat.le_add_left _ _).trans (Nat.le_add_right _ _)
+  cases js with
+  | nil => exact level _ _
+  | cons next js => exact le_max_of_le_left (level _ _)
 
 /-- For `0 < n`, one level's words are at most its base plus a constant times
 `n * 2 ^ r * (R + 1) ^ 2`. -/

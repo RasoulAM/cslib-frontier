@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.Probabilistic.PPT
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.PolynomialClock
-import Mathlib.Tactic.TypeStar
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.PolynomialClock.Closed
 
 /-!
 # Intrinsically halting PPT realizations
@@ -47,28 +47,12 @@ theorem exists_halting_clock {k : ℕ} {State : Type} [Finite State]
       ∀ final ∈ (ProbComp.eval (target.runConfigFrom (ProbComp.uniform Bool) Empty.elim
         (c * (input.length + 1) ^ d) (target.initialConfig input))).support,
         final.tapes.state = none := by
-  obtain ⟨k', State', hfinite, target, c, d, htarget⟩ :=
-    machine.exists_polynomialClock coefficient degree
-  refine ⟨k', State', hfinite, target, c, d, fun input => ?_⟩
-  obtain ⟨hout, hhalt⟩ := htarget input ℕ Unit unifSpec (ProbComp.uniform Bool) Empty.elim
-    (fun q (s : Unit) => (fun a => (a, s)) <$> ProbComp.unifOracle q)
-    (Probability.PMF.uniformOfFintype Bool)
-    (fun s => by
-      rw [OracleComp.run_interpret_stateless]
-      exact congrArg (PMF.map (fun bit => (bit, s))) (ProbComp.eval_uniform Bool)) ()
-  simp only [OracleComp.run_interpret_stateless] at hout
-  constructor
-  · have h := congrArg (PMF.map Prod.fst) hout
-    simp only [PMF.monad_map_eq_map, PMF.map_comp] at h
-    change PMF.map id _ = PMF.map id _ at h
-    simp only [PMF.map_id] at h
-    simpa only [Turing.MultiTapePTM.runClosed, ProbComp.eval,
-      OracleComp.evalWith_eq_interpret] using h
-  · intro final hfinal
-    apply hhalt (final, ())
-    rw [OracleComp.run_interpret_stateless, PMF.monad_map_eq_map]
-    rw [ProbComp.eval, OracleComp.evalWith_eq_interpret] at hfinal
-    exact (PMF.mem_support_map_iff _ _ _).mpr ⟨final, hfinal, rfl⟩
+  obtain ⟨r, PrepareState, _, prepare, _, c, d, hprepare⟩ :=
+    PolynomialClock.exists_prepare_with_compile_bound coefficient degree
+  refine ⟨k + r + 1, PrepareState ⊕ MultiTapeMachine.Clock.Control State, inferInstance,
+    PolynomialClock.compile machine prepare, c, d, fun input => ?_⟩
+  exact PolynomialClock.eval_runClosed_compile machine prepare input
+    (hprepare input).1 (hprepare input).2
 
 end Turing.MultiTapePTM
 

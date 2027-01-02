@@ -140,7 +140,7 @@ theorem isNDependenceSystem_setOf_exists_rel (r : S → S → Prop) :
   constructor
   · rintro ⟨x, hx, y, hy, h⟩
     refine ⟨{x, y}, Set.insert_subset hx (Set.singleton_subset_iff.mpr hy), ?_,
-      Set.insert_nonempty _ _, ⟨x, Set.mem_insert _ _, y, by simp, h⟩⟩
+      Set.insert_nonempty _ _, ⟨x, Set.mem_insert_self _ _, y, by simp, h⟩⟩
     rcases eq_or_ne x y with rfl | hne
     · simp
     · rw [Set.encard_pair hne]
@@ -205,7 +205,7 @@ theorem DependsOn.exists_finite (hD : IsDependenceSystem D) {a : S} {X : Set S}
       · exact hx'
     · intro x hx
       by_cases hxa : x = a
-      · exact hxa ▸ Set.mem_insert _ _
+      · exact hxa ▸ Set.mem_insert_self _ _
       · exact Set.mem_insert_of_mem _ ⟨hx, hxa⟩
 
 /-- Lemma 6.1(b): every set is contained in its span. -/
@@ -281,7 +281,8 @@ theorem exists_isMaximalCode_superset {C : Set (List α)} (hC : IsUniquelyDecoda
   obtain ⟨M, hCM, hM⟩ := exists_maximal_independent isDependenceSystem_notCode (L := C)
     (by simpa using hC)
   refine ⟨M, hCM, by simpa using hM.1, fun w hw hud => hw ?_⟩
-  exact hM.2 (y := insert w M) (by simpa using hud) (Set.subset_insert _ _) (Set.mem_insert _ _)
+  exact hM.2 (y := insert w M) (by simpa using hud) (Set.subset_insert _ _)
+    (Set.mem_insert_self _ _)
 
 /-- Prefix dependence: a set containing the empty word or two distinct words one of which is a
 prefix of the other. -/
@@ -320,7 +321,7 @@ theorem exists_isMaximalPrefixCode_superset {C : Set (List α)} (hC : IsPrefixFr
     isNDependenceSystem_prefix.isDependenceSystem (notMem_prefixDependent_iff.mpr ⟨hC, hε⟩)
   obtain ⟨hpf, hε'⟩ := notMem_prefixDependent_iff.mp hM.1
   refine ⟨M, hCM, hpf, hε', fun w hw hw0 hins => hw ?_⟩
-  refine hM.2 (y := insert w M) ?_ (Set.subset_insert _ _) (Set.mem_insert _ _)
+  refine hM.2 (y := insert w M) ?_ (Set.subset_insert _ _) (Set.mem_insert_self _ _)
   refine notMem_prefixDependent_iff.mpr ⟨hins, ?_⟩
   rintro (h | h)
   · exact hw0 h.symm

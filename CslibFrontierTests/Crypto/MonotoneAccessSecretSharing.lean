@@ -132,7 +132,7 @@ example :
         (uniformOfFintype (GenericKey example22_1Access (ZMod 5))) {1, 2, 3} true =
       (5 : ℝ≥0∞)⁻¹ := by
   simpa [ZMod.card 5] using
-    example22_1Scheme.recognizeCoalitionDist_true_of_not_authorized (Set.mem_singleton _)
+    example22_1Scheme.recognizeCoalitionDist_true_of_not_authorized (Set.mem_singleton_self _)
       (s := {1, 2, 3}) (by decide : ¬ example22_1Access.authorized {1, 2, 3})
 
 /-- Probe 1a: When `∅` is authorized (`AccessStructure.threshold (Fin 2) 0`), no sharing and
@@ -166,7 +166,7 @@ example :
   refine ⟨?_, hnot⟩
   simpa using
     (additiveUniformAccessScheme 1 Unit).recognizeCoalitionDist_true_of_not_authorized
-      (Set.mem_singleton _) (s := ∅) hnot
+      (Set.mem_singleton_self _) (s := ∅) hnot
 
 /-- Probe 3: Without `hP : P ∈ scheme.sources`, an unauthorized coalition can guess a uniform secret
 with probability `1 ≠ (Fintype.card (ZMod 5) : ℝ≥0∞)⁻¹` (here `P = PMF.pure 0` for `2`-out-of-`2`
@@ -199,7 +199,7 @@ example (s : Finset (Fin 4)) :
     example22_1Scheme.recognizeCoalitionDist
         (uniformOfFintype (GenericKey example22_1Access (ZMod 5))) s true = 1 ↔
       example22_1Access.authorized s :=
-  example22_1Scheme.recognizeCoalitionDist_true_eq_one_iff (Set.mem_singleton _) s
+  example22_1Scheme.recognizeCoalitionDist_true_eq_one_iff (Set.mem_singleton_self _) s
 
 /-- Boundary checks on `card_genericView` and `card_genericKey`: empty view (`s = ∅`),
 single-element group (`Unit`), and truncated `0 - 1 = 0` term when `∅` is authorized. -/

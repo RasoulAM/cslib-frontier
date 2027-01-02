@@ -33,6 +33,8 @@ full, and the search ends when there is none with at least two.
 * `IncrementalPathConsistency.visit`: one visit (the procedure `Tag-improved` of the source).
 * `IncrementalPathConsistency.localSearch`, `IncrementalPathConsistency.localRun`: the search. The
   result has the state and the list of the full visits, the last one first.
+* `IncrementalPathConsistency.localRunImpl`: materialized array-backed compiler implementation of
+  `localRun`.
 * `IncrementalPathConsistency.tightenLocal`: the algorithm.
 
 ## Main results
@@ -44,6 +46,8 @@ full, and the search ends when there is none with at least two.
 * `IncrementalPathConsistency.mem_localRun_iff`: a vertex is visited in full exactly if it is `a` or
   one of its entries changes. This holds for every network.
 * `IncrementalPathConsistency.nodup_localRun`: no vertex is visited in full twice.
+* `IncrementalPathConsistency.localRun_eq_localRunImpl`: unconditional `@[csimp]` compiler
+  replacement of `localRun` by `localRunImpl`.
 
 ## The proof
 
@@ -131,6 +135,266 @@ vertices. -/
 @[expose] def localRun (vs : List V) (D : V → V → WithTop G) (a b : V) (c : G) :
     State V G × List V :=
   localSearch Γ c (visit Γ c b (propagate Γ D a b c [a], [a])) (vs.filter fun v => v ≠ a ∧ v ≠ b)
+
+/-- Add two `WithTop G` values directly without allocating an `Option.map₂` closure. -/
+@[inline] private def addWT [Add G] (x y : WithTop G) : WithTop G :=
+  match x, y with
+  | (a : G), (b : G) => ((a + b : G) : WithTop G)
+  | _, _ => ⊤
+
+/-- Candidate vertex in the local search queue, caching its visited-neighbor count and current
+distances to `a` and from `b`. -/
+private structure LocalCand (V G : Type*) where
+  vertex : V
+  count : ℕ
+  toA : WithTop G
+  fromB : WithTop G
+
+/-- Full-visited vertex record, caching its final distances to `a` and from `b`. -/
+private structure LocalVisit (V G : Type*) where
+  vertex : V
+  toA : WithTop G
+  fromB : WithTop G
+
+variable (Γ) in
+/-- Populate the initial candidate array for vertices of `vs` other than `a` and `b` after full
+visits of `a` and `b`. -/
+private def initCands (D : V → V → WithTop G) (a b : V) (dba : WithTop G)
+    (acc : Array (LocalCand V G)) : List V → Array (LocalCand V G)
+  | [] => acc
+  | u :: vs =>
+    let acc' :=
+      if u ≠ a ∧ u ≠ b then
+        let adjA := decide (Γ.Adj u a)
+        let adjB := decide (Γ.Adj u b)
+        let t₀ := if adjA then D u a else ⊤
+        let toA := if adjB then min t₀ (addWT (D u b) dba) else t₀
+        let fromB := if adjB then D b u else ⊤
+        acc.push ⟨u, adjA.toNat + adjB.toNat, toA, fromB⟩
+      else acc
+    initCands D a b dba acc' vs
+
+variable (Γ) in
+/-- Compact `cands` in place by dropping all entries for `v`; when `changed` is true, increment the
+cached neighbor count and relax `toA`/`fromB` for each remaining neighbor of `v`. -/
+private def compactCands (D : V → V → WithTop G) (v : V) (changed : Bool)
+    (vToA vFromB : WithTop G) (cands : Array (LocalCand V G)) (i w : ℕ) (hwi : w ≤ i) :
+    Array (LocalCand V G) :=
+  if hi : i < cands.size then
+    let e := cands[i]
+    if e.vertex = v then
+      compactCands D v changed vToA vFromB cands (i + 1) w (Nat.le_succ_of_le hwi)
+    else
+      let e' :=
+        if changed && decide (Γ.Adj e.vertex v) then
+          ⟨e.vertex, e.count + 1, min e.toA (addWT (D e.vertex v) vToA),
+            min e.fromB (addWT vFromB (D v e.vertex))⟩
+        else e
+      let cands' := cands.set w e' (Nat.lt_of_le_of_lt hwi hi)
+      compactCands D v changed vToA vFromB cands' (i + 1) (w + 1) (Nat.succ_le_succ hwi)
+  else
+    cands.shrink w
+termination_by cands.size - i
+
+/-- Scan `cands[i .. cands.size)` for the first candidate with strictly largest count. -/
+private def findBest (cands : Array (LocalCand V G)) (i : ℕ)
+    (best : LocalCand V G) : LocalCand V G :=
+  if hi : i < cands.size then
+    let e := cands[i]
+    findBest cands (i + 1) (if best.count < e.count then e else best)
+  else best
+termination_by cands.size - i
+
+variable (Γ) in
+/-- Check whether visiting `v` lowers any edge weight between `v` and `visData[i ..)`. -/
+private def hasChanged (D : V → V → WithTop G) (v : V) (vToAC cFromB : WithTop G)
+    (visData : Array (LocalVisit V G)) (i : ℕ) : Bool :=
+  if hi : i < visData.size then
+    let e := visData[i]
+    if Γ.Adj e.vertex v ∧ (addWT e.toA cFromB < D e.vertex v ∨
+        addWT vToAC e.fromB < D v e.vertex) then true
+    else hasChanged D v vToAC cFromB visData (i + 1)
+  else false
+termination_by visData.size - i
+
+variable (Γ) in
+/-- Run up to `fuel` rounds of materialized local search over the compacted candidate array `cands`,
+returning the list of full visits (last visit first). -/
+private def localSearchLoop (D : V → V → WithTop G) (c : G) :
+    ℕ → List V → Array (LocalVisit V G) → Array (LocalCand V G) → List V
+  | 0, vis, _, _ => vis
+  | fuel + 1, vis, visData, cands =>
+    if h : 0 < cands.size then
+      let best := findBest cands 1 cands[0]
+      if best.count < 2 then vis
+      else
+        let fl := hasChanged Γ D best.vertex (addWT best.toA (c : WithTop G))
+          (addWT (c : WithTop G) best.fromB) visData 0
+        let cands' := compactCands Γ D best.vertex fl best.toA best.fromB cands 0 0 (Nat.zero_le 0)
+        localSearchLoop D c fuel (if fl then best.vertex :: vis else vis)
+          (if fl then visData.push ⟨best.vertex, best.toA, best.fromB⟩ else visData) cands'
+    else vis
+
+variable (Γ) in
+/-- Materialized array-backed compiler implementation of `localRun`. Maintains incremental
+visited-neighbor counts and cached `toA`/`fromB` distances in place during the local search, then
+materializes the final `State` via `propagate` (compiled through `propagateImpl`). -/
+def localRunImpl (vs : List V) (D : V → V → WithTop G) (a b : V) (c : G) :
+    State V G × List V :=
+  let vis :=
+    if Γ.Adj a b ∧ (c : WithTop G) < D a b then
+      let dba := D b a
+      let cands := initCands Γ D a b dba (Array.emptyWithCapacity vs.length) vs
+      let visData : Array (LocalVisit V G) := #[⟨a, 0, ⊤⟩, ⟨b, dba, 0⟩]
+      localSearchLoop Γ D c cands.size [b, a] visData cands
+    else [a]
+  (propagate Γ D a b c vis, vis)
+
+omit [DecidableEq V] [DecidableRel Γ.Adj] [AddCommMonoid G] [LinearOrder G] in
+private theorem addWT_eq [Add G] (x y : WithTop G) : addWT x y = x + y := by
+  cases x <;> cases y <;> rfl
+
+private theorem toList_initCands {D : V → V → WithTop G} {a b : V} (c : G) (hab : Γ.Adj a b) :
+    ∀ (vs : List V) (acc : Array (LocalCand V G)),
+      (initCands Γ D a b (D b a) acc vs).toList = acc.toList ++
+        (vs.filter fun u => u ≠ a ∧ u ≠ b).map fun u =>
+          ⟨u, count Γ [b, a] u, (propagate Γ D a b c [b, a]).toA u,
+            (propagate Γ D a b c [b, a]).fromB u⟩
+  | [], acc => by simp [initCands]
+  | u :: vs, acc => by
+    rw [initCands, List.filter_cons, toList_initCands c hab]
+    exact if hu : u ≠ a ∧ u ≠ b then by
+      by_cases ha : Γ.Adj u a <;> by_cases hb : Γ.Adj u b <;>
+        simp [hu, ha, hb, addWT_eq, count, propagate, tag, hab.symm, hab.ne, hab.ne.symm]
+    else by simp [hu]
+
+omit [DecidableEq V] [DecidableRel Γ.Adj] [AddCommMonoid G] [LinearOrder G] in
+private theorem some_findBest_eq {f : V → LocalCand V G} {fc : V → ℕ}
+    (hf : ∀ u, (f u).count = fc u) {rem : List V} {cands : Array (LocalCand V G)}
+    (hc : cands.toList = rem.map f) (i : ℕ) (b : V) :
+    some (findBest cands i (f b)) =
+      ((rem.drop i).foldl (List.argAux fun x y => fc y < fc x) (some b)).map f := by
+  rw [findBest]
+  have hlen : rem.length = cands.size := by simpa using (congrArg List.length hc).symm
+  split_ifs with hi
+  · simp only [List.drop_eq_getElem_cons (hlen ▸ hi), List.foldl_cons, List.argAux,
+      show cands[i] = f (rem[i]'(hlen ▸ hi)) by simpa [hc] using (Array.getElem_toList hi).symm, hf]
+    split_ifs <;> exact some_findBest_eq hf hc (i + 1) _
+  · simp [List.drop_eq_nil_of_le (hlen ▸ Nat.le_of_not_lt hi)]
+termination_by cands.size - i
+
+omit [DecidableEq V] in
+private theorem hasChanged_eq_true (D : V → V → WithTop G) (v : V) (vToAC cFromB : WithTop G)
+    (visData : Array (LocalVisit V G)) (i : ℕ) :
+    hasChanged Γ D v vToAC cFromB visData i = true ↔
+      ∃ e ∈ visData.toList.drop i, Γ.Adj e.vertex v ∧
+        (e.toA + cFromB < D e.vertex v ∨ vToAC + e.fromB < D v e.vertex) := by
+  rw [hasChanged]
+  by_cases hi : i < visData.size
+  · simp [hi, List.drop_eq_getElem_cons (l := visData.toList) (by simpa using hi),
+      Array.getElem_toList, addWT_eq, hasChanged_eq_true D v vToAC cFromB visData (i + 1)]
+  · simp [hi, List.drop_eq_nil_of_le (show visData.toList.length ≤ i by simpa using hi)]
+termination_by visData.size - i
+
+private theorem toList_compactCands (D : V → V → WithTop G) (v : V) (changed : Bool)
+    (vToA vFromB : WithTop G) (cands : Array (LocalCand V G)) (i w : ℕ) (hwi : w ≤ i) :
+    (compactCands Γ D v changed vToA vFromB cands i w hwi).toList =
+      cands.toList.take w ++
+        (cands.toList.drop i).filterMap fun e =>
+          if e.vertex = v then none
+          else some <|
+            if changed && decide (Γ.Adj e.vertex v) then
+              ⟨e.vertex, e.count + 1, min e.toA (D e.vertex v + vToA),
+                min e.fromB (vFromB + D v e.vertex)⟩
+            else e := by
+  rw [compactCands]
+  by_cases hi : i < cands.size
+  · simp only [hi, ↓reduceDIte, List.drop_eq_getElem_cons (l := cands.toList) (by simpa using hi),
+      Array.getElem_toList, List.filterMap_cons, addWT_eq]
+    by_cases hv : cands[i].vertex = v
+    · simpa [hv] using toList_compactCands D v changed vToA vFromB cands (i + 1) w (by omega)
+    · rw [ite_eq_right hv, toList_compactCands, Array.toList_set, List.take_set,
+        List.take_succ_eq_append_getElem (by simpa using Nat.lt_of_le_of_lt hwi hi), List.drop_set]
+      simp [hv, show w ≤ cands.size by omega, hwi]
+  · simp [hi, List.drop_eq_nil_of_le (show cands.toList.length ≤ i by simpa using hi)]
+termination_by cands.size - i
+
+private theorem localSearchLoop_eq (D : V → V → WithTop G) (a b : V) (c : G) :
+    ∀ (fuel : ℕ) (vis rem : List V) (visData : Array (LocalVisit V G))
+      (cands : Array (LocalCand V G)),
+      rem.length ≤ fuel →
+      (∀ u ∈ rem, u ∉ vis) →
+      (∀ i j, ¬(i ∈ vis ∧ j ∈ vis) → (propagate Γ D a b c vis).weight i j = D i j) →
+      visData.toList = vis.reverse.map (fun x =>
+        ⟨x, (propagate Γ D a b c vis).toA x, (propagate Γ D a b c vis).fromB x⟩) →
+      cands.toList = rem.map (fun u =>
+        ⟨u, count Γ vis u, (propagate Γ D a b c vis).toA u,
+          (propagate Γ D a b c vis).fromB u⟩) →
+      let L := localSearchLoop Γ D c fuel vis visData cands
+      (propagate Γ D a b c L, L) = localSearch Γ c (propagate Γ D a b c vis, vis) rem
+  | 0, _, _, _, _, hle, _, _, _, _ => by
+    simp [localSearchLoop, localSearch, List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hle)]
+  | _ + 1, _, [], _, cands, _, _, _, _, hcands => by
+    simp [localSearchLoop, localSearch, ← Array.length_toList, hcands]
+  | fuel + 1, vis, r₀ :: rest, visData, cands, hle, hrem, hwt, hvis, hcands => by
+    let s := propagate Γ D a b c vis
+    let f : V → LocalCand V G := fun u => ⟨u, count Γ vis u, s.toA u, s.fromB u⟩
+    have hpos : 0 < cands.size := by simp [← Array.length_toList, hcands]
+    rw [localSearch]
+    split
+    · next hmax => simp at hmax
+    rename_i v hmax
+    have hfv : findBest cands 1 cands[0] = f v := Option.some.inj <| by
+      simpa [show cands[0] = f r₀ by simpa [hcands] using (Array.getElem_toList hpos).symm] using
+        (some_findBest_eq (f := f) (fun _ => rfl) hcands 1 r₀).trans (congrArg _ hmax)
+    by_cases hlt2 : count Γ vis v < 2
+    · simp [localSearchLoop, hpos, hfv, f, hlt2]
+    simp only [localSearchLoop, hpos, ↓reduceDIte, hfv, f, hlt2, ↓reduceIte]
+    have hv := List.argmax_mem hmax
+    set fl := hasChanged Γ D v (addWT (s.toA v) c) (addWT c (s.fromB v)) visData 0
+    have hch : fl = true ↔ ∃ x ∈ vis, (tag Γ c vis v s).weight x v ≠ s.weight x v ∨
+        (tag Γ c vis v s).weight v x ≠ s.weight v x :=
+      (hasChanged_eq_true ..).trans <| by
+        simpa [hvis] using exists_congr fun x => and_congr_right fun hx => by
+          simp [addWT_eq, SimpleGraph.adj_comm, tag, hx, hrem v hv, s, add_assoc, ← and_or_left,
+            hwt x v (fun h => hrem v hv h.2), hwt v x (fun h => hrem v hv h.1)]
+    rw [show visit Γ c v (s, vis) = (propagate Γ D a b c (if fl then v :: vis else vis),
+        if fl then v :: vis else vis) by cases hc : fl <;> simp [visit, s, hc, ← hch, propagate]]
+    refine localSearchLoop_eq D a b c fuel _ _ _ _ (Nat.le_of_lt_succ <|
+      (List.length_filter_lt_length_iff_exists.mpr ⟨v, hv, by simp⟩).trans_le hle)
+      (by cases fl <;> simp +contextual [hrem]) ?_
+      (by cases fl <;> simp +contextual [hvis, s, propagate, tag, List.map_reverse]) ?_
+    · cases fl
+      · simpa using hwt
+      · exact fun i j hij => by
+          simpa [propagate, tag, hwt i j fun h => hij ⟨.tail _ h.1, .tail _ h.2⟩] using
+            fun _ h => (hij (by rcases h with ⟨_, rfl⟩ | ⟨rfl, _⟩ <;> simp [*])).elim
+    · rw [toList_compactCands, List.take_zero, List.nil_append, List.drop_zero, hcands,
+        List.filterMap_map, ← List.filterMap_eq_map', List.filterMap_filter]
+      refine List.filterMap_congr rfl fun u hu => if huv : u = v then by simp [huv] else by
+        cases fl <;> by_cases hadj : Γ.Adj u v <;> simp [huv, hadj, s, count, propagate, tag,
+          hrem u hu, hwt u v (fun h => hrem u hu h.1), hwt v u (fun h => hrem u hu h.2)]
+
+/-- `localRun` agrees unconditionally with its materialized compiler implementation
+`localRunImpl`. -/
+@[csimp] theorem localRun_eq_localRunImpl : @localRun = @localRunImpl := by
+  funext V G _ Γ _ _ _ vs D a b c
+  unfold localRun localRunImpl
+  split_ifs with habc
+  · have hcands := toList_initCands (Γ := Γ) (D := D) c habc.1 vs (.emptyWithCapacity vs.length)
+    simp only [Array.emptyWithCapacity_eq, Array.toList_empty, List.nil_append] at hcands
+    rw [show visit Γ c b (propagate Γ D a b c [a], [a]) = _ from ite_eq_left
+      ⟨a, .head _, .inl <| by simp [propagate, tag, habc.1, habc.1.ne, habc.2.le, habc.2.ne]⟩]
+    exact (localSearchLoop_eq D a b c _ [b, a] _ _ _
+      (by simpa using (congrArg List.length hcands).ge) (by simp +contextual)
+      (fun i j hij => by simpa [propagate, tag] using fun _ h =>
+        (hij (by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp)).elim)
+      (by simp [propagate, tag, habc.1.symm, habc.1.ne, habc.1.ne.symm]) hcands).symm
+  · rw [show visit Γ c b (propagate Γ D a b c [a], [a]) = _ from ite_eq_right <| by
+      simpa [tag, propagate, SimpleGraph.adj_comm] using
+        ⟨fun h => by simp [h.ne, not_lt.mp (habc ⟨h, ·⟩)], fun h => by simp [h.ne, h.ne.symm]⟩,
+      localSearch]
+    split <;> first | rfl | exact ite_eq_left (Nat.lt_succ_of_le List.countP_le_length)
 
 variable (Γ) in
 /-- **Incremental partial path consistency, visiting only what changes**: tighten the bound of `D`

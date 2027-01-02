@@ -514,16 +514,6 @@ private theorem ciMulRescale_dec_le {m q q' b ℓ B_s B_ksk B_e₁ B_e₂ : ℕ}
       rw [pow_succ', Nat.mul_div_right _ (by decide)]
       exact j.isLt⟩)
 
-private theorem ciMulRescale_q1_eq_zero {m q' b ℓ : ℕ} (rlk : KeySwitchKey (2 ^ (m + 1)) 1 ℓ)
-    (ct₁ ct₂ : CICiphertext m 1) :
-    ciMulRescale 1 q' b ℓ rlk ct₁ ct₂ = ⟨0, 0⟩ := by
-  have hms (x : ZMod 1) : ZMod.modulusSwitch q' x = 0 := by
-    rw [Subsingleton.elim x 0]
-    simp [ZMod.modulusSwitch]
-  refine CICiphertext.ext (funext fun i => ?_) (funext fun i => ?_)
-  · exact (Vector.getElem_ofFn i.isLt).trans (hms _)
-  · exact (Vector.getElem_ofFn i.isLt).trans (hms _)
-
 private theorem ciDecrypt_zero_ct {m q : ℕ} (hq : 0 < q) {Δ : ℝ} (hΔ : 0 < Δ)
     (s : Fin (2 ^ m) → ℤ) (j : Fin (2 ^ m)) :
     ciDecrypt m Δ s (⟨0, 0⟩ : CICiphertext m q) j = 0 := by
@@ -554,7 +544,8 @@ private theorem ciDecrypt_q1_eq_zero_secret {m q' b ℓ : ℕ} (hq' : 0 < q') {�
     (ct₁ ct₂ : CICiphertext m 1) (j : Fin (2 ^ m)) :
     ciDecrypt m Δ s (ciMulRescale 1 q' b ℓ rlk ct₁ ct₂) j =
       ciDecrypt m Δ 0 (ciMulRescale 1 q' b ℓ rlk ct₁ ct₂) j := by
-  rw [ciMulRescale_q1_eq_zero, ciDecrypt_zero_ct hq' hΔ s j, ciDecrypt_zero_ct hq' hΔ 0 j]
+  rw [ciMulRescale_eq_zero_of_le_one (Or.inl le_rfl), ciDecrypt_zero_ct hq' hΔ s j,
+    ciDecrypt_zero_ct hq' hΔ 0 j]
 
 private theorem ciMulRescale_good_cont_le {m q q' b ℓ B_s B_ksk B_e₁ B_e₂ : ℕ} [NeZero q]
     (hq : q ≤ 2 ^ (ℓ * b)) {Δ Δ_out ε_target M₁ M₂ : ℝ} (hΔ : 0 < Δ)
@@ -680,13 +671,14 @@ theorem succProbability_ciMulRescaleFailureGame_le {m q q' b ℓ B_s B_ksk B_e�
         (ciMulRescale 1 q' b ℓ rlk (ciEncrypt s a₁ (ciEncode m Δ x₁) (ciPack (2 ^ m) e₁))
           (ciEncrypt s a₂ (ciEncode m Δ x₂) (ciPack (2 ^ m) e₂))) j - x₁ j * x₂ j| := by
       rintro ⟨j, hj⟩
-      rw [ciDecrypt_q1_eq_zero_secret hq'_pos hΔo_pos, ciMulRescale_q1_eq_zero] at hj
+      rw [ciDecrypt_q1_eq_zero_secret hq'_pos hΔo_pos,
+        ciMulRescale_eq_zero_of_le_one (Or.inl le_rfl)] at hj
       have h0 := ciMulRescale_good_cont_le hq hΔ hstep x₁ x₂ hM₁ hM₂ hnowrap hε 0
         (fun _ => by simp) rlk (fun _ => 0) (fun _ => negacyclic_zmod_one_eq _ _)
         (fun _ => ⟨negacyclic_zmod_one_eq _ _, Subsingleton.elim _ _⟩)
         (fun _ => isConjInvariant_zero _) (fun _ _ => by simp) a₁ a₂ 0 0
         (fun h => (h rfl).elim) (fun h => (h rfl).elim)
-      exact h0 ⟨j, by rwa [ciMulRescale_q1_eq_zero]⟩
+      exact h0 ⟨j, by rwa [ciMulRescale_eq_zero_of_le_one (Or.inl le_rfl)]⟩
     simp [hno]
   · rw [ite_eq_left hq1]
     refine (ThresholdFHE.toOuterMeasure_bind_tail_le secretLaw _ (fun s => ∀ i, |s i| ≤ (B_s : ℤ))
@@ -919,8 +911,9 @@ theorem succProbability_ciMulRescaleFailureGame_eq_one
         (ciMulRescale 1 q' b ℓ rlk (ciEncrypt s a₁ (ciEncode m Δ x₁) (ciPack (2 ^ m) e₁))
           (ciEncrypt s a₂ (ciEncode m Δ x₂) (ciPack (2 ^ m) e₂))) j - x₁ j * x₂ j| :=
       ⟨j, by
-        rw [ciDecrypt_q1_eq_zero_secret hq'_pos hΔo_pos, ciMulRescale_q1_eq_zero]
-        rwa [ciMulRescale_q1_eq_zero] at hj⟩
+        rw [ciDecrypt_q1_eq_zero_secret hq'_pos hΔo_pos,
+          ciMulRescale_eq_zero_of_le_one (Or.inl le_rfl)]
+        rwa [ciMulRescale_eq_zero_of_le_one (Or.inl le_rfl)] at hj⟩
     rw [@decide_eq_true _ (Classical.propDecidable _) hex]
     simp
   · have hS := ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp

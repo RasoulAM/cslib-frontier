@@ -28,10 +28,11 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression RefreshNumbering PortRefresh BundlePlan
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)} {T : α → NativeRegionScan.Arrays}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
+  {T : α → NativeRegionScan.Arrays}
   {n r copies : α → ℕ}
 
-private theorem arcCount (p : ℕ) (regions : Word A fun x => n x * 2 ^ r x) :
+private theorem arcCount [WordModule R A] (p : ℕ) (regions : Word A fun x => n x * 2 ^ r x) :
     Word A fun x => n x * 2 ^ p * 2 ^ (p + r x) := by
   have eq : (fun x => n x * 2 ^ p * 2 ^ (p + r x)) =
       fun x => n x * 2 ^ r x * (2 ^ p * 2 ^ p) := by
@@ -39,10 +40,10 @@ private theorem arcCount (p : ℕ) (regions : Word A fun x => n x * 2 ^ r x) :
     rw [pow_add]
     ac_rfl
   rw [eq]
-  exact regions.mul (Word.literal _)
+  exact regions.mul_right (Word.literal _)
 
 /-- The common shape pass uses the two input arrays and the two scratch arrays. -/
-theorem shapeBank (p B s : ℕ) (mem : α → ℕ → ℕ)
+theorem shapeBank [AddMemClass σ (α → ℕ)] [WordModule R A] (p B s : ℕ) (mem : α → ℕ → ℕ)
     (regions : Word A fun x => n x * 2 ^ r x) (lanes : Word A fun x => 2 ^ r x)
     (width : Word A fun x => (T x).width) (route : Word A fun x => (T x).route)
     (maxima : Word A fun x => (T x).maxima) (copyBase : Word A copies) :
@@ -56,7 +57,8 @@ theorem shapeBank (p B s : ℕ) (mem : α → ℕ → ℕ)
 
 /-- Add the demand table and admission loop. The width cap and addresses
 may vary with the input, while the program and its port parameters stay fixed. -/
-theorem admissionBank (p B s degree C edges : ℕ) (rate : ℚ) (mem : α → ℕ → ℕ)
+theorem admissionBank [AddMemClass σ (α → ℕ)] [WordModule R A]
+    (p B s degree C edges : ℕ) (rate : ℚ) (mem : α → ℕ → ℕ)
     {W raw old : α → ℕ}
     (regions : Word A fun x => n x * 2 ^ r x) (lanes : Word A fun x => 2 ^ r x)
     (width : Word A fun x => (T x).width) (route : Word A fun x => (T x).route)
@@ -65,7 +67,7 @@ theorem admissionBank (p B s degree C edges : ℕ) (rate : ℚ) (mem : α → �
     Columns A fun x => (NativeGraphAdmission.initial (T x) (n x) p (r x) B s degree C edges
       (W x) (raw x) (copies x) (old x) rate (mem x)).regs := by
   have arcs := arcCount p regions
-  have entries := (Word.literal 2).mul arcs
+  have entries := (Word.literal 2).mul_left arcs
   dsimp only [NativeGraphAdmission.initial, Data.banks]
   refine Columns.append (Columns.append
     (shapeBank p B s mem regions lanes width route maxima copyBase) ?_) ?_

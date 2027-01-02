@@ -64,8 +64,10 @@ register_result "odonnell-unate-influence-degree-one-coefficient" where
   scope := "For a Boolean function f on any finite coordinate type, read as signs, and a \
     coordinate i: |f̂({i})| ≤ Inf_i[f], with equality if and only if f is unate in direction i \
     (IsUnateIn i f: raising bit i from false to true never lowers f, or never raises it, at \
-    every point). Exercise 2.5(b), I[f] ≤ √(2/π) √n + O(n^(−1/2)) for unate f via Theorem \
-    2.33, is not covered; tracked on https://github.com/cslib-community/cslib-frontier/issues/2131."
+    every point). For Exercise 2.5(b), the exact inequality I[f] ≤ 𝔼 |x_1 + ... + x_n| = I[Maj_n] \
+    for all unate f is registered separately as odonnell-unate-majority-influence (Majority.lean), \
+    while the O(n^(−1/2)) error rate of Theorem 2.33's second statement remains open under \
+    https://github.com/cslib-community/cslib-frontier/issues/2131."
 
 register_result "odonnell-ltfs-are-unate" where
   title := "Linear threshold functions are unate"

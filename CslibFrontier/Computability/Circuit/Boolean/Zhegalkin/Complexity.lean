@@ -90,7 +90,7 @@ theorem simulates_deMorgan : interpretation.Simulates Boolean.interpretation := 
       have h := add_two_of_mem (G := Bool) (n := 2) (I := interpretation) (w := andCost)
         (addOp := Op.xor) (s := inputs 2 ∪ ({fun x => x 0 && x 1} ∪ {fun x => x 0 ^^ x 1}))
         (f := fun x => x 0 ^^ x 1) (g := fun x => x 0 && x 1) rfl (fun _ => rfl) rfl
-        (Or.inr (Or.inr (Set.mem_singleton _))) (Or.inr (Or.inl (Set.mem_singleton _)))
+        (Or.inr (Or.inr (Set.mem_singleton_self _))) (Or.inr (Or.inl (Set.mem_singleton_self _)))
       refine h.mono Set.Subset.rfl ?_ le_rfl le_rfl
       rintro _ rfl
       funext x

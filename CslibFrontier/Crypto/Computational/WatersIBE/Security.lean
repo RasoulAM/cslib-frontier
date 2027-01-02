@@ -128,45 +128,47 @@ private theorem waters_group_order_eventually_gt (P : PairingGroupFamily) {d : �
       _ = n ^ (D + 1) := by rw [pow_succ']
   exact_mod_cast lt_of_le_of_lt (by exact_mod_cast hleN : ((C * (n + 1) ^ D : ℕ) : ℝ≥0) ≤ _) hlt'
 
-private theorem waters_ibe_unif_adv_lo (P : PairingGroupFamily)
+private theorem waters_ibe_unif_adv_lo (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ} {isElemT : P.G₀.Desc × List Bool → Bool}
     (hisElem_sound :
       ∀ dn w, isElemT (dn, w) = true → ∃ m : P.GT.Carrier dn, w = P.GT.encode dn m)
-    {adv : IBEAdversaryOf (List Bool)} (B : WatersAdvBounds P d ℓ adv) (k n : ℕ) (hn1 : 1 ≤ n)
+    {adv : IBEAdversaryOf (List Bool)} (B : WatersAdvBounds P.toPairingGroupFamily d ℓ adv)
+    (k n : ℕ)
     (hnadv : 1 / (n : ℝ≥0) ^ k ≤ Game.advantage
-      (Encryption.privateIBEGameOn (watersValidEncoded P d ℓ isElemT)
-        (WatersIBE.watersEncodedIBE P d ℓ) adv.toPrivate false n).eval
-      (Encryption.privateIBEGameOn (watersValidEncoded P d ℓ isElemT)
-        (WatersIBE.watersEncodedIBE P d ℓ) adv.toPrivate true n).eval)
+      (Encryption.privateIBEGameOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT)
+        (WatersIBE.watersEncodedIBE P cm d ℓ) adv.toPrivate false n).eval
+      (Encryption.privateIBEGameOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT)
+        (WatersIBE.watersEncodedIBE P cm d ℓ) adv.toPrivate true n).eval)
     (herr1 : (2 * ((4 + ℓ n + B.qChoose n + B.qGuess n : ℕ) : ℝ≥0)) / 2 ^ n ≤
       ((8 * (n + 1) ^ k : ℕ) : ℝ≥0)⁻¹) :
     ((3 : ℝ≥0) / 4) * (((n + 1 : ℕ) ^ k : ℕ) : ℝ≥0)⁻¹ ≤
-      Game.advantage (watersIBEUnifGame P d ℓ isElemT adv false n)
-        (watersIBEUnifGame P d ℓ isElemT adv true n) := by
-  have hstep {a b c d : Game} {e x : ℝ≥0}
-      (hlo : x ≤ Game.advantage a b) (h0 : Game.advantage a c ≤ e) (h1 : Game.advantage b d ≤ e)
-      (he : 2 * e ≤ (4 : ℝ≥0)⁻¹ * x) : ((3 : ℝ≥0) / 4) * x ≤ Game.advantage c d := by
-    have htri := (Game.advantage_triangle a d b).trans (add_le_add
-      ((Game.advantage_triangle a c d).trans (add_le_add h0 le_rfl))
-      ((Game.advantage_comm d b).trans_le h1))
-    have hsum := hlo.trans (htri.trans ((le_of_eq (by
-      rw [add_right_comm, ← two_mul, add_comm (2 * e)])).trans (add_le_add le_rfl he)))
-    exact le_of_add_le_add_right (a := (4 : ℝ≥0)⁻¹ * x) <|
-      (show ((3 : ℝ≥0) / 4) * x + (4 : ℝ≥0)⁻¹ * x = x by
-        rw [← add_mul, show (3 : ℝ≥0) / 4 + 4⁻¹ = 1 by norm_num, one_mul]).trans_le hsum
-  have hdr_le : 2 * (((4 + ℓ n + B.qChoose n + B.qGuess n : ℕ) : ℝ≥0) / 2 ^ n) ≤
-      (4 : ℝ≥0)⁻¹ * (((n + 1 : ℕ) ^ k : ℕ) : ℝ≥0)⁻¹ := by
-    rw [← mul_div_assoc]
-    refine herr1.trans ?_
-    rw [Nat.cast_mul, Nat.cast_ofNat, mul_inv]
-    exact mul_le_mul_of_nonneg_right (inv_anti₀ (by norm_num) (by norm_num)) bot_le
-  exact hstep ((inv_anti₀ (pow_pos (by exact_mod_cast hn1 : (0 : ℝ≥0) < n) k)
+      Game.advantage (watersIBEUnifGame P.toPairingGroupFamily d ℓ isElemT adv false n)
+        (watersIBEUnifGame P.toPairingGroupFamily d ℓ isElemT adv true n) := by
+  have hn1 : 1 ≤ n := Nat.pos_of_ne_zero fun h0 => by
+    subst h0
+    simp only [pow_zero, div_one, zero_add, one_pow, mul_one, Nat.cast_ofNat] at herr1
+    have h8 : (8 : ℝ≥0) ≤ 2 * ((4 + ℓ 0 + B.qChoose 0 + B.qGuess 0 : ℕ) : ℝ≥0) := by
+      exact_mod_cast (by omega : 8 ≤ 2 * (4 + ℓ 0 + B.qChoose 0 + B.qGuess 0))
+    exact absurd (show (8 : ℝ) ≤ (8 : ℝ)⁻¹ by exact_mod_cast h8.trans herr1) (by norm_num)
+  have hloR := NNReal.coe_le_coe.mpr <|
+    (inv_anti₀ (pow_pos (by exact_mod_cast hn1 : (0 : ℝ≥0) < n) k)
       (by exact_mod_cast Nat.pow_le_pow_left (Nat.le_succ n) k :
         (n : ℝ≥0) ^ k ≤ (((n + 1 : ℕ) ^ k : ℕ) : ℝ≥0))).trans
-      (by simpa only [one_div] using hnadv))
-    (advantage_privateIBEGameOn_watersIBEUnifGame_le_at P hisElem_sound (B.at n) false)
-    (advantage_privateIBEGameOn_watersIBEUnifGame_le_at P hisElem_sound (B.at n) true)
-    hdr_le
+      (by simpa only [one_div] using hnadv)
+  have heR := NNReal.coe_le_coe.mpr <| (mul_div_assoc (2 : ℝ≥0) _ _).symm.trans_le <|
+    herr1.trans (by simpa only [Nat.cast_mul, Nat.cast_ofNat, mul_inv] using
+      mul_le_mul_of_nonneg_right (inv_anti₀ (by norm_num) (by norm_num : (4 : ℝ≥0) ≤ 8)) bot_le)
+  have hbd := advantage_privateIBEGameOn_watersIBEUnifGame_le_at P cm hisElem_sound (B.at n)
+  have htriR := Game.advantage_four_le
+    (fun b => (Encryption.privateIBEGameOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT)
+      (WatersIBE.watersEncodedIBE P cm d ℓ) adv.toPrivate b n).eval)
+    (watersIBEUnifGame P.toPairingGroupFamily d ℓ isElemT adv · n)
+    (NNReal.coe_le_coe.mpr (hbd false)) le_rfl (NNReal.coe_le_coe.mpr (hbd true))
+  rw [← NNReal.coe_le_coe]
+  simp only [WatersAdvBounds.at, NNReal.coe_mul, NNReal.coe_div, NNReal.coe_inv,
+    NNReal.coe_ofNat, NNReal.coe_natCast] at hloR heR htriR ⊢
+  linarith
 
 private theorem waters_dbdh_step_at_n (P : PairingGroupFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ} (M_bound : ℕ → ℕ)
@@ -267,58 +269,60 @@ private theorem waters_dbdh_pigeonhole {f0 f1 : ℕ → ℝ≥0} {A E : ℕ}
   push Not at hboth
   exact lt_irrefl _ ((h64'.symm.trans_le hn).trans_lt (add_lt_add hboth.1 hboth.2))
 
-private theorem waters_ibe_sumFreq_exists (P : PairingGroupFamily)
+private theorem waters_ibe_sumFreq_exists (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ} {isElemT : P.G₀.Desc × List Bool → Bool}
-    (hDBDH : P.DecisionBDH fun n => PMF.pure (d n))
+    (hDBDH : P.toPairingGroupFamily.DecisionBDH fun n => PMF.pure (d n))
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
     (hisElem_sound :
       ∀ dn w, isElemT (dn, w) = true → ∃ m : P.GT.Carrier dn, w = P.GT.encode dn m)
-    {adv : IBEAdversaryOf (List Bool)} (B : WatersAdvBounds P d ℓ adv) (k : ℕ)
+    {adv : IBEAdversaryOf (List Bool)} (B : WatersAdvBounds P.toPairingGroupFamily d ℓ adv) (k : ℕ)
     (hfreq : ∃ᶠ (n : ℕ) in Filter.atTop,
       1 / (n : ℝ≥0) ^ k ≤ Game.advantage
-        (Encryption.privateIBEGameOn (watersValidEncoded P d ℓ isElemT)
-          (watersEncodedIBE P d ℓ) adv.toPrivate false n).eval
-        (Encryption.privateIBEGameOn (watersValidEncoded P d ℓ isElemT)
-          (watersEncodedIBE P d ℓ) adv.toPrivate true n).eval)
+        (Encryption.privateIBEGameOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT)
+          (watersEncodedIBE P cm d ℓ) adv.toPrivate false n).eval
+        (Encryption.privateIBEGameOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT)
+          (watersEncodedIBE P cm d ℓ) adv.toPrivate true n).eval)
     (M_bound : ℕ → ℕ)
-    (hM_def : M_bound = fun n => 8 * (B.qChoose n + B.qGuess n + 1) * (n + 1) ^ k)
-    (hM_cpt : ComputableInPolyTime M_bound encUnary encUnary) :
+    (hM_def : M_bound = fun n => 8 * (B.qChoose n + B.qGuess n + 1) * (n + 1) ^ k) :
     ∃ cLm dLm : ℕ, ∃ᶠ n in Filter.atTop,
       ((64 * (cLm + 1) * (n + 1) ^ (dLm + k) : ℕ) : ℝ≥0)⁻¹ ≤
-        Game.advantage (P.dbdhRealGame (fun j => PMF.pure (d j))
-          (watersDBDHDistinguisher P d ℓ M_bound isElemT adv false) n)
-          (P.dbdhRandomGame (fun j => PMF.pure (d j))
-            (watersDBDHDistinguisher P d ℓ M_bound isElemT adv false) n) +
-        Game.advantage (P.dbdhRealGame (fun j => PMF.pure (d j))
-          (watersDBDHDistinguisher P d ℓ M_bound isElemT adv true) n)
-          (P.dbdhRandomGame (fun j => PMF.pure (d j))
-            (watersDBDHDistinguisher P d ℓ M_bound isElemT adv true) n) := by
-  let Q (n : ℕ) : ℕ := B.qChoose n + B.qGuess n
+        Game.advantage (P.toPairingGroupFamily.dbdhRealGame (fun j => PMF.pure (d j))
+          (watersDBDHDistinguisher P.toPairingGroupFamily d ℓ M_bound isElemT adv false) n)
+          (P.toPairingGroupFamily.dbdhRandomGame (fun j => PMF.pure (d j))
+            (watersDBDHDistinguisher P.toPairingGroupFamily d ℓ M_bound isElemT adv false) n) +
+        Game.advantage (P.toPairingGroupFamily.dbdhRealGame (fun j => PMF.pure (d j))
+          (watersDBDHDistinguisher P.toPairingGroupFamily d ℓ M_bound isElemT adv true) n)
+          (P.toPairingGroupFamily.dbdhRandomGame (fun j => PMF.pure (d j))
+            (watersDBDHDistinguisher P.toPairingGroupFamily d ℓ M_bound isElemT adv true) n) := by
+  have hM_cpt : ComputableInPolyTime M_bound encUnary encUnary := by
+    have _ := B.hQ_choose_cpt
+    have _ := B.hQ_guess_cpt
+    rw [hM_def]
+    realize_ppt
   obtain ⟨cL, dL, hℓb⟩ := poly_monomial_bound ℓ hℓ
-  obtain ⟨cQ, dQ, hQb⟩ := poly_monomial_bound Q (B.hQ_choose_cpt.unary_add' B.hQ_guess_cpt)
+  obtain ⟨cQ, dQ, hQb⟩ := poly_monomial_bound (fun n => B.qChoose n + B.qGuess n)
+    (B.hQ_choose_cpt.unary_add' B.hQ_guess_cpt)
   obtain ⟨cDyL, dDyL, hDyLb⟩ := poly_monomial_bound (fun n => Cslib.Probability.dyadicSize (ℓ n))
     (ComputableInPolyTime.unary_dyadicSize.comp hℓ)
   obtain ⟨cDyM, dDyM, hDyMb⟩ := poly_monomial_bound
     (fun n => Cslib.Probability.dyadicSize (M_bound n))
     (ComputableInPolyTime.unary_dyadicSize.comp hM_cpt)
-  let cLm := cDyL * cDyM
-  let dLm := dDyL + dDyM
-  have hOrd := waters_group_order_eventually_gt P hDBDH ((cDyL + cL + 1) * cDyM)
-    (max dDyL dL + dDyM)
+  have hOrd := waters_group_order_eventually_gt P.toPairingGroupFamily hDBDH
+    ((cDyL + cL + 1) * cDyM) (max dDyL dL + dDyM)
   have hErr1 := waters_poly_div_two_pow_eventually_le (2 * (4 + cL + cQ)) (max dL dQ) 0 k
   have hErr2 := waters_poly_div_two_pow_eventually_le (2 * (1 + cL + cQ)) (max dL dQ)
-    cLm (dLm + k)
-  refine ⟨cLm, dLm, (hfreq.and_eventually ((Filter.eventually_ge_atTop 1).and
-    (hOrd.and (hErr1.and hErr2)))).mono fun n ⟨hnadv, hn1, hord, herr1, herr2⟩ => ?_⟩
+    (cDyL * cDyM) (dDyL + dDyM + k)
+  refine ⟨cDyL * cDyM, dDyL + dDyM, (hfreq.and_eventually (hOrd.and (hErr1.and hErr2))).mono
+    fun n ⟨hnadv, hord, herr1, herr2⟩ => ?_⟩
   have hsum3 {a b c ca cb cc da db dc D : ℕ} (ha : a ≤ ca * (n + 1) ^ da)
       (hb : b ≤ cb * (n + 1) ^ db) (hc : c ≤ cc * (n + 1) ^ dc)
       (hda : da ≤ D) (hdb : db ≤ D) (hdc : dc ≤ D) :
       a + b + c ≤ (ca + cb + cc) * (n + 1) ^ D := by
-    have ha' := ha.trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega : 0 < n + 1) hda))
-    have hb' := hb.trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega : 0 < n + 1) hdb))
-    have hc' := hc.trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega : 0 < n + 1) hdc))
-    simp only [Nat.add_mul]
-    omega
+    have hp {x cx dx : ℕ} (hx : x ≤ cx * (n + 1) ^ dx) (hd : dx ≤ D) :=
+      hx.trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (Nat.succ_pos n) hd))
+    simpa only [Nat.add_mul] using
+      Nat.add_le_add (Nat.add_le_add (hp ha hda) (hp hb hdb)) (hp hc hdc)
   have hcast (k₀ : ℕ) : (2 * ((k₀ + ℓ n + B.qChoose n + B.qGuess n : ℕ) : ℝ≥0)) ≤
       ((2 * (k₀ + cL + cQ) * (n + 1) ^ max dL dQ : ℕ) : ℝ≥0) := by
     rw [← Nat.cast_two, ← Nat.cast_mul, Nat.mul_assoc 2]
@@ -326,18 +330,15 @@ private theorem waters_ibe_sumFreq_exists (P : PairingGroupFamily)
       simpa only [Nat.add_assoc] using hsum3
         (show k₀ ≤ k₀ * (n + 1) ^ 0 by simp) (hℓb n) (hQb n)
         (Nat.zero_le _) (le_max_left dL dQ) (le_max_right dL dQ)))
-  have hLm_le : Cslib.Probability.dyadicSize (ℓ n) * Cslib.Probability.dyadicSize (M_bound n) ≤
-      cLm * (n + 1) ^ dLm :=
-    (Nat.mul_le_mul (hDyLb n) (hDyMb n)).trans_eq (by rw [pow_add, Nat.mul_mul_mul_comm])
-  have hq_lt : (Cslib.Probability.dyadicSize (ℓ n) + ℓ n + 1) *
-      Cslib.Probability.dyadicSize (M_bound n) < P.G₀.order (d n) :=
-    lt_of_le_of_lt ((Nat.mul_le_mul
+  exact waters_dbdh_step_at_n P.toPairingGroupFamily M_bound hisElem_sound B k
+    (cDyL * cDyM) (dDyL + dDyM) n
+    (lt_of_le_of_lt ((Nat.mul_le_mul
       (hsum3 (hDyLb n) (hℓb n) (by simp : 1 ≤ 1 * (n + 1) ^ 0)
         (le_max_left dDyL dL) (le_max_right dDyL dL) (Nat.zero_le _))
-      (hDyMb n)).trans_eq (by rw [pow_add, Nat.mul_mul_mul_comm])) hord
-  exact waters_dbdh_step_at_n P M_bound hisElem_sound B k cLm dLm n hq_lt
-    (hM_def ▸ Cslib.Probability.lt_dyadicSize _) hLm_le
-    (waters_ibe_unif_adv_lo P hisElem_sound B k n hn1 hnadv
+      (hDyMb n)).trans_eq (by rw [pow_add, Nat.mul_mul_mul_comm])) hord)
+    (hM_def ▸ Cslib.Probability.lt_dyadicSize _)
+    ((Nat.mul_le_mul (hDyLb n) (hDyMb n)).trans_eq (by rw [pow_add, Nat.mul_mul_mul_comm]))
+    (waters_ibe_unif_adv_lo P cm hisElem_sound B k n hnadv
       ((div_le_div_of_nonneg_right (hcast 4) bot_le).trans
         (by simpa only [zero_add, mul_one] using herr1)))
     (by simpa only [← mul_div_assoc, NNReal.coe_div, NNReal.coe_mul, NNReal.coe_ofNat,
@@ -347,20 +348,21 @@ private theorem waters_ibe_sumFreq_exists (P : PairingGroupFamily)
 namespace PairingGroupFamily
 
 /-- **Adaptive-ID IND-ID-CPA security of `watersEncodedIBE`** under `P.DecisionBDH` (unregistered
-development step toward Waters, EUROCRYPT 2005 and Bellare–Ristenpart, EUROCRYPT 2009; primary-
+development step toward Waters, EUROCRYPT 2005 and Bellare-Ristenpart, EUROCRYPT 2009; primary-
 source locator verification and registration tracked in `#5293`). Applies over any deterministic
 polynomial-time group schedule `d`, identity-length schedule `ℓ`, and polynomial-time sound `G_T`
 membership test `isElemT`. -/
-theorem DecisionBDH.ibeSemanticOn_watersEncodedIBE (P : PairingGroupFamily)
+theorem DecisionBDH.ibeSemanticOn_watersEncodedIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ} {isElemT : P.G₀.Desc × List Bool → Bool}
-    (hDBDH : P.DecisionBDH fun n => PMF.pure (d n))
+    (hDBDH : P.toPairingGroupFamily.DecisionBDH fun n => PMF.pure (d n))
     (hd : ComputableInPolyTime d encUnary P.G₀.encDesc)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
     (hisElem_cpt : ComputableInPolyTime isElemT (encProd P.G₀.encDesc encBits) encBool)
     (hisElem_sound :
       ∀ dn w, isElemT (dn, w) = true → ∃ m : P.GT.Carrier dn, w = P.GT.encode dn m) :
-    Encryption.IBESemanticOn (watersValidEncoded P d ℓ isElemT) encBits
-      (watersEncodedIBE P d ℓ) := by
+    Encryption.IBESemanticOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT) encBits
+      (watersEncodedIBE P cm d ℓ) := by
   have hnot_neg_witness {f : ℕ → ℝ≥0} (hnot : ¬ Negligible f) :
       ∃ k : ℕ, ∃ᶠ (n : ℕ) in Filter.atTop, 1 / (n : ℝ≥0) ^ k ≤ f n := by
     by_contra hno
@@ -368,7 +370,7 @@ theorem DecisionBDH.ibeSemanticOn_watersEncodedIBE (P : PairingGroupFamily)
     exact hnot (negligible_iff_eventually_lt_inv_pow.mpr hno)
   intro adv hadv
   by_contra hnot
-  obtain ⟨B⟩ := watersAdvBounds_exists P hd hℓ hadv
+  obtain ⟨B⟩ := watersAdvBounds_exists P.toPairingGroupFamily hd hℓ hadv
   obtain ⟨k, hfreq⟩ := hnot_neg_witness hnot
   let M_bound (n : ℕ) : ℕ := 8 * (B.qChoose n + B.qGuess n + 1) * (n + 1) ^ k
   have hM_cpt : ComputableInPolyTime M_bound encUnary encUnary :=
@@ -378,27 +380,29 @@ theorem DecisionBDH.ibeSemanticOn_watersEncodedIBE (P : PairingGroupFamily)
       ((ComputableInPolyTime.unary_pow k).comp
         (ComputableInPolyTime.id'.unary_add' (ComputableInPolyTime.const 1)))
   obtain ⟨cLm, dLm, hsumFreq⟩ :=
-    waters_ibe_sumFreq_exists P hDBDH hℓ hisElem_sound B k hfreq M_bound rfl hM_cpt
+    waters_ibe_sumFreq_exists P cm hDBDH hℓ hisElem_sound B k hfreq M_bound rfl
   have hpoly : PolynomiallyBoundedNNReal fun n =>
       ((128 * (cLm + 1) * (n + 1) ^ (dLm + k) : ℕ) : ℝ≥0) :=
     PolynomiallyBoundedNNReal.natCast (by fun_prop)
   have hpos (n : ℕ) : (0 : ℝ≥0) < ((128 * (cLm + 1) * (n + 1) ^ (dLm + k) : ℕ) : ℝ≥0) :=
     Nat.cast_pos.mpr (Nat.mul_pos (Nat.mul_pos (Nat.succ_pos 127) (Nat.succ_pos _))
       (Nat.pow_pos (Nat.succ_pos _)))
-  have hnot_dbdh {g₀ g₁ : P.DBDHDistinguisher → ℕ → Game}
+  have hnot_dbdh {g₀ g₁ : P.toPairingGroupFamily.DBDHDistinguisher → ℕ → Game}
       (hInd : Game.Indistinguishable g₀ g₁ PairingGroupFamily.DBDHDistinguisher.IsPPT)
-      (D : P.DBDHDistinguisher) (hD : D.IsPPT) {P_ : ℕ → ℝ≥0}
+      (D : P.toPairingGroupFamily.DBDHDistinguisher) (hD : D.IsPPT) {P_ : ℕ → ℝ≥0}
       (hP : PolynomiallyBoundedNNReal P_)
       (hfreqD : ∃ᶠ n in Filter.atTop, 0 < P_ n ∧ (P_ n)⁻¹ ≤ Game.advantage (g₀ D n) (g₁ D n)) :
       False :=
     not_negligible_of_frequently_inv_le hP hfreqD (hInd D hD)
   rcases waters_dbdh_pigeonhole hsumFreq with hF | hT
-  · exact hnot_dbdh hDBDH (watersDBDHDistinguisher P d ℓ M_bound isElemT adv false)
-      (isPPT_watersDBDHDistinguisher P hd hℓ hM_cpt hisElem_cpt hadv false) hpoly
-      (hF.mono fun n hn => ⟨hpos n, hn⟩)
-  · exact hnot_dbdh hDBDH (watersDBDHDistinguisher P d ℓ M_bound isElemT adv true)
-      (isPPT_watersDBDHDistinguisher P hd hℓ hM_cpt hisElem_cpt hadv true) hpoly
-      (hT.mono fun n hn => ⟨hpos n, hn⟩)
+  · exact hnot_dbdh hDBDH
+      (watersDBDHDistinguisher P.toPairingGroupFamily d ℓ M_bound isElemT adv false)
+      (isPPT_watersDBDHDistinguisher P.toPairingGroupFamily hd hℓ hM_cpt hisElem_cpt hadv false)
+      hpoly (hF.mono fun n hn => ⟨hpos n, hn⟩)
+  · exact hnot_dbdh hDBDH
+      (watersDBDHDistinguisher P.toPairingGroupFamily d ℓ M_bound isElemT adv true)
+      (isPPT_watersDBDHDistinguisher P.toPairingGroupFamily hd hℓ hM_cpt hisElem_cpt hadv true)
+      hpoly (hT.mono fun n hn => ⟨hpos n, hn⟩)
 
 /-! ### Part 2: Single-Bit Waters IBE Security (`watersBitIBE`) -/
 
@@ -448,13 +452,15 @@ theorem isPPT_watersBitToEncodedAdv (P : PairingGroupFamily) {d : ℕ → P.G₀
 
 /-- Exact game equivalence between `watersBitIBE` and `watersEncodedIBE` on
 `watersBitToEncodedAdv`. -/
-theorem eval_privateIBEGameOn_watersBitIBE_eq (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc)
+theorem eval_privateIBEGameOn_watersBitIBE_eq (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc)
     (ℓ : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf Bool) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P d ℓ)
+    ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P cm d ℓ)
         adv.toPrivate bit n) =
       ProbComp.eval (Encryption.privateIBEGameOn
-        (watersValidEncoded P d ℓ (watersBitIsElem P)) (watersEncodedIBE P d ℓ)
-        (watersBitToEncodedAdv P d adv).toPrivate bit n) := by
+        (watersValidEncoded P.toPairingGroupFamily d ℓ (watersBitIsElem P.toPairingGroupFamily))
+        (watersEncodedIBE P cm d ℓ)
+        (watersBitToEncodedAdv P.toPairingGroupFamily d adv).toPrivate bit n) := by
   simp only [Encryption.privateIBEGameOn, Encryption.IBEAdversaryOf.toPrivate,
     watersBitToEncodedAdv, watersBitIBE, watersEncodedIBE, ProbComp.eval_bind]
   refine congrArg (PMF.bind _) (funext fun keys => ?_)
@@ -487,21 +493,23 @@ private theorem ibeSemanticOn_of_advantage_le {Msg₁ Msg₂ : Type}
   exact negligible_of_le ((hSec b hb).polynomiallyBounded_mul hp) hle
 
 /-- **Adaptive-ID IND-ID-CPA security of `watersBitIBE`** under `P.DecisionBDH` (unregistered
-development step toward Waters, EUROCRYPT 2005 and Bellare–Ristenpart, EUROCRYPT 2009; primary-
+development step toward Waters, EUROCRYPT 2005 and Bellare-Ristenpart, EUROCRYPT 2009; primary-
 source locator verification and registration tracked in `#5293`). -/
-theorem DecisionBDH.ibeSemanticOn_watersBitIBE (P : PairingGroupFamily)
+theorem DecisionBDH.ibeSemanticOn_watersBitIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ}
-    (hDBDH : P.DecisionBDH fun n => PMF.pure (d n))
+    (hDBDH : P.toPairingGroupFamily.DecisionBDH fun n => PMF.pure (d n))
     (hd : ComputableInPolyTime d encUnary P.G₀.encDesc)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary) :
-    Encryption.IBESemanticOn (watersValid ℓ) encBool (watersBitIBE P d ℓ) :=
+    Encryption.IBESemanticOn (watersValid ℓ) encBool (watersBitIBE P cm d ℓ) :=
   ibeSemanticOn_of_advantage_le
-    (DecisionBDH.ibeSemanticOn_watersEncodedIBE P hDBDH hd hℓ
-      (watersBitIsElem_cpt P) (watersBitIsElem_sound P))
-    fun adv hadv => ⟨watersBitToEncodedAdv P d adv, fun _ => 1,
-      isPPT_watersBitToEncodedAdv P hd hadv, PolynomiallyBounded.const 1, fun n => by
-        rw [Nat.cast_one, one_mul, eval_privateIBEGameOn_watersBitIBE_eq P d ℓ adv false n,
-          eval_privateIBEGameOn_watersBitIBE_eq P d ℓ adv true n]⟩
+    (DecisionBDH.ibeSemanticOn_watersEncodedIBE P cm hDBDH hd hℓ
+      (watersBitIsElem_cpt P.toPairingGroupFamily) (watersBitIsElem_sound P.toPairingGroupFamily))
+    fun adv hadv => ⟨watersBitToEncodedAdv P.toPairingGroupFamily d adv, fun _ => 1,
+      isPPT_watersBitToEncodedAdv P.toPairingGroupFamily hd hadv, PolynomiallyBounded.const 1,
+      fun n => by
+        rw [Nat.cast_one, one_mul, eval_privateIBEGameOn_watersBitIBE_eq P cm d ℓ adv false n,
+          eval_privateIBEGameOn_watersBitIBE_eq P cm d ℓ adv true n]⟩
 
 /-! ### Part 3: Arbitrary Bitstring Waters IBE Security (`watersWordIBE`) -/
 
@@ -518,54 +526,59 @@ private def watersValidBoundedWord (ℓ maxLen : ℕ → ℕ) :
     ℕ → List Bool → List Bool × List Bool → List Bool × List Bool → Bool :=
   fun n mpk p₀ p₁ => watersValidWord ℓ n mpk p₀ p₁ && decide (p₀.2.length ≤ maxLen n)
 
-private noncomputable def watersWordSetupAndChoose (P : PairingGroupFamily)
+private noncomputable def watersWordSetupAndChoose (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool)) (n : ℕ) :
     ProbComp ((List Bool × List Bool) ×
       (((List Bool × List Bool × List Bool) × List Bool) × List (List Bool))) := do
-  let keys ← watersSetup P d ℓ n
+  let keys ← watersSetup P.toPairingGroupFamily d ℓ n
   let out₁ ← (OracleComp.interpret
     (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-      (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2))
+      (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2))
     (adv.choose n keys.1)).run []
   return (keys, out₁)
 
-private noncomputable def watersWordHybridTail (P : PairingGroupFamily)
+private noncomputable def watersWordHybridTail (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (split n : ℕ) (keys : List Bool × List Bool)
     (out₁ : ((List Bool × List Bool × List Bool) × List Bool) × List (List Bool)) :
     ProbComp Bool :=
   if watersValidBoundedWord ℓ maxLen n keys.1
       (choiceId out₁, choiceMsg₀ out₁) (choiceId out₁, choiceMsg₁ out₁) then do
-    let ct ← (watersWordIBE P d ℓ n).encrypt keys.1 (choiceId out₁)
+    let ct ← (watersWordIBE P cm d ℓ n).encrypt keys.1 (choiceId out₁)
       ((choiceMsg₁ out₁).take split ++ (choiceMsg₀ out₁).drop split)
     let out₂ ← (OracleComp.interpret
       (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-        (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2))
+        (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2))
       (adv.guess n (choiceState out₁) ct)).run out₁.2
     return out₂.1 && !(out₂.2.contains (choiceId out₁))
   else
     return false
 
-private noncomputable def watersWordHybridGameOn (P : PairingGroupFamily)
+private noncomputable def watersWordHybridGameOn (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (split n : ℕ) : ProbComp Bool := do
-  let p ← watersWordSetupAndChoose P d ℓ adv n
-  watersWordHybridTail P d ℓ maxLen adv split n p.1 p.2
+  let p ← watersWordSetupAndChoose P cm d ℓ adv n
+  watersWordHybridTail P cm d ℓ maxLen adv split n p.1 p.2
 
-private theorem exists_watersWord_maxLen (P : PairingGroupFamily) {d : ℕ → P.G₀.Desc}
+private theorem exists_watersWord_maxLen (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) {d : ℕ → P.G₀.Desc}
     {ℓ : ℕ → ℕ} (hd : ComputableInPolyTime d encUnary P.G₀.encDesc)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
     {adv : Encryption.IBEAdversaryOf (List Bool)}
     (hadv : Encryption.IBEAdversaryOf.IsPPT encBits adv) :
     ∃ maxLen : ℕ → ℕ, ComputableInPolyTime maxLen encUnary encUnary ∧
       PolynomiallyBounded maxLen ∧
-      ∀ n keys, keys ∈ (ProbComp.eval (watersSetup P d ℓ n)).support →
+      ∀ n keys, keys ∈ (ProbComp.eval (watersSetup P.toPairingGroupFamily d ℓ n)).support →
         ∀ ident m₀ m₁ st log₁, (((ident, m₀, m₁), st), log₁) ∈
           (ProbOracleComp.runWith
-            (fun q s => ProbComp.eval (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2 q s))
+            (fun q s => ProbComp.eval
+              (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2 q s))
             (adv.choose n keys.1) []).support →
           m₀.length ≤ maxLen n := by
-  obtain ⟨cS, dS, hSetupLen⟩ := (isPPTOn_watersSetup P hd hℓ).length_le
+  obtain ⟨cS, dS, hSetupLen⟩ := (isPPTOn_watersSetup P.toPairingGroupFamily hd hℓ).length_le
   obtain ⟨cC, dC, hChooseLen⟩ := hadv.choose.on.length_le
   let maxLen (n : ℕ) : ℕ := cC * (2 * n + 2 + cS * (n + 1) ^ dS) ^ dC
   have hmax_cpt : ComputableInPolyTime maxLen encUnary encUnary := by fun_prop
@@ -583,18 +596,21 @@ private theorem exists_watersWord_maxLen (P : PairingGroupFamily) {d : ℕ → P
     (hChooseLen (n, keys.1) _ _ [] log₁ ((ident, m₀, m₁), st) hout).trans
       (Nat.mul_le_mul_left cC (Nat.pow_le_pow_left hin dC))
 
-private theorem eval_privateIBEGameOn_watersWordIBE_eq_hybrid (P : PairingGroupFamily)
+private theorem eval_privateIBEGameOn_watersWordIBE_eq_hybrid (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (bit : Bool) (n : ℕ)
-    (hmax : ∀ keys ∈ (ProbComp.eval (watersSetup P d ℓ n)).support,
+    (hmax : ∀ keys ∈ (ProbComp.eval (watersSetup P.toPairingGroupFamily d ℓ n)).support,
       ∀ ident m₀ m₁ st log₁, (((ident, m₀, m₁), st), log₁) ∈
         (ProbOracleComp.runWith
-          (fun q s => ProbComp.eval (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2 q s))
+          (fun q s => ProbComp.eval
+            (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2 q s))
           (adv.choose n keys.1) []).support →
         m₀.length ≤ maxLen n) :
-    ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P d ℓ)
+    ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P cm d ℓ)
         adv.toPrivate bit n) =
-      ProbComp.eval (watersWordHybridGameOn P d ℓ maxLen adv (if bit then maxLen n else 0) n) := by
+      ProbComp.eval (watersWordHybridGameOn P cm d ℓ maxLen adv
+        (if bit then maxLen n else 0) n) := by
   simp only [Encryption.privateIBEGameOn, Encryption.IBEAdversaryOf.toPrivate,
     watersWordHybridGameOn, watersWordSetupAndChoose, watersWordHybridTail, watersWordIBE,
     ProbComp.eval_bind, PMF.bind_bind, ProbComp.eval_pure, PMF.pure_bind]
@@ -633,10 +649,11 @@ noncomputable def watersWordToBit (P : PairingGroupFamily) (d : ℕ → P.G₀.D
       decide (m₀.length ≤ maxLen n) && decide (split < m₀.length)
     if active then
       let frontBits ← ProbOracleComp.sample ((Encoding.encList encBits) <$>
-        (m₁.take split).mapM (fun b => (watersBitIBE P d ℓ n).encrypt mpk ident b))
+        (m₁.take split).mapM (fun b =>
+          watersEncryptEncoded P d ℓ n mpk ident (bitToGTWord P (d n) b)))
       let backBits ← ProbOracleComp.sample ((Encoding.encList encBits) <$>
-        (m₀.drop (split + 1)).mapM
-          (fun b => (watersBitIBE P d ℓ n).encrypt mpk ident b))
+        (m₀.drop (split + 1)).mapM (fun b =>
+          watersEncryptEncoded P d ℓ n mpk ident (bitToGTWord P (d n) b)))
       return ((ident, m₀.getD split false, m₁.getD split false),
         encWatersWordState ⟨true, frontBits, backBits, stateA⟩)
     else
@@ -664,26 +681,30 @@ theorem isPPT_watersWordToBit (P : PairingGroupFamily) {d : ℕ → P.G₀.Desc}
     have hfront : IsPPTOn E2 (encList encBits)
         (fun q : ((ℕ × List Bool) × ℕ) × ((List Bool × List Bool × List Bool) × List Bool) =>
           (q.2.1.2.2.take q.1.2).mapM
-            (fun b => (watersBitIBE P d ℓ q.1.1.1).encrypt q.1.1.2 q.2.1.1 b)) :=
-      IsPPTOn.mapMWith (element := encBool) (by realize_ppt [watersBitIBE])
+            (fun b => watersEncryptEncoded P d ℓ q.1.1.1 q.1.1.2 q.2.1.1
+              (bitToGTWord P (d q.1.1.1) b))) :=
+      IsPPTOn.mapMWith (element := encBool) (by realize_ppt)
         (ComputableInPolyTime.bitsToList.comp (by realize_ppt))
     have hback : IsPPTOn (encProd E2 encBits) (encList encBits)
         (fun q : (((ℕ × List Bool) × ℕ) × ((List Bool × List Bool × List Bool) × List Bool)) ×
             List Bool =>
           (q.1.2.1.2.1.drop (q.1.1.2 + 1)).mapM
-            (fun b => (watersBitIBE P d ℓ q.1.1.1.1).encrypt q.1.1.1.2 q.1.2.1.1 b)) :=
-      IsPPTOn.mapMWith (element := encBool) (by realize_ppt [watersBitIBE])
+            (fun b => watersEncryptEncoded P d ℓ q.1.1.1.1 q.1.1.1.2 q.1.2.1.1
+              (bitToGTWord P (d q.1.1.1.1) b))) :=
+      IsPPTOn.mapMWith (element := encBool) (by realize_ppt)
         (ComputableInPolyTime.bitsToList.comp (by realize_ppt))
     have _ : IsPPTOn E2 encBits
         (fun q : ((ℕ × List Bool) × ℕ) × ((List Bool × List Bool × List Bool) × List Bool) =>
           (Encoding.encList encBits) <$> (q.2.1.2.2.take q.1.2).mapM
-            (fun b => (watersBitIBE P d ℓ q.1.1.1).encrypt q.1.1.2 q.2.1.1 b)) :=
+            (fun b => watersEncryptEncoded P d ℓ q.1.1.1 q.1.1.2 q.2.1.1
+              (bitToGTWord P (d q.1.1.1) b))) :=
       isPPTOn_iff_encoded.mp hfront
     have _ : IsPPTOn (encProd E2 encBits) encBits
         (fun q : (((ℕ × List Bool) × ℕ) × ((List Bool × List Bool × List Bool) × List Bool)) ×
             List Bool =>
           (Encoding.encList encBits) <$> (q.1.2.1.2.1.drop (q.1.1.2 + 1)).mapM
-            (fun b => (watersBitIBE P d ℓ q.1.1.1.1).encrypt q.1.1.1.2 q.1.2.1.1 b)) :=
+            (fun b => watersEncryptEncoded P d ℓ q.1.1.1.1 q.1.1.1.2 q.1.2.1.1
+              (bitToGTWord P (d q.1.1.1.1) b))) :=
       isPPTOn_iff_encoded.mp hback
     have _ := hadv.choose.on
     exact (by realize_ppt [watersWordToBit, encIBEChoice] :
@@ -696,7 +717,8 @@ theorem isPPT_watersWordToBit (P : PairingGroupFamily) {d : ℕ → P.G₀.Desc}
       ComputableInPolyTime.encoding_comp (output := encList encBits) (by realize_ppt)
     realize_ppt [watersWordToBit, encGuessInput]
 
-private noncomputable def watersWordToBitTail (P : PairingGroupFamily)
+private noncomputable def watersWordToBitTail (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (bit : Bool) (split n : ℕ) (keys : List Bool × List Bool)
     (out₁ : ((List Bool × List Bool × List Bool) × List Bool) × List (List Bool)) :
@@ -705,41 +727,46 @@ private noncomputable def watersWordToBitTail (P : PairingGroupFamily)
       decide ((choiceMsg₀ out₁).length ≤ maxLen n) && decide (split < (choiceMsg₀ out₁).length) then
     do
       let front ← ((choiceMsg₁ out₁).take split).mapM
-        (fun b => (watersBitIBE P d ℓ n).encrypt keys.1 (choiceId out₁) b)
+        (fun b => (watersBitIBE P cm d ℓ n).encrypt keys.1 (choiceId out₁) b)
       let back ← ((choiceMsg₀ out₁).drop (split + 1)).mapM
-        (fun b => (watersBitIBE P d ℓ n).encrypt keys.1 (choiceId out₁) b)
-      let ct ← (watersBitIBE P d ℓ n).encrypt keys.1 (choiceId out₁)
+        (fun b => (watersBitIBE P cm d ℓ n).encrypt keys.1 (choiceId out₁) b)
+      let ct ← (watersBitIBE P cm d ℓ n).encrypt keys.1 (choiceId out₁)
         (if bit then (choiceMsg₁ out₁).getD split false else (choiceMsg₀ out₁).getD split false)
       let out₂ ← (OracleComp.interpret
         (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-          (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2))
+          (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2))
         (adv.guess n (choiceState out₁)
           (true :: Encoding.encList encBits (front ++ ct :: back)))).run out₁.2
       return out₂.1 && !(out₂.2.contains (choiceId out₁))
   else
     return false
 
-private noncomputable def watersWordToBitAt (P : PairingGroupFamily)
+private noncomputable def watersWordToBitAt (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (bit : Bool) (split n : ℕ) : ProbComp Bool := do
-  let p ← watersWordSetupAndChoose P d ℓ adv n
-  watersWordToBitTail P d ℓ maxLen adv bit split n p.1 p.2
+  let p ← watersWordSetupAndChoose P cm d ℓ adv n
+  watersWordToBitTail P cm d ℓ maxLen adv bit split n p.1 p.2
 
-private theorem eval_watersWordToBit_branch (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc)
+private theorem eval_watersWordToBit_branch (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc)
     (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (bit : Bool) (split n : ℕ) (keys : List Bool × List Bool)
     (out : ((List Bool × List Bool × List Bool) × List Bool)) (log₁ : List (List Bool)) :
     (ProbOracleComp.runWith
       (fun q s => ProbComp.eval
-        (Encryption.ibeKeyOracle (watersBitIBE P d ℓ) n keys.2 q s))
+        (Encryption.ibeKeyOracle (watersBitIBE P cm d ℓ) n keys.2 q s))
       (let active := (out.1.1.length == ℓ n) && (out.1.2.1.length == out.1.2.2.length) &&
         decide (out.1.2.1.length ≤ maxLen n) && decide (split < out.1.2.1.length)
       if active then do
         let frontBits ← ProbOracleComp.sample ((Encoding.encList encBits) <$>
-          (out.1.2.2.take split).mapM (fun b => (watersBitIBE P d ℓ n).encrypt keys.1 out.1.1 b))
+          (out.1.2.2.take split).mapM (fun b =>
+            watersEncryptEncoded P.toPairingGroupFamily d ℓ n keys.1 out.1.1
+              (bitToGTWord P.toPairingGroupFamily (d n) b)))
         let backBits ← ProbOracleComp.sample ((Encoding.encList encBits) <$>
-          (out.1.2.1.drop (split + 1)).mapM
-            (fun b => (watersBitIBE P d ℓ n).encrypt keys.1 out.1.1 b))
+          (out.1.2.1.drop (split + 1)).mapM (fun b =>
+            watersEncryptEncoded P.toPairingGroupFamily d ℓ n keys.1 out.1.1
+              (bitToGTWord P.toPairingGroupFamily (d n) b)))
         return ((out.1.1, out.1.2.1.getD split false, out.1.2.2.getD split false),
           encWatersWordState ⟨true, frontBits, backBits, out.2⟩)
       else
@@ -748,17 +775,18 @@ private theorem eval_watersWordToBit_branch (P : PairingGroupFamily) (d : ℕ �
         (fun out₁ => match out₁.1 with
           | ((ident, b₀, b₁), state) =>
             if watersValid ℓ n keys.1 (ident, b₀) (ident, b₁) then
-              (ProbComp.eval ((watersBitIBE P d ℓ n).encrypt keys.1 ident
+              (ProbComp.eval ((watersBitIBE P cm d ℓ n).encrypt keys.1 ident
                 (if bit then b₁ else b₀))).bind fun ct =>
               (ProbComp.eval ((OracleComp.interpret
                 (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-                  (Encryption.ibeKeyOracle (watersBitIBE P d ℓ) n keys.2))
-                ((watersWordToBit P d ℓ maxLen adv).guess n state ct)).run out₁.2)).bind
+                  (Encryption.ibeKeyOracle (watersBitIBE P cm d ℓ) n keys.2))
+                ((watersWordToBit P.toPairingGroupFamily d ℓ maxLen adv).guess n state ct)).run
+                  out₁.2)).bind
                 fun out₂ =>
                   PMF.pure (out₂.1 && !(out₂.2.contains ident) && !(out₂.2.contains ident))
             else
               PMF.pure false) =
-      ProbComp.eval (watersWordToBitTail P d ℓ maxLen adv bit split n keys (out, log₁)) := by
+      ProbComp.eval (watersWordToBitTail P cm d ℓ maxLen adv bit split n keys (out, log₁)) := by
   rcases out with ⟨⟨ident, m₀, m₁⟩, stateA⟩
   dsimp only [watersWordToBitTail, choiceId, choiceMsg₀, choiceMsg₁, choiceState]
   by_cases hact : (ident.length == ℓ n) && (m₀.length == m₁.length) &&
@@ -785,14 +813,15 @@ private theorem eval_watersWordToBit_branch (P : PairingGroupFamily) (d : ℕ �
         PMF.pure_bind, Bool.false_and, PMF.bind_const]
     · simp only [hval, Bool.false_eq_true, ↓reduceIte]
 
-private theorem eval_privateIBEGameOn_watersWordToBit (P : PairingGroupFamily)
+private theorem eval_privateIBEGameOn_watersWordToBit (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (bit : Bool) (n : ℕ) :
-    ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P d ℓ)
-        (watersWordToBit P d ℓ maxLen adv).toPrivate bit n) =
+    ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P cm d ℓ)
+        (watersWordToBit P.toPairingGroupFamily d ℓ maxLen adv).toPrivate bit n) =
       (PMF.uniformOfFintype (Fin (Probability.dyadicSize (maxLen n)))).bind fun split =>
         if split.val < maxLen n then
-          ProbComp.eval (watersWordToBitAt P d ℓ maxLen adv bit split.val n)
+          ProbComp.eval (watersWordToBitAt P cm d ℓ maxLen adv bit split.val n)
         else
           PMF.pure false := by
   simp only [Encryption.privateIBEGameOn, Encryption.IBEAdversaryOf.toPrivate,
@@ -810,7 +839,7 @@ private theorem eval_privateIBEGameOn_watersWordToBit (P : PairingGroupFamily)
     refine congrArg (PMF.bind _) (funext fun keys => ?_)
     rw [ProbOracleComp.runWith_bind, PMF.bind_bind, ProbOracleComp.eval_run_interpret_eq_runWith]
     refine congrArg (PMF.bind _) (funext fun ⟨out, log₁⟩ => ?_)
-    have hbr := eval_watersWordToBit_branch P d ℓ maxLen adv bit split.val n keys out log₁
+    have hbr := eval_watersWordToBit_branch P cm d ℓ maxLen adv bit split.val n keys out log₁
     simp only [watersWordToBit] at hbr
     simp only [ite_self, apply_ite ProbComp.eval, ProbComp.eval_bind, ProbComp.eval_pure]
     exact hbr
@@ -825,7 +854,7 @@ private theorem eval_privateIBEGameOn_watersWordToBit (P : PairingGroupFamily)
         false := by
       cases hle : decide (p.1.1.2.1.length ≤ maxLen n) <;> cases hlt : decide (split.val < _) <;>
         simp_all; omega
-    have hbr := eval_watersWordToBit_branch P d ℓ maxLen adv bit split.val n keys p.1 p.2
+    have hbr := eval_watersWordToBit_branch P cm d ℓ maxLen adv bit split.val n keys p.1 p.2
     simp only [hact, watersWordToBitTail, choiceId, choiceMsg₀, choiceMsg₁, Bool.false_eq_true,
       ↓reduceIte, watersWordToBit, ProbComp.eval_pure] at hbr
     simp only [hact, Bool.false_eq_true, ↓reduceIte, ite_self, apply_ite ProbComp.eval,
@@ -862,7 +891,8 @@ theorem choose_state_watersWordToBit (P : PairingGroupFamily) (d : ℕ → P.G�
       (out, st') ∈ (ProbOracleComp.runWith oracle (adv.choose n mpk) s).support →
         out.2.length ≤ stateLenA)
     (hBitCT : ∀ ident b, ident.length = ℓ n →
-      ∀ ct ∈ (ProbComp.eval ((watersBitIBE P d ℓ n).encrypt mpk ident b)).support,
+      ∀ ct ∈ (ProbComp.eval
+        (watersEncryptEncoded P d ℓ n mpk ident (bitToGTWord P (d n) b))).support,
         ct.length ≤ bitCTLen) :
     res.2.length ≤ watersWordStateLen (maxLen n) bitCTLen stateLenA := by
   simp only [watersWordToBit, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
@@ -883,7 +913,7 @@ theorem choose_state_watersWordToBit (P : PairingGroupFamily) (d : ℕ → P.G�
     rcases hact with ⟨⟨⟨hid, hmlen⟩, hmle⟩, _⟩
     have hMapEnc : ∀ (bs : List Bool) (cts : List (List Bool)), bs.length ≤ maxLen n →
         cts ∈ (ProbComp.eval (bs.mapM fun b =>
-          (watersBitIBE P d ℓ n).encrypt mpk ident b)).support →
+          watersEncryptEncoded P d ℓ n mpk ident (bitToGTWord P (d n) b))).support →
         (Encoding.encList encBits cts).length ≤ maxLen n * (2 * bitCTLen + 3) := by
       intro bs cts hbs hcts
       have hfa := (ProbComp.mem_support_mapM_iff _ bs cts).mp hcts
@@ -946,15 +976,16 @@ theorem isQueryBounded_watersWordToBit_guess (P : PairingGroupFamily) (d : ℕ �
   · simp only [dec, Bool.eq_false_iff.mpr ha, Bool.false_eq_true, ↓reduceIte]
     exact (OracleComp.IsCostBounded.pure false 0).mono (Nat.zero_le q₂)
 
-private theorem watersWordToBitTail_active_eq (P : PairingGroupFamily)
+private theorem watersWordToBitTail_active_eq (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (bit : Bool) (split n : ℕ) (keys : List Bool × List Bool)
     (ident m₀ m₁ stateA : List Bool) (log₁ : List (List Bool))
     (hv : watersValidBoundedWord ℓ maxLen n keys.1 (ident, m₀) (ident, m₁) = true)
     (hs : split < m₀.length) :
-    ProbComp.eval (watersWordToBitTail P d ℓ maxLen adv bit split n keys
+    ProbComp.eval (watersWordToBitTail P cm d ℓ maxLen adv bit split n keys
         (((ident, m₀, m₁), stateA), log₁)) =
-      ProbComp.eval (watersWordHybridTail P d ℓ maxLen adv (if bit then split + 1 else split) n
+      ProbComp.eval (watersWordHybridTail P cm d ℓ maxLen adv (if bit then split + 1 else split) n
         keys (((ident, m₀, m₁), stateA), log₁)) := by
   have hv' := hv
   simp only [watersValidBoundedWord, watersValidWord, Bool.and_eq_true, beq_iff_eq,
@@ -971,12 +1002,12 @@ private theorem watersWordToBitTail_active_eq (P : PairingGroupFamily)
   let tail (cts : List (List Bool)) : PMF Bool :=
     (ProbComp.eval ((OracleComp.interpret
       (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-        (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2))
+        (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2))
       (adv.guess n stateA (true :: Encoding.encList encBits cts))).run log₁)).bind
         fun out₂ => PMF.pure (out₂.1 && !(out₂.2.contains ident))
   let bMid := if bit then m₁.getD split false else m₀.getD split false
   have hsplice := congrArg (fun p : PMF (List (List Bool)) => p.bind tail)
-    (ProbComp.eval_mapM_splice (fun b => (watersBitIBE P d ℓ n).encrypt keys.1 ident b)
+    (ProbComp.eval_mapM_splice (fun b => (watersBitIBE P cm d ℓ n).encrypt keys.1 ident b)
       (m₁.take split) bMid (m₀.drop (split + 1)))
   simp only [ProbComp.eval_bind, PMF.bind_bind, ProbComp.eval_pure, PMF.pure_bind] at hsplice
   conv_lhs => arg 2; ext front; rw [PMF.bind_comm]
@@ -988,24 +1019,25 @@ private theorem watersWordToBitTail_active_eq (P : PairingGroupFamily)
       Option.getD_some, List.take_add_one, Option.toList_some, List.append_assoc,
       List.singleton_append, watersBitIBE, tail]
 
-private theorem watersWordToBitTail_sub_eq_hybridTail_sub (P : PairingGroupFamily)
+private theorem watersWordToBitTail_sub_eq_hybridTail_sub (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool))
     (split n : ℕ) (keys : List Bool × List Bool)
     (out₁ : ((List Bool × List Bool × List Bool) × List Bool) × List (List Bool)) :
     (Game.succProbability (ProbComp.eval
-        (watersWordHybridTail P d ℓ maxLen adv split n keys out₁)) : ℝ) -
+        (watersWordHybridTail P cm d ℓ maxLen adv split n keys out₁)) : ℝ) -
       Game.succProbability (ProbComp.eval
-        (watersWordHybridTail P d ℓ maxLen adv (split + 1) n keys out₁)) =
+        (watersWordHybridTail P cm d ℓ maxLen adv (split + 1) n keys out₁)) =
       Game.succProbability (ProbComp.eval
-        (watersWordToBitTail P d ℓ maxLen adv false split n keys out₁)) -
+        (watersWordToBitTail P cm d ℓ maxLen adv false split n keys out₁)) -
       Game.succProbability (ProbComp.eval
-        (watersWordToBitTail P d ℓ maxLen adv true split n keys out₁)) := by
+        (watersWordToBitTail P cm d ℓ maxLen adv true split n keys out₁)) := by
   rcases out₁ with ⟨⟨⟨ident, m₀, m₁⟩, stateA⟩, log₁⟩
   by_cases hv : watersValidBoundedWord ℓ maxLen n keys.1 (ident, m₀) (ident, m₁) = true
   · by_cases hs : split < m₀.length
-    · rw [watersWordToBitTail_active_eq P d ℓ maxLen adv false split n keys ident m₀ m₁
+    · rw [watersWordToBitTail_active_eq P cm d ℓ maxLen adv false split n keys ident m₀ m₁
         stateA log₁ hv hs,
-        watersWordToBitTail_active_eq P d ℓ maxLen adv true split n keys ident m₀ m₁
+        watersWordToBitTail_active_eq P cm d ℓ maxLen adv true split n keys ident m₀ m₁
           stateA log₁ hv hs]
       rfl
     · have hv' := hv
@@ -1027,67 +1059,72 @@ private theorem watersWordToBitTail_sub_eq_hybridTail_sub (P : PairingGroupFamil
 /-- Coordinate-hybrid concrete reduction bounding `watersWordIBE` distinguishing advantage by
 `dyadicSize (maxLen n)` times the single-bit `watersBitIBE` advantage of `watersWordToBit`
 whenever stage-1 challenge messages stay within `maxLen n`. -/
-theorem advantage_watersWordIBE_le_watersBitIBE (P : PairingGroupFamily)
+theorem advantage_watersWordIBE_le_watersBitIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     (d : ℕ → P.G₀.Desc) (ℓ maxLen : ℕ → ℕ) (adv : Encryption.IBEAdversaryOf (List Bool)) (n : ℕ)
-    (hmax : ∀ keys ∈ (ProbComp.eval (watersSetup P d ℓ n)).support,
+    (hmax : ∀ keys ∈ (ProbComp.eval (watersSetup P.toPairingGroupFamily d ℓ n)).support,
       ∀ ident m₀ m₁ st log₁, (((ident, m₀, m₁), st), log₁) ∈
         (ProbOracleComp.runWith
-          (fun q s => ProbComp.eval (Encryption.ibeKeyOracle (watersWordIBE P d ℓ) n keys.2 q s))
+          (fun q s => ProbComp.eval
+            (Encryption.ibeKeyOracle (watersWordIBE P cm d ℓ) n keys.2 q s))
           (adv.choose n keys.1) []).support →
         m₀.length ≤ maxLen n) :
     Game.advantage
-        (ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P d ℓ)
+        (ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P cm d ℓ)
           adv.toPrivate false n))
-        (ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P d ℓ)
+        (ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P cm d ℓ)
           adv.toPrivate true n)) ≤
       (Probability.dyadicSize (maxLen n) : ℝ≥0) *
         Game.advantage
-          (ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P d ℓ)
-            (watersWordToBit P d ℓ maxLen adv).toPrivate false n))
-          (ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P d ℓ)
-            (watersWordToBit P d ℓ maxLen adv).toPrivate true n)) := by
+          (ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P cm d ℓ)
+            (watersWordToBit P.toPairingGroupFamily d ℓ maxLen adv).toPrivate false n))
+          (ProbComp.eval (Encryption.privateIBEGameOn (watersValid ℓ) (watersBitIBE P cm d ℓ)
+            (watersWordToBit P.toPairingGroupFamily d ℓ maxLen adv).toPrivate true n)) := by
   let : NeZero (Probability.dyadicSize (maxLen n)) := ⟨(Probability.dyadicSize_pos _).ne'⟩
   have hstep : ∀ i < maxLen n,
-      (Game.succProbability (ProbComp.eval (watersWordHybridGameOn P d ℓ maxLen adv i n)) : ℝ) -
+      (Game.succProbability (ProbComp.eval (watersWordHybridGameOn P cm d ℓ maxLen adv i n)) : ℝ) -
         Game.succProbability (ProbComp.eval
-          (watersWordHybridGameOn P d ℓ maxLen adv (i + 1) n)) =
-      1 * (Game.succProbability (ProbComp.eval (watersWordToBitAt P d ℓ maxLen adv false i n)) -
-        Game.succProbability (ProbComp.eval (watersWordToBitAt P d ℓ maxLen adv true i n))) := by
+          (watersWordHybridGameOn P cm d ℓ maxLen adv (i + 1) n)) =
+      1 * (Game.succProbability (ProbComp.eval (watersWordToBitAt P cm d ℓ maxLen adv false i n)) -
+        Game.succProbability (ProbComp.eval (watersWordToBitAt P cm d ℓ maxLen adv true i n))) := by
     intro i _
     simp only [watersWordHybridGameOn, watersWordToBitAt, ProbComp.eval_bind]
     exact Game.succProbability_bind_gap _ _ _ _ _ 1 fun p _ => by
-      rw [one_mul]; exact watersWordToBitTail_sub_eq_hybridTail_sub P d ℓ maxLen adv i n p.1 p.2
+      rw [one_mul]
+      exact watersWordToBitTail_sub_eq_hybridTail_sub P cm d ℓ maxLen adv i n p.1 p.2
   have hred := Game.succProbability_hybrid_reduction
-    (games := fun i => ProbComp.eval (watersWordHybridGameOn P d ℓ maxLen adv i n))
-    (game1 := fun i => ProbComp.eval (watersWordToBitAt P d ℓ maxLen adv false i n))
-    (game2 := fun i => ProbComp.eval (watersWordToBitAt P d ℓ maxLen adv true i n))
+    (games := fun i => ProbComp.eval (watersWordHybridGameOn P cm d ℓ maxLen adv i n))
+    (game1 := fun i => ProbComp.eval (watersWordToBitAt P cm d ℓ maxLen adv false i n))
+    (game2 := fun i => ProbComp.eval (watersWordToBitAt P cm d ℓ maxLen adv true i n))
     (maxLen n) (Probability.dyadicSize (maxLen n)) (Probability.lt_dyadicSize _).le 1 hstep
-  have h0 := eval_privateIBEGameOn_watersWordIBE_eq_hybrid P d ℓ maxLen adv false n hmax
-  have h1 := eval_privateIBEGameOn_watersWordIBE_eq_hybrid P d ℓ maxLen adv true n hmax
+  have h0 := eval_privateIBEGameOn_watersWordIBE_eq_hybrid P cm d ℓ maxLen adv false n hmax
+  have h1 := eval_privateIBEGameOn_watersWordIBE_eq_hybrid P cm d ℓ maxLen adv true n hmax
   simp only [Bool.false_eq_true, ↓reduceIte] at h0 h1
-  rw [← h0, ← h1, ← eval_privateIBEGameOn_watersWordToBit P d ℓ maxLen adv false n,
-    ← eval_privateIBEGameOn_watersWordToBit P d ℓ maxLen adv true n, mul_one] at hred
+  rw [← h0, ← h1, ← eval_privateIBEGameOn_watersWordToBit P cm d ℓ maxLen adv false n,
+    ← eval_privateIBEGameOn_watersWordToBit P cm d ℓ maxLen adv true n, mul_one] at hred
   rw [← NNReal.coe_le_coe, Game.coe_advantage, hred, abs_mul, abs_of_nonneg (Nat.cast_nonneg _),
     ← Game.coe_advantage]
   exact_mod_cast le_rfl
 
 /-- **Adaptive-ID IND-ID-CPA security of `watersWordIBE`** under `P.DecisionBDH` (unregistered
-development step toward Waters, EUROCRYPT 2005 and Bellare–Ristenpart, EUROCRYPT 2009; primary-
+development step toward Waters, EUROCRYPT 2005 and Bellare-Ristenpart, EUROCRYPT 2009; primary-
 source locator verification and registration tracked in `#5293`). Reduces bitwise arbitrary-word
 IND-ID-CPA to `ibeSemanticOn_watersBitIBE` by a coordinate hybrid over `maxLen n`. -/
-theorem DecisionBDH.ibeSemanticOn_watersWordIBE (P : PairingGroupFamily)
+theorem DecisionBDH.ibeSemanticOn_watersWordIBE (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ}
-    (hDBDH : P.DecisionBDH fun n => PMF.pure (d n))
+    (hDBDH : P.toPairingGroupFamily.DecisionBDH fun n => PMF.pure (d n))
     (hd : ComputableInPolyTime d encUnary P.G₀.encDesc)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary) :
-    Encryption.IBESemanticOn (watersValidWord ℓ) encBits (watersWordIBE P d ℓ) :=
-  ibeSemanticOn_of_advantage_le (DecisionBDH.ibeSemanticOn_watersBitIBE P hDBDH hd hℓ)
+    Encryption.IBESemanticOn (watersValidWord ℓ) encBits (watersWordIBE P cm d ℓ) :=
+  ibeSemanticOn_of_advantage_le (DecisionBDH.ibeSemanticOn_watersBitIBE P cm hDBDH hd hℓ)
     fun adv hadv => by
-      obtain ⟨maxLen, hmax_cpt, hmax_pb, hmax⟩ := exists_watersWord_maxLen P hd hℓ hadv
-      exact ⟨watersWordToBit P d ℓ maxLen adv, fun n => Probability.dyadicSize (maxLen n),
-        isPPT_watersWordToBit P hd hℓ hmax_cpt hadv,
+      obtain ⟨maxLen, hmax_cpt, hmax_pb, hmax⟩ := exists_watersWord_maxLen P cm hd hℓ hadv
+      exact ⟨watersWordToBit P.toPairingGroupFamily d ℓ maxLen adv,
+        fun n => Probability.dyadicSize (maxLen n),
+        isPPT_watersWordToBit P.toPairingGroupFamily hd hℓ hmax_cpt hadv,
         Probability.dyadicSize_polynomiallyBounded.comp hmax_pb,
-        fun n => advantage_watersWordIBE_le_watersBitIBE P d ℓ maxLen adv n (hmax n)⟩
+        fun n => advantage_watersWordIBE_le_watersBitIBE P cm d ℓ maxLen adv n (hmax n)⟩
 
 end PairingGroupFamily
 

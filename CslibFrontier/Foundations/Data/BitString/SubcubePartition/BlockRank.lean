@@ -63,7 +63,7 @@ private theorem mass_eq_zero_of_mem_blockMoments (h : IsPartition P)
 private theorem mass_mul_eq_zero_of_disjoint (h : IsPartition P)
     (hd : Disjoint B C) (hf : f ∈ blockMoments P B) (hg : g ∈ blockMoments P C) :
     mass P U (f * g) = 0 := by
-  refine Submodule.span_induction₂ (p := fun x y _ _ => mass P U (x * y) = 0)
+  refine Submodule.span_induction₂ (motive := fun x y _ _ => mass P U (x * y) = 0)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ hf hg
   · rintro _ _ ⟨s, hs, hn, rfl⟩ ⟨t, ht, _, rfl⟩
     classical

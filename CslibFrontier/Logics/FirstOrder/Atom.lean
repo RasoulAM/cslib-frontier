@@ -11,8 +11,6 @@ public import CslibFrontier.Init
 public import Mathlib.ModelTheory.Basic
 public import Mathlib.ModelTheory.Semantics
 import Mathlib.Basic.Finite.Sigma
-import Mathlib.Data.Fintype.Pi
-import Mathlib.Data.Fintype.Sigma
 
 /-!
 # Atomic facts and finite models for relational first-order languages
@@ -30,6 +28,7 @@ truth assignment `x : Atom L n → Bool`, the extraction `atomsOf e` of atomic f
 * `Cslib.Logic.FO.Atom`: the atomic facts of a structure for `L` on `Fin n`.
 * `Cslib.Logic.FO.Model`: the universe `Fin n` with the structure whose true atomic facts are
   given by a truth assignment.
+* `Cslib.Logic.FO.atomStructure`: that same structure directly on `Fin n`.
 * `Cslib.Logic.FO.atomsOf`: the truth table of atomic facts on `Fin n` under an equivalence
   from `M`.
 * `Cslib.Logic.FO.equivModel`: the first-order isomorphism between `M` and `Model (atomsOf e)`.
@@ -68,6 +67,11 @@ instance (x : Atom L n → Bool) : L.Structure (Model x) where
   funMap f := isEmptyElim f
   RelMap {l} R t := x ⟨⟨l, R⟩, t⟩ = true
 
+/-- The structure on `Fin n` whose true atomic facts are those given by `y`: the structure of
+`Cslib.Logic.FO.Model y`. -/
+abbrev atomStructure (y : Atom L n → Bool) : L.Structure (Fin n) :=
+  inferInstanceAs (L.Structure (Model y))
+
 /-- There are finitely many atomic facts on `Fin n` when `L` has finitely many relation symbols. -/
 instance [Fintype (Σ l, L.Relations l)] : Fintype (Atom L n) :=
   inferInstanceAs (Fintype (Σ R : Σ l, L.Relations l, Fin R.1 → Fin n))
@@ -82,6 +86,12 @@ open Classical in
 /-- The atomic facts of a structure on `M`, read through an enumeration `e` of `M` by `Fin n`. -/
 noncomputable def atomsOf (e : M ≃ Fin n) : Atom L n → Bool :=
   fun ⟨⟨_, R⟩, t⟩ => decide (Structure.RelMap R (e.symm ∘ t))
+
+/-- Reading back a truth table with the original numbering recovers every bit. -/
+@[simp] theorem atomsOf_atomStructure (y : Atom L n → Bool) :
+    (letI := atomStructure y; atomsOf (L := L) (Equiv.refl (Fin n))) = y := by
+  funext a
+  exact Bool.decide_eq_true
 
 /-- An enumeration of `M` is an isomorphism onto the structure with the atomic facts of `M`. -/
 def equivModel (e : M ≃ Fin n) : M ≃[L] Model (atomsOf (L := L) e) where

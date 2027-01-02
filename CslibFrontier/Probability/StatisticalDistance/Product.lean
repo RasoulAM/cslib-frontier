@@ -123,14 +123,14 @@ theorem CloseTo.piFin_sum :
 
 /-- Statistical closeness of `PMF.piFin`: if each coordinate `p j` is `δ`-close to `q j`, then
 `PMF.piFin p` is `(k * δ)`-close to `PMF.piFin q`, without finiteness assumptions on `α`. -/
-theorem CloseTo.piFin {α : Type} {k : ℕ} {p q : Fin k → PMF α} {δ : ℝ≥0∞}
+theorem CloseTo.piFin {α : Type*} {k : ℕ} {p q : Fin k → PMF α} {δ : ℝ≥0∞}
     (h : ∀ j, CloseTo (p j) (q j) δ) : CloseTo (PMF.piFin p) (PMF.piFin q) (k * δ) := by
   simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using
     CloseTo.piFin_sum (δ := fun _ => δ) h
 
 /-- `k` independent draws from `ε`-close distributions are `(k * ε)`-close, without finiteness
 assumptions on the sample space. -/
-theorem CloseTo.iid {α : Type} {μ ν : PMF α} {ε : ℝ≥0∞} (h : CloseTo μ ν ε) (k : ℕ) :
+theorem CloseTo.iid {α : Type*} {μ ν : PMF α} {ε : ℝ≥0∞} (h : CloseTo μ ν ε) (k : ℕ) :
     CloseTo (PMF.iid μ k) (PMF.iid ν k) (k * ε) := by
   rw [← PMF.piFin_const, ← PMF.piFin_const]
   exact CloseTo.piFin fun _ => h

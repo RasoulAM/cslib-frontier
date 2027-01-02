@@ -1210,9 +1210,9 @@ theorem eckPreChallenger_couple_lazy (F : DecodablePrimeOrderGroupFamily) (n : �
         all_goals repeat (split_ifs <;> simp only [*, Bool.false_eq_true, ↓reduceIte] at *)
         all_goals refine eckStep_couple_pure ?_
         all_goals first
-          | exact Or.inr ⟨⟨hinvS ((PMF.support_pure _).symm ▸ Set.mem_singleton _),
+          | exact Or.inr ⟨⟨hinvS ((PMF.support_pure _).symm ▸ Set.mem_singleton_self _),
               by simp_all [eckDeadFlag, c0]⟩, rfl⟩
-          | refine Or.inl ⟨?_, ?_, hinvS ((PMF.support_pure _).symm ▸ Set.mem_singleton _)⟩
+          | refine Or.inl ⟨?_, ?_, hinvS ((PMF.support_pure _).symm ▸ Set.mem_singleton_self _)⟩
             all_goals simp_all [eckMaskState, eckStripKeys, c0, ex])
     prog {} {} ⟨by simp [eckMaskState], by constructor <;> simp⟩
 

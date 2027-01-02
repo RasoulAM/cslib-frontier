@@ -10,7 +10,9 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.PH
 public import CslibFrontier.Computability.Complexity.Classes.ParityP
 public import CslibFrontier.Computability.Complexity.Classes.Toda.Isolation
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Combinators
+import CslibFrontier.Computability.Probabilistic.AffineHash
 import CslibFrontier.Tactic.PolyTime
 import Cslib.Foundations.Data.Polynomial.Monotone
 
@@ -72,7 +74,7 @@ pair of instance and random string.
 
 namespace Cslib.Complexity
 
-open Finset Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
+open Finset BitString.LinearHash Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
 
 namespace Toda
 
@@ -168,7 +170,8 @@ theorem IsRandomParityRep.not {ℓ e ρ ζ : Polynomial ℕ} {W : α × List Boo
 `level` with seed `seed`, and `W` accepts `u ++ w ++ r ++ z`. -/
 def trialVerifier (W : α × List Bool → Bool) (a : α) (u r : List Bool) (M level : ℕ)
     (seed block : List Bool) : Bool :=
-  hashesToZero level seed (block.take M) && W (a, u ++ block.take M ++ r ++ block.drop M)
+  let w := block.take M
+  hashZero level w.length seed w && W (a, u ++ w ++ r ++ block.drop M)
 
 /-- All trials: the `j`-th of the `T` rows of `M + Z + 1` bits of `y` is accepted by `succTest`
 of the `j`-th trial, at level `j % (M + 3)`, with the `j`-th seed of `B` bits. -/
@@ -239,14 +242,15 @@ after `u ++ w ++ r`. -/
 private theorem acceptCount_trialVerifier (W : α × List Bool → Bool) (a : α) (u r seed : List Bool)
     (M Z level : ℕ) :
     acceptCount (fun x => trialVerifier W a u r M level seed x.2) a (M + Z) =
-      ∑ x : Fin M → Bool with hashesToZero level seed (List.ofFn x) = true,
+      ∑ x : Fin M → Bool with hashZero level M seed (List.ofFn x) = true,
         acceptCount (fun y => W (y.1, u ++ List.ofFn x ++ r ++ y.2)) a Z := by
   classical
   rw [acceptCount_add, Finset.sum_filter]
   refine Finset.sum_congr rfl fun x _ => ?_
   have htrial (w : List Bool) : trialVerifier W a u r M level seed (List.ofFn x ++ w) =
-      (hashesToZero level seed (List.ofFn x) && W (a, u ++ List.ofFn x ++ r ++ w)) := by
-    rw [trialVerifier, List.take_left' List.length_ofFn, List.drop_left' List.length_ofFn]
+      (hashZero level M seed (List.ofFn x) && W (a, u ++ List.ofFn x ++ r ++ w)) := by
+    simp only [trialVerifier, List.take_left' List.length_ofFn, List.drop_left' List.length_ofFn,
+      List.length_ofFn]
   split_ifs with hx
   · exact acceptCount_congr (fun w => by rw [htrial, hx, Bool.true_and]) _
   · simp [acceptCount, htrial, hx]
@@ -255,7 +259,7 @@ private theorem acceptCount_trialVerifier (W : α × List Bool → Bool) (a : α
 private theorem acceptCount_trialsVerifier (W : α × List Bool → Bool) (a : α) (u r : List Bool)
     (M Z T B : ℕ) (σ : Fin (T * B) → Bool) :
     acceptCount (fun x => trialsVerifier W a u r (List.ofFn σ) M Z T B x.2) a (T * (M + Z + 1)) =
-      ∏ j : Fin T, (∑ x : Fin M → Bool with hashesToZero (j % (M + 3))
+      ∏ j : Fin T, (∑ x : Fin M → Bool with hashZero (j % (M + 3)) M
         (List.ofFn (BitString.blocksEquiv σ j)) (List.ofFn x) = true,
           acceptCount (fun y => W (y.1, u ++ List.ofFn x ++ r ++ y.2)) a Z + 1) := by
   change (univ.filter fun w : Fin (T * (M + Z + 1)) → Bool =>
@@ -296,7 +300,7 @@ private theorem acceptCount_existsVerifier (ℓ m ρ ζ e : Polynomial ℕ) (W :
     acceptCount (fun x => existsVerifier enc ℓ m ρ ζ e W
       (x.1, u ++ List.ofFn (Fin.append r σ) ++ x.2)) a (T * (M + Z + 1) + 1) =
     1 + ∏ j : Fin T, (1 + ∑ x : Fin M → Bool with
-      hashesToZero (j % (M + 3)) (List.ofFn (BitString.blocksEquiv σ j)) (List.ofFn x) = true,
+      hashZero (j % (M + 3)) M (List.ofFn (BitString.blocksEquiv σ j)) (List.ofFn x) = true,
       acceptCount (fun y => W (y.1, u ++ List.ofFn x ++ List.ofFn r ++ y.2)) a Z) := by
   subst hM hR hZ hT hB
   -- the count of witnesses for the inner random string `r` and the seeds `σ`

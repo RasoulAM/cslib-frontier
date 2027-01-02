@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.StableInfluence
 public import Mathlib.Analysis.Complex.Exponential
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Foundations.BooleanAnalysis.Concentration
+import CslibFrontier.Foundations.BooleanAnalysis.NoiseSensitivity
 import CslibFrontier.Foundations.BooleanAnalysis.NoiseSensitivityInfluence
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Calculus.Deriv.Add
@@ -40,8 +41,9 @@ of linear and polynomial threshold functions.
    `(d/dδ) NS_δ[f] ≤ 8 / √δ` for `0 < δ ≤ 1 / 2` (`BitString.IsPTF.deriv_noiseSensitivity_le`).
 
 2. **Necessity of total influence bounds for PTF noise sensitivity (Exercise 5.40).** For every
-   Boolean function `f` on any finite cube of `n` bits, concavity of `m ↦ 1 - (1 - 2 / n) ^ m`
-   implies `I[f] ≤ (2 / (1 - e⁻²)) n NS_{1 / n}[f] ≤ 3 n NS_{1 / n}[f]`
+   Boolean function `f` on any finite cube of `n` bits,
+   `BitString.mul_averageInfluence_le_noiseSensitivity` gives
+   `I[f] ≤ (2 / (1 - e⁻²)) n NS_{1 / n}[f] ≤ 3 n NS_{1 / n}[f]`
    (`BitString.totalInfluence_le_mul_noiseSensitivity_inv`,
    `BitString.totalInfluence_le_three_mul_card_mul_noiseSensitivity_inv`). Pairing this converse
    with Theorem 5.35 (`noiseSensitivity_le_div_of_comp_add_comp_mem`) shows that any class `B`
@@ -280,25 +282,6 @@ private theorem noiseSensitivity_of_card_eq_one (hcard : Fintype.card ι = 1) (�
   · simp only [h, pow_one, Nat.cast_one, one_mul]
     ring
 
-/-- Concavity inequality `m (1 - r ^ n) ≤ n (1 - r ^ m)` for `0 ≤ r ≤ 1` and `m ≤ n`. -/
-private theorem mul_one_sub_pow_le {r : ℝ} (hr0 : 0 ≤ r) (hr1 : r ≤ 1) {m n : ℕ} (hmn : m ≤ n) :
-    (m : ℝ) * (1 - r ^ n) ≤ (n : ℝ) * (1 - r ^ m) := by
-  have hup : ∑ j ∈ Ico m n, r ^ j ≤ ((n - m : ℕ) : ℝ) * r ^ m := by
-    simpa only [sum_const, Nat.card_Ico, nsmul_eq_mul] using
-      sum_le_sum fun j hj => pow_le_pow_of_le_one hr0 hr1 (mem_Ico.1 hj).1
-  have hlo : (m : ℝ) * r ^ m ≤ ∑ j ∈ range m, r ^ j := by
-    simpa only [sum_const, card_range, nsmul_eq_mul] using
-      sum_le_sum fun j hj => pow_le_pow_of_le_one hr0 hr1 (mem_range.1 hj).le
-  have hm1 := mul_le_mul_of_nonneg_left hup (Nat.cast_nonneg (α := ℝ) m)
-  have hm2 := mul_le_mul_of_nonneg_left hlo (Nat.cast_nonneg (α := ℝ) (n - m))
-  rw [Nat.cast_sub hmn] at hm1 hm2
-  have hsum : (m : ℝ) * ∑ j ∈ range n, r ^ j ≤ (n : ℝ) * ∑ j ∈ range m, r ^ j := by
-    rw [← sum_range_add_sum_Ico _ hmn]
-    linarith
-  have hg (k : ℕ) : (∑ j ∈ range k, r ^ j) * (1 - r) = 1 - r ^ k := by
-    linarith [geom_sum_mul_neg r k]
-  simpa only [mul_assoc, hg] using mul_le_mul_of_nonneg_right hsum (sub_nonneg.2 hr1)
-
 /-- **Quantitative converse (sharp constant)** [O'Donnell, Exercise 5.40][ODonnell2014]: for every
 Boolean function `f` on any finite cube of `n` bits,
 `I[f] ≤ (2 / (1 - e⁻²)) n NS_{1 / n}[f]`. -/
@@ -307,41 +290,21 @@ theorem totalInfluence_le_mul_noiseSensitivity_inv (f : (ι → Bool) → Bool) 
       2 / (1 - Real.exp (-2)) * (Fintype.card ι : ℝ) *
         noiseSensitivity (Fintype.card ι : ℝ)⁻¹ f := by
   have h1e_pos : 0 < 1 - Real.exp (-2) := by linarith [Real.exp_neg_two_le_one_third]
-  rcases hn : Fintype.card ι with _ | _ | n
+  rcases hn : Fintype.card ι with _ | n
   · have : IsEmpty ι := Fintype.card_eq_zero_iff.mp hn
     simp [totalInfluence]
-  · rw [Nat.cast_one, inv_one, mul_one, noiseSensitivity_of_card_eq_one hn, one_mul]
-    have hge1 : (1 : ℝ) ≤ 2 / (1 - Real.exp (-2)) := by
-      rw [one_le_div h1e_pos]
-      linarith [Real.exp_pos (-2 : ℝ)]
-    exact le_mul_of_one_le_left (totalInfluence_nonneg _) hge1
-  · set m := n + 2
-    have hm_pos : (0 : ℝ) < m := by positivity
-    set r := 1 - 2 * (m : ℝ)⁻¹
-    have h2_inv : 2 * (m : ℝ)⁻¹ ≤ 1 := by
-      rw [← div_eq_mul_inv, div_le_one hm_pos]
-      exact_mod_cast Nat.le_add_left 2 n
-    have hr0 : 0 ≤ r := by linarith
-    have hr1 : r ≤ 1 := by
-      have : 0 ≤ 2 * (m : ℝ)⁻¹ := by positivity
-      linarith
-    have hexp : r ^ m ≤ Real.exp (-2) := by
-      have hmul2 : (m : ℝ) * (2 * (m : ℝ)⁻¹) = 2 := by field_simp
-      simpa [r, hmul2] using Real.one_sub_pow_le_exp h2_inv (le_of_eq hmul2.symm)
-    rw [show 2 / (1 - Real.exp (-2)) * (m : ℝ) * noiseSensitivity (m : ℝ)⁻¹ f =
-        (2 * (m : ℝ) * noiseSensitivity (m : ℝ)⁻¹ f) / (1 - Real.exp (-2)) by ring,
-      le_div_iff₀ h1e_pos, totalInfluence_eq_sum_card_mul_fourierCoeff_sq, noiseSensitivity_eq_sum,
-      sum_mul, mul_sum]
-    refine sum_le_sum fun S _ => ?_
-    have hcard_mul : (#S : ℝ) * (1 - Real.exp (-2)) ≤ (m : ℝ) * (1 - r ^ #S) :=
-      (mul_le_mul_of_nonneg_left (sub_le_sub_left hexp 1) (Nat.cast_nonneg _)).trans
-        (mul_one_sub_pow_le hr0 hr1 (hn ▸ card_le_univ S))
-    calc (#S : ℝ) * fourierCoeff (fun x => signVal (f x)) S ^ 2 * (1 - Real.exp (-2))
-        = (#S : ℝ) * (1 - Real.exp (-2)) * fourierCoeff (fun x => signVal (f x)) S ^ 2 := by ring
-      _ ≤ (m : ℝ) * (1 - r ^ #S) * fourierCoeff (fun x => signVal (f x)) S ^ 2 :=
-          mul_le_mul_of_nonneg_right hcard_mul (sq_nonneg _)
-      _ = 2 * (m : ℝ) * ((1 - (1 - 2 * (m : ℝ)⁻¹) ^ #S) / 2 *
-            fourierCoeff (fun x => signVal (f x)) S ^ 2) := by ring
+  · have hmul := mul_averageInfluence_le_noiseSensitivity f
+    rw [averageInfluence_apply, one_div] at hmul
+    have hcard_pos : (0 : ℝ) < Fintype.card ι := by rw [hn]; positivity
+    have h1 := mul_le_mul_of_nonneg_left hmul
+      (by positivity : (0 : ℝ) ≤ 2 / (1 - Real.exp (-2)) * Fintype.card ι)
+    have hne1 : 1 - Real.exp (-2) ≠ 0 := h1e_pos.ne'
+    have hne2 : (Fintype.card ι : ℝ) ≠ 0 := hcard_pos.ne'
+    have hlhs : 2 / (1 - Real.exp (-2)) * (Fintype.card ι : ℝ) *
+        ((1 - Real.exp (-2)) / 2 * (totalInfluence (fun x => signVal (f x)) / Fintype.card ι)) =
+        totalInfluence (fun x => signVal (f x)) := by field_simp
+    rw [hlhs, hn] at h1
+    exact h1
 
 /-- **Quantitative converse (clean constant `3`)** [O'Donnell, Exercise 5.40][ODonnell2014]: for
 every Boolean function `f` on any finite cube of `n` bits, `I[f] ≤ 3 n NS_{1 / n}[f]`. -/

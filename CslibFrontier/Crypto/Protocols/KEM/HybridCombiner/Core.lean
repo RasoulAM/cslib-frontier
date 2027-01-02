@@ -21,16 +21,19 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Hybrid KEM combiners: byte framing, typed IND-CCA, binding, and attacks
 
-This module provides the typed core of hybrid KEM combiners (QSF / `draft-irtf-cfrg-hybrid-kems`,
-locator not verified; and X-Wing / `draft-connolly-cfrg-xwing-kem`, Section 5.1, locator not
-verified) for `Cslib.Crypto.KEM` and downstream hybrid protocol integrations (tracking issue
-`#18078`, with follow-ups tracked in `#18317`):
+This module provides the typed core of hybrid KEM combiners (universal two-KEM combiners
+corresponding to `UniversalCombiner` / `UK` of [ConnollyBarnesGrubbs2026]
+`draft-irtf-cfrg-hybrid-kems`, Sections 5.1.3 and 5.4, in the Giacon-Heuer-Poettering PKC 2018
+lineage, named `QSF*` for legacy reasons; and X-Wing from `draft-connolly-cfrg-xwing-kem-05` or
+later, Section 5.3, locator not verified) for `Cslib.Crypto.KEM` and downstream hybrid protocol
+integrations (tracking issue `#18078`, with follow-ups tracked in `#18317`):
 
 * **Domain records and byte framing**: `HybridPublicKey`, `HybridSecretKey`, `HybridCiphertext`,
   `QSFInput`, `XWingInput`, `BindKCTClaim`, `MalBindKClaim`, `KeyRecoveryChallenge`; the exact
   6-byte X-Wing label `xWingLabel = [0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c]` (`\.//^\`); fixed-width
-  X-Wing byte encoding `encodeXWingBytes` (134 bytes for standard 32-byte fields); and prefix-free
-  4-byte `i2osp`-framed variable-length QSF byte encoding `encodeQSFBytes`, each proved injective.
+  X-Wing byte encoding `encodeXWingBytes` (134 bytes for standard 32-byte fields); and
+  library-defined 4-byte `i2osp`-framed variable-length byte encoding `encodeQSFBytes` of
+  `QSFInput`, each proved injective.
 * **Typed KEM security games**: post-challenge-only single-challenge IND-CCA (`ccaDecapsOracle`,
   `ccaExperiment`, with no pre-challenge decapsulation phase, explicit challenge-ciphertext
   rejection, and zero-query specialization `eval_ccaExperiment_sample` to `KEM.cpaExperiment`),
@@ -63,11 +66,19 @@ oracle-PPT post-challenge IND-CCA security theorems.
   Transformation*][HofheinzHoevelmannsKiltz2017], Section 2.2 (locator not verified).
 * [NIST, *Module-Lattice-Based Key-Encapsulation Mechanism Standard*][NISTFIPS203], Section 6
   (locator not verified).
-* C. Cremers, A. Dax, N. Medinger, *Keeping Up with the KEMs* (USENIX Security 2024, locator not
-  verified); M. Barbosa, D. Connolly, J. D. Duarte, A. Kaiser, P. Schwabe, K. Varner,
-  B. Westerbaan, `draft-connolly-cfrg-xwing-kem` (Section 5.1, locator not verified);
-  D. Connolly, S. Fluhrer, M. Ounsworth, `draft-irtf-cfrg-hybrid-kems` (QSF combiner, locator not
-  verified). Independent primary-source verification is tracked in `#18317`.
+* F. Giacon, F. Heuer, B. Poettering, *KEM Combiners* (PKC 2018, locator not verified);
+  C. Cremers, A. Dax, N. Medinger, *Keeping Up with the KEMs* (USENIX Security 2024, locator not
+  verified).
+* M. Barbosa, D. Connolly, J. D. Duarte, A. Kaiser, P. Schwabe, K. Varner, B. Westerbaan,
+  *X-Wing: The Hybrid KEM You've Been Looking For* (IACR ePrint 2024/039, locator not verified;
+  defines the `ct_PQ`/`pk_PQ`-omitting, `C2PRI`-based QSF KEM + nominal-group framework underlying
+  X-Wing / `CG`, distinct from the 7-field universal combiner here).
+* D. Connolly, P. Schwabe, B. Westerbaan, `draft-connolly-cfrg-xwing-kem` (`-05` or later,
+  Section 5.3, "Combiner", locator not verified).
+* [D. Connolly, R. Barnes, P. Grubbs, *Hybrid PQ/T Key Encapsulation
+  Mechanisms*][ConnollyBarnesGrubbs2026] (`draft-irtf-cfrg-hybrid-kems`, Sections 5.1.3 and 5.4,
+  `UniversalCombiner` / `UK` and `UG`/`CG`/`CK` frameworks). Independent primary-source
+  verification for unverified entries is tracked in `#18317`.
 -/
 
 @[expose] public section
@@ -107,7 +118,11 @@ structure HybridSecretKey (SK₁ SK₂ PK₁ PK₂ : Type) where
   trad : CT₂
   deriving DecidableEq, Repr
 
-/-- Full input record to a generic QSF (`draft-irtf-cfrg-hybrid-kems`) hybrid KEM combiner. -/
+/-- Full 7-field input record for a universal two-KEM combiner corresponding to
+`UniversalCombiner` / `UK` ([ConnollyBarnesGrubbs2026], Sections 5.1.3 and 5.4,
+`draft-irtf-cfrg-hybrid-kems`, in the Giacon-Heuer-Poettering PKC 2018 lineage). Despite the
+legacy `QSFInput` name, this record binds both `ctPQ` and `pkPQ` and does not model the
+`ct_PQ`/`pk_PQ`-omitting, `C2PRI`-based QSF framework of Barbosa et al. (IACR ePrint 2024/039). -/
 structure QSFInput (SS₁ SS₂ CT₁ CT₂ PK₁ PK₂ L : Type) where
   /-- Post-quantum shared secret. -/
   ssPQ : SS₁
@@ -125,7 +140,8 @@ structure QSFInput (SS₁ SS₂ CT₁ CT₂ PK₁ PK₂ L : Type) where
   label : L
   deriving DecidableEq, Repr
 
-/-- Input record to the X-Wing combiner (`draft-connolly-cfrg-xwing-kem`, Section 5.1). -/
+/-- Input record to the X-Wing combiner (`draft-connolly-cfrg-xwing-kem-05` or later,
+Section 5.3, "Combiner", locator not verified). -/
 structure XWingInput (SS₁ SS₂ CT₂ PK₂ : Type) where
   /-- Post-quantum (ML-KEM) shared secret `ss_M`. -/
   ssPQ : SS₁
@@ -166,7 +182,7 @@ structure KeyRecoveryChallenge (PK CT : Type) where
   deriving DecidableEq, Repr
 
 /-- Exact 6-byte X-Wing domain-separation label `\.//^\` (`0x5c 0x2e 0x2f 0x2f 0x5e 0x5c`) from
-`draft-connolly-cfrg-xwing-kem`, Section 5.1. -/
+`draft-connolly-cfrg-xwing-kem-05` or later, Section 5.3 ("Combiner", locator not verified). -/
 def xWingLabel : List Byte := [0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c]
 
 /-- `xWingLabel` has exact length `6` bytes. -/
@@ -180,7 +196,7 @@ def xWingLabelBits : List Bool := bytesToBitsBE xWingLabel
   simp only [xWingLabelBits, length_bytesToBitsBE, length_xWingLabel]
 
 /-- Fixed-width X-Wing combiner input encoding `ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ XWingLabel`
-(`draft-connolly-cfrg-xwing-kem`, Section 5.1). -/
+(`draft-connolly-cfrg-xwing-kem-05` or later, Section 5.3, "Combiner", locator not verified). -/
 def encodeXWingBytes (inp : XWingInput (List Byte) (List Byte) (List Byte) (List Byte)) :
     List Byte :=
   inp.ssPQ ++ inp.ssTrad ++ inp.ctTrad ++ inp.pkTrad ++ xWingLabel
@@ -215,8 +231,10 @@ theorem encodeXWingBytes_injective
       subst hss1 hss2 hct hpk
       rfl
 
-/-- Variable-length prefix-free QSF byte framing (`draft-irtf-cfrg-hybrid-kems`) using 4-byte
-`i2osp` length prefixes on the six leading fields followed by the domain-separation label. -/
+/-- Library-defined variable-length prefix-free byte encoding of `QSFInput` using 4-byte `i2osp`
+length prefixes on the six leading fields followed by the domain-separation label (distinct from
+the unprefixed fixed-length `encodeUniversalBytes` of [ConnollyBarnesGrubbs2026], Sections 5.1.3
+and 6.5.2, in `CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Framing`). -/
 def encodeQSFBytes
     (inp : QSFInput (List Byte) (List Byte) (List Byte) (List Byte) (List Byte) (List Byte)
       (List Byte)) : Option (List Byte) :=
@@ -374,8 +392,13 @@ section TypedCombiners
 
 variable {PK₁ SK₁ CT₁ K₁ PK₂ SK₂ CT₂ K₂ L K : Type}
 
-/-- Generic QSF (`draft-irtf-cfrg-hybrid-kems`) hybrid KEM combining `kemPQ` and `kemTrad` through
-`combine : QSFInput K₁ K₂ CT₁ CT₂ PK₁ PK₂ L → K` with label `label`. -/
+/-- Universal two-KEM hybrid combiner corresponding to `UniversalCombiner` / `UK`
+([ConnollyBarnesGrubbs2026], Sections 5.1.3 and 5.4, `draft-irtf-cfrg-hybrid-kems`, in the
+Giacon-Heuer-Poettering PKC 2018 lineage), combining `kemPQ` and `kemTrad` through
+`combine : QSFInput K₁ K₂ CT₁ CT₂ PK₁ PK₂ L → K` with label `label`. Despite the legacy
+`qsfHybridKEM` name, this 7-field construction binds both `ctPQ` and `pkPQ` and does not model
+the `ct_PQ`/`pk_PQ`-omitting, `C2PRI`-based QSF framework of Barbosa et al. (IACR ePrint
+2024/039). -/
 def qsfHybridKEM (kemPQ : KEM PK₁ SK₁ CT₁ K₁) (kemTrad : KEM PK₂ SK₂ CT₂ K₂)
     (combine : QSFInput K₁ K₂ CT₁ CT₂ PK₁ PK₂ L → K) (label : L) :
     KEM (HybridPublicKey PK₁ PK₂) (HybridSecretKey SK₁ SK₂ PK₁ PK₂)
@@ -405,8 +428,9 @@ private theorem qsfHybridKEM_decaps_eq_some_iff {kemPQ : KEM PK₁ SK₁ CT₁ K
   simp only [qsfHybridKEM]
   cases kemPQ.decaps sk.skPQ ct.pq <;> cases kemTrad.decaps sk.skTrad ct.trad <;> grind
 
-/-- X-Wing hybrid KEM combiner (`draft-connolly-cfrg-xwing-kem`, Section 5.1) as the specialization
-of `qsfHybridKEM` dropping `ctPQ` and `pkPQ` with domain label `xWingLabel`. -/
+/-- X-Wing hybrid KEM combiner (`draft-connolly-cfrg-xwing-kem-05` or later, Section 5.3,
+"Combiner", locator not verified) as the specialization of `qsfHybridKEM` dropping `ctPQ` and
+`pkPQ` with domain label `xWingLabel`. -/
 def xWingHybridKEM (kemPQ : KEM PK₁ SK₁ CT₁ K₁) (kemTrad : KEM PK₂ SK₂ CT₂ K₂)
     (combine : XWingInput K₁ K₂ CT₂ PK₂ → K) :
     KEM (HybridPublicKey PK₁ PK₂) (HybridSecretKey SK₁ SK₂ PK₁ PK₂)

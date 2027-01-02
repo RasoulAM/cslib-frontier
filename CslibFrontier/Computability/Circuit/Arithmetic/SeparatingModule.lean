@@ -575,12 +575,12 @@ theorem isSeparatingModule_discTestPoly [Nontrivial K] :
     rw [evalTestAlg, smul_eq_C_mul, map_mul, discTestPoly, hL_eq, sq]
     simp only [map_sub, map_pow, map_mul, aeval_X, hc.1, hc.2.1, hc.2.2, map_ofNat]
     ring
-  · refine ⟨X 0 * X 1, Set.mem_singleton _, fun hvan => one_ne_zero (α := K) ?_⟩
+  · refine ⟨X 0 * X 1, Set.mem_singleton_self _, fun hvan => one_ne_zero (α := K) ?_⟩
     have hc := coeff_mul_linear (1 : K) 0 0 1
     simp only [exp20, exp11, exp02, C_1, one_mul, C_0, zero_mul, add_zero, zero_add] at hc
     simpa only [evalTest, discTestPoly, map_sub, map_pow, map_mul, eval_C, eval_X,
       hc.1, hc.2.1, hc.2.2, one_pow, mul_zero, sub_zero] using
-      hvan (discTestPoly K) (Submodule.subset_span (Set.mem_singleton _))
+      hvan (discTestPoly K) (Submodule.subset_span (Set.mem_singleton_self _))
 
 /-- Over every nontrivial commutative ring `K` (including characteristic `2`), `X 0 * X 1` is not a
 border square of any homogeneous linear form. -/
