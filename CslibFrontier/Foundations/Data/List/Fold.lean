@@ -23,6 +23,8 @@ public import Mathlib.Data.List.Basic
 * `List.foldl_or_eq`, `List.foldl_min_add_eq`: folding a disjunction is `List.any`, and folding a
   sum capped at `cap` caps the sum.
 * `List.foldl_append_singleton_eq_append_map`: appending mapped elements to an initial prefix.
+* `Cslib.ForMathlib.List.apply_take_of_append_singleton`: step-appending list maps commute with
+  `List.take` up to the initial offset `(f []).length`.
 
 ## References
 
@@ -123,3 +125,31 @@ theorem List.foldl_add_one {α : Type*} (l : List α) (m : ℕ) :
   | cons _ t ih =>
     simp only [List.foldl_cons, ih, List.length_cons]
     omega
+
+namespace Cslib.ForMathlib.List
+
+/-- Any list map that appends one element per input element commutes with `List.take` up to the
+initial offset `(f []).length`. -/
+theorem apply_take_of_append_singleton {α β : Type*} (f : List α → List β)
+    (hstep : ∀ xs x, ∃ r, f (xs ++ [x]) = f xs ++ [r]) (xs : List α) (n : ℕ) :
+    f (xs.take n) = (f xs).take ((f []).length + n) := by
+  have hlen : ∀ ys, (f ys).length = (f []).length + ys.length := by
+    intro ys
+    induction ys using List.reverseRecOn with
+    | nil => simp
+    | append_singleton ys y ih =>
+      obtain ⟨r, hr⟩ := hstep ys y
+      simp [hr, ih, Nat.add_assoc]
+  induction xs using List.reverseRecOn with
+  | nil => simp [List.take_of_length_le]
+  | append_singleton xs x ih =>
+    obtain ⟨r, hr⟩ := hstep xs x
+    by_cases hle : n ≤ xs.length
+    · rw [List.take_append_of_le_length hle, hr,
+        List.take_append_of_le_length (by rw [hlen xs]; omega), ih]
+    · have hge : (xs ++ [x]).length ≤ n := by
+        simp
+        omega
+      rw [List.take_of_length_le hge, List.take_of_length_le (by rw [hlen (xs ++ [x])]; omega)]
+
+end Cslib.ForMathlib.List

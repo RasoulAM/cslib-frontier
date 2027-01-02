@@ -53,8 +53,9 @@ depth-`2 * p.depth` leaf whose `leafOutput` equals `p.run x y`.
   `isPrefix_maxVertex_mono`, `isLeaf_maxVertex_of_total`, `depth_maxVertex_lt_insert`:
   characterization, monotonicity, leaf-reaching, and one-edge progress for `maxVertex`.
 * `Cslib.Communication.InteractiveCoding.isLeaf_maxVertex_aliceEdgeSet_union_bobEdgeSet`,
-  `leafOutput_maxVertex_aliceEdgeSet_union_bobEdgeSet`: complete Protocol-to-Pointer-Jumping
-  reduction recovering `p.run x y` [BravermanRao2014, Section 2].
+  `leafOutput_maxVertex_aliceEdgeSet_union_bobEdgeSet`, `leafOutput_eq_run_of_depth_zero`:
+  complete Protocol-to-Pointer-Jumping reduction recovering `p.run x y`
+  [BravermanRao2014, Section 2].
 
 ## References
 
@@ -794,6 +795,18 @@ theorem leafOutput_maxVertex_aliceEdgeSet_union_bobEdgeSet (p : Protocol X Y Z) 
   | alice _ _ _ | bob _ _ _ =>
     rw [hsub] at hdepth
     simp at hdepth
+
+/-- When `p.depth = 0`, every `v : TreeNode (2 * p.depth)` satisfies `leafOutput p v = p.run x y`.
+-/
+theorem leafOutput_eq_run_of_depth_zero (p : Protocol X Y Z) (hd0 : p.depth = 0)
+    (x : X) (y : Y) (v : TreeNode (2 * p.depth)) : leafOutput p v = p.run x y := by
+  have heq : v = maxVertex (aliceEdgeSet p x ∪ bobEdgeSet p y) := TreeNode.ext (by
+    have h1 : v.path.length ≤ 0 := by simpa [hd0] using v.length_le
+    have h2 : (maxVertex (aliceEdgeSet p x ∪ bobEdgeSet p y)).path.length ≤ 0 := by
+      simpa [hd0] using (maxVertex (aliceEdgeSet p x ∪ bobEdgeSet p y)).length_le
+    rw [List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h1),
+      List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h2)])
+  rw [heq, leafOutput_maxVertex_aliceEdgeSet_union_bobEdgeSet]
 
 end ProtocolReduction
 

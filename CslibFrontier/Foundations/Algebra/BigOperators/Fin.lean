@@ -25,6 +25,8 @@ A finite-vector sum agrees with a shorter range sum when all omitted summands va
 `Finset.two_mul_sum_range_natCast_succ` computes the sum of the first positive integers
 without division. `Fin.sum_filter_lt_eq_sum_fin`, `Fin.sum_ite_lt_eq_sum_fin`, and
 `Fin.card_filter_lt` reindex prefix subsets `{s : Fin n | s.val < m}` onto `Fin m`.
+`Cslib.ForMathlib.Fin.sum_filter_mod_two_eq_sum_fin` reindexes parity fibers
+`{t : Fin (2 * n) | t.val % 2 = b}` onto `Fin n`.
 `Cslib.ForMathlib.Fin.sum_le_of_add_le_shift` bounds a sum of costs, each paid by the growth
 of a bounded potential over a fixed shift.
 `sum_univ_adjacent_differences` telescopes differences along a sequence of indexed pairs.
@@ -189,6 +191,26 @@ theorem sum_univ_smul_by_parts_tail {R M : Type*} [Ring R] [AddCommGroup M] [Mod
 end Fin
 
 namespace Cslib.ForMathlib.Fin
+
+/-- Reindex a sum over the parity fiber `{t : Fin (2 * n) | t.val % 2 = b}` (`b < 2`) as a sum
+over `Fin n`. -/
+theorem sum_filter_mod_two_eq_sum_fin {M : Type*} [AddCommMonoid M] {n : ℕ} (b : ℕ) (hb : b < 2)
+    (f : Fin (2 * n) → M) :
+    ∑ t ∈ univ.filter (fun t : Fin (2 * n) => (t : ℕ) % 2 = b), f t =
+      ∑ s : Fin n, f ⟨2 * s.val + b, by omega⟩ :=
+  (Finset.sum_nbij (fun s : Fin n => (⟨2 * s.val + b, by omega⟩ : Fin (2 * n)))
+    (fun _ _ => mem_filter.mpr ⟨mem_univ _, by
+      dsimp only
+      omega⟩)
+    (fun _ _ _ _ h => Fin.ext (by
+      have := congrArg Fin.val h
+      dsimp only at this
+      omega))
+    (fun t ht => ⟨⟨t.val / 2, by omega⟩, mem_univ _, Fin.ext (by
+      have := (mem_filter.mp ht).2
+      dsimp only
+      omega)⟩)
+    (fun _ _ => rfl)).symm
 
 /-- Amortized bound for a sum of costs paid by a bounded potential. If for each `i < N` the
 cost at `i`, plus the potential at `i`, is at most the potential `K` steps later plus `a`, and

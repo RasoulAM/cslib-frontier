@@ -309,6 +309,12 @@ theorem firstDiff_add_divergenceLen [DecidableEq α] {n : ℕ} (u v : Fin n → 
 def suffixHammingDist [DecidableEq β] {n : ℕ} (x y : Fin n → β) (j : ℕ) : ℕ :=
   #(univ.filter fun i : Fin n => j ≤ i.val ∧ x i ≠ y i)
 
+/-- Suffix Hamming distance as an indicator sum over coordinates `i ≥ j`. -/
+theorem suffixHammingDist_eq_sum_filter [DecidableEq β] {n : ℕ} (x y : Fin n → β) (j : ℕ) :
+    suffixHammingDist x y j =
+      ∑ i ∈ univ.filter (fun i : Fin n => j ≤ i.val), if x i ≠ y i then 1 else 0 := by
+  rw [suffixHammingDist, ← filter_filter, card_filter]
+
 /-- Starting at `j = 0` recovers the full Hamming distance. -/
 @[simp, scoped grind =]
 theorem suffixHammingDist_zero [DecidableEq β] {n : ℕ} (x y : Fin n → β) :
