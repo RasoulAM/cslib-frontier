@@ -19,7 +19,7 @@ word, the hint and fixed constants: elimination for the interpolant of least `Y`
 Newton iteration evaluated on all of `F`. Over the full binary basis of the field, where every
 operation on at most two field elements is one gate, it therefore has circuits of size polynomial
 in `|F|`, the number of points and the number of monomials. For `n` points, `M` monomials of
-`(1, d)`-weighted degree at most `D`, `ℓ = D / d` and `q = |F|`:
+`(1, d)`-weighted degree at most `D`, `ℓ = if d = 0 then D else D / d`, and `q = |F|`:
 
 * the interpolant costs at most `interpolantCost n M ℓ` gates
   (`Cslib.Circuits.Synthesis.full_interpolantCoeffs`), dominated by `ℓ + 1` eliminations of
@@ -240,17 +240,20 @@ theorem full_henselValue (M : Finset (ℕ × ℕ)) (c : ℕ × ℕ → (Fin N �
 variable {ι : Type*} [Fintype ι]
 
 omit [Fintype F] in
-/-- Synthesizing the kernel vectors `Sudan.kernelVecUpTo α w d D j` for all `j : Fin (D / d + 1)`
-costs at most `|ι| * #M + (D / d + 1) * kernelVecCost |ι| #M` gates. -/
+/-- Synthesizing the kernel vectors `Sudan.kernelVecUpTo α w d D j` for all
+`j : Fin ((if d = 0 then D else D / d) + 1)` costs at most
+`|ι| * #M + ((if d = 0 then D else D / d) + 1) * kernelVecCost |ι| #M` gates. -/
 private theorem full_kernelVecUpTo (α : ι → F) (w : ι → (Fin N → F) → F) (hw : ∀ i, w i ∈ s)
     (d D : ℕ) :
     Synthesis (fullInterpretation (k := 2)) s
-      (⋃ j : Fin (D / d + 1), Set.range fun m : Fin #(Sudan.monomialsUpTo d D j) =>
-        fun x => Sudan.kernelVecUpTo α (fun i => w i x) d D j m)
+      (⋃ j : Fin ((if d = 0 then D else D / d) + 1),
+        Set.range fun m : Fin #(Sudan.monomialsUpTo d D j) =>
+          fun x => Sudan.kernelVecUpTo α (fun i => w i x) d D j m)
       (Fintype.card ι * #(Sudan.monomials d D) +
-        (D / d + 1) * kernelVecCost (Fintype.card ι) #(Sudan.monomials d D)) := by
+        ((if d = 0 then D else D / d) + 1) *
+          kernelVecCost (Fintype.card ι) #(Sudan.monomials d D)) := by
   set M := Sudan.monomials d D
-  set ℓ := D / d
+  set ℓ := if d = 0 then D else D / d
   -- the entries of the interpolation matrix
   let E : ι × M → (Fin N → F) → F := fun tm x =>
     α tm.1 ^ (tm.2 : ℕ × ℕ).1 * w tm.1 x ^ (tm.2 : ℕ × ℕ).2
@@ -284,28 +287,31 @@ omit [Fintype F] in
 whose monomial set contains `m` of the first-nonzero flag and the `j`-th kernel vector entry. -/
 private theorem interpolantCoeffs_eq_sum (α : ι → F) (w : ι → F) (d D : ℕ) (m : ℕ × ℕ) :
     Sudan.interpolantCoeffs α w d D m =
-      ∑ j ∈ univ.filter (fun j : Fin (D / d + 1) => m ∈ Sudan.monomialsUpTo d D j),
+      ∑ j ∈ univ.filter
+          (fun j : Fin ((if d = 0 then D else D / d) + 1) => m ∈ Sudan.monomialsUpTo d D j),
         firstFlags (fun j => if Sudan.kernelVecUpTo α w d D j = 0 then (0 : F) else 1) j *
           Sudan.coeffsOf (Sudan.monomialsUpTo d D j) (Sudan.kernelVecUpTo α w d D j) m := by
   simp only [Sudan.interpolantCoeffs, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, sum_filter]
   refine sum_congr rfl fun j _ => ?_
-  split_ifs with hj
-  · rfl
-  · simp only [Sudan.coeffsOf, dite_eq_right hj, mul_zero]
+  by_cases hj : m ∈ Sudan.monomialsUpTo d D j
+  · rw [ite_eq_left hj]
+    rfl
+  · simp only [ite_eq_right hj, Sudan.coeffsOf, dite_eq_right hj, mul_zero]
 
 omit [Fintype F] in
 /-- **The least-`Y`-degree interpolant by a circuit.** Given the received word as available
 functions, its interpolant coefficients on `monomials d D` cost at most
-`interpolantCost n M (D / d)` gates of the full binary basis, for `n` points and `M` monomials. -/
+`interpolantCost n M (if d = 0 then D else D / d)` gates of the full binary basis, for `n` points
+and `M` monomials. -/
 theorem full_interpolantCoeffs (α : ι → F) (w : ι → (Fin N → F) → F) (hw : ∀ i, w i ∈ s)
     (d D : ℕ) :
     Synthesis (fullInterpretation (k := 2)) s
       (Set.range fun m : Sudan.monomials d D => fun x =>
         Sudan.interpolantCoeffs α (fun i => w i x) d D m)
-      (interpolantCost (Fintype.card ι) #(Sudan.monomials d D) (D / d)) := by
+      (interpolantCost (Fintype.card ι) #(Sudan.monomials d D) (if d = 0 then D else D / d)) := by
   have h₁₂ := full_kernelVecUpTo α w hw d D
   set M := Sudan.monomials d D
-  set ℓ := D / d
+  set ℓ := if d = 0 then D else D / d
   let u : (j : Fin (ℓ + 1)) → Fin #(Sudan.monomialsUpTo d D j) → (Fin N → F) → F :=
     fun j m x => Sudan.kernelVecUpTo α (fun i => w i x) d D j m
   set s₂ := s ∪ ⋃ j : Fin (ℓ + 1), Set.range (u j)
@@ -346,13 +352,14 @@ theorem full_interpolantCoeffs (α : ι → F) (w : ι → (Fin N → F) → F) 
 
 /-- **Decoding with a hint by a circuit.** Given the received word, the hint position and the
 hint value as available functions, `hintDecode α w d D τ a` costs at most
-`hintDecodeCost n q M (D / d) d` gates of the full binary basis, for `n` points, `q = |F|` and
-`M` monomials of `(1, d)`-weighted degree at most `D`. -/
+`hintDecodeCost n q M (if d = 0 then D else D / d) d` gates of the full binary basis, for `n`
+points, `q = |F|` and `M` monomials of `(1, d)`-weighted degree at most `D`. -/
 theorem full_hintDecode (α : ι → F) (w : ι → (Fin N → F) → F) (hw : ∀ i, w i ∈ s)
     {τ a : (Fin N → F) → F} (hτ : τ ∈ s) (ha : a ∈ s) (d D : ℕ) :
     Synthesis (fullInterpretation (k := 2)) s
       {fun x => hintDecode α (fun i => w i x) d D (τ x) (a x)}
-      (hintDecodeCost (Fintype.card ι) (Fintype.card F) #(Sudan.monomials d D) (D / d) d) := by
+      (hintDecodeCost (Fintype.card ι) (Fintype.card F) #(Sudan.monomials d D)
+        (if d = 0 then D else D / d) d) := by
   have h₁ := full_interpolantCoeffs α w hw d D
   set T := Set.range fun m : Sudan.monomials d D => fun x =>
     Sudan.interpolantCoeffs α (fun i => w i x) d D m

@@ -44,7 +44,7 @@ before taking their product counts each conjugacy class exactly once.
 
 ## References
 
-* [R. M. Roth, *Introduction to Coding Theory*, 2006, §§8.3–8.4, pp. 248–251][Roth2006]
+* [R. M. Roth, *Introduction to Coding Theory*, 2006, §§8.3-8.4, pp. 247-252][Roth2006]
 -/
 
 public section

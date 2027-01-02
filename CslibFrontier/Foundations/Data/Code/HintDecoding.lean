@@ -215,17 +215,17 @@ the hint `a` at `τ`. -/
 noncomputable def hintDecode (α w : ι → F) (d D : ℕ) (τ a : F) : F :=
   henselValue (Sudan.interpolant α w d D) τ a d
 
-/-- **Decoding with a hint is correct at almost every hint point.** With distinct points, `d ≥ 1`,
-more monomials of `(1, d)`-weighted degree at most `D` than points, and `D < |F|`: if `P` has
-degree at most `d` and agrees with the received word at more than `D` points, then
+/-- **Decoding with a hint is correct at almost every hint point.** With distinct points, more
+monomials of `(1, d)`-weighted degree at most `D` than points, and `D < |F|`: if `P` has degree at
+most `d` and agrees with the received word at more than `D` points, then
 `hintDecode α w d D τ (P τ) = P 0` for all but at most `D - d` points `τ`. -/
 theorem card_hintDecode_ne_le {α w : ι → F} {d D : ℕ} (hα : Function.Injective α)
-    (hd : 1 ≤ d) (hn : Fintype.card ι < #(Sudan.monomials d D)) (hD : D < Fintype.card F)
+    (hn : Fintype.card ι < #(Sudan.monomials d D)) (hD : D < Fintype.card F)
     {P : F[X]} (hP : P.natDegree ≤ d) (hagree : D < #{i | P.eval (α i) = w i}) :
     #{τ | hintDecode α w d D τ (P.eval τ) ≠ P.eval 0} ≤ D - d := by
-  have hQ := Sudan.isInterpolant_interpolant α w hd hn
+  have hQ := Sudan.isInterpolant_interpolant α w hn
   obtain ⟨S, hQS, hS0, hSdeg⟩ := Sudan.exists_eq_mul_eval_ne_zero hα hQ
-    (fun _ => Sudan.natDegree_interpolant_le α w hd hn) hP hagree
+    (fun _ => Sudan.natDegree_interpolant_le α w) hP hagree
   refine (Polynomial.card_le_natDegree_of_forall_eval_eq_zero hS0 fun τ hτ => ?_).trans hSdeg
   exact by_contra fun hne => (mem_filter.1 hτ).2
     (henselValue_eq hQ.weightedDegree_le hD hP (by simp [hQS]) (by

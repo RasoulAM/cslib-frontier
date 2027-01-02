@@ -92,16 +92,22 @@ private def word5 : Fin 5 → ZMod 5 := ![1, 2, 3, 0, 1]
 
 -- Six monomials of `(1, 1)`-weighted degree at most `2` exceed the five points, so elimination
 -- yields a Sudan interpolant; and the hint `τ + 1` at `τ` decodes `1` at `0` for all but at most
--- `D - d = 1` hint points.
+-- `D - d = 1` hint points. The same theorem also applies at `d = 0` for constant polynomials.
 example :
     Sudan.IsInterpolant pts5 word5 1 2 (Sudan.interpolant pts5 word5 1 2) ∧
-    #{τ : ZMod 5 | hintDecode pts5 word5 1 2 τ (τ + 1) ≠ 1} ≤ 1 := by
-  refine ⟨Sudan.isInterpolant_interpolant pts5 word5 le_rfl (by decide), ?_⟩
-  have h := card_hintDecode_ne_le (α := pts5) (w := word5) (d := 1) (D := 2) (by decide) le_rfl
-    (by decide) (by simp [ZMod.card]) (P := X + C 1) (natDegree_X_add_C 1).le (by
-      simp only [eval_add, eval_X, eval_C]
-      decide)
-  simpa using h
+    #{τ : ZMod 5 | hintDecode pts5 word5 1 2 τ (τ + 1) ≠ 1} ≤ 1 ∧
+    #{τ : ZMod 5 | hintDecode pts5 ![1, 1, 1, 0, 2] 0 2 τ 1 ≠ 1} ≤ 2 := by
+  refine ⟨Sudan.isInterpolant_interpolant pts5 word5 (by decide), ?_, ?_⟩
+  · have h := card_hintDecode_ne_le (α := pts5) (w := word5) (d := 1) (D := 2) (by decide)
+      (by decide) (by simp [ZMod.card]) (P := X + C 1) (natDegree_X_add_C 1).le (by
+        simp only [eval_add, eval_X, eval_C]
+        decide)
+    simpa using h
+  · have h := card_hintDecode_ne_le (α := pts5) (w := ![1, 1, 1, 0, 2]) (d := 0) (D := 2)
+      (by decide) (by decide) (by simp [ZMod.card]) (P := C 1) (natDegree_C 1).le (by
+        simp only [eval_C]
+        decide)
+    simpa using h
 
 end HintDecoding
 

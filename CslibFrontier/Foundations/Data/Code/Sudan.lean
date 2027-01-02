@@ -11,7 +11,6 @@ public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 public import CslibFrontier.Foundations.Data.Code.SudanInterpolant
 public import Mathlib.Analysis.Real.Sqrt
 import CslibFrontier.Foundations.Data.Code.Johnson
-import CslibFrontier.Tactic.NatDegree
 
 /-!
 # Sudan's list decoder for Reed–Solomon codes
@@ -31,9 +30,9 @@ The `noncomputable` decoder specification `Cslib.Code.sudan` takes the roots `P`
 `Polynomial.roots`) of the `noncomputable` least-`Y`-degree interpolant specification
 `Cslib.Code.Sudan.interpolant α w (k - 1) D` that have degree less than `k` and agree with `w` at
 more than `D` points. Because `Cslib.Code.Sudan.interpolant` searches `Y`-degrees up to
-`D / (k - 1)`, completeness (`Cslib.Code.mem_sudan_iff`) requires positive weight `k - 1 ≥ 1`, that
-is `k ≥ 2`: with distinct points, `k ≥ 2` and more than `n` monomials, its list consists of
-exactly those polynomials (`Cslib.Code.mem_sudan_iff`), while soundness
+`if k - 1 = 0 then D else D / (k - 1)`, completeness (`Cslib.Code.mem_sudan_iff`) holds for all
+`k ≥ 1` (including `k = 1`): with distinct points, `k ≥ 1` and more than `n` monomials, its list
+consists of exactly those polynomials (`Cslib.Code.mem_sudan_iff`), while soundness
 (`Cslib.Code.degree_lt_and_lt_card_of_mem_sudan`) and the list-size bound `L * (k - 1) ≤ D`
 (`Cslib.Code.card_sudan_mul_le`) hold for all `k`. For `k ≥ 2` and
 `2 * (k - 1) * n < (D + 1) * (D + 2)`, this list decodes the Reed–Solomon code of dimension `k`
@@ -91,7 +90,8 @@ weighted degree `D` with evaluation points `α`: the roots `P` (via `Polynomial.
 `noncomputable` least-`Y`-degree Sudan interpolant specification `Sudan.interpolant α w (k - 1) D`
 (defined via `Sudan.minDegPoly`) for the received word `w`, as a polynomial in `Y`, that have
 degree less than `k` and agree with `w` at more than `D` points. Completeness (`mem_sudan_iff`)
-assumes `k ≥ 2` so that the weight `k - 1` is positive. -/
+holds for all `k ≥ 1` (including `k = 1`), while closed-form `mem_sudan_iff_of_lt` assumes
+`k ≥ 2`. -/
 noncomputable def sudan (α w : ι → F) (k D : ℕ) : Finset F[X] :=
   {P ∈ (Sudan.interpolant α w (k - 1) D).roots.toFinset |
     P.degree < k ∧ D < #{i | P.eval (α i) = w i}}
@@ -112,16 +112,20 @@ theorem card_sudan_mul_le : #(sudan α w k D) * (k - 1) ≤ D :=
     (Sudan.weightedDegreeLE_interpolant α w (k - 1) D).natDegree_mul_le
 
 /-- **Sudan's list decoder lists the polynomials with large agreement.** With distinct points,
-`k ≥ 2` and more than `n` monomials of `(1, k - 1)`-weighted degree at most `D`, Sudan's decoder
-lists exactly the polynomials of degree less than `k` that agree with the received word at more than
-`D` points. -/
-theorem mem_sudan_iff (hα : Function.Injective α) (hk : 2 ≤ k)
+`k ≥ 1` (including `k = 1`) and more than `n` monomials of `(1, k - 1)`-weighted degree at most
+`D`, Sudan's decoder lists exactly the polynomials of degree less than `k` that agree with the
+received word at more than `D` points. -/
+theorem mem_sudan_iff (hα : Function.Injective α) (hk : 1 ≤ k)
     (hn : Fintype.card ι < #(Sudan.monomials (k - 1) D)) :
-    P ∈ sudan α w k D ↔ P.degree < k ∧ D < #{i | P.eval (α i) = w i} :=
-  ⟨degree_lt_and_lt_card_of_mem_sudan, fun ⟨hP1, hP2⟩ =>
-    mem_filter.2 ⟨Multiset.mem_toFinset.2
-      ((Sudan.isInterpolant_interpolant α w (by omega) hn).mem_roots hα (by nat_degree) hP2),
-      hP1, hP2⟩⟩
+    P ∈ sudan α w k D ↔ P.degree < k ∧ D < #{i | P.eval (α i) = w i} := by
+  refine ⟨degree_lt_and_lt_card_of_mem_sudan, fun ⟨hP1, hP2⟩ => ?_⟩
+  have hQ := Sudan.isInterpolant_interpolant α w hn
+  have hPdeg : P.natDegree ≤ k - 1 := by
+    rcases eq_or_ne P 0 with rfl | hP0
+    · rw [natDegree_zero]
+      exact Nat.zero_le _
+    · exact (Nat.le_sub_iff_add_le hk).2 ((natDegree_lt_iff_degree_lt hP0).2 hP1)
+  exact mem_filter.2 ⟨Multiset.mem_toFinset.2 (hQ.mem_roots hα hPdeg hP2), hP1, hP2⟩
 
 /-- **Algebraic correctness of Sudan's list-decoding specification** (after [Sudan1997]). With
 distinct points, `k ≥ 2` and `2 * (k - 1) * n < (D + 1) * (D + 2)`, the `noncomputable`
@@ -131,7 +135,7 @@ them. This proves algebraic correctness only. -/
 theorem mem_sudan_iff_of_lt (hα : Function.Injective α) (hk : 2 ≤ k)
     (hn : 2 * (k - 1) * Fintype.card ι < (D + 1) * (D + 2)) :
     P ∈ sudan α w k D ↔ P.degree < k ∧ D < #{i | P.eval (α i) = w i} :=
-  mem_sudan_iff hα hk <| Nat.lt_of_mul_lt_mul_left <|
+  mem_sudan_iff hα (by omega) <| Nat.lt_of_mul_lt_mul_left <|
     hn.trans_le (Sudan.add_one_mul_add_two_le_two_mul_mul_card_monomials (w := k - 1) (by omega) D)
 
 /-- **List decoding of Reed–Solomon codes.** With distinct points, `k ≥ 2` and

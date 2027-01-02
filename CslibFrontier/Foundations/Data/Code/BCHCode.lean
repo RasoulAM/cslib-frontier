@@ -38,8 +38,8 @@ The definitions also allow repeated roots in the sequence and empty check sets.
 
 ## References
 
-* [R. M. Roth, *Introduction to Coding Theory*, 2006][Roth2006], §5.2, pp. 151–152,
-  §8.1, pp. 243–244, and §8.4, pp. 250–252.
+* [R. M. Roth, *Introduction to Coding Theory*, 2006][Roth2006], §5.2, pp. 151-152,
+  §8.1, pp. 242-244, and §8.4, pp. 250-252.
 -/
 
 public section

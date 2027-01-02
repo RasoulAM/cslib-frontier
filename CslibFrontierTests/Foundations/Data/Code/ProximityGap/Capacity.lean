@@ -27,8 +27,11 @@ imports (no `import all`, no `native_decide`, zero public exports):
    `not_exists_poly_proximityGap_bound_reedSolomon` (refuting `1000 * n^10 / Q`),
    `baseFieldRS_below_johnson_obstruction` on `GaloisField 3 3`,
    `reedSolomon_superpolynomial_listSize_explosion` on `GaloisField 2 4`,
-   `smallChar_multiplicity_proximityGap_obstruction` (`p = 2, m = 4, d = 2, a = 1`), and
-   `smallChar_hasseDeriv_ker_ge_two` on `ZMod 17` at `k = 18` (matched failing control).
+   `smallChar_multiplicity_proximityGap_obstruction` (`p = 2, m = 4, d = 2, a = 1`),
+   `subfieldRS_units_density_gt_const` and `smallChar_multiplicity_density_gt_const`
+   (`p = 2, d = 2, m = 5, a = 1`, contrasted with the `m = 5, d = 3` vacuous additive-bound
+   regime), and `smallChar_hasseDeriv_ker_ge_two` on `ZMod 17` at `k = 18` (matched failing
+   control).
 3. **Sharp MDS capacity threshold (`ZMod 11`, `n = 7, k = 2`):** verifies `isMDSCode_reedSolomon`,
    instantiates `mds_capacity_threshold_lower_bound` (`3 * C(7, 3) = 105 ≤ 121`, `2 * 11 ≤ 35`)
    and `mds_proximityGap_lower_bound_of_far` (`u₀ = X^2`), alongside
@@ -319,6 +322,57 @@ private theorem smallChar_mult_obstruction_gf16_nonvacuous :
     (Fq := Fq) (FQ := FQ) (by decide) (by decide) hq ω b hb
   exact ⟨Fq, FQ, inferInstance, inferInstance, inferInstance, inferInstance, inferInstance,
     inferInstance, inferInstance, inferInstance, ω, h⟩
+
+private theorem nat_card_pos_of_pos_lt_div {α : Type*} [Fintype α] [Nonempty α] {p : α → Prop}
+    {B : ℝ} (hB : 0 < B)
+    (h : B < (Nat.card {x : α // p x} : ℝ) / (Fintype.card α : ℝ)) :
+    0 < Nat.card {x : α // p x} := by
+  have hpos : (0 : ℝ) < (Nat.card {x : α // p x} : ℝ) / (Fintype.card α : ℝ) := hB.trans h
+  have hcard : (0 : ℝ) < (Fintype.card α : ℝ) := Nat.cast_pos.2 Fintype.card_pos
+  exact Nat.cast_pos.1 (by rwa [lt_div_iff₀ hcard, zero_mul] at hpos)
+
+-- Concrete positive-density witness for both `subfieldRS_units_density_gt_const` and
+-- `smallChar_multiplicity_density_gt_const` at `p = 2, d = 2, m = 5, a = 1` (`d ^ 2 + 1 = 5 ≤ m`,
+-- `d + a + 1 = 4 ≤ m`), proving strictly positive density `> 1 / 32` and `0 < Nat.card S` for both
+-- constructions.
+example :
+    ∃ (Fq FQ : Type) (_ : Field Fq) (_ : Field FQ) (_ : Fintype Fq) (_ : Fintype FQ)
+      (_ : DecidableEq Fq) (_ : DecidableEq FQ) (_ : CharP Fq 2) (_ : CharP FQ 2)
+      (_ : Algebra Fq FQ) (ω : FQ),
+      let u₀p : FQ[X] := ∑ j : Fin 2, C (ω ^ j.val) * X ^ (2 ^ (5 - 1 - j.val))
+      let u₁p : FQ[X] := ∑ j : Fin 2, C (ω ^ j.val) * X ^ (2 ^ (5 - 2 - j.val))
+      let αu : Fqˣ → FQ := fun x => algebraMap Fq FQ (x : Fq)
+      let D : Finset FQ := univ.image (algebraMap Fq FQ)
+      let u₀m : D → Fin 2 → FQ := fun x j => if j.val = 0 then u₀p.eval (x.val ^ 2) else 0
+      let u₁m : D → Fin 2 → FQ := fun x j => if j.val = 0 then u₁p.eval (x.val ^ 2) else 0
+      0 < Nat.card {z : FQ // ∃ v ∈ reedSolomon αu 4,
+        hammingDist (fun x => (u₀p + C z * u₁p).eval (αu x)) v ≤ 24} ∧
+      0 < Nat.card {z : FQ // ∃ v ∈ multiplicityCode D 8 2,
+        hammingDist (fun x j => u₀m x j + z * u₁m x j) v ≤ 24} := by
+  classical
+  obtain ⟨Fq, FQ, _, _, _, _, _, _, _, ω, b, hq, _, hb⟩ :=
+    exists_finiteField_powerBasis 2 5 2 (by decide) (by decide)
+  let _ : DecidableEq Fq := Classical.decEq Fq
+  let _ : DecidableEq FQ := Classical.decEq FQ
+  have hu := subfieldRS_units_density_gt_const (p := 2) (m := 5) (d := 2)
+    (Fq := Fq) (FQ := FQ) (by decide) (by decide) hq ω b hb
+  have hm := smallChar_multiplicity_density_gt_const (p := 2) (m := 5) (d := 2) (a := 1)
+    (Fq := Fq) (FQ := FQ) (by decide) (by decide) (by decide) hq ω b hb
+  have hpos : (0 : ℝ) < (((2 : ℕ) : ℝ) - 1) / ((2 : ℕ) : ℝ) ^ (2 ^ 2 + 1) := by norm_num
+  exact ⟨Fq, FQ, inferInstance, inferInstance, inferInstance, inferInstance, inferInstance,
+    inferInstance, inferInstance, inferInstance, inferInstance, ω,
+    nat_card_pos_of_pos_lt_div hpos hu,
+    nat_card_pos_of_pos_lt_div hpos hm⟩
+
+-- Contrast with the vacuous additive-bound regime `p = 2, d = 3, m = 5, a = 1`: both
+-- `d + 2 ≤ m` and `d + a + 1 ≤ m` hold, yet `m < d ^ 2 + 1` and
+-- `gaussianBinom 2 5 3 = 155 < 1023 = (2 ^ 5) ^ (3 - 1) - 1`, so the additive inequality alone is
+-- satisfied even when `Nat.card S = 0`.
+example :
+    3 + 2 ≤ 5 ∧ 3 + 1 + 1 ≤ 5 ∧ ¬ (3 ^ 2 + 1 ≤ 5) ∧
+    gaussianBinom 2 5 3 < (2 ^ 5) ^ (3 - 1) - 1 ∧
+    gaussianBinom 2 5 3 ≤ 0 + ((2 ^ 5) ^ (3 - 1) - 1) := by
+  decide
 
 /-! ### 3. Sharp MDS Capacity Threshold (`ZMod 11`, `n = 7, k = 2`) -/
 

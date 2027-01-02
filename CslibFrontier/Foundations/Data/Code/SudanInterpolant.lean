@@ -39,15 +39,18 @@ More generally, for any finite system of homogeneous linear constraints `entry :
 the monomials of `(1, d)`-weighted degree at most `D`, this module gives a `noncomputable`
 mathematical specification of a least-`Y`-degree solution via `Cslib.LinearAlgebra.kernelVec`
 (noncomputable due to `Fintype.equivFin`, `Finset.equivFin`, and Mathlib's `Polynomial`
-representation): for
-`j = 0, 1, …, D / d` it forms a kernel vector of the constraint matrix restricted to the monomials
-of `Y`-degree at most `j` (`Cslib.Code.Sudan.minDegKernelVecUpTo`) and selects the first nonzero
-one (`Cslib.Code.Sudan.minDegPoly`), returning `0` if every kernel vector vanishes. When `d ≥ 1`
-and a nonzero bounded-weighted-degree solution exists, `minDegPoly` is a nonzero solution
-(`Cslib.Code.Sudan.minDegPoly_spec`) of minimum `Y`-degree
-(`Cslib.Code.Sudan.natDegree_minDegPoly_le`). Specializing to point evaluations yields a
-`noncomputable` least-`Y`-degree Sudan interpolant specification (`Cslib.Code.Sudan.interpolant`,
-`Cslib.Code.Sudan.isInterpolant_interpolant`, `Cslib.Code.Sudan.natDegree_interpolant_le`);
+representation): for `j = 0, 1, ..., if d = 0 then D else D / d` it forms a kernel vector of the
+constraint matrix restricted to the monomials of `Y`-degree at most `j`
+(`Cslib.Code.Sudan.minDegKernelVecUpTo`) and selects the first nonzero one
+(`Cslib.Code.Sudan.minDegPoly`), returning `0` if every kernel vector vanishes. Whenever
+`|κ| < #(monomials d D)` (for all `d`, including `d = 0`), `minDegPoly` is a nonzero solution
+(`Cslib.Code.Sudan.minDegPoly_spec_of_card_lt`); when `d ≥ 1` and any nonzero
+bounded-weighted-degree solution exists, `minDegPoly` is likewise nonzero
+(`Cslib.Code.Sudan.minDegPoly_spec`), and for all `d` (including `d = 0`) it has minimum
+`Y`-degree (`Cslib.Code.Sudan.natDegree_minDegPoly_le`). Specializing to point evaluations
+yields a `noncomputable` least-`Y`-degree Sudan interpolant specification
+(`Cslib.Code.Sudan.interpolant`, `Cslib.Code.Sudan.isInterpolant_interpolant`,
+`Cslib.Code.Sudan.natDegree_interpolant_le`);
 `CslibFrontier.Foundations.Data.Code.GuruswamiSudan` instantiates the same machinery for
 multiplicity-`m` shifted-coefficient constraints.
 
@@ -89,7 +92,7 @@ For the represented-field implementation, see `FieldOps.BivariateInterp`.
   `Cslib.Code.Sudan.IsInterpolant.natDegree_mul_le`: the `Y`-degree under a weighted-degree bound.
 * `Cslib.Code.Sudan.WeightedDegreeLE.natDegree_eval_le`: the degree of `Q(X, P(X))`.
 * `Cslib.Code.Sudan.exists_weightedDegreeLE_eq_zero`, `Cslib.Code.Sudan.minDegPoly_spec`,
-  `Cslib.Code.Sudan.natDegree_minDegPoly_le`,
+  `Cslib.Code.Sudan.minDegPoly_spec_of_card_lt`, `Cslib.Code.Sudan.natDegree_minDegPoly_le`,
   `Cslib.Code.Sudan.minDegPoly_eq_zero_of_forall_eq_zero`: existence, correctness, least `Y`-degree,
   and zero handling for the `noncomputable` generic linear-constraint interpolant specification.
 * `Polynomial.Bivariate.exists_ne_zero_evalEval_eq_zero_of_card_lt`: a nonzero bivariate
@@ -327,18 +330,20 @@ noncomputable abbrev minDegKernelVecUpTo (entry : κ → ℕ × ℕ → F) (d D 
   kernelVec (monomialMatrix entry (monomialsUpTo d D j))
 
 /-- The coefficients of the least-`Y`-degree solution for `entry`: those of the first nonzero
-kernel vector among `j = 0, 1, …, D / d`, or zero if every kernel vector vanishes. -/
+kernel vector among `j = 0, 1, ..., if d = 0 then D else D / d`, or zero if every kernel vector
+vanishes. -/
 noncomputable abbrev minDegCoeffs (entry : κ → ℕ × ℕ → F) (d D : ℕ) : ℕ × ℕ → F :=
-  ∑ j : Fin (D / d + 1),
-    firstFlags (fun j : Fin (D / d + 1) =>
+  ∑ j : Fin ((if d = 0 then D else D / d) + 1),
+    firstFlags (fun j : Fin ((if d = 0 then D else D / d) + 1) =>
         if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1) j •
       coeffsOf (monomialsUpTo d D j) (minDegKernelVecUpTo entry d D j)
 
 /-- **`noncomputable` least-`Y`-degree interpolant specification** for a linear constraint family
 `entry` on `monomials d D`: specifies the bivariate polynomial from the first nonzero kernel
-vector (`Cslib.LinearAlgebra.kernelVec`) among `Y`-degree bounds `j = 0, 1, …, D / d`, and `0` if
-every kernel vector vanishes. This is a `noncomputable` mathematical specification (using
-`Fintype.equivFin`, `Finset.equivFin`, and `bivariateOf`). -/
+vector (`Cslib.LinearAlgebra.kernelVec`) among `Y`-degree bounds
+`j = 0, 1, ..., if d = 0 then D else D / d`, and `0` if every kernel vector vanishes. This is a
+`noncomputable` mathematical specification (using `Fintype.equivFin`, `Finset.equivFin`, and
+`bivariateOf`). -/
 noncomputable def minDegPoly (entry : κ → ℕ × ℕ → F) (d D : ℕ) : F[X][Y] :=
   bivariateOf (monomials d D) (minDegCoeffs entry d D)
 
@@ -356,11 +361,12 @@ theorem natDegree_minDegPoly_le_bound (entry : κ → ℕ × ℕ → F) (d D : �
 
 /-- If every bounded-`Y`-degree kernel vector vanishes, `minDegPoly` is the zero polynomial. -/
 theorem minDegPoly_eq_zero_of_forall_eq_zero (entry : κ → ℕ × ℕ → F) (d D : ℕ)
-    (h0 : ∀ j : Fin (D / d + 1), minDegKernelVecUpTo entry d D j = 0) :
+    (h0 : ∀ j : Fin ((if d = 0 then D else D / d) + 1), minDegKernelVecUpTo entry d D j = 0) :
     minDegPoly entry d D = 0 := by
   ext b a
   simp [minDegPoly, minDegCoeffs, firstFlags_of_eq_zero
-    (b := fun j : Fin (D / d + 1) => if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1)
+    (b := fun j : Fin ((if d = 0 then D else D / d) + 1) =>
+      if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1)
     (funext fun j => by simp [h0 j])]
 
 /-- `minDegPoly` always satisfies every linear constraint `L k _ = 0` (for all `d, D`, including
@@ -370,7 +376,8 @@ theorem apply_minDegPoly_eq_zero (entry : κ → ℕ × ℕ → F) (L : κ → F
     L k (minDegPoly entry d D) = 0 := by
   rw [minDegPoly, hL]
   obtain ⟨-, hsum⟩ | ⟨j, -, -, hsum⟩ := sum_firstFlags_smul_eq
-      (fun j : Fin (D / d + 1) => if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1)
+      (fun j : Fin ((if d = 0 then D else D / d) + 1) =>
+        if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1)
       (fun j => coeffsOf (monomialsUpTo d D j) (minDegKernelVecUpTo entry d D j))
   · exact (congrArg (fun c => ∑ m ∈ monomials d D, c m * entry k m) hsum).trans
       (sum_eq_zero fun _ _ => zero_mul _)
@@ -380,17 +387,18 @@ theorem apply_minDegPoly_eq_zero (entry : κ → ℕ × ℕ → F) (L : κ → F
         ((monomialMatrix_dotProduct entry (monomialsUpTo d D j) _ k).symm.trans
           (congrFun (mulVec_kernelVec _) (Fintype.equivFin κ k))))
 
-/-- Any nonzero bounded-weighted-degree solution `Q` of `Y`-degree at most `j` gives a nonzero
+/-- Any nonzero bounded-weighted-degree solution `Q` of `Y`-degree at most `min j D` gives a nonzero
 kernel vector on `monomialsUpTo d D j`. -/
 private theorem minDegKernelVecUpTo_ne_zero (entry : κ → ℕ × ℕ → F) (L : κ → F[X][Y] → F)
     (hL : ∀ M c k, L k (bivariateOf M c) = ∑ m ∈ M, c m * entry k m)
-    {d D : ℕ} (hd : 1 ≤ d) {Q : F[X][Y]} (hQ0 : Q ≠ 0) (hQwd : WeightedDegreeLE d D Q)
-    (hQL : ∀ k, L k Q = 0) {j : ℕ} (hj : Q.natDegree ≤ j) :
+    {d D : ℕ} {Q : F[X][Y]} (hQ0 : Q ≠ 0) (hQwd : WeightedDegreeLE d D Q)
+    (hQdeg : Q.natDegree ≤ D) (hQL : ∀ k, L k Q = 0) {j : ℕ} (hj : Q.natDegree ≤ j) :
     minDegKernelVecUpTo entry d D j ≠ 0 := by
   set M := monomialsUpTo d D j
   have hsupp : ∀ a b, (Q.coeff b).coeff a ≠ 0 → (a, b) ∈ M := fun a b hab =>
     mem_filter.2 ⟨mem_monomials.2
-      ⟨by nlinarith [hQwd a b hab], by nlinarith [hQwd a b hab], hQwd a b hab⟩,
+      ⟨Nat.le_of_add_right_le (hQwd a b hab),
+        (le_natDegree_of_ne_zero fun h => hab (by simp [h])).trans hQdeg, hQwd a b hab⟩,
       (le_natDegree_of_ne_zero fun h => hab (by simp [h])).trans hj⟩
   refine kernelVec_ne_zero _ ⟨fun col =>
     (Q.coeff (M.equivFin.symm col : ℕ × ℕ).2).coeff (M.equivFin.symm col : ℕ × ℕ).1,
@@ -404,24 +412,42 @@ private theorem minDegKernelVecUpTo_ne_zero (entry : κ → ℕ × ℕ → F) (L
         ((hL M _ k).symm.trans ((congrArg (L k) ((bivariateOf_congr fun m hm => by
           simp [coeffsOf, hm]).trans (eq_bivariateOf hsupp).symm)).trans (hQL k)))⟩
 
-/-- Given any nonzero bounded-weighted-degree solution `Q₀` (for `d ≥ 1`), `minDegCoeffs` selects
-the first nonzero kernel vector among `j = 0, …, D / d`. -/
+/-- Given any nonzero bounded-weighted-degree solution `Q₀` with `Q₀.natDegree ≤ D`,
+`minDegCoeffs` selects the first nonzero kernel vector among
+`j = 0, ..., if d = 0 then D else D / d`. -/
 private theorem exists_minDegPoly_eq (entry : κ → ℕ × ℕ → F) (L : κ → F[X][Y] → F)
     (hL : ∀ M c k, L k (bivariateOf M c) = ∑ m ∈ M, c m * entry k m)
-    {d D : ℕ} (hd : 1 ≤ d) {Q₀ : F[X][Y]} (hQ₀0 : Q₀ ≠ 0) (hQ₀wd : WeightedDegreeLE d D Q₀)
-    (hQ₀L : ∀ k, L k Q₀ = 0) :
-    ∃ j : Fin (D / d + 1), minDegKernelVecUpTo entry d D j ≠ 0 ∧
+    {d D : ℕ} {Q₀ : F[X][Y]} (hQ₀0 : Q₀ ≠ 0) (hQ₀wd : WeightedDegreeLE d D Q₀)
+    (hQ₀deg : Q₀.natDegree ≤ D) (hQ₀L : ∀ k, L k Q₀ = 0) :
+    ∃ j : Fin ((if d = 0 then D else D / d) + 1), minDegKernelVecUpTo entry d D j ≠ 0 ∧
       (∀ i < j, minDegKernelVecUpTo entry d D i = 0) ∧
       minDegCoeffs entry d D =
         coeffsOf (monomialsUpTo d D j) (minDegKernelVecUpTo entry d D j) := by
+  have hQ₀le : Q₀.natDegree ≤ if d = 0 then D else D / d := by
+    split_ifs with hd
+    · exact hQ₀deg
+    · exact (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero hd)).2 hQ₀wd.natDegree_mul_le
   obtain ⟨h0, -⟩ | ⟨j, hj, hlt, hsum⟩ := sum_firstFlags_smul_eq
-      (fun j : Fin (D / d + 1) => if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1)
+      (fun j : Fin ((if d = 0 then D else D / d) + 1) =>
+        if minDegKernelVecUpTo entry d D j = 0 then (0 : F) else 1)
       (fun j => coeffsOf (monomialsUpTo d D j) (minDegKernelVecUpTo entry d D j))
-  · have h := congrFun h0 ⟨Q₀.natDegree,
-      Nat.lt_succ_of_le ((Nat.le_div_iff_mul_le hd).2 hQ₀wd.natDegree_mul_le)⟩
+  · have h := congrFun h0 ⟨Q₀.natDegree, Nat.lt_succ_of_le hQ₀le⟩
     exact absurd (by simpa using h)
-      (minDegKernelVecUpTo_ne_zero entry L hL hd hQ₀0 hQ₀wd hQ₀L le_rfl)
+      (minDegKernelVecUpTo_ne_zero entry L hL hQ₀0 hQ₀wd hQ₀deg hQ₀L le_rfl)
   · exact ⟨j, by simpa using hj, fun i hi => by simpa using hlt i hi, hsum⟩
+
+private theorem minDegPoly_spec_of_exists_natDegree_le (entry : κ → ℕ × ℕ → F)
+    (L : κ → F[X][Y] → F) (hL : ∀ M c k, L k (bivariateOf M c) = ∑ m ∈ M, c m * entry k m)
+    {d D : ℕ} {Q₀ : F[X][Y]} (hQ₀0 : Q₀ ≠ 0) (hQ₀wd : WeightedDegreeLE d D Q₀)
+    (hQ₀deg : Q₀.natDegree ≤ D) (hQ₀L : ∀ k, L k Q₀ = 0) :
+    minDegPoly entry d D ≠ 0 ∧ WeightedDegreeLE d D (minDegPoly entry d D) ∧
+      ∀ k, L k (minDegPoly entry d D) = 0 := by
+  obtain ⟨j, hj, -, hcoeffs⟩ := exists_minDegPoly_eq entry L hL hQ₀0 hQ₀wd hQ₀deg hQ₀L
+  refine ⟨fun h0 => hj (funext fun col => ?_), weightedDegreeLE_minDegPoly entry d D,
+    apply_minDegPoly_eq_zero entry L hL d D⟩
+  let m := (monomialsUpTo d D j).equivFin.symm col
+  simpa [minDegPoly, hcoeffs, filter_subset _ _ m.property, coeffsOf, m.property, m] using
+    congrArg (fun Q => (Q.coeff m.val.2).coeff m.val.1) h0
 
 /-- **Nonzero correctness of `minDegPoly`.** When `d ≥ 1` and there exists a nonzero solution of
 `(1, d)`-weighted degree at most `D`, `minDegPoly entry d D` is nonzero, has `(1, d)`-weighted
@@ -433,28 +459,46 @@ theorem minDegPoly_spec (entry : κ → ℕ × ℕ → F) (L : κ → F[X][Y] �
     minDegPoly entry d D ≠ 0 ∧ WeightedDegreeLE d D (minDegPoly entry d D) ∧
       ∀ k, L k (minDegPoly entry d D) = 0 := by
   obtain ⟨Q₀, hQ₀0, hQ₀wd, hQ₀L⟩ := hex
-  obtain ⟨j, hj, -, hcoeffs⟩ := exists_minDegPoly_eq entry L hL hd hQ₀0 hQ₀wd hQ₀L
-  refine ⟨fun h0 => hj (funext fun col => ?_), weightedDegreeLE_minDegPoly entry d D,
-    apply_minDegPoly_eq_zero entry L hL d D⟩
-  let m := (monomialsUpTo d D j).equivFin.symm col
-  simpa [minDegPoly, hcoeffs, filter_subset _ _ m.property, coeffsOf, m.property, m] using
-    congrArg (fun Q => (Q.coeff m.val.2).coeff m.val.1) h0
+  exact minDegPoly_spec_of_exists_natDegree_le entry L hL hQ₀0 hQ₀wd
+    ((Nat.le_mul_of_pos_right _ hd).trans hQ₀wd.natDegree_mul_le) hQ₀L
 
-/-- **Least `Y`-degree minimality of `minDegPoly`.** When `d ≥ 1`, `minDegPoly entry d D` has
-`Y`-degree at most that of every nonzero solution `Q` of `(1, d)`-weighted degree at most `D`. -/
+/-- **Nonzero correctness of `minDegPoly` from the monomial-count inequality.** For all `d`
+(including `d = 0`), whenever `|κ| < #(monomials d D)`, `minDegPoly entry d D` is nonzero, has
+`(1, d)`-weighted degree at most `D`, and satisfies every constraint `L k _ = 0`. -/
+theorem minDegPoly_spec_of_card_lt (entry : κ → ℕ × ℕ → F) (L : κ → F[X][Y] → F)
+    (hL : ∀ M c k, L k (bivariateOf M c) = ∑ m ∈ M, c m * entry k m)
+    {d D : ℕ} (hn : Fintype.card κ < #(monomials d D)) :
+    minDegPoly entry d D ≠ 0 ∧ WeightedDegreeLE d D (minDegPoly entry d D) ∧
+      ∀ k, L k (minDegPoly entry d D) = 0 := by
+  obtain ⟨c, hc0, hzero⟩ := exists_bivariateOf_eq_zero (monomials d D) entry hn
+  have hdeg : (bivariateOf (monomials d D) c).natDegree ≤ D :=
+    natDegree_le_iff_coeff_eq_zero.2 fun b hb => by
+      ext a
+      grind [coeff_coeff_bivariateOf, coeff_zero, mem_monomials]
+  exact minDegPoly_spec_of_exists_natDegree_le entry L hL hc0
+    (weightedDegreeLE_bivariateOf Subset.rfl c) hdeg fun k => (hL _ c k).trans (hzero k)
+
+/-- **Least `Y`-degree minimality of `minDegPoly` (for all `d`, including `d = 0`).** For every
+nonzero solution `Q` of `(1, d)`-weighted degree at most `D`, `minDegPoly entry d D` has
+`Y`-degree at most `Q.natDegree`. -/
 theorem natDegree_minDegPoly_le (entry : κ → ℕ × ℕ → F) (L : κ → F[X][Y] → F)
     (hL : ∀ M c k, L k (bivariateOf M c) = ∑ m ∈ M, c m * entry k m)
-    {d D : ℕ} (hd : 1 ≤ d) {Q : F[X][Y]} (hQ0 : Q ≠ 0) (hQwd : WeightedDegreeLE d D Q)
+    {d D : ℕ} {Q : F[X][Y]} (hQ0 : Q ≠ 0) (hQwd : WeightedDegreeLE d D Q)
     (hQL : ∀ k, L k Q = 0) :
     (minDegPoly entry d D).natDegree ≤ Q.natDegree := by
-  obtain ⟨j, -, hlt, hcoeffs⟩ := exists_minDegPoly_eq entry L hL hd hQ0 hQwd hQL
-  refine (natDegree_le_iff_coeff_eq_zero.2 fun b hb => by
-    ext a
-    simp only [minDegPoly, coeff_coeff_bivariateOf, hcoeffs, coeff_zero, coeffsOf, monomialsUpTo]
-    split_ifs <;> grind).trans (by_contra fun h => minDegKernelVecUpTo_ne_zero entry L hL hd hQ0
-      hQwd hQL le_rfl (hlt ⟨Q.natDegree,
-        Nat.lt_succ_of_le ((Nat.le_div_iff_mul_le hd).2 hQwd.natDegree_mul_le)⟩
-        (Fin.lt_def.2 (not_le.1 h))))
+  rcases lt_or_ge D Q.natDegree with hlt | hle
+  · exact (natDegree_minDegPoly_le_bound entry d D).trans hlt.le
+  · obtain ⟨j, -, hlt, hcoeffs⟩ := exists_minDegPoly_eq entry L hL hQ0 hQwd hle hQL
+    have hQle : Q.natDegree ≤ if d = 0 then D else D / d := by
+      split_ifs with hd
+      · exact hle
+      · exact (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero hd)).2 hQwd.natDegree_mul_le
+    refine (natDegree_le_iff_coeff_eq_zero.2 fun b hb => by
+      ext a
+      simp only [minDegPoly, coeff_coeff_bivariateOf, hcoeffs, coeff_zero, coeffsOf, monomialsUpTo]
+      split_ifs <;> grind).trans (by_contra fun h => minDegKernelVecUpTo_ne_zero entry L hL hQ0
+        hQwd hle hQL le_rfl (hlt ⟨Q.natDegree, Nat.lt_succ_of_le hQle⟩
+          (Fin.lt_def.2 (not_le.1 h))))
 
 end GenericInterpolation
 
@@ -546,7 +590,7 @@ noncomputable def kernelVecUpTo (α w : ι → F) (d D j : ℕ) : Fin #(monomial
   minDegKernelVecUpTo (fun i ab => α i ^ ab.1 * w i ^ ab.2) d D j
 
 /-- The coefficients of the interpolant: those of the first nonzero kernel vector among
-`j = 0, 1, …, D / d`. -/
+`j = 0, 1, ..., if d = 0 then D else D / d`. -/
 noncomputable def interpolantCoeffs (α w : ι → F) (d D : ℕ) : ℕ × ℕ → F :=
   minDegCoeffs (fun i ab => α i ^ ab.1 * w i ^ ab.2) d D
 
@@ -561,26 +605,23 @@ theorem weightedDegreeLE_interpolant (α w : ι → F) (d D : ℕ) :
     WeightedDegreeLE d D (interpolant α w d D) :=
   weightedDegreeLE_minDegPoly _ _ _
 
-/-- **The `noncomputable` interpolant specification is an interpolant.** With `d ≥ 1` and more
-monomials of `(1, d)`-weighted degree at most `D` than points, `interpolant α w d D` is a Sudan
-interpolant of weight `d` and weighted degree `D`. -/
-theorem isInterpolant_interpolant (α w : ι → F) {d D : ℕ} (hd : 1 ≤ d)
+/-- **The `noncomputable` interpolant specification is an interpolant.** For all `d` (including
+`d = 0`) and more monomials of `(1, d)`-weighted degree at most `D` than points,
+`interpolant α w d D` is a Sudan interpolant of weight `d` and weighted degree `D`. -/
+theorem isInterpolant_interpolant (α w : ι → F) {d D : ℕ}
     (hn : Fintype.card ι < #(monomials d D)) :
     IsInterpolant α w d D (interpolant α w d D) :=
-  let ⟨Q₀, hQ₀⟩ := exists_isInterpolant (d := d) (D := D) α w hn
-  let ⟨h0, hwd, hev⟩ := minDegPoly_spec (fun i ab => α i ^ ab.1 * w i ^ ab.2)
-    (fun i Q => Q.evalEval (α i) (w i)) (evalEval_bivariateOf_eq_sum α w) hd
-    ⟨Q₀, hQ₀.ne_zero, hQ₀.weightedDegree_le, hQ₀.evalEval_eq_zero⟩
+  let ⟨h0, hwd, hev⟩ := minDegPoly_spec_of_card_lt (fun i ab => α i ^ ab.1 * w i ^ ab.2)
+    (fun i Q => Q.evalEval (α i) (w i)) (evalEval_bivariateOf_eq_sum α w) hn
   ⟨h0, hwd, hev⟩
 
 /-- **The `noncomputable` interpolant specification has least `Y`-degree** among all Sudan
-interpolants. -/
-theorem natDegree_interpolant_le (α w : ι → F) {d D : ℕ} (hd : 1 ≤ d)
-    (_hn : Fintype.card ι < #(monomials d D)) {Q : F[X][Y]}
+interpolants (for all `d`, including `d = 0`). -/
+theorem natDegree_interpolant_le (α w : ι → F) {d D : ℕ} {Q : F[X][Y]}
     (hQ : IsInterpolant α w d D Q) :
     (interpolant α w d D).natDegree ≤ Q.natDegree :=
   natDegree_minDegPoly_le (fun i ab => α i ^ ab.1 * w i ^ ab.2)
-    (fun i Q => Q.evalEval (α i) (w i)) (evalEval_bivariateOf_eq_sum α w) hd
+    (fun i Q => Q.evalEval (α i) (w i)) (evalEval_bivariateOf_eq_sum α w)
     hQ.ne_zero hQ.weightedDegree_le hQ.evalEval_eq_zero
 
 /-! ### Simplicity of the roots -/

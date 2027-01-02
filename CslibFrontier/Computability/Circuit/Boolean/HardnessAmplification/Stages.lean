@@ -12,7 +12,6 @@ public import CslibFrontier.Computability.Circuit.Boolean.BitBlast
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.GLSynthesis
 public import CslibFrontier.Computability.Circuit.Boolean.MassProduction.Point
 public import CslibFrontier.Computability.Circuit.ReedMullerDecoding
-public import CslibFrontier.Crypto.Computational.GoldreichLevin.Nonuniform
 
 /-!
 # The stages of local list decoding as De Morgan circuits
@@ -127,7 +126,8 @@ variable [Field F] [Fintype F] [DecidableEq F]
 theorem BitSynthesis.lineListDecode {enc : F ≃ BitString w} {G : (Fin m → F) → F} {SG : ℕ}
     (hG : BitSynthesis enc G SG) (d D : ℕ) (z : Fin m → F) (a : F) :
     BitSynthesis enc (Code.lineListDecode G d D z a)
-      (lineCost w (Fintype.card F) m #(Sudan.monomials d D) (D / d) d SG) := by
+      (lineCost w (Fintype.card F) m #(Sudan.monomials d D)
+        (if d = 0 then D else D / d) d SG) := by
   intro n S φ hφ
   set q := Fintype.card F
   -- the points of the line and the hint position
@@ -156,7 +156,7 @@ theorem BitSynthesis.lineListDecode {enc : F ≃ BitString w} {G : (Fin m → F)
   let ΨC : Unit → (Fin (q + 1) → F) → F := fun _ v =>
     hintDecode id (fun t => v (Fin.castSucc (e t))) d D (v (Fin.last q)) a
   have hC : Synthesis (fullInterpretation (k := 2)) (inputs (q + 1)) (Set.range ΨC)
-      (1 + hintDecodeCost q q #(Sudan.monomials d D) (D / d) d) := by
+      (1 + hintDecodeCost q q #(Sudan.monomials d D) (if d = 0 then D else D / d) d) := by
     have hconst := Synthesis.full_const (k := 2) (s := inputs (q + 1)) a
     have hdec := Synthesis.full_hintDecode (s := inputs (q + 1) ∪ {fun _ => a}) (ι := F) id
       (fun t v => v (Fin.castSucc (e t)))

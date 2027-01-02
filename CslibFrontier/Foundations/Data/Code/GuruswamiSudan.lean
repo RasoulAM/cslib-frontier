@@ -58,9 +58,12 @@ If `P` has `natDegree ≤ d` and `D < ∑ i ∈ {i | P.eval (α i) = w i}, mult 
 (`Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.eval_eq_zero`,
 `Cslib.Code.GuruswamiSudan.IsInterpolant.X_sub_C_dvd`).
 
-For Reed–Solomon codes of dimension `k ≥ 2`, the `noncomputable` decoder specification
-`Cslib.Code.guruswamiSudan` achieves algebraic list decoding up to the full Johnson radius
-`n * (k - 1) < (n - e) ^ 2` (`Cslib.Code.mem_guruswamiSudan_johnson_iff`), and asymptotically up to
+For Reed-Solomon codes of dimension `k ≥ 1`, the `noncomputable` decoder specification
+`Cslib.Code.guruswamiSudan` recovers every polynomial of degree `< k` with `D < m * agreements`
+whenever `|ι| * (m * (m + 1) / 2) < #(Sudan.monomials (k - 1) D)`
+(`Cslib.Code.mem_guruswamiSudan_iff`, including `k = 1`). For `k ≥ 2`, it achieves algebraic list
+decoding up to the full Johnson radius `n * (k - 1) < (n - e) ^ 2`
+(`Cslib.Code.mem_guruswamiSudan_johnson_iff`), and asymptotically up to
 `δ = 1 - √ρ - ε` for every `ε > 0` with multiplicity depending only on `ε`
 (`Cslib.Code.exists_guruswamiSudan_of_eps`). Generalizing root containment from distinct evaluation
 points `α` to pairwise distinct point-symbol pairs `(α i, w i)`
@@ -467,30 +470,34 @@ private theorem isWeightedInterpolant_weightedInterpolant_of_exists (α w : ι �
   ⟨h0, hwd, fun i r s hrs => hvan ⟨i, ⟨(r, s), mem_multPairs.2 hrs⟩⟩⟩
 
 /-- **The `noncomputable` interpolant specification is a weighted-multiplicity interpolant.** For
-`d ≥ 1` and strictly more monomials of `(1, d)`-weighted degree at most `D` than multiplicity
-constraints, `weightedInterpolant α w mult d D` satisfies `IsWeightedInterpolant α w mult d D`. -/
+all `d` (including `d = 0`) and strictly more monomials of `(1, d)`-weighted degree at most `D` than
+multiplicity constraints, `weightedInterpolant α w mult d D` satisfies
+`IsWeightedInterpolant α w mult d D`. -/
 theorem isWeightedInterpolant_weightedInterpolant (α w : ι → F) {mult : ι → ℕ} {d D : ℕ}
-    (hd : 1 ≤ d) (hn : ∑ i : ι, mult i * (mult i + 1) / 2 < #(Sudan.monomials d D)) :
+    (hn : ∑ i : ι, mult i * (mult i + 1) / 2 < #(Sudan.monomials d D)) :
     IsWeightedInterpolant α w mult d D (weightedInterpolant α w mult d D) :=
-  isWeightedInterpolant_weightedInterpolant_of_exists α w hd (exists_isWeightedInterpolant α w hn)
+  let ⟨h0, hwd, hvan⟩ := Sudan.minDegPoly_spec_of_card_lt (shiftEntry α w mult)
+    (shiftCoeff α w mult) (shiftCoeff_bivariateOf α w mult)
+    (by simpa [Fintype.card_sigma, card_multPairs] using hn)
+  ⟨h0, hwd, fun i r s hrs => hvan ⟨i, ⟨(r, s), mem_multPairs.2 hrs⟩⟩⟩
 
 /-- **The `noncomputable` interpolant specification has least `Y`-degree** among all
-weighted-multiplicity interpolants (and in particular, for `mult = fun _ => m`, among all uniform
-multiplicity-`m` interpolants). -/
-theorem natDegree_weightedInterpolant_le (α w : ι → F) {mult : ι → ℕ} {d D : ℕ} (hd : 1 ≤ d)
+weighted-multiplicity interpolants (for all `d`, including `d = 0`; and in particular, for
+`mult = fun _ => m`, among all uniform multiplicity-`m` interpolants). -/
+theorem natDegree_weightedInterpolant_le (α w : ι → F) {mult : ι → ℕ} {d D : ℕ}
     {Q : F[X][Y]} (hQ : IsWeightedInterpolant α w mult d D Q) :
     (weightedInterpolant α w mult d D).natDegree ≤ Q.natDegree :=
   Sudan.natDegree_minDegPoly_le (shiftEntry α w mult) (shiftCoeff α w mult)
-    (shiftCoeff_bivariateOf α w mult) hd hQ.ne_zero hQ.weightedDegree_le
+    (shiftCoeff_bivariateOf α w mult) hQ.ne_zero hQ.weightedDegree_le
     fun row => hQ.vanishes row.1 _ _ (mem_multPairs.1 row.2.property)
 
 /-- **The uniform `noncomputable` interpolant specification is a multiplicity-`m` interpolant.** For
-`d ≥ 1` and strictly more monomials of `(1, d)`-weighted degree at most `D` than multiplicity-`m`
-constraints, `interpolant α w m d D` satisfies `IsInterpolant α w m d D`. -/
-theorem isInterpolant_interpolant (α w : ι → F) {m d D : ℕ} (hd : 1 ≤ d)
+all `d` (including `d = 0`) and strictly more monomials of `(1, d)`-weighted degree at most `D` than
+multiplicity-`m` constraints, `interpolant α w m d D` satisfies `IsInterpolant α w m d D`. -/
+theorem isInterpolant_interpolant (α w : ι → F) {m d D : ℕ}
     (hn : Fintype.card ι * (m * (m + 1) / 2) < #(Sudan.monomials d D)) :
     IsInterpolant α w m d D (interpolant α w m d D) :=
-  isWeightedInterpolant_weightedInterpolant α w hd (by
+  isWeightedInterpolant_weightedInterpolant α w (by
     simpa [Finset.sum_const, smul_eq_mul] using hn)
 
 end Interpolation
@@ -554,16 +561,26 @@ theorem mem_guruswamiSudan_iff_of_exists (hα : Function.Injective α) (hk : 2 �
         (GuruswamiSudan.isWeightedInterpolant_weightedInterpolant_of_exists α w (by omega) hex)
         (by nat_degree) hP2), hP1, hP2⟩⟩
 
-/-- **Completeness and soundness of Guruswami–Sudan list decoding.** With distinct points `α`,
-`k ≥ 2`, and `|ι| * (m * (m + 1) / 2) < #(Sudan.monomials (k - 1) D)`, the decoder lists exactly
-the polynomials of degree less than `k` with `D < m * #{i | P.eval (α i) = w i}`. -/
-theorem mem_guruswamiSudan_iff (hα : Function.Injective α) (hk : 2 ≤ k)
+/-- **Completeness and soundness of Guruswami-Sudan list decoding.** With distinct points `α`,
+`k ≥ 1` (including `k = 1`), and `|ι| * (m * (m + 1) / 2) < #(Sudan.monomials (k - 1) D)`, the
+decoder lists exactly the polynomials of degree less than `k` with
+`D < m * #{i | P.eval (α i) = w i}`. -/
+theorem mem_guruswamiSudan_iff (hα : Function.Injective α) (hk : 1 ≤ k)
     (hn : Fintype.card ι * (m * (m + 1) / 2) < #(Sudan.monomials (k - 1) D)) :
     P ∈ guruswamiSudan α w m k D ↔ P.degree < k ∧ D < m * #{i | P.eval (α i) = w i} :=
-  mem_guruswamiSudan_iff_of_exists hα hk (GuruswamiSudan.exists_isInterpolant α w hn)
+  ⟨degree_lt_and_lt_mul_card_of_mem_guruswamiSudan, fun ⟨hP1, hP2⟩ =>
+    mem_filter.2 ⟨Multiset.mem_toFinset.2
+      (GuruswamiSudan.IsInterpolant.mem_roots hα
+        (GuruswamiSudan.isInterpolant_interpolant α w hn)
+        (by
+          rcases eq_or_ne P 0 with rfl | hP0
+          · rw [natDegree_zero]
+            exact Nat.zero_le _
+          · exact (Nat.le_sub_iff_add_le hk).2 ((natDegree_lt_iff_degree_lt hP0).2 hP1))
+        hP2), hP1, hP2⟩⟩
 
-/-- **Algebraic correctness of the Guruswami–Sudan list-decoding specification** (algebraic step of
-[GuruswamiSudan1999], [GuruswamiRudraSudan2019, Lemmas 12.2.10–11 (p. 255)]).
+/-- **Algebraic correctness of the Guruswami-Sudan list-decoding specification** (algebraic step of
+[GuruswamiSudan1999], [GuruswamiRudraSudan2019, Lemmas 12.2.10-11 (p. 255)]).
 Under the closed-form condition
 `|ι| * (k - 1) * m * (m + 1) < (D + 1) * (D + 2)`, the `noncomputable` specification
 `guruswamiSudan α w m k D` lists exactly the polynomials of degree less than `k` with
@@ -571,7 +588,8 @@ Under the closed-form condition
 theorem mem_guruswamiSudan_iff_of_lt (hα : Function.Injective α) (hk : 2 ≤ k)
     (hn : Fintype.card ι * (k - 1) * m * (m + 1) < (D + 1) * (D + 2)) :
     P ∈ guruswamiSudan α w m k D ↔ P.degree < k ∧ D < m * #{i | P.eval (α i) = w i} :=
-  mem_guruswamiSudan_iff hα hk (GuruswamiSudan.card_mul_lt_card_monomials_of_lt (by omega) hn)
+  mem_guruswamiSudan_iff hα (by omega)
+    (GuruswamiSudan.card_mul_lt_card_monomials_of_lt (by omega) hn)
 
 /-- Every Reed–Solomon codeword agreeing with `w` at more than `D / m` points is decoded by
 `guruswamiSudan`. -/
@@ -741,24 +759,33 @@ theorem mem_guruswamiSudanWeighted_iff_of_exists {mult : ι → ℕ}
         (GuruswamiSudan.isWeightedInterpolant_weightedInterpolant_of_exists α w (by omega) hex)
         (by nat_degree) hP2), hP1, hP2⟩⟩
 
-/-- **Completeness and soundness of weighted Guruswami–Sudan decoding** from the exact monomial
-count inequality `∑ i, mult i * (mult i + 1) / 2 < #(Sudan.monomials (k - 1) D)`. -/
+/-- **Completeness and soundness of weighted Guruswami-Sudan decoding** from the exact monomial
+count inequality `∑ i, mult i * (mult i + 1) / 2 < #(Sudan.monomials (k - 1) D)` (for all
+`k ≥ 1`, including `k = 1`). -/
 theorem mem_guruswamiSudanWeighted_iff {mult : ι → ℕ}
-    (hpair : Function.Injective fun i => (α i, w i)) (hk : 2 ≤ k)
+    (hpair : Function.Injective fun i => (α i, w i)) (hk : 1 ≤ k)
     (hn : ∑ i : ι, mult i * (mult i + 1) / 2 < #(Sudan.monomials (k - 1) D)) :
     P ∈ guruswamiSudanWeighted α w mult k D ↔
       P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i :=
-  mem_guruswamiSudanWeighted_iff_of_exists hpair hk
-    (GuruswamiSudan.exists_isWeightedInterpolant α w hn)
+  ⟨degree_lt_and_lt_sum_of_mem_guruswamiSudanWeighted, fun ⟨hP1, hP2⟩ =>
+    mem_filter.2 ⟨Multiset.mem_toFinset.2
+      (GuruswamiSudan.IsWeightedInterpolant.mem_roots_of_pair_injective hpair
+        (GuruswamiSudan.isWeightedInterpolant_weightedInterpolant α w hn)
+        (by
+          rcases eq_or_ne P 0 with rfl | hP0
+          · rw [natDegree_zero]
+            exact Nat.zero_le _
+          · exact (Nat.le_sub_iff_add_le hk).2 ((natDegree_lt_iff_degree_lt hP0).2 hP1))
+        hP2), hP1, hP2⟩⟩
 
-/-- **Closed-form completeness and soundness of weighted Guruswami–Sudan decoding** under
+/-- **Closed-form completeness and soundness of weighted Guruswami-Sudan decoding** under
 `(k - 1) * (∑ i, mult i ^ 2 + ∑ i, mult i) < (D + 1) * (D + 2)`. -/
 theorem mem_guruswamiSudanWeighted_iff_of_lt {mult : ι → ℕ}
     (hpair : Function.Injective fun i => (α i, w i)) (hk : 2 ≤ k)
     (hn : (k - 1) * (∑ i : ι, mult i ^ 2 + ∑ i : ι, mult i) < (D + 1) * (D + 2)) :
     P ∈ guruswamiSudanWeighted α w mult k D ↔
       P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i :=
-  mem_guruswamiSudanWeighted_iff hpair hk
+  mem_guruswamiSudanWeighted_iff hpair (by omega)
     (GuruswamiSudan.sum_mul_succ_div_two_lt_card_monomials_of_lt (by omega) hn)
 
 /-- **Exact integer soft-decision parameter scaling** (generalizing `guruswamiSudan_johnson_ineq`,

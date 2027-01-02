@@ -17,22 +17,7 @@ public import Mathlib.LinearAlgebra.Basis.Defs
 import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
 import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Foundations.Data.Polynomial.HermiteInterpolation
-import Mathlib.Algebra.Algebra.ZMod
-import Mathlib.Algebra.CharP.Lemmas
-import Mathlib.Algebra.Polynomial.BigOperators
-import Mathlib.Algebra.Polynomial.Eval.Degree
-import Mathlib.Algebra.Polynomial.FieldDivision
-import Mathlib.Algebra.Polynomial.Taylor
-import Mathlib.Data.Fintype.Card
-import Mathlib.FieldTheory.Finite.Basic
 import Mathlib.FieldTheory.Finite.GaloisField
-import Mathlib.FieldTheory.PrimitiveElement
-import Mathlib.LinearAlgebra.Dimension.Finrank
-import Mathlib.LinearAlgebra.FreeModule.Finite.Basic
-import Mathlib.RingTheory.PowerBasis
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Subfield-Evaluated Reed–Solomon and Small-Characteristic Multiplicity Obstructions
@@ -58,7 +43,9 @@ multiplicity codes for arbitrarily large folding order `s = p^a`.
   proximity-gap obstruction on `D = 𝔽_q` at `δ = 1 - p ^ (-d) ∈ (1 - √ρ, 1 - ρ)`.
 * `Cslib.Code.Capacity.subfieldRS_density_gt_const`: constant false-witness density
   `> (p - 1) / p ^ (d ^ 2 + 1)` over `Q = n ^ d` whenever `m ≥ d ^ 2 + 1`.
-* `Cslib.Code.Capacity.subfieldRS_units_proximityGap_obstruction`: restriction to `D = 𝔽_qˣ`.
+* `Cslib.Code.Capacity.subfieldRS_units_proximityGap_obstruction`,
+  `Cslib.Code.Capacity.subfieldRS_units_density_gt_const`: restriction to `D = 𝔽_qˣ` and its
+  positive-density corollary for `m ≥ d ^ 2 + 1`.
 * `Cslib.Code.Capacity.not_exists_poly_proximityGap_bound_reedSolomon`: unconditional refutation
   of every polynomial-field proximity-gap bound `f ρ ε * n ^ c / Q` for plain RS codes.
 * `Cslib.Code.Capacity.baseFieldRS_below_johnson_obstruction`: base-field (`d = 1`) failure
@@ -66,7 +53,9 @@ multiplicity codes for arbitrarily large folding order `s = p^a`.
 * `Cslib.Code.Capacity.reedSolomon_superpolynomial_listSize_explosion`: field-independent
   superpolynomial RS list-size explosion (`> p ^ (t * (m - t))`).
 * `Cslib.Code.Capacity.smallChar_multiplicity_proximityGap_obstruction`,
-  `Cslib.Code.Capacity.smallChar_hasseDeriv_ker_ge_two`: characteristic-`p` multiplicity collapse.
+  `Cslib.Code.Capacity.smallChar_multiplicity_density_gt_const`,
+  `Cslib.Code.Capacity.smallChar_hasseDeriv_ker_ge_two`: characteristic-`p` multiplicity collapse
+  and its positive-density corollary for `m ≥ d ^ 2 + 1`.
 
 ## References
 
@@ -150,6 +139,29 @@ private theorem card_filter_finrank_eq_gaussianBinom {p m s : ℕ} [Fact p.Prime
   classical
   rw [← Fintype.card_subtype, ← Nat.card_eq_fintype_card]
   exact (card_submodules_finrank_eq (finrank_zmod_of_card_pow hcardq) s).2
+
+/-- Helper: when `d ≥ 2` and `m ≥ d ^ 2 + 1`, the additive `gaussianBinom p m d` obstruction bound
+yields a strictly positive close-scalar fraction `> (p - 1) / p ^ (d ^ 2 + 1)` over
+`Q = (p ^ m) ^ d`. -/
+private theorem density_gt_const_of_gaussianBinom_le {p m d N Q : ℕ} [Fact p.Prime]
+    (hd : 2 ≤ d) (hmd2 : d ^ 2 + 1 ≤ m) (hcardQ : Q = (p ^ m) ^ d)
+    (hobs : gaussianBinom p m d ≤ N + ((p ^ m) ^ (d - 1) - 1)) :
+    ((p : ℝ) - 1) / (p : ℝ) ^ (d ^ 2 + 1) < (N : ℝ) / (Q : ℝ) := by
+  have hp2 : 2 ≤ p := (Fact.out : p.Prime).two_le
+  have hgb := pow_lt_gaussianBinom (p := p) (m := m) (s := d) (by omega) (by nlinarith)
+  have hN_gt : (p : ℝ) ^ (d * (m - d)) < (N : ℝ) + ((p : ℝ) ^ m) ^ (d - 1) := by
+    exact_mod_cast (hgb.trans_le hobs).trans_le (Nat.add_le_add_left (Nat.sub_le _ 1) _)
+  have h1 : (p : ℝ) ^ (d * (m - d)) * (p : ℝ) ^ (d ^ 2 + 1) = (p : ℝ) * ((p : ℝ) ^ m) ^ d := by
+    rw [← pow_mul, ← pow_add, ← pow_succ']
+    refine congrArg ((p : ℝ) ^ ·) ?_
+    zify [show d ≤ m by nlinarith]
+    ring
+  have h2 : ((p : ℝ) ^ m) ^ (d - 1) * (p : ℝ) ^ (d ^ 2 + 1) ≤ ((p : ℝ) ^ m) ^ d := by
+    rw [← pow_mul, ← pow_mul, ← pow_add]
+    exact pow_le_pow_right₀ (by exact_mod_cast (by omega : 1 ≤ p))
+      (by nlinarith [Nat.sub_add_cancel (by omega : 1 ≤ d)])
+  rw [hcardQ, div_lt_div_iff₀ (by positivity) (by positivity), Nat.cast_pow, Nat.cast_pow]
+  nlinarith [mul_lt_mul_of_pos_right hN_gt (by positivity : (0 : ℝ) < (p : ℝ) ^ (d ^ 2 + 1))]
 
 /-! ### Subfield-Evaluated Plain Reed–Solomon Proximity-Gap Obstructions -/
 
@@ -351,8 +363,10 @@ private theorem subfieldRS_subspace_witness [Fintype Fq] [DecidableEq FQ] [CharP
 /-- **Subfield-Evaluated Plain RS Proximity-Gap Obstruction on `D = 𝔽_q`:**
 for any finite extension `𝔽_Q = 𝔽_q[ω]` of degree `d ≥ 2` over `𝔽_q` (`|𝔽_q| = p ^ m`,
 `m ≥ d + 1`), the explicit affine line `(u₀, u₁)` has correlated agreement `≤ k = p ^ (m - d - 1)`
-yet achieves Hamming distance `≤ p ^ m - p ^ (m - d)` (`δ = 1 - p ^ (-d) ∈ (1 - √ρ, 1 - ρ)`)
-on at least `gaussianBinom p m d - (p ^ m) ^ (d - 1) + 1` scalars `z ∈ 𝔽_Q`. -/
+and satisfies the additive close-scalar bound
+`gaussianBinom p m d ≤ Nat.card S + ((p ^ m) ^ (d - 1) - 1)` at distance `≤ p ^ m - p ^ (m - d)`
+(`δ = 1 - p ^ (-d) ∈ (1 - √ρ, 1 - ρ)`). The close-scalar count lower bound becomes strictly
+positive for `m ≥ d ^ 2 + 1` (see `subfieldRS_density_gt_const`). -/
 theorem subfieldRS_proximityGap_obstruction [Fintype Fq] [DecidableEq FQ] [CharP Fq p] [CharP FQ p]
     (hd : 2 ≤ d) (hmd : d + 1 ≤ m) (hcardq : Fintype.card Fq = p ^ m) (ω : FQ)
     (b : Basis (Fin d) Fq FQ) (hb : ∀ j : Fin d, b j = ω ^ j.val) :
@@ -444,33 +458,17 @@ theorem subfieldRS_density_gt_const [Fintype Fq] [Fintype FQ] [DecidableEq FQ]
         hammingDist (fun x => (u₀ + C z * u₁).eval (algebraMap Fq FQ x)) v ≤
           p ^ m - p ^ (m - d)} : ℝ) / (Fintype.card FQ : ℝ) := by
   intro k u₀ u₁
-  have hp2 : 2 ≤ p := (Fact.out : p.Prime).two_le
-  have hmd : d + 1 ≤ m := by nlinarith
   have hcardQ : Fintype.card FQ = (p ^ m) ^ d := by
     rw [Module.card_eq_pow_finrank (K := Fq) (V := FQ), hcardq,
       Module.finrank_eq_card_basis b, Fintype.card_fin]
-  have hobs := (subfieldRS_proximityGap_obstruction hd hmd hcardq ω b hb).2
-  have hgb := pow_lt_gaussianBinom (p := p) (m := m) (s := d) (by omega) (by omega)
-  have hN_gt : (p : ℝ) ^ (d * (m - d)) <
-      (Nat.card {z : FQ // ∃ v ∈ reedSolomon (algebraMap Fq FQ) k,
-        hammingDist (fun x => (u₀ + C z * u₁).eval (algebraMap Fq FQ x)) v ≤
-          p ^ m - p ^ (m - d)} : ℝ) +
-      ((p : ℝ) ^ m) ^ (d - 1) := by
-    exact_mod_cast (hgb.trans_le hobs).trans_le (Nat.add_le_add_left (Nat.sub_le _ 1) _)
-  have h1 : (p : ℝ) ^ (d * (m - d)) * (p : ℝ) ^ (d ^ 2 + 1) = (p : ℝ) * ((p : ℝ) ^ m) ^ d := by
-    rw [← pow_mul, ← pow_add, ← pow_succ']
-    exact congrArg ((p : ℝ) ^ ·) (by zify [show d ≤ m by omega]; ring)
-  have h2 : ((p : ℝ) ^ m) ^ (d - 1) * (p : ℝ) ^ (d ^ 2 + 1) ≤ ((p : ℝ) ^ m) ^ d := by
-    rw [← pow_mul, ← pow_mul, ← pow_add]
-    exact pow_le_pow_right₀ (by exact_mod_cast (by omega : 1 ≤ p))
-      (by nlinarith [Nat.sub_add_cancel (by omega : 1 ≤ d)])
-  rw [hcardQ, div_lt_div_iff₀ (by positivity) (by positivity)]
-  push_cast
-  nlinarith [mul_lt_mul_of_pos_right hN_gt (by positivity : (0 : ℝ) < (p : ℝ) ^ (d ^ 2 + 1))]
+  exact density_gt_const_of_gaussianBinom_le hd hmd2 hcardQ
+    (subfieldRS_proximityGap_obstruction hd (by nlinarith) hcardq ω b hb).2
 
 /-- **Subfield-Evaluated Plain RS Obstruction on the Multiplicative Subgroup `D = 𝔽_qˣ`:**
-restricting the domain to `𝔽_qˣ` (`n = p^m - 1`, `m ≥ d + 2`) preserves the exact same false-witness
-count lower bound while strictly exceeding the Johnson bound `(p^(m-d) - 1)^2 < k * (p^m - 1)`. -/
+restricting the domain to `𝔽_qˣ` (`n = p^m - 1`, `m ≥ d + 2`) preserves the correlated-agreement
+bound `≤ k` and additive `gaussianBinom p m d` inequality while strictly exceeding the Johnson
+bound `(p^(m-d) - 1)^2 < k * (p^m - 1)`. The close-scalar count lower bound becomes strictly
+positive for `m ≥ d ^ 2 + 1` (see `subfieldRS_units_density_gt_const`). -/
 theorem subfieldRS_units_proximityGap_obstruction [Fintype Fq] [DecidableEq Fq] [DecidableEq FQ]
     [CharP Fq p] [CharP FQ p]
     (hd : 2 ≤ d) (hmd2 : d + 2 ≤ m) (hcardq : Fintype.card Fq = p ^ m) (ω : FQ)
@@ -516,6 +514,29 @@ theorem subfieldRS_units_proximityGap_obstruction [Fintype Fq] [DecidableEq Fq] 
     have := Nat.one_le_pow (m - d) p (by omega)
     have := Nat.pow_le_pow_right (by omega : 0 < p) (Nat.sub_le m d)
     omega
+
+/-- **Constant Positive False-Witness Density on `D = 𝔽_qˣ`:**
+whenever `d ≥ 2` and `m ≥ d ^ 2 + 1` (which implies `m ≥ d + 2`), the fraction of scalars
+`z ∈ 𝔽_Q` admitting a close codeword on the multiplicative subgroup `𝔽_qˣ` strictly exceeds
+`(p - 1) / p ^ (d ^ 2 + 1) > 0` over `Q = (p ^ m) ^ d`. -/
+theorem subfieldRS_units_density_gt_const [Fintype Fq] [Fintype FQ] [DecidableEq Fq]
+    [DecidableEq FQ] [CharP Fq p] [CharP FQ p]
+    (hd : 2 ≤ d) (hmd2 : d ^ 2 + 1 ≤ m) (hcardq : Fintype.card Fq = p ^ m) (ω : FQ)
+    (b : Basis (Fin d) Fq FQ) (hb : ∀ j : Fin d, b j = ω ^ j.val) :
+    let k := p ^ (m - d - 1)
+    let u₀ : FQ[X] := ∑ j : Fin d, C (ω ^ j.val) * X ^ (p ^ (m - 1 - j.val))
+    let u₁ : FQ[X] := ∑ j : Fin d, C (ω ^ j.val) * X ^ (p ^ (m - 2 - j.val))
+    let α : Fqˣ → FQ := fun x => algebraMap Fq FQ (x : Fq)
+    ((p : ℝ) - 1) / (p : ℝ) ^ (d ^ 2 + 1) <
+      (Nat.card {z : FQ // ∃ v ∈ reedSolomon α k,
+        hammingDist (fun x => (u₀ + C z * u₁).eval (α x)) v ≤
+          (p ^ m - 1) - (p ^ (m - d) - 1)} : ℝ) / (Fintype.card FQ : ℝ) := by
+  intro k u₀ u₁ α
+  have hcardQ : Fintype.card FQ = (p ^ m) ^ d := by
+    rw [Module.card_eq_pow_finrank (K := Fq) (V := FQ), hcardq,
+      Module.finrank_eq_card_basis b, Fintype.card_fin]
+  exact density_gt_const_of_gaussianBinom_le hd hmd2 hcardQ
+    (subfieldRS_units_proximityGap_obstruction hd (by nlinarith) hcardq ω b hb).2.2
 
 /-- Existence of a finite-field tower `𝔽_{p^m} ⊆ 𝔽_{p^{md}}` with a power basis. -/
 theorem exists_finiteField_powerBasis (p m d : ℕ) [Fact p.Prime] (hm : 1 ≤ m) (hd : 1 ≤ d) :
@@ -1007,8 +1028,9 @@ private theorem smallChar_mult_hammingDist_le {p a k' d : ℕ} [Fact p.Prime]
 /-- **Small-Characteristic Multiplicity Code Collapse:**
 in characteristic `p` with `d ≥ 2` and `m ≥ d + a + 1`, lifting `(u₀, u₁)` via `x ↦ x^(p^a)`
 embeds the subfield-RS obstruction into `multiplicityCode D k s` for arbitrarily large `s = p ^ a`,
-achieving correlated agreement `≤ k' = ρ * p ^ m` yet distance `≤ p ^ m - p ^ (m - d)` on at least
-`gaussianBinom p m d - (p ^ m) ^ (d - 1) + 1` scalars `z ∈ 𝔽_Q`. -/
+achieving correlated agreement `≤ k' = ρ * p ^ m` and the additive `gaussianBinom p m d` inequality
+at distance `≤ p ^ m - p ^ (m - d)`. The close-scalar count lower bound becomes strictly positive
+for `m ≥ d ^ 2 + 1` (see `smallChar_multiplicity_density_gt_const`). -/
 theorem smallChar_multiplicity_proximityGap_obstruction {p m d a : ℕ} [Fact p.Prime]
     {Fq FQ : Type*} [Field Fq] [Field FQ] [Fintype Fq] [DecidableEq FQ]
     [CharP Fq p] [CharP FQ p] [Algebra Fq FQ]
@@ -1032,6 +1054,35 @@ theorem smallChar_multiplicity_proximityGap_obstruction {p m d a : ℕ} [Fact p.
   refine ⟨smallChar_mult_corrAgree_le hd hmda ω b hb,
     gaussianBinom_le_of_subfieldRS_transfer hd (by omega) hcardq ω b hb _ fun z f hfdeg hdist =>
       smallChar_mult_hammingDist_le (p := p) (a := a) u₀p u₁p f hfdeg z hdist⟩
+
+/-- **Constant Positive False-Witness Density for Small-Characteristic Multiplicity Codes:**
+in characteristic `p` with `d ≥ 2`, `m ≥ d + a + 1`, and `m ≥ d ^ 2 + 1`, the fraction of scalars
+`z ∈ 𝔽_Q` admitting a close codeword in `multiplicityCode D k s` (`s = p ^ a`) strictly exceeds
+`(p - 1) / p ^ (d ^ 2 + 1) > 0` over `Q = (p ^ m) ^ d`. -/
+theorem smallChar_multiplicity_density_gt_const {p m d a : ℕ} [Fact p.Prime]
+    {Fq FQ : Type*} [Field Fq] [Field FQ] [Fintype Fq] [Fintype FQ] [DecidableEq FQ]
+    [CharP Fq p] [CharP FQ p] [Algebra Fq FQ]
+    (hd : 2 ≤ d) (hmda : d + a + 1 ≤ m) (hmd2 : d ^ 2 + 1 ≤ m)
+    (hcardq : Fintype.card Fq = p ^ m) (ω : FQ) (b : Basis (Fin d) Fq FQ)
+    (hb : ∀ j : Fin d, b j = ω ^ j.val) :
+    let s := p ^ a
+    let k' := p ^ (m - d - 1)
+    let k := s * k'
+    let D : Finset FQ := univ.image (algebraMap Fq FQ)
+    let u₀p : FQ[X] := ∑ j : Fin d, C (ω ^ j.val) * X ^ (p ^ (m - 1 - j.val))
+    let u₁p : FQ[X] := ∑ j : Fin d, C (ω ^ j.val) * X ^ (p ^ (m - 2 - j.val))
+    let u₀ : D → Fin s → FQ := fun x j => if j.val = 0 then u₀p.eval (x.val ^ s) else 0
+    let u₁ : D → Fin s → FQ := fun x j => if j.val = 0 then u₁p.eval (x.val ^ s) else 0
+    ((p : ℝ) - 1) / (p : ℝ) ^ (d ^ 2 + 1) <
+      (Nat.card {z : FQ // ∃ v ∈ multiplicityCode D k s,
+        hammingDist (fun x j => u₀ x j + z * u₁ x j) v ≤ p ^ m - p ^ (m - d)} : ℝ) /
+        (Fintype.card FQ : ℝ) := by
+  intro s k' k D u₀p u₁p u₀ u₁
+  have hcardQ : Fintype.card FQ = (p ^ m) ^ d := by
+    rw [Module.card_eq_pow_finrank (K := Fq) (V := FQ), hcardq,
+      Module.finrank_eq_card_basis b, Fintype.card_fin]
+  exact density_gt_const_of_gaussianBinom_le hd hmd2 hcardQ
+    (smallChar_multiplicity_proximityGap_obstruction hd hmda hcardq ω b hb).2
 
 /-- **Small-Characteristic Hasse-Derivative Kernel Dimension Collapse:**
 Whenever `k ≥ p + 1` in prime characteristic `p`, `f ↦ f^{[1]}` on `degreeLT F k` has kernel

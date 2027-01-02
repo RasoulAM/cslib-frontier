@@ -356,7 +356,7 @@ theorem exists_advice_stvBoost_to_lipton {F : Type*} [Field F] [Fintype F] [Deci
     rw [hμ_eq]
     have hqα'_pos : 0 < (q : ℝ) * α' := mul_pos hq_pos hα'_pos
     linarith
-  obtain ⟨z, hz⟩ := exists_card_lineListDecode_ne_le hd hn hDq hp g hμ_gt
+  obtain ⟨z, hz⟩ := exists_card_lineListDecode_ne_le hn hDq hp g hμ_gt
   have hgap : (q : ℝ) * α' / 2 ≤ (q : ℝ) * (a : ℝ) / (q : ℝ) ^ N - (D : ℝ) := by
     rw [hμ_eq]
     linarith

@@ -41,8 +41,8 @@ soundness beyond the unique-decoding radius for arbitrary linear codes over fini
 * **Interleaved Johnson bound and constrained curve MCA (`ConstrainedMCA`):** Proposition 3
   (`Cslib.Code.LinearCodeIOPP.interleaved_johnson_list_bound`) bounds the number of correlated
   codeword tuples inside the Johnson radius, and Theorem 4
-  (`Cslib.Code.LinearCodeIOPP.constrained_mca_curve_linear`) extends curve MCA to arbitrarily
-  constrained sub-curves.
+  (`Cslib.Code.LinearCodeIOPP.constrained_mca_curve_linear`) extends curve MCA to linearly
+  constrained curves.
 * **Dimension-independent affine-subspace MCA (`AffineSubspaceMCA`,
   `AffineSubspaceListDecoding`):** Theorems 5 and 6
   (`Cslib.Code.LinearCodeIOPP.affineSubspace_mca_dimIndependent`,

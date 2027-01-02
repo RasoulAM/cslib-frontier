@@ -11,10 +11,9 @@ public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.
 public import CslibFrontier.Foundations.Data.Code.Hadamard
 public import CslibFrontier.Foundations.Data.Code.Concatenation
 public import CslibFrontier.Foundations.Data.Code.LowDegreeExtension
+import CslibFrontier.Crypto.Computational.GoldreichLevin.Nonuniform
 import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Tactic.LinarithCast
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
 
 /-!
 # From worst-case to average-case hardness by local list decoding
@@ -373,7 +372,7 @@ theorem complexity_le_of_agree_hardnessEncode (enc : F ≃ BitString w) (h : Bit
     have hD1' : (1 : ℝ) ≤ D := by exact_mod_cast hD1
     linarith only [two_mul_mul_le (Nat.cast_nonneg q) (by linarith only [hQ1]) ha hmargin,
       one_le_mul_of_one_le_of_one_le hD1' hQ1]
-  obtain ⟨z, hz⟩ := exists_card_lineListDecode_ne_le hd hn hDq hp G hμ
+  obtain ⟨z, hz⟩ := exists_card_lineListDecode_ne_le hn hDq hp G hμ
   set C1 := lineListDecode G d D z (p z)
   have herrC1 : ((d : ℝ) + 1) * #{x | C1 x ≠ p x} ≤ Q / 6 := by
     have hbound := lineErrors_le (q := q) (Q := Q) (a := a) (ε := ε) (D := D)
@@ -435,8 +434,8 @@ theorem complexity_le_of_agree_hardnessEncode (enc : F ≃ BitString w) (h : Bit
     simp only [single_apply, Function.comp_id, bitsOf, Equiv.symm_apply_apply,
       hUx, p, gp, truthTableExtension_block]
     cases f x <;> simp
-  refine (hemb.trans (hUs.trans hout)).complexity_le.trans ?_
-  simp only [reconstructionCost, ← hd_def, ← hq_def]; omega
+  refine (hemb.trans (hUs.trans hout)).complexity_le.trans_eq ?_
+  rw [reconstructionCost, ← hd_def, ← hq_def, ite_eq_right (by omega : d ≠ 0), add_assoc]
 
 /-! ### A polynomial bound on the reconstruction cost -/
 

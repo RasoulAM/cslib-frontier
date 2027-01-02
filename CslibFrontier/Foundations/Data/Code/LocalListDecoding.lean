@@ -227,7 +227,7 @@ theorem lineListDecode_eq (g p : (Fin m → F) → F) (d D : ℕ) {x z : Fin m �
 /-- **Few bad hint positions on a good line.** If the line `t ↦ x + t • v` has more than `D`
 points where `g` agrees with the Reed–Muller codeword `p`, then Sudan decoding with the hint
 `p (x + τ • v)` at `τ` returns `p x` for all but at most `D - d` positions `τ`. -/
-private theorem card_hintDecode_line_ne_le {d D : ℕ} (hd : 1 ≤ d)
+private theorem card_hintDecode_line_ne_le {d D : ℕ}
     (hn : Fintype.card F < #(Sudan.monomials d D)) (hDq : D < Fintype.card F)
     {p : (Fin m → F) → F} (hp : p ∈ reedMuller F m d) (g : (Fin m → F) → F) (x v : Fin m → F)
     (hagree : D < lineAgree {y | g y = p y} x v) :
@@ -237,7 +237,7 @@ private theorem card_hintDecode_line_ne_le {d D : ℕ} (hd : 1 ≤ d)
   have hag : #{t : F | P.eval (id t) = g (x + t • v)} = lineAgree {y | g y = p y} x v :=
     congrArg card (Finset.ext fun t => by simp [hPeval, eq_comm])
   simpa only [← hPeval, hx] using card_hintDecode_ne_le (α := id)
-    (w := fun t : F => g (x + t • v)) Function.injective_id hd hn hDq hP (hag.symm ▸ hagree)
+    (w := fun t : F => g (x + t • v)) Function.injective_id hn hDq hP (hag.symm ▸ hagree)
 
 /-- The normalized directions: those whose first nonzero entry is `1`. -/
 private def normDirs (m : ℕ) (F : Type*) [Field F] [Fintype F] [DecidableEq F] :
@@ -345,13 +345,13 @@ theorem sum_card_filter_bad_le_of_hint_bound {D B : ℕ} (A : Finset (Fin m → 
   gcongr
 
 /-- **Local list decoding of Reed–Muller codes**, a variant of [SudanTrevisanVadhan2001]. Let
-`p` be a codeword of the Reed–Muller code of degree `d ≥ 1` in `m` variables over a field with `q`
+`p` be a codeword of the Reed–Muller code of degree `d` in `m` variables over a field with `q`
 elements, `Q = q ^ m`, and let `g` agree with `p` on `a` points. Let `D < q` be such that there
 are more than `q` monomials of `(1, d)`-weighted degree at most `D`, and suppose
 `D < μ = q * a / Q`. Then for some advice point `z`, the decoder `lineListDecode g d D z (p z)`
 computes `p` at all but
 `1 + (q * a * (Q - 1) / (μ - D) ^ 2 + Q * (Q - 1) * (D - d) / (q - 1)) / Q` points. -/
-theorem exists_card_lineListDecode_ne_le {d D : ℕ} (hd : 1 ≤ d)
+theorem exists_card_lineListDecode_ne_le {d D : ℕ}
     (hn : Fintype.card F < #(Sudan.monomials d D)) (hDq : D < Fintype.card F)
     {p : (Fin m → F) → F} (hp : p ∈ reedMuller F m d) (g : (Fin m → F) → F)
     (hμ : (D : ℝ) < Fintype.card F * #{y | g y = p y} / Fintype.card F ^ m) :
@@ -368,7 +368,7 @@ theorem exists_card_lineListDecode_ne_le {d D : ℕ} (hd : 1 ≤ d)
     (fun x z _ h => by
       simp only [mem_filter, mem_univ, true_and]
       rwa [lineListDecode_eq g p d D] at h)
-    fun x v _ hv => card_hintDecode_line_ne_le hd hn hDq hp g x v hv
+    fun x v _ hv => card_hintDecode_line_ne_le hn hDq hp g x v hv
   refine (exists_le_of_sum_le univ_nonempty ?_).imp fun _ => And.right
   rw [sum_const, card_univ, nsmul_eq_mul, Fintype.card_fun, Fintype.card_fin, Nat.cast_pow,
     mul_add, mul_one, mul_div_cancel₀ _ (by positivity)]

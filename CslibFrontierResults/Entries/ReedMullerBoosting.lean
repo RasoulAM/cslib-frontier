@@ -39,10 +39,7 @@ register_result "reed-muller-agreement-boosting-lipton" where
   corollaries := [
     bwLineDecode_eq_of_le_lineAgree
   ]
-  review := .agentReviewed
-  reviewNote := "Independent agent primary-source check by up-srccheck-batch-c against author \
-    PDFs of GLRSW 1991 (SHA-256 52ee980c), GS 1992 (c1f0816a), STV 2001 (6155baab), and CPS \
-    1999 (2b2d01e1); Lipton1991 and WelchBerlekamp1986 unverified; not human review."
+  review := .recorded
   scope := "Non-uniform finite-field oracle model for degree-<= d Reed-Muller codewords in N \
     variables over a finite field F of cardinality q. Composes Berlekamp-Welch unique decoding \
     (historical credit: WelchBerlekamp1986, paywalled/unverified) along a single fixed nonzero \

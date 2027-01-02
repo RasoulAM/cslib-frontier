@@ -576,11 +576,12 @@ private theorem evalBivLinear_shift {F : Type*} [Field F] (x y : F) (r s : ℕ) 
       (Sudan.eq_bivariateOf (M := bivSupport Q) fun _ _ h => mem_bivSupport.mpr h).symm
 
 private def searchLimit (d D : ℕ) : ℕ :=
-  D / d
+  if d = 0 then D else D / d
 
 private theorem natDegree_le_searchLimit {F : Type*} [Field F] {d D : ℕ} (hd : 1 ≤ d)
-    {Q : F[X][Y]} (hQ : Sudan.WeightedDegreeLE d D Q) : Q.natDegree ≤ searchLimit d D :=
-  (Nat.le_div_iff_mul_le hd).mpr hQ.natDegree_mul_le
+    {Q : F[X][Y]} (hQ : Sudan.WeightedDegreeLE d D Q) : Q.natDegree ≤ searchLimit d D := by
+  rw [searchLimit, ite_eq_right (by omega)]
+  exact (Nat.le_div_iff_mul_le hd).mpr hQ.natDegree_mul_le
 
 private def kernelBivUpTo {F : Type*} [Field F] [DecidableEq F]
     (rows : List (ℕ × ℕ → F)) (d D j : ℕ) : List (List F) :=
