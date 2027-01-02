@@ -77,6 +77,7 @@ adaptive step counts, lazy rescaling, and IND-CPA security reductions are out of
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.signStepLeafTables_length`: length of `signStepLeafTables P k ℓ` is `k`.
 * `Cslib.Crypto.RLWE.CKKS.ckksIterSignResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksCompareResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksReluResidues_eq`,
@@ -202,7 +203,8 @@ secret key `s_key` modulo both input and output level moduli. -/
 
 /-! ### 2. Exact Semantic Equivalences and Analytic Bridges -/
 
-private theorem signStepLeafTables_length {m : ℕ} (P : LeveledParams m) :
+/-- Length of the precomputed sign-step leaf table list. -/
+theorem signStepLeafTables_length {m : ℕ} (P : LeveledParams m) :
     ∀ k ℓ, (signStepLeafTables P k ℓ).length = k
   | 0, _ => rfl
   | k + 1, ℓ => congrArg (· + 1) (signStepLeafTables_length P k ℓ)
@@ -280,12 +282,8 @@ theorem ckksCompareResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
     have : NeZero (P.q (ℓ + 3 * (k + 1))) := ⟨(P.q_pos _).ne'⟩
     have hcast : ℓ + 3 * (k + 1) = ℓ + 3 + 3 * k := by ring
     dsimp only [ckksCompareResidues, ckksCompare]
-    have hcast_eq : ∀ {ℓ₁ ℓ₂ : ℕ} (h : ℓ₁ = ℓ₂) (c : Ciphertext (2 ^ m) (P.q ℓ₁)),
-        ctResidues (congrArg P.q h ▸ c) = ctResidues c := fun h c => by
-      subst h
-      rfl
     rw [signStepLeafTables_length, leveledKeys_qs_getD P rlk htop', ctSubResidues_eq,
-      ← hcast_eq hcast (ct_a - ct_b),
+      ← ctResidues_cast (congrArg P.q hcast) (ct_a - ct_b),
       ckksIterSignResidues_eq P rlk (fun _ _ => by omega),
       ckksChebBSGSResidues_eq P rlk (fun _ => by omega)]
 
@@ -331,14 +329,12 @@ theorem ckksIterSignDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
       List.ofFn (centerLiftPoly ((ckksIterSign P rlk k ℓ
         (encrypt (castPoly s_key) a msg e)).phase (castPoly (q := P.q ℓ) s_key))).coeffs := by
   by_cases hq : P.q ℓ = 1
-  · rw [phase_q1_eq_zero P hq]
-    simp only [centerLiftPoly, Negacyclic.coeffs_ofCoeffs,
-      ckksIterSignDecryptResidues, signStepLeafTables_length]
+  · rw [centerLift_zero_of_q1 P hq]
+    simp only [ckksIterSignDecryptResidues, signStepLeafTables_length]
     cases k with
     | zero =>
       rw [leveledKeys_qs_getD P rlk (by simpa using htop (Or.inl rfl)), hq,
         ckksDecryptInt_q1_eq_zero]
-      simp
     | succ k' =>
       rw [(ckksIterSignResidues_len_q1 (2 ^ m) ℓ (leveledKeysResidues P rlk top)
           (signStepLeafTables P (k' + 1) ℓ) _
@@ -346,7 +342,6 @@ theorem ckksIterSignDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
           (keys_q1 P rlk hq).1,
         ckksDecryptIntResidues_zero_ct _ _ _ _ (fun _ h => List.eq_of_mem_replicate h)
           (fun _ h => List.eq_of_mem_replicate h)]
-      simp
   · have htop' := htop (Or.inr hq)
     have : NeZero (P.q (ℓ + 3 * k)) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -389,8 +384,7 @@ theorem ckksCompareDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
     rw [(ckksChebBSGSResidues_len_q1 (2 ^ m) 1 1 ℓ (leveledKeysResidues P rlk top) _ _
           (fun _ _ => ⟨hsgn.1.ge, hsgn.2.ge⟩)).2 (keys_q1 P rlk hq).1,
       ckksDecryptIntResidues_zero_ct _ _ _ _ (fun _ h => List.eq_of_mem_replicate h)
-        (fun _ h => List.eq_of_mem_replicate h), phase_q1_eq_zero P hq]
-    simp [centerLiftPoly]
+        (fun _ h => List.eq_of_mem_replicate h), centerLift_zero_of_q1 P hq]
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + 3 * (k + 1))) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -422,8 +416,7 @@ theorem ckksReluDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
   · dsimp only [ckksReluDecryptResidues, ckksReluResidues]
     rw [(mulRescale_len_q1 (2 ^ m) _ _ _ _ _ _ _).2 (keys_q1 P rlk hq).1,
       ckksDecryptIntResidues_zero_ct _ _ _ _ (fun _ h => List.eq_of_mem_replicate h)
-        (fun _ h => List.eq_of_mem_replicate h), phase_q1_eq_zero P hq]
-    simp [centerLiftPoly]
+        (fun _ h => List.eq_of_mem_replicate h), centerLift_zero_of_q1 P hq]
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + 1 + 3 * (k + 1))) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -682,9 +675,7 @@ theorem computableInPolyTime_ckksReluResidues {α : Type} {enc : α ↪ List Boo
   have hind := computableInPolyTime_ckksCompareResidues hd
     (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat) hkeys hsteps hcomp
     hct hzero
-  have ⟨hq1, hq0, _, _, hb_k, hks, hrlk⟩ := computableInPolyTime_keysLookup hkeys
-    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat) hℓ
-  exact computableInPolyTime_ckksMulRescaleResidues hd hq1 hq0 hb_k hks hrlk hdrop hind
+  exact computableInPolyTime_ckksMulRescaleAt hd hℓ hkeys hdrop hind
 
 /-- `ckksIterSignDecryptResidues` is computable in uniform polynomial time with unary `d` and binary
 `ℓ`, `keys`, `stepLeaves`, `s_key`, `a`, `msg`, and `e`. -/

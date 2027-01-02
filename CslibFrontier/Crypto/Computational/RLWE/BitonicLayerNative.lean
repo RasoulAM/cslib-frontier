@@ -36,7 +36,8 @@ other RLWE schemes), defined directly from `Cslib.BitonicSort.schedule` in
 
 * `Cslib.Crypto.RLWE.bitonicSortSchedule_eq_flatMap`: explicit range-based expansion of
   `bitonicSortSchedule` as stages `0, …, depth - 1`, each running exponents `k, …, 0`.
-* `Cslib.Crypto.RLWE.bitonicLayerStep_length`,
+* `Cslib.Crypto.RLWE.bitonicLayerStep_half_eq`,
+  `Cslib.Crypto.RLWE.bitonicLayerStep_length`,
   `Cslib.Crypto.RLWE.bitonicLayerStep_mem`,
   `Cslib.Crypto.RLWE.bitonicLayerStep_eq_cmpLayer`,
   `Cslib.Crypto.RLWE.bitonicLayerStep_append_pow`,
@@ -97,7 +98,9 @@ theorem bitonicSortSchedule_eq_flatMap :
 
 /-! ### 3. Structural and Halving Laws for `bitonicLayerStep` -/
 
-private theorem bitonicLayerStep_half_eq {α : Type*} {l : List α} {j s : ℕ}
+/-- On a power-of-two-length list, `bitonicLayerStep`'s clamped block half-size simplifies to
+`2 ^ j` for any `j ≤ s`. -/
+theorem bitonicLayerStep_half_eq {α : Type*} {l : List α} {j s : ℕ}
     (h : l.length = 2 ^ s) (hj : j ≤ s) : min (2 ^ min j l.length.size) l.length = 2 ^ j := by
   have hsz : j ≤ (2 ^ s).size := by
     rw [Nat.size_pow]

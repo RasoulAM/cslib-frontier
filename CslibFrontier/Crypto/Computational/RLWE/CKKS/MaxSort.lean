@@ -57,7 +57,10 @@ tournament maximum, and bitonic sorting in leveled CKKS (background: [CheonKimKi
 * All bounds are deterministic worst-case canonical-embedding `ℓ_∞` bounds on real slot vectors.
   No separation gap hypothesis is required on inputs.
 * Homomorphic operations are kept unexposed (matching `ckksRelu` in
-  `CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApprox.lean`), while all real approximations
+  `CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApprox.lean`), with public unfolding identities
+  (`ckksAbs_def`, `ckksCompareSwap_def`, `ckksTournamentMax_zero`, `ckksTournamentMax_succ`,
+  `ckksBitonicCompareLayer_def`, `ckksBitonicMerge_zero`, `ckksBitonicMerge_succ`,
+  `ckksBitonicSort_zero`, `ckksBitonicSort_succ`), while all real approximations
   and `*Err` bounds are `@[expose]` so ordinary `module` clients can unfold concrete budgets.
 * Multi-ciphertext layers return `Vector` so repeated indexing reads stored ciphertexts instead of
   recomputing earlier layers.
@@ -278,6 +281,23 @@ private theorem castCtVec_phase_and_err {m n ℓ₁ ℓ₂ : ℕ} (P : LeveledPa
   subst h
   exact ⟨hph p, hE p⟩
 
+private theorem castCtVec_get {m n ℓ₁ ℓ₂ : ℕ} (P : LeveledParams m) (h : ℓ₁ = ℓ₂)
+    (v : Vector (Ciphertext (2 ^ m) (P.q ℓ₁)) n) (p : Fin n) :
+    (castCtVec P h v).get p = congrArg P.q h ▸ v.get p := by
+  subst h
+  rfl
+
+private theorem castCtVec_eq_ofFn {m n ℓ₁ ℓ₂ : ℕ} (P : LeveledParams m) (h : ℓ₁ = ℓ₂)
+    (v : Vector (Ciphertext (2 ^ m) (P.q ℓ₁)) n) :
+    castCtVec P h v = Vector.ofFn fun i => congrArg P.q h ▸ v.get i :=
+  Vector.ext fun i hi => by simpa [Vector.get] using castCtVec_get P h v ⟨i, hi⟩
+
+private theorem castCtVec_sub_eq_ofFn {m n n' ℓ₁ ℓ₂ : ℕ} (P : LeveledParams m) (h : ℓ₁ = ℓ₂)
+    (v : Vector (Ciphertext (2 ^ m) (P.q ℓ₁)) n) (f : Fin n' → Fin n) :
+    Vector.ofFn ((castCtVec P h v).get ∘ f) =
+      Vector.ofFn fun i => congrArg P.q h ▸ v.get (f i) :=
+  Vector.ext fun i hi => by simpa [Vector.get] using castCtVec_get P h v (f ⟨i, hi⟩)
+
 private theorem subCtVec_phase_and_err {m n n' ℓ₁ ℓ₂ : ℕ} (P : LeveledParams m)
     {s_key : Negacyclic ℤ (2 ^ m)} (h : ℓ₁ = ℓ₂)
     (cts : Vector (Ciphertext (2 ^ m) (P.q ℓ₁)) n) {vs : Fin n → Negacyclic ℤ (2 ^ m)}
@@ -303,6 +323,14 @@ noncomputable def ckksAbs {m : ℕ} (P : LeveledParams m)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * k))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   materializeCiphertext
     (mulRescale P rlk ℓ (ckksDropLevels P (3 * k) (ℓ + 1) ct) (ckksIterSign P rlk k (ℓ + 1) ct))
+
+/-- Unfolding identity for `ckksAbs`. -/
+theorem ckksAbs_def {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ : ℕ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * k))) :
+    ckksAbs P rlk k ℓ ct = materializeCiphertext (mulRescale P rlk ℓ
+      (ckksDropLevels P (3 * k) (ℓ + 1) ct) (ckksIterSign P rlk k (ℓ + 1) ct)) := by
+  rw [ckksAbs]
 
 /-- `ckksAbs` depends on `rlk` only at active levels `[ℓ + 1, ℓ + 1 + 3 * k]`. -/
 theorem ckksAbs_congr_rlk {m : ℕ} (P : LeveledParams m)
@@ -382,6 +410,18 @@ noncomputable def ckksCompareSwap {m : ℕ} (P : LeveledParams m)
   let h : ℓ + 1 + 3 * (k + 1) = ℓ + (1 + 3 * (k + 1)) := add_assoc _ _ _
   (materializeCiphertext (ckksDropLevels P (1 + 3 * (k + 1)) ℓ (congrArg P.q h ▸ ct_a) - d),
     materializeCiphertext (ckksDropLevels P (1 + 3 * (k + 1)) ℓ (congrArg P.q h ▸ ct_b) + d))
+
+/-- Unfolding identity for `ckksCompareSwap`. -/
+theorem ckksCompareSwap_def {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ : ℕ)
+    (ct_a ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * (k + 1)))) :
+    let d := ckksRelu P rlk k ℓ (materializeCiphertext (ct_a - ct_b))
+    let h : ℓ + 1 + 3 * (k + 1) = ℓ + (1 + 3 * (k + 1)) := add_assoc _ _ _
+    ckksCompareSwap P rlk k ℓ ct_a ct_b =
+      (materializeCiphertext (ckksDropLevels P (1 + 3 * (k + 1)) ℓ (congrArg P.q h ▸ ct_a) - d),
+       materializeCiphertext
+         (ckksDropLevels P (1 + 3 * (k + 1)) ℓ (congrArg P.q h ▸ ct_b) + d)) := by
+  rw [ckksCompareSwap]
 
 /-- `ckksCompareSwap` depends on `rlk` only at active levels `[ℓ + 1, ℓ + 1 + 3 * (k + 1)]`. -/
 theorem ckksCompareSwap_congr_rlk {m : ℕ} (P : LeveledParams m)
@@ -566,6 +606,33 @@ noncomputable def ckksTournamentMax {m : ℕ} (P : LeveledParams m)
       (Vector.ofFn (cts'.get ∘ Fin.natAdd (BitonicSort.arity r)))
     materializeCiphertext (ckksDropLevels P step ℓ b +
       ckksRelu P rlk k ℓ (congrArg P.q (add_assoc _ _ _).symm ▸ materializeCiphertext (a - b)))
+
+/-- Base-case unfolding identity for `ckksTournamentMax` at `r = 0`. -/
+theorem ckksTournamentMax_zero {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ : ℕ)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + 0 * (1 + 3 * (k + 1))))) (BitonicSort.arity 0)) :
+    ckksTournamentMax P rlk k ℓ 0 cts =
+      congrArg P.q (show ℓ + 0 * (1 + 3 * (k + 1)) = ℓ by rw [Nat.zero_mul, Nat.add_zero]) ▸
+        cts.get ⟨0, Nat.one_pos⟩ := by
+  rw [ckksTournamentMax]
+
+/-- Step unfolding identity for `ckksTournamentMax` at `r + 1`. -/
+theorem ckksTournamentMax_succ {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ r : ℕ)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + (r + 1) * (1 + 3 * (k + 1)))))
+      (BitonicSort.arity (r + 1))) :
+    let step := 1 + 3 * (k + 1)
+    let hlv : ℓ + (r + 1) * step = (ℓ + step) + r * step := by ring
+    let a := ckksTournamentMax P rlk k (ℓ + step) r
+      (Vector.ofFn fun i => congrArg P.q hlv ▸ cts.get (Fin.castAdd (BitonicSort.arity r) i))
+    let b := ckksTournamentMax P rlk k (ℓ + step) r
+      (Vector.ofFn fun i => congrArg P.q hlv ▸ cts.get (Fin.natAdd (BitonicSort.arity r) i))
+    ckksTournamentMax P rlk k ℓ (r + 1) cts = materializeCiphertext (ckksDropLevels P step ℓ b +
+      ckksRelu P rlk k ℓ (congrArg P.q (add_assoc _ _ _).symm ▸ materializeCiphertext (a - b))) :=
+  by
+    rw [ckksTournamentMax]
+    dsimp only [BitonicSort.arity] at cts ⊢
+    rw [castCtVec_sub_eq_ofFn, castCtVec_sub_eq_ofFn]
 
 /-- `ckksTournamentMax` depends on `rlk` only at active levels
 `[ℓ + 1, ℓ + r * (1 + 3 * (k + 1))]`. -/
@@ -862,6 +929,18 @@ noncomputable def ckksBitonicCompareLayer {m n : ℕ} (P : LeveledParams m)
     (fun i => if ascending then (pairs.get i).1 else (pairs.get i).2)
     (fun i => if ascending then (pairs.get i).2 else (pairs.get i).1))
 
+/-- Unfolding identity for `ckksBitonicCompareLayer`. -/
+theorem ckksBitonicCompareLayer_def {m n : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ : ℕ) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * (k + 1)))) (n + n)) :
+    let pairs : Vector (Ciphertext (2 ^ m) (P.q ℓ) × Ciphertext (2 ^ m) (P.q ℓ)) n :=
+      Vector.ofFn fun i =>
+        ckksCompareSwap P rlk k ℓ (cts.get (Fin.castAdd n i)) (cts.get (Fin.natAdd n i))
+    ckksBitonicCompareLayer P rlk k ℓ ascending cts = Vector.ofFn (Fin.addCases
+      (fun i => if ascending then (pairs.get i).1 else (pairs.get i).2)
+      (fun i => if ascending then (pairs.get i).2 else (pairs.get i).1)) := by
+  rw [ckksBitonicCompareLayer]
+
 /-- Phase and canonical-embedding error bound for `ckksBitonicCompareLayer`. `hrlk` is guarded on
 `n ≠ 0 →`. -/
 theorem ckksBitonicCompareLayer_phase_and_error_le {m n : ℕ} (P : LeveledParams m)
@@ -925,6 +1004,36 @@ noncomputable def ckksBitonicMerge {m : ℕ} (P : LeveledParams m)
     let right := ckksBitonicMerge P rlk k ℓ r ascending
       (Vector.ofFn (compared.get ∘ Fin.natAdd (BitonicSort.arity r)))
     Vector.ofFn (Fin.append left.get right.get)
+
+/-- Base-case unfolding identity for `ckksBitonicMerge` at `r = 0`. -/
+theorem ckksBitonicMerge_zero {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ : ℕ) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + 0 * (1 + 3 * (k + 1))))) (BitonicSort.arity 0)) :
+    ckksBitonicMerge P rlk k ℓ 0 ascending cts = Vector.ofFn fun i =>
+      congrArg P.q (show ℓ + 0 * (1 + 3 * (k + 1)) = ℓ by simp) ▸ cts.get i := by
+  rw [ckksBitonicMerge]
+  exact Vector.ext fun i hi => by
+    simpa [Vector.get] using castCtVec_get P (show ℓ + 0 * (1 + 3 * (k + 1)) = ℓ by simp) cts
+      ⟨i, hi⟩
+
+/-- Step unfolding identity for `ckksBitonicMerge` at `r + 1`. -/
+theorem ckksBitonicMerge_succ {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ r : ℕ) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + (r + 1) * (1 + 3 * (k + 1)))))
+      (BitonicSort.arity (r + 1))) :
+    let step := 1 + 3 * (k + 1)
+    let hlv : ℓ + (r + 1) * step = ℓ + r * step + 1 + 3 * (k + 1) := by ring
+    let compared := ckksBitonicCompareLayer P rlk k (ℓ + r * step) ascending
+      (Vector.ofFn fun i => congrArg P.q hlv ▸ cts.get i)
+    let left := ckksBitonicMerge P rlk k ℓ r ascending
+      (Vector.ofFn (compared.get ∘ Fin.castAdd (BitonicSort.arity r)))
+    let right := ckksBitonicMerge P rlk k ℓ r ascending
+      (Vector.ofFn (compared.get ∘ Fin.natAdd (BitonicSort.arity r)))
+    ckksBitonicMerge P rlk k ℓ (r + 1) ascending cts =
+      Vector.ofFn (Fin.append left.get right.get) := by
+    rw [ckksBitonicMerge]
+    dsimp only [BitonicSort.arity] at cts ⊢
+    rw [castCtVec_eq_ofFn]
 
 /-- Canonical-embedding error bound tracked along `ckksBitonicMerge` from uniform input error `E`.
 -/
@@ -1008,6 +1117,42 @@ noncomputable def ckksBitonicSort {m : ℕ} (P : LeveledParams m)
     let right := ckksBitonicSort P rlk k (ℓ + (r + 1) * step) r false
       (Vector.ofFn (cts'.get ∘ Fin.natAdd (BitonicSort.arity r)))
     ckksBitonicMerge P rlk k ℓ (r + 1) ascending (Vector.ofFn (Fin.append left.get right.get))
+
+/-- Base-case unfolding identity for `ckksBitonicSort` at `r = 0`. -/
+theorem ckksBitonicSort_zero {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ : ℕ) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m)
+      (P.q (ℓ + BitonicSort.numBitonicLayers 0 * (1 + 3 * (k + 1))))) (BitonicSort.arity 0)) :
+    ckksBitonicSort P rlk k ℓ 0 ascending cts = Vector.ofFn fun i =>
+      congrArg P.q (show ℓ + BitonicSort.numBitonicLayers 0 * (1 + 3 * (k + 1)) = ℓ by
+        simp [BitonicSort.numBitonicLayers]) ▸ cts.get i := by
+  rw [ckksBitonicSort]
+  exact Vector.ext fun i hi => by
+    simpa [Vector.get] using castCtVec_get P
+      (show ℓ + BitonicSort.numBitonicLayers 0 * (1 + 3 * (k + 1)) = ℓ by
+        simp [BitonicSort.numBitonicLayers]) cts ⟨i, hi⟩
+
+/-- Step unfolding identity for `ckksBitonicSort` at `r + 1`. -/
+theorem ckksBitonicSort_succ {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k ℓ r : ℕ) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m)
+      (P.q (ℓ + BitonicSort.numBitonicLayers (r + 1) * (1 + 3 * (k + 1)))))
+      (BitonicSort.arity (r + 1))) :
+    let step := 1 + 3 * (k + 1)
+    let hlv : ℓ + BitonicSort.numBitonicLayers (r + 1) * step =
+      (ℓ + (r + 1) * step) + BitonicSort.numBitonicLayers r * step := by
+        simp only [BitonicSort.numBitonicLayers_succ]
+        ring
+    let left := ckksBitonicSort P rlk k (ℓ + (r + 1) * step) r true
+      (Vector.ofFn fun i => congrArg P.q hlv ▸ cts.get (Fin.castAdd (BitonicSort.arity r) i))
+    let right := ckksBitonicSort P rlk k (ℓ + (r + 1) * step) r false
+      (Vector.ofFn fun i => congrArg P.q hlv ▸ cts.get (Fin.natAdd (BitonicSort.arity r) i))
+    ckksBitonicSort P rlk k ℓ (r + 1) ascending cts =
+      ckksBitonicMerge P rlk k ℓ (r + 1) ascending (Vector.ofFn (Fin.append left.get right.get)) :=
+  by
+    rw [ckksBitonicSort]
+    dsimp only [BitonicSort.arity] at cts ⊢
+    rw [castCtVec_sub_eq_ofFn, castCtVec_sub_eq_ofFn]
 
 /-- `ckksBitonicSort` depends on `rlk` only at active levels
 `[ℓ + 1, ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))]`. -/

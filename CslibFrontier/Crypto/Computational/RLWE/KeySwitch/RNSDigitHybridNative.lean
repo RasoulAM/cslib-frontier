@@ -318,11 +318,6 @@ theorem rnsBlockDecompOfLimbsResidues_eq {k dnum d : ℕ} (π : RNSBlockPartitio
   rw [hcol, hdec, hval (m := B'.q j) (π.blockSubBasis_Q B j), ← ZMod.val_mul, valMinAbsResidue_val]
   rfl
 
-private theorem ctResidues_cast {d q₁ q₂ : ℕ} (h : q₁ = q₂) (ct : Ciphertext d q₁) :
-    ctResidues (h ▸ ct) = ctResidues ct := by
-  subst h
-  rfl
-
 private theorem kskResidues_cast {d q₁ q₂ P ℓ : ℕ} (h : q₁ = q₂)
     (ksk : KeySwitchKey d (q₁ * P) ℓ) :
     kskResidues (congrArg (· * P) h ▸ ksk) = kskResidues ksk := by

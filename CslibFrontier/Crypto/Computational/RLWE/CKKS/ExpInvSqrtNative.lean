@@ -365,11 +365,9 @@ theorem computableInPolyTime_ckksDivResidues {α : Type} {enc : α ↪ List Bool
     ComputableInPolyTime
       (fun x => ckksDivResidues (d x) (r x) (ℓ x) (keys x) (ct_a x) (ct_b x))
       enc encCtResidues := by
-  have ⟨hq1, hq0, _, _, hbk, hks, hrlk⟩ := computableInPolyTime_keysLookup hkeys
-    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat) hℓ
   have hinv := computableInPolyTime_ckksInvResidues hd hr
     (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat) hkeys hb
-  exact computableInPolyTime_ckksMulRescaleResidues hd hq1 hq0 hbk hks hrlk ha hinv
+  exact computableInPolyTime_ckksMulRescaleAt hd hℓ hkeys ha hinv
 
 /-- `ckksWilkesStepResidues` is computable in uniform polynomial time with unary `d` and all other
 inputs binary. -/

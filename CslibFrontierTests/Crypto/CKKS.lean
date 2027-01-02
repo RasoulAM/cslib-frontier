@@ -7,6 +7,7 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
+import Batteries.Data.Vector.Lemmas
 import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
 import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Argmax
@@ -18,6 +19,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LogisticRegression
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MatMulNative
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SignApproxNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SoftmaxNoise
@@ -6771,5 +6773,559 @@ private example :
     exact ⟨e.symm.trans r, r ▸ h⟩
 
 end NativeLeveledWitnesses
+
+section NativeMaxSortWitnesses
+
+open Cslib.Crypto.RLWE.CKKS
+
+private def msQ1Keys : CKKSLeveledKeysResidues :=
+  ⟨1 :: List.ofFn fun k : Fin 12 => 2 ^ (5 + 4 * (k.val + 1)), List.replicate 13 16, 2,
+   List.ofFn fun k : Fin 13 => 2 * k.val + 3,
+   [] :: List.ofFn fun k : Fin 12 => leveledWitRlk (k.val + 1)⟩
+private def msIn0 : CKKSPlainInput := ⟨witMaskA, witMsgA, witErrA⟩
+private def msIn1 : CKKSPlainInput := ⟨witMaskB, witMsgB, witErrB⟩
+private def msIn2 : CKKSPlainInput := ⟨[7, 13], [-20, 32], [2, 0]⟩
+private def msIn3 : CKKSPlainInput := ⟨[5, 19], [8, -24], [0, -2]⟩
+private def msWitR0 (r : ℕ) : List CKKSReluRoundLeaves := List.replicate r ⟨[], witCompLeaf⟩
+private def msWitR1 (r : ℕ) : List CKKSReluRoundLeaves :=
+  List.replicate r ⟨[witSignStep], witCompLeaf⟩
+private def msCtR (lvl : ℕ) (inp : CKKSPlainInput) : List ℕ × List ℕ :=
+  leveledWitCtR lvl inp.msg inp.e inp.a
+private def msL2 (lvl : ℕ) := [msCtR lvl msIn0, msCtR lvl msIn1]
+private def msL4 (lvl : ℕ) := [msCtR lvl msIn0, msCtR lvl msIn1, msCtR lvl msIn2, msCtR lvl msIn3]
+private def msI4 := [msIn0, msIn1, msIn2, msIn3]
+private def msZ2 : List (List ℕ × List ℕ) := [([], []), ([], [])]
+private def msMkA {P : LeveledParams 1} (lvl : ℕ) (inp : CKKSPlainInput) :=
+  decodePolyResidues (2 ^ 1) (P.q lvl) inp.a
+private def msMkZ (l : List ℤ) : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => l.getD i.val 0
+private def msMkCt {P : LeveledParams 1} (lvl : ℕ) (inp : CKKSPlainInput) :
+    Ciphertext (2 ^ 1) (P.q lvl) :=
+  encrypt (castPoly (q := P.q lvl) leveledWitSKey) (msMkA lvl inp) (msMkZ inp.msg) (msMkZ inp.e)
+private def msPair {α : Type} (x y : α) : Fin (BitonicSort.arity 1) → α :=
+  fun i => if i.val = 0 then x else y
+private def msCts1 {P : LeveledParams 1} (lvl : ℕ) :=
+  Vector.ofFn fun i => encrypt (castPoly (q := P.q lvl) leveledWitSKey)
+    (msPair (msMkA (P := P) lvl msIn0) (msMkA lvl msIn1) i)
+    (msPair (msMkZ msIn0.msg) (msMkZ msIn1.msg) i)
+    (msPair (msMkZ msIn0.e) (msMkZ msIn1.e) i)
+
+private theorem msWitR0Eq_of (P : LeveledParams 1) (hΔ : ∀ j, P.Δ j = 16) (ℓ r : ℕ) :
+    stageRoundLeaves P 0 ℓ r = msWitR0 r := by
+  induction r with
+  | zero => rfl
+  | succ r ih =>
+    simp only [stageRoundLeaves, reluRoundLeaves, List.replicate_succ, msWitR0,
+      show signStepLeafTables P 0 _ = [] from rfl, witCompEq_of P hΔ]
+    exact congrArg (⟨[], witCompLeaf⟩ :: ·) ih
+
+private theorem msWitR1Eq_of (P : LeveledParams 1) (hΔ : ∀ j, P.Δ j = 16) (ℓ r : ℕ) :
+    stageRoundLeaves P 1 ℓ r = msWitR1 r := by
+  induction r with
+  | zero => rfl
+  | succ r ih =>
+    simp only [stageRoundLeaves, reluRoundLeaves, List.replicate_succ, msWitR1,
+      witStepEq_of P hΔ, witCompEq_of P hΔ]
+    exact congrArg (⟨[witSignStep], witCompLeaf⟩ :: ·) ih
+
+private theorem msMkCtR_eq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j))
+    (lvl : ℕ) (inp : CKKSPlainInput) (ha : inp.a.length = 2) (hm : inp.msg.length = 2)
+    (he : inp.e.length = 2) (hbd : ∀ r ∈ inp.a, r < 2 ^ (5 + 4 * lvl)) :
+    ctResidues (msMkCt (P := P) lvl inp) = msCtR lvl inp :=
+  leveledWitMkCtR_eq_of P hQ lvl inp.msg inp.e inp.a hm he ha hbd
+
+private theorem msCts1Res (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j)) (lvl : ℕ)
+    (h0 : ∀ r ∈ msIn0.a, r < 2 ^ (5 + 4 * lvl)) (h1 : ∀ r ∈ msIn1.a, r < 2 ^ (5 + 4 * lvl)) :
+    (List.ofFn fun p => ctResidues ((msCts1 (P := P) lvl).get p)) =
+      [msCtR lvl msIn0, msCtR lvl msIn1] := by
+  rw [show (List.ofFn fun p => ctResidues ((msCts1 (P := P) lvl).get p)) =
+      [ctResidues ((msCts1 (P := P) lvl).get ⟨0, by decide⟩),
+       ctResidues ((msCts1 (P := P) lvl).get ⟨1, by decide⟩)] from rfl]
+  simp only [msCts1, Vector.get_ofFn, msPair, ↓reduceIte, one_ne_zero]
+  rw [show encrypt (castPoly leveledWitSKey) (msMkA lvl msIn0) (msMkZ msIn0.msg) (msMkZ msIn0.e) =
+      msMkCt lvl msIn0 from rfl,
+    show encrypt (castPoly leveledWitSKey) (msMkA lvl msIn1) (msMkZ msIn1.msg) (msMkZ msIn1.e) =
+      msMkCt lvl msIn1 from rfl,
+    msMkCtR_eq_of P hQ lvl msIn0 rfl rfl rfl h0, msMkCtR_eq_of P hQ lvl msIn1 rfl rfl rfl h1]
+
+private theorem msPairInps_eq (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j)) (lvl : ℕ)
+    (h0 : ∀ r ∈ msIn0.a, r < 2 ^ (5 + 4 * lvl)) (h1 : ∀ r ∈ msIn1.a, r < 2 ^ (5 + 4 * lvl)) :
+    (List.ofFn fun i => CKKSPlainInput.mk
+      (polyResidues (msPair (msMkA (P := P) lvl msIn0) (msMkA lvl msIn1) i).coeffs)
+      (List.ofFn (msPair (msMkZ msIn0.msg) (msMkZ msIn1.msg) i).coeffs)
+      (List.ofFn (msPair (msMkZ msIn0.e) (msMkZ msIn1.e) i).coeffs)) = [msIn0, msIn1] := by
+  rw [show ∀ f : Fin (BitonicSort.arity 1) → CKKSPlainInput,
+      List.ofFn f = [f ⟨0, by decide⟩, f ⟨1, by decide⟩] from fun _ => rfl]
+  have hz (l : List ℤ) (hl : l.length = 2 ^ 1) : List.ofFn (msMkZ l).coeffs = l :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  simp only [msPair, ↓reduceIte, one_ne_zero, msMkA,
+    leveledWitPolyRes_eq P hQ lvl msIn0.a rfl h0, leveledWitPolyRes_eq P hQ lvl msIn1.a rfl h1,
+    hz msIn0.msg rfl, hz msIn0.e rfl, hz msIn1.msg rfl, hz msIn1.e rfl]
+
+-- Active evaluations for `Abs`, `CompareSwap`, `TournamentMax` (`k = 0`), and `CompareLayer`
+-- (`ℓ = 0`).
+private example :
+    let K := leveledWitKeys 12
+    ckksAbsResidues 2 0 K [] (msCtR 1 msIn0) = ([28, 7], [17, 28]) ∧
+    ckksAbsResidues 2 0 K [witSignStep] (msCtR 4 msIn0) = ([9, 7], [24, 25]) ∧
+    ckksCompareSwapResidues 2 0 K [] witCompLeaf (msCtR 4 msIn0) (msCtR 4 msIn1) =
+      (([5, 7], [1, 24]), ([23, 13], [15, 9])) ∧
+    ckksCompareSwapResidues 2 0 K [witSignStep] witCompLeaf (msCtR 7 msIn0) (msCtR 7 msIn1) =
+      (([9, 14], [30, 17]), ([19, 6], [18, 16])) ∧
+    ckksTournamentMaxResidues 2 0 K (msWitR0 0) [msCtR 0 msIn0] = ([17, 29], [3, 7]) ∧
+    ckksTournamentMaxResidues 2 0 K (msWitR0 1) (msL2 4) = ([23, 13], [15, 9]) ∧
+    ckksTournamentMaxResidues 2 0 K (msWitR0 2) (msL4 8) = ([31, 6], [23, 1]) ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf true [] = [] ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf true (msL2 4) =
+      [([5, 7], [1, 24]), ([23, 13], [15, 9])] ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf false (msL2 4) =
+      [([23, 13], [15, 9]), ([5, 7], [1, 24])] ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf true (msL4 4) =
+      [([12, 25], [12, 14]), ([27, 21], [8, 22]), ([12, 17], [17, 19]), ([21, 21], [21, 28])] ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf false (msL4 4) =
+      [([12, 17], [17, 19]), ([21, 21], [21, 28]), ([12, 25], [12, 14]), ([27, 21], [8, 22])] := by
+  decide +kernel
+
+-- Active evaluations for `Merge` (`k = 0`), `Sort` (`k = 0`), and all four centered-integer-decrypt
+-- pipelines (multi-round `k = 0`; `k = 1, r = 1` witnesses follow below).
+private example :
+    let K := leveledWitKeys 12
+    ckksBitonicMergeResidues 2 0 K (msWitR0 0) true [msCtR 0 msIn0] = [([17, 29], [3, 7])] ∧
+    ckksBitonicMergeResidues 2 0 K (msWitR0 1) true (msL2 4) =
+      [([5, 7], [1, 24]), ([23, 13], [15, 9])] ∧
+    ckksBitonicMergeResidues 2 0 K (msWitR0 2) true (msL4 8) =
+      [([11, 19], [22, 4]), ([24, 27], [31, 20]), ([8, 31], [22, 2]), ([29, 7], [15, 25])] ∧
+    ckksBitonicSortResidues 2 0 K (msWitR0 0) true [msCtR 0 msIn0] = [([17, 29], [3, 7])] ∧
+    ckksBitonicSortResidues 2 0 K (msWitR0 1) true (msL2 4) =
+      [([5, 7], [1, 24]), ([23, 13], [15, 9])] ∧
+    ckksBitonicSortResidues 2 0 K (msWitR0 3) true (msL4 12) =
+      [([28, 7], [20, 1]), ([23, 17], [12, 14]), ([26, 19], [29, 21]), ([27, 9], [29, 15])] ∧
+    ckksBitonicSortResidues 2 0 K (msWitR0 3) false (msL4 12) =
+      [([27, 9], [29, 15]), ([26, 19], [29, 21]), ([23, 17], [12, 14]), ([28, 7], [20, 1])] ∧
+    ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a msIn0.msg msIn0.e = [-12, 7] ∧
+    ckksAbsDecryptResidues 2 0 K [witSignStep] witKeyS msIn0.a msIn0.msg msIn0.e = [8, -9] ∧
+    ckksCompareSwapDecryptResidues 2 0 K [] witCompLeaf witKeyS msIn0.a msIn1.a
+        msIn0.msg msIn0.e msIn1.msg msIn1.e = ([13, -6], [-13, -1]) ∧
+    ckksCompareSwapDecryptResidues 2 0 K [witSignStep] witCompLeaf witKeyS msIn0.a msIn1.a
+        msIn0.msg msIn0.e msIn1.msg msIn1.e = ([-11, -10], [11, 3]) ∧
+    ckksTournamentMaxDecryptResidues 2 0 K (msWitR0 0) witKeyS [msIn0] = [-15, -13] ∧
+    ckksTournamentMaxDecryptResidues 2 0 K (msWitR0 2) witKeyS msI4 = [-4, 8] ∧
+    ckksBitonicSortDecryptResidues 2 0 K (msWitR0 0) true witKeyS [msIn0] = [[-15, -13]] ∧
+    ckksBitonicSortDecryptResidues 2 0 K (msWitR0 3) true witKeyS msI4 =
+      [[-9, 12], [-12, 8], [10, 14], [1, -3]] ∧
+    ckksBitonicSortDecryptResidues 2 0 K (msWitR0 3) false witKeyS msI4 =
+      [[1, -3], [10, 14], [-12, 8], [-9, 12]] := by
+  decide +kernel
+
+-- Degenerate boundaries: `d = 0` and `q ℓ = 1` (raw `msQ1Keys` fixture with `q 0 = 1`, `top = 12`).
+private example :
+    let K := leveledWitKeys 12
+    ckksAbsResidues 0 0 K [] ([], []) = ([], []) ∧
+    ckksCompareSwapResidues 0 0 K [] witCompLeaf ([], []) ([], []) = (([], []), ([], [])) ∧
+    ckksTournamentMaxResidues 0 0 K (msWitR0 1) msZ2 = ([], []) ∧
+    ckksBitonicCompareLayerResidues 0 0 K [] witCompLeaf true msZ2 = msZ2 ∧
+    ckksBitonicMergeResidues 0 0 K (msWitR0 1) true msZ2 = msZ2 ∧
+    ckksBitonicSortResidues 0 0 K (msWitR0 1) true msZ2 = msZ2 ∧
+    ckksBitonicSortDecryptResidues 0 0 K (msWitR0 1) true [] [⟨[], [], []⟩, ⟨[], [], []⟩] =
+      [[], []] ∧
+    ckksAbsResidues 2 0 msQ1Keys [] (msCtR 1 msIn0) = ([0, 0], [0, 0]) ∧
+    ckksCompareSwapResidues 2 0 msQ1Keys [] witCompLeaf (msCtR 4 msIn0) (msCtR 4 msIn1) =
+      (([0, 0], [0, 0]), ([0, 0], [0, 0])) ∧
+    ckksTournamentMaxResidues 2 0 msQ1Keys (msWitR0 1) (msL2 4) = ([0, 0], [0, 0]) ∧
+    ckksBitonicSortResidues 2 0 msQ1Keys (msWitR0 1) true (msL2 4) =
+      msZ2.map (fun _ => ([0, 0], [0, 0])) ∧
+    ckksBitonicSortDecryptResidues 2 0 msQ1Keys (msWitR0 1) true witKeyS [msIn0, msIn1] =
+      [[0, 0], [0, 0]] := by
+  decide +kernel
+
+-- Genuine `LeveledParams 1` witness: `P.q 1 = 1, top = 0 < ℓ = 1` collapses to exact agreement.
+private example :
+    let P : LeveledParams 1 :=
+      ⟨fun _ => 1, fun _ => Nat.one_pos, fun _ => 1, fun _ => by norm_num, fun _ => by norm_num,
+       2, fun _ => 1, fun _ => by decide, 1, 1, 1⟩
+    let rlk1 (k : ℕ) : KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) := ⟨fun _ => ⟨0, 0⟩⟩
+    let K0 := leveledKeysResidues P rlk1 0
+    let ct5 : Ciphertext (2 ^ 1) (P.q 5) := 0
+    let cv : Vector (Ciphertext (2 ^ 1) (P.q 5)) (1 + 1) := Vector.ofFn fun _ => ct5
+    let cts1 {l : ℕ} : Vector (Ciphertext (2 ^ 1) (P.q l)) (BitonicSort.arity 1) :=
+      Vector.ofFn fun _ => 0
+    let cr (v : Vector _ _) := List.ofFn fun p => ctResidues (v.get p)
+    ckksAbsResidues 2 1 K0 (signStepLeafTables P 1 2) (ctResidues ct5) =
+        ctResidues (ckksAbs P rlk1 1 1 ct5) ∧
+      ckksCompareSwapResidues 2 1 K0 (signStepLeafTables P 0 5)
+          (chebBSGSLeafCoeffs P 1 1 2 compStepCoeffs) (ctResidues ct5) (ctResidues ct5) =
+        (ctResidues (ckksCompareSwap P rlk1 0 1 ct5 ct5).1,
+         ctResidues (ckksCompareSwap P rlk1 0 1 ct5 ct5).2) ∧
+      ckksTournamentMaxResidues 2 1 K0 (stageRoundLeaves P 0 1 1) (cr cts1) =
+        ctResidues (ckksTournamentMax P rlk1 0 1 1 cts1) ∧
+      ckksBitonicCompareLayerResidues 2 1 K0 (signStepLeafTables P 0 5)
+          (chebBSGSLeafCoeffs P 1 1 2 compStepCoeffs) true (cr cv) =
+        cr (ckksBitonicCompareLayer P rlk1 0 1 true cv) ∧
+      ckksBitonicMergeResidues 2 1 K0 (stageRoundLeaves P 0 1 1) true (cr cts1) =
+        cr (ckksBitonicMerge P rlk1 0 1 1 true cts1) ∧
+      ckksBitonicSortResidues 2 1 K0 (stageRoundLeaves P 0 1 (BitonicSort.numBitonicLayers 1)) true
+          (cr cts1) = cr (ckksBitonicSort P rlk1 0 1 1 true cts1) := by
+  intro P rlk1 K0 ct5 cv cts1 cr
+  exact ⟨ckksAbsResidues_eq (top := 0) P rlk1 (fun h => absurd rfl h) ct5,
+    ckksCompareSwapResidues_eq (top := 0) P rlk1 (fun h => absurd rfl h) ct5 ct5,
+    ckksTournamentMaxResidues_eq (top := 0) P rlk1 (fun _ h => absurd rfl h) cts1,
+    ckksBitonicCompareLayerResidues_eq (top := 0) P rlk1 (fun _ h => absurd rfl h) true cv,
+    ckksBitonicMergeResidues_eq (top := 0) P rlk1 (fun _ h => absurd rfl h) true cts1,
+    ckksBitonicSortResidues_eq (top := 0) P rlk1 (fun _ h => absurd rfl h) true cts1⟩
+
+-- Genuine `LeveledParams 1` witness: `P.q 1 = 1, top = 0 < ℓ = 1, r = 0` decrypt `≠`.
+private example :
+    let P : LeveledParams 1 :=
+      ⟨fun _ => 1, fun _ => Nat.one_pos, fun _ => 1, fun _ => by norm_num, fun _ => by norm_num,
+       2, fun _ => 1, fun _ => by decide, 1, 1, 1⟩
+    let rlk1 (k : ℕ) : KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) := ⟨fun _ => ⟨0, 0⟩⟩
+    let K0 := leveledKeysResidues P rlk1 0
+    let s0 : Negacyclic ℤ (2 ^ 1) := 0
+    let inp5 : CKKSPlainInput := ⟨[0, 0], [5, 0], [0, 0]⟩
+    let cts0 {l : ℕ} : Vector (Ciphertext (2 ^ 1) (P.q l)) (BitonicSort.arity 0) :=
+      Vector.ofFn fun _ => encrypt (castPoly s0) 0 (msMkZ [5, 0]) 0
+    ckksTournamentMaxDecryptResidues 2 1 K0 [] (List.ofFn s0.coeffs) [inp5] ≠
+        List.ofFn (centerLiftPoly ((ckksTournamentMax P rlk1 0 1 0 cts0).phase
+          (castPoly (q := P.q 1) s0))).coeffs ∧
+      ckksBitonicSortDecryptResidues 2 1 K0 [] true (List.ofFn s0.coeffs) [inp5] ≠
+        List.ofFn fun p => List.ofFn (centerLiftPoly
+          (((ckksBitonicSort P rlk1 0 1 0 true cts0).get p).phase
+            (castPoly (q := P.q 1) s0))).coeffs := by
+  intro P rlk1 K0 s0 inp5 cts0
+  refine ⟨?_, ?_⟩
+  · rw [centerLift_zero_of_q1 P rfl]
+    simp only [ckksTournamentMaxDecryptResidues, List.foldl_nil, Nat.add_zero, K0,
+      leveledKeysResidues, P, List.ofFn_succ, List.ofFn_zero, List.getD_cons_succ, List.getD_nil,
+      ckksEncryptResidues, ckksDecryptIntResidues, subResidues, padResidues,
+      negacyclicMulResidues, s0, inp5]
+    decide +kernel
+  · rw [show (List.ofFn fun p : Fin (BitonicSort.arity 0) => List.ofFn (centerLiftPoly
+        (((ckksBitonicSort P rlk1 0 1 0 true cts0).get p).phase
+          (castPoly (q := P.q 1) s0))).coeffs) = [[0, 0]] by
+      simp only [List.ofFn_eq_map, show List.finRange (BitonicSort.arity 0) = [⟨0, by decide⟩]
+        from rfl, List.map_cons, List.map_nil]
+      rw [← List.ofFn_eq_map, centerLift_zero_of_q1 P rfl]
+      rfl]
+    simp only [ckksBitonicSortDecryptResidues, ckksBitonicSortResidues,
+      ckksRunBitonicLayersResidues, List.length_singleton, show (1 : ℕ).size - 1 = 0 from rfl,
+      show bitonicSortSchedule 0 = [] from rfl, List.zip_nil_left, List.foldl_nil, Nat.add_zero,
+      K0, leveledKeysResidues, P, List.ofFn_eq_map, List.finRange_succ, List.finRange_zero,
+      List.map_cons, List.map_nil, List.getD_eq_getElem?_getD, List.getElem?_cons_succ,
+      List.getElem?_nil, Option.getD_none, ckksEncryptResidues, ckksDecryptIntResidues,
+      subResidues, padResidues, negacyclicMulResidues, s0, inp5]
+    decide +kernel
+
+-- Genuine `LeveledParams 1` witness showing `r = 0, top = 0 < ℓ = 1` decrypt fails to match
+-- `centerLiftPoly` on a non-zero message.
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let inp : CKKSPlainInput := ⟨[0, 0], [-1, 0], [0, 0]⟩
+      let ctsT := Vector.ofFn fun _ : Fin (BitonicSort.arity 0) =>
+        encrypt (castPoly (q := P.q (1 + 0 * (1 + 3 * (0 + 1)))) leveledWitSKey) 0
+          (msMkZ [-1, 0]) 0
+      let ctsS := Vector.ofFn fun _ : Fin (BitonicSort.arity 0) =>
+        encrypt (castPoly (q := P.q (1 + BitonicSort.numBitonicLayers 0 * (1 + 3 * (0 + 1))))
+          leveledWitSKey) 0 (msMkZ [-1, 0]) 0
+      ckksTournamentMaxDecryptResidues 2 1 (leveledKeysResidues P rlk 0) [] witKeyS [inp] ≠
+        List.ofFn (centerLiftPoly ((ckksTournamentMax P rlk 0 1 0 ctsT).phase
+          (castPoly leveledWitSKey))).coeffs ∧
+      ckksBitonicSortDecryptResidues 2 1 (leveledKeysResidues P rlk 0) [] true witKeyS [inp] ≠
+        List.ofFn fun p => List.ofFn (centerLiftPoly
+          (((ckksBitonicSort P rlk 0 1 0 true ctsS).get p).phase
+            (castPoly leveledWitSKey))).coeffs := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk0 := leveledWitKeysEq_of 0 P hQ hΔ hb hks rlk hrlk
+  have hcl : List.ofFn (centerLiftPoly (castPoly (q := P.q 1) (msMkZ [-1, 0]))).coeffs =
+      [-1, 0] := by
+    have hq1 : P.q 1 = 512 := by
+      rw [hQ]
+      decide
+    rw [hq1]
+    decide +kernel
+  have hph : ((encrypt (castPoly (q := P.q 1) leveledWitSKey) 0 (msMkZ [-1, 0]) 0).phase
+      (castPoly leveledWitSKey)) = castPoly (msMkZ [-1, 0]) := by
+    rw [phase_encrypt, add_zero]
+  refine ⟨P, rlk, ?_, ?_⟩
+  · rw [hk0, ckksTournamentMax_zero, Vector.get_ofFn,
+      show ∀ (h : 1 + 0 * (1 + 3 * (0 + 1)) = 1), congrArg P.q h ▸
+        (encrypt (castPoly (q := P.q (1 + 0 * (1 + 3 * (0 + 1)))) leveledWitSKey) 0
+          (msMkZ [-1, 0]) 0) =
+        encrypt (castPoly (q := P.q 1) leveledWitSKey) 0 (msMkZ [-1, 0]) 0 from fun _ => rfl,
+      hph, hcl]
+    · decide +kernel
+    · rfl
+  · rw [hk0, ckksBitonicSort_zero, List.ofFn_eq_map,
+      show List.finRange (BitonicSort.arity 0) = [⟨0, Nat.one_pos⟩] from rfl]
+    simp only [List.map_cons, List.map_nil]
+    have hL0 : BitonicSort.numBitonicLayers 0 = 0 := rfl
+    have heq : (Vector.ofFn fun i : Fin (BitonicSort.arity 0) =>
+        congrArg P.q (show 1 + BitonicSort.numBitonicLayers 0 * (1 + 3 * (0 + 1)) = 1 by
+          simp [hL0]) ▸ (Vector.ofFn fun _ : Fin (BitonicSort.arity 0) =>
+            encrypt (castPoly (q := P.q (1 + BitonicSort.numBitonicLayers 0 * (1 + 3 * (0 + 1))))
+              leveledWitSKey) 0 (msMkZ [-1, 0]) 0).get i).get ⟨0, Nat.one_pos⟩ =
+        encrypt (castPoly (q := P.q 1) leveledWitSKey) 0 (msMkZ [-1, 0]) 0 := by
+      simp only [Vector.get_ofFn]
+      exact Vector.get_ofFn _ _
+    rw [heq, hph, hcl]
+    decide +kernel
+
+-- Isolated `≠` input separations (`rlks`, `stepLeaves`, `compLeaves`, and canonical `top - 1`).
+private example :
+    let K := leveledWitKeys 12
+    ckksAbsResidues 2 0 ⟨K.qs, K.deltas, K.b, K.ksLens, K.rlks.set 1 []⟩
+        [witSignStep] (msCtR 4 msIn0) ≠
+      ckksAbsResidues 2 0 K [witSignStep] (msCtR 4 msIn0) ∧
+    ckksAbsResidues 2 0 K [[[0, -4], [0, 21]]] (msCtR 4 msIn0) ≠
+      ckksAbsResidues 2 0 K [witSignStep] (msCtR 4 msIn0) ∧
+    ckksCompareSwapResidues 2 0 K [] [[0, -2], [8, 11]] (msCtR 4 msIn0) (msCtR 4 msIn1) ≠
+      ckksCompareSwapResidues 2 0 K [] witCompLeaf (msCtR 4 msIn0) (msCtR 4 msIn1) ∧
+    ckksAbsResidues 2 0 (leveledWitKeys 3) [witSignStep] (msCtR 4 msIn0) ≠
+      ckksAbsResidues 2 0 K [witSignStep] (msCtR 4 msIn0) ∧
+    ckksCompareSwapResidues 2 0 (leveledWitKeys 3) [] witCompLeaf (msCtR 4 msIn0) (msCtR 4 msIn1) ≠
+      ckksCompareSwapResidues 2 0 K [] witCompLeaf (msCtR 4 msIn0) (msCtR 4 msIn1) ∧
+    ckksTournamentMaxResidues 2 0 (leveledWitKeys 7) (msWitR0 2) (msL4 8) ≠
+      ckksTournamentMaxResidues 2 0 K (msWitR0 2) (msL4 8) ∧
+    ckksBitonicSortResidues 2 0 (leveledWitKeys 11) (msWitR0 3) true (msL4 12) ≠
+      ckksBitonicSortResidues 2 0 K (msWitR0 3) true (msL4 12) := by
+  decide +kernel
+
+-- Isolated `≠` input separations (`a`, `msg`, `e`, `s_key`, `ascending`, and input order).
+private example :
+    let K := leveledWitKeys 12
+    ckksAbsDecryptResidues 2 0 K [] witKeyS [18, 29] msIn0.msg msIn0.e ≠
+      ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a msIn0.msg msIn0.e ∧
+    ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a [49, -12] msIn0.e ≠
+      ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a msIn0.msg msIn0.e ∧
+    ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a msIn0.msg [2, -1] ≠
+      ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a msIn0.msg msIn0.e ∧
+    ckksAbsDecryptResidues 2 0 K [] [1, 1] msIn0.a msIn0.msg msIn0.e ≠
+      ckksAbsDecryptResidues 2 0 K [] witKeyS msIn0.a msIn0.msg msIn0.e ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf true (msL2 4) ≠
+      ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf false (msL2 4) ∧
+    ckksBitonicMergeResidues 2 0 K (msWitR0 1) true (msL2 4) ≠
+      ckksBitonicMergeResidues 2 0 K (msWitR0 1) false (msL2 4) ∧
+    ckksBitonicSortResidues 2 0 K (msWitR0 1) true (msL2 4) ≠
+      ckksBitonicSortResidues 2 0 K (msWitR0 1) false (msL2 4) ∧
+    ckksBitonicSortDecryptResidues 2 0 K (msWitR0 1) true witKeyS [msIn0, msIn1] ≠
+      ckksBitonicSortDecryptResidues 2 0 K (msWitR0 1) false witKeyS [msIn0, msIn1] ∧
+    ckksCompareSwapResidues 2 0 K [] witCompLeaf (msCtR 4 msIn0) (msCtR 4 msIn2) ≠
+      ckksCompareSwapResidues 2 0 K [] witCompLeaf (msCtR 4 msIn2) (msCtR 4 msIn0) ∧
+    ckksTournamentMaxResidues 2 0 K (msWitR0 1) [msCtR 4 msIn0, msCtR 4 msIn2] ≠
+      ckksTournamentMaxResidues 2 0 K (msWitR0 1) [msCtR 4 msIn2, msCtR 4 msIn0] ∧
+    ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf true (msL4 4) ≠
+      ckksBitonicCompareLayerResidues 2 0 K [] witCompLeaf true
+        [msCtR 4 msIn1, msCtR 4 msIn0, msCtR 4 msIn2, msCtR 4 msIn3] ∧
+    ckksBitonicSortDecryptResidues 2 0 K (msWitR0 3) true witKeyS msI4 ≠
+      ckksBitonicSortDecryptResidues 2 0 K (msWitR0 3) true witKeyS [msIn1, msIn0, msIn2, msIn3] :=
+  by decide +kernel
+
+-- Genuine `LeveledParams 1` link witnesses tying all six `*_eq` theorems to the pinned outputs
+-- (multi-round entries use `k = 0`; `k = 1, r = 1` links follow below).
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      ctResidues (ckksAbs P rlk 0 0 (msMkCt 1 msIn0)) = ([28, 7], [17, 28]) ∧
+      ctResidues (ckksAbs P rlk 1 0 (msMkCt 4 msIn0)) = ([9, 7], [24, 25]) ∧
+      (let p := ckksCompareSwap P rlk 0 0 (msMkCt 4 msIn0) (msMkCt 4 msIn1)
+       (ctResidues p.1, ctResidues p.2) = (([5, 7], [1, 24]), ([23, 13], [15, 9]))) ∧
+      ctResidues (ckksTournamentMax P rlk 0 0 1 (msCts1 4)) = ([23, 13], [15, 9]) ∧
+      List.ofFn (fun i => ctResidues ((ckksBitonicCompareLayer P rlk 0 0 true
+          (Vector.ofFn fun j : Fin (1 + 1) =>
+            if j.val = 0 then msMkCt 4 msIn0 else msMkCt 4 msIn1)).get i)) =
+        [([5, 7], [1, 24]), ([23, 13], [15, 9])] ∧
+      List.ofFn (fun i => ctResidues ((ckksBitonicMerge P rlk 0 0 1 true (msCts1 4)).get i)) =
+        [([5, 7], [1, 24]), ([23, 13], [15, 9])] ∧
+      List.ofFn (fun i => ctResidues ((ckksBitonicSort P rlk 0 0 1 true
+          (msCts1 (0 + BitonicSort.numBitonicLayers 1 * (1 + 3 * (0 + 1))))).get i)) =
+        [([5, 7], [1, 24]), ([23, 13], [15, 9])] := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 12 P hQ hΔ hb hks rlk hrlk
+  have hm := fun lvl inp ha hm he hbd => msMkCtR_eq_of P hQ lvl inp ha hm he hbd
+  refine ⟨P, rlk, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [← ckksAbsResidues_eq (top := 12) P rlk (fun _ => by omega), hk,
+      show signStepLeafTables P 0 1 = [] from rfl, hm 1 msIn0 rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksAbsResidues_eq (top := 12) P rlk (fun _ => by omega), hk, witStepEq_of P hΔ 1,
+      hm 4 msIn0 rfl rfl rfl (by decide)]
+    decide +kernel
+  · dsimp only
+    rw [← ckksCompareSwapResidues_eq (top := 12) P rlk (fun _ => by omega), hk,
+      show signStepLeafTables P 0 _ = [] from rfl, witCompEq_of P hΔ 1,
+      hm 4 msIn0 rfl rfl rfl (by decide), hm 4 msIn1 rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksTournamentMaxResidues_eq (top := 12) P rlk (fun _ _ => by omega), hk,
+      msWitR0Eq_of P hΔ 0 1, msCts1Res P hQ _ (by decide) (by decide)]
+    decide +kernel
+  · rw [← ckksBitonicCompareLayerResidues_eq (top := 12) P rlk (fun _ _ => by omega), hk,
+      show signStepLeafTables P 0 _ = [] from rfl, witCompEq_of P hΔ 1,
+      List.ofFn_succ, List.ofFn_succ, List.ofFn_zero]
+    simp only [Vector.get_ofFn, Fin.val_zero, Fin.val_succ, ↓reduceIte, Nat.succ_ne_zero,
+      hm 4 msIn0 rfl rfl rfl (by decide), hm 4 msIn1 rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksBitonicMergeResidues_eq (top := 12) P rlk (fun _ _ => by omega), hk,
+      msWitR0Eq_of P hΔ 0 1, msCts1Res P hQ _ (by decide) (by decide)]
+    decide +kernel
+  · rw [← ckksBitonicSortResidues_eq (top := 12) P rlk (fun _ _ => by decide), hk,
+      show BitonicSort.numBitonicLayers 1 = 1 from rfl, msWitR0Eq_of P hΔ 0 1,
+      msCts1Res P hQ _ (by decide) (by decide)]
+    decide +kernel
+
+-- Genuine `LeveledParams 1` link witnesses for all four `*Decrypt*_eq` theorems (`k = 0`;
+-- `k = 1, r = 1` multi-round decrypt links follow below).
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let c0 := encrypt (castPoly leveledWitSKey) (msMkA (P := P) 1 msIn0)
+        (msMkZ msIn0.msg) (msMkZ msIn0.e)
+      let cs := ckksCompareSwap P rlk 0 0
+        (encrypt (castPoly leveledWitSKey) (msMkA 4 msIn0) (msMkZ msIn0.msg) (msMkZ msIn0.e))
+        (encrypt (castPoly leveledWitSKey) (msMkA 4 msIn1) (msMkZ msIn1.msg) (msMkZ msIn1.e))
+      let tm := ckksTournamentMax P rlk 0 0 1 (msCts1 4)
+      let bs := ckksBitonicSort P rlk 0 0 1 true
+        (msCts1 (0 + BitonicSort.numBitonicLayers 1 * (1 + 3 * (0 + 1))))
+      List.ofFn (centerLiftPoly ((ckksAbs P rlk 0 0 c0).phase (castPoly leveledWitSKey))).coeffs =
+          [-12, 7] ∧
+        (List.ofFn (centerLiftPoly (cs.1.phase (castPoly leveledWitSKey))).coeffs,
+         List.ofFn (centerLiftPoly (cs.2.phase (castPoly leveledWitSKey))).coeffs) =
+          ([13, -6], [-13, -1]) ∧
+        List.ofFn (centerLiftPoly (tm.phase (castPoly leveledWitSKey))).coeffs = [-13, -1] ∧
+        (List.ofFn fun p => List.ofFn (centerLiftPoly
+          ((bs.get p).phase (castPoly leveledWitSKey))).coeffs) = [[13, -6], [-13, -1]] := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 12 P hQ hΔ hb hks rlk hrlk
+  have hs : List.ofFn leveledWitSKey.coeffs = witKeyS :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2 ^ 1) : List.ofFn (msMkZ l).coeffs = l :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp (lvl : ℕ) (inp : CKKSPlainInput) (ha : inp.a.length = 2)
+      (hbd : ∀ r ∈ inp.a, r < 2 ^ (5 + 4 * lvl)) :
+      polyResidues (msMkA (P := P) lvl inp).coeffs = inp.a :=
+    leveledWitPolyRes_eq P hQ lvl inp.a ha hbd
+  refine ⟨P, rlk, ?_, ?_, ?_, ?_⟩
+  · rw [← ckksAbsDecryptResidues_eq (k := 0) (top := 12) P rlk (fun _ => by decide), hk,
+      show signStepLeafTables P 0 1 = [] from rfl, hs, hp 1 msIn0 rfl (by decide), hz _ rfl,
+      hz _ rfl]
+    decide +kernel
+  · rw [← ckksCompareSwapDecryptResidues_eq (k := 0) (top := 12) P rlk (fun _ => by decide), hk,
+      show signStepLeafTables P 0 _ = [] from rfl, witCompEq_of P hΔ 1, hs,
+      hp 4 msIn0 rfl (by decide), hp 4 msIn1 rfl (by decide), hz _ rfl, hz _ rfl, hz _ rfl,
+      hz _ rfl]
+    decide +kernel
+  · rw [msCts1, ← ckksTournamentMaxDecryptResidues_eq (k := 0) (top := 12) P rlk
+      (fun _ => by decide), hk, msWitR0Eq_of P hΔ 0 1, hs,
+      msPairInps_eq P hQ 4 (by decide) (by decide)]
+    decide +kernel
+  · rw [msCts1, ← ckksBitonicSortDecryptResidues_eq (k := 0) (top := 12) P rlk
+      (fun _ => by decide), hk, show BitonicSort.numBitonicLayers 1 = 1 from rfl,
+      msWitR0Eq_of P hΔ 0 1, hs, msPairInps_eq P hQ 4 (by decide) (by decide)]
+    decide +kernel
+
+-- Genuine `LeveledParams 1` link witnesses for all four `decode_*_eq_decrypt` theorems (`k = 0`).
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let dec (xs : List ℤ) :=
+        decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (msMkZ xs)
+      let c0 := encrypt (castPoly leveledWitSKey) (msMkA (P := P) 1 msIn0)
+        (msMkZ msIn0.msg) (msMkZ msIn0.e)
+      let cs := ckksCompareSwap P rlk 0 0
+        (encrypt (castPoly leveledWitSKey) (msMkA 4 msIn0) (msMkZ msIn0.msg) (msMkZ msIn0.e))
+        (encrypt (castPoly leveledWitSKey) (msMkA 4 msIn1) (msMkZ msIn1.msg) (msMkZ msIn1.e))
+      let tm := ckksTournamentMax P rlk 0 0 1 (msCts1 4)
+      let bs := ckksBitonicSort P rlk 0 0 1 true
+        (msCts1 (0 + BitonicSort.numBitonicLayers 1 * (1 + 3 * (0 + 1))))
+      decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly leveledWitSKey)
+          (ckksAbs P rlk 0 0 c0) = dec [-12, 7] ∧
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly leveledWitSKey) cs.1 = dec [13, -6] ∧
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly leveledWitSKey) cs.2 = dec [-13, -1] ∧
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly leveledWitSKey) tm = dec [-13, -1] ∧
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly leveledWitSKey)
+          (bs.get ⟨0, by decide⟩) = dec [13, -6] := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 12 P hQ hΔ hb hks rlk hrlk
+  have hs : List.ofFn leveledWitSKey.coeffs = witKeyS :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2 ^ 1) : List.ofFn (msMkZ l).coeffs = l :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp (lvl : ℕ) (inp : CKKSPlainInput) (ha : inp.a.length = 2)
+      (hbd : ∀ r ∈ inp.a, r < 2 ^ (5 + 4 * lvl)) :
+      polyResidues (msMkA (P := P) lvl inp).coeffs = inp.a :=
+    leveledWitPolyRes_eq P hQ lvl inp.a ha hbd
+  have hrC : ckksCompareSwapDecryptResidues (2 ^ 1) 0 (leveledWitKeys 12) [] witCompLeaf witKeyS
+      msIn0.a msIn1.a msIn0.msg msIn0.e msIn1.msg msIn1.e = ([13, -6], [-13, -1]) := by
+    decide +kernel
+  have ⟨hC1, hC2⟩ := decode_ckksCompareSwapDecryptResidues_eq_decrypt (k := 0) (top := 12) P rlk
+    (fun _ _ => by decide) leveledWitSKey (msMkA 4 msIn0) (msMkA 4 msIn1)
+    (msMkZ msIn0.msg) (msMkZ msIn0.e) (msMkZ msIn1.msg) (msMkZ msIn1.e)
+  rw [hk, show signStepLeafTables P 0 _ = [] from rfl, witCompEq_of P hΔ 1, hs,
+    hp 4 msIn0 rfl (by decide), hp 4 msIn1 rfl (by decide), hz _ rfl, hz _ rfl, hz _ rfl,
+    hz _ rfl, hrC] at hC1 hC2
+  refine ⟨P, rlk, ?_, hC1.symm, hC2.symm, ?_, ?_⟩
+  · rw [← decode_ckksAbsDecryptResidues_eq_decrypt (k := 0) (top := 12) P rlk
+      (fun _ _ => by decide), hk, show signStepLeafTables P 0 1 = [] from rfl, hs,
+      hp 1 msIn0 rfl (by decide), hz _ rfl, hz _ rfl,
+      show ckksAbsDecryptResidues (2 ^ 1) 0 (leveledWitKeys 12) [] witKeyS msIn0.a msIn0.msg
+        msIn0.e = [-12, 7] by decide +kernel]
+    rfl
+  · rw [msCts1, ← decode_ckksTournamentMaxDecryptResidues_eq_decrypt (k := 0) (top := 12) P rlk
+      (fun _ _ => by decide), hk, msWitR0Eq_of P hΔ 0 1, hs,
+      msPairInps_eq P hQ 4 (by decide) (by decide),
+      show ckksTournamentMaxDecryptResidues (2 ^ 1) 0 (leveledWitKeys 12) (msWitR0 1) witKeyS
+        [msIn0, msIn1] = [-13, -1] by decide +kernel]
+    rfl
+  · rw [msCts1, ← decode_ckksBitonicSortDecryptResidues_eq_decrypt (k := 0) (top := 12) P rlk
+      (fun _ _ => by decide), hk, show BitonicSort.numBitonicLayers 1 = 1 from rfl,
+      msWitR0Eq_of P hΔ 0 1, hs, msPairInps_eq P hQ 4 (by decide) (by decide),
+      show ckksBitonicSortDecryptResidues (2 ^ 1) 0 (leveledWitKeys 12) (msWitR0 1) true witKeyS
+        [msIn0, msIn1] = [[13, -6], [-13, -1]] by decide +kernel]
+    rfl
+
+-- Active `k = 1, r = 1` (`witSignStep`, 7 levels) evaluations for tournament, merge, and sort.
+private example :
+    let K := leveledWitKeys 12
+    ckksTournamentMaxResidues 2 0 K (msWitR1 1) (msL2 7) = ([19, 6], [18, 16]) ∧
+    ckksBitonicMergeResidues 2 0 K (msWitR1 1) true (msL2 7) =
+      [([9, 14], [30, 17]), ([19, 6], [18, 16])] ∧
+    ckksBitonicSortResidues 2 0 K (msWitR1 1) true (msL2 7) =
+      [([9, 14], [30, 17]), ([19, 6], [18, 16])] ∧
+    ckksTournamentMaxDecryptResidues 2 0 K (msWitR1 1) witKeyS [msIn0, msIn1] = [11, 3] ∧
+    ckksBitonicSortDecryptResidues 2 0 K (msWitR1 1) true witKeyS [msIn0, msIn1] =
+      [[-11, -10], [11, 3]] := by
+  decide +kernel
+
+-- Genuine `LeveledParams 1` link witnesses for `k = 1, r = 1` (7 levels) multi-round theorems.
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let tm := ckksTournamentMax P rlk 1 0 1 (msCts1 7)
+      let bm := ckksBitonicMerge P rlk 1 0 1 true (msCts1 7)
+      let bs := ckksBitonicSort P rlk 1 0 1 true
+        (msCts1 (0 + BitonicSort.numBitonicLayers 1 * (1 + 3 * (1 + 1))))
+      ctResidues tm = ([19, 6], [18, 16]) ∧
+      List.ofFn (fun i => ctResidues (bm.get i)) = [([9, 14], [30, 17]), ([19, 6], [18, 16])] ∧
+      List.ofFn (fun i => ctResidues (bs.get i)) = [([9, 14], [30, 17]), ([19, 6], [18, 16])] ∧
+      List.ofFn (centerLiftPoly (tm.phase (castPoly leveledWitSKey))).coeffs = [11, 3] ∧
+      (List.ofFn fun p => List.ofFn (centerLiftPoly
+        ((bs.get p).phase (castPoly leveledWitSKey))).coeffs) = [[-11, -10], [11, 3]] := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 12 P hQ hΔ hb hks rlk hrlk
+  have hs : List.ofFn leveledWitSKey.coeffs = witKeyS :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 rfl
+  refine ⟨P, rlk, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [← ckksTournamentMaxResidues_eq (k := 1) (top := 12) P rlk (fun _ _ => by omega), hk,
+      msWitR1Eq_of P hΔ 0 1, msCts1Res P hQ _ (by decide) (by decide)]
+    decide +kernel
+  · rw [← ckksBitonicMergeResidues_eq (k := 1) (top := 12) P rlk (fun _ _ => by omega), hk,
+      msWitR1Eq_of P hΔ 0 1, msCts1Res P hQ _ (by decide) (by decide)]
+    decide +kernel
+  · rw [← ckksBitonicSortResidues_eq (k := 1) (top := 12) P rlk (fun _ _ => by decide), hk,
+      show BitonicSort.numBitonicLayers 1 = 1 from rfl, msWitR1Eq_of P hΔ 0 1,
+      msCts1Res P hQ _ (by decide) (by decide)]
+    decide +kernel
+  · rw [msCts1, ← ckksTournamentMaxDecryptResidues_eq (k := 1) (top := 12) P rlk
+      (fun _ => by decide), hk, msWitR1Eq_of P hΔ 0 1, hs,
+      msPairInps_eq P hQ 7 (by decide) (by decide)]
+    decide +kernel
+  · rw [msCts1, ← ckksBitonicSortDecryptResidues_eq (k := 1) (top := 12) P rlk
+      (fun _ => by decide), hk, show BitonicSort.numBitonicLayers 1 = 1 from rfl,
+      msWitR1Eq_of P hΔ 0 1, hs, msPairInps_eq P hQ 7 (by decide) (by decide)]
+    decide +kernel
+
+end NativeMaxSortWitnesses
 
 end CslibFrontierTests.Crypto.CKKS

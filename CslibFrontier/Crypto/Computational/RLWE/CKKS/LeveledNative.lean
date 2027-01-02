@@ -66,7 +66,8 @@ and four PPT headline theorems are registered in
   `Cslib.Crypto.RLWE.CKKS.leveledKeys_deltas_getD`,
   `Cslib.Crypto.RLWE.CKKS.leveledKeys_ksLens_getD`,
   `Cslib.Crypto.RLWE.CKKS.leveledKeys_rlks_getD`,
-  `Cslib.Crypto.RLWE.CKKS.ctAddResidues_ctZ`, `Cslib.Crypto.RLWE.CKKS.keys_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ctAddResidues_ctZ`, `Cslib.Crypto.RLWE.CKKS.ctSubResidues_ctZ`,
+  `Cslib.Crypto.RLWE.CKKS.keys_q1`,
   `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`, `Cslib.Crypto.RLWE.CKKS.phase_q1_eq_zero`,
   `Cslib.Crypto.RLWE.CKKS.centerLift_zero_of_q1`,
   `Cslib.Crypto.RLWE.CKKS.ckksScalar_len_q1`, `Cslib.Crypto.RLWE.CKKS.linComb_len_q1`,
@@ -83,13 +84,15 @@ and four PPT headline theorems are registered in
   `Cslib.Crypto.RLWE.CKKS.ckksLinCombRescaleResidues_zero_target`,
   `Cslib.Crypto.RLWE.CKKS.ckksLinCombRescaleResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_zero_target`,
-  `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_ctBounded`: reusable encoding-length and
+  `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_ctBounded`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDropLevelsResidues_ctBounded`: reusable encoding-length and
   zero-target bounds.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_keysLookup`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksScalarResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksLinCombRescaleResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDropLevelResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDropLevelsResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksMulRescaleAt`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: uniform `@[fun_prop]` polynomial-time
   certificates and encrypt-evaluate-decrypt wrapper.
 
@@ -212,6 +215,11 @@ abbrev ctZ (d : ℕ) := (List.replicate d 0, List.replicate d 0)
 /-- Adding two length-`d` all-zero residue-list ciphertexts yields `ctZ d` for every modulus `q`. -/
 theorem ctAddResidues_ctZ (d q : ℕ) : ctAddResidues q (ctZ d) (ctZ d) = ctZ d := by
   simp [ctAddResidues, addResidues, ctZ, List.zip_replicate, List.map_replicate]
+
+/-- Subtracting two length-`d` all-zero residue-list ciphertexts yields `ctZ d` for every modulus
+`q`. -/
+theorem ctSubResidues_ctZ (d q : ℕ) : ctSubResidues q (ctZ d) (ctZ d) = ctZ d := by
+  simp [ctSubResidues, subResidues, ctZ, List.zip_replicate]
 
 /-- When `P.q ℓ = 1`, `leveledKeysResidues` reports modulus `≤ 1` at level `ℓ`, and reports
 scale `0` whenever the looked-up modulus is `0` (out of range). -/
@@ -820,6 +828,23 @@ theorem computableInPolyTime_ckksDropLevelResidues {α : Type} {enc : α ↪ Lis
     (hdelta.cons' (ComputableInPolyTime.const []))
     (hct.cons' (ComputableInPolyTime.const []))
 
+/-- `ckksDropLevelsResidues` preserves `ctBounded` whenever `d ≤ maxLen` and `keys` fits within
+`maxBits`. -/
+theorem ckksDropLevelsResidues_ctBounded (d maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (k ℓ : ℕ) (ct : List ℕ × List ℕ) (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits)
+    (hct : ctBounded maxLen maxBits ct) :
+    ctBounded maxLen maxBits (ckksDropLevelsResidues d k ℓ keys ct) :=
+  Nat.rec (motive := fun n => ctBounded maxLen maxBits ((List.range n).foldl (fun acc i =>
+      ckksDropLevelResidues d (keys.qs.getD (ℓ + min k keys.qs.length - 1 - i + 1) 0)
+        (keys.qs.getD (ℓ + min k keys.qs.length - 1 - i) 0)
+        (keys.deltas.getD (ℓ + min k keys.qs.length - 1 - i + 1) 0) acc) ct)) hct
+    (fun _ _ => by
+      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      exact ckksLinCombRescaleResidues_ctBounded d _ _ maxLen maxBits _ _ hd
+        (keys_qs_getD_le keys _ hk) ((Nat.le_add_right _ _).trans hk))
+    (min k keys.qs.length)
+
 /-- `ckksDropLevelsResidues` is computable in uniform polynomial time with unary `d` and binary
 `k`, `ℓ`, `keys`, and `ct`. -/
 @[fun_prop]
@@ -880,6 +905,24 @@ theorem computableInPolyTime_ckksDropLevelsResidues {α : Type} {enc : α ↪ Li
       (Nat.le_add_right _ _) (keys_qs_getD_le (keys x) _ (Nat.le_add_right _ _))
       ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))
     hsize (fun _ _ hinv => ctBounded_enc_le hinv)
+
+/-- Adjacent-level `ckksMulRescaleResidues` lookup at `(ℓ + 1, ℓ)` is computable in uniform
+polynomial time with unary `d` and binary `ℓ`, `keys`, `c₁`, and `c₂`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksMulRescaleAt {α : Type} {enc : α ↪ List Bool}
+    {d ℓ : α → ℕ} {keys : α → CKKSLeveledKeysResidues} {c₁ c₂ : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hc₁ : ComputableInPolyTime c₁ enc encCtResidues)
+    (hc₂ : ComputableInPolyTime c₂ enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksMulRescaleResidues (d x) ((keys x).qs.getD (ℓ x + 1) 0)
+        ((keys x).qs.getD (ℓ x) 0) (keys x).b ((keys x).ksLens.getD (ℓ x + 1) 0)
+        ((keys x).rlks.getD (ℓ x + 1) []) (c₁ x) (c₂ x))
+      enc encCtResidues := by
+  have ⟨hq1, hq0, _, _, hb_k, hks, hrlk⟩ := computableInPolyTime_keysLookup hkeys
+    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat) hℓ
+  exact computableInPolyTime_ckksMulRescaleResidues hd hq1 hq0 hb_k hks hrlk hc₁ hc₂
 
 /-- Encrypt-evaluate-decrypt uniform polynomial-time wrapper for leveled CKKS operators taking an
 input ciphertext at level `idx x` and returning centered integer decryptions at level `ℓ x`. -/

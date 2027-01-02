@@ -1,0 +1,1352 @@
+/-
+Copyright (c) 2026 Google LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Rasoul Akhavan Mahdavi
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+public import CslibFrontier.Crypto.Computational.RLWE.BitonicLayerNative
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSort
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.SignApproxNative
+public import CslibFrontier.Init
+
+import Batteries.Data.Vector.Lemmas
+import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
+import CslibFrontier.Foundations.Data.List.OfFnZip
+
+/-!
+# Native Residue Arithmetic and Exactness for Leveled CKKS Abs, Max, and Bitonic Sort
+
+Core native residue-list definitions, `q ≤ 1` collapse lemmas, exact semantic equivalences, and
+centered-integer-decryption equivalences for homomorphic absolute value, compare-swap, tournament
+maximum, and Batcher bitonic merge and sort in
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSort.lean`, reusing
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApproxNative.lean`,
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/LeveledNative.lean`, and
+`CslibFrontier/Crypto/Computational/RLWE/BitonicLayerNative.lean`. Uniform `@[fun_prop]`
+polynomial-time certificates live in
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSortNative.lean`, and concrete active, boundary,
+and input-separation witnesses live in `CslibFrontierTests.Crypto.CKKS` (background:
+[Batcher1968], [CheonKimKimSong2017], [LeeLeeLeeKimNo2021]).
+
+## Scope
+
+All exactness theorems quantify over `P : LeveledParams m` (supplying `P.q_pos` at every level),
+with level-table bounds guarded on non-trivial output modulus/size:
+`P.q ℓ ≠ 1 → ℓ + 1 + 3 * k ≤ top` (`ckksAbsResidues_eq`, `ckksAbsDecryptResidues_eq`),
+`P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top` (`ckksCompareSwapResidues_eq`,
+`ckksCompareSwapDecryptResidues_eq`),
+`n ≠ 0 → P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top` (`ckksBitonicCompareLayerResidues_eq`),
+`r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top` (`ckksTournamentMaxResidues_eq`,
+`ckksBitonicMergeResidues_eq`),
+`r ≠ 0 → P.q ℓ ≠ 1 → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top`
+(`ckksBitonicSortResidues_eq`),
+`(r = 0 ∨ P.q ℓ ≠ 1) → ℓ + r * (1 + 3 * (k + 1)) ≤ top` (`ckksTournamentMaxDecryptResidues_eq`),
+`(r = 0 ∨ P.q ℓ ≠ 1) → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top`
+(`ckksBitonicSortDecryptResidues_eq`), the matching `m ≠ 0 →` guarded variants for the four
+`decode_*_eq_decrypt` bridges, unconditional level bounds on
+`decode_ckksAbsDecryptResidues_error_le` and `decode_ckksCompareSwapDecryptResidues_error_le`, and
+`2 < P.q ℓ →` guarded level bounds on `decode_ckksTournamentMaxDecryptResidues_error_le` and
+`decode_ckksBitonicSortDecryptResidues_error_le` (where `j : Fin (2 ^ m / 2)` forces `m ≥ 1`,
+`r ≥ 1` gives `*Err ≥ 2`, and `r = 0, P.q ℓ ≤ 2` forces `msg + e = 0`). `leveledKeysResidues`,
+`reluRoundLeaves`, `stageRoundLeaves`, and `CKKS.decode` are `noncomputable`. The eight
+`CKKS.decode` / error-bound bridges and eleven
+uniform `@[fun_prop]` polynomial-time certificates live in
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSortNative.lean`. Noise bounds and real
+approximation bounds are chained directly from
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSort.lean`. Bootstrapping between layers,
+non-power-of-two padding, and IND-CPA security reductions are out of scope.
+
+## Main definitions
+
+* `Cslib.Crypto.RLWE.CKKS.CKKSPlainInput`, `Cslib.Crypto.RLWE.CKKS.encCKKSPlainInput`: named
+  `@[ext]` record and binary encoding for plaintext encryption inputs `(a, msg, e)`.
+* `Cslib.Crypto.RLWE.CKKS.CKKSReluRoundLeaves`,
+  `Cslib.Crypto.RLWE.CKKS.encCKKSReluRoundLeaves`: named `@[ext]` record and binary encoding for
+  one ReLU round's `(stepLeaves, compLeaf)` tables (preserving the step-then-comparison bit
+  layout).
+* `Cslib.Crypto.RLWE.CKKS.reluRoundLeaves` (noncomputable),
+  `Cslib.Crypto.RLWE.CKKS.stageRoundLeaves` (noncomputable): precomputed per-round/layer leaf
+  tables for `ckksReluResidues`.
+* `Cslib.Crypto.RLWE.CKKS.ckksAbsResidues`, `Cslib.Crypto.RLWE.CKKS.ckksCompareSwapResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksTournamentStepResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksTournamentMaxResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicCompareLayerResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicLayerStepResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicLayerFoldStepResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksRunBitonicLayersResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicMergeResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicSortResidues`: native residue-list leveled CKKS evaluators
+  and shared fold transitions/layer runner.
+* `Cslib.Crypto.RLWE.CKKS.ckksAbsDecryptResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksCompareSwapDecryptResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksTournamentMaxDecryptResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicSortDecryptResidues`: end-to-end encrypt-evaluate-centered-
+  integer-decrypt pipelines.
+
+## Main results
+
+* `Cslib.Crypto.RLWE.CKKS.ckksAbsResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksCompareSwapResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksTournamentMaxResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicCompareLayerResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicMergeResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicSortResidues_eq`: exact semantic equivalences against
+  `CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSort.lean`.
+* `Cslib.Crypto.RLWE.CKKS.ckksAbsDecryptResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksCompareSwapDecryptResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksTournamentMaxDecryptResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBitonicSortDecryptResidues_eq`: exact centered-integer-decryption
+  equivalences.
+* `Cslib.Crypto.RLWE.CKKS.ckksBitonicLayerStepResidues_length`: length preservation of
+  `ckksBitonicLayerStepResidues`.
+
+## References
+
+Background references only.
+
+* [K. E. Batcher, *Sorting Networks and Their Applications*][Batcher1968], AFIPS Conference
+  Proceedings, vol. 32, pp. 307–314, 1968.
+* [J. H. Cheon, A. Kim, M. Kim, and Y. Song, *Homomorphic Encryption for Arithmetic of Approximate
+  Numbers*][CheonKimKimSong2017], Advances in Cryptology – ASIACRYPT 2017, LNCS 10624, pp. 409–437,
+  Springer, 2017.
+* [J.-W. Lee, E. Lee, Y. Lee, Y.-S. Kim, and J.-S. No, *High-Precision Bootstrapping of RNS-CKKS
+  Homomorphic Encryption Using Optimal Minimax Polynomial Approximation and Inverse Sine
+  Function*][LeeLeeLeeKimNo2021], Advances in Cryptology – EUROCRYPT 2021, pp. 618–647,
+  Springer International Publishing, 2021.
+-/
+
+public section
+
+namespace Cslib.Crypto.RLWE.CKKS
+
+open Cslib Cslib.BitonicSort Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
+
+/-! ### 1. Input Record, Precomputed Leaf Tables, and Native Operations -/
+
+/-- Plaintext encryption input triple `(a, msg, e)` in native residue-list representation. -/
+@[ext]
+structure CKKSPlainInput where
+  /-- Uniform mask residues `a` modulo the input level modulus. -/
+  a : List ℕ
+  /-- Signed integer message coefficients `msg`. -/
+  msg : List ℤ
+  /-- Signed integer encryption error coefficients `e`. -/
+  e : List ℤ
+
+/-- Binary encoding of `CKKSPlainInput`. -/
+enc_structure encCKKSPlainInput : CKKSPlainInput where
+  a : (encList encNat), msg : (encList encIntBin), e : (encList encIntBin)
+
+/-- Precomputed step and comparison leaf-coefficient tables for one `ckksReluResidues` round. -/
+@[ext]
+structure CKKSReluRoundLeaves where
+  /-- Degree-3 Chebyshev leaf-coefficient tables for the `k` sign iterations. -/
+  stepLeaves : List (List (List ℤ))
+  /-- Leaf-coefficient table for the final comparison polynomial. -/
+  compLeaf : List (List ℤ)
+
+/-- Binary encoding of `CKKSReluRoundLeaves`, preserving the step-then-comparison bit layout. -/
+enc_structure encCKKSReluRoundLeaves : CKKSReluRoundLeaves where
+  stepLeaves : (encList encIntTable), compLeaf : encIntTable
+
+/-- Precomputed `CKKSReluRoundLeaves` record for `ckksReluResidues` at output level `ℓ` with `k`
+sign iterations. -/
+@[expose] noncomputable def reluRoundLeaves {m : ℕ} (P : LeveledParams m) (k ℓ : ℕ) :
+    CKKSReluRoundLeaves :=
+  ⟨signStepLeafTables P k (ℓ + 1 + 3), chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs⟩
+
+/-- Precomputed per-round/layer leaf tables for `r` consecutive `ckksReluResidues` rounds from top
+level `ℓ + r * (1 + 3 * (k + 1))` down to `ℓ`, in execution order. -/
+@[expose] noncomputable def stageRoundLeaves {m : ℕ} (P : LeveledParams m) (k : ℕ) :
+    (ℓ r : ℕ) → List CKKSReluRoundLeaves
+  | _, 0 => []
+  | ℓ, r + 1 => reluRoundLeaves P k (ℓ + r * (1 + 3 * (k + 1))) :: stageRoundLeaves P k ℓ r
+
+/-- Native leveled CKKS absolute value matching `CKKS.ckksAbs`, deriving `k = stepLeaves.length`.
+-/
+@[expose] def ckksAbsResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  let k := stepLeaves.length
+  let dropped := ckksDropLevelsResidues d (3 * k) (ℓ + 1) keys ct
+  let sgn := ckksIterSignResidues d (ℓ + 1) keys stepLeaves ct
+  ckksMulRescaleResidues d (keys.qs.getD (ℓ + 1) 0) (keys.qs.getD ℓ 0) keys.b
+    (keys.ksLens.getD (ℓ + 1) 0) (keys.rlks.getD (ℓ + 1) []) dropped sgn
+
+/-- Native single-ReLU compare-swap matching `CKKS.ckksCompareSwap`, returning min and max
+approximations. -/
+@[expose] def ckksCompareSwapResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (compLeaves : List (List ℤ))
+    (ct_a ct_b : List ℕ × List ℕ) : (List ℕ × List ℕ) × (List ℕ × List ℕ) :=
+  let step := 1 + 3 * (stepLeaves.length + 1)
+  let q_top := keys.qs.getD (ℓ + step) 0
+  let q_out := keys.qs.getD ℓ 0
+  let rel := ckksReluResidues d ℓ keys stepLeaves compLeaves (ctSubResidues q_top ct_a ct_b)
+  let da := ckksDropLevelsResidues d step ℓ keys ct_a
+  let db := ckksDropLevelsResidues d step ℓ keys ct_b
+  (ctSubResidues q_out da rel, ctAddResidues q_out db rel)
+
+/-- One round transition for `ckksTournamentMaxResidues`, consuming the round's ReLU levels and
+pairing adjacent ciphertexts via `pairAdjacent`. -/
+@[expose] def ckksTournamentStepResidues (d : ℕ) (keys : CKKSLeveledKeysResidues)
+    (st : List (List ℕ × List ℕ) × ℕ) (rl : CKKSReluRoundLeaves) :
+    List (List ℕ × List ℕ) × ℕ :=
+  let step := 1 + 3 * (rl.stepLeaves.length + 1)
+  let lvl := st.2 - step
+  (pairAdjacent (fun a b =>
+    ctAddResidues (keys.qs.getD lvl 0) (ckksDropLevelsResidues d step lvl keys b)
+      (ckksReluResidues d lvl keys rl.stepLeaves rl.compLeaf
+        (ctSubResidues (keys.qs.getD st.2 0) a b))) st.1, lvl)
+
+/-- Native leveled CKKS tournament maximum matching `CKKS.ckksTournamentMax`, folding adjacent
+pairs linearly via `pairAdjacent` across `roundLeaves` from top level down to `ℓ`; drops an
+unpaired trailing ciphertext each round and returns the zero ciphertext when the result is empty. -/
+@[expose] def ckksTournamentMaxResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (roundLeaves : List CKKSReluRoundLeaves)
+    (cts : List (List ℕ × List ℕ)) : List ℕ × List ℕ :=
+  let start := ℓ + roundLeaves.foldl (fun acc rl => acc + (1 + 3 * (rl.stepLeaves.length + 1))) 0
+  let out := roundLeaves.foldl (ckksTournamentStepResidues d keys) (cts, start)
+  out.1.getD 0 (List.replicate d 0, List.replicate d 0)
+
+/-- Native half-split compare-swap layer matching `CKKS.ckksBitonicCompareLayer` on even-length
+lists; drops the trailing element when `cts.length` is odd. -/
+@[expose] def ckksBitonicCompareLayerResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (compLeaves : List (List ℤ))
+    (ascending : Bool) (cts : List (List ℕ × List ℕ)) : List (List ℕ × List ℕ) :=
+  let half := cts.length / 2
+  let pairs := ((cts.take half).zip (cts.drop half)).map fun p =>
+    ckksCompareSwapResidues d ℓ keys stepLeaves compLeaves p.1 p.2
+  if ascending then pairs.map Prod.fst ++ pairs.map Prod.snd
+  else pairs.map Prod.snd ++ pairs.map Prod.fst
+
+/-- One compare-exchange layer pass at stage `kj.1` and step `kj.2`, delegating to
+`Cslib.Crypto.RLWE.bitonicLayerStep` to partition `cts` into blocks of size
+`2 * min (2 ^ min kj.2 cts.length.size) cts.length` via repeated drops and retain any trailing
+partial block. -/
+@[expose] def ckksBitonicLayerStepResidues (d lvl : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (compLeaves : List (List ℤ))
+    (depth : ℕ) (ascending : Bool) (cts : List (List ℕ × List ℕ))
+    (kj : ℕ × ℕ) : List (List ℕ × List ℕ) :=
+  bitonicLayerStep (ckksBitonicCompareLayerResidues d lvl keys stepLeaves compLeaves)
+    depth ascending cts kj
+
+/-- One scheduled layer transition for `ckksRunBitonicLayersResidues`, consuming the layer's ReLU
+levels and applying `ckksBitonicLayerStepResidues`. -/
+@[expose] def ckksBitonicLayerFoldStepResidues (d : ℕ) (keys : CKKSLeveledKeysResidues)
+    (depth : ℕ) (ascending : Bool) (st : List (List ℕ × List ℕ) × ℕ)
+    (kj : ℕ × ℕ) (rl : CKKSReluRoundLeaves) : List (List ℕ × List ℕ) × ℕ :=
+  let step := 1 + 3 * (rl.stepLeaves.length + 1)
+  let lvl := st.2 - step
+  (ckksBitonicLayerStepResidues d lvl keys rl.stepLeaves rl.compLeaf depth ascending st.1 kj,
+    lvl)
+
+/-- Runs a schedule of bitonic compare-exchange layers paired by `zip` with `layerLeaves`,
+computing the starting level above `ℓ` and folding with `ckksBitonicLayerFoldStepResidues`. -/
+@[expose] def ckksRunBitonicLayersResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (depth : ℕ) (ascending : Bool) (sched : List (ℕ × ℕ))
+    (layerLeaves : List CKKSReluRoundLeaves) (cts : List (List ℕ × List ℕ)) :
+    List (List ℕ × List ℕ) :=
+  let pairs := sched.zip layerLeaves
+  let start := ℓ + pairs.foldl (fun acc (_, rl) => acc + (1 + 3 * (rl.stepLeaves.length + 1))) 0
+  (pairs.foldl (fun st p => ckksBitonicLayerFoldStepResidues d keys depth ascending st p.1 p.2)
+    (cts, start)).1
+
+/-- Native leveled CKKS bitonic merge matching `CKKS.ckksBitonicMerge` over
+`m := cts.length.size - 1` halving layers paired by `zip` with `layerLeaves`, retaining any
+remainder of a partial block. Exact-merge theorems assume power-of-two arity and the canonical
+`stageRoundLeaves` schedule. -/
+@[expose] def ckksBitonicMergeResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (layerLeaves : List CKKSReluRoundLeaves)
+    (ascending : Bool) (cts : List (List ℕ × List ℕ)) : List (List ℕ × List ℕ) :=
+  let m := cts.length.size - 1
+  ckksRunBitonicLayersResidues d ℓ keys (m + 1) ascending ((List.range m).reverse.map (m, ·))
+    layerLeaves cts
+
+/-- Native leveled CKKS Batcher bitonic sort matching `CKKS.ckksBitonicSort` over
+`bitonicSortSchedule (cts.length.size - 1)` paired by `zip` with `layerLeaves`, retaining any
+remainder of a partial block. Exact-sort theorems assume power-of-two arity and the canonical
+`stageRoundLeaves` schedule. -/
+@[expose] def ckksBitonicSortResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (layerLeaves : List CKKSReluRoundLeaves)
+    (ascending : Bool) (cts : List (List ℕ × List ℕ)) : List (List ℕ × List ℕ) :=
+  let depth := cts.length.size - 1
+  ckksRunBitonicLayersResidues d ℓ keys depth ascending (bitonicSortSchedule depth)
+    layerLeaves cts
+
+/-- End-to-end native CKKS encrypt → abs → centered integer decrypt pipeline. -/
+@[expose] def ckksAbsDecryptResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (s_key : List ℤ) (a : List ℕ) (msg e : List ℤ) : List ℤ :=
+  let q_top := keys.qs.getD (ℓ + 1 + 3 * stepLeaves.length) 0
+  let q_out := keys.qs.getD ℓ 0
+  let s_top := s_key.map fun c => (c % (q_top : ℤ)).toNat
+  let s_out := s_key.map fun c => (c % (q_out : ℤ)).toNat
+  let ct := ckksEncryptResidues d q_top s_top a msg e
+  ckksDecryptIntResidues d q_out s_out (ckksAbsResidues d ℓ keys stepLeaves ct)
+
+/-- End-to-end native CKKS encrypt pair → compare-swap → centered integer decrypt pair pipeline. -/
+@[expose] def ckksCompareSwapDecryptResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (compLeaves : List (List ℤ)) (s_key : List ℤ)
+    (a_a a_b : List ℕ) (msg_a e_a msg_b e_b : List ℤ) : List ℤ × List ℤ :=
+  let q_top := keys.qs.getD (ℓ + 1 + 3 * (stepLeaves.length + 1)) 0
+  let q_out := keys.qs.getD ℓ 0
+  let s_top := s_key.map fun c => (c % (q_top : ℤ)).toNat
+  let s_out := s_key.map fun c => (c % (q_out : ℤ)).toNat
+  let ct_a := ckksEncryptResidues d q_top s_top a_a msg_a e_a
+  let ct_b := ckksEncryptResidues d q_top s_top a_b msg_b e_b
+  let out := ckksCompareSwapResidues d ℓ keys stepLeaves compLeaves ct_a ct_b
+  (ckksDecryptIntResidues d q_out s_out out.1, ckksDecryptIntResidues d q_out s_out out.2)
+
+/-- End-to-end native CKKS encrypt list → tournament max → centered integer decrypt pipeline. -/
+@[expose] def ckksTournamentMaxDecryptResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (roundLeaves : List CKKSReluRoundLeaves) (s_key : List ℤ)
+    (inputs : List CKKSPlainInput) : List ℤ :=
+  let q_top := keys.qs.getD
+    (ℓ + roundLeaves.foldl (fun acc rl => acc + (1 + 3 * (rl.stepLeaves.length + 1))) 0) 0
+  let q_out := keys.qs.getD ℓ 0
+  let s_top := s_key.map fun c => (c % (q_top : ℤ)).toNat
+  let s_out := s_key.map fun c => (c % (q_out : ℤ)).toNat
+  let cts := inputs.map fun inp => ckksEncryptResidues d q_top s_top inp.a inp.msg inp.e
+  ckksDecryptIntResidues d q_out s_out (ckksTournamentMaxResidues d ℓ keys roundLeaves cts)
+
+/-- End-to-end native CKKS encrypt list → bitonic sort → centered integer decrypt list pipeline,
+pairing `bitonicSortSchedule (inputs.length.size - 1)` with `layerLeaves` via `zip` (exact-sort
+theorems assume power-of-two arity and the canonical `stageRoundLeaves` schedule). -/
+@[expose] def ckksBitonicSortDecryptResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (layerLeaves : List CKKSReluRoundLeaves) (ascending : Bool)
+    (s_key : List ℤ) (inputs : List CKKSPlainInput) : List (List ℤ) :=
+  let depth := inputs.length.size - 1
+  let pairs := (bitonicSortSchedule depth).zip layerLeaves
+  let q_top := keys.qs.getD
+    (ℓ + pairs.foldl (fun acc (_, rl) => acc + (1 + 3 * (rl.stepLeaves.length + 1))) 0) 0
+  let q_out := keys.qs.getD ℓ 0
+  let s_top := s_key.map fun c => (c % (q_top : ℤ)).toNat
+  let s_out := s_key.map fun c => (c % (q_out : ℤ)).toNat
+  let cts := inputs.map fun inp => ckksEncryptResidues d q_top s_top inp.a inp.msg inp.e
+  (ckksBitonicSortResidues d ℓ keys layerLeaves ascending cts).map
+    (ckksDecryptIntResidues d q_out s_out)
+
+/-! ### 2. Structural Helpers and Exact Semantic Equivalences -/
+
+private theorem bitonicSortSchedule_succ (depth : ℕ) :
+    bitonicSortSchedule (depth + 1) =
+      bitonicSortSchedule depth ++ (List.range (depth + 1)).reverse.map (depth, ·) := by
+  rw [bitonicSortSchedule_eq_flatMap, bitonicSortSchedule_eq_flatMap]
+  simp [List.range_succ]
+
+private theorem bitonicSortSchedule_length :
+    ∀ depth, (bitonicSortSchedule depth).length = BitonicSort.numBitonicLayers depth
+  | 0 => rfl
+  | depth + 1 => by
+    rw [bitonicSortSchedule_succ, List.length_append, bitonicSortSchedule_length depth,
+      BitonicSort.numBitonicLayers_succ]
+    simp
+
+private theorem mem_bitonicSortSchedule {depth : ℕ} {p : ℕ × ℕ}
+    (hp : p ∈ bitonicSortSchedule depth) : p.1 < depth ∧ p.2 ≤ p.1 := by
+  rw [bitonicSortSchedule_eq_flatMap] at hp
+  obtain ⟨k, hk, hp⟩ := List.mem_flatMap.mp hp
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hp
+  exact ⟨List.mem_range.mp hk, Nat.lt_succ_iff.mp (List.mem_range.mp (List.mem_reverse.mp hj))⟩
+
+private theorem bitonicLayerStep_mem_of_dvd {α : Type*} (cmpLayer : Bool → List α → List α)
+    (depth : ℕ) (ascending : Bool) (cts : List α) (kj : ℕ × ℕ) {P Q : α → Prop}
+    (hdvd : (2 * min (2 ^ min kj.2 cts.length.size) cts.length) ∣ cts.length)
+    (hcmp : ∀ dir u, (∀ x ∈ u, P x) → ∀ x ∈ cmpLayer dir u, Q x)
+    (hcts : ∀ x ∈ cts, P x) :
+    ∀ x ∈ bitonicLayerStep cmpLayer depth ascending cts kj, Q x := by
+  intro x hx
+  dsimp only [bitonicLayerStep] at hx
+  set chunk := 2 * min (2 ^ min kj.2 cts.length.size) cts.length
+  rw [show (if chunk = 0 then 0 else cts.length / chunk) * chunk = cts.length by
+        split_ifs with h0
+        · simpa [h0] using (zero_dvd_iff.mp (h0 ▸ hdvd)).symm
+        · exact Nat.div_mul_cancel hdvd,
+    Nat.min_self, List.drop_eq_nil_of_le le_rfl, List.append_nil] at hx
+  obtain ⟨_, _, hb⟩ := List.mem_flatMap.mp hx
+  exact hcmp _ _ (fun y hy => hcts y (List.mem_of_mem_drop (List.mem_of_mem_take hy))) x hb
+
+private theorem stageRoundLeaves_len {m : ℕ} (P : LeveledParams m) (k : ℕ) :
+    ∀ ℓ r, (stageRoundLeaves P k ℓ r).length = r
+  | _, 0 => rfl
+  | ℓ, r + 1 => congrArg (· + 1) (stageRoundLeaves_len P k ℓ r)
+
+private theorem stageRoundLeaves_sum {m : ℕ} (P : LeveledParams m) (k : ℕ) :
+    ∀ ℓ r acc, (stageRoundLeaves P k ℓ r).foldl
+      (fun a rl => a + (1 + 3 * (rl.stepLeaves.length + 1))) acc = acc + r * (1 + 3 * (k + 1))
+  | _, 0, acc => by simp [stageRoundLeaves]
+  | ℓ, r + 1, acc => by
+    simp only [stageRoundLeaves, reluRoundLeaves, List.foldl_cons, signStepLeafTables_length,
+      stageRoundLeaves_sum P k ℓ r]
+    ring
+
+private theorem zip_foldl_sum {α : Type*} (l : List α) {m : ℕ} (P : LeveledParams m) (k : ℕ) :
+    ∀ ℓ r acc, l.length = r → (l.zip (stageRoundLeaves P k ℓ r)).foldl
+      (fun a p => a + (1 + 3 * (p.2.stepLeaves.length + 1))) acc = acc + r * (1 + 3 * (k + 1)) := by
+  intro ℓ r acc hlen
+  induction r generalizing l ℓ acc with
+  | zero =>
+    rw [List.eq_nil_of_length_eq_zero hlen]
+    simp
+  | succ r ih =>
+    rcases l with _ | ⟨x, xs⟩
+    · simp at hlen
+    · simp only [stageRoundLeaves, reluRoundLeaves, List.zip_cons_cons, List.foldl_cons,
+        signStepLeafTables_length, ih xs ℓ _ (Nat.succ.inj hlen)]
+      ring
+
+private theorem dropLevels_len_q1 (d : ℕ) (K : CKKSLeveledKeysResidues) :
+    ∀ k ℓ (ct : List ℕ × List ℕ), ctLen d ct →
+      ctLen d (ckksDropLevelsResidues d k ℓ K ct) ∧
+        (k ≠ 0 → K.qs.length ≠ 0 → K.qs.getD ℓ 0 ≤ 1 →
+          ckksDropLevelsResidues d k ℓ K ct = ctZ d) := by
+  intro k ℓ ct hct
+  dsimp only [ckksDropLevelsResidues]
+  have hdrop : ∀ q q' delta c, ctLen d c →
+      ctLen d (ckksDropLevelResidues d q q' delta c) ∧
+        (q' ≤ 1 → ckksDropLevelResidues d q q' delta c = ctZ d) := fun q q' delta c hc =>
+    linComb_len_q1 d q q' [delta] [c] (by simp [hc.1.ge, hc.2.ge])
+  have hall : ∀ n m, ctLen d ((List.range m).foldl (fun acc i =>
+      ckksDropLevelResidues d (K.qs.getD (ℓ + n - 1 - i + 1) 0) (K.qs.getD (ℓ + n - 1 - i) 0)
+        (K.deltas.getD (ℓ + n - 1 - i + 1) 0) acc) ct) := fun n m =>
+    Nat.rec hct (fun j ih => by
+      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      exact (hdrop _ _ _ _ ih).1) m
+  cases hn : min k K.qs.length with
+  | zero => exact ⟨hct, fun hk hl => by omega⟩
+  | succ n' =>
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
+      show ℓ + (n' + 1) - 1 - n' = ℓ by omega]
+    have hd := hdrop (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0)
+      (K.deltas.getD (ℓ + 1) 0) _ (hall (n' + 1) n')
+    exact ⟨hd.1, fun _ _ hq => hd.2 hq⟩
+
+private theorem ctSubAdd_len (d q : ℕ) (a b : List ℕ × List ℕ) (ha : ctLen d a)
+    (hb : ctLen d b) :
+    ctLen d (ctSubResidues q a b) ∧ ctLen d (ctAddResidues q a b) :=
+  ⟨⟨by simp [ctSubResidues, subResidues, ha.1, hb.1],
+      by simp [ctSubResidues, subResidues, ha.2, hb.2]⟩,
+    ⟨by simp [ctAddResidues, addResidues, ha.1, hb.1],
+      by simp [ctAddResidues, addResidues, ha.2, hb.2]⟩⟩
+
+private theorem ckksReluResidues_len_q1 (d ℓ : ℕ) (K : CKKSLeveledKeysResidues)
+    (sL : List (List (List ℤ))) (cL : List (List ℤ)) (ct : List ℕ × List ℕ) :
+    ctLen d (ckksReluResidues d ℓ K sL cL ct) ∧
+      (K.qs.getD ℓ 0 ≤ 1 → ckksReluResidues d ℓ K sL cL ct = ctZ d) :=
+  mulRescale_len_q1 d _ _ _ _ _ _ _
+
+private theorem ctLenM_ctResidues {m ℓ : ℕ} {P : LeveledParams m}
+    (ct : Ciphertext (2 ^ m) (P.q ℓ)) : ctLen (2 ^ m) (ctResidues ct) := by
+  simp [ctLen, ctResidues, polyResidues]
+
+/-- `ckksAbsResidues` agrees with `ctResidues (CKKS.ckksAbs P rlk k ℓ ct)` for all
+`m, k, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + 1 + 3 * k ≤ top`. -/
+theorem ckksAbsResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : P.q ℓ ≠ 1 → ℓ + 1 + 3 * k ≤ top)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * k))) :
+    ckksAbsResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top) (signStepLeafTables P k (ℓ + 1))
+        (ctResidues ct) =
+      ctResidues (ckksAbs P rlk k ℓ ct) := by
+  by_cases hq : P.q ℓ = 1
+  · rw [ctResidues_q1 P hq]
+    exact (mulRescale_len_q1 (2 ^ m) _ _ _ _ _ _ _).2 (keys_q1 P rlk hq).1
+  · have htop' := htop hq
+    have hks := leveledKeys_ksLens_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hrlk := leveledKeys_rlks_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hb : (leveledKeysResidues P rlk top).b = P.b := rfl
+    rw [ckksAbs_def, materializeCiphertext_eq]
+    dsimp only [ckksAbsResidues, mulRescale]
+    rw [signStepLeafTables_length, ckksDropLevelsResidues_eq P rlk (fun _ _ => by omega) ct,
+      ckksIterSignResidues_eq P rlk (fun _ _ => by omega) ct,
+      leveledKeys_qs_getD P rlk (by omega : ℓ + 1 ≤ top),
+      leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top), hks, hrlk, hb, ckksMulRescaleResidues_eq]
+
+private theorem stageRoundLeaves_add {m : ℕ} (P : LeveledParams m) (k : ℕ) :
+    ∀ a b ℓ, stageRoundLeaves P k ℓ (a + b) =
+      stageRoundLeaves P k (ℓ + b * (1 + 3 * (k + 1))) a ++ stageRoundLeaves P k ℓ b
+  | 0, _, _ => by simp [stageRoundLeaves]
+  | a + 1, b, ℓ => by
+    rw [Nat.succ_add, stageRoundLeaves, stageRoundLeaves, List.cons_append,
+      show ℓ + (a + b) * (1 + 3 * (k + 1)) =
+        (ℓ + b * (1 + 3 * (k + 1))) + a * (1 + 3 * (k + 1)) by ring,
+      stageRoundLeaves_add P k a b ℓ]
+
+private theorem ctLenM_ofFn_ctResidues {m n ℓ : ℕ} {P : LeveledParams m}
+    (cts : Vector (Ciphertext (2 ^ m) (P.q ℓ)) n) :
+    ∀ c ∈ List.ofFn (fun p => ctResidues (cts.get p)), ctLen (2 ^ m) c :=
+  fun _ hc => let ⟨_, h⟩ := List.mem_ofFn.mp hc
+    h ▸ ctLenM_ctResidues _
+
+private theorem ctLenM_map_encrypt (d q : ℕ) (s : List ℕ) (inps : List CKKSPlainInput) :
+    ∀ c ∈ inps.map (fun inp => ckksEncryptResidues d q s inp.a inp.msg inp.e), ctLen d c :=
+  fun _ hc => let ⟨_, _, h⟩ := List.mem_map.mp hc
+    h ▸ ckksEncryptResidues_len _ _ _ _ _ _
+
+private theorem ofFn_arity_append {α : Type*} {r : ℕ} (f : Fin (BitonicSort.arity (r + 1)) → α) :
+    List.ofFn f = List.ofFn (f ∘ Fin.castAdd (BitonicSort.arity r)) ++
+      List.ofFn (f ∘ Fin.natAdd (BitonicSort.arity r)) := by
+  rw [← List.ofFn_fin_append]
+  exact congrArg List.ofFn (Fin.append_castAdd_natAdd (f := f)).symm
+
+private theorem foldl_pair_lv {α β : Type*} (f : α × ℕ → β → α × ℕ) (ps : List β) (l : α)
+    {a b : ℕ} (h : a = b) : ps.foldl f (l, a) = ps.foldl f (l, b) := by
+  subst h
+  rfl
+
+private theorem vector_ofFn_append_ctResidues {m ℓ r : ℕ} {P : LeveledParams m}
+    (vL vR : Vector (Ciphertext (2 ^ m) (P.q ℓ)) (BitonicSort.arity r)) :
+    (List.ofFn fun p => ctResidues (vL.get p)) ++
+      (List.ofFn fun p => ctResidues (vR.get p)) =
+      List.ofFn fun p : Fin (BitonicSort.arity (r + 1)) =>
+        ctResidues ((Vector.ofFn (Fin.append vL.get vR.get)).get p) := by
+  rw [ofFn_arity_append]
+  have hget : ∀ (j : Fin (BitonicSort.arity r + BitonicSort.arity r)),
+      (Vector.ofFn (Fin.append vL.get vR.get)).get j = Fin.append vL.get vR.get j :=
+    fun j => Vector.get_ofFn _ j
+  exact congrArg₂ (· ++ ·)
+    (congrArg List.ofFn <| funext fun i => by
+      change ctResidues (vL.get i) = ctResidues ((Vector.ofFn (Fin.append vL.get vR.get)).get
+        (Fin.castAdd (BitonicSort.arity r) i))
+      rw [hget, Fin.append_left])
+    (congrArg List.ofFn <| funext fun i => by
+      change ctResidues (vR.get i) = ctResidues ((Vector.ofFn (Fin.append vL.get vR.get)).get
+        (Fin.natAdd (BitonicSort.arity r) i))
+      rw [hget, Fin.append_right])
+
+private theorem splitCast_ctResidues {m ℓ₁ ℓ₂ r : ℕ} {P : LeveledParams m} (h : ℓ₁ = ℓ₂)
+    (vs : Vector (Ciphertext (2 ^ m) (P.q ℓ₁)) (BitonicSort.arity (r + 1))) :
+    List.ofFn (fun p => ctResidues (vs.get p)) =
+      List.ofFn (fun p => ctResidues ((Vector.ofFn fun i : Fin (BitonicSort.arity r) =>
+        congrArg P.q h ▸ vs.get (Fin.castAdd (BitonicSort.arity r) i)).get p)) ++
+      List.ofFn (fun p => ctResidues ((Vector.ofFn fun i : Fin (BitonicSort.arity r) =>
+        congrArg P.q h ▸ vs.get (Fin.natAdd (BitonicSort.arity r) i)).get p)) := by
+  rw [ofFn_arity_append]
+  exact congrArg₂ (· ++ ·)
+    (congrArg List.ofFn <| funext fun p => by
+      simp only [Vector.get_ofFn, ctResidues_cast (congrArg P.q h)]
+      rfl)
+    (congrArg List.ofFn <| funext fun p => by
+      simp only [Vector.get_ofFn, ctResidues_cast (congrArg P.q h)]
+      rfl)
+
+/-- `ckksCompareSwapResidues` agrees with `ckksCompareSwap P rlk k ℓ ct_a ct_b` mapped to residue
+pairs for all `m, k, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top`. -/
+theorem ckksCompareSwapResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top)
+    (ct_a ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * (k + 1)))) :
+    let res := ckksCompareSwap P rlk k ℓ ct_a ct_b
+    ckksCompareSwapResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (signStepLeafTables P k (ℓ + 1 + 3)) (chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs)
+        (ctResidues ct_a) (ctResidues ct_b) =
+      (ctResidues res.1, ctResidues res.2) := by
+  by_cases hq : P.q ℓ = 1
+  · have hq1 := (keys_q1 (top := top) P rlk hq).1
+    have hlen : (leveledKeysResidues P rlk top).qs.length ≠ 0 := by simp [leveledKeysResidues]
+    have hda := (dropLevels_len_q1 (2 ^ m) (leveledKeysResidues P rlk top)
+      (1 + 3 * ((signStepLeafTables P k (ℓ + 1 + 3)).length + 1)) ℓ (ctResidues ct_a)
+      (ctLenM_ctResidues ct_a)).2 (by omega) hlen hq1
+    have hdb := (dropLevels_len_q1 (2 ^ m) (leveledKeysResidues P rlk top)
+      (1 + 3 * ((signStepLeafTables P k (ℓ + 1 + 3)).length + 1)) ℓ (ctResidues ct_b)
+      (ctLenM_ctResidues ct_b)).2 (by omega) hlen hq1
+    have hrel := (ckksReluResidues_len_q1 (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+      (signStepLeafTables P k (ℓ + 1 + 3)) (chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs)
+      (ctSubResidues ((leveledKeysResidues P rlk top).qs.getD
+        (ℓ + (1 + 3 * ((signStepLeafTables P k (ℓ + 1 + 3)).length + 1))) 0)
+        (ctResidues ct_a) (ctResidues ct_b))).2 hq1
+    dsimp only
+    rw [ctResidues_q1 P hq, ctResidues_q1 P hq]
+    dsimp only [ckksCompareSwapResidues]
+    rw [hda, hdb, hrel, ctSubResidues_ctZ, ctAddResidues_ctZ]
+  · have htop' := htop hq
+    have : NeZero (P.q (ℓ + 1 + 3 * (k + 1))) := ⟨(P.q_pos _).ne'⟩
+    have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
+    have hcast : ℓ + 1 + 3 * (k + 1) = ℓ + (1 + 3 * (k + 1)) := add_assoc _ _ _
+    rw [ckksCompareSwap_def]
+    dsimp only [ckksCompareSwapResidues]
+    have hqtop : (leveledKeysResidues P rlk top).qs.getD (ℓ + (1 + 3 * (k + 1))) 0 =
+        P.q (ℓ + 1 + 3 * (k + 1)) :=
+      (congrArg (fun x => (leveledKeysResidues P rlk top).qs.getD x 0) hcast.symm).trans
+        (leveledKeys_qs_getD P rlk htop')
+    rw [signStepLeafTables_length, hqtop,
+      leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top),
+      ctSubResidues_eq, ckksReluResidues_eq P rlk (fun _ => htop'),
+      ← ctResidues_cast (congrArg P.q hcast) ct_a, ← ctResidues_cast (congrArg P.q hcast) ct_b,
+      ckksDropLevelsResidues_eq P rlk (fun _ _ => by omega),
+      ckksDropLevelsResidues_eq P rlk (fun _ _ => by omega),
+      materializeCiphertext_eq, materializeCiphertext_eq, materializeCiphertext_eq,
+      ctSubResidues_eq, ctAddResidues_eq]
+
+private theorem foldl_sum_append {α : Type*} (w : α → ℕ) (xs : List α) (x : α) (ℓ : ℕ) :
+    ℓ + (xs ++ [x]).foldl (fun a y => a + w y) 0 =
+      (ℓ + w x) + xs.foldl (fun a y => a + w y) 0 := by
+  simp only [List.foldl_append, List.foldl_cons, List.foldl_nil]
+  omega
+
+private theorem tournamentFold_len_q1 (d : ℕ) (K : CKKSLeveledKeysResidues)
+    (hqs : K.qs.length ≠ 0) :
+    ∀ (rls : List CKKSReluRoundLeaves) (cts : List (List ℕ × List ℕ)) (ℓ : ℕ),
+      let out := rls.foldl (ckksTournamentStepResidues d K)
+        (cts, ℓ + rls.foldl (fun a rl => a + (1 + 3 * (rl.stepLeaves.length + 1))) 0)
+      out.1.length = cts.length / 2 ^ rls.length ∧ out.2 = ℓ ∧
+        ((∀ c ∈ cts, ctLen d c) →
+          (∀ c ∈ out.1, ctLen d c) ∧
+            (rls ≠ [] → K.qs.getD ℓ 0 ≤ 1 → ∀ c ∈ out.1, c = ctZ d)) := by
+  intro rls cts
+  induction rls using List.reverseRecOn with
+  | nil => exact fun _ => ⟨by simp, by simp, fun hcl => ⟨hcl, fun h => absurd rfl h⟩⟩
+  | append_singleton rls' rl ih =>
+    intro ℓ
+    let step := 1 + 3 * (rl.stepLeaves.length + 1)
+    have hih := ih (ℓ + step)
+    have hlhs := foldl_sum_append (fun x : CKKSReluRoundLeaves =>
+      1 + 3 * (x.stepLeaves.length + 1)) rls' rl ℓ
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil, hlhs]
+    generalize rls'.foldl (ckksTournamentStepResidues d K)
+      (cts, (ℓ + step) + rls'.foldl (fun a x => a + (1 + 3 * (x.stepLeaves.length + 1))) 0) = st
+      at hih ⊢
+    obtain ⟨hlen, hlvl, hmem⟩ := hih
+    refine ⟨by
+        simp only [ckksTournamentStepResidues, List.length_append, List.length_singleton,
+          pairAdjacent_length, hlen, Nat.div_div_eq_div_mul, ← pow_succ],
+      by
+        dsimp only [ckksTournamentStepResidues]
+        omega, fun hcl => ?_⟩
+    have hsub : st.2 - step = ℓ := by omega
+    have hstep : ∀ c ∈ (ckksTournamentStepResidues d K st rl).1,
+        ctLen d c ∧ (K.qs.getD ℓ 0 ≤ 1 → c = ctZ d) := fun c hc => by
+      dsimp only [ckksTournamentStepResidues] at hc
+      rw [hsub] at hc
+      obtain ⟨a, _, b, hb, rfl⟩ := (ComputableInOWithOutput.pairAdjacent_mem_args st.1).2 c hc
+      have hd := dropLevels_len_q1 d K step ℓ b ((hmem hcl).1 b hb)
+      have hr := ckksReluResidues_len_q1 d ℓ K rl.stepLeaves rl.compLeaf
+        (ctSubResidues (K.qs.getD st.2 0) a b)
+      refine ⟨(ctSubAdd_len d (K.qs.getD ℓ 0) _ _ hd.1 hr.1).2, fun hq => ?_⟩
+      rw [hd.2 (by omega) hqs hq, hr.2 hq]
+      exact ctAddResidues_ctZ d _
+    exact ⟨fun c hc => (hstep c hc).1, fun _ hq c hc => (hstep c hc).2 hq⟩
+
+private theorem tournamentFold_append_pow (d : ℕ) (K : CKKSLeveledKeysResidues) :
+    ∀ (rls : List CKKSReluRoundLeaves) (l₁ l₂ : List (List ℕ × List ℕ))
+      (s : ℕ), 2 ^ rls.length ∣ l₁.length →
+      rls.foldl (ckksTournamentStepResidues d K) (l₁ ++ l₂, s) =
+        ((rls.foldl (ckksTournamentStepResidues d K) (l₁, s)).1 ++
+          (rls.foldl (ckksTournamentStepResidues d K) (l₂, s)).1,
+         (rls.foldl (ckksTournamentStepResidues d K) (l₁, s)).2)
+  | [], _, _, _, _ => rfl
+  | rl :: rls', l₁, l₂, s, hdvd => by
+    simp only [List.foldl_cons, List.length_cons, pow_succ] at hdvd ⊢
+    dsimp only [ckksTournamentStepResidues]
+    rw [pairAdjacent_append_even _ l₁ l₂ (Nat.dvd_iff_mod_eq_zero.mp (dvd_of_mul_left_dvd hdvd))]
+    exact tournamentFold_append_pow d K rls' _ _ _ (by
+      rw [pairAdjacent_length]
+      obtain ⟨t, ht⟩ := hdvd
+      exact ⟨t, by
+        rw [ht, show 2 ^ rls'.length * 2 * t = 2 ^ rls'.length * t * 2 by ring,
+          Nat.mul_div_cancel _ (by omega : 0 < 2)]⟩)
+
+private theorem tournFold_q1 {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hq : P.q ℓ = 1)
+    (cts : List (List ℕ × List ℕ)) (hlen : cts.length = BitonicSort.arity (r + 1))
+    (hcm : ∀ c ∈ cts, ctLen (2 ^ m) c) :
+    (stageRoundLeaves P k ℓ (r + 1)).foldl
+        (ckksTournamentStepResidues (2 ^ m) (leveledKeysResidues P rlk top))
+        (cts, ℓ + (r + 1) * (1 + 3 * (k + 1))) = ([ctZ (2 ^ m)], ℓ) := by
+  have hf := tournamentFold_len_q1 (2 ^ m) (leveledKeysResidues P rlk top)
+    (by simp [leveledKeysResidues]) (stageRoundLeaves P k ℓ (r + 1)) cts ℓ
+  rw [stageRoundLeaves_sum, Nat.zero_add, stageRoundLeaves_len] at hf
+  have hlen1 := hf.1.trans (by
+    rw [hlen, BitonicSort.arity_eq_two_pow, Nat.div_self (Nat.two_pow_pos _)])
+  rcases hcs : (stageRoundLeaves P k ℓ (r + 1)).foldl
+    (ckksTournamentStepResidues (2 ^ m) (leveledKeysResidues P rlk top))
+    (cts, ℓ + (r + 1) * (1 + 3 * (k + 1))) with ⟨xs, lv⟩
+  rw [hcs] at hlen1 hf
+  rcases xs with _ | ⟨x, _ | ⟨_, _⟩⟩ <;> simp at hlen1
+  exact Prod.ext (congrArg (· :: [])
+    ((hf.2.2 hcm).2 (by simp [stageRoundLeaves]) (keys_q1 (top := top) P rlk hq).1 x
+      List.mem_cons_self)) hf.2.1
+
+private theorem tournFinal_eq {m k ℓ top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (ht1 : ℓ + (1 + 3 * (k + 1)) ≤ top)
+    (ctL ctR : Ciphertext (2 ^ m) (P.q (ℓ + (1 + 3 * (k + 1))))) :
+    ckksTournamentStepResidues (2 ^ m) (leveledKeysResidues P rlk top)
+        ([ctResidues ctL, ctResidues ctR], ℓ + (1 + 3 * (k + 1))) (reluRoundLeaves P k ℓ) =
+      ([ctResidues (ckksDropLevels P (1 + 3 * (k + 1)) ℓ ctR +
+        ckksRelu P rlk k ℓ (congrArg P.q (add_assoc ℓ 1 (3 * (k + 1))).symm ▸
+          materializeCiphertext (ctL - ctR)))], ℓ) := by
+  have : NeZero (P.q (ℓ + (1 + 3 * (k + 1)))) := ⟨(P.q_pos _).ne'⟩
+  have : NeZero (P.q (ℓ + 1 + 3 * (k + 1))) := ⟨(P.q_pos _).ne'⟩
+  have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
+  simp only [ckksTournamentStepResidues, pairAdjacent, reluRoundLeaves, signStepLeafTables_length,
+    Nat.add_sub_cancel]
+  rw [leveledKeys_qs_getD P rlk ht1, leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top),
+    ctSubResidues_eq,
+    ← ctResidues_cast (congrArg P.q (add_assoc ℓ 1 (3 * (k + 1))).symm) (ctL - ctR),
+    ckksDropLevelsResidues_eq P rlk (fun _ _ => by omega),
+    ckksReluResidues_eq P rlk (fun _ => by omega), ctAddResidues_eq, materializeCiphertext_eq]
+
+private theorem tournFold_eq {m k top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) :
+    ∀ (r ℓ : ℕ) (vs : Vector (Ciphertext (2 ^ m) (P.q (ℓ + r * (1 + 3 * (k + 1)))))
+        (BitonicSort.arity r)),
+      (r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top) →
+      (stageRoundLeaves P k ℓ r).foldl
+          (ckksTournamentStepResidues (2 ^ m) (leveledKeysResidues P rlk top))
+          (List.ofFn fun p => ctResidues (vs.get p), ℓ + r * (1 + 3 * (k + 1))) =
+        ([ctResidues (ckksTournamentMax P rlk k ℓ r vs)], ℓ)
+  | 0, ℓ, vs, _ => by
+    rw [ckksTournamentMax_zero,
+      ctResidues_cast (congrArg P.q (by simp : ℓ + 0 * (1 + 3 * (k + 1)) = ℓ))]
+    simp only [stageRoundLeaves, List.foldl_nil, arity_eq_two_pow, pow_zero, List.ofFn_succ,
+      List.ofFn_zero, zero_mul, add_zero]
+    exact Prod.ext (congrArg (fun p => [ctResidues (vs.get p)]) (Fin.ext rfl)) rfl
+  | r + 1, ℓ, vs, ht => by
+    let step := 1 + 3 * (k + 1)
+    by_cases hq : P.q ℓ = 1
+    · exact (ctResidues_q1 P hq _).symm ▸
+        tournFold_q1 P rlk hq _ List.length_ofFn (ctLenM_ofFn_ctResidues vs)
+    · have ht' := ht r.succ_ne_zero hq
+      have hlv : ℓ + (r + 1) * step = (ℓ + step) + r * step := by ring
+      have hrl : stageRoundLeaves P k ℓ (r + 1) =
+          stageRoundLeaves P k (ℓ + step) r ++ [reluRoundLeaves P k ℓ] := by
+        simpa [step, stageRoundLeaves] using stageRoundLeaves_add P k r 1 ℓ
+      rw [hrl, List.foldl_append, List.foldl_cons, List.foldl_nil, splitCast_ctResidues hlv vs,
+        tournamentFold_append_pow _ _ _ _ _ _
+          (by rw [stageRoundLeaves_len, List.length_ofFn, BitonicSort.arity_eq_two_pow]),
+        foldl_pair_lv _ _ _ hlv, foldl_pair_lv _ _ _ hlv,
+        tournFold_eq P rlk r (ℓ + step) _ (fun _ _ => hlv ▸ ht'),
+        tournFold_eq P rlk r (ℓ + step) _ (fun _ _ => hlv ▸ ht'), List.singleton_append]
+      have htop_r : ℓ + step + r * step ≤ top := hlv ▸ ht'
+      exact (tournFinal_eq P rlk (by omega) _ _).trans
+        (by rw [ckksTournamentMax_succ, materializeCiphertext_eq, materializeCiphertext_eq])
+
+/-- `ckksTournamentMaxResidues` agrees with `ctResidues (CKKS.ckksTournamentMax P rlk k ℓ r cts)`
+for all `m, k, ℓ, r, top : ℕ` with `r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top`. -/
+theorem ckksTournamentMaxResidues_eq {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + r * (1 + 3 * (k + 1))))) (BitonicSort.arity r)) :
+    ckksTournamentMaxResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (stageRoundLeaves P k ℓ r) (List.ofFn fun p => ctResidues (cts.get p)) =
+      ctResidues (ckksTournamentMax P rlk k ℓ r cts) := by
+  dsimp only [ckksTournamentMaxResidues]
+  rw [stageRoundLeaves_sum, Nat.zero_add]
+  exact congrArg (fun st => st.1.getD 0 (ctZ (2 ^ m))) (tournFold_eq P rlk r ℓ cts htop)
+
+private theorem compareLayer_length_le (d ℓ : ℕ) (K : CKKSLeveledKeysResidues)
+    (sL : List (List (List ℤ))) (cL : List (List ℤ)) (asc : Bool)
+    (cts : List (List ℕ × List ℕ)) :
+    (ckksBitonicCompareLayerResidues d ℓ K sL cL asc cts).length = 2 * (cts.length / 2) := by
+  dsimp only [ckksBitonicCompareLayerResidues]
+  split_ifs
+  · simp [List.length_append, List.length_map, List.length_zip]
+    omega
+  · simp [List.length_append, List.length_map, List.length_zip]
+    omega
+
+private theorem compareLayer_ofFn_eq {α : Type*} {n : ℕ} (asc : Bool) (f : Fin n → α × α) :
+    (if asc then List.ofFn (Prod.fst ∘ f) ++ List.ofFn (Prod.snd ∘ f)
+     else List.ofFn (Prod.snd ∘ f) ++ List.ofFn (Prod.fst ∘ f)) =
+      List.ofFn fun p : Fin (n + n) =>
+        Fin.addCases (fun i => if asc then (f i).1 else (f i).2)
+          (fun i => if asc then (f i).2 else (f i).1) p := by
+  cases asc <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> rw [← List.ofFn_fin_append] <;>
+    exact congrArg List.ofFn <| funext fun p => by
+      cases p using Fin.addCases <;>
+        simp only [Fin.append_left, Fin.append_right, Fin.addCases_left, Fin.addCases_right] <;> rfl
+
+/-- `ckksBitonicCompareLayerResidues` agrees with `CKKS.ckksBitonicCompareLayer` mapped to
+residue lists for all `m, n, k, ℓ, top : ℕ` with `n ≠ 0 → P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top`.
+-/
+theorem ckksBitonicCompareLayerResidues_eq {m n k ℓ top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : n ≠ 0 → P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * (k + 1)))) (n + n)) :
+    ckksBitonicCompareLayerResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (signStepLeafTables P k (ℓ + 1 + 3)) (chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs)
+        ascending (List.ofFn fun p => ctResidues (cts.get p)) =
+      List.ofFn fun p =>
+        ctResidues ((ckksBitonicCompareLayer P rlk k ℓ ascending cts).get p) := by
+  cases n with
+  | zero => simp [ckksBitonicCompareLayerResidues]
+  | succ n' =>
+    have hlist : (List.ofFn fun p : Fin ((n' + 1) + (n' + 1)) => ctResidues (cts.get p)) =
+        List.ofFn (fun i : Fin (n' + 1) => ctResidues (cts.get (Fin.castAdd (n' + 1) i))) ++
+          List.ofFn (fun i : Fin (n' + 1) => ctResidues (cts.get (Fin.natAdd (n' + 1) i))) := by
+      rw [← List.ofFn_fin_append]
+      exact congrArg List.ofFn (Fin.append_castAdd_natAdd
+        (f := fun p : Fin ((n' + 1) + (n' + 1)) => ctResidues (cts.get p))).symm
+    have htake : (List.ofFn fun p => ctResidues (cts.get p)).take (n' + 1) =
+        List.ofFn fun i : Fin (n' + 1) => ctResidues (cts.get (Fin.castAdd (n' + 1) i)) := by
+      rw [hlist, List.take_left' List.length_ofFn]
+    have hdrop : (List.ofFn fun p => ctResidues (cts.get p)).drop (n' + 1) =
+        List.ofFn fun i : Fin (n' + 1) => ctResidues (cts.get (Fin.natAdd (n' + 1) i)) := by
+      rw [hlist, List.drop_left' List.length_ofFn]
+    have hmap : ((fun p : (List ℕ × List ℕ) × (List ℕ × List ℕ) =>
+        ckksCompareSwapResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+          (signStepLeafTables P k (ℓ + 1 + 3)) (chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs)
+          p.1 p.2) ∘ fun i : Fin (n' + 1) =>
+            (ctResidues (cts.get (Fin.castAdd (n' + 1) i)),
+             ctResidues (cts.get (Fin.natAdd (n' + 1) i)))) =
+        fun i : Fin (n' + 1) =>
+          let res := ckksCompareSwap P rlk k ℓ
+            (cts.get (Fin.castAdd (n' + 1) i)) (cts.get (Fin.natAdd (n' + 1) i))
+          (ctResidues res.1, ctResidues res.2) :=
+      funext fun i => ckksCompareSwapResidues_eq P rlk (htop n'.succ_ne_zero)
+        (cts.get (Fin.castAdd (n' + 1) i)) (cts.get (Fin.natAdd (n' + 1) i))
+    rw [ckksBitonicCompareLayerResidues]
+    dsimp only
+    rw [show (List.ofFn fun p => ctResidues (cts.get p)).length / 2 = n' + 1 by
+          rw [List.length_ofFn]
+          omega,
+      htake, hdrop, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, hmap,
+      List.map_ofFn, List.map_ofFn, ckksBitonicCompareLayer_def]
+    refine (by cases ascending <;> rfl :
+      (if ascending then _ ++ _ else _ ++ _) = _).trans
+      ((compareLayer_ofFn_eq ascending _).trans (congrArg List.ofFn <| funext fun p => by
+        cases ascending <;> cases p using Fin.addCases <;>
+          simp only [Fin.addCases_left, Fin.addCases_right, Vector.get_ofFn,
+            Bool.false_eq_true, ↓reduceIte]))
+
+/-- `ckksBitonicLayerStepResidues` preserves the length of `cts`. -/
+theorem ckksBitonicLayerStepResidues_length (d lvl : ℕ) (keys : CKKSLeveledKeysResidues)
+    (stepLeaves : List (List (List ℤ))) (compLeaves : List (List ℤ)) (depth : ℕ)
+    (ascending : Bool) (cts : List (List ℕ × List ℕ)) (kj : ℕ × ℕ) :
+    (ckksBitonicLayerStepResidues d lvl keys stepLeaves compLeaves depth ascending cts kj).length =
+      cts.length :=
+  bitonicLayerStep_length _
+    (fun dir u ⟨t, ht⟩ => by
+      rw [compareLayer_length_le, ht]
+      omega)
+    depth ascending cts kj
+
+private theorem compareLayer_ctLenM (d ℓ : ℕ) (K : CKKSLeveledKeysResidues)
+    (hqs : K.qs.length ≠ 0) (sL : List (List (List ℤ))) (cL : List (List ℤ)) (asc : Bool)
+    (cts : List (List ℕ × List ℕ)) (hcts : ∀ c ∈ cts, ctLen d c) :
+    (∀ c ∈ ckksBitonicCompareLayerResidues d ℓ K sL cL asc cts, ctLen d c) ∧
+      (K.qs.getD ℓ 0 ≤ 1 → ∀ c ∈ ckksBitonicCompareLayerResidues d ℓ K sL cL asc cts,
+        c = ctZ d) := by
+  have hswap : ∀ ab ∈ (cts.take (cts.length / 2)).zip (cts.drop (cts.length / 2)),
+      let r := ckksCompareSwapResidues d ℓ K sL cL ab.1 ab.2
+      (ctLen d r.1 ∧ ctLen d r.2) ∧ (K.qs.getD ℓ 0 ≤ 1 → r.1 = ctZ d ∧ r.2 = ctZ d) :=
+    fun ⟨a, b⟩ hab =>
+      let hda := dropLevels_len_q1 d K _ ℓ a (hcts a (List.mem_of_mem_take (List.of_mem_zip hab).1))
+      let hdb := dropLevels_len_q1 d K _ ℓ b (hcts b (List.mem_of_mem_drop (List.of_mem_zip hab).2))
+      let hrel := ckksReluResidues_len_q1 d ℓ K sL cL _
+      ⟨⟨(ctSubAdd_len d _ _ _ hda.1 hrel.1).1, (ctSubAdd_len d _ _ _ hdb.1 hrel.1).2⟩,
+        fun hq => by simp only [ckksCompareSwapResidues, hda.2 (by omega) hqs hq,
+          hdb.2 (by omega) hqs hq, hrel.2 hq, ctSubResidues_ctZ, ctAddResidues_ctZ, and_self]⟩
+  refine ⟨fun c hc => ?_, fun hq c hc => ?_⟩ <;>
+    (dsimp only [ckksBitonicCompareLayerResidues] at hc
+     cases asc <;> simp only [Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_map] at hc
+     all_goals rcases hc with ⟨_, ⟨ab, hab, rfl⟩, rfl⟩ | ⟨_, ⟨ab, hab, rfl⟩, rfl⟩) <;>
+    first | exact (hswap ab hab).1.1 | exact (hswap ab hab).1.2
+          | exact ((hswap ab hab).2 hq).1 | exact ((hswap ab hab).2 hq).2
+
+private theorem layerStep_ctLenM (d lvl : ℕ) (K : CKKSLeveledKeysResidues)
+    (hqs : K.qs.length ≠ 0) (sL : List (List (List ℤ))) (cL : List (List ℤ)) (depth : ℕ)
+    (asc : Bool) (cts : List (List ℕ × List ℕ)) (kj : ℕ × ℕ) (hcts : ∀ c ∈ cts, ctLen d c) :
+    (∀ c ∈ ckksBitonicLayerStepResidues d lvl K sL cL depth asc cts kj, ctLen d c) ∧
+      (K.qs.getD lvl 0 ≤ 1 → (2 * min (2 ^ min kj.2 cts.length.size) cts.length) ∣ cts.length →
+        ∀ c ∈ ckksBitonicLayerStepResidues d lvl K sL cL depth asc cts kj, c = ctZ d) :=
+  ⟨bitonicLayerStep_mem _ depth asc cts kj
+      (fun dir u hu => (compareLayer_ctLenM d lvl K hqs sL cL dir u hu).1) hcts,
+    fun hq hdvd => bitonicLayerStep_mem_of_dvd _ depth asc cts kj hdvd
+      (fun dir u hu => (compareLayer_ctLenM d lvl K hqs sL cL dir u hu).2 hq) hcts⟩
+
+private theorem runLayers_q1 (d : ℕ) (K : CKKSLeveledKeysResidues) (hqs : K.qs.length ≠ 0)
+    (depth : ℕ) (asc : Bool) :
+    ∀ (ps : List ((ℕ × ℕ) × CKKSReluRoundLeaves))
+      (cts : List (List ℕ × List ℕ)) (ℓ : ℕ),
+      let out := ps.foldl (fun st p => ckksBitonicLayerFoldStepResidues d K depth asc st p.1 p.2)
+        (cts, ℓ + ps.foldl (fun a p => a + (1 + 3 * (p.2.stepLeaves.length + 1))) 0)
+      out.1.length = cts.length ∧ out.2 = ℓ ∧
+        ((∀ c ∈ cts, ctLen d c) → (∀ c ∈ out.1, ctLen d c) ∧
+      (∀ r, cts.length = 2 ^ (r + 1) →
+        (∀ p ∈ ps, p.1.2 ≤ r) → ps ≠ [] → K.qs.getD ℓ 0 ≤ 1 → ∀ c ∈ out.1, c = ctZ d)) := by
+  intro ps cts ℓ
+  induction ps using List.reverseRecOn generalizing ℓ with
+  | nil => exact ⟨rfl, by simp, fun hcl => ⟨hcl, fun _ _ _ h => absurd rfl h⟩⟩
+  | append_singleton ps' p ih =>
+    have hih := ih (ℓ + (1 + 3 * (p.2.stepLeaves.length + 1)))
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil,
+      foldl_sum_append (fun x : (ℕ × ℕ) × CKKSReluRoundLeaves =>
+        1 + 3 * (x.2.stepLeaves.length + 1)) ps' p ℓ]
+    generalize ps'.foldl (fun st p => ckksBitonicLayerFoldStepResidues d K depth asc st p.1 p.2)
+      (cts, _) = st at hih ⊢
+    obtain ⟨hlen, hlvl, hmem⟩ := hih
+    have hsub : st.2 - (1 + 3 * (p.2.stepLeaves.length + 1)) = ℓ := by omega
+    have hhc := congrArg
+      (ckksBitonicLayerStepResidues d · K p.2.stepLeaves p.2.compLeaf depth asc st.1 p.1) hsub
+    have hstep hcl :=
+      layerStep_ctLenM d ℓ K hqs p.2.stepLeaves p.2.compLeaf depth asc st.1 p.1 (hmem hcl).1
+    refine ⟨(ckksBitonicLayerStepResidues_length ..).trans hlen, hsub, fun hcl =>
+      ⟨fun c hc => (hstep hcl).1 c (hhc ▸ hc), fun r hr hbd _ hq c hc => (hstep hcl).2 hq (by
+        rw [bitonicLayerStep_half_eq (hlen.trans hr) (Nat.le_succ_of_le (hbd p (by simp))),
+          hlen, hr, ← pow_succ']
+        exact Nat.pow_dvd_pow 2 (Nat.succ_le_succ (hbd p (by simp)))) c (hhc ▸ hc)⟩⟩
+
+private theorem layerFold_append_pow (d : ℕ) (K : CKKSLeveledKeysResidues)
+    (depth depth' : ℕ) (asc ascL ascR : Bool) (r : ℕ) :
+    ∀ (ps : List ((ℕ × ℕ) × CKKSReluRoundLeaves))
+      (l₁ l₂ : List (List ℕ × List ℕ)) (lv : ℕ),
+      l₁.length = 2 ^ r → l₂.length = 2 ^ r →
+      (∀ p ∈ ps, p.1.2 < r ∧
+        (∀ b < 2 ^ (r - 1 - p.1.2),
+          (if p.1.1 + 1 = depth then asc else !(b.testBit (p.1.1 - p.1.2))) =
+          (if p.1.1 + 1 = depth' then ascL else !(b.testBit (p.1.1 - p.1.2)))) ∧
+        (∀ b < 2 ^ (r - 1 - p.1.2),
+          (if p.1.1 + 1 = depth then asc
+           else !((b + 2 ^ (r - 1 - p.1.2)).testBit (p.1.1 - p.1.2))) =
+          (if p.1.1 + 1 = depth' then ascR else !(b.testBit (p.1.1 - p.1.2))))) →
+      ps.foldl (fun st p => ckksBitonicLayerFoldStepResidues d K depth asc st p.1 p.2)
+        (l₁ ++ l₂, lv) =
+      ((ps.foldl (fun st p => ckksBitonicLayerFoldStepResidues d K depth' ascL st p.1 p.2)
+          (l₁, lv)).1 ++
+       (ps.foldl (fun st p => ckksBitonicLayerFoldStepResidues d K depth' ascR st p.1 p.2)
+          (l₂, lv)).1,
+       (ps.foldl (fun st p => ckksBitonicLayerFoldStepResidues d K depth' ascL st p.1 p.2)
+          (l₁, lv)).2)
+  | [], _, _, _, _, _, _ => rfl
+  | p :: ps', l₁, l₂, lv, h1, h2, hbd => by
+    obtain ⟨hjr, hL, hR⟩ := hbd p List.mem_cons_self
+    simp only [List.foldl_cons, ckksBitonicLayerFoldStepResidues, ckksBitonicLayerStepResidues]
+    rw [bitonicLayerStep_append_pow _ depth depth' asc ascL ascR l₁ l₂ r p.1.1 p.1.2 h1 h2 hjr hL
+      hR]
+    exact layerFold_append_pow d K depth depth' asc ascL ascR r ps' _ _ _
+      ((ckksBitonicLayerStepResidues_length ..).trans h1)
+      ((ckksBitonicLayerStepResidues_length ..).trans h2)
+      (fun q hq => hbd q (List.mem_cons_of_mem p hq))
+
+private theorem runLayers_q1_of_sum {m k ℓ r top depth : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hq : P.q ℓ = 1)
+    (ascending : Bool) (n : ℕ) (sched : List (ℕ × ℕ)) (hsched : sched.length = n)
+    (hpos : 0 < n) (hb : ∀ p ∈ sched, p.2 ≤ r)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + n * (1 + 3 * (k + 1)))))
+      (BitonicSort.arity (r + 1))) :
+    (sched.zip (stageRoundLeaves P k ℓ n)).foldl
+        (fun st p => ckksBitonicLayerFoldStepResidues (2 ^ m) (leveledKeysResidues P rlk top)
+          depth ascending st p.1 p.2)
+        (List.ofFn fun p => ctResidues (cts.get p), ℓ + n * (1 + 3 * (k + 1))) =
+      (List.ofFn fun _ : Fin (BitonicSort.arity (r + 1)) => ctZ (2 ^ m), ℓ) := by
+  have hsum := zip_foldl_sum sched P k ℓ n 0 hsched
+  rw [Nat.zero_add] at hsum
+  have hf := runLayers_q1 (2 ^ m) (leveledKeysResidues P rlk top)
+    (by simp [leveledKeysResidues]) depth ascending
+    (sched.zip (stageRoundLeaves P k ℓ n)) (List.ofFn fun p => ctResidues (cts.get p)) ℓ
+  rw [hsum] at hf
+  rcases hcs : (sched.zip (stageRoundLeaves P k ℓ n)).foldl
+      (fun st p => ckksBitonicLayerFoldStepResidues (2 ^ m) (leveledKeysResidues P rlk top)
+        depth ascending st p.1 p.2)
+      (List.ofFn fun p => ctResidues (cts.get p), ℓ + n * (1 + 3 * (k + 1))) with ⟨xs, lv⟩
+  rw [hcs] at hf ⊢
+  refine Prod.ext (List.ext_getElem (by rw [hf.1, List.length_ofFn, List.length_ofFn])
+    fun i hi _ => ?_) hf.2.1
+  rw [List.getElem_ofFn]
+  exact (hf.2.2 (ctLenM_ofFn_ctResidues cts)).2 r
+    (by rw [List.length_ofFn, BitonicSort.arity_eq_two_pow])
+    (fun p hp => hb p.1 (List.of_mem_zip hp).1)
+    (List.ne_nil_of_length_pos (by
+      rw [List.length_zip, hsched, stageRoundLeaves_len, min_self]
+      exact hpos))
+    (keys_q1 (top := top) P rlk hq).1 xs[i] (List.getElem_mem hi)
+
+private theorem arity_size_sub_one {α : Type*} (l : List α) (r : ℕ)
+    (h : l.length = BitonicSort.arity r) : l.length.size - 1 = r := by
+  rw [h, BitonicSort.arity_eq_two_pow, Nat.size_pow]
+  omega
+
+private theorem mergeFold_eq {m k top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) :
+    ∀ (r ℓ kTag : ℕ) (ascending : Bool)
+      (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + r * (1 + 3 * (k + 1))))) (BitonicSort.arity r)),
+      (r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top) →
+      (((List.range r).reverse.map (kTag, ·)).zip (stageRoundLeaves P k ℓ r)).foldl
+        (fun st p => ckksBitonicLayerFoldStepResidues (2 ^ m) (leveledKeysResidues P rlk top)
+          (kTag + 1) ascending st p.1 p.2)
+        (List.ofFn fun p => ctResidues (cts.get p), ℓ + r * (1 + 3 * (k + 1))) =
+      (List.ofFn fun p => ctResidues ((ckksBitonicMerge P rlk k ℓ r ascending cts).get p), ℓ)
+  | 0, ℓ, _, ascending, cts, _ => by
+    rw [ckksBitonicMerge_zero]
+    simp [stageRoundLeaves, Vector.get_ofFn, ctResidues_cast]
+  | r + 1, ℓ, kTag, ascending, cts, ht => by
+    let step := 1 + 3 * (k + 1)
+    by_cases hq : P.q ℓ = 1
+    · rw [show (List.ofFn fun p => ctResidues ((ckksBitonicMerge P rlk k ℓ (r + 1)
+          ascending cts).get p)) = _ from
+        congrArg List.ofFn <| funext fun _ => ctResidues_q1 P hq _]
+      exact runLayers_q1_of_sum P rlk hq ascending (r + 1) _ (by simp) r.succ_pos (fun p hp => by
+        obtain ⟨_, hj, rfl⟩ := by simpa [List.mem_map, List.mem_reverse, List.mem_range] using hp
+        omega) cts
+    · have ht' := ht r.succ_ne_zero hq
+      have hlv : ℓ + (r + 1) * step = ℓ + r * step + 1 + 3 * (k + 1) := by ring
+      have htop_r : ℓ + r * (1 + 3 * (k + 1)) ≤ top := by
+        rw [Nat.succ_mul] at ht'
+        omega
+      have htopL := bitonicLayerStep_eq_cmpLayer
+        (ckksBitonicCompareLayerResidues (2 ^ m) (ℓ + r * step) (leveledKeysResidues P rlk top)
+          (reluRoundLeaves P k (ℓ + r * step)).stepLeaves
+          (reluRoundLeaves P k (ℓ + r * step)).compLeaf)
+        kTag ascending (List.ofFn fun p => ctResidues (cts.get p)) r
+        (by rw [List.length_ofFn, BitonicSort.arity_eq_two_pow])
+      let vcast : Vector (Ciphertext (2 ^ m) (P.q (ℓ + r * step + 1 + 3 * (k + 1))))
+          (BitonicSort.arity (r + 1)) := Vector.ofFn fun i => congrArg P.q hlv ▸ cts.get i
+      rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.map_append,
+        List.map_singleton, List.singleton_append, stageRoundLeaves, List.zip_cons_cons,
+        List.foldl_cons]
+      conv_lhs =>
+        arg 2
+        dsimp only [ckksBitonicLayerFoldStepResidues, ckksBitonicLayerStepResidues]
+      rw [show ℓ + (r + 1) * step -
+            (1 + 3 * ((reluRoundLeaves P k (ℓ + r * step)).stepLeaves.length + 1)) =
+            ℓ + r * step by
+          simp only [reluRoundLeaves, signStepLeafTables_length]
+          dsimp only [step] at hlv ⊢
+          omega, htopL, show (fun p => ctResidues (cts.get p)) = fun p => ctResidues (vcast.get p)
+          from funext fun _ => by
+            simp [vcast, Vector.get_ofFn, ctResidues_cast (congrArg P.q hlv)]]
+      rw [show ckksBitonicCompareLayerResidues (2 ^ m) (ℓ + r * step)
+            (leveledKeysResidues P rlk top) (reluRoundLeaves P k (ℓ + r * step)).stepLeaves
+            (reluRoundLeaves P k (ℓ + r * step)).compLeaf ascending
+            (List.ofFn fun p => ctResidues (vcast.get p)) = List.ofFn fun p => ctResidues
+              ((ckksBitonicCompareLayer P rlk k (ℓ + r * step) ascending vcast).get p) from
+          ckksBitonicCompareLayerResidues_eq (n := BitonicSort.arity r) (top := top) P rlk
+            (fun _ _ => hlv ▸ ht') ascending vcast]
+      refine (congrArg (fun xs => List.foldl _ (xs, _) _)
+        (splitCast_ctResidues (r := r) rfl _)).trans ?_
+      rw [layerFold_append_pow _ _ (kTag + 1) (kTag + 1) ascending ascending ascending r _ _ _ _
+          (by rw [List.length_ofFn, BitonicSort.arity_eq_two_pow])
+          (by rw [List.length_ofFn, BitonicSort.arity_eq_two_pow]) (fun p hp => by
+            obtain ⟨_, hj, heq⟩ := by
+              simpa [List.mem_map, List.mem_reverse, List.mem_range] using (List.of_mem_zip hp).1
+            exact ⟨heq ▸ hj, fun _ _ => rfl, fun _ _ => by simp [← heq]⟩),
+        mergeFold_eq P rlk r ℓ kTag ascending _ (fun _ _ => htop_r),
+        mergeFold_eq P rlk r ℓ kTag ascending _ (fun _ _ => htop_r), ckksBitonicMerge_succ]
+      exact Prod.ext (vector_ofFn_append_ctResidues _ _) rfl
+
+/-- `ckksBitonicMergeResidues` agrees with `CKKS.ckksBitonicMerge` mapped to residue lists for all
+`m, k, ℓ, r, top : ℕ` with `r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top`. -/
+theorem ckksBitonicMergeResidues_eq {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : r ≠ 0 → P.q ℓ ≠ 1 → ℓ + r * (1 + 3 * (k + 1)) ≤ top) (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + r * (1 + 3 * (k + 1))))) (BitonicSort.arity r)) :
+    ckksBitonicMergeResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (stageRoundLeaves P k ℓ r) ascending (List.ofFn fun p => ctResidues (cts.get p)) =
+      List.ofFn fun p => ctResidues ((ckksBitonicMerge P rlk k ℓ r ascending cts).get p) := by
+  dsimp only [ckksBitonicMergeResidues, ckksRunBitonicLayersResidues]
+  rw [arity_size_sub_one _ r List.length_ofFn, zip_foldl_sum _ P k ℓ r 0 (by simp), Nat.zero_add]
+  exact congrArg Prod.fst (mergeFold_eq P rlk r ℓ r ascending cts htop)
+
+private theorem sortFold_eq {m k top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) :
+    ∀ (r ℓ : ℕ) (ascending : Bool)
+      (cts : Vector (Ciphertext (2 ^ m)
+        (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))))) (BitonicSort.arity r)),
+      (r ≠ 0 → P.q ℓ ≠ 1 → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top) →
+      ((bitonicSortSchedule r).zip
+          (stageRoundLeaves P k ℓ (BitonicSort.numBitonicLayers r))).foldl
+        (fun st p => ckksBitonicLayerFoldStepResidues (2 ^ m) (leveledKeysResidues P rlk top)
+          r ascending st p.1 p.2)
+        (List.ofFn fun p => ctResidues (cts.get p),
+          ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))) =
+      (List.ofFn fun p => ctResidues ((ckksBitonicSort P rlk k ℓ r ascending cts).get p), ℓ)
+  | 0, ℓ, ascending, cts, _ => by
+    rw [ckksBitonicSort_zero]
+    simp only [arity_eq_two_pow, pow_zero, List.ofFn_succ, Fin.isValue, Nat.zero_eq, List.ofFn_zero,
+      Vector.get_ofFn, show bitonicSortSchedule 0 = [] from rfl,
+      show BitonicSort.numBitonicLayers 0 = 0 from rfl, List.zip_nil_left, List.foldl_nil,
+      zero_mul, add_zero]
+    exact congrArg (fun x => ([x], ℓ)) (ctResidues_cast _ _).symm
+  | r + 1, ℓ, ascending, cts, ht => by
+    let step := 1 + 3 * (k + 1)
+    have hlv : ℓ + BitonicSort.numBitonicLayers (r + 1) * step =
+        (ℓ + (r + 1) * step) + BitonicSort.numBitonicLayers r * step := by
+      simp only [BitonicSort.numBitonicLayers_succ]
+      ring
+    by_cases hq : P.q ℓ = 1
+    · rw [show (List.ofFn fun p => ctResidues ((ckksBitonicSort P rlk k ℓ (r + 1)
+          ascending cts).get p)) = _ from
+        congrArg List.ofFn <| funext fun _ => ctResidues_q1 P hq _]
+      exact runLayers_q1_of_sum P rlk hq ascending (BitonicSort.numBitonicLayers (r + 1)) _
+        (bitonicSortSchedule_length (r + 1))
+        (by
+          rw [BitonicSort.numBitonicLayers_succ]
+          omega)
+        (fun p hp => by
+          have ⟨h1, h2⟩ := mem_bitonicSortSchedule hp
+          omega) cts
+    · rw [bitonicSortSchedule_succ,
+        show stageRoundLeaves P k ℓ (BitonicSort.numBitonicLayers (r + 1)) =
+          stageRoundLeaves P k (ℓ + (r + 1) * step) (BitonicSort.numBitonicLayers r) ++
+            stageRoundLeaves P k ℓ (r + 1) by
+          rw [BitonicSort.numBitonicLayers_succ, stageRoundLeaves_add],
+        List.zip_append (by rw [bitonicSortSchedule_length, stageRoundLeaves_len]),
+        List.foldl_append, splitCast_ctResidues hlv cts,
+        layerFold_append_pow _ _ (r + 1) r ascending true false r _ _ _ _
+          (by rw [List.length_ofFn, BitonicSort.arity_eq_two_pow])
+          (by rw [List.length_ofFn, BitonicSort.arity_eq_two_pow]) fun p hp => by
+            have ⟨h1, h2⟩ := mem_bitonicSortSchedule (List.of_mem_zip hp).1
+            exact bitonicSortStep_split_dirs r ascending h1 h2,
+        foldl_pair_lv _ _ _ hlv, foldl_pair_lv _ _ _ hlv,
+        sortFold_eq P rlk r (ℓ + (r + 1) * step) true _ (fun _ _ => hlv ▸ ht r.succ_ne_zero hq),
+        sortFold_eq P rlk r (ℓ + (r + 1) * step) false _ (fun _ _ => hlv ▸ ht r.succ_ne_zero hq),
+        ckksBitonicSort_succ, vector_ofFn_append_ctResidues]
+      exact mergeFold_eq P rlk (r + 1) ℓ r ascending _ (fun _ _ =>
+        Nat.le_trans (Nat.le_add_right _ _) (hlv ▸ ht r.succ_ne_zero hq))
+
+/-- `ckksBitonicSortResidues` agrees with `CKKS.ckksBitonicSort` mapped to residue lists for all
+`m, k, ℓ, r, top : ℕ` with
+`r ≠ 0 → P.q ℓ ≠ 1 → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top`. -/
+theorem ckksBitonicSortResidues_eq {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : r ≠ 0 → P.q ℓ ≠ 1 → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top)
+    (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m)
+      (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))))) (BitonicSort.arity r)) :
+    ckksBitonicSortResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (stageRoundLeaves P k ℓ (BitonicSort.numBitonicLayers r)) ascending
+        (List.ofFn fun p => ctResidues (cts.get p)) =
+      List.ofFn fun p => ctResidues ((ckksBitonicSort P rlk k ℓ r ascending cts).get p) := by
+  dsimp only [ckksBitonicSortResidues, ckksRunBitonicLayersResidues]
+  rw [arity_size_sub_one _ r List.length_ofFn,
+    zip_foldl_sum _ P k ℓ (BitonicSort.numBitonicLayers r) 0 (bitonicSortSchedule_length r),
+    Nat.zero_add]
+  exact congrArg Prod.fst (sortFold_eq P rlk r ℓ ascending cts htop)
+
+/-! ### 3. End-to-End Centered-Integer Decryption and Analytic Bridges -/
+
+private theorem decrypt_zero_ct_allZero {m q : ℕ} (s : List ℕ) (ct : List ℕ × List ℕ)
+    (hc : ct = ctZ (2 ^ m)) :
+    ckksDecryptIntResidues (2 ^ m) q s ct = List.replicate (2 ^ m) 0 := by
+  subst hc
+  exact ckksDecryptIntResidues_zero_ct (2 ^ m) q s (ctZ (2 ^ m))
+    (fun _ h => List.eq_of_mem_replicate h) (fun _ h => List.eq_of_mem_replicate h)
+
+/-- `ckksAbsDecryptResidues` agrees with centered-integer decryption of `CKKS.ckksAbs` for all
+`m, k, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + 1 + 3 * k ≤ top`. -/
+theorem ckksAbsDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : P.q ℓ ≠ 1 → ℓ + 1 + 3 * k ≤ top)
+    (s_key : Negacyclic ℤ (2 ^ m)) (a : Negacyclic (ZMod (P.q (ℓ + 1 + 3 * k))) (2 ^ m))
+    (msg e : Negacyclic ℤ (2 ^ m)) :
+    ckksAbsDecryptResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (signStepLeafTables P k (ℓ + 1)) (List.ofFn s_key.coeffs) (polyResidues a.coeffs)
+        (List.ofFn msg.coeffs) (List.ofFn e.coeffs) =
+      List.ofFn (centerLiftPoly ((ckksAbs P rlk k ℓ
+        (encrypt (castPoly s_key) a msg e)).phase (castPoly (q := P.q ℓ) s_key))).coeffs := by
+  by_cases hq : P.q ℓ = 1
+  · dsimp only [ckksAbsDecryptResidues, ckksAbsResidues]
+    rw [decrypt_zero_ct_allZero _ _
+      ((mulRescale_len_q1 _ _ _ _ _ _ _ _).2 (keys_q1 (top := top) P rlk hq).1),
+      centerLift_zero_of_q1 P hq]
+  · have htop' := htop hq
+    have : NeZero (P.q (ℓ + 1 + 3 * k)) := ⟨(P.q_pos _).ne'⟩
+    have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
+    dsimp only [ckksAbsDecryptResidues]
+    rw [signStepLeafTables_length, leveledKeys_qs_getD P rlk htop',
+      leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top),
+      intResidues_castPoly (fun _ => P.q_pos _), intResidues_castPoly (fun _ => P.q_pos _),
+      ckksEncryptResidues_eq (fun _ => (P.q_pos _).ne'), ckksAbsResidues_eq P rlk htop,
+      ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne')]
+
+/-- `ckksCompareSwapDecryptResidues` agrees with centered-integer decryptions of both outputs of
+`CKKS.ckksCompareSwap` for all `m, k, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top`. -/
+theorem ckksCompareSwapDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (a_a a_b : Negacyclic (ZMod (P.q (ℓ + 1 + 3 * (k + 1)))) (2 ^ m))
+    (msg_a e_a msg_b e_b : Negacyclic ℤ (2 ^ m)) :
+    let res := ckksCompareSwap P rlk k ℓ
+      (encrypt (castPoly s_key) a_a msg_a e_a) (encrypt (castPoly s_key) a_b msg_b e_b)
+    ckksCompareSwapDecryptResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (signStepLeafTables P k (ℓ + 1 + 3)) (chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs)
+        (List.ofFn s_key.coeffs) (polyResidues a_a.coeffs) (polyResidues a_b.coeffs)
+        (List.ofFn msg_a.coeffs) (List.ofFn e_a.coeffs)
+        (List.ofFn msg_b.coeffs) (List.ofFn e_b.coeffs) =
+      (List.ofFn (centerLiftPoly (res.1.phase (castPoly (q := P.q ℓ) s_key))).coeffs,
+       List.ofFn (centerLiftPoly (res.2.phase (castPoly (q := P.q ℓ) s_key))).coeffs) := by
+  by_cases hq : P.q ℓ = 1
+  · have hq1 := (keys_q1 (top := top) P rlk hq).1
+    have hlen : (leveledKeysResidues P rlk top).qs.length ≠ 0 := by simp [leveledKeysResidues]
+    dsimp only [ckksCompareSwapDecryptResidues, ckksCompareSwapResidues]
+    rw [signStepLeafTables_length]
+    let qT := (leveledKeysResidues P rlk top).qs.getD (ℓ + 1 + 3 * (k + 1)) 0
+    let sT := (List.ofFn s_key.coeffs).map fun c => (c % (qT : ℤ)).toNat
+    let ctA := ckksEncryptResidues (2 ^ m) qT sT (polyResidues a_a.coeffs) (List.ofFn msg_a.coeffs)
+      (List.ofFn e_a.coeffs)
+    let ctB := ckksEncryptResidues (2 ^ m) qT sT (polyResidues a_b.coeffs) (List.ofFn msg_b.coeffs)
+      (List.ofFn e_b.coeffs)
+    have hda := (dropLevels_len_q1 (2 ^ m) (leveledKeysResidues P rlk top) (1 + 3 * (k + 1)) ℓ
+      ctA (ckksEncryptResidues_len ..)).2 (by omega) hlen hq1
+    have hdb := (dropLevels_len_q1 (2 ^ m) (leveledKeysResidues P rlk top) (1 + 3 * (k + 1)) ℓ
+      ctB (ckksEncryptResidues_len ..)).2 (by omega) hlen hq1
+    have hrel := (ckksReluResidues_len_q1 (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+      (signStepLeafTables P k (ℓ + 1 + 3)) (chebBSGSLeafCoeffs P 1 1 (ℓ + 1) compStepCoeffs)
+      (ctSubResidues qT ctA ctB)).2 hq1
+    have hqeq : (leveledKeysResidues P rlk top).qs.getD (ℓ + (1 + 3 * (k + 1))) 0 = qT :=
+      congrArg (fun x => (leveledKeysResidues P rlk top).qs.getD x 0)
+        (add_assoc ℓ 1 (3 * (k + 1))).symm
+    rw [hqeq, hda, hdb, hrel, centerLift_zero_of_q1 P hq, centerLift_zero_of_q1 P hq,
+      ctSubResidues_ctZ, ctAddResidues_ctZ, decrypt_zero_ct_allZero _ _ rfl]
+  · have htop' := htop hq
+    have : NeZero (P.q (ℓ + 1 + 3 * (k + 1))) := ⟨(P.q_pos _).ne'⟩
+    have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
+    dsimp only [ckksCompareSwapDecryptResidues]
+    rw [signStepLeafTables_length, leveledKeys_qs_getD P rlk htop',
+      leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top),
+      intResidues_castPoly (fun _ => P.q_pos _), intResidues_castPoly (fun _ => P.q_pos _),
+      ckksEncryptResidues_eq (fun _ => (P.q_pos _).ne'),
+      ckksEncryptResidues_eq (fun _ => (P.q_pos _).ne'),
+      ckksCompareSwapResidues_eq P rlk htop,
+      ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne'),
+      ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne')]
+
+/-- `ckksTournamentMaxDecryptResidues` agrees with centered-integer decryption of
+`CKKS.ckksTournamentMax` for all `m, k, ℓ, r, top : ℕ` with
+`(r = 0 ∨ P.q ℓ ≠ 1) → ℓ + r * (1 + 3 * (k + 1)) ≤ top`. -/
+theorem ckksTournamentMaxDecryptResidues_eq {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : (r = 0 ∨ P.q ℓ ≠ 1) → ℓ + r * (1 + 3 * (k + 1)) ≤ top)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (a : Fin (BitonicSort.arity r) → Negacyclic (ZMod (P.q (ℓ + r * (1 + 3 * (k + 1))))) (2 ^ m))
+    (msg e : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m)) :
+    let inputs := List.ofFn fun i =>
+      CKKSPlainInput.mk (polyResidues (a i).coeffs) (List.ofFn (msg i).coeffs)
+        (List.ofFn (e i).coeffs)
+    let cts := Vector.ofFn fun i => encrypt (castPoly s_key) (a i) (msg i) (e i)
+    ckksTournamentMaxDecryptResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (stageRoundLeaves P k ℓ r) (List.ofFn s_key.coeffs) inputs =
+      List.ofFn (centerLiftPoly ((ckksTournamentMax P rlk k ℓ r cts).phase
+        (castPoly (q := P.q ℓ) s_key))).coeffs := by
+  by_cases hq : P.q ℓ = 1
+  · dsimp only
+    rw [centerLift_zero_of_q1 P hq]
+    simp only [ckksTournamentMaxDecryptResidues]
+    cases r with
+    | zero =>
+      have h0 : ℓ ≤ top := by simpa using htop (Or.inl rfl)
+      have hqout : (leveledKeysResidues P rlk top).qs.getD ℓ 0 = 1 :=
+        (leveledKeys_qs_getD P rlk h0).trans hq
+      rw [hqout, ckksDecryptInt_q1_eq_zero]
+    | succ r' =>
+      dsimp only [ckksTournamentMaxResidues]
+      rw [stageRoundLeaves_sum, Nat.zero_add,
+        tournFold_q1 (r := r') P rlk hq _ (by simp [BitonicSort.arity_eq_two_pow])
+          (ctLenM_map_encrypt (2 ^ m) _ _ _),
+        List.getD_cons_zero, decrypt_zero_ct_allZero _ _ rfl]
+  · have htop' := htop (Or.inr hq)
+    have : NeZero (P.q (ℓ + r * (1 + 3 * (k + 1)))) := ⟨(P.q_pos _).ne'⟩
+    have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
+    dsimp only [ckksTournamentMaxDecryptResidues]
+    rw [stageRoundLeaves_sum, Nat.zero_add, leveledKeys_qs_getD P rlk htop',
+      leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top),
+      intResidues_castPoly (fun _ => P.q_pos _), intResidues_castPoly (fun _ => P.q_pos _),
+      List.map_ofFn]
+    have hmap : (List.ofFn ((fun inp => ckksEncryptResidues (2 ^ m)
+        (P.q (ℓ + r * (1 + 3 * (k + 1))))
+        (polyResidues (castPoly (q := P.q (ℓ + r * (1 + 3 * (k + 1)))) s_key).coeffs)
+        inp.a inp.msg inp.e) ∘ fun i =>
+          CKKSPlainInput.mk (polyResidues (a i).coeffs) (List.ofFn (msg i).coeffs)
+            (List.ofFn (e i).coeffs))) =
+        List.ofFn fun p => ctResidues ((Vector.ofFn fun i =>
+          encrypt (castPoly s_key) (a i) (msg i) (e i)).get p) := by
+      congr 1
+      funext i
+      simp [Vector.get_ofFn, ckksEncryptResidues_eq (fun _ => (P.q_pos _).ne')]
+    rw [hmap, ckksTournamentMaxResidues_eq P rlk (fun _ _ => htop'),
+      ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne')]
+
+private theorem bitonicSortDecrypt_q1 {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hq : P.q ℓ = 1)
+    (htop : (r = 0 ∨ P.q ℓ ≠ 1) → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top)
+    (ascending : Bool) (s_key : List ℤ) (inps : List CKKSPlainInput)
+    (hlen : inps.length = BitonicSort.arity r) :
+    ckksBitonicSortDecryptResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (stageRoundLeaves P k ℓ (BitonicSort.numBitonicLayers r)) ascending s_key inps =
+      List.replicate (BitonicSort.arity r) (List.replicate (2 ^ m) 0) := by
+  dsimp only [ckksBitonicSortDecryptResidues, ckksBitonicSortResidues]
+  rw [arity_size_sub_one inps r hlen]
+  cases r with
+  | zero =>
+    rcases inps with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp [BitonicSort.arity] at hlen
+    simp only [ckksRunBitonicLayersResidues, BitonicSort.numBitonicLayers, BitonicSort.arity,
+      List.map_cons, List.map_nil, List.length_singleton,
+      show (1 : ℕ).size - 1 = 0 from rfl, show bitonicSortSchedule 0 = [] from rfl,
+      List.zip_nil_left, List.foldl_nil, Nat.add_zero]
+    rw [leveledKeys_qs_getD P rlk (by simpa [BitonicSort.numBitonicLayers] using htop (Or.inl rfl)),
+      hq, ckksDecryptInt_q1_eq_zero]
+    rfl
+  | succ r' =>
+    let s := bitonicSortSchedule (r' + 1)
+    have hsum : _ = _ := Nat.zero_add _ ▸
+      zip_foldl_sum s P k ℓ (BitonicSort.numBitonicLayers (r' + 1)) 0
+        (bitonicSortSchedule_length (r' + 1))
+    dsimp only [ckksRunBitonicLayersResidues]
+    rw [hsum, arity_size_sub_one _ (r' + 1) (by rw [List.length_map, hlen]), hsum]
+    let K := leveledKeysResidues P rlk top
+    let qt := K.qs.getD (ℓ + BitonicSort.numBitonicLayers (r' + 1) * (1 + 3 * (k + 1))) 0
+    let cts := inps.map fun i => ckksEncryptResidues (2 ^ m) qt
+      (s_key.map fun c => (c % (qt : ℤ)).toNat) i.a i.msg i.e
+    have hf := runLayers_q1 (2 ^ m) K (by simp [K, leveledKeysResidues]) (r' + 1) ascending
+      (s.zip (stageRoundLeaves P k ℓ (BitonicSort.numBitonicLayers (r' + 1)))) cts ℓ
+    rw [hsum] at hf
+    dsimp only [K, cts, qt] at hf
+    refine List.ext_getElem (by simpa only [List.length_map, List.length_replicate, hlen] using
+      hf.1) fun i hi _ => (List.getElem_map ..).trans ((decrypt_zero_ct_allZero _ _
+        ((hf.2.2 (ctLenM_map_encrypt (2 ^ m) _ _ inps)).2 r' (by rw [List.length_map, hlen,
+          BitonicSort.arity_eq_two_pow]) (fun p hp =>
+            have ⟨h1, h2⟩ := mem_bitonicSortSchedule (List.of_mem_zip hp).1
+            by omega)
+          (List.ne_nil_of_length_pos (Nat.add_pos_right _ r'.succ_pos |> fun hp => by
+            simpa only [List.length_zip, show s.length = BitonicSort.numBitonicLayers (r' + 1)
+              from bitonicSortSchedule_length (r' + 1), stageRoundLeaves_len, min_self,
+              BitonicSort.numBitonicLayers_succ] using hp))
+          (keys_q1 (top := top) P rlk hq).1 _
+          (List.getElem_mem (by simpa only [List.length_map] using hi)))).trans
+      (List.getElem_replicate ..).symm)
+
+/-- `ckksBitonicSortDecryptResidues` agrees with centered-integer decryptions of all outputs of
+`CKKS.ckksBitonicSort` for all `m, k, ℓ, r, top : ℕ` with
+`(r = 0 ∨ P.q ℓ ≠ 1) → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top`. -/
+theorem ckksBitonicSortDecryptResidues_eq {m k ℓ r top : ℕ} (P : LeveledParams m)
+    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
+    (htop : (r = 0 ∨ P.q ℓ ≠ 1) → ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) ≤ top)
+    (ascending : Bool) (s_key : Negacyclic ℤ (2 ^ m))
+    (a : Fin (BitonicSort.arity r) → Negacyclic (ZMod (P.q
+      (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))))) (2 ^ m))
+    (msg e : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m)) :
+    let inputs := List.ofFn fun i =>
+      CKKSPlainInput.mk (polyResidues (a i).coeffs) (List.ofFn (msg i).coeffs)
+        (List.ofFn (e i).coeffs)
+    let cts := Vector.ofFn fun i => encrypt (castPoly s_key) (a i) (msg i) (e i)
+    ckksBitonicSortDecryptResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
+        (stageRoundLeaves P k ℓ (BitonicSort.numBitonicLayers r)) ascending
+        (List.ofFn s_key.coeffs) inputs =
+      List.ofFn fun i => List.ofFn (centerLiftPoly
+        (((ckksBitonicSort P rlk k ℓ r ascending cts).get i).phase
+          (castPoly (q := P.q ℓ) s_key))).coeffs := by
+  dsimp only
+  by_cases hq : P.q ℓ = 1
+  · rw [bitonicSortDecrypt_q1 P rlk hq htop ascending _ _ List.length_ofFn]
+    exact List.ext_getElem (by simp) fun _ _ _ => by simp [centerLift_zero_of_q1 P hq]
+  · have _ : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
+    have _ : NeZero (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)))) :=
+      ⟨(P.q_pos _).ne'⟩
+    dsimp only [ckksBitonicSortDecryptResidues]
+    rw [arity_size_sub_one _ r List.length_ofFn, zip_foldl_sum _ P k ℓ
+      (BitonicSort.numBitonicLayers r) 0 (bitonicSortSchedule_length r), Nat.zero_add,
+      leveledKeys_qs_getD P rlk (htop (Or.inr hq)), leveledKeys_qs_getD P rlk
+      (Nat.le_of_add_right_le (htop (Or.inr hq))), intResidues_castPoly (fun _ => P.q_pos _),
+      intResidues_castPoly (fun _ => P.q_pos _), List.map_ofFn, show (List.ofFn (_ ∘ _)) =
+        List.ofFn fun p => ctResidues ((Vector.ofFn fun i => encrypt (castPoly s_key) (a i)
+          (msg i) (e i)).get p) from congrArg List.ofFn <| funext fun _ => by
+          simp [ckksEncryptResidues_eq (fun _ => (P.q_pos _).ne')],
+      ckksBitonicSortResidues_eq P rlk (fun _ _ => htop (Or.inr hq)), List.map_ofFn]
+    exact congrArg _ <| funext fun _ => ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne') _ _
+
+end Cslib.Crypto.RLWE.CKKS

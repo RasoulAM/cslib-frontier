@@ -83,6 +83,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.ctResidues_cast`: `ctResidues` is invariant under casting along `q₁ = q₂`.
 * `Cslib.Crypto.RLWE.keySwitchWithResidues_zero_q0`: at `q = 0`, `keySwitchWithResidues` returns
   `(List.replicate d 0, List.replicate d 0)` whenever the padded body is `List.replicate d 0`.
 * `Cslib.Crypto.RLWE.polyDecompResidues_eq_replicate_zero`: `polyDecompResidues` collapses to
@@ -182,6 +183,13 @@ abbrev encRGSWResidues : (List (List ℕ × List ℕ) × List (List ℕ × List 
 /-- Canonical residue-list pair `(mask, body)` of an RLWE ciphertext. -/
 @[expose] def ctResidues {d q : ℕ} (ct : Ciphertext d q) : List ℕ × List ℕ :=
   (polyResidues ct.mask.coeffs, polyResidues ct.body.coeffs)
+
+/-- `ctResidues` is invariant under transporting a ciphertext along a modulus equality
+`q₁ = q₂`. -/
+theorem ctResidues_cast {d q₁ q₂ : ℕ} (h : q₁ = q₂) (ct : Ciphertext d q₁) :
+    ctResidues (h ▸ ct) = ctResidues ct := by
+  subst h
+  rfl
 
 /-- Canonical residue-list triple `(c0, (c1, c2))` of a degree-2 RLWE ciphertext. -/
 @[expose] def quadCtResidues {d q : ℕ} (qct : QuadCiphertext (ZMod q) d) :
