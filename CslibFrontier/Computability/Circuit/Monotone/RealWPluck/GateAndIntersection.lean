@@ -8,10 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.Defs
+import CslibFrontier.Foundations.Data.Finset.CardCover
 import CslibFrontier.Tactic.FinsetCard
-import Mathlib.Algebra.BigOperators.Intervals
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Ring.GeomSum
 import Mathlib.Data.Fin.VecNotation
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -123,12 +123,10 @@ private lemma card_sizeLayer_unspread {U : Type*} [DecidableEq U]
     ((sizeLayer D t).card : ℝ) ≤ (interBoundA ℓ 1 t : ℝ) * r ^ t := by
   rw [interBoundA_one]
   split_ifs with ht
-  · simp only [Nat.cast_one, one_mul]
-    have hEq : sizeLayer D t = D.filter (fun T => T.card = t ∧ (∅ : Finset U) ⊆ T) := by
-      ext T; simp only [mem_sizeLayer, Finset.mem_filter, Finset.empty_subset, and_true]
-    simpa only [hEq, Finset.card_empty, Nat.sub_zero] using unspread_filter_card_le hr hD ∅ t
-  · have hempty : sizeLayer D t = ∅ := Finset.filter_eq_empty_iff.mpr fun T hT hcard => by
-      have := hD.left T hT; omega
+  · simpa only [sizeLayer, Finset.empty_subset, and_true, Finset.card_empty, Nat.sub_zero,
+      Nat.cast_one, one_mul] using unspread_filter_card_le hr hD ∅ t
+  · have hempty : sizeLayer D t = ∅ := Finset.filter_eq_empty_iff.mpr fun T hT hcard =>
+      ht (hcard ▸ hD.left T hT)
     simp only [hempty, Finset.card_empty, Nat.cast_zero, zero_mul, le_refl]
 
 private lemma card_sizeLayer_pairUnion_step {U : Type*} [DecidableEq U]
@@ -138,65 +136,38 @@ private lemma card_sizeLayer_pairUnion_step {U : Type*} [DecidableEq U]
     (hD : IsUnspread r ℓ D) (t : ℕ) :
     ((sizeLayer (pairUnionFamily A D) t).card : ℝ) ≤
       ((∑ u ∈ Finset.Icc (t - ℓ) (min t W), B u * 2 ^ u : ℕ) : ℝ) * r ^ t := by
-  let P := (A ×ˢ D).filter (fun p => (p.fst ∪ p.snd).card = t)
-  have hsub_img : sizeLayer (pairUnionFamily A D) t ⊆ P.image (fun p => p.fst ∪ p.snd) :=
-    fun T hT => by
-      obtain ⟨hTu, hTcard⟩ := mem_sizeLayer.mp hT
-      obtain ⟨T₁, h1, T₂, h2, rfl⟩ := mem_pairUnionFamily.mp hTu
-      exact Finset.mem_image.mpr
-        ⟨(T₁, T₂), Finset.mem_filter.mpr ⟨Finset.mem_product.mpr ⟨h1, h2⟩, hTcard⟩, rfl⟩
   let F := fun u (K : Finset U) => D.filter (fun T₂ => T₂.card = t - u + K.card ∧ K ⊆ T₂)
-  have hP_sub : P ⊆ (Finset.Icc (t - ℓ) (min t W)).biUnion (fun u =>
-      (sizeLayer A u).biUnion (fun T₁ =>
-        T₁.powerset.biUnion (fun K => (F u K).image (fun T₂ => (T₁, T₂))))) := by
-    rintro ⟨T₁, T₂⟩ hp
-    obtain ⟨hp_prod, hcard_union⟩ := Finset.mem_filter.mp hp
-    obtain ⟨hp1, hp2⟩ := Finset.mem_product.mp hp_prod
-    have hu_le_W : T₁.card ≤ W := hA_width T₁ hp1
-    have h2_le_l : T₂.card ≤ ℓ := hD.left T₂ hp2
-    have hu_le_t : T₁.card ≤ t := by finset_card
-    have ht_sub_le_u : t - ℓ ≤ T₁.card := by finset_card
-    exact Finset.mem_biUnion.mpr ⟨T₁.card, Finset.mem_Icc.mpr ⟨ht_sub_le_u, le_min hu_le_t hu_le_W⟩,
-      Finset.mem_biUnion.mpr ⟨T₁, mem_sizeLayer.mpr ⟨hp1, rfl⟩,
-        Finset.mem_biUnion.mpr ⟨T₁ ∩ T₂, Finset.mem_powerset.mpr Finset.inter_subset_left,
-          Finset.mem_image.mpr
-            ⟨T₂, Finset.mem_filter.mpr ⟨hp2, by finset_card, Finset.inter_subset_right⟩, rfl⟩⟩⟩⟩
-  have hnat : (sizeLayer (pairUnionFamily A D) t).card ≤
-      ∑ u ∈ Finset.Icc (t - ℓ) (min t W),
-        ∑ T₁ ∈ sizeLayer A u, ∑ K ∈ T₁.powerset, (F u K).card :=
-    ((Finset.card_le_card hsub_img).trans Finset.card_image_le).trans <|
-      (Finset.card_le_card hP_sub).trans <|
-        Finset.card_biUnion_le.trans <| Finset.sum_le_sum fun _ _ =>
-          Finset.card_biUnion_le.trans <| Finset.sum_le_sum fun _ _ =>
-            Finset.card_biUnion_le.trans <| Finset.sum_le_sum fun _ _ => Finset.card_image_le
-  have hreal : ((sizeLayer (pairUnionFamily A D) t).card : ℝ) ≤
+  -- A union is covered by its first set, the size of that set and the actual intersection.
+  have hcover : ((sizeLayer (pairUnionFamily A D) t).card : ℝ) ≤
       ∑ u ∈ Finset.Icc (t - ℓ) (min t W),
         ∑ T₁ ∈ sizeLayer A u, ∑ K ∈ T₁.powerset, ((F u K).card : ℝ) := by
-    exact_mod_cast hnat
-  refine hreal.trans ?_
+    norm_cast
+    rw [Finset.sum_sigma', Finset.sum_sigma']
+    refine Finset.card_le_sum_of_forall_exists
+      (fun ⟨⟨u, T₁⟩, K⟩ => (F u K).image (T₁ ∪ ·)) ?_ (fun _ _ => Finset.card_image_le)
+    intro T hT
+    obtain ⟨hu, hcard⟩ := mem_sizeLayer.mp hT
+    obtain ⟨T₁, h₁, T₂, h₂, rfl⟩ := mem_pairUnionFamily.mp hu
+    have hwidth := hD.left T₂ h₂
+    have hsize : T₂.card = t - T₁.card + (T₁ ∩ T₂).card := by finset_card
+    refine ⟨⟨⟨T₁.card, T₁⟩, T₁ ∩ T₂⟩, ?_, Finset.mem_image.mpr ⟨T₂,
+      Finset.mem_filter.mpr ⟨h₂, hsize, Finset.inter_subset_right⟩, rfl⟩⟩
+    simp only [Finset.mem_sigma, Finset.mem_Icc, mem_sizeLayer, Finset.mem_powerset, and_true]
+    exact ⟨⟨⟨by finset_card, le_min (by finset_card) (hA_width T₁ h₁)⟩, h₁⟩,
+      Finset.inter_subset_left⟩
+  refine hcover.trans ?_
   rw [Nat.cast_sum, Finset.sum_mul]
   refine Finset.sum_le_sum fun u hu => ?_
-  have hu_le_min : u ≤ min t W := (Finset.mem_Icc.mp hu).right
-  have hu_le_t : u ≤ t := hu_le_min.trans (min_le_left t W)
-  have hu_le_W : u ≤ W := hu_le_min.trans (min_le_right t W)
+  obtain ⟨hut, huW⟩ := le_min_iff.mp (Finset.mem_Icc.mp hu).2
   have hinner : ∑ T₁ ∈ sizeLayer A u, ∑ K ∈ T₁.powerset, ((F u K).card : ℝ) ≤
-      ((sizeLayer A u).card : ℝ) * (((2 ^ u : ℕ) : ℝ) * r ^ (t - u)) :=
-    calc ∑ T₁ ∈ sizeLayer A u, ∑ K ∈ T₁.powerset, ((F u K).card : ℝ)
-        ≤ ∑ T₁ ∈ sizeLayer A u, ∑ _K ∈ T₁.powerset, r ^ (t - u) :=
-          Finset.sum_le_sum fun _ _ => Finset.sum_le_sum fun K _ => by
-            simpa [Nat.add_sub_cancel] using unspread_filter_card_le hr hD K (t - u + K.card)
-      _ = ∑ T₁ ∈ sizeLayer A u, ((2 ^ u : ℕ) : ℝ) * r ^ (t - u) :=
-          Finset.sum_congr rfl fun T₁ hT₁ => by
-            rw [Finset.sum_const, Finset.card_powerset, (mem_sizeLayer.mp hT₁).2, nsmul_eq_mul]
-      _ = ((sizeLayer A u).card : ℝ) * (((2 ^ u : ℕ) : ℝ) * r ^ (t - u)) := by
-          rw [Finset.sum_const, nsmul_eq_mul]
-  refine hinner.trans ?_
-  calc ((sizeLayer A u).card : ℝ) * (((2 ^ u : ℕ) : ℝ) * r ^ (t - u))
-      ≤ ((B u : ℝ) * r ^ u) * (((2 ^ u : ℕ) : ℝ) * r ^ (t - u)) :=
-        mul_le_mul_of_nonneg_right (hA_card u hu_le_W)
-          (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg hr _))
-    _ = ((B u * 2 ^ u : ℕ) : ℝ) * (r ^ u * r ^ (t - u)) := by push_cast; ring
-    _ = ((B u * 2 ^ u : ℕ) : ℝ) * r ^ t := by rw [← pow_add, Nat.add_sub_of_le hu_le_t]
+      ((sizeLayer A u).card : ℝ) * (((2 ^ u : ℕ) : ℝ) * r ^ (t - u)) := by
+    rw [← nsmul_eq_mul]
+    refine Finset.sum_le_card_nsmul _ _ _ fun T₁ hT₁ => ?_
+    simpa only [nsmul_eq_mul, Finset.card_powerset, (mem_sizeLayer.mp hT₁).2] using
+      Finset.sum_le_card_nsmul T₁.powerset (fun K => ((F u K).card : ℝ)) (r ^ (t - u))
+        fun K _ => by simpa [F] using unspread_filter_card_le hr hD K (t - u + K.card)
+  refine hinner.trans ((mul_le_mul_of_nonneg_right (hA_card u huW) (by positivity)).trans_eq ?_)
+  rw [Nat.cast_mul, mul_mul_mul_comm, ← pow_add, Nat.add_sub_of_le hut]
 
 private lemma kUnionFamily_one {U : Type*} [DecidableEq U] (D : Fin 1 → Finset (Finset U)) :
     kUnionFamily 1 D = D 0 := by
@@ -240,10 +211,8 @@ theorem kUnionFamily_width {U : Type*} [DecidableEq U] {k ℓ : ℕ}
     (D : Fin k → Finset (Finset U)) (hD : ∀ i, ∀ T ∈ D i, T.card ≤ ℓ) :
     ∀ T ∈ kUnionFamily k D, T.card ≤ k * ℓ := fun T hT => by
   obtain ⟨ts, hts, rfl⟩ := mem_kUnionFamily.mp hT
-  calc (Finset.univ.biUnion ts).card
-      ≤ ∑ i : Fin k, (ts i).card := Finset.card_biUnion_le
-    _ ≤ ∑ _i : Fin k, ℓ := Finset.sum_le_sum fun i _ => hD i (ts i) (hts i)
-    _ = k * ℓ := by simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
+  simpa only [Finset.card_univ, Fintype.card_fin] using
+    Finset.card_biUnion_le_card_mul Finset.univ ts ℓ fun i _ => hD i (ts i) (hts i)
 
 private lemma card_sizeLayer_kUnionFamily_le {U : Type*} [DecidableEq U]
     {k ℓ : ℕ} {r : ℝ} (hk : 1 ≤ k) (hr : 0 ≤ r)
@@ -274,33 +243,24 @@ private lemma interBoundA_succ_eq (ℓ k t : ℕ) (hk : 1 ≤ k) :
 
 private lemma sum_two_pow_Icc_zero (m : ℕ) :
     ∑ u ∈ Finset.Icc 0 m, 2 ^ u = 2 ^ (m + 1) - 1 := by
-  induction m with
-  | zero => decide
-  | succ m ih =>
-    rw [Finset.sum_Icc_succ_top (Nat.zero_le _), ih, pow_succ]
-    have : 1 ≤ 2 ^ (m + 1) := Nat.one_le_two_pow
-    omega
+  simpa only [Nat.range_succ_eq_Icc_zero, Nat.reduceSub, mul_one] using
+    geom_sum_mul_of_one_le (by decide : 1 ≤ (2 : ℕ)) (m + 1)
 
 private lemma interBoundA_two_le (ℓ t : ℕ) (ht : t ≤ ℓ) :
     interBoundA ℓ 2 t = 2 ^ (t + 1) - 1 := by
-  rw [interBoundA_succ_eq ℓ 1 t le_rfl, Nat.sub_eq_zero_of_le ht, one_mul, min_eq_left ht]
-  have hcongr : ∑ u ∈ Finset.Icc 0 t, interBoundA ℓ 1 u * 2 ^ u = ∑ u ∈ Finset.Icc 0 t, 2 ^ u :=
-    Finset.sum_congr rfl fun u hu => by
-      have hu_le : u ≤ ℓ := (Finset.mem_Icc.mp hu).2.trans ht
-      simp only [interBoundA_one, hu_le, ↓reduceIte, one_mul]
-  rw [hcongr, sum_two_pow_Icc_zero]
+  rw [interBoundA_succ_eq ℓ 1 t le_rfl, Nat.sub_eq_zero_of_le ht, one_mul, min_eq_left ht,
+    ← sum_two_pow_Icc_zero]
+  exact Finset.sum_congr rfl fun u hu => by
+    simp [interBoundA_one, (Finset.mem_Icc.mp hu).2.trans ht]
 
 private lemma interBoundA_two_lt (ℓ t : ℕ) :
     interBoundA ℓ 2 t < 2 ^ (ℓ + 1) := by
   rw [interBoundA_succ_eq ℓ 1 t le_rfl, one_mul]
-  have hsub : Finset.Icc (t - ℓ) (min t ℓ) ⊆ Finset.Icc 0 ℓ :=
-    Finset.Icc_subset_Icc (Nat.zero_le _) (min_le_right t ℓ)
-  calc ∑ u ∈ Finset.Icc (t - ℓ) (min t ℓ), interBoundA ℓ 1 u * 2 ^ u
-      ≤ ∑ u ∈ Finset.Icc 0 ℓ, interBoundA ℓ 1 u * 2 ^ u := Finset.sum_le_sum_of_subset hsub
-    _ = ∑ u ∈ Finset.Icc 0 ℓ, 2 ^ u := Finset.sum_congr rfl fun u hu => by
-        simp only [interBoundA_one, (Finset.mem_Icc.mp hu).2, ↓reduceIte, one_mul]
-    _ = 2 ^ (ℓ + 1) - 1 := sum_two_pow_Icc_zero ℓ
-    _ < 2 ^ (ℓ + 1) := Nat.sub_lt (Nat.pow_pos (by norm_num)) (by norm_num)
+  refine (Finset.sum_le_sum_of_subset
+    (Finset.Icc_subset_Icc (Nat.zero_le _) (min_le_right t ℓ))).trans_lt ?_
+  have h := interBoundA_two_le ℓ ℓ le_rfl
+  rw [interBoundA_succ_eq ℓ 1 ℓ le_rfl, Nat.sub_self, one_mul, min_self] at h
+  exact h.trans_lt (Nat.sub_lt (by positivity) (by decide))
 
 private lemma interBoundA_lt_all (ℓ k t : ℕ) (hk : 2 ≤ k) :
     interBoundA ℓ k t < 2 ^ (k * (k - 1) / 2 * ℓ + k - 1) := by
@@ -323,35 +283,18 @@ private lemma interBoundA_lt_all (ℓ k t : ℕ) (hk : 2 ≤ k) :
     refine hstep.trans_eq ?_
     rw [← pow_add]
     congr 1
-    have htri : k * (k - 1) / 2 + k = (k + 1) * k / 2 := by
-      have h3 : (k + 1) * k = k * (k - 1) + 2 * k := by
-        cases k with
-        | zero => omega
-        | succ a => simp only [Nat.add_sub_cancel]; ring
-      rw [h3, Nat.add_mul_div_left _ _ (by norm_num)]
-    have hmul : (k + 1) * k / 2 * ℓ = k * (k - 1) / 2 * ℓ + k * ℓ := by rw [← htri, Nat.add_mul]
-    simp only [Nat.add_sub_cancel]
+    have htri : (k + 1) * k / 2 = k + k * (k - 1) / 2 := by
+      simpa only [Nat.choose_two_right, Nat.choose_one_right, Nat.succ_sub_one] using
+        Nat.choose_succ_succ k 1
+    rw [Nat.add_sub_cancel, htri, Nat.add_mul]
     omega
 
 private lemma geom_two_pow_bound (k t : ℕ) (hk : 1 ≤ k) :
     2 ^ (k - 1) * (∑ u ∈ Finset.Icc 0 t, (2 ^ k) ^ u) ≤ 2 ^ (k * t + k) := by
-  induction t with
-  | zero =>
-    simp only [Finset.Icc_self, Finset.sum_singleton, pow_zero, mul_one, mul_zero, zero_add]
-    exact Nat.pow_le_pow_right (by norm_num) (Nat.sub_le k 1)
-  | succ t ih =>
-    rw [Finset.sum_Icc_succ_top (Nat.zero_le _), mul_add, ← pow_mul, mul_add, mul_one]
-    have h3 : 2 ^ (k - 1) + 1 ≤ 2 ^ k := by
-      have hpow : 2 ^ k = 2 ^ (k - 1) + 2 ^ (k - 1) := by
-        conv_lhs => rw [show k = (k - 1) + 1 by omega, pow_succ]
-        ring
-      have : 1 ≤ 2 ^ (k - 1) := Nat.one_le_two_pow
-      omega
-    calc 2 ^ (k - 1) * ∑ u ∈ Finset.Icc 0 t, (2 ^ k) ^ u + 2 ^ (k - 1) * 2 ^ (k * t + k)
-        ≤ 2 ^ (k * t + k) + 2 ^ (k - 1) * 2 ^ (k * t + k) := Nat.add_le_add_right ih _
-      _ = (2 ^ (k - 1) + 1) * 2 ^ (k * t + k) := by ring
-      _ ≤ 2 ^ k * 2 ^ (k * t + k) := Nat.mul_le_mul_right _ h3
-      _ = 2 ^ (k * (t + 1) + k) := by rw [← pow_add]; congr 1; ring
+  have h : 2 ^ (k - 1) < 2 ^ k := Nat.pow_lt_pow_right (by decide) (by omega)
+  rw [← Nat.range_succ_eq_Icc_zero, mul_comm, ← Nat.mul_succ, pow_mul]
+  exact (Nat.mul_le_mul_left _ (Nat.le_sub_one_of_lt h)).trans
+    ((geom_sum_mul_of_one_le Nat.one_le_two_pow _).le.trans (Nat.sub_le _ _))
 
 private lemma interBoundA_lt_small (ℓ k t : ℕ) (hk : 2 ≤ k) (ht : t ≤ ℓ) :
     interBoundA ℓ k t < 2 ^ ((k - 1) * t + k - 1) := by
