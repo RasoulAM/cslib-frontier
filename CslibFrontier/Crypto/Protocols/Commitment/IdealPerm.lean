@@ -59,8 +59,9 @@ inverse `π⁻¹` queries), this module formalizes two information-theoretic sec
   `State` and output decomposition `State ≃ Digest × Tail`.
 * `Cslib.Crypto.Protocols.Commitment.IdealPerm.digestFintypeOfStateEquiv`: `Fintype Digest`
   induced by `State ≃ Digest × Tail` on a finite nonempty `State`.
-* `Cslib.Crypto.Protocols.Commitment.IdealPerm.permComHidingWorld`: bidirectional ideal-permutation
-  hiding experiment for a fixed message.
+* `Cslib.Crypto.Protocols.Commitment.IdealPerm.permComHidingWorld`,
+  `Cslib.Crypto.Protocols.Commitment.IdealPerm.permComHidingIdeal`: bidirectional ideal-permutation
+  real and ideal uniform-digest hiding experiments.
 * `Cslib.Crypto.Protocols.Commitment.IdealPerm.permFwdCost`,
   `Cslib.Crypto.Protocols.Commitment.IdealPerm.permInvCost`: forward and inverse query counters on
   `PermQuery State`.
@@ -69,6 +70,8 @@ inverse `π⁻¹` queries), this module formalizes two information-theoretic sec
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.Commitment.IdealPerm.permComHidingIdeal_advantage_le`: real-vs-uniform
+  hiding bound `Q * (|Opening|⁻¹ + |Tail|⁻¹)` between `permComHidingWorld` and `permComHidingIdeal`.
 * `Cslib.Crypto.Protocols.Commitment.IdealPerm.permComHiding_advantage_le`: static hiding bound
   `2 * Q * (|Opening|⁻¹ + |Tail|⁻¹)`.
 * `Cslib.Crypto.Protocols.Commitment.IdealPerm.card_digest_fiber`: cardinality `|Tail|` of each
@@ -124,7 +127,11 @@ with forward and inverse query access to `π`. -/
   OracleComp.interpret
     (OracleComp.sumHandler ProbComp.unifOracle (fun q => PMF.pure (evalPerm π q))) (A cStar)
 
-private noncomputable def permComHidingIdeal
+/-- Ideal bidirectional ideal-permutation hiding world: draws a uniformly random permutation `π`
+and an independent uniformly random output state `y*`, reveals its digest projection
+`c* = (stateEquiv y*).1` (uniform on `Digest`), and runs `A c*` with forward and inverse query
+access to `π`. -/
+@[expose] noncomputable def permComHidingIdeal
     (spec : PermCommitmentSpec Msg Opening Digest Tail State)
     (A : Digest → ProbOracleComp (PermOracleSpec State) Bool) : Game := do
   let π ← PMF.uniformOfFintype (Equiv.Perm State)
@@ -200,6 +207,19 @@ private theorem permComHidingWorld_closeTo_ideal
           fun _ ha _ hb => (Prod.mk.inj (spec.stateEquiv.symm.injective (ha.trans hb.symm))).2
         rwa [← Probability.PMF.uniformOfFintype_prod_map_snd (α := Opening),
           PMF.toOuterMeasure_map_apply] at h
+
+/-- Bidirectional ideal-permutation real-vs-uniform hiding bound: any `Q`-query adaptive adversary
+making forward and inverse queries to `π ← uniform (Equiv.Perm State)` has `Game.advantage` at most
+`Q * (|Opening|⁻¹ + |Tail|⁻¹)` between a real commitment to a fixed message `m`
+(`permComHidingWorld spec m A`) and an independent uniform digest (`permComHidingIdeal spec A`). -/
+theorem permComHidingIdeal_advantage_le
+    (spec : PermCommitmentSpec Msg Opening Digest Tail State) (m : Msg)
+    (A : Digest → ProbOracleComp (PermOracleSpec State) Bool) {Q : ℕ}
+    (hQ : ∀ c, ProbOracleComp.IsQueryBounded (A c) Q) :
+    Game.advantage (permComHidingWorld spec m A) (permComHidingIdeal spec A) ≤
+      (Q : ℝ≥0) * ((Fintype.card Opening : ℝ≥0)⁻¹ + (Fintype.card Tail : ℝ≥0)⁻¹) := by
+  ennreal_to_nnreal using
+    Game.closeTo_iff_coe_advantage_le.mp (permComHidingWorld_closeTo_ideal spec m A hQ)
 
 /-- Bidirectional ideal-permutation static hiding bound: any `Q`-query adaptive adversary making
 forward and inverse queries to `π ← uniform (Equiv.Perm State)` has `Game.advantage` at most

@@ -239,7 +239,9 @@ theorem kp800_rLen_lt_or_padLen_lt (cfg : ComBudgetConfig)
 private lemma length_kp800DstBytes (ver tag : Byte) :
     (kp800DstBytes ver tag).length = 7 := rfl
 
-private lemma fixedBytes_append_inj {n : ℕ} (X₁ X₂ : FixedBytes n) (A₁ A₂ : List Byte)
+/-- Two `FixedBytes n` prefixes with equal list-append results are equal together with their
+tails. -/
+theorem fixedBytes_append_inj {n : ℕ} (X₁ X₂ : FixedBytes n) (A₁ A₂ : List Byte)
     (h : X₁.toList ++ A₁ = X₂.toList ++ A₂) : X₁ = X₂ ∧ A₁ = A₂ := by
   obtain ⟨hX, hA⟩ := List.append_inj h (by simp [FixedBytes.length_toList])
   exact ⟨List.ofFn_injective hX, hA⟩
