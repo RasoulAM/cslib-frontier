@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Models.AIROM.SaltedFDH.Defs
 import CslibFrontier.Crypto.Models.AIROM.SaltedFDH.Planting
+import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.EventCalculus

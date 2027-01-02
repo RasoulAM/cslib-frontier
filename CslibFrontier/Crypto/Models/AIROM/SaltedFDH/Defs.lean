@@ -366,24 +366,4 @@ public theorem succProbability_saltedFdhTargetInvertGame_const {PK Salt M X Stat
     rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
   rw [Game.coe_succProbability, heq, ENNReal.toReal_inv, ENNReal.toReal_natCast, one_div]
 
-/-- Replace the `a`-salt slice of `H0 : Salt x M -> X` with `h : M -> X`. -/
-@[expose] public def plantSlice {Salt M X : Type} [DecidableEq Salt]
-    (a : Salt) (H0 : Salt × M → X) (h : M → X) : Salt × M → X :=
-  fun p => if p.1 = a then h p.2 else H0 p
-
-/-- Extending `h : M -> X` along `m |-> (a, m)` over `H0` agrees with `plantSlice a H0 h`. -/
-public theorem extend_eq_plantSlice {Salt M X : Type} [DecidableEq Salt]
-    (a : Salt) (H0 : Salt × M → X) (h : M → X) :
-    Function.extend (fun m : M => (a, m)) h H0 = plantSlice a H0 h := by
-  funext ⟨a', m'⟩
-  by_cases ha : a' = a
-  · subst ha
-    have hinj : Function.Injective (fun m : M => (a', m)) := fun _ _ hm => by simpa using hm
-    simp [plantSlice, hinj.extend_apply]
-  · have hnot : ¬ ∃ m : M, (a, m) = (a', m') := by
-      rintro ⟨_, hm⟩
-      cases hm
-      exact ha rfl
-    simp [plantSlice, ha, Function.extend_apply' _ _ _ hnot]
-
 end Cslib.Crypto.AIROM.SaltedFDH

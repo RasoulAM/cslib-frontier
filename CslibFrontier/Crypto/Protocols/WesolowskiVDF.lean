@@ -15,7 +15,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Uniform
 import Init.Data.Nat.PowMod
-import Mathlib.GroupTheory.OrderOfElement
+public import Mathlib.GroupTheory.OrderOfElement
 
 /-!
 # Wesolowski VDF: Algebraic Completeness, Root Combination, and Finite-Challenge Bounds
@@ -53,8 +53,15 @@ Deterministic algebraic steps and finite-`PMF` acceptance bounds in a fixed comm
   `verify`.
 * `Cslib.Crypto.Protocols.WesolowskiVDF.verify_iff`: `verify x y π T ℓ` holds if and only if
   `π * (prove x T ℓ)⁻¹` is an `ℓ`-th root of `y * (eval x T)⁻¹`.
-* `Cslib.Crypto.Protocols.WesolowskiVDF.eq_prove_of_verify_of_coprime`: uniqueness of accepting
-  proofs for `eval x T` when `ℓ` is coprime to `Fintype.card G`.
+* `Cslib.Crypto.Protocols.WesolowskiVDF.extractRoot_of_verify`,
+  `Cslib.Crypto.Protocols.WesolowskiVDF.eq_eval_of_verify_of_card_dvd`,
+  `Cslib.Crypto.Protocols.WesolowskiVDF.orderOf_extractRoot_of_verify`: discrepancy-root
+  extraction and group-order obstructions.
+* `Cslib.Crypto.Protocols.WesolowskiVDF.eq_of_verify_of_coprime`,
+  `Cslib.Crypto.Protocols.WesolowskiVDF.eq_prove_of_verify_of_coprime`: uniqueness of accepting
+  proofs for any claim `(x, y, T)` (and for `eval x T`) when `ℓ` is coprime to `Fintype.card G`.
+* `Cslib.Crypto.Protocols.WesolowskiVDF.card_verify_le_one_of_lt_orderOf`: at most one challenge
+  `c` with `2 ^ T < lOf c` (and `lOf c < orderOf π` when `π ≠ 1`) verifies a fixed false claim.
 * `Cslib.Crypto.Protocols.WesolowskiVDF.extractCombinedRoot_of_two_verifies`: combining two
   accepting proofs under coprime challenges `ℓ₁, ℓ₂` into an `(ℓ₁ * ℓ₂)`-th root of
   `y * (eval x T)⁻¹`.
@@ -133,15 +140,102 @@ theorem verify_iff {x y π : G} {T ℓ : ℕ} :
   rw [verify, mul_pow, inv_pow, ← hcomp, mul_inv_rev, mul_comm (x ^ (2 ^ T % ℓ))⁻¹, ← mul_assoc,
     mul_right_comm y, mul_right_cancel_iff, eq_mul_inv_iff_mul_eq]
 
+/-- Discrepancy root extraction: if `y ≠ eval x T` and `verify x y π T ℓ`, then
+`u = y * (eval x T)⁻¹ ≠ 1`, `w = π * (prove x T ℓ)⁻¹ ≠ 1`, `ℓ ≠ 0`, and `w ^ ℓ = u`. -/
+theorem extractRoot_of_verify {x y π : G} {T ℓ : ℕ}
+    (hne : y ≠ eval x T) (hver : verify x y π T ℓ) :
+    let u := y * (eval x T)⁻¹
+    let w := π * (prove x T ℓ)⁻¹
+    u ≠ 1 ∧ w ≠ 1 ∧ ℓ ≠ 0 ∧ w ^ ℓ = u := by
+  intro u w
+  have hu : u ≠ 1 := fun h => hne (mul_inv_eq_one.mp h)
+  have hpow : w ^ ℓ = u := verify_iff.mp hver
+  have hw : w ≠ 1 := fun h => hu (by rw [← hpow, h, one_pow])
+  have hl : ℓ ≠ 0 := fun h => hu (by rw [← hpow, h, pow_zero])
+  exact ⟨hu, hw, hl, hpow⟩
+
+/-- If `Fintype.card G ∣ ℓ`, every `ℓ`-th power in `G` is `1`, so verification forces
+`y = eval x T`. -/
+theorem eq_eval_of_verify_of_card_dvd [Fintype G] {x y π : G} {T ℓ : ℕ}
+    (hdvd : Fintype.card G ∣ ℓ) (hver : verify x y π T ℓ) :
+    y = eval x T := by
+  by_contra hne
+  obtain ⟨hu, _, _, hpow⟩ := extractRoot_of_verify hne hver
+  obtain ⟨k, rfl⟩ := hdvd
+  rw [pow_mul, pow_card_eq_one, one_pow] at hpow
+  exact hu hpow.symm
+
+/-- Order properties of the extracted root `w = π * (prove x T ℓ)⁻¹` and discrepancy
+`u = y * (eval x T)⁻¹`: `¬ (orderOf w ∣ ℓ)` and `orderOf u ∣ orderOf w`. -/
+theorem orderOf_extractRoot_of_verify {x y π : G} {T ℓ : ℕ}
+    (hne : y ≠ eval x T) (hver : verify x y π T ℓ) :
+    let u := y * (eval x T)⁻¹
+    let w := π * (prove x T ℓ)⁻¹
+    ¬ (orderOf w ∣ ℓ) ∧ orderOf u ∣ orderOf w := by
+  intro u w
+  obtain ⟨hu, _, _, hpow⟩ := extractRoot_of_verify hne hver
+  refine ⟨fun hdvd => hu (hpow.symm.trans (orderOf_dvd_iff_pow_eq_one.mp hdvd)), ?_⟩
+  change orderOf (y * (eval x T)⁻¹) ∣ orderOf (π * (prove x T ℓ)⁻¹)
+  rw [← hpow]
+  exact orderOf_pow_dvd ℓ
+
+/-- Uniqueness of valid proofs for any claim `(x, y, T)` when `ℓ` is coprime to
+`Fintype.card G`: at most one proof `π` satisfies `verify x y π T ℓ`. -/
+theorem eq_of_verify_of_coprime [Fintype G] {x y π₁ π₂ : G} {T ℓ : ℕ}
+    (hcop : Nat.Coprime ℓ (Fintype.card G))
+    (h₁ : verify x y π₁ T ℓ) (h₂ : verify x y π₂ T ℓ) :
+    π₁ = π₂ := by
+  have hcard : (Nat.card G).Coprime ℓ := by rw [Nat.card_eq_fintype_card]; exact hcop.symm
+  have hpow : π₁ ^ ℓ = π₂ ^ ℓ := by
+    have hmul := (verify_iff.mp h₁).trans (verify_iff.mp h₂).symm
+    rw [mul_pow, mul_pow] at hmul
+    exact mul_right_cancel hmul
+  exact (powCoprime hcard).injective hpow
+
 /-- Uniqueness of valid proofs when `ℓ` is coprime to the group order `Fintype.card G`: if `π`
 passes verification for `y = eval x T`, then `π = prove x T ℓ`. -/
 theorem eq_prove_of_verify_of_coprime [Fintype G] {x π : G} {T ℓ : ℕ}
     (hver : verify x (eval x T) π T ℓ) (hcop : Nat.Coprime ℓ (Fintype.card G)) :
-    π = prove x T ℓ := by
-  have hcard : (Nat.card G).Coprime ℓ := by rw [Nat.card_eq_fintype_card]; exact hcop.symm
-  have hw : (π * (prove x T ℓ)⁻¹) ^ ℓ = 1 ^ ℓ := by
-    rw [one_pow, verify_iff.mp hver, mul_inv_cancel]
-  exact mul_inv_eq_one.mp ((powCoprime hcard).injective hw)
+    π = prove x T ℓ :=
+  eq_of_verify_of_coprime hcop hver (verify_prove x T ℓ)
+
+/-- Fixed-claim pre-challenge collision bound: if `2 ^ T < lOf c` for every challenge `c`,
+`π ≠ 1 → ∀ c : Chall, lOf c < orderOf π`, and `lOf` is injective, then any fixed cheating claim
+`(x, y, T, π)` with `y ≠ eval x T` satisfies `verify x y π T (lOf c)` for at most one challenge
+`c`. -/
+theorem card_verify_le_one_of_lt_orderOf {Chall : Type*} [DecidableEq G] [Fintype Chall]
+    (lOf : Chall → ℕ) (hinj : Function.Injective lOf)
+    {x y π : G} {T : ℕ} (hne : y ≠ eval x T)
+    (hgt : ∀ c : Chall, 2 ^ T < lOf c)
+    (hlt : π ≠ 1 → ∀ c : Chall, lOf c < orderOf π) :
+    (Finset.univ.filter fun c : Chall => verify x y π T (lOf c)).card ≤ 1 := by
+  refine Finset.card_le_one.mpr fun c₁ hc₁ c₂ hc₂ => ?_
+  have hv₁ : verify x y π T (lOf c₁) := (Finset.mem_filter.mp hc₁).2
+  have hv₂ : verify x y π T (lOf c₂) := (Finset.mem_filter.mp hc₂).2
+  have hq (c : Chall) : prove x T (lOf c) = 1 := by
+    simp [prove, Nat.div_eq_of_lt (hgt c)]
+  have hp₁ : π ^ lOf c₁ = y * (eval x T)⁻¹ := by
+    simpa [hq c₁] using verify_iff.mp hv₁
+  have hp₂ : π ^ lOf c₂ = y * (eval x T)⁻¹ := by
+    simpa [hq c₂] using verify_iff.mp hv₂
+  have hπ : π ≠ 1 := fun h => by
+    have ⟨hu, _, _, _⟩ := extractRoot_of_verify hne hv₁
+    rw [h, one_pow] at hp₁
+    exact hu hp₁.symm
+  have hord_lt (a b : Chall) (hab : lOf a < lOf b) (ha : π ^ lOf a = y * (eval x T)⁻¹)
+      (hb : π ^ lOf b = y * (eval x T)⁻¹) : False := by
+    have hdiff : π ^ (lOf b - lOf a) = 1 := by
+      have heq : π ^ (lOf b - lOf a) * π ^ lOf a = 1 * π ^ lOf a := by
+        rw [← pow_add, Nat.sub_add_cancel hab.le, one_mul, hb, ha]
+      exact mul_right_cancel heq
+    have hdvd : orderOf π ∣ (lOf b - lOf a) := orderOf_dvd_of_pow_eq_one hdiff
+    have hle : orderOf π ≤ lOf b - lOf a := Nat.le_of_dvd (Nat.sub_pos_of_lt hab) hdvd
+    have hltb : lOf b < orderOf π := hlt hπ b
+    omega
+  by_contra hne_c
+  rcases lt_or_gt_of_ne (fun h => hne_c (hinj h)) with hlt12 | hgt12
+  · exact hord_lt c₁ c₂ hlt12 hp₁ hp₂
+  · exact hord_lt c₂ c₁ hgt12 hp₂ hp₁
 
 private def combineRoots (w₁ w₂ : G) (ℓ₁ ℓ₂ : ℕ) : G :=
   w₂ ^ Nat.gcdA ℓ₁ ℓ₂ * w₁ ^ Nat.gcdB ℓ₁ ℓ₂

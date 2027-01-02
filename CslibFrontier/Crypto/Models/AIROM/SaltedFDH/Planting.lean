@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Models.AIROM.SaltedFDH.Defs
-import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Probability.PMF.UniformEval
 import Mathlib.Tactic.Positivity
 
@@ -108,150 +108,10 @@ private abbrev FdhAdv (PK Salt M X State : Type) :=
   SaltedFdhChallenge PK Salt X State →
     ProbOracleComp (fun _ : Salt × M => X) (SaltedFdhQuery M Salt X State)
 
-/-! ### Cylinder Sums on Uniform Preimage Tables -/
+/-! ### Average Over `X` -/
 
-section CylSum
-
-variable {M X : Type} [Fintype M] [DecidableEq M] [Fintype X] [Nonempty X] [DecidableEq X]
-
-private noncomputable def cylSum (J : Finset M) (z : M → X) (g : (M → X) → ℝ) : ℝ :=
-  ∑ r : M → X, if ∀ m ∈ J, r m = z m then (uniformOracle M X r).toReal * g r else 0
-
-private noncomputable def xAvg (g : X → ℝ) : ℝ :=
+private noncomputable def xAvg {X : Type} [Fintype X] (g : X → ℝ) : ℝ :=
   (Fintype.card X : ℝ)⁻¹ * ∑ y : X, g y
-
-private theorem cylSum_empty (z : M → X) (g : (M → X) → ℝ) :
-    cylSum ∅ z g = ∑ r : M → X, (uniformOracle M X r).toReal * g r := by
-  simp [cylSum]
-
-private theorem cylSum_nonneg (J : Finset M) (z : M → X) {g : (M → X) → ℝ}
-    (hg : ∀ r, 0 ≤ g r) : 0 ≤ cylSum J z g :=
-  Finset.sum_nonneg fun r _ => by
-    split_ifs
-    · exact mul_nonneg ENNReal.toReal_nonneg (hg r)
-    · exact le_rfl
-
-private theorem cylSum_congr (J : Finset M) (z : M → X) {g₁ g₂ : (M → X) → ℝ}
-    (h : ∀ r, (∀ m ∈ J, r m = z m) → g₁ r = g₂ r) :
-    cylSum J z g₁ = cylSum J z g₂ :=
-  Finset.sum_congr rfl fun r _ => by
-    by_cases hr : ∀ m ∈ J, r m = z m
-    · rw [ite_eq_left hr, ite_eq_left hr, h r hr]
-    · rw [ite_eq_right hr, ite_eq_right hr]
-
-private theorem cylSum_congr_le (J : Finset M) (z : M → X) {g₁ g₁' g₂ g₂' : (M → X) → ℝ}
-    (h₁ : ∀ r, (∀ m ∈ J, r m = z m) → g₁ r = g₁' r)
-    (h₂ : ∀ r, (∀ m ∈ J, r m = z m) → g₂ r = g₂' r)
-    (hle : cylSum J z g₁' ≤ cylSum J z g₂') :
-    cylSum J z g₁ ≤ cylSum J z g₂ := by
-  rwa [cylSum_congr J z h₁, cylSum_congr J z h₂]
-
-private theorem cylSum_le (J : Finset M) (z : M → X) {g₁ g₂ : (M → X) → ℝ}
-    (h : ∀ r, (∀ m ∈ J, r m = z m) → g₁ r ≤ g₂ r) :
-    cylSum J z g₁ ≤ cylSum J z g₂ :=
-  Finset.sum_le_sum fun r _ => by
-    by_cases hr : ∀ m ∈ J, r m = z m
-    · rw [ite_eq_left hr, ite_eq_left hr]
-      exact mul_le_mul_of_nonneg_left (h r hr) ENNReal.toReal_nonneg
-    · rw [ite_eq_right hr, ite_eq_right hr]
-
-private theorem cylSum_const_mul (J : Finset M) (z : M → X) (c : ℝ) (g : (M → X) → ℝ) :
-    cylSum J z (fun r => c * g r) = c * cylSum J z g := by
-  unfold cylSum
-  rw [Finset.mul_sum]
-  refine Finset.sum_congr rfl fun r _ => ?_
-  split_ifs <;> ring
-
-private theorem cylSum_fin_sum {ι : Type*} [Fintype ι] (J : Finset M) (z : M → X)
-    (g : ι → (M → X) → ℝ) :
-    cylSum J z (fun r => ∑ i : ι, g i r) = ∑ i : ι, cylSum J z (g i) := by
-  unfold cylSum
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun r _ => ?_
-  by_cases hr : ∀ m ∈ J, r m = z m
-  · rw [ite_eq_left hr, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun i _ => (ite_eq_left hr).symm
-  · rw [ite_eq_right hr]
-    exact (Finset.sum_eq_zero fun i _ => ite_eq_right hr).symm
-
-private theorem cylSum_split (J : Finset M) (z : M → X) {m : M} (hm : m ∉ J)
-    (g : (M → X) → ℝ) :
-    cylSum J z g = ∑ x : X, cylSum (insert m J) (Function.update z m x) g := by
-  unfold cylSum
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun r _ => ?_
-  by_cases hr : ∀ u ∈ J, r u = z u
-  · rw [ite_eq_left hr, Finset.sum_eq_single (r m)]
-    · have hins : ∀ u ∈ insert m J, r u = Function.update z m (r m) u := fun u hu => by
-        rcases Finset.mem_insert.mp hu with rfl | huJ
-        · simp
-        · simp [show u ≠ m from fun h => hm (h ▸ huJ), hr u huJ]
-      rw [ite_eq_left hins]
-    · intro x _ hne
-      have hnot : ¬ ∀ u ∈ insert m J, r u = Function.update z m x u := fun h =>
-        hne (by simpa using (h m (Finset.mem_insert_self m J)).symm)
-      rw [ite_eq_right hnot]
-    · intro h
-      exact absurd (Finset.mem_univ _) h
-  · rw [ite_eq_right hr]
-    symm
-    refine Finset.sum_eq_zero fun x _ => ?_
-    have hnot : ¬ ∀ u ∈ insert m J, r u = Function.update z m x u := fun h =>
-      hr fun u huJ => by
-        simpa [show u ≠ m from fun h' => hm (h' ▸ huJ)] using h u (Finset.mem_insert_of_mem huJ)
-    rw [ite_eq_right hnot]
-
-private theorem cylSum_split_le (seen : List M) (z : M → X) {m : M} (hm : m ∉ seen)
-    {g₁ g₂ : (M → X) → ℝ} {g₁' g₂' : X → (M → X) → ℝ}
-    (h₁ : ∀ x r, r m = x → g₁ r = g₁' x r) (h₂ : ∀ x r, r m = x → g₂ r = g₂' x r)
-    (hle : ∀ x, cylSum (m :: seen).toFinset (Function.update z m x) (g₁' x) ≤
-      cylSum (m :: seen).toFinset (Function.update z m x) (g₂' x)) :
-    cylSum seen.toFinset z g₁ ≤ cylSum seen.toFinset z g₂ := by
-  have hm' : m ∉ seen.toFinset := fun h => hm (List.mem_toFinset.mp h)
-  rw [cylSum_split seen.toFinset z hm', cylSum_split seen.toFinset z hm']
-  refine Finset.sum_le_sum fun x _ => cylSum_congr_le _ _
-    (fun r hr => h₁ x r (by simpa using hr m (Finset.mem_insert_self m _)))
-    (fun r hr => h₂ x r (by simpa using hr m (Finset.mem_insert_self m _))) ?_
-  rw [← List.toFinset_cons]
-  exact hle x
-
-private theorem cylSum_update_avg (J : Finset M) (z : M → X) {m : M} (hm : m ∉ J)
-    (g : (M → X) → ℝ) :
-    cylSum J z g =
-      (Fintype.card X : ℝ)⁻¹ * ∑ x : X, cylSum J z (fun r => g (Function.update r m x)) := by
-  let h r := if ∀ u ∈ J, r u = z u then g r else 0
-  have hupd := congrArg (fun ν : PMF (M → X) => ∑ r : M → X, (ν r).toReal * h r)
-    (Probability.PMF.uniformOfFintype_update (ι := M) (γ := X) m).symm
-  simp only [Probability.PMF.bind_apply_toReal, Probability.PMF.uniformOfFintype_apply_toReal,
-    mul_assoc, ← Finset.mul_sum, Finset.sum_mul] at hupd
-  rw [show cylSum J z g = (Fintype.card (M → X) : ℝ)⁻¹ * ∑ r, h r by
-      simp [cylSum, uniformOracle, h, Finset.mul_sum, apply_ite], hupd, Finset.sum_comm]
-  refine congrArg ((Fintype.card X : ℝ)⁻¹ * ·) (Finset.sum_congr rfl fun x _ => ?_)
-  rw [Probability.PMF.sum_map_mul]
-  refine Finset.sum_congr rfl fun r0 _ => ?_
-  have hiff : (∀ u ∈ J, Function.update r0 m x u = z u) ↔ ∀ u ∈ J, r0 u = z u :=
-    forall₂_congr fun u hu => by simp [show u ≠ m from fun h' => hm (h' ▸ hu)]
-  simp only [h, uniformOracle, hiff]
-  split_ifs <;> simp
-
-private theorem cylSum_insert_const (J : Finset M) (z : M → X) {m : M} (hm : m ∉ J) (x : X) :
-    cylSum (insert m J) (Function.update z m x) (fun _ => 1) =
-      (Fintype.card X : ℝ)⁻¹ * cylSum J z (fun _ => 1) := by
-  have heq (x' : X) : cylSum (insert m J) (Function.update z m x') (fun _ => 1) =
-      cylSum (insert m J) (Function.update z m x) (fun _ => 1) := by
-    let e := Equiv.piCongrRight fun u : M => if u = m then Equiv.swap x x' else Equiv.refl X
-    refine Fintype.sum_equiv e _ _ fun r => ?_
-    have hiff : (∀ u ∈ insert m J, e r u = Function.update z m x u) ↔
-        ∀ u ∈ insert m J, r u = Function.update z m x' u := forall₂_congr fun u hu => by
-      rcases Finset.mem_insert.mp hu with rfl | huJ
-      · simp [e, Equiv.swap_apply_eq_iff]
-      · simp [e, show u ≠ m from fun h => hm (h ▸ huJ)]
-    exact if_congr hiff.symm (by simp [uniformOracle]) rfl
-  have hsp := cylSum_split J z hm (fun _ => 1)
-  simp_rw [heq, Finset.sum_const, Finset.card_univ, nsmul_eq_mul] at hsp
-  rw [hsp, ← mul_assoc, inv_mul_cancel₀ (by exact_mod_cast Fintype.card_ne_zero (α := X)), one_mul]
-
-end CylSum
 
 /-! ### Unqueried Forgery Bound -/
 

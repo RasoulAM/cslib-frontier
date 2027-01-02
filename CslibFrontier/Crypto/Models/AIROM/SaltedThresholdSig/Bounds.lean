@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Models.AIROM.SaltedThresholdSig.Defs
 import CslibFrontier.Crypto.Models.AIROM.SaltedFDH.Bounds
+import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Crypto.Models.AIROM.SaltedThresholdSig.Reduction
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
