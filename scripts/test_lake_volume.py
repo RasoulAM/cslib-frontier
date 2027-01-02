@@ -240,8 +240,11 @@ class WorkflowTests(unittest.TestCase):
                          "steps.remote-cache.outputs.exit-status != '125' && "
                          "steps.bump-cache.outputs.exit-status != '125' && "
                          "steps.bump-publication.outcome != 'failure' && "
+                         "steps.bump-retry.outcome != 'failure' && "
                          "steps.lake-volume.outputs.attached == 'true'")
         self.assertIn("steps.bump-publication.outcome != 'failure'",
+                      self.step("Report runner disk use")["if"])
+        self.assertIn("steps.bump-retry.outcome != 'failure'",
                       self.step("Report runner disk use")["if"])
         self.assertEqual(self.names.index("Detach .lake from the cache volume"),
                          self.names.index("Mark .lake on the cache volume complete") + 1)

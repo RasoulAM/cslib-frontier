@@ -1787,6 +1787,62 @@ class AncestorHandoffTests(unittest.TestCase):
                 self.assertRaises(handoff.Rejected):
             recover()
 
+    def test_only_a_protected_dispatch_can_retry_its_exact_failed_parent(self):
+        self.history(2)
+        env = dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/bump/next")
+        sha = self.chain[1]
+        name = f"bump-retry-{sha}-1"
+
+        def recover(download=self.fail):
+            handoff.restore_publication(self.root, env, retry=True, api=self.api, downloader=download)
+
+        # Even a compatible failed grandparent cannot supply a retry.
+        self.api.add(self.chain[2], 100, f"bump-retry-{self.chain[2]}-1",
+                     event="workflow_dispatch", head_branch="bump/next", conclusion="failure")
+        with self.assertRaises(handoff.Rejected):
+            recover()
+        self.api.add(sha, 101, name, event="workflow_dispatch", head_branch="bump/next",
+                     conclusion="failure")
+        run = self.api.runs[sha][0]
+        artifact = self.api.artifacts[101]
+        for key, value in (("GITHUB_REF", "refs/heads/main"), ("GITHUB_REF", "refs/heads/Bump/next"),
+                           ("GITHUB_REPOSITORY", "a/fork"), ("GITHUB_EVENT_NAME", "pull_request"),
+                           ("GITHUB_EVENT_NAME", "merge_group"), ("GITHUB_EVENT_NAME", "push"),
+                           ("DISABLE_BUILD_HANDOFF", "1"), ("DISABLE_CACHE_RESTORE", "true"),
+                           ("CACHE_RECOVERY_GENERATION", "1")):
+            with self.subTest(key=key, value=value), patch.dict(env, {key: value}), \
+                    self.assertRaises(handoff.Rejected):
+                recover()
+        for change in ({"head_branch": "main"}, {"event": "pull_request"}, {"status": "in_progress"},
+                       {"conclusion": "cancelled"}, {"conclusion": "success"}, {"run_attempt": 2},
+                       {"workflow_id": 8}, {"head_repository": {"full_name": "a/fork", "id": 10}}):
+            with self.subTest(change=change), patch.dict(run, change), self.assertRaises(handoff.Rejected):
+                recover()
+        for change in ({"expired": True}, {"name": f"bump-publication-{sha}-1"},
+                       {"size_in_bytes": 4 * 1024**3 + 1}):
+            with self.subTest(change=change), patch.dict(artifact, change), self.assertRaises(handoff.Rejected):
+                recover()
+        with patch.object(handoff, "unstage_publication") as unstage:
+            for record, change in ((artifact, {"id": 987}), (run, {"run_attempt": 2}),
+                                   (run, {"conclusion": "success"})):
+                with patch.dict(record), self.assertRaises(handoff.Rejected):
+                    recover(lambda *args, **kwargs: record.update(change))
+            unstage.assert_not_called()
+            recover(lambda *args, **kwargs: self.assertEqual(args[:3], (REPOSITORY, 101, name)))
+            self.assertEqual(unstage.call_args.args[2], sha)
+            self.assertTrue(unstage.call_args.kwargs["retry"])
+        # Existing successful-publication recovery never accepts this failed run.
+        with self.assertRaisesRegex(handoff.Rejected, "has not succeeded"):
+            handoff.latest_success(self.api, {"repository": REPOSITORY, "source_sha": sha},
+                                   7, publication="bump/next")
+
+    def test_bump_retry_rejects_different_inputs_before_download(self):
+        for filename in handoff.INPUTS:
+            self.history(1, change=filename)
+            env = dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/bump/next")
+            with self.subTest(filename=filename), self.assertRaisesRegex(handoff.Rejected, "matching pins"):
+                handoff.restore_publication(self.root, env, retry=True, api=self.api, downloader=self.fail)
+
     def test_bump_publication_rejects_different_pins(self):
         env = dict(self.pr_merge(change="lake-manifest.json"), PR_HEAD_REPOSITORY=REPOSITORY)
         sha = self.git("rev-parse", "HEAD^2")

@@ -94,7 +94,56 @@ def stage_phase(name, phases):
               f"{phase['wall_seconds']:.2f}s", flush=True)
 
 
-def stage(destination, report=None):
+def retry_batches(modules, limit=512 * 1024):
+    """Keep ASCII module arguments below ARG_MAX even on a full cold build."""
+    batch, size = [], 0
+    for module in sorted(modules):
+        if batch and size + len(module) + 1 > limit:
+            yield batch
+            batch, size = [], 0
+        batch.append(module)
+        size += len(module) + 1
+    if batch:
+        yield batch
+
+
+def retry_mapping(mapping, env):
+    """Recheck completed modules after a failed build. Never use a failed Lake invocation's -o."""
+    import restore
+
+    lib = ROOT / ".lake/build/lib/lean"
+    targets = {}
+    for package in ("CslibFrontier", "CslibFrontierResults", "CslibFrontierTests"):
+        for path in (lib / package).rglob("*.trace"):
+            rel = path.relative_to(lib).with_suffix("")
+            if not all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part) for part in rel.parts):
+                continue
+            trace = json.loads(path.read_bytes())
+            if (trace.get("synthetic") is False
+                    and all(item["level"] == "trace" for item in trace["log"])
+                    and (ROOT / rel.with_suffix(".lean")).is_file()):
+                targets["+" + ".".join(rel.parts)] = trace["depHash"]
+    if not targets:
+        raise ValueError("No completed modules for a bump retry")
+
+    # Each batch also records its transitive imports.
+    # Accept only input hashes with original clean traces, including those imports.
+    entries = {}
+    for batch in retry_batches(targets):
+        part = mapping.with_suffix(".part")
+        run(["lake", "build", "--no-build", "--wfail", "--iofail", *batch, "-o", str(part)],
+            env=env)
+        _, rows = restore.read_output_mapping(part)
+        part.unlink()
+        for key, row in rows.items():
+            if entries.setdefault(key, row) != row:
+                raise ValueError("Conflicting retry mappings")
+    if set(entries) != set(targets.values()):
+        raise ValueError("Retry mapping differs from the checked traces")
+    mapping.write_bytes(restore.MAPPING_VERSION + b"\n" + b"".join(entries.values()))
+
+
+def stage(destination, report=None, *, retry=False):
     if report is not None and report.resolve().is_relative_to(destination.resolve()):
         raise ValueError("The staging report must be outside the publication directory")
     started = time.monotonic()
@@ -112,17 +161,23 @@ def stage(destination, report=None):
         metrics["archives_before"] = archive_snapshot()
         print(f"Cache staging: {metrics['archives_before']['count']} root archives present "
               f"({metrics['archives_before']['bytes']} bytes)", flush=True)
+        env = None
         with stage_phase("mapping and archive build", metrics["phases"]):
-            run([
-                "lake", "build", "CslibFrontier", "CslibFrontierResults", "CslibFrontierTests",
-                "-o", str(mapping),
-            ])
+            if retry:
+                # The recheck must not fill missing modules from an individual-artifact cache.
+                env = {**os.environ, "LAKE_CACHE_DIR": str(work / "cache")}
+                retry_mapping(mapping, env)
+            else:
+                run([
+                    "lake", "build", "CslibFrontier", "CslibFrontierResults", "CslibFrontierTests",
+                    "-o", str(mapping),
+                ])
         metrics["archives_after"] = archive_snapshot()
         metrics["mapping_entries"] = sum(line.startswith("[") for line in mapping.read_text().splitlines())
         print(f"Cache staging: {metrics['archives_after']['count']} root archives now present; "
               f"{metrics['mapping_entries']} mapping entries", flush=True)
         with stage_phase("archive staging", metrics["phases"]):
-            run(["lake", "cache", "stage", str(mapping), str(work / "archives")])
+            run(["lake", "cache", "stage", str(mapping), str(work / "archives")], env=env)
         artifacts = destination / "a0" / SCOPE
         artifacts.mkdir(parents=True)
         # Lake also writes outputs.jsonl here; publish the build's original mapping below.
@@ -142,7 +197,8 @@ def stage(destination, report=None):
     with stage_phase("inventory hashing", metrics["phases"]):
         files = {p.relative_to(destination).as_posix(): digest(p)
                  for p in sorted(destination.rglob("*")) if p.is_file()}
-    (destination / "publication.json").write_text(json.dumps({
+    # A retry cannot be accepted by either publisher or a normal publication reader.
+    (destination / ("retry.json" if retry else "publication.json")).write_text(json.dumps({
         "version": 1, "revision": revision, "toolchain": toolchain, "files": files,
     }, sort_keys=True) + "\n")
     metrics["wall_seconds"] = round(time.monotonic() - started, 6)
@@ -153,11 +209,11 @@ def stage(destination, report=None):
     print(f"Staged {len(files) - 1} artifacts for {revision}")
 
 
-def validate(directory):
+def validate(directory, *, retry=False):
     """Reject damaged, incomplete or non-regular transfers before publishing any file."""
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Publication must be a real directory")
-    metadata = directory / "publication.json"
+    metadata = directory / ("retry.json" if retry else "publication.json")
     if metadata.is_symlink() or metadata.stat().st_size > 16 * 1024 * 1024:
         raise ValueError("Invalid publication metadata")
     data = json.loads(metadata.read_text())

@@ -370,6 +370,83 @@ class SourceStateTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("lake") and shutil.which("git"), "Lean and Git are required")
 class RealLakePublicationTests(unittest.TestCase):
+    def test_retry_rechecks_good_modules_and_does_not_hide_diagnostics(self):
+        handoff = module("cache_handoff", REPO / "scripts/cache_handoff.py")
+        with tempfile.TemporaryDirectory(prefix="cache-bump-retry-") as tmp:
+            root = Path(tmp) / "repo"
+            lib = root / "CslibFrontier"
+            lib.mkdir(parents=True)
+            shutil.copyfile(REPO / "lean-toolchain", root / "lean-toolchain")
+            (root / ".gitignore").write_text(".lake/\n")
+            (root / "lakefile.toml").write_text(
+                'name = "fixture"\nenableArtifactCache = true\nrestoreAllArtifacts = true\n'
+                'platformIndependent = true\n[[lean_lib]]\nname = "CslibFrontier"\n'
+                'roots = []\nglobs = ["CslibFrontier.+"]\n')
+            (lib / "A.lean").write_text("module\npublic abbrev value : Nat := 42\n")
+            (lib / "B.lean").write_text("module\npublic import CslibFrontier.A\n"
+                                       "public theorem b : value = 42 := rfl\n")
+            (lib / "Broken.lean").write_text("example : (42 : Nat) = 3 := rfl\n")
+            (lib / "Warn.lean").write_text("def f (x : Nat) : Nat := 1\n")
+            (lib / "Info.lean").write_text("#check Nat\n")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(LAKE_CACHE_DIR=str(Path(tmp) / "cold"), GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_CONFIG_NOSYSTEM="1", GITHUB_ENV=str(Path(tmp) / "outputs"))
+            commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "commit", "-qam", "fixture"]
+            for command in (["git", "init", "-q"], ["lake", "update"], ["git", "add", "."], commit):
+                subprocess.run(command, cwd=root, env=env, check=True, capture_output=True)
+
+            def failing_build():
+                result = subprocess.run(["lake", "build", "--wfail", "--iofail", "CslibFrontier"],
+                                        cwd=root, env=env, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                for msg in ("error: CslibFrontier/Broken", "warning: CslibFrontier/Warn",
+                            "info: CslibFrontier/Info"):
+                    self.assertIn(msg, result.stdout)
+                return result.stdout
+
+            failing_build()
+            retry = Path(tmp) / "retry"
+            # Force two overlapping batches. B imports A, so their mappings share an entry.
+            batches = publish.retry_batches
+            with patch.object(publish, "ROOT", root), patch.dict(os.environ, env, clear=True), \
+                    patch.object(publish, "retry_batches", lambda modules: batches(modules, limit=24)):
+                publish.stage(retry, retry=True)
+            with self.assertRaises((OSError, ValueError)):
+                publish.validate(retry)  # Not an input for the public publishers.
+            data, _ = publish.validate(retry, retry=True)
+            self.assertEqual(len(data["files"]), 3)  # two clean modules and their mapping
+
+            # A synthetic trace may claim an empty log. Even if Lake would include
+            # A as a transitive import of B, do not accept that mapping.
+            trace = root / ".lake/build/lib/lean/CslibFrontier/A.trace"
+            original = trace.read_bytes()
+            trace.write_text(json.dumps({**json.loads(original), "synthetic": True, "log": []}))
+            synthetic = Path(tmp) / "synthetic"
+            with patch.object(publish, "ROOT", root), patch.dict(os.environ, env, clear=True), \
+                    self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                publish.stage(synthetic, retry=True)
+            self.assertFalse((synthetic / "retry.json").exists())
+            trace.write_bytes(original)
+
+            # A committed edit can leave a stale but well-formed trace. Recheck must
+            # fail, even though Lake may have written a partial mapping on failure.
+            (lib / "B.lean").write_text("import CslibFrontier.A\nexample : value = 42 := rfl\n")
+            subprocess.run(commit, cwd=root, env=env, check=True, capture_output=True)
+            stale = Path(tmp) / "stale"
+            with patch.object(publish, "ROOT", root), patch.dict(os.environ, env, clear=True), \
+                    self.assertRaises(subprocess.CalledProcessError):
+                publish.stage(stale, retry=True)
+            self.assertFalse((stale / "retry.json").exists())
+
+            handoff.unstage_publication(root, retry, data["revision"], env, retry=True)
+            env["LAKE_CACHE_DIR"] = Path(env["GITHUB_ENV"]).read_text().strip().split("=", 1)[1]
+            shutil.rmtree(root / ".lake/build")
+            log = failing_build()
+            self.assertIn("Unpacked CslibFrontier.A", log)
+            self.assertIn("Built CslibFrontier.B", log)
+
     def test_staging_real_platform_independent_outputs(self):
         with tempfile.TemporaryDirectory(prefix="cache-real-lake-") as temporary:
             root = Path(temporary) / "repo"

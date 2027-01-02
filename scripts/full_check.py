@@ -200,6 +200,12 @@ CI_ONLY = {
         "optional GitHub Actions publication on a hosted PR after the remote cache missed",
     "Recover a missed bump cache from the verified Actions publication":
         "optional GitHub Actions publication after a matching bump bucket lookup missed",
+    "Recover checked modules from the previous bump attempt":
+        "protected bump dispatch only, after both the bucket and successful publications missed",
+    "Recheck completed modules for a bump retry":
+        "only after a cold staging build or lint failure, with the original job still red",
+    "Save checked modules for the next bump dispatch":
+        "upload a separate short-lived Actions artifact after a successful strict recheck",
     "Fail fast on total PR cache miss":
         "same-repo hosted PRs only; stops before an unintended cold build when all caches miss",
     "Prepare SigSnapshot refactor fast-lane":

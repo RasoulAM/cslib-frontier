@@ -791,6 +791,23 @@ same switches as the corresponding bucket reader, plus `DISABLE_BUILD_HANDOFF` a
 PRs, `DISABLE_PR_BUILD_HANDOFF`. It runs only at recovery generation zero. No GitHub
 token goes to the HTTP reader or to Lake.
 
+**Retrying a failed staging build.** After those lookups miss, only a `bump/next`
+dispatch can recover a `bump-retry-<sha>-<attempt>` artifact from its immediate first
+parent. A cold dispatch that fails the full build or lint stays red. It checks completed
+modules again with `lake build --no-build --wfail --iofail` in an empty artifact cache.
+The targets need original traces without diagnostics. Every batch must succeed and the
+combined input hashes, including transitive imports, must match the selected traces.
+Early compatibility failures skip this work.
+
+Actions retains the retry artifact for two days. Its inventory uses `retry.json`,
+which the normal publication readers and cloud uploaders reject. The consumer requires
+the same toolchain, manifest and lakefile. It checks the latest completed failed
+dispatch and artifact identity before and after download, then verifies the inventory
+and imports it into a private Lake cache. The same recovery generation, size limit and
+disable switches apply. The next run still checks compatibility, builds, lints and
+audits the whole checkout. Only a green run can publish. Look for
+`Restored Lake cache from bump/next retry` followed by Lake's `Unpacked` counts.
+
 Set the repository variable `DISABLE_BUMP_CACHE_ON_MAIN` to `1` or `true` to skip the step
 without a commit (for `main` pushes, merge groups, and bump PRs into `main`). The switch stops
 later builds from asking the bump bucket, and that

@@ -385,7 +385,7 @@ jobs:
       snapshot-key: ${{ steps.save-build.outcome == 'success' && steps.lake-cache.outputs.cache-primary-key || '' }}
     permissions:
       contents: read
-      # Only validated merge-group handoffs and successful main or bump publications.
+      # Validated handoffs, publications and dispatch-only bump retry artifacts.
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -754,6 +754,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: python3 -B scripts/cache_handoff.py restore --bump-publication
+      # Only a cold dispatch can consume the parent dispatch's independently checked
+      # subset. No PR, main or queue job uses retry artifacts. Exit 125 still stops CI.
+      - name: Recover checked modules from the previous bump attempt
+        id: bump-retry
+        if: >-
+          github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next' &&
+          steps.bump-publication.outcome == 'success' && steps.bump-publication.outputs.restored != 'true'
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISABLE_BUILD_HANDOFF: ${{ vars.DISABLE_BUILD_HANDOFF }}
+        run: python3 -B scripts/cache_handoff.py restore --bump-retry
       # Preserve the main-targeting bump path on package misses. Upper layers can still
       # carry pre-bump pins and miss *both* caches (#17412, #17413).
       - name: Fail fast on total PR cache miss
@@ -887,10 +899,41 @@ jobs:
             python3 -B scripts/quick_check.py --lint-only --base "$BASE"
           fi
       - name: "lake lint"
+        id: bump-lint
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -e
           python3 -B scripts/run_linter.py
+      # Keep a late failure red. Recheck completed modules without compiling anything
+      # new, then save them separately from every publisher's inputs. Skip early failures.
+      - name: Recheck completed modules for a bump retry
+        id: pack-bump-retry
+        if: >-
+          failure() && !cancelled() &&
+          github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next' &&
+          steps.mathlib-cache.outcome != 'failure' &&
+          steps.ancestor-handoff.outputs.exit-status != '125' &&
+          steps.bump-retry.outcome == 'success' &&
+          (steps.build.outcome == 'failure' || steps.bump-lint.outcome == 'failure')
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          DISABLE_BUILD_HANDOFF: ${{ vars.DISABLE_BUILD_HANDOFF }}
+        run: python3 -B scripts/cache_handoff.py pack-retry --output "$RUNNER_TEMP/bump-retry"
+      - name: Save checked modules for the next bump dispatch
+        if: >-
+          failure() && !cancelled() && steps.mathlib-cache.outcome != 'failure' &&
+          steps.ancestor-handoff.outputs.exit-status != '125' &&
+          steps.pack-bump-retry.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bump-retry-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bump-retry
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
       # Advisory only: public definitions that a pull request adds or changes and that share a
       # large anonymized subterm with an existing definition, or only rename one (AGENTS.md, "New
       # statements and definitions"), and theorems it adds or changes whose statement the library
@@ -1217,7 +1260,7 @@ jobs:
           always() && steps.mathlib-cache.outcome != 'failure' &&
           steps.ancestor-handoff.outputs.exit-status != '125' &&
           steps.remote-cache.outputs.exit-status != '125' && steps.bump-cache.outputs.exit-status != '125' &&
-          steps.bump-publication.outcome != 'failure' &&
+          steps.bump-publication.outcome != 'failure' && steps.bump-retry.outcome != 'failure' &&
           steps.lake-volume.outputs.attached == 'true'
         continue-on-error: true
         run: python3 -B scripts/ci/lake_volume.py detach
@@ -1226,7 +1269,7 @@ jobs:
           !cancelled() && steps.mathlib-cache.outcome != 'failure' &&
           steps.ancestor-handoff.outputs.exit-status != '125' &&
           steps.remote-cache.outputs.exit-status != '125' && steps.bump-cache.outputs.exit-status != '125' &&
-          steps.bump-publication.outcome != 'failure' &&
+          steps.bump-publication.outcome != 'failure' && steps.bump-retry.outcome != 'failure' &&
           steps.disk-sample.outcome == 'success'
         continue-on-error: true
         run: python3 -B scripts/ci/runner_disk.py report

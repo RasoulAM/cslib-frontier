@@ -570,7 +570,7 @@ class AncestorHandoffFailurePolicyTests(unittest.TestCase):
                    if step.get("run", "").find("scripts/cache_handoff.py restore") >= 0]
         self.assertEqual([step.get("id") for step in readers],
                          ["ancestor-handoff", "pr-handoff", "main-handoff", "pr-publication",
-                          "bump-publication"])
+                          "bump-publication", "bump-retry"])
         for step in readers:
             self.assertIn("GH_TOKEN: ${{ github.token }}", step["env"])
             if step["id"] == "pr-publication":  # Uses gh only, never the ranged build downloader.
@@ -603,8 +603,31 @@ class AncestorHandoffFailurePolicyTests(unittest.TestCase):
                               step["env"])
                 self.assertNotIn("continue-on-error", step)
                 self.assertEqual(step["run"], "python3 -B scripts/cache_handoff.py restore --bump-publication")
+            elif step["id"] == "bump-retry":
+                self.assertEqual(step["if"], "github.event_name == 'workflow_dispatch' && "
+                                 "github.ref == 'refs/heads/bump/next' && "
+                                 "steps.bump-publication.outcome == 'success' && "
+                                 "steps.bump-publication.outputs.restored != 'true'")
+                self.assertNotIn("continue-on-error", step)
+                self.assertEqual(step["run"], "python3 -B scripts/cache_handoff.py restore --bump-retry")
             else:
                 self.assertIn("HANDOFF_DOWNLOAD: ${{ vars.HANDOFF_DOWNLOAD }}", step["env"])
+
+    def test_only_a_strict_recheck_on_a_failed_dispatch_can_supply_retry_outputs(self):
+        steps = {step.get("id"): step for step in self.steps}
+        pack = steps["pack-bump-retry"]
+        for condition in ("failure() && !cancelled()", "github.event_name == 'workflow_dispatch'",
+                          "github.ref == 'refs/heads/bump/next'", "steps.bump-retry.outcome == 'success'",
+                          "(steps.build.outcome == 'failure' || steps.bump-lint.outcome == 'failure')"):
+            self.assertIn(condition, pack["if"])
+        self.assertIn("cache_handoff.py pack-retry", pack["run"])
+        self.assertNotIn("GH_TOKEN", pack["env"])
+        upload = self.steps[self.steps.index(pack) + 1]
+        self.assertIn("steps.pack-bump-retry.outcome == 'success'", upload["if"])
+        self.assertIn("failure() && !cancelled()", upload["if"])
+        self.assertIn("name: bump-retry-${{ github.sha }}-${{ github.run_attempt }}", upload["with"])
+        self.assertIn("retention-days: 2", upload["with"])
+        self.assertNotIn("publication", upload["with"])
 
     def test_no_later_step_runs_after_the_guard_fails(self):
         # A failed step skips every later step whose condition has no status function. Those that
