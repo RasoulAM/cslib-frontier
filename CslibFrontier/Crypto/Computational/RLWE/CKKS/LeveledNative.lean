@@ -80,6 +80,7 @@ and four PPT headline theorems are registered in
   `Cslib.Crypto.RLWE.CKKS.ctBounded_input_le`, `Cslib.Crypto.RLWE.CKKS.keys_qs_getD_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksScalarResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.ctAddSub_ctBounded`,
+  `Cslib.Crypto.RLWE.CKKS.ctSubResidues_ctBounded_of_lhs`,
   `Cslib.Crypto.RLWE.CKKS.ckksLinCombRescaleResidues_zero_target`,
   `Cslib.Crypto.RLWE.CKKS.ckksLinCombRescaleResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_zero_target`,
@@ -88,6 +89,7 @@ and four PPT headline theorems are registered in
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_keysLookup`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksScalarResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksLinCombRescaleResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksLinCombSingleton`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDropLevelResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDropLevelsResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: uniform `@[fun_prop]` polynomial-time
@@ -597,6 +599,23 @@ theorem ctAddSub_ctBounded (q maxLen maxBits : ℕ) (hq : q ≠ 0)
     ⟨(hbin _ hsm _ _ h₁.1).1, (hbin _ hsm _ _ h₁.2).1,
       (hbin _ hsm _ _ h₁.1).2, (hbin _ hsm _ _ h₁.2).2⟩⟩
 
+/-- For every modulus `q` (including `q = 0`), `ctSubResidues q a b` preserves `ctBounded maxLen
+maxBits` whenever `a` obeys `ctBounded maxLen maxBits` and `(encNat q).length ≤ maxBits`. -/
+theorem ctSubResidues_ctBounded_of_lhs (q maxLen maxBits : ℕ) (a b : List ℕ × List ℕ)
+    (ha : ctBounded maxLen maxBits a) (hqB : (encNat q).length ≤ maxBits) :
+    ctBounded maxLen maxBits (ctSubResidues q a b) :=
+  have h1 xs ys (hb : ∀ r ∈ xs, (encNat r).length ≤ maxBits) :
+      ∀ r ∈ subResidues q xs ys, (encNat r).length ≤ maxBits := fun _ hr => by
+    obtain ⟨⟨x, y⟩, hz, rfl⟩ := List.mem_map.mp hr
+    cases q with
+    | zero => exact (length_encNat_mono (by omega)).trans (hb x (List.of_mem_zip hz).1)
+    | succ _ => exact (length_encNat_mono ((Int.toNat_lt (Int.emod_nonneg _ (by omega))).mpr
+        (Int.emod_lt_of_pos _ (by omega))).le).trans hqB
+  let ⟨hl1, hl2, hb1, hb2⟩ := ha
+  ⟨by simpa [ctSubResidues, subResidues] using (Nat.min_le_left _ _).trans hl1,
+   by simpa [ctSubResidues, subResidues] using (Nat.min_le_left _ _).trans hl2,
+   h1 a.1 b.1 hb1, h1 a.2 b.2 hb2⟩
+
 private theorem linComb_foldl_length_le (q maxLen : ℕ) :
     ∀ (ps : List (ℤ × (List ℕ × List ℕ))) (acc : List ℕ × List ℕ),
       acc.1.length ≤ maxLen ∧ acc.2.length ≤ maxLen →
@@ -804,6 +823,23 @@ theorem computableInPolyTime_ckksLinCombRescaleResidues {α : Type} {enc : α �
   exact heq ▸ ComputableInPolyTime.ite' hcond hinit
     (computableInPolyTime_ctModSwitchResidues hq hq' hacc)
 
+/-- Singleton `ckksLinCombRescaleResidues` is computable in uniform polynomial time with unary `d`
+and binary `q`, `q'`, `c`, and `ct`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksLinCombSingleton {α : Type} {enc : α ↪ List Bool}
+    {d q q' : α → ℕ} {c : α → ℤ} {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hq' : ComputableInPolyTime q' enc encNat)
+    (hc : ComputableInPolyTime c enc encIntBin)
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksLinCombRescaleResidues (d x) (q x) (q' x) [c x] [ct x])
+      enc encCtResidues :=
+  computableInPolyTime_ckksLinCombRescaleResidues hd hq hq'
+    (hc.cons' (ComputableInPolyTime.const []))
+    (hct.cons' (ComputableInPolyTime.const []))
+
 /-- `ckksDropLevelResidues` is computable in uniform polynomial time with unary `d` and binary
 `q`, `q'`, `delta`, and `ct`. -/
 @[fun_prop]
@@ -816,9 +852,7 @@ theorem computableInPolyTime_ckksDropLevelResidues {α : Type} {enc : α ↪ Lis
     (hct : ComputableInPolyTime ct enc encCtResidues) :
     ComputableInPolyTime (fun x => ckksDropLevelResidues (d x) (q x) (q' x) (delta x) (ct x))
       enc encCtResidues :=
-  computableInPolyTime_ckksLinCombRescaleResidues hd hq hq'
-    (hdelta.cons' (ComputableInPolyTime.const []))
-    (hct.cons' (ComputableInPolyTime.const []))
+  computableInPolyTime_ckksLinCombSingleton hd hq hq' hdelta hct
 
 /-- `ckksDropLevelsResidues` is computable in uniform polynomial time with unary `d` and binary
 `k`, `ℓ`, `keys`, and `ct`. -/

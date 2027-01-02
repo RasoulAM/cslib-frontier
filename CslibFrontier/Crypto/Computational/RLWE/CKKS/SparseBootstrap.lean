@@ -66,7 +66,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.sparseEncapsulate`: materialized `dense → sparse → modRaise → dense`
   encapsulation operator.
 * `Cslib.Crypto.RLWE.CKKS.ckksSparseBootstrap`: end-to-end sparse-secret-encapsulated CKKS
-  bootstrapping pipeline from `q₀` to `P.q ℓ_out`.
+  bootstrapping pipeline from `q₀` to `P.q ℓ_out` (with interface unfolding identity
+  `ckksSparseBootstrap_def`).
 * `Cslib.Crypto.RLWE.CKKS.ckksSparseBootstrapErr`: exposed total worst-case canonical-embedding
   error bound for `ckksSparseBootstrap`.
 
@@ -215,6 +216,17 @@ noncomputable def ckksSparseBootstrap {m b s r ℓ_out q₀ : ℕ} (P : LeveledP
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_in : Ciphertext (2 ^ m) q₀) : Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksBootstrapFromRaised P keys diags c (sparseEncapsulate ek ct_in)
+
+/-- Unfolding identity for `ckksSparseBootstrap`. -/
+theorem ckksSparseBootstrap_def {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksD2s ksS2d ksC2s ksS2c : KeySwitchSpec}
+    (ek : SparseEncapKeys m q₀ (P.q (ℓ_out + r + b + s + 1)) ksD2s ksS2d)
+    (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksSparseBootstrap P ek keys diags c ct_in =
+      ckksBootstrapFromRaised P keys diags c (sparseEncapsulate ek ct_in) :=
+  by rw [ckksSparseBootstrap]
 
 /-- `ckksSparseBootstrap` depends on `rlk` only at active levels
 `ℓ_out + 1 ≤ k ≤ ℓ_out + r + b + s + 1` with `k ≠ ℓ_out + r + s + 1` (and identical

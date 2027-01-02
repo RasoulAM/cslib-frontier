@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.BootstrapFFTNoise
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.BootstrapVariantsNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SparseBootstrap
 import Mathlib.Analysis.Real.Pi.Bounds
 
@@ -39,6 +40,8 @@ without `import all`:
    `coeffToSlotHalfFFT`, `slotToCoeffFFTErrorGame`, and `coeffToSlotHalfFFTErrorGame`, verifying
    the exact `±negacyclicMonomial (2 ^ m / 2)` (`±negacyclicX` at `m = 1`) shifts for both halves
    and the `m = 2` multi-stage shared-diagonal FFT bounds.
+6. Concrete active, boundary, and guard-separation witnesses for native sparse-secret, META-BTS,
+   and degree-`3`/`5` arcsin-`EvalMod` CKKS bootstrapping (`section BootstrapVariantsNative`).
 -/
 
 namespace CslibFrontierTests.Crypto.CKKSBootstrapping
@@ -783,5 +786,1179 @@ example :
   exact ⟨by simpa [E_s, Δ] using hS, by simpa [E_s, Δ, ks] using hC⟩
 
 end BootstrapFFTRegressionWitnesses
+
+section BootstrapVariantsNative
+
+open Cslib.ForMathlib.Polynomial.Chebyshev
+
+/-! ## Native Sparse, META-BTS, and Arcsin-`EvalMod` Bootstrapping Witnesses -/
+
+private def witQ (k : ℕ) : ℕ := 2 ^ (8 + 4 * k)
+
+private def bvWitRlk (k : ℕ) : List (List ℕ × List ℕ) := List.ofFn fun j : Fin (k + 2) =>
+    ([(2 * k + 3 * j.val + 1) % witQ k, (3 * k + 5 * j.val + 2) % witQ k],
+     [(5 * k + 7 * j.val + 3) % witQ k, (7 * k + 11 * j.val + 4) % witQ k])
+
+private def bvWitKsk2 (q c : ℕ) : List (List ℕ × List ℕ) :=
+  [([(c + 1) % q, (c + 2) % q], [(c + 3) % q, (c + 5) % q]),
+   ([(c + 7) % q, (c + 11) % q], [(c + 13) % q, (c + 17) % q])]
+
+private def witLev : CKKSLeveledKeysResidues where
+  qs := List.ofFn fun k : Fin 6 => witQ k.val
+  deltas := List.replicate 6 16
+  b := 4
+  ksLens := List.ofFn fun k : Fin 6 => k.val + 2
+  rlks := List.ofFn fun k : Fin 6 => bvWitRlk k.val
+
+private def witBoot (L : ℕ) : CKKSBootstrapKeysResidues :=
+  ⟨witLev, 2, 2, [bvWitKsk2 (witQ L) 1], bvWitKsk2 (witQ L) 10, 2, 2, [bvWitKsk2 (witQ 0) 3]⟩
+
+private def witEk : CKKSSparseEncapKeysResidues :=
+  ⟨2, 2, bvWitKsk2 17 2, 2, 2, bvWitKsk2 (witQ 2) 5⟩
+
+private def witDiags1 : CKKSBootstrapDiagsResidues := ⟨[[2, -1]], [[-1, 3]], [[1, 2]], [[3, -2]]⟩
+private def witDiags2 : CKKSBootstrapDiagsResidues := ⟨[[1, 3]], [[2, -2]], [[-1, 1]], [[2, 3]]⟩
+private def witLeaves1 : List (List ℤ) := [[8, 24]]
+private def witLeaves2 : List (List ℤ) := [[4, 20]]
+private def witStep1 : CKKSMetaStepResidues := ⟨3, witDiags2, witLeaves2⟩
+private def witCtIn : List ℕ × List ℕ := ([11, 5], [8, 2])
+private def witCtCur : List ℕ × List ℕ := ([17, 9], [13, 4])
+private def witCtA3 : List ℕ × List ℕ := ([101, 53], [77, 19])
+private def witCtA5 : List ℕ × List ℕ := ([311, 157], [233, 89])
+private def witSk : List ℤ := [-1, 1]
+private def bvWitA : List ℕ := [11, 5]
+private def bvWitMsg : List ℤ := [6, -3]
+private def bvWitE : List ℤ := [1, -1]
+
+private theorem witPow2Params_exists (a c b : ℕ) (hcb : c ≤ b) (ha : a ≤ 2 * b) :
+    ∃ P : LeveledParams 1, P.b = b ∧ (∀ k, P.q k = 2 ^ (a + c * k)) ∧
+      (∀ k, P.Δ k = (2 : ℝ) ^ c) ∧ (∀ k, P.ksLen k = k + 2) :=
+  ⟨⟨fun k => 2 ^ (a + c * k), fun _ => Nat.pow_pos (by decide),
+    fun _ => (2 : ℝ) ^ c, fun _ => by positivity,
+    fun ℓ => by
+      have h : (2 : ℝ) ^ (a + c * (ℓ + 1)) = (2 : ℝ) ^ (a + c * ℓ) * (2 : ℝ) ^ c := by
+        rw [show a + c * (ℓ + 1) = (a + c * ℓ) + c by ring, pow_add]
+      have hpos : (2 : ℝ) ^ (a + c * ℓ) ≠ 0 := pow_ne_zero _ (by norm_num)
+      simp only [Nat.cast_pow, Nat.cast_ofNat, h]
+      field_simp, b, fun ℓ => ℓ + 2,
+    fun ℓ => Nat.pow_le_pow_right (by decide) (by nlinarith : a + c * ℓ ≤ (ℓ + 2) * b),
+    1, 1, 1⟩, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl⟩
+
+private theorem bvWitParams1_exists :
+    ∃ P : LeveledParams 1, P.b = 4 ∧ (∀ k, P.q k = witQ k) ∧ (∀ k, P.Δ k = 16) ∧
+      (∀ k, P.ksLen k = k + 2) := by
+  simpa only [witQ, show (2 : ℝ) ^ 4 = 16 by norm_num] using
+    witPow2Params_exists 8 4 4 le_rfl (by decide)
+
+private theorem witKeys_eq (P : LeveledParams 1) (hb : P.b = 4)
+    (hQ : ∀ k, P.q k = witQ k) (hΔ : ∀ k, P.Δ k = 16) (hks : ∀ k, P.ksLen k = k + 2) (L : ℕ) :
+    ∃ (ek : SparseEncapKeys 1 17 (P.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩)
+      (keys : BootstrapKeys P L 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩),
+      sparseEncapKeysResidues ek = witEk ∧ bootstrapKeysResidues P keys 5 = witBoot L := by
+  let mkKsk (q ℓ : ℕ) (ls : List (List ℕ × List ℕ)) : KeySwitchKey 2 q ℓ :=
+    ⟨fun j => ⟨Negacyclic.ofCoeffs fun i => ((ls.getD j.val ([], [])).1.getD i.val 0 : ZMod q),
+      Negacyclic.ofCoeffs fun i => ((ls.getD j.val ([], [])).2.getD i.val 0 : ZMod q)⟩⟩
+  have hksk2 (q q' c : ℕ) (hq : q = q') :
+      kskResidues (mkKsk q 2 (bvWitKsk2 q' c)) = bvWitKsk2 q' c := by
+    subst hq
+    simp only [kskResidues, ctResidues, polyResidues, mkKsk, bvWitKsk2, List.ofFn_succ,
+      List.ofFn_zero, Fin.val_zero, Fin.val_succ, List.getD_cons_zero, List.getD_cons_succ,
+      ZMod.val_natCast, Nat.mod_mod]
+  have hrlk (k : ℕ) : kskResidues (mkKsk (P.q k) (P.ksLen k) (bvWitRlk k)) = bvWitRlk k := by
+    refine List.ext_getElem (by simp [kskResidues, bvWitRlk, hks]) fun j hj _ => ?_
+    have hjk : j < k + 2 := by simpa only [kskResidues, List.length_ofFn, hks] using hj
+    have hget : (bvWitRlk k).getD j ([], []) =
+        ([(2 * k + 3 * j + 1) % witQ k, (3 * k + 5 * j + 2) % witQ k],
+         [(5 * k + 7 * j + 3) % witQ k, (7 * k + 11 * j + 4) % witQ k]) := by
+      rw [bvWitRlk, List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hjk,
+        Option.getD_some]
+    simp only [kskResidues, ctResidues, polyResidues, mkKsk, hQ, hks, List.getElem_ofFn,
+      Fin.val_cast, ZMod.val_natCast]
+    rw [hget]
+    simp only [bvWitRlk, List.getElem_ofFn]
+    refine Prod.ext (List.ext_getElem (by simp) fun i hi _ => ?_)
+      (List.ext_getElem (by simp) fun i hi _ => ?_) <;>
+    · have hi2 : i < 2 := by simpa using hi
+      interval_cases i <;> simp
+  refine ⟨⟨mkKsk 17 2 (bvWitKsk2 17 2), mkKsk (P.q 2) 2 (bvWitKsk2 (witQ 2) 5)⟩,
+    ⟨fun k => mkKsk (P.q k) (P.ksLen k) (bvWitRlk k),
+     fun _ => mkKsk (P.q L) 2 (bvWitKsk2 (witQ L) 1), mkKsk (P.q L) 2 (bvWitKsk2 (witQ L) 10),
+     fun _ => mkKsk (P.q 0) 2 (bvWitKsk2 (witQ 0) 3)⟩, ?_, ?_⟩
+  · simp only [sparseEncapKeysResidues, witEk, hksk2 17 17 2 rfl, hksk2 (P.q 2) (witQ 2) 5 (hQ 2)]
+  · simp only [bootstrapKeysResidues, leveledKeysResidues, kskFamilyResidues, witBoot, witLev,
+      hΔ, hb, hks, hrlk, hksk2 (P.q L) (witQ L) 1 (hQ L), hksk2 (P.q L) (witQ L) 10 (hQ L),
+      hksk2 (P.q 0) (witQ 0) 3 (hQ 0), hQ, show round (16 : ℝ) = 16 by norm_num, List.ofFn_succ,
+      List.ofFn_zero, Fin.val_zero, Fin.val_succ, List.replicate_succ, List.replicate_zero,
+      Nat.zero_add, Nat.reduceAdd]
+    rfl
+
+private def mkDiagsW (lo hi sLo sHi : List ℤ) : BootstrapDiags 1 :=
+  ⟨fun hiB _ => Negacyclic.ofCoeffs fun i => ((if hiB then hi else lo).getD i.val 0),
+   fun hiB _ => Negacyclic.ofCoeffs fun i => ((if hiB then sHi else sLo).getD i.val 0)⟩
+
+private theorem mkDiagsW_eq (a0 a1 b0 b1 c0 c1 d0 d1 : ℤ) :
+    bootstrapDiagsResidues (mkDiagsW [a0, a1] [b0, b1] [c0, c1] [d0, d1]) =
+      ⟨[[a0, a1]], [[b0, b1]], [[c0, c1]], [[d0, d1]]⟩ := by
+  simp [bootstrapDiagsResidues, mkDiagsW, List.ofFn_succ, List.ofFn_zero]
+
+private theorem witLeaves_eq (P : LeveledParams 1) (hΔ : ∀ k, P.Δ k = 16) (k : ℕ) :
+    chebBSGSLeafCoeffs P 1 0 k (![1 / 2, 3 / 2] : Fin (2 ^ (1 + 0)) → ℝ) = witLeaves1 ∧
+    chebBSGSLeafCoeffs P 1 0 k (![1 / 4, 5 / 4] : Fin (2 ^ (1 + 0)) → ℝ) = witLeaves2 := by
+  constructor <;>
+  · simp only [chebBSGSLeafCoeffs, witLeaves1, witLeaves2, hΔ, List.ofFn_succ, List.ofFn_zero]
+    norm_num
+
+-- Active `decide +kernel` evaluations pinning concrete outputs for all 12 native operations at
+-- `m = 1, d = 2, b = 1, s = r = ℓ_out = 0, q₀ = 17, K = 2, M = 3, c1_6 = 3, c3_40 = 1`.
+private example :
+    sparseEncapsulateResidues 2 17 (witQ 2) witEk witCtIn = ([65513, 65493], [65510, 65484]) ∧
+    ckksSparseBootstrapResidues 2 1 0 0 0 17 witEk (witBoot 2) witDiags1 witLeaves1 witCtIn =
+      ([48, 193], [18, 23]) ∧
+    ckksSparseBootstrapDecryptResidues 2 1 0 0 0 17 witEk (witBoot 2) witDiags1 witLeaves1
+      witSk bvWitA bvWitMsg bvWitE = [3, -88] ∧
+    ckksMetaBootstrapStepResidues 2 1 0 0 0 17 2 3 (witBoot 2) witDiags2 witLeaves2 witCtIn
+      witCtCur = ([168, 247], [173, 50]) ∧
+    ckksMetaBootstrapResidues 2 1 0 0 0 17 2 (witBoot 2) witDiags1 witLeaves1 [] witCtIn =
+      ([141, 1], [61, 111]) ∧
+    ckksMetaBootstrapResidues 2 1 0 0 0 17 2 (witBoot 2) witDiags1 witLeaves1 [witStep1] witCtIn =
+      ([142, 158], [216, 44]) ∧
+    ckksMetaBootstrapDecryptResidues 2 1 0 0 0 17 2 (witBoot 2) witDiags1 witLeaves1 [witStep1]
+      witSk bvWitA bvWitMsg bvWitE = [4, 60] ∧
+    ckksArcsinPoly3Residues 2 0 witLev 3 witCtA3 = ([87, 243], [40, 157]) ∧
+    ckksArcsinPoly5Residues 2 0 witLev 3 1 witCtA5 = ([91, 55], [56, 83]) ∧
+    ckksArcsinBootstrap3Residues 2 1 0 0 0 17 (witBoot 4) witDiags1 witLeaves1 3 witCtIn =
+      ([28, 3], [70, 152]) ∧
+    ckksArcsinBootstrap5Residues 2 1 0 0 0 17 (witBoot 5) witDiags1 witLeaves1 3 1 witCtIn =
+      ([32, 134], [197, 30]) ∧
+    ckksArcsinBootstrap3DecryptResidues 2 1 0 0 0 17 (witBoot 4) witDiags1 witLeaves1 3
+      witSk bvWitA bvWitMsg bvWitE = [101, 127] ∧
+    ckksArcsinBootstrap5DecryptResidues 2 1 0 0 0 17 (witBoot 5) witDiags1 witLeaves1 3 1
+      witSk bvWitA bvWitMsg bvWitE = [107, -124] := by
+  decide +kernel
+
+private def witSkP : Negacyclic ℤ 2 := Negacyclic.ofCoeffs fun i => witSk.getD i.val 0
+private def witAP : Negacyclic (ZMod 17) 2 := Negacyclic.ofCoeffs fun i => bvWitA.getD i.val 0
+private def witMsgP : Negacyclic ℤ 2 := Negacyclic.ofCoeffs fun i => bvWitMsg.getD i.val 0
+private def witEP : Negacyclic ℤ 2 := Negacyclic.ofCoeffs fun i => bvWitE.getD i.val 0
+private def witCtInP : Ciphertext 2 17 := encrypt (castPoly witSkP) witAP witMsgP witEP
+
+private theorem witInputs_eq :
+    List.ofFn witSkP.coeffs = witSk ∧ polyResidues witAP.coeffs = bvWitA ∧
+      List.ofFn witMsgP.coeffs = bvWitMsg ∧ List.ofFn witEP.coeffs = bvWitE ∧
+      ctResidues witCtInP = witCtIn := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  rw [witCtInP, ← ckksEncryptResidues_eq (by decide),
+    ← intResidues_castPoly (q := 17) (fun _ => by decide),
+    show List.ofFn witSkP.coeffs = witSk by decide,
+    show polyResidues witAP.coeffs = bvWitA by decide,
+    show List.ofFn witMsgP.coeffs = bvWitMsg by decide,
+    show List.ofFn witEP.coeffs = bvWitE by decide]
+  decide +kernel
+
+-- Semantic chain linking `sparseEncapsulateResidues_eq`, `ckksMetaBootstrapStepResidues_eq`,
+-- `ckksArcsinPoly{3,5}Residues_eq` to the pinned active `decide +kernel` outputs.
+private example :
+    ∃ (P : LeveledParams 1) (ek : SparseEncapKeys 1 17 (P.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩)
+      (keys : BootstrapKeys P 2 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩)
+      (rlk : (k : ℕ) → KeySwitchKey 2 (P.q k) (P.ksLen k)),
+      let d2 := mkDiagsW [1, 3] [2, -2] [-1, 1] [2, 3]
+      let c2 : Fin (2 ^ (1 + 0)) → ℝ := ![1 / 4, 5 / 4]
+      let mkCt (q : ℕ) (p : List ℕ × List ℕ) : Ciphertext 2 q :=
+        ⟨Negacyclic.ofCoeffs fun i => p.1.getD i.val 0,
+         Negacyclic.ofCoeffs fun i => p.2.getD i.val 0⟩
+      ctResidues (sparseEncapsulate ek witCtInP) = ([65513, 65493], [65510, 65484]) ∧
+      ctResidues (ckksMetaBootstrapStep (r := 0) P keys d2 c2 2 3 witCtInP
+        (mkCt (P.q 0) witCtCur)) = ([168, 247], [173, 50]) ∧
+      ctResidues (ckksArcsinPoly3 P rlk 0 (mkCt (P.q 2) witCtA3)) = ([87, 243], [40, 157]) ∧
+      ctResidues (ckksArcsinPoly5 P rlk 0 (mkCt (P.q 3) witCtA5)) = ([91, 55], [56, 83]) := by
+  obtain ⟨P, hb, hQ, hΔ, hks⟩ := bvWitParams1_exists
+  obtain ⟨ek, keys, hek, hk⟩ := witKeys_eq P hb hQ hΔ hks 2
+  have hrlk : leveledKeysResidues P keys.rlk 5 = witLev := congrArg (·.leveled) hk
+  have hd2 : bootstrapDiagsResidues (mkDiagsW [1, 3] [2, -2] [-1, 1] [2, 3]) = witDiags2 :=
+    mkDiagsW_eq _ _ _ _ _ _ _ _
+  have hl2 := (witLeaves_eq P hΔ 0).2
+  obtain ⟨_, _, _, _, hct⟩ := witInputs_eq
+  have hmkCt (k : ℕ) (p : List ℕ × List ℕ) (hp : ∀ v ∈ p.1 ++ p.2, v < witQ k)
+      (hl : p.1.length = 2 ∧ p.2.length = 2) :
+      ctResidues (⟨Negacyclic.ofCoeffs fun i => p.1.getD i.val 0,
+        Negacyclic.ofCoeffs fun i => p.2.getD i.val 0⟩ : Ciphertext 2 (P.q k)) = p := by
+    have hcomp (l : List ℕ) (hl' : l.length = 2) (hbd : ∀ v ∈ l, v < P.q k) :
+        polyResidues (Negacyclic.ofCoeffs (fun i : Fin 2 => (l.getD i.val 0 : ZMod (P.q k)))).coeffs
+          = l := by
+      have : NeZero (P.q k) := ⟨(P.q_pos k).ne'⟩
+      refine List.ext_getElem (by simp [polyResidues, hl']) fun i hi _ => ?_
+      have hid : i < 2 := by simpa [polyResidues] using hi
+      have hmem : l[i]'(hl' ▸ hid) ∈ l := List.getElem_mem _
+      simpa only [polyResidues, List.getElem_ofFn, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem (hl' ▸ hid), Option.getD_some] using
+        ZMod.val_natCast_of_lt (hbd _ hmem)
+    exact Prod.ext (hcomp p.1 hl.1 fun v hv => hQ k ▸ hp v (by simp [hv]))
+      (hcomp p.2 hl.2 fun v hv => hQ k ▸ hp v (by simp [hv]))
+  refine ⟨P, ek, keys, keys.rlk, ?_, ?_, ?_, ?_⟩
+  · rw [← sparseEncapsulateResidues_eq (fun _ => by decide) (P.q_pos 2).ne' ek witCtInP,
+      hek, hQ 2, hct]
+    decide +kernel
+  · rw [← ckksMetaBootstrapStepResidues_eq (b := 1) (s := 0) (r := 0) (ℓ_out := 0) (top := 5)
+      P keys (fun _ _ _ _ => by decide) (fun _ _ => by decide) _ _ witCtInP _, hk, hd2, hl2, hct,
+      hmkCt 0 witCtCur (by decide) (by decide)]
+    decide +kernel
+  · rw [← ckksArcsinPoly3Residues_eq (top := 5) P keys.rlk (fun _ => by decide), hrlk,
+      show round (P.Δ (0 + 2) * (1 / 6)) = 3 by
+        rw [hΔ]
+        norm_num,
+      hmkCt 2 witCtA3 (by decide) (by decide)]
+    decide +kernel
+  · rw [← ckksArcsinPoly5Residues_eq (top := 5) P keys.rlk (fun _ => by decide), hrlk,
+      show round (P.Δ (0 + 2) * (1 / 6)) = 3 by
+        rw [hΔ]
+        norm_num,
+      show round (P.Δ (0 + 3) * (3 / 40)) = 1 by
+        rw [hΔ]
+        norm_num,
+      hmkCt 3 witCtA5 (by decide) (by decide)]
+    decide +kernel
+
+-- Semantic chain linking Sparse & Meta bootstrap `*_eq` and `decode_*_eq_decrypt` theorems to
+-- the pinned `decide +kernel` outputs on `LeveledParams 1`.
+private example :
+    ∃ (P : LeveledParams 1) (ek : SparseEncapKeys 1 17 (P.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩)
+      (keys : BootstrapKeys P 2 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩),
+      let d1 := mkDiagsW [2, -1] [-1, 3] [1, 2] [3, -2]
+      let d2 := mkDiagsW [1, 3] [2, -2] [-1, 1] [2, 3]
+      let c1 : Fin (2 ^ (1 + 0)) → ℝ := ![1 / 2, 3 / 2]
+      let c2 : Fin (2 ^ (1 + 0)) → ℝ := ![1 / 4, 5 / 4]
+      let spOut := ckksSparseBootstrap (r := 0) P ek keys d1 c1 witCtInP
+      let mtOut := ckksMetaBootstrap (r := 0) P keys 2 d1 c1 1 (fun _ => 3) (fun _ => d2)
+        (fun _ => c2) witCtInP
+      ctResidues spOut = ([48, 193], [18, 23]) ∧ ctResidues mtOut = ([142, 158], [216, 44]) ∧
+      decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0)
+          (Negacyclic.ofCoeffs fun i => ([3, -88] : List ℤ).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) witSkP) spOut ∧
+      decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0)
+          (Negacyclic.ofCoeffs fun i => ([4, 60] : List ℤ).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) witSkP) mtOut := by
+  obtain ⟨P, hb, hQ, hΔ, hks⟩ := bvWitParams1_exists
+  obtain ⟨ek, keys, hek, hk⟩ := witKeys_eq P hb hQ hΔ hks 2
+  obtain ⟨hs', ha', hm', he', hct⟩ := witInputs_eq
+  refine ⟨P, ek, keys, ?_⟩
+  intro d1 d2 c1 c2 spOut mtOut
+  have hd1 : bootstrapDiagsResidues d1 = witDiags1 := mkDiagsW_eq _ _ _ _ _ _ _ _
+  have hd2 : bootstrapDiagsResidues d2 = witDiags2 := mkDiagsW_eq _ _ _ _ _ _ _ _
+  have ⟨hl1, hl2⟩ := witLeaves_eq P hΔ 0
+  have hsp : ctResidues spOut = ([48, 193], [18, 23]) := by
+    rw [show spOut = _ from rfl, ← ckksSparseBootstrapResidues_eq (r := 0) (top := 5) P ek keys
+      (fun _ _ _ => by decide) (fun _ _ => by decide) d1 c1 witCtInP, hek, hk, hd1, hl1, hct]
+    decide +kernel
+  have hmt : ctResidues mtOut = ([142, 158], [216, 44]) := by
+    rw [show mtOut = _ from rfl, ← ckksMetaBootstrapResidues_eq (r := 0) (top := 5) P keys d1 c1 1
+      (fun _ => 3) (fun _ => d2) (fun _ => c2) (fun _ _ _ => by decide) (fun _ _ => by decide)
+      witCtInP, hk, hd1, hl1, hct]
+    simp only [List.ofFn_succ, List.ofFn_zero, metaStepResidues, hd2, Nat.add_zero, c2, hl2,
+      Nat.pow_one]
+    decide +kernel
+  have hspDec := decode_ckksSparseBootstrapDecryptResidues_eq_decrypt (r := 0) (top := 5) P
+    (P.Δ 0) ek keys (fun _ _ _ _ => by decide) (fun _ _ _ => by decide) d1 c1
+    witSkP witAP witMsgP witEP
+  rw [hek, hk, hd1, hl1, hs', ha', hm', he', (by decide +kernel :
+    ckksSparseBootstrapDecryptResidues (2 ^ 1) 1 0 0 0 17 witEk (witBoot 2) witDiags1 witLeaves1
+      witSk bvWitA bvWitMsg bvWitE = [3, -88])] at hspDec
+  have hmtDec := decode_ckksMetaBootstrapDecryptResidues_eq_decrypt (K := 2) (r := 0) (top := 5) P
+    (P.Δ 0) keys (fun _ _ _ _ => by decide) (fun _ _ _ => by decide) d1 c1 (fun _ : Fin 1 => 3)
+    (fun _ => d2) (fun _ => c2) witSkP witAP witMsgP witEP
+  rw [hk, hd1, hl1, hs', ha', hm', he'] at hmtDec
+  simp only [List.ofFn_succ, List.ofFn_zero, metaStepResidues, hd2, Nat.add_zero] at hmtDec
+  rw [show c2 = ![1 / 4, 5 / 4] from rfl, hl2, (by decide +kernel :
+    ckksMetaBootstrapDecryptResidues (2 ^ 1) 1 0 0 0 17 2 (witBoot 2) witDiags1 witLeaves1
+      [{ amp := 3, diags := witDiags2, leaves := witLeaves2 }] witSk bvWitA bvWitMsg bvWitE =
+      [4, 60])] at hmtDec
+  exact ⟨hsp, hmt, hspDec, hmtDec⟩
+
+-- Semantic chain linking Arcsin3 & Arcsin5 `*_eq` and `decode_*_eq_decrypt` theorems to the pinned
+-- `decide +kernel` outputs on `LeveledParams 1`.
+private example :
+    ∃ (P : LeveledParams 1) (k3 : BootstrapKeys P 4 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩)
+      (k5 : BootstrapKeys P 5 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩),
+      let d1 := mkDiagsW [2, -1] [-1, 3] [1, 2] [3, -2]
+      let c1 : Fin (2 ^ (1 + 0)) → ℝ := ![1 / 2, 3 / 2]
+      let b3 := ckksArcsinBootstrap3 (r := 0) P k3 d1 c1 witCtInP
+      let b5 := ckksArcsinBootstrap5 (r := 0) P k5 d1 c1 witCtInP
+      ctResidues b3 = ([28, 3], [70, 152]) ∧ ctResidues b5 = ([32, 134], [197, 30]) ∧
+      decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0)
+          (Negacyclic.ofCoeffs fun i => ([101, 127] : List ℤ).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) witSkP) b3 ∧
+      decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0)
+          (Negacyclic.ofCoeffs fun i => ([107, -124] : List ℤ).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) witSkP) b5 := by
+  obtain ⟨P, hb, hQ, hΔ, hks⟩ := bvWitParams1_exists
+  obtain ⟨_, k3, _, hk3⟩ := witKeys_eq P hb hQ hΔ hks 4
+  obtain ⟨_, k5, _, hk5⟩ := witKeys_eq P hb hQ hΔ hks 5
+  obtain ⟨hs', ha', hm', he', hct⟩ := witInputs_eq
+  refine ⟨P, k3, k5, ?_⟩
+  intro d1 c1 b3 b5
+  have hd1 : bootstrapDiagsResidues d1 = witDiags1 := mkDiagsW_eq _ _ _ _ _ _ _ _
+  have hl3 := (witLeaves_eq P hΔ 2).1
+  have hl5 := (witLeaves_eq P hΔ 3).1
+  have hc16 : round (P.Δ (0 + 2) * (1 / 6)) = 3 := by
+    rw [hΔ]
+    norm_num
+  have hc340 : round (P.Δ (0 + 3) * (3 / 40)) = 1 := by
+    rw [hΔ]
+    norm_num
+  have hb3 : ctResidues b3 = ([28, 3], [70, 152]) := by
+    dsimp only [b3]
+    rw [← ckksArcsinBootstrap3Residues_eq (r := 0) (top := 5) P k3 (fun _ _ _ => by decide)
+      (fun _ _ => by decide) d1 c1 witCtInP, hk3, hd1, hl3, hc16, hct]
+    decide +kernel
+  have hb5 : ctResidues b5 = ([32, 134], [197, 30]) := by
+    dsimp only [b5]
+    rw [← ckksArcsinBootstrap5Residues_eq (r := 0) (top := 5) P k5 (fun _ _ _ => by decide)
+      (fun _ _ => by decide) d1 c1 witCtInP, hk5, hd1, hl5, hc16, hc340, hct]
+    decide +kernel
+  have h3d := decode_ckksArcsinBootstrap3DecryptResidues_eq_decrypt (r := 0) (top := 5) P (P.Δ 0)
+    k3 (fun _ _ _ _ => by decide) (fun _ _ _ => by decide) d1 c1 witSkP witAP witMsgP witEP
+  rw [hk3, hd1, hl3, hc16, hs', ha', hm', he', (by decide +kernel :
+    ckksArcsinBootstrap3DecryptResidues (2 ^ 1) 1 0 0 0 17 (witBoot 4) witDiags1 witLeaves1 3
+      witSk bvWitA bvWitMsg bvWitE = [101, 127])] at h3d
+  have h5d := decode_ckksArcsinBootstrap5DecryptResidues_eq_decrypt (r := 0) (top := 5) P (P.Δ 0)
+    k5 (fun _ _ _ _ => by decide) (fun _ _ _ => by decide) d1 c1 witSkP witAP witMsgP witEP
+  rw [hk5, hd1, hl5, hc16, hc340, hs', ha', hm', he', (by decide +kernel :
+    ckksArcsinBootstrap5DecryptResidues (2 ^ 1) 1 0 0 0 17 (witBoot 5) witDiags1 witLeaves1 3 1
+      witSk bvWitA bvWitMsg bvWitE = [107, -124])] at h5d
+  exact ⟨hb3, hb5, h3d, h5d⟩
+
+-- Isolated `≠` separations confirming sensitivity to `ek`, `steps`, `c1_6`, and `c3_40`.
+private example :
+    ckksSparseBootstrapResidues 2 1 0 0 0 17
+        ⟨2, 2, bvWitKsk2 17 3, 2, 2, bvWitKsk2 (witQ 2) 5⟩ (witBoot 2) witDiags1 witLeaves1
+        witCtIn ≠
+      ckksSparseBootstrapResidues 2 1 0 0 0 17 witEk (witBoot 2) witDiags1 witLeaves1 witCtIn ∧
+    ckksMetaBootstrapResidues 2 1 0 0 0 17 2 (witBoot 2) witDiags1 witLeaves1 [witStep1] witCtIn ≠
+      ckksMetaBootstrapResidues 2 1 0 0 0 17 2 (witBoot 2) witDiags1 witLeaves1 [] witCtIn ∧
+    ckksArcsinPoly3Residues 2 0 witLev 0 witCtA3 ≠
+      ckksArcsinPoly3Residues 2 0 witLev 3 witCtA3 ∧
+    ckksArcsinPoly5Residues 2 0 witLev 0 1 witCtA5 ≠
+      ckksArcsinPoly5Residues 2 0 witLev 3 1 witCtA5 ∧
+    ckksArcsinPoly5Residues 2 0 witLev 3 0 witCtA5 ≠
+      ckksArcsinPoly5Residues 2 0 witLev 3 1 witCtA5 ∧
+    ckksArcsinBootstrap3Residues 2 1 0 0 0 17 (witBoot 4) witDiags1 witLeaves1 0 witCtIn ≠
+      ckksArcsinBootstrap3Residues 2 1 0 0 0 17 (witBoot 4) witDiags1 witLeaves1 3 witCtIn ∧
+    ckksArcsinBootstrap5Residues 2 1 0 0 0 17 (witBoot 5) witDiags1 witLeaves1 3 0 witCtIn ≠
+      ckksArcsinBootstrap5Residues 2 1 0 0 0 17 (witBoot 5) witDiags1 witLeaves1 3 1 witCtIn := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+-- Boundary agreements for `sparseEncapsulateResidues_eq` (`Q = 1, q₀ = 0`) plus concrete `≠`
+-- separations for `hq₀` (`Q = 2, q₀ = 0`) and `hQ` (`Q = 0, q₀ = 17`).
+private example :
+    let ek1 : SparseEncapKeys 1 0 1 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ := ⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+    let ek2 : SparseEncapKeys 1 0 2 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+      ⟨⟨fun j => if j.val = 0 then ⟨0, Negacyclic.ofCoeffs ![1, 0]⟩ else ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+    let ek0 : SparseEncapKeys 1 17 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+      ⟨⟨fun j => if j.val = 0 then ⟨Negacyclic.ofCoeffs ![16, 0], 0⟩ else ⟨0, 0⟩⟩,
+       ⟨fun j => if j.val = 0 then ⟨0, Negacyclic.ofCoeffs ![2, 0]⟩ else ⟨0, 0⟩⟩⟩
+    let ctZ : Ciphertext 2 0 := ⟨0, 0⟩
+    let ct1 : Ciphertext 2 0 := ⟨Negacyclic.ofCoeffs ![1, 0], 0⟩
+    let ct17 : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![2, 0], 0⟩
+    sparseEncapsulateResidues 2 0 1 (sparseEncapKeysResidues ek1) (ctResidues ctZ) =
+      ctResidues (sparseEncapsulate ek1 ctZ) ∧
+    sparseEncapsulateResidues 2 0 2 (sparseEncapKeysResidues ek2) (ctResidues ct1) ≠
+      ctResidues (sparseEncapsulate ek2 ct1) ∧
+    sparseEncapsulateResidues 2 17 0 (sparseEncapKeysResidues ek0) (ctResidues ct17) ≠
+      ctResidues (sparseEncapsulate ek0 ct17) := by
+  intro ek1 ek2 ek0 ctZ ct1 ct17
+  refine ⟨sparseEncapsulateResidues_eq (fun h => absurd rfl h) (by decide) ek1 ctZ, ?_, ?_⟩
+  · have hz : sparseEncapKeysResidues ek2 = ⟨2, 2, [([0, 0], [1, 0]), ([0, 0], [0, 0])],
+        2, 2, [([0, 0], [0, 0]), ([0, 0], [0, 0])]⟩ := by
+      simp [sparseEncapKeysResidues, kskResidues, ctResidues, polyResidues, ek2]
+    have hsp : ctResidues (sparseEncapsulate ek2 ct1) = ([0, 0], [1, 0]) := by
+      simp only [Nat.reducePow]
+      decide
+    rw [hz, hsp, show ctResidues ct1 = ([1, 0], [0, 0]) by decide]
+    decide +kernel
+  · have hz : sparseEncapKeysResidues ek0 = ⟨2, 2, [([16, 0], [0, 0]), ([0, 0], [0, 0])],
+        2, 2, [([0, 0], [2, 0]), ([0, 0], [0, 0])]⟩ := by
+      simp [sparseEncapKeysResidues, kskResidues, ctResidues, polyResidues, ek0,
+        show (2 : ZMod 0).val = 2 from rfl, show (16 : ZMod 17).val = 16 from rfl]
+    have hsp : ctResidues (sparseEncapsulate ek0 ct17) = ([0, 0], [4, 0]) := by
+      simp only [Nat.reducePow]
+      decide
+    rw [hz, hsp, show ctResidues ct17 = ([2, 0], [0, 0]) by decide]
+    decide +kernel
+
+private abbrev IsP4 (P : LeveledParams 1) : Prop :=
+  (∀ ℓ, P.q ℓ = 2 ^ (4 + ℓ)) ∧ (∀ ℓ, P.Δ ℓ = 2) ∧ P.b = 2 ∧ (∀ ℓ, P.ksLen ℓ = ℓ + 2)
+
+private theorem witP4_exists : ∃ P : LeveledParams 1, IsP4 P := by
+  obtain ⟨P, hb, hQ, hΔ, hks⟩ := witPow2Params_exists 4 1 2 (by decide) (by decide)
+  exact ⟨P, fun k => by simpa only [one_mul] using hQ k,
+    fun k => by simpa only [pow_one] using hΔ k, hb, hks⟩
+
+private def witK0 {m : ℕ} (P : LeveledParams m) (L : ℕ) :
+    BootstrapKeys P L 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+  ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, fun _ => ⟨fun _ => ⟨0, 0⟩⟩,
+   ⟨fun _ => ⟨0, 0⟩⟩, fun _ => ⟨fun _ => ⟨0, 0⟩⟩⟩
+
+private theorem witP4_keys_eq (P : LeveledParams 1) (hP : IsP4 P) (L n : ℕ) :
+    bootstrapKeysResidues P (witK0 P L) n =
+      ⟨⟨List.ofFn fun j : Fin (n + 1) => 2 ^ (4 + j.val), List.replicate (n + 1) 2, 2,
+        List.ofFn fun j : Fin (n + 1) => j.val + 2,
+        List.ofFn fun j : Fin (n + 1) => List.replicate (j.val + 2) ([0, 0], [0, 0])⟩,
+       2, 2, [[([0, 0], [0, 0]), ([0, 0], [0, 0])]], [([0, 0], [0, 0]), ([0, 0], [0, 0])],
+       2, 2, [[([0, 0], [0, 0]), ([0, 0], [0, 0])]]⟩ := by
+  obtain ⟨hQ, hΔ, hb, hks⟩ := hP
+  have hz : ∀ q : ℕ, (0 : Negacyclic (ZMod q) 2).coeffs = fun _ => 0 := fun _ => rfl
+  have hv : ∀ q : ℕ, @ZMod.val q 0 = 0 := fun q => by cases q <;> rfl
+  have hd : (List.ofFn fun j : Fin (n + 1) => round (P.Δ j)) = List.replicate (n + 1) 2 := by
+    rw [show (List.ofFn fun j : Fin (n + 1) => round (P.Δ j)) = List.ofFn fun _ : Fin (n + 1) =>
+      (2 : ℤ) by simp only [hΔ, show round (2 : ℝ) = 2 by norm_num], List.ofFn_const]
+  simp only [bootstrapKeysResidues, leveledKeysResidues, kskFamilyResidues, kskResidues,
+    ctResidues, polyResidues, witK0, Nat.reducePow, hz, hd, List.ofFn_const,
+    List.replicate_succ, List.ofFn_succ, List.ofFn_zero]
+  simp only [hv]
+  simp only [hQ, hb, hks]
+  rfl
+
+-- Boundary agreements at `P.q L_top = 2, q₀ = 0` (`M = 0` on the two Meta conjuncts).
+private example :
+    let P2 : LeveledParams 1 := ⟨fun ℓ => if ℓ = 0 then 16 else 2, fun ℓ => by split_ifs <;> decide,
+       fun ℓ => if ℓ = 0 then 8 else 1, fun ℓ => by split_ifs <;> norm_num,
+       fun ℓ => by
+         cases ℓ <;> simp
+         norm_num,
+       2, fun _ => 2, fun ℓ => by split_ifs <;> decide, 1, 1, 1⟩
+    let d0 : BootstrapDiags 1 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+    let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![0]
+    let ct0 : Ciphertext 2 0 := ⟨0, 0⟩
+    ckksMetaBootstrapStepResidues (2 ^ 1) 0 0 0 0 0 1 0
+        (bootstrapKeysResidues P2 (witK0 P2 1) 1) (bootstrapDiagsResidues d0)
+        (chebBSGSLeafCoeffs P2 0 0 0 c0) (ctResidues ct0) (ctResidues (0 : Ciphertext 2 (P2.q 0))) =
+      ctResidues (ckksMetaBootstrapStep (ℓ_out := 0) (r := 0) P2 (witK0 P2 1) d0 c0 1 0 ct0 0) ∧
+    ckksMetaBootstrapResidues (2 ^ 1) 0 0 0 0 0 1 (bootstrapKeysResidues P2 (witK0 P2 1) 1)
+        (bootstrapDiagsResidues d0) (chebBSGSLeafCoeffs P2 0 0 0 c0)
+        (List.ofFn fun _ : Fin 1 => metaStepResidues (ℓ_out := 0) (r := 0) P2 0 d0 c0)
+        (ctResidues ct0) =
+      ctResidues (ckksMetaBootstrap (ℓ_out := 0) (r := 0) P2 (witK0 P2 1) 1 d0 c0 1
+        (fun _ => 0) (fun _ => d0) (fun _ => c0) ct0) ∧
+    ckksArcsinBootstrap3Residues (2 ^ 1) 0 0 0 0 0 (bootstrapKeysResidues P2 (witK0 P2 3) 3)
+        (bootstrapDiagsResidues d0) (chebBSGSLeafCoeffs P2 0 0 2 c0)
+        (round (P2.Δ 2 * (1 / 6))) (ctResidues ct0) =
+      ctResidues (ckksArcsinBootstrap3 (ℓ_out := 0) (r := 0) P2 (witK0 P2 3) d0 c0 ct0) ∧
+    ckksArcsinBootstrap5Residues (2 ^ 1) 0 0 0 0 0 (bootstrapKeysResidues P2 (witK0 P2 4) 4)
+        (bootstrapDiagsResidues d0) (chebBSGSLeafCoeffs P2 0 0 3 c0)
+        (round (P2.Δ 2 * (1 / 6))) (round (P2.Δ 3 * (3 / 40))) (ctResidues ct0) =
+      ctResidues (ckksArcsinBootstrap5 (ℓ_out := 0) (r := 0) P2 (witK0 P2 4) d0 c0 ct0) := by
+  intro P2 d0 c0 ct0
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simpa only [Nat.add_zero] using ckksMetaBootstrapStepResidues_eq (ℓ_out := 0) (r := 0)
+      (top := 1) P2 (witK0 P2 1) (fun _ _ hM _ => absurd rfl hM) (fun _ _ => le_rfl) d0 c0 ct0 0
+  · simpa only [Nat.add_zero] using ckksMetaBootstrapResidues_eq (ℓ_out := 0) (r := 0) (top := 1)
+      P2 (witK0 P2 1) d0 c0 1 (fun _ => 0) (fun _ => d0) (fun _ => c0)
+      (fun _ _ h => h.elim (fun hgt => by simp [P2] at hgt) (fun ⟨_, _, hk⟩ => absurd rfl hk))
+      (fun _ _ => le_rfl) ct0
+  · simpa only [Nat.zero_add, Nat.add_zero] using ckksArcsinBootstrap3Residues_eq (ℓ_out := 0)
+      (r := 0) (top := 3) P2 (witK0 P2 3) (fun _ _ h => by simp [P2] at h) (fun _ _ => le_rfl)
+      d0 c0 ct0
+  · simpa only [Nat.zero_add, Nat.add_zero] using ckksArcsinBootstrap5Residues_eq (ℓ_out := 0)
+      (r := 0) (top := 4) P2 (witK0 P2 4) (fun _ _ h => by simp [P2] at h) (fun _ _ => le_rfl)
+      d0 c0 ct0
+
+-- Boundary agreement at `P.q L_top = 1, q₀ = 0` for `decode_ckksSparseBootstrapDecryptResidues`.
+private example :
+    let PZ : LeveledParams 1 := ⟨fun ℓ => if ℓ = 0 then 16 else 1, fun ℓ => by split_ifs <;> decide,
+       fun ℓ => if ℓ = 0 then 16 else 1, fun ℓ => by split_ifs <;> norm_num,
+       fun ℓ => by cases ℓ <;> simp, 2, fun _ => 2, fun ℓ => by split_ifs <;> decide, 1, 1, 1⟩
+    let d0 : BootstrapDiags 1 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+    let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![0]
+    let ekZ : SparseEncapKeys 1 0 (PZ.q 1) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+      ⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+    let s1 : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![-1, 0]
+    let a1 : Negacyclic (ZMod 0) 2 := Negacyclic.ofCoeffs ![0, 1]
+    let z2 := List.ofFn (0 : Negacyclic ℤ 2).coeffs
+    decode (pow_ne_zero 1 two_ne_zero) (PZ.Δ 0) (Negacyclic.ofCoeffs fun i =>
+        (ckksSparseBootstrapDecryptResidues (2 ^ 1) 0 0 0 0 0 (sparseEncapKeysResidues ekZ)
+          (bootstrapKeysResidues PZ (witK0 PZ 1) 1) (bootstrapDiagsResidues d0)
+          (chebBSGSLeafCoeffs PZ 0 0 0 c0) (List.ofFn s1.coeffs) (polyResidues a1.coeffs)
+          z2 z2).getD i.val 0) =
+      decrypt (pow_ne_zero 1 two_ne_zero) (PZ.Δ 0) (castPoly (q := PZ.q 0) s1)
+        (ckksSparseBootstrap (r := 0) PZ ekZ (witK0 PZ 1) d0 c0
+          (encrypt (castPoly s1) a1 0 0)) := by
+  intro PZ d0 c0 ekZ s1 a1 z2
+  simpa only [Nat.add_zero] using
+    decode_ckksSparseBootstrapDecryptResidues_eq_decrypt (ℓ_out := 0) (r := 0) (top := 1) PZ
+      (PZ.Δ 0) ekZ (witK0 PZ 1) (fun _ _ _ h => absurd rfl h) (fun _ _ _ => le_rfl) d0 c0 s1 a1 0 0
+
+-- Boundary agreements at `m = 0, q₀ = 0, top = 0`.
+private example :
+    let P0 : LeveledParams 0 :=
+      ⟨fun _ => 2, fun _ => by decide, fun _ => 1, fun _ => by norm_num, fun _ => by norm_num,
+       2, fun _ => 2, fun _ => by decide, 1, 1, 1⟩
+    let d00 : BootstrapDiags 0 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+    let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![0]
+    let ek0 : SparseEncapKeys 0 0 (P0.q 1) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+      ⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+    ckksSparseBootstrapDecryptResidues (2 ^ 0) 0 0 0 0 0 (sparseEncapKeysResidues ek0)
+        (bootstrapKeysResidues P0 (witK0 P0 1) 0) (bootstrapDiagsResidues d00)
+        (chebBSGSLeafCoeffs P0 0 0 0 c0) [0] [0] [0] [0] =
+      List.ofFn (centerLiftPoly ((ckksSparseBootstrap (ℓ_out := 0) (r := 0) P0 ek0 (witK0 P0 1)
+        d00 c0 (encrypt (q := 0) 0 0 0 0)).phase 0)).coeffs ∧
+    ckksMetaBootstrapDecryptResidues (2 ^ 0) 0 0 0 0 0 1 (bootstrapKeysResidues P0 (witK0 P0 1) 0)
+        (bootstrapDiagsResidues d00) (chebBSGSLeafCoeffs P0 0 0 0 c0) [] [0] [0] [0] [0] =
+      List.ofFn (centerLiftPoly ((ckksMetaBootstrap (ℓ_out := 0) (r := 0) P0 (witK0 P0 1) 1
+        d00 c0 0 Fin.elim0 Fin.elim0 Fin.elim0 (encrypt (q := 0) 0 0 0 0)).phase 0)).coeffs ∧
+    ckksArcsinBootstrap3DecryptResidues (2 ^ 0) 0 0 0 0 0 (bootstrapKeysResidues P0 (witK0 P0 3) 0)
+        (bootstrapDiagsResidues d00) (chebBSGSLeafCoeffs P0 0 0 2 c0) (round (P0.Δ 2 * (1 / 6)))
+        [0] [0] [0] [0] =
+      List.ofFn (centerLiftPoly ((ckksArcsinBootstrap3 (ℓ_out := 0) (r := 0) P0 (witK0 P0 3)
+        d00 c0 (encrypt (q := 0) 0 0 0 0)).phase 0)).coeffs ∧
+    ckksArcsinBootstrap5DecryptResidues (2 ^ 0) 0 0 0 0 0 (bootstrapKeysResidues P0 (witK0 P0 4) 0)
+        (bootstrapDiagsResidues d00) (chebBSGSLeafCoeffs P0 0 0 3 c0) (round (P0.Δ 2 * (1 / 6)))
+        (round (P0.Δ 3 * (3 / 40))) [0] [0] [0] [0] =
+      List.ofFn (centerLiftPoly ((ckksArcsinBootstrap5 (ℓ_out := 0) (r := 0) P0 (witK0 P0 4)
+        d00 c0 (encrypt (q := 0) 0 0 0 0)).phase 0)).coeffs := by
+  intro P0 d00 c0 ek0
+  have hz1 : List.ofFn (0 : Negacyclic ℤ (2 ^ 0)).coeffs = [0] := by decide
+  have hz0 : ∀ (a : Negacyclic (ZMod 0) (2 ^ 0)), a = 0 → polyResidues a.coeffs = [0] := by
+    rintro _ rfl
+    decide
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simpa only [Nat.add_zero, hz1, hz0 0 rfl, map_zero] using
+      ckksSparseBootstrapDecryptResidues_eq (ℓ_out := 0) (r := 0) (top := 0) P0 ek0
+        (witK0 P0 1) (fun h => absurd rfl h) (fun h => absurd rfl h) d00 c0 0 0 0 0
+  · simpa only [Nat.add_zero, hz1, hz0 0 rfl, map_zero, List.ofFn_zero] using
+      ckksMetaBootstrapDecryptResidues_eq (ℓ_out := 0) (r := 0) (top := 0) (q₀ := 0) P0
+        (witK0 P0 1) (fun h => absurd rfl h) (fun h => absurd rfl h) d00 c0
+        Fin.elim0 Fin.elim0 Fin.elim0 0 0 0 0
+  · simpa only [Nat.zero_add, Nat.add_zero, hz1, hz0 0 rfl, map_zero] using
+      ckksArcsinBootstrap3DecryptResidues_eq (ℓ_out := 0) (r := 0) (top := 0) (q₀ := 0) P0
+        (witK0 P0 3) (fun h => absurd rfl h) (fun h => absurd rfl h) d00 c0 0 0 0 0
+  · simpa only [Nat.zero_add, Nat.add_zero, hz1, hz0 0 rfl, map_zero] using
+      ckksArcsinBootstrap5DecryptResidues_eq (ℓ_out := 0) (r := 0) (top := 0) (q₀ := 0) P0
+        (witK0 P0 4) (fun h => absurd rfl h) (fun h => absurd rfl h) d00 c0 0 0 0 0
+
+-- Boundary agreements at `P.q ℓ_out = 1, top = 0 < ℓ_out = 1` across Sparse, Meta, and Arcsin.
+private example :
+    let P1 : LeveledParams 1 := ⟨fun ℓ => if ℓ = 1 then 1 else 2, fun ℓ => by split_ifs <;> decide,
+       fun ℓ => if ℓ = 0 then 1 / 2 else if ℓ = 1 then 1 / 2 else 1,
+       fun ℓ => by split_ifs <;> norm_num,
+       fun ℓ => by rcases ℓ with _ | _ | _ <;> norm_num,
+       2, fun _ => 2, fun ℓ => by split_ifs <;> decide, 1, 1, 1⟩
+    let k1 (L : ℕ) : BootstrapKeys P1 L 1 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+      ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, fun _ => ⟨fun _ => ⟨0, 0⟩⟩,
+       ⟨fun _ => ⟨0, 0⟩⟩, fun _ => ⟨fun _ => ⟨0, 0⟩⟩⟩
+    let ek1 : SparseEncapKeys 1 0 (P1.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+      ⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+    let d0 : BootstrapDiags 1 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+    let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![0]
+    let ct0 : Ciphertext 2 0 := ⟨0, 0⟩
+    ckksSparseBootstrapResidues (2 ^ 1) 0 0 0 1 0 (sparseEncapKeysResidues ek1)
+        (bootstrapKeysResidues P1 (k1 2) 0) (bootstrapDiagsResidues d0)
+        (chebBSGSLeafCoeffs P1 0 0 1 c0) (ctResidues ct0) =
+      ctResidues (ckksSparseBootstrap (ℓ_out := 1) (r := 0) P1 ek1 (k1 2) d0 c0 ct0) ∧
+    ckksMetaBootstrapResidues (2 ^ 1) 0 0 0 1 0 1 (bootstrapKeysResidues P1 (k1 2) 0)
+        (bootstrapDiagsResidues d0) (chebBSGSLeafCoeffs P1 0 0 1 c0) [] (ctResidues ct0) =
+      ctResidues (ckksMetaBootstrap (ℓ_out := 1) (r := 0) P1 (k1 2) 1 d0 c0 0
+        Fin.elim0 Fin.elim0 Fin.elim0 ct0) ∧
+    ckksArcsinPoly3Residues (2 ^ 1) 1 (leveledKeysResidues P1 (k1 4).rlk 0)
+        (round (P1.Δ 3 * (1 / 6))) (ctResidues (0 : Ciphertext 2 (P1.q 3))) =
+      ctResidues (ckksArcsinPoly3 P1 (k1 4).rlk 1 0) ∧
+    ckksArcsinPoly5Residues (2 ^ 1) 1 (leveledKeysResidues P1 (k1 5).rlk 0)
+        (round (P1.Δ 3 * (1 / 6))) (round (P1.Δ 4 * (3 / 40)))
+        (ctResidues (0 : Ciphertext 2 (P1.q 4))) = ctResidues (ckksArcsinPoly5 P1 (k1 5).rlk 1 0) ∧
+    ckksArcsinBootstrap3Residues (2 ^ 1) 0 0 0 1 0 (bootstrapKeysResidues P1 (k1 4) 0)
+        (bootstrapDiagsResidues d0) (chebBSGSLeafCoeffs P1 0 0 3 c0)
+        (round (P1.Δ 3 * (1 / 6))) (ctResidues ct0) =
+      ctResidues (ckksArcsinBootstrap3 (ℓ_out := 1) (r := 0) P1 (k1 4) d0 c0 ct0) ∧
+    ckksArcsinBootstrap5Residues (2 ^ 1) 0 0 0 1 0 (bootstrapKeysResidues P1 (k1 5) 0)
+        (bootstrapDiagsResidues d0) (chebBSGSLeafCoeffs P1 0 0 4 c0)
+        (round (P1.Δ 3 * (1 / 6))) (round (P1.Δ 4 * (3 / 40))) (ctResidues ct0) =
+      ctResidues (ckksArcsinBootstrap5 (ℓ_out := 1) (r := 0) P1 (k1 5) d0 c0 ct0) := by
+  intro P1 k1 ek1 d0 c0 ct0
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simpa only [Nat.add_zero] using
+      ckksSparseBootstrapResidues_eq (ℓ_out := 1) (r := 0) (top := 0) P1 ek1 (k1 2)
+        (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) d0 c0 ct0
+  · simpa only [Nat.add_zero, List.ofFn_zero] using
+      ckksMetaBootstrapResidues_eq (ℓ_out := 1) (r := 0) (top := 0) P1 (k1 2) d0 c0 0
+        Fin.elim0 Fin.elim0 Fin.elim0 (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) ct0
+  · exact ckksArcsinPoly3Residues_eq (top := 0) P1 (k1 4).rlk (fun h => absurd rfl h) 0
+  · exact ckksArcsinPoly5Residues_eq (top := 0) P1 (k1 5).rlk (fun h => absurd rfl h) 0
+  · simpa only [Nat.add_zero] using
+      ckksArcsinBootstrap3Residues_eq (ℓ_out := 1) (r := 0) (top := 0) P1 (k1 4)
+        (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) d0 c0 ct0
+  · simpa only [Nat.add_zero] using
+      ckksArcsinBootstrap5Residues_eq (ℓ_out := 1) (r := 0) (top := 0) P1 (k1 5)
+        (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) d0 c0 ct0
+
+private def witD1 : BootstrapDiags 1 :=
+  ⟨fun _ _ => Negacyclic.ofCoeffs ![1, 0], fun _ _ => Negacyclic.ofCoeffs ![1, 0]⟩
+
+private theorem witK0_ksk_eq {m L : ℕ} (P : LeveledParams m) :
+    let z := List.replicate 2 (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0)
+    kskFamilyResidues (witK0 P L).rotS2c = List.replicate (2 ^ m / 2) z ∧
+    kskFamilyResidues (witK0 P L).rotC2s = List.replicate (2 ^ m / 2) z ∧
+    kskResidues (witK0 P L).ckC2s = z := by
+  have hv : ∀ q : ℕ, @ZMod.val q 0 = 0 := fun q => by cases q <;> rfl
+  refine ⟨?_, ?_, ?_⟩ <;> simp [kskFamilyResidues, kskResidues, ctResidues, polyResidues, witK0, hv]
+
+private theorem witD_fields {m : ℕ} (d : BootstrapDiags m) (a b c e : List (List ℤ))
+    (h : bootstrapDiagsResidues d = ⟨a, b, c, e⟩) :
+    (List.ofFn fun j => List.ofFn (d.diagC2s false j).coeffs) = a ∧
+    (List.ofFn fun j => List.ofFn (d.diagC2s true j).coeffs) = b ∧
+    (List.ofFn fun j => List.ofFn (d.diagS2c false j).coeffs) = c ∧
+    (List.ofFn fun j => List.ofFn (d.diagS2c true j).coeffs) = e :=
+  ⟨congrArg CKKSBootstrapDiagsResidues.c2sLo h, congrArg CKKSBootstrapDiagsResidues.c2sHi h,
+   congrArg CKKSBootstrapDiagsResidues.s2cLo h, congrArg CKKSBootstrapDiagsResidues.s2cHi h⟩
+
+private theorem witP4_lev (P : LeveledParams 1) (L n : ℕ) :
+    leveledKeysResidues P (witK0 P L).rlk n = (bootstrapKeysResidues P (witK0 P L) n).leveled := rfl
+
+private theorem witP4_aux (P : LeveledParams 1) (hP : IsP4 P) :
+    bootstrapDiagsResidues witD1 = ⟨[[1, 0]], [[1, 0]], [[1, 0]], [[1, 0]]⟩ ∧
+    (∀ j, chebBSGSLeafCoeffs P 0 0 j (![1 / 2] : Fin (2 ^ (0 + 0)) → ℝ) = [[1]]) ∧
+    (∀ j, chebBSGSLeafCoeffs P 1 0 j (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) = [[0, 2]]) ∧
+    round (P.Δ 2 * (1 / 6)) = 0 ∧ round (P.Δ 3 * (3 / 40)) = 0 := by
+  have hΔ := hP.2.1
+  have hl0 (j : ℕ) : chebBSGSLeafCoeffs P 0 0 j (![1 / 2] : Fin (2 ^ (0 + 0)) → ℝ) = [[1]] := by
+    simp only [chebBSGSLeafCoeffs, hΔ, List.ofFn_succ, List.ofFn_zero]
+    norm_num
+  have hl1 (j : ℕ) : chebBSGSLeafCoeffs P 1 0 j (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) = [[0, 2]] := by
+    simp only [chebBSGSLeafCoeffs, hΔ, List.ofFn_succ, List.ofFn_zero]
+    norm_num
+  exact ⟨by simp [bootstrapDiagsResidues, witD1, List.ofFn_succ, List.ofFn_zero], hl0, hl1,
+    by
+      rw [hΔ]
+      norm_num,
+    by
+      rw [hΔ]
+      norm_num⟩
+
+-- Concrete `htop` guard separations (`top = L_top - 1`) for Sparse, MetaStep, and ArcsinPoly{3,5}.
+private example :
+    ∃ P : LeveledParams 1, let ek : SparseEncapKeys 1 17 (P.q 1) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+        ⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+      let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![1 / 2]
+      let ct17 : Ciphertext 2 17 := ⟨0, Negacyclic.ofCoeffs ![1, 0]⟩
+      let ct2 : Ciphertext 2 (P.q 2) := ⟨0, Negacyclic.ofCoeffs ![1, 0]⟩
+      let ct3 : Ciphertext 2 (P.q 3) := ⟨0, Negacyclic.ofCoeffs ![1, 0]⟩
+      ckksSparseBootstrapResidues 2 0 0 0 0 17 (sparseEncapKeysResidues ek)
+          (bootstrapKeysResidues P (witK0 P 1) 0) (bootstrapDiagsResidues witD1)
+          (chebBSGSLeafCoeffs P 0 0 0 c0) (ctResidues ct17) ≠
+        ctResidues (ckksSparseBootstrap (ℓ_out := 0) (r := 0) P ek (witK0 P 1) witD1 c0 ct17) ∧
+      ckksMetaBootstrapStepResidues 2 0 0 0 0 17 1 0 (bootstrapKeysResidues P (witK0 P 1) 0)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 0 0 0 c0) (ctResidues ct17)
+          ([0, 0], [0, 0]) ≠
+        ctResidues (ckksMetaBootstrapStep (ℓ_out := 0) (r := 0) P (witK0 P 1) witD1 c0 1 0 ct17 0) ∧
+      ckksArcsinPoly3Residues 2 0 (leveledKeysResidues P (witK0 P 2).rlk 1)
+          (round (P.Δ 2 * (1 / 6))) (ctResidues ct2) ≠
+        ctResidues (ckksArcsinPoly3 P (witK0 P 2).rlk 0 ct2) ∧
+      ckksArcsinPoly5Residues 2 0 (leveledKeysResidues P (witK0 P 3).rlk 2)
+          (round (P.Δ 2 * (1 / 6))) (round (P.Δ 3 * (3 / 40))) (ctResidues ct3) ≠
+        ctResidues (ckksArcsinPoly5 P (witK0 P 3).rlk 0 ct3) := by
+  obtain ⟨P, hP⟩ := witP4_exists
+  obtain ⟨hdd, hl, _, hc16, hc340⟩ := witP4_aux P hP
+  refine ⟨P, ?_⟩
+  intro ek c0 ct17 ct2 ct3
+  have hct_e1 (q : ℕ) (hq : 1 < q) :
+      ctResidues (⟨0, Negacyclic.ofCoeffs ![1, 0]⟩ : Ciphertext 2 q) = ([0, 0], [1, 0]) := by
+    have : Fact (1 < q) := ⟨hq⟩
+    simp [ctResidues, polyResidues, List.ofFn_succ, List.ofFn_zero, ZMod.val_one]
+  have hek_z : sparseEncapKeysResidues ek = ⟨2, 2, [([0, 0], [0, 0]), ([0, 0], [0, 0])],
+      2, 2, [([0, 0], [0, 0]), ([0, 0], [0, 0])]⟩ := by
+    simp [sparseEncapKeysResidues, kskResidues, ctResidues, polyResidues, ek]
+  have h17 : 1 < 17 := by decide
+  have hqP (k : ℕ) : 1 < P.q k := by
+    rw [hP.1]
+    exact Nat.one_lt_pow (by omega) (by decide)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [← ckksSparseBootstrapResidues_eq (ℓ_out := 0) (r := 0) (top := 1) P ek (witK0 P 1)
+      (fun _ _ _ => by decide) (fun _ _ => le_rfl) witD1 c0 ct17,
+      hek_z, witP4_keys_eq P hP 1 0, witP4_keys_eq P hP 1 1, hdd, hl, hct_e1 17 h17]
+    decide +kernel
+  · have h0 : ctResidues (0 : Ciphertext 2 (P.q 0)) = ([0, 0], [0, 0]) := by simp [ctResidues_zero]
+    rw [← h0, ← ckksMetaBootstrapStepResidues_eq (ℓ_out := 0) (r := 0) (top := 1) P (witK0 P 1)
+        (fun _ _ hM _ => absurd rfl hM) (fun _ _ => le_rfl) witD1 c0 ct17 0,
+      witP4_keys_eq P hP 1 0, witP4_keys_eq P hP 1 1, hdd, hl, hct_e1 17 h17, h0]
+    decide +kernel
+  · rw [← ckksArcsinPoly3Residues_eq (top := 2) P (witK0 P 2).rlk (fun _ => le_rfl) ct2,
+      witP4_lev P 2 1, witP4_lev P 2 2, witP4_keys_eq P hP 2 1, witP4_keys_eq P hP 2 2, hc16,
+      hct_e1 (P.q 2) (hqP 2)]
+    decide +kernel
+  · rw [← ckksArcsinPoly5Residues_eq (top := 3) P (witK0 P 3).rlk (fun _ => le_rfl) ct3,
+      witP4_lev P 3 2, witP4_lev P 3 3, witP4_keys_eq P hP 3 2, witP4_keys_eq P hP 3 3, hc16,
+      hc340, hct_e1 (P.q 3) (hqP 3)]
+    decide +kernel
+
+-- Concrete `htop` (`top = L_top - 1`) guard separations for Meta, Arcsin3, and Arcsin5.
+private example :
+    ∃ P : LeveledParams 1, let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![1 / 2]
+      let ct17 : Ciphertext 2 17 := ⟨0, Negacyclic.ofCoeffs ![1, 0]⟩
+      ckksMetaBootstrapResidues 2 0 0 0 0 17 1 (bootstrapKeysResidues P (witK0 P 1) 0)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 0 0 0 c0) [] (ctResidues ct17) ≠
+        ctResidues (ckksMetaBootstrap (ℓ_out := 0) (r := 0) P (witK0 P 1) 1 witD1 c0 0
+          Fin.elim0 Fin.elim0 Fin.elim0 ct17) ∧
+      ckksArcsinBootstrap3Residues 2 0 0 0 0 17 (bootstrapKeysResidues P (witK0 P 3) 2)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 0 0 2 c0)
+          (round (P.Δ 2 * (1 / 6))) (ctResidues ct17) ≠
+        ctResidues (ckksArcsinBootstrap3 (ℓ_out := 0) (r := 0) P (witK0 P 3) witD1 c0 ct17) ∧
+      ckksArcsinBootstrap5Residues 2 0 0 0 0 17 (bootstrapKeysResidues P (witK0 P 4) 3)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 0 0 3 c0)
+          (round (P.Δ 2 * (1 / 6))) (round (P.Δ 3 * (3 / 40))) (ctResidues ct17) ≠
+        ctResidues (ckksArcsinBootstrap5 (ℓ_out := 0) (r := 0) P (witK0 P 4) witD1 c0 ct17) := by
+  obtain ⟨P, hP⟩ := witP4_exists
+  obtain ⟨hdd, hl, _, hc16, hc340⟩ := witP4_aux P hP
+  refine ⟨P, ?_⟩
+  intro c0 ct17
+  refine ⟨?_, ?_, ?_⟩
+  · rw [← ckksMetaBootstrapResidues_eq (ℓ_out := 0) (r := 0) (top := 1) P (witK0 P 1) witD1
+      c0 0 Fin.elim0 Fin.elim0 Fin.elim0 (fun _ _ _ => by decide) (fun _ _ => le_rfl) ct17,
+      witP4_keys_eq P hP 1 0, witP4_keys_eq P hP 1 1, hdd, hl, List.ofFn_zero,
+      show ctResidues ct17 = ([0, 0], [1, 0]) by decide]
+    decide +kernel
+  · rw [← ckksArcsinBootstrap3Residues_eq (ℓ_out := 0) (r := 0) (top := 3) P (witK0 P 3)
+      (fun _ _ _ => by decide) (fun _ _ => le_rfl) witD1 c0 ct17,
+      witP4_keys_eq P hP 3 2, witP4_keys_eq P hP 3 3, hdd, hl, hc16,
+      show ctResidues ct17 = ([0, 0], [1, 0]) by decide]
+    decide +kernel
+  · rw [← ckksArcsinBootstrap5Residues_eq (ℓ_out := 0) (r := 0) (top := 4) P (witK0 P 4)
+      (fun _ _ _ => by decide) (fun _ _ => le_rfl) witD1 c0 ct17,
+      witP4_keys_eq P hP 4 3, witP4_keys_eq P hP 4 4, hdd, hl, hc16, hc340,
+      show ctResidues ct17 = ([0, 0], [1, 0]) by decide]
+    decide +kernel
+
+-- Concrete `hq₀` (`q₀ = 0, 2 < P.q L_top`) guard separations for Meta, Arcsin3, and Arcsin5.
+private example :
+    ∃ P : LeveledParams 1, let c1 : Fin (2 ^ (1 + 0)) → ℝ := ![0, 1]
+      let ctN : Ciphertext 2 0 := ⟨0, Negacyclic.ofCoeffs ![-1, 0]⟩
+      ckksMetaBootstrapResidues 2 1 0 0 0 0 1 (bootstrapKeysResidues P (witK0 P 2) 2)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 1 0 0 c1) [] (ctResidues ctN) ≠
+        ctResidues (ckksMetaBootstrap (ℓ_out := 0) (r := 0) P (witK0 P 2) 1 witD1 c1 0
+          Fin.elim0 Fin.elim0 Fin.elim0 ctN) ∧
+      ckksArcsinBootstrap3Residues 2 1 0 0 0 0 (bootstrapKeysResidues P (witK0 P 4) 4)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 1 0 2 c1)
+          (round (P.Δ 2 * (1 / 6))) (ctResidues ctN) ≠
+        ctResidues (ckksArcsinBootstrap3 (ℓ_out := 0) (r := 0) P (witK0 P 4) witD1 c1 ctN) ∧
+      ckksArcsinBootstrap5Residues 2 1 0 0 0 0 (bootstrapKeysResidues P (witK0 P 5) 5)
+          (bootstrapDiagsResidues witD1) (chebBSGSLeafCoeffs P 1 0 3 c1)
+          (round (P.Δ 2 * (1 / 6))) (round (P.Δ 3 * (3 / 40))) (ctResidues ctN) ≠
+        ctResidues (ckksArcsinBootstrap5 (ℓ_out := 0) (r := 0) P (witK0 P 5) witD1 c1 ctN) := by
+  obtain ⟨P, hP⟩ := witP4_exists
+  obtain ⟨hdd, _, hl1, hc16, hc340⟩ := witP4_aux P hP
+  refine ⟨P, ?_⟩
+  intro c1 ctN
+  have hmr (k m : ℕ) (hm : ZMod.val ((-1 : ℤ) : ZMod (2 ^ (4 + k))) = m) :
+      ctResidues (modRaise 0 (P.q k) ctN) = ([0, 0], [m, 0]) := by
+    have : NeZero (P.q k) := ⟨(P.q_pos k).ne'⟩
+    change ([ZMod.val ((0 : ZMod 0).valMinAbs : ZMod (P.q k)), ZMod.val ((0 : ZMod 0).valMinAbs :
+      ZMod (P.q k))], [ZMod.val ((-1 : ZMod 0).valMinAbs : ZMod (P.q k)),
+      ZMod.val ((0 : ZMod 0).valMinAbs : ZMod (P.q k))]) = ([0, 0], [m, 0])
+    rw [show (0 : ZMod 0).valMinAbs = 0 from rfl, Int.cast_zero, ZMod.val_zero,
+      show (-1 : ZMod 0).valMinAbs = -1 from rfl, hP.1, hm]
+  have hctN : ctResidues ctN = ([0, 0], [1, 0]) := by simp [ctResidues, polyResidues, ctN, ZMod.val]
+  obtain ⟨hd_lo, hd_hi, hs_lo, hs_hi⟩ := witD_fields witD1 _ _ _ _ hdd
+  refine ⟨?_, ?_, ?_⟩
+  · rw [ckksMetaBootstrap, ckksBootstrap_eq_fromRaised,
+      ← ckksBootstrapFromRaisedResidues_eq (ℓ_out := 0) (r := 0) (top := 2) P (witK0 P 2)
+        (fun _ _ => le_rfl) witD1 c1 _, hmr 2 63 (by decide), witP4_keys_eq P hP 2 2, hdd, hl1,
+      hctN]
+    decide +kernel
+  · obtain ⟨kr, kc, kk⟩ := witK0_ksk_eq (L := 4) P
+    rw [ckksArcsinBootstrap3_def, ← slotToCoeffResidues_eq (fun _ => (P.q_pos _).ne')]
+    repeat rw [← ckksArcsinPoly3Residues_eq (ℓ := 0) (top := 4) P (witK0 P 4).rlk
+      (fun _ => by decide)]
+    repeat rw [← ckksEvalModResidues_eq P (witK0 P 4).rlk (fun _ => le_rfl)]
+    repeat rw [← coeffToSlotHalfResidues_eq (fun _ => (P.q_pos _).ne')]
+    rw [hmr 4 255 (by decide), witP4_lev P 4 4, witP4_keys_eq P hP 4 4, kr, kc, kk,
+      show P.q (0 + 2 + 0 + 1 + 0 + 1) = 256 from hP.1 4, show P.q 0 = 16 from hP.1 0, hd_lo,
+      hd_hi, hs_lo, hs_hi, hdd, hl1, show round (P.Δ (0 + 2) * (1 / 6)) = 0 from hc16, hctN]
+    decide +kernel
+  · obtain ⟨kr, kc, kk⟩ := witK0_ksk_eq (L := 5) P
+    rw [ckksArcsinBootstrap5_def, ← slotToCoeffResidues_eq (fun _ => (P.q_pos _).ne')]
+    repeat rw [← ckksArcsinPoly5Residues_eq (ℓ := 0) (top := 5) P (witK0 P 5).rlk
+      (fun _ => by decide)]
+    repeat rw [← ckksEvalModResidues_eq P (witK0 P 5).rlk (fun _ => le_rfl)]
+    repeat rw [← coeffToSlotHalfResidues_eq (fun _ => (P.q_pos _).ne')]
+    rw [hmr 5 511 (by decide), witP4_lev P 5 5, witP4_keys_eq P hP 5 5, kr, kc, kk,
+      show P.q (0 + 3 + 0 + 1 + 0 + 1) = 512 from hP.1 5, show P.q 0 = 16 from hP.1 0, hd_lo,
+      hd_hi, hs_lo, hs_hi, hdd, hl1, show round (P.Δ (0 + 2) * (1 / 6)) = 0 from hc16,
+      show round (P.Δ (0 + 3) * (3 / 40)) = 0 from hc340, hctN]
+    decide +kernel
+
+-- `m = 2` leveled parameters (`P.q L = 2`, `P.q k = 8` for `k < L`) for sharp `hq₀` witnesses.
+private abbrev IsP8 (L : ℕ) (P : LeveledParams 2) : Prop :=
+  (∀ ℓ, P.q ℓ = if ℓ < L then 8 else if ℓ = L then 2 else 4) ∧
+  (∀ ℓ, P.Δ ℓ = if ℓ = L then 1 / 2 else 1) ∧ P.b = 2 ∧ (∀ ℓ, P.ksLen ℓ = 2)
+
+private theorem witP8_exists (L : ℕ) : ∃ P : LeveledParams 2, IsP8 L P :=
+  ⟨⟨fun ℓ => if ℓ < L then 8 else if ℓ = L then 2 else 4, fun _ => by split_ifs <;> decide,
+    fun ℓ => if ℓ = L then 1 / 2 else 1, fun _ => by split_ifs <;> norm_num,
+    fun ℓ => by
+      by_cases h1 : ℓ + 1 < L
+      · simp [show ℓ < L by omega, h1, (show ℓ < L by omega).ne, h1.ne]
+      · by_cases h2 : ℓ + 1 = L
+        · simp [show ℓ < L by omega, h2, (show ℓ < L by omega).ne]
+          norm_num
+        · by_cases h3 : ℓ = L
+          · subst h3
+            simp [show ¬(ℓ + 1 < ℓ) by omega]
+            norm_num
+          · simp [show ¬(ℓ < L) by omega, h3, h1, h2],
+    2, fun _ => 2, fun _ => by split_ifs <;> decide, 1, 1, 1⟩,
+   fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl⟩
+
+private def witD2 : BootstrapDiags 2 := let g (b : Bool) (j : Fin (2 ^ 2 / 2)) : Negacyclic ℤ 4 :=
+    if b = false then
+      if j.val = 0 then Negacyclic.ofCoeffs ![1, 0, 0, 0] else Negacyclic.ofCoeffs ![0, 1, 0, 0]
+    else 0
+  ⟨g, g⟩
+
+private theorem witP8_keys_eq {L : ℕ} (P : LeveledParams 2) (hP : IsP8 L P) :
+    bootstrapKeysResidues P (witK0 P L) L =
+      ⟨⟨List.ofFn fun j : Fin (L + 1) => if j.val < L then 8 else if j.val = L then 2 else 4,
+        List.replicate (L + 1) 1, 2, List.replicate (L + 1) 2,
+        List.replicate (L + 1) [([0, 0, 0, 0], [0, 0, 0, 0]), ([0, 0, 0, 0], [0, 0, 0, 0])]⟩,
+       2, 2, List.replicate 2 [([0, 0, 0, 0], [0, 0, 0, 0]), ([0, 0, 0, 0], [0, 0, 0, 0])],
+       [([0, 0, 0, 0], [0, 0, 0, 0]), ([0, 0, 0, 0], [0, 0, 0, 0])],
+       2, 2, List.replicate 2 [([0, 0, 0, 0], [0, 0, 0, 0]), ([0, 0, 0, 0], [0, 0, 0, 0])]⟩ := by
+  obtain ⟨hQ, hΔ, hb, hks⟩ := hP
+  have hd : (List.ofFn fun j : Fin (L + 1) => round (P.Δ j)) = List.replicate (L + 1) 1 :=
+    List.ext_getElem (by simp) fun i _ _ => by
+      simp only [List.getElem_ofFn, List.getElem_replicate, hΔ]
+      split_ifs <;> norm_num
+  have hksL : (List.ofFn fun j : Fin (L + 1) => P.ksLen j) = List.replicate (L + 1) 2 := by
+    rw [show (List.ofFn fun j : Fin (L + 1) => P.ksLen j) = List.ofFn fun _ : Fin (L + 1) => 2
+      by simp only [hks], List.ofFn_const]
+  have hv : ∀ q : ℕ, @ZMod.val q 0 = 0 := fun q => by cases q <;> rfl
+  simp only [bootstrapKeysResidues, leveledKeysResidues, kskFamilyResidues, kskResidues,
+    ctResidues, polyResidues, witK0, Nat.reducePow,
+    show ∀ q : ℕ, (0 : Negacyclic (ZMod q) 4).coeffs = fun _ => 0 from fun _ => rfl,
+    hd, hksL, List.ofFn_const, List.replicate_succ, List.ofFn_succ, List.ofFn_zero]
+  simp only [hv]
+  simp only [hQ, hb, hks, List.ofFn_const, Fin.val_zero, Fin.val_succ]
+  rfl
+
+private theorem witD2_eq :
+    bootstrapDiagsResidues witD2 = ⟨[[1, 0, 0, 0], [0, 1, 0, 0]], [[0, 0, 0, 0], [0, 0, 0, 0]],
+       [[1, 0, 0, 0], [0, 1, 0, 0]], [[0, 0, 0, 0], [0, 0, 0, 0]]⟩ := by
+  simp [bootstrapDiagsResidues, witD2, List.ofFn_succ, List.ofFn_zero]
+
+private theorem witP8_leaf {L : ℕ} (P : LeveledParams 2) (hP : IsP8 L P) (j : ℕ)
+    (hj : j + 1 ≠ L) : chebBSGSLeafCoeffs P 1 0 j ![0, 1] = [[0, 1]] := by
+  simp only [chebBSGSLeafCoeffs, hP.2.1, hj, ↓reduceIte, List.ofFn_succ, List.ofFn_zero]
+  norm_num
+
+private theorem witP8_ek_exists (P : LeveledParams 2) (hP : IsP8 2 P) :
+    ∃ ek : SparseEncapKeys 2 0 (P.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩, sparseEncapKeysResidues ek =
+        ⟨2, 2, [([0, 0, 0, 0], [0, 1, 0, 0]), ([0, 0, 0, 0], [0, 0, 0, 0])],
+         2, 2, [([0, 0, 0, 0], [0, 0, 0, 0]), ([0, 0, 0, 0], [0, 0, 0, 0])]⟩ ∧
+      ∀ ct : Ciphertext 4 0, (ct = ⟨Negacyclic.ofCoeffs ![1, 0, 0, 0], 0⟩ ∨
+          ct = ⟨0, Negacyclic.ofCoeffs ![0, -1, 0, 0]⟩) →
+        ctResidues (sparseEncapsulate ek ct) = ([0, 0, 0, 0], [0, 1, 0, 0]) := by
+  have hspGen : ∀ (q : ℕ) (_ : q = 2) (ct : Ciphertext 4 0),
+      (ct = ⟨Negacyclic.ofCoeffs ![1, 0, 0, 0], 0⟩ ∨
+        ct = ⟨0, Negacyclic.ofCoeffs ![0, -1, 0, 0]⟩) →
+      ctResidues (sparseEncapsulate
+        (⟨⟨fun i => if i = 0 then ⟨0, Negacyclic.ofCoeffs ![0, 1, 0, 0]⟩ else ⟨0, 0⟩⟩,
+          ⟨fun _ => ⟨0, 0⟩⟩⟩ : SparseEncapKeys 2 0 q ⟨2, 2, 1⟩ ⟨2, 2, 1⟩) ct) =
+        ([0, 0, 0, 0], [0, 1, 0, 0]) := by
+    rintro q rfl ct (rfl | rfl) <;>
+    · rw [sparseEncapsulate, keySwitch]
+      simp only [Nat.reducePow, polyDecomp_zero]
+      decide +kernel
+  refine ⟨⟨⟨fun i => if i = 0 then ⟨0, Negacyclic.ofCoeffs ![0, 1, 0, 0]⟩ else ⟨0, 0⟩⟩,
+    ⟨fun _ => ⟨0, 0⟩⟩⟩, by simp [sparseEncapKeysResidues, kskResidues, ctResidues, polyResidues],
+    hspGen (P.q 2) (by simp [hP.1])⟩
+
+private theorem witP8_step1_ne (P : LeveledParams 2) (hP : IsP8 2 P) :
+    let ctB : Ciphertext 4 0 := ⟨0, Negacyclic.ofCoeffs ![0, 1, 0, 0]⟩
+    ckksMetaBootstrapStepResidues 4 1 0 0 0 0 1 1 (bootstrapKeysResidues P (witK0 P 2) 2)
+        (bootstrapDiagsResidues witD2) (chebBSGSLeafCoeffs P 1 0 0 ![0, 1]) (ctResidues ctB)
+        ([0, 0, 0, 0], [0, 0, 0, 0]) ≠
+      ctResidues (ckksMetaBootstrapStep (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P (witK0 P 2) witD2
+        (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) 1 1 ctB 0) := by
+  intro ctB
+  have hq2 : P.q 2 = 2 := by simp [hP.1]
+  have hq0 : P.q 0 = 8 := by simp [hP.1]
+  have : NeZero (P.q 0) := ⟨(P.q_pos 0).ne'⟩
+  have hsub := ctSubResidues_eq (0 : Ciphertext 4 (P.q 0))
+    (ckksBootstrap (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P (witK0 P 2) witD2
+      (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ)
+      (((1 : ℕ) : ZMod 0) • (modRaise (P.q 0) 0 (0 : Ciphertext 4 (P.q 0)) -
+        ((1 : ℕ) : ZMod 0) • ctB)))
+  rw [ckksMetaBootstrapStep_def, ← hsub, ctResidues_zero, ckksBootstrap_eq_fromRaised,
+    ← ckksBootstrapFromRaisedResidues_eq (b := 1) (s := 0) (ℓ_out := 0) (r := 0) (top := 2) P
+      (witK0 P 2) (fun _ _ => le_rfl) witD2 _ _,
+    show ctResidues (modRaise 0 (P.q 2) (((1 : ℕ) : ZMod 0) •
+      (modRaise (P.q 0) 0 (0 : Ciphertext 4 (P.q 0)) - ((1 : ℕ) : ZMod 0) • ctB))) =
+      ([0, 0, 0, 0], [0, 1, 0, 0]) by
+        rw [hq2, hq0]
+        decide,
+    hq0, witP8_keys_eq P hP, witD2_eq, witP8_leaf P hP 0 (by decide),
+    show ctResidues ctB = ([0, 0, 0, 0], [0, 1, 0, 0]) by decide]
+  decide +kernel
+
+-- Sharp `hq₀` (`P.q L_top = 2, q₀ = 0`) separations for Sparse and MetaStep (`M = 1`).
+private example :
+    ∃ (P : LeveledParams 2) (ek : SparseEncapKeys 2 0 (P.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩),
+      let ctM : Ciphertext 4 0 := ⟨Negacyclic.ofCoeffs ![1, 0, 0, 0], 0⟩
+      let ctB : Ciphertext 4 0 := ⟨0, Negacyclic.ofCoeffs ![0, 1, 0, 0]⟩
+      ckksSparseBootstrapResidues 4 1 0 0 0 0 (sparseEncapKeysResidues ek)
+          (bootstrapKeysResidues P (witK0 P 2) 2) (bootstrapDiagsResidues witD2)
+          (chebBSGSLeafCoeffs P 1 0 0 ![0, 1]) (ctResidues ctM) ≠
+        ctResidues (ckksSparseBootstrap (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P ek (witK0 P 2)
+          witD2 (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) ctM) ∧
+      ckksMetaBootstrapStepResidues 4 1 0 0 0 0 1 1 (bootstrapKeysResidues P (witK0 P 2) 2)
+          (bootstrapDiagsResidues witD2) (chebBSGSLeafCoeffs P 1 0 0 ![0, 1]) (ctResidues ctB)
+          ([0, 0, 0, 0], [0, 0, 0, 0]) ≠
+        ctResidues (ckksMetaBootstrapStep (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P (witK0 P 2)
+          witD2 (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) 1 1 ctB 0) := by
+  obtain ⟨P, hP⟩ := witP8_exists 2
+  obtain ⟨ek, hek, hsp⟩ := witP8_ek_exists P hP
+  refine ⟨P, ek, ?_⟩
+  intro ctM ctB
+  refine ⟨?_, witP8_step1_ne P hP⟩
+  rw [ckksSparseBootstrap_def, ← ckksBootstrapFromRaisedResidues_eq (b := 1) (s := 0) (ℓ_out := 0)
+      (r := 0) (top := 2) P (witK0 P 2) (fun _ _ => le_rfl) witD2 _ _, hsp ctM (Or.inl rfl),
+    hek, witP8_keys_eq P hP, witD2_eq, witP8_leaf P hP 0 (by decide),
+    show ctResidues ctM = ([1, 0, 0, 0], [0, 0, 0, 0]) by decide]
+  decide +kernel
+
+-- Sharp `hq₀` (`P.q L_top = 2, q₀ = 0`) separation for Meta (`t = 1, M 0 = 1`).
+private example :
+    ∃ P : LeveledParams 2, let dZ : BootstrapDiags 2 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+      let ctB : Ciphertext 4 0 := ⟨0, Negacyclic.ofCoeffs ![0, 1, 0, 0]⟩
+      ckksMetaBootstrapResidues 4 1 0 0 0 0 1 (bootstrapKeysResidues P (witK0 P 2) 2)
+          (bootstrapDiagsResidues dZ) (chebBSGSLeafCoeffs P 1 0 0 ![0, 1])
+          [metaStepResidues (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P 1 witD2 ![0, 1]]
+          (ctResidues ctB) ≠
+        ctResidues (ckksMetaBootstrap (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P (witK0 P 2) 1 dZ
+          (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) 1 (fun _ => 1) (fun _ => witD2)
+          (fun _ => (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ)) ctB) := by
+  obtain ⟨P, hP⟩ := witP8_exists 2
+  refine ⟨P, ?_⟩
+  intro dZ ctB
+  have hctB : ctResidues ctB = ([0, 0, 0, 0], [0, 1, 0, 0]) := by decide
+  have hdZ : bootstrapDiagsResidues dZ = ⟨[[0, 0, 0, 0], [0, 0, 0, 0]],
+      [[0, 0, 0, 0], [0, 0, 0, 0]], [[0, 0, 0, 0], [0, 0, 0, 0]],
+      [[0, 0, 0, 0], [0, 0, 0, 0]]⟩ := by
+    simp [bootstrapDiagsResidues, dZ, List.ofFn_succ, List.ofFn_zero]
+  have hres : ctResidues (ckksBootstrap (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P (witK0 P 2) dZ
+      (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) ctB) = ([0, 0, 0, 0], [0, 0, 0, 0]) := by
+    rw [ckksBootstrap_eq_fromRaised, ← ckksBootstrapFromRaisedResidues_eq (b := 1) (s := 0)
+        (ℓ_out := 0) (r := 0) (top := 2) P (witK0 P 2) (fun _ _ => le_rfl) dZ _ _,
+      show ctResidues (modRaise 0 (P.q 2) ctB) = ([0, 0, 0, 0], [0, 1, 0, 0]) by
+        rw [show P.q 2 = 2 by simp [hP.1]]
+        decide,
+      witP8_keys_eq P hP, hdZ, witP8_leaf P hP 0 (by decide)]
+    decide +kernel
+  have : NeZero (P.q 0) := ⟨(P.q_pos 0).ne'⟩
+  have hz (p : Negacyclic (ZMod (P.q 0)) 4) (hp : polyResidues p.coeffs = [0, 0, 0, 0]) : p = 0 :=
+    Negacyclic.ext <| funext fun i => (ZMod.val_eq_zero _).mp <| by
+      have := congrArg (fun l => l.getD i.val 0) hp
+      fin_cases i <;> simpa [polyResidues] using this
+  have h0 : ckksMetaBootstrap (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P (witK0 P 2) 1 dZ
+      (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ) 0 (fun _ => 1) (fun _ => witD2)
+      (fun _ => (![0, 1] : Fin (2 ^ (1 + 0)) → ℝ)) ctB = 0 := by
+    rw [ckksMetaBootstrap]
+    exact Ciphertext.ext (hz _ (congrArg Prod.fst hres)) (hz _ (congrArg Prod.snd hres))
+  rw [ckksMetaBootstrap, h0,
+    show ckksMetaBootstrapResidues 4 1 0 0 0 0 1 (bootstrapKeysResidues P (witK0 P 2) 2)
+      (bootstrapDiagsResidues dZ) (chebBSGSLeafCoeffs P 1 0 0 ![0, 1])
+      [metaStepResidues (b := 1) (s := 0) (ℓ_out := 0) (r := 0) P 1 witD2 ![0, 1]]
+      (ctResidues ctB) =
+      ckksMetaBootstrapStepResidues 4 1 0 0 0 0 1 1 (bootstrapKeysResidues P (witK0 P 2) 2)
+        (bootstrapDiagsResidues witD2) (chebBSGSLeafCoeffs P 1 0 0 ![0, 1]) (ctResidues ctB)
+        ([0, 0, 0, 0], [0, 0, 0, 0]) by
+      rw [ckksMetaBootstrapResidues, metaStepResidues, List.foldl_cons, List.foldl_nil,
+        ckksBootstrapResidues, show (bootstrapKeysResidues P (witK0 P 2) 2).leveled.qs.getD
+          (0 + 1 + 0 + 1) 0 = 2 by
+          rw [witP8_keys_eq P hP]
+          decide,
+        witP8_keys_eq P hP, hdZ, witP8_leaf P hP 0 (by decide), hctB,
+        show ckksBootstrapFromRaisedResidues 4 1 0 0 0 _ _ [[0, 1]]
+          (modRaiseResidues 4 0 2 ([0, 0, 0, 0], [0, 1, 0, 0])) =
+          ([0, 0, 0, 0], [0, 0, 0, 0]) by decide +kernel]]
+  exact witP8_step1_ne P hP
+
+private theorem witP8_phase {L : ℕ} (P : LeveledParams 2) (hP : IsP8 L P) (hL : 0 < L)
+    (x : Ciphertext 4 (P.q 0)) :
+    List.ofFn (centerLiftPoly (x.phase 0)).coeffs = (ctResidues x).2.map (valMinAbsResidue 8) := by
+  have : ∀ (q : ℕ) (_ : q = 8) (y : Ciphertext 4 q), List.ofFn (centerLiftPoly (y.phase 0)).coeffs =
+      (ctResidues y).2.map (valMinAbsResidue 8) := by
+    rintro q rfl y
+    refine List.ext_getElem (by simp [ctResidues, polyResidues]) fun i hi _ => ?_
+    simp only [List.getElem_ofFn, List.getElem_map, Ciphertext.phase, centerLiftPoly, ctResidues,
+      polyResidues, valMinAbsResidue, mul_zero, sub_zero, ZMod.valMinAbs_def_pos]
+    rw [Nat.mod_eq_of_lt (ZMod.val_lt (y.body.coeffs ⟨i, by simpa using hi⟩))]
+    simp
+  exact this _ (by simp [hP.1, hL]) x
+
+private theorem witP8_mr {L : ℕ} (P : LeveledParams 2) (hP : IsP8 L P) :
+    let msgN : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![0, -1, 0, 0]
+    List.ofFn msgN.coeffs = [0, -1, 0, 0] ∧
+    ctResidues (modRaise 0 (P.q L) (encrypt (q := 0) 0 0 msgN 0)) =
+      ([0, 0, 0, 0], [0, 1, 0, 0]) := by
+  refine ⟨by decide, ?_⟩
+  rw [encrypt_eq, show P.q L = 2 by simp [hP.1]]
+  simp only [modRaise, centerLiftPoly, castPoly, ctResidues, polyResidues, mapPoly,
+    List.ofFn_succ, List.ofFn_zero, mul_zero, zero_add, map_zero, add_zero]
+  decide
+
+-- Sharp `hq₀` (`P.q L_top = 2, q₀ = 0`) separations for Sparse/Meta `*DecryptResidues_eq`.
+private example :
+    ∃ (P : LeveledParams 2) (ek : SparseEncapKeys 2 0 (P.q 2) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩),
+      let c1 : Fin (2 ^ (1 + 0)) → ℝ := ![0, 1]
+      let msgN : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![0, -1, 0, 0]
+      let k2 := witK0 P 2
+      ckksSparseBootstrapDecryptResidues 4 1 0 0 0 0 (sparseEncapKeysResidues ek)
+          (bootstrapKeysResidues P k2 2) (bootstrapDiagsResidues witD2)
+          (chebBSGSLeafCoeffs P 1 0 0 c1) [0, 0, 0, 0] [0, 0, 0, 0]
+          (List.ofFn msgN.coeffs) [0, 0, 0, 0] ≠
+        List.ofFn (centerLiftPoly ((ckksSparseBootstrap (ℓ_out := 0) (r := 0) P ek k2
+          witD2 c1 (encrypt (q := 0) 0 0 msgN 0)).phase 0)).coeffs ∧
+      ckksMetaBootstrapDecryptResidues 4 1 0 0 0 0 1 (bootstrapKeysResidues P k2 2)
+          (bootstrapDiagsResidues witD2) (chebBSGSLeafCoeffs P 1 0 0 c1) []
+          [0, 0, 0, 0] [0, 0, 0, 0] (List.ofFn msgN.coeffs) [0, 0, 0, 0] ≠
+        List.ofFn (centerLiftPoly ((ckksMetaBootstrap (ℓ_out := 0) (r := 0) P k2 1 witD2 c1
+          0 Fin.elim0 Fin.elim0 Fin.elim0 (encrypt (q := 0) 0 0 msgN 0)).phase 0)).coeffs := by
+  obtain ⟨P, hP⟩ := witP8_exists 2
+  obtain ⟨ek, hek, hsp⟩ := witP8_ek_exists P hP
+  obtain ⟨hmL, hmr⟩ := witP8_mr P hP
+  refine ⟨P, ek, ?_⟩
+  intro c1 msgN k2
+  refine ⟨?_, ?_⟩
+  · rw [witP8_phase P hP (by decide), ckksSparseBootstrap_def,
+      ← ckksBootstrapFromRaisedResidues_eq (ℓ_out := 0) (r := 0) (top := 2) P k2
+        (fun _ _ => le_rfl) witD2 c1 _, encrypt_eq,
+      show (0 * 0 + castPoly msgN + castPoly 0 : Negacyclic (ZMod 0) 4) = castPoly msgN by simp,
+      show (castPoly msgN : Negacyclic (ZMod 0) 4) = Negacyclic.ofCoeffs ![0, -1, 0, 0] from
+        Negacyclic.ext (funext fun i => by fin_cases i <;> simp [msgN, castPoly, mapPoly]),
+      hsp _ (Or.inr rfl), hek, witP8_keys_eq P hP, witD2_eq,
+      witP8_leaf P hP 0 (by decide), hmL]
+    decide +kernel
+  · rw [witP8_phase P hP (by decide), ckksMetaBootstrap, ckksBootstrap_eq_fromRaised,
+      ← ckksBootstrapFromRaisedResidues_eq (ℓ_out := 0) (r := 0) (top := 2) P k2
+        (fun _ _ => le_rfl) witD2 c1 _, hmr, witP8_keys_eq P hP, witD2_eq,
+      witP8_leaf P hP 0 (by decide), hmL]
+    decide +kernel
+
+-- Sharp `hq₀` (`P.q L_top = 2, q₀ = 0`) separations for Arcsin3/Arcsin5 `*DecryptResidues_eq`.
+private example :
+    ∃ (P4 P5 : LeveledParams 2), let c1 : Fin (2 ^ (1 + 0)) → ℝ := ![0, 1]
+      let msgN : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![0, -1, 0, 0]
+      let (k4, k5) := (witK0 P4 4, witK0 P5 5)
+      ckksArcsinBootstrap3DecryptResidues 4 1 0 0 0 0 (bootstrapKeysResidues P4 k4 4)
+          (bootstrapDiagsResidues witD2) (chebBSGSLeafCoeffs P4 1 0 2 c1)
+          (round (P4.Δ 2 * (1 / 6))) [0, 0, 0, 0] [0, 0, 0, 0]
+          (List.ofFn msgN.coeffs) [0, 0, 0, 0] ≠
+        List.ofFn (centerLiftPoly ((ckksArcsinBootstrap3 (ℓ_out := 0) (r := 0) P4 k4 witD2 c1
+          (encrypt (q := 0) 0 0 msgN 0)).phase 0)).coeffs ∧
+      ckksArcsinBootstrap5DecryptResidues 4 1 0 0 0 0 (bootstrapKeysResidues P5 k5 5)
+          (bootstrapDiagsResidues witD2) (chebBSGSLeafCoeffs P5 1 0 3 c1)
+          (round (P5.Δ 2 * (1 / 6))) (round (P5.Δ 3 * (3 / 40)))
+          [0, 0, 0, 0] [0, 0, 0, 0] (List.ofFn msgN.coeffs) [0, 0, 0, 0] ≠
+        List.ofFn (centerLiftPoly ((ckksArcsinBootstrap5 (ℓ_out := 0) (r := 0) P5 k5 witD2 c1
+          (encrypt (q := 0) 0 0 msgN 0)).phase 0)).coeffs := by
+  obtain ⟨P4, hP4⟩ := witP8_exists 4
+  obtain ⟨P5, hP5⟩ := witP8_exists 5
+  obtain ⟨hmL, hmr4⟩ := witP8_mr P4 hP4
+  obtain ⟨_, hmr5⟩ := witP8_mr P5 hP5
+  have hc16 {L : ℕ} (P : LeveledParams 2) (hP : IsP8 L P) (hL : 2 ≠ L) :
+      round (P.Δ 2 * (1 / 6)) = 0 := by
+    rw [hP.2.1, ite_eq_right hL]
+    norm_num
+  have hc340 : round (P5.Δ 3 * (3 / 40)) = 0 := by
+    rw [hP5.2.1]
+    norm_num
+  obtain ⟨hd_lo, hd_hi, hs_lo, hs_hi⟩ := witD_fields witD2 _ _ _ _ witD2_eq
+  refine ⟨P4, P5, ?_⟩
+  intro c1 msgN
+  dsimp only
+  refine ⟨?_, ?_⟩
+  · obtain ⟨kr, kc, kk⟩ := witK0_ksk_eq (L := 4) P4
+    rw [witP8_phase P4 hP4 (by decide), ckksArcsinBootstrap3_def,
+      ← slotToCoeffResidues_eq (fun _ => (P4.q_pos _).ne')]
+    repeat rw [← ckksArcsinPoly3Residues_eq (ℓ := 0) (top := 4) P4 (witK0 P4 4).rlk
+      (fun _ => by decide)]
+    repeat rw [← ckksEvalModResidues_eq P4 (witK0 P4 4).rlk (fun _ => le_rfl)]
+    repeat rw [← coeffToSlotHalfResidues_eq (fun _ => (P4.q_pos _).ne')]
+    rw [hmr4, show leveledKeysResidues P4 (witK0 P4 4).rlk 4 =
+        (bootstrapKeysResidues P4 (witK0 P4 4) 4).leveled from rfl, witP8_keys_eq P4 hP4, kr, kc,
+      kk, show P4.q (0 + 2 + 0 + 1 + 0 + 1) = 2 by simp [hP4.1], show P4.q 0 = 8 by simp [hP4.1],
+      hd_lo, hd_hi, hs_lo, hs_hi, witD2_eq, witP8_leaf P4 hP4 2 (by decide),
+      show round (P4.Δ (0 + 2) * (1 / 6)) = 0 from hc16 P4 hP4 (by decide), hmL]
+    decide +kernel
+  · obtain ⟨kr, kc, kk⟩ := witK0_ksk_eq (L := 5) P5
+    rw [witP8_phase P5 hP5 (by decide), ckksArcsinBootstrap5_def,
+      ← slotToCoeffResidues_eq (fun _ => (P5.q_pos _).ne')]
+    repeat rw [← ckksArcsinPoly5Residues_eq (ℓ := 0) (top := 5) P5 (witK0 P5 5).rlk
+      (fun _ => by decide)]
+    repeat rw [← ckksEvalModResidues_eq P5 (witK0 P5 5).rlk (fun _ => le_rfl)]
+    repeat rw [← coeffToSlotHalfResidues_eq (fun _ => (P5.q_pos _).ne')]
+    rw [hmr5, show leveledKeysResidues P5 (witK0 P5 5).rlk 5 =
+        (bootstrapKeysResidues P5 (witK0 P5 5) 5).leveled from rfl, witP8_keys_eq P5 hP5, kr, kc,
+      kk, show P5.q (0 + 3 + 0 + 1 + 0 + 1) = 2 by simp [hP5.1], show P5.q 0 = 8 by simp [hP5.1],
+      hd_lo, hd_hi, hs_lo, hs_hi, witD2_eq, witP8_leaf P5 hP5 3 (by decide),
+      show round (P5.Δ (0 + 2) * (1 / 6)) = 0 from hc16 P5 hP5 (by decide),
+      show round (P5.Δ (0 + 3) * (3 / 40)) = 0 from hc340, hmL]
+    decide +kernel
+
+-- Boundary agreements at `Δ = 0, q₀ = 0, top = 0` for all four `decode_*_eq_decrypt` theorems.
+private example :
+    ∃ P : LeveledParams 1, let d0 : BootstrapDiags 1 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+      let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![0]
+      let ekZ : SparseEncapKeys 1 0 (P.q 1) ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+        ⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+      let s1 : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![-1, 0]
+      let a1 : Negacyclic (ZMod 0) 2 := Negacyclic.ofCoeffs ![0, 1]
+      let z2 := List.ofFn (0 : Negacyclic ℤ 2).coeffs
+      let sL := List.ofFn s1.coeffs
+      let aL := polyResidues a1.coeffs
+      let ct0 := encrypt (castPoly s1) a1 0 0
+      decode (pow_ne_zero 1 two_ne_zero) 0 (Negacyclic.ofCoeffs fun i =>
+          (ckksSparseBootstrapDecryptResidues (2 ^ 1) 0 0 0 0 0 (sparseEncapKeysResidues ekZ)
+            (bootstrapKeysResidues P (witK0 P 1) 0) (bootstrapDiagsResidues d0)
+            (chebBSGSLeafCoeffs P 0 0 0 c0) sL aL z2 z2).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) 0 (castPoly s1)
+          (ckksSparseBootstrap (ℓ_out := 0) (r := 0) P ekZ (witK0 P 1) d0 c0 ct0) ∧
+      decode (pow_ne_zero 1 two_ne_zero) 0 (Negacyclic.ofCoeffs fun i =>
+          (ckksMetaBootstrapDecryptResidues (2 ^ 1) 0 0 0 0 0 1
+            (bootstrapKeysResidues P (witK0 P 1) 0) (bootstrapDiagsResidues d0)
+            (chebBSGSLeafCoeffs P 0 0 0 c0) [] sL aL z2 z2).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) 0 (castPoly s1)
+          (ckksMetaBootstrap (ℓ_out := 0) (r := 0) P (witK0 P 1) 1 d0 c0 0
+            Fin.elim0 Fin.elim0 Fin.elim0 ct0) ∧
+      decode (pow_ne_zero 1 two_ne_zero) 0 (Negacyclic.ofCoeffs fun i =>
+          (ckksArcsinBootstrap3DecryptResidues (2 ^ 1) 0 0 0 0 0
+            (bootstrapKeysResidues P (witK0 P 3) 0) (bootstrapDiagsResidues d0)
+            (chebBSGSLeafCoeffs P 0 0 2 c0) (round (P.Δ 2 * (1 / 6))) sL aL z2 z2).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) 0 (castPoly s1)
+          (ckksArcsinBootstrap3 (ℓ_out := 0) (r := 0) P (witK0 P 3) d0 c0 ct0) ∧
+      decode (pow_ne_zero 1 two_ne_zero) 0 (Negacyclic.ofCoeffs fun i =>
+          (ckksArcsinBootstrap5DecryptResidues (2 ^ 1) 0 0 0 0 0
+            (bootstrapKeysResidues P (witK0 P 4) 0) (bootstrapDiagsResidues d0)
+            (chebBSGSLeafCoeffs P 0 0 3 c0) (round (P.Δ 2 * (1 / 6)))
+            (round (P.Δ 3 * (3 / 40))) sL aL z2 z2).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) 0 (castPoly s1)
+          (ckksArcsinBootstrap5 (ℓ_out := 0) (r := 0) P (witK0 P 4) d0 c0 ct0) := by
+  obtain ⟨P, _⟩ := witP4_exists
+  refine ⟨P, ?_⟩
+  intro d0 c0 ekZ s1 a1 z2 sL aL ct0
+  dsimp only [z2, sL, aL, ct0]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simpa only [Nat.add_zero] using decode_ckksSparseBootstrapDecryptResidues_eq_decrypt
+      (ℓ_out := 0) (r := 0) (top := 0) P 0 ekZ (witK0 P 1) (fun _ h => absurd rfl h)
+      (fun _ h => absurd rfl h) d0 c0 s1 a1 0 0
+  · simpa only [Nat.add_zero, List.ofFn_zero] using
+      decode_ckksMetaBootstrapDecryptResidues_eq_decrypt (ℓ_out := 0) (r := 0) (top := 0) P 0
+        (witK0 P 1) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) d0 c0
+        Fin.elim0 Fin.elim0 Fin.elim0 s1 a1 0 0
+  · simpa only [Nat.zero_add, Nat.add_zero] using
+      decode_ckksArcsinBootstrap3DecryptResidues_eq_decrypt (ℓ_out := 0) (r := 0) (top := 0) P 0
+        (witK0 P 3) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) d0 c0 s1 a1 0 0
+  · simpa only [Nat.zero_add, Nat.add_zero] using
+      decode_ckksArcsinBootstrap5DecryptResidues_eq_decrypt (ℓ_out := 0) (r := 0) (top := 0) P 0
+        (witK0 P 4) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) d0 c0 s1 a1 0 0
+
+end BootstrapVariantsNative
 
 end CslibFrontierTests.Crypto.CKKSBootstrapping

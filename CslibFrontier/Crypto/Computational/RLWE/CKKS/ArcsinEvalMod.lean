@@ -65,12 +65,14 @@ No `CslibFrontierResults/` entry is claimed.
   `(q₀ / (2 * π))`-scaled compositions of `arcsinPoly3` / `arcsinPoly5` with `Real.sin (2 * π * x /
   q₀)`.
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly3`, `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly5`: depth-`2`
-  and depth-`3` leveled homomorphic CKKS evaluators for `arcsinPoly3` and `arcsinPoly5`.
+  and depth-`3` leveled homomorphic CKKS evaluators for `arcsinPoly3` and `arcsinPoly5` (with
+  interface unfolding identities `ckksArcsinPoly3_def` and `ckksArcsinPoly5_def`).
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly3Err`, `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly5Err`:
   exposed worst-case canonical-embedding error bounds for `ckksArcsinPoly3` and `ckksArcsinPoly5`.
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap3`, `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap5`:
   composite-`EvalMod` CKKS bootstrapping pipelines inserting `ckksArcsinPoly3` / `ckksArcsinPoly5`
-  before `SlotToCoeff`.
+  before `SlotToCoeff` (with interface unfolding identities `ckksArcsinBootstrap3_def` and
+  `ckksArcsinBootstrap5_def`).
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap3Err`,
   `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap5Err`: exposed end-to-end canonical-embedding error
   bounds for `ckksArcsinBootstrap3` and `ckksArcsinBootstrap5`.
@@ -404,6 +406,17 @@ noncomputable def ckksArcsinPoly3 {m : ℕ} (P : LeveledParams m)
   let ctu := ckksDropLevel P ℓ (ckksDropLevel P (ℓ + 1) ct)
   ctu + ct3
 
+/-- Unfolding identity for `ckksArcsinPoly3`. -/
+theorem ckksArcsinPoly3_def {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 2))) :
+    ckksArcsinPoly3 P rlk ℓ ct =
+      let ct2 := mulRescale P rlk (ℓ + 1) ct ct
+      let ctu6 := ckksLinCombRescale P (ℓ + 1) ![1 / 6] ![ct]
+      let ct3 := mulRescale P rlk ℓ ctu6 ct2
+      let ctu := ckksDropLevel P ℓ (ckksDropLevel P (ℓ + 1) ct)
+      ctu + ct3 := by rw [ckksArcsinPoly3]
+
 /-- Worst-case canonical-embedding error bound for `ckksArcsinPoly3` on `[-1, 1]`-bounded real
 slots from level `ℓ + 2` down to `ℓ`. -/
 @[expose] noncomputable def ckksArcsinPoly3Err {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (E : ℝ) : ℝ :=
@@ -428,6 +441,21 @@ noncomputable def ckksArcsinPoly5 {m : ℕ} (P : LeveledParams m)
   let ctu2 := ckksDropLevel P (ℓ + 1) ctu1
   let ctRest := mulRescale P rlk ℓ ct2_1 (ctu6 + ct3_340)
   ckksDropLevel P ℓ ctu2 + ctRest
+
+/-- Unfolding identity for `ckksArcsinPoly5`. -/
+theorem ckksArcsinPoly5_def {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 3))) :
+    ckksArcsinPoly5 P rlk ℓ ct =
+      let ct2 := mulRescale P rlk (ℓ + 2) ct ct
+      let ctu1 := ckksDropLevel P (ℓ + 2) ct
+      let ctu340 := ckksLinCombRescale P (ℓ + 2) ![3 / 40] ![ct]
+      let ct3_340 := mulRescale P rlk (ℓ + 1) ctu340 ct2
+      let ctu6 := ckksLinCombRescale P (ℓ + 1) ![1 / 6] ![ctu1]
+      let ct2_1 := ckksDropLevel P (ℓ + 1) ct2
+      let ctu2 := ckksDropLevel P (ℓ + 1) ctu1
+      let ctRest := mulRescale P rlk ℓ ct2_1 (ctu6 + ct3_340)
+      ckksDropLevel P ℓ ctu2 + ctRest := by rw [ckksArcsinPoly5]
 
 /-- Worst-case canonical-embedding error bound for `ckksArcsinPoly5` on `[-1, 1]`-bounded real
 slots from level `ℓ + 3` down to `ℓ`. -/
@@ -581,6 +609,23 @@ noncomputable def ckksArcsinBootstrap3 {m b s r ℓ_out q₀ : ℕ} (P : Leveled
     (ckksEvalMod P keys.rlk b s r (ℓ_out + 2) c ctHi)
   slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_as ctHi_as
 
+/-- Unfolding identity for `ckksArcsinBootstrap3`. -/
+theorem ckksArcsinBootstrap3_def {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    (keys : BootstrapKeys P (ℓ_out + 2 + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksArcsinBootstrap3 P keys diags c ct_in =
+      let ct_raised := modRaise q₀ (P.q (ℓ_out + 2 + r + b + s + 1)) ct_in
+      let ctLo := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s false) ct_raised
+      let ctHi := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s true) ct_raised
+      let ctLo_as := ckksArcsinPoly3 P keys.rlk ℓ_out
+        (ckksEvalMod P keys.rlk b s r (ℓ_out + 2) c ctLo)
+      let ctHi_as := ckksArcsinPoly3 P keys.rlk ℓ_out
+        (ckksEvalMod P keys.rlk b s r (ℓ_out + 2) c ctHi)
+      slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true)
+        ctLo_as ctHi_as := by rw [ckksArcsinBootstrap3]
+
 /-- `ckksArcsinBootstrap3` depends on `rlk` only at active levels
 `ℓ_out + 1 ≤ k ≤ ℓ_out + 2 + r + b + s + 1` with `k ≠ ℓ_out + 2 + r + s + 1` (and identical
 `CoeffToSlot` / `SlotToCoeff` keys). -/
@@ -638,6 +683,23 @@ noncomputable def ckksArcsinBootstrap5 {m b s r ℓ_out q₀ : ℕ} (P : Leveled
   let ctHi_as := ckksArcsinPoly5 P keys.rlk ℓ_out
     (ckksEvalMod P keys.rlk b s r (ℓ_out + 3) c ctHi)
   slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_as ctHi_as
+
+/-- Unfolding identity for `ckksArcsinBootstrap5`. -/
+theorem ckksArcsinBootstrap5_def {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    (keys : BootstrapKeys P (ℓ_out + 3 + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksArcsinBootstrap5 P keys diags c ct_in =
+      let ct_raised := modRaise q₀ (P.q (ℓ_out + 3 + r + b + s + 1)) ct_in
+      let ctLo := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s false) ct_raised
+      let ctHi := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s true) ct_raised
+      let ctLo_as := ckksArcsinPoly5 P keys.rlk ℓ_out
+        (ckksEvalMod P keys.rlk b s r (ℓ_out + 3) c ctLo)
+      let ctHi_as := ckksArcsinPoly5 P keys.rlk ℓ_out
+        (ckksEvalMod P keys.rlk b s r (ℓ_out + 3) c ctHi)
+      slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true)
+        ctLo_as ctHi_as := by rw [ckksArcsinBootstrap5]
 
 /-- `ckksArcsinBootstrap5` depends on `rlk` only at active levels
 `ℓ_out + 1 ≤ k ≤ ℓ_out + 3 + r + b + s + 1` with `k ≠ ℓ_out + 3 + r + s + 1` (and identical

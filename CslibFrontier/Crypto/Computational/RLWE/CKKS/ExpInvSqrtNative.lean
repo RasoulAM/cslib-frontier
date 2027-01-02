@@ -110,21 +110,6 @@ private theorem ctBounded_input_mono {d maxLen maxBits : ℕ} (ct : List ℕ × 
   let ⟨hl1, hl2, hb1, hb2⟩ := ctBounded_input_le (d := d) ct hb
   ⟨hl1.trans hm, hl2.trans hm, hb1, hb2⟩
 
-private theorem sub_ctBounded_of_lhs (q maxLen maxBits : ℕ) (a b : List ℕ × List ℕ)
-    (ha : ctBounded maxLen maxBits a) (hqB : (encNat q).length ≤ maxBits) :
-    ctBounded maxLen maxBits (ctSubResidues q a b) :=
-  have h1 xs ys (hb : ∀ r ∈ xs, (encNat r).length ≤ maxBits) :
-      ∀ r ∈ subResidues q xs ys, (encNat r).length ≤ maxBits := fun _ hr => by
-    obtain ⟨⟨x, y⟩, hz, rfl⟩ := List.mem_map.mp hr
-    cases q with
-    | zero => exact (length_encNat_mono (by omega)).trans (hb x (List.of_mem_zip hz).1)
-    | succ _ => exact (length_encNat_mono ((Int.toNat_lt (Int.emod_nonneg _ (by omega))).mpr
-        (Int.emod_lt_of_pos _ (by omega))).le).trans hqB
-  let ⟨hl1, hl2, hb1, hb2⟩ := ha
-  ⟨by simpa [ctSubResidues, subResidues] using (Nat.min_le_left _ _).trans hl1,
-   by simpa [ctSubResidues, subResidues] using (Nat.min_le_left _ _).trans hl2,
-   h1 a.1 b.1 hb1, h1 a.2 b.2 hb2⟩
-
 private theorem ppt_levelSlice {α β : Type} {enc : α ↪ List Bool} (encB : β ↪ List Bool)
     {xs : α → List β} {start len : α → ℕ}
     (hxs : ComputableInPolyTime xs enc (encList encB))
@@ -163,17 +148,6 @@ private theorem ppt_keyFields {α : Type} {enc : α ↪ List Bool}
     ComputableInPolyTime (fun x => (keys x).ksLens) enc (encList encNat) ∧
     ComputableInPolyTime (fun x => (keys x).rlks) enc (encList encKeySwitchKeyResidues) :=
   ⟨by polytime, by polytime, by polytime, by polytime⟩
-
-private theorem ppt_linComb_singleton {α : Type} {enc : α ↪ List Bool}
-    {d qh ql : α → ℕ} {c : α → ℤ} {ct : α → List ℕ × List ℕ}
-    (hd : ComputableInPolyTime d enc encUnary) (hqh : ComputableInPolyTime qh enc encNat)
-    (hql : ComputableInPolyTime ql enc encNat) (hc : ComputableInPolyTime c enc encIntBin)
-    (hct : ComputableInPolyTime ct enc encCtResidues) :
-    ComputableInPolyTime
-      (fun x => ckksLinCombRescaleResidues (d x) (qh x) (ql x) [c x] [ct x])
-      enc encCtResidues :=
-  computableInPolyTime_ckksLinCombRescaleResidues hd hqh hql
-    (hc.cons' (.const [])) (hct.cons' (.const []))
 
 private theorem ppt_pair_ct_enc_le {c₁ c₂ : List ℕ × List ℕ} {maxLen maxBits : ℕ}
     (h₁ : ctBounded maxLen maxBits c₁) (h₂ : ctBounded maxLen maxBits c₂) :
@@ -262,7 +236,7 @@ theorem computableInPolyTime_ckksExpResidues {α : Type} {enc : α ↪ List Bool
   have ⟨hqh, hqm, _, hdm, _⟩ := computableInPolyTime_keysLookup hkeys
     (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + r x + 1) enc encNat)
     (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + r x) enc encNat)
-  have hsc := ppt_linComb_singleton hd hqh hqm hinv hct
+  have hsc := computableInPolyTime_ckksLinCombSingleton hd hqh hqm hinv hct
   have hbase := computableInPolyTime_ctAddResidues hqm hsc
     (computableInPolyTime_ckksScalarResidues hd hqm hdm)
   exact computableInPolyTime_ckksRepeatSquareResidues hd hr hℓ hkeys hbase
@@ -330,7 +304,7 @@ theorem computableInPolyTime_ckksInvResidues {α : Type} {enc : α ↪ List Bool
       (by polytime) (by polytime) (by polytime) (by polytime) (by polytime))
     (fun x st => ctBounded (d x) (maxBits x) st.acc ∧ ctBounded (d x) (maxBits x) st.y)
     (fun x => let ha := ckksScalarResidues_ctBounded (d x) _ _ _ (keys x) le_rfl le_rfl
-      ⟨ha, sub_ctBounded_of_lhs _ _ _ _ _ ha
+      ⟨ha, ctSubResidues_ctBounded_of_lhs _ _ _ _ _ ha
         (keys_qs_getD_le _ _ (Nat.add_le_add_right (Nat.le_add_right _ _) _))⟩)
     (fun x _ _ hm _ => let r := Nat.le_add_right
       let hq := mem_encNat_le_of_keys_qs (List.mem_of_mem_drop (List.mem_of_mem_take
@@ -399,10 +373,11 @@ theorem computableInPolyTime_ckksWilkesStepResidues {α : Type} {enc : α ↪ Li
   have hA := computableInPolyTime_ckksMulRescaleResidues hd hqm hqn hbk hkm hrkm
     (computableInPolyTime_ckksDropLevelResidues hd hqt hqm hdt hA0)
     (computableInPolyTime_ctAddResidues hqm (computableInPolyTime_ckksScalarResidues hd hqm hdm)
-      (ppt_linComb_singleton hd hqt hqm hh hb))
+      (computableInPolyTime_ckksLinCombSingleton hd hqt hqm hh hb))
   have hb' := computableInPolyTime_ckksMulRescaleResidues hd hqm hqn hbk hkm hrkm
     (computableInPolyTime_ckksMulRescaleResidues hd hqt hqm hbk hkt hrkt hb hb)
-    (computableInPolyTime_ctSubResidues hqm (ppt_linComb_singleton hd hqt hqm hq hb)
+    (computableInPolyTime_ctSubResidues hqm
+      (computableInPolyTime_ckksLinCombSingleton hd hqt hqm hq hb)
       (computableInPolyTime_ckksScalarResidues hd hqm h3))
   exact (ComputableInPolyTime.ite' (ComputableInPolyTime.binary_le' hrem (.const 1))
     (hA.prod (hb.prod hrem1)) (hA.prod (hb'.prod hrem1))).of_enc_eq fun x => by

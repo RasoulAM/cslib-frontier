@@ -76,7 +76,8 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.CKKS.ckksMetaBootstrapStep`: single residual-amplified CKKS bootstrapping
-  refinement step using `modRaise (P.q ℓ_out) q₀`.
+  refinement step using `modRaise (P.q ℓ_out) q₀` (with interface unfolding identity
+  `ckksMetaBootstrapStep_def`).
 * `Cslib.Crypto.RLWE.CKKS.ckksMetaBootstrap`: iterated `t`-step META-BTS bootstrapping pipeline.
 * `Cslib.Crypto.RLWE.CKKS.ckksMetaBootstrapErr`: exposed final-step canonical-embedding error
   bound for `ckksMetaBootstrap`.
@@ -135,6 +136,18 @@ noncomputable def ckksMetaBootstrapStep {m b s r ℓ_out q₀ : ℕ} (P : Levele
   let ct_amp := (M : ZMod q₀) • ct_res
   let ct_corr := ckksBootstrap P keys diagsStep cStep ct_amp
   ct_cur - ct_corr
+
+/-- Unfolding identity for `ckksMetaBootstrapStep`. -/
+theorem ckksMetaBootstrapStep_def {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diagsStep : BootstrapDiags m) (cStep : Fin (2 ^ (b + s)) → ℝ)
+    (K M : ℕ) (ct_in : Ciphertext (2 ^ m) q₀)
+    (ct_cur : Ciphertext (2 ^ m) (P.q ℓ_out)) :
+    ckksMetaBootstrapStep P keys diagsStep cStep K M ct_in ct_cur =
+      ct_cur - ckksBootstrap P keys diagsStep cStep
+        ((M : ZMod q₀) • (modRaise (P.q ℓ_out) q₀ ct_cur - (K : ZMod q₀) • ct_in)) :=
+  by rw [ckksMetaBootstrapStep]
 
 /-- Phase and canonical-embedding error bound for one `ckksMetaBootstrapStep`: the `M`
 amplification and `1 / M` bootstrap output scale cancel identically, yielding residual error

@@ -93,14 +93,19 @@ reductions are out of scope.
   `CKKS.BootstrapDiags`.
 * `Cslib.Crypto.RLWE.CKKS.ckksDoubleAngleResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksEvalModResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaisedWithResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaisedResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksBootstrapResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksBootstrapDecryptResidues`: native residue-list realizations of
-  `ckksDoubleAngle`, `ckksEvalMod`, `ckksBootstrapFromRaised`, `ckksBootstrap`, and the
-  end-to-end encrypt–bootstrap–centered-integer-decrypt pipeline.
+  `ckksDoubleAngle`, `ckksEvalMod`, `ckksBootstrapFromRaised` (and its post-`EvalMod`
+  generalization with `k` reserved levels), `ckksBootstrap`, and the end-to-end
+  encrypt–bootstrap–centered-integer-decrypt pipeline.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.bootstrapFromRaised_q1`: collapse lemma at `P.q ℓ_out = 1`.
+  (`slotToCoeff_one_eq`, `slotToCoeff_zero_of_le_one`, and `modRaiseResidues_q1` live in
+  `CslibFrontier/Crypto/Computational/RLWE/CKKS/ModRaiseNative.lean`.)
 * `Cslib.Crypto.RLWE.CKKS.ckksDoubleAngleResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksEvalModResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaisedResidues_eq`,
@@ -114,10 +119,13 @@ reductions are out of scope.
   equivalences and end-to-end error bound chaining to `CKKS.decrypt_ckksBootstrap_error_le`.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDoubleAngleResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEvalModResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksBootstrapFromRaisedWithResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksBootstrapFromRaisedResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksBootstrapResidues`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDecQ0`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksBootstrapDecryptResidues`: uniform `@[fun_prop]`
-  polynomial-time Turing machine certificates (only `d` is unary).
+  polynomial-time Turing machine certificates (only `d` is unary), shared post-`EvalMod`
+  pipeline certificate, and shared `q₀ → q_{ℓ_out}` encrypt–evaluate–decrypt wrapper.
 
 ## References
 
@@ -229,20 +237,28 @@ step count clamped to `min r keys.qs.length` so `r` stays binary. -/
   ckksDoubleAngleResidues d r ℓ_out keys
     (ckksChebBSGSResidues d b s (ℓ_out + r) keys leaves ct)
 
-/-- Native post-raise bootstrapping stages (`CoeffToSlot → EvalMod → SlotToCoeff`) matching
-`CKKS.ckksBootstrapFromRaised`. -/
-@[expose] def ckksBootstrapFromRaisedResidues (d b s r ℓ_out : ℕ)
+/-- Generalized native post-raise bootstrapping stages (`CoeffToSlot → EvalMod → f → SlotToCoeff`)
+with `k` reserved levels above `ℓ_out`. -/
+@[expose] def ckksBootstrapFromRaisedWithResidues (d b s r ℓ_out k : ℕ)
     (keys : CKKSBootstrapKeysResidues) (diags : CKKSBootstrapDiagsResidues)
-    (leaves : List (List ℤ)) (ct_raised : List ℕ × List ℕ) : List ℕ × List ℕ :=
-  let qTop := keys.leveled.qs.getD (ℓ_out + r + b + s + 1) 0
+    (leaves : List (List ℤ)) (f : List ℕ × List ℕ → List ℕ × List ℕ)
+    (ct_raised : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  let qTop := keys.leveled.qs.getD (ℓ_out + k + r + b + s + 1) 0
   let qOut := keys.leveled.qs.getD ℓ_out 0
   let ctLo := coeffToSlotHalfResidues d qTop keys.bC2s keys.ℓC2s keys.rotC2s keys.ckC2s
     diags.c2sLo ct_raised
   let ctHi := coeffToSlotHalfResidues d qTop keys.bC2s keys.ℓC2s keys.rotC2s keys.ckC2s
     diags.c2sHi ct_raised
-  let ctLoEv := ckksEvalModResidues d b s r ℓ_out keys.leveled leaves ctLo
-  let ctHiEv := ckksEvalModResidues d b s r ℓ_out keys.leveled leaves ctHi
+  let ctLoEv := f (ckksEvalModResidues d b s r (ℓ_out + k) keys.leveled leaves ctLo)
+  let ctHiEv := f (ckksEvalModResidues d b s r (ℓ_out + k) keys.leveled leaves ctHi)
   slotToCoeffResidues d qOut keys.bS2c keys.ℓS2c keys.rotS2c diags.s2cLo diags.s2cHi ctLoEv ctHiEv
+
+/-- Native post-raise bootstrapping stages (`CoeffToSlot → EvalMod → SlotToCoeff`) matching
+`CKKS.ckksBootstrapFromRaised`. -/
+@[expose] def ckksBootstrapFromRaisedResidues (d b s r ℓ_out : ℕ)
+    (keys : CKKSBootstrapKeysResidues) (diags : CKKSBootstrapDiagsResidues)
+    (leaves : List (List ℤ)) (ct_raised : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  ckksBootstrapFromRaisedWithResidues d b s r ℓ_out 0 keys diags leaves id ct_raised
 
 /-- Native four-stage CKKS bootstrapping (`ModRaise → CoeffToSlot → EvalMod → SlotToCoeff`)
 matching `CKKS.ckksBootstrap`, binding `ctRaised := modRaiseResidues ...` once. -/
@@ -268,62 +284,22 @@ reducing the signed secret key `s_key` modulo both input modulus `q₀` and outp
 
 /-! ### 2. Exact Semantic Equivalences and Analytic Bridges -/
 
-private theorem ctLenB_diagLinear (d q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
+private theorem ctLen_diagLinear (d q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
     (diag : List (List ℤ)) (ct : List ℕ × List ℕ) :
     ctLen d (ckksDiagLinearResidues d q b ℓ rot diag ct) := by
   simp [ctLen, ckksDiagLinearResidues, ckksSparseDiagLinearResidues]
 
-private theorem ctLenB_coeffToSlotHalf (d q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
+private theorem ctLen_coeffToSlotHalf (d q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
     (ck : List (List ℕ × List ℕ)) (diag : List (List ℤ)) (ct : List ℕ × List ℕ) :
     ctLen d (coeffToSlotHalfResidues d q b ℓ rot ck diag ct) := by
   unfold coeffToSlotHalfResidues
   split_ifs
   · simp [ctLen]
-  · have hu := ctLenB_diagLinear d q b ℓ rot diag ct
+  · have hu := ctLen_diagLinear d q b ℓ rot diag ct
     unfold ctLen
     simp [ctAddResidues, addResidues, conjugateResidues, automorphKeySwitchResidues,
       keySwitchResidues, keySwitchWithResidues, subResidues, padResidues,
       negacyclicInnerResidues, hu.1, hu.2]
-
-private theorem diagLinear_zero_of_le_one (d q b ℓ : ℕ) (hq : q ≤ 1)
-    (rot : List (List (List ℕ × List ℕ))) (diag : List (List ℤ)) :
-    ckksDiagLinearResidues d q b ℓ rot diag (ctZ d) = ctZ d := by
-  have hrep {i : ℕ} : (List.replicate d 0).getD i 0 = 0 := by
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]
-    split_ifs <;> rfl
-  let term (k : ℕ) := ctMulConstResidues d q
-    ((List.range d).map fun j => (((diag.getD k []).getD j 0) % (q : ℤ)).toNat)
-    (automorphKeySwitchResidues d q b ℓ (powMod (2 * d) 5 k) (rot.getD k []) (ctZ d))
-  have hterm (k i : ℕ) : (term k).1.getD i 0 = 0 ∧ (term k).2.getD i 0 = 0 := by
-    rcases (show q = 0 ∨ q = 1 by omega) with rfl | rfl
-    · have hz {x : ℕ} (hx : x ∈ List.replicate d 0) : x = 0 := List.eq_of_mem_replicate hx
-      have hpad := padResidues_eq_replicate_zero d 0 _
-        (galoisAutomorphResidues_zero d 0 (if d = 0 then 0 else powMod (2 * d) 5 k % (2 * d))
-          (List.replicate d 0) fun _ => hz)
-      have hks : automorphKeySwitchResidues d 0 b ℓ (powMod (2 * d) 5 k) (rot.getD k [])
-          (ctZ d) = ctZ d := by
-        dsimp only [automorphKeySwitchResidues, keySwitchResidues, ctZ]
-        exact keySwitchWithResidues_zero_q0 d _ _ _ hpad
-      have hm {c} := (congrArg (·.getD i 0) (negacyclicMulResidues_zero_of_or d 0 c
-        (List.replicate d 0) (Or.inr fun _ h => hz h))).trans hrep
-      exact (congrArg (fun p => p.1.getD i 0 = 0 ∧ p.2.getD i 0 = 0)
-        (congrArg (ctMulConstResidues d 0 _) hks)).mpr ⟨hm, hm⟩
-    · by_cases h : i < d <;> simp [term, ctMulConstResidues, negacyclicMulResidues, h]
-  have hcomp (sel : List ℕ × List ℕ → List ℕ) (hs : ∀ k i, (sel (term k)).getD i 0 = 0) :
-      (List.range d).map (fun i =>
-        (((List.range (d / 2)).map term).map fun t => (sel t).getD i 0).sum % q) =
-      List.replicate d 0 := List.eq_replicate_iff.mpr ⟨by simp, fun _ hx =>
-    (List.mem_map.mp hx).elim fun i ⟨_, he⟩ => he ▸ Nat.zero_mod q ▸ congrArg (· % q)
-      (List.sum_eq_zero fun _ hy => (List.mem_map.mp hy).elim fun _ ⟨ht, he'⟩ =>
-        (List.mem_map.mp ht).elim fun k ⟨_, ht'⟩ => he' ▸ ht' ▸ hs k i)⟩
-  exact Prod.ext (hcomp Prod.fst (hterm · · |>.1)) (hcomp Prod.snd (hterm · · |>.2))
-
-private theorem slotToCoeff_zero_of_le_one (d q b ℓ : ℕ) (hq : q ≤ 1)
-    (rot : List (List (List ℕ × List ℕ))) (dLo dHi : List (List ℤ)) :
-    slotToCoeffResidues d q b ℓ rot dLo dHi (ctZ d) (ctZ d) = ctZ d := by
-  simp only [slotToCoeffResidues, diagLinear_zero_of_le_one d q b ℓ hq, ctZ, ctAddResidues,
-    addResidues]
-  exact Prod.ext (by simp [List.zip_replicate]) (by simp [List.zip_replicate])
 
 private theorem ckksChebDouble_len_q1 (d qh ql b ksL : ℕ) (dl : ℤ)
     (rlk : List (List ℕ × List ℕ)) (ct : List ℕ × List ℕ) :
@@ -464,12 +440,6 @@ theorem ckksEvalModResidues_eq {m b s r ℓ_out top : ℕ} (P : LeveledParams m)
       ckksChebBSGSResidues_eq P rlk (fun _ => htop') c ct,
       ckksDoubleAngleResidues_eq P rlk (fun _ _ => by omega)]
 
-private theorem slotToCoeff_one_eq (q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
-    (dLo dHi : List (List ℤ)) (cLo cHi : List ℕ × List ℕ) :
-    slotToCoeffResidues 1 q b ℓ rot dLo dHi cLo cHi = ([0], [0]) := by
-  simp [slotToCoeffResidues, ckksDiagLinearResidues, ckksSparseDiagLinearResidues, ctAddResidues,
-    addResidues]
-
 private theorem bootstrapFromRaised_m0 {b s r ℓ_out top : ℕ} (P : LeveledParams 0)
     {ksC2s ksS2c : KeySwitchSpec}
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
@@ -484,7 +454,7 @@ private theorem bootstrapFromRaised_m0 {b s r ℓ_out top : ℕ} (P : LeveledPar
   have hn : ckksBootstrapFromRaisedResidues (2 ^ 0) b s r ℓ_out (bootstrapKeysResidues P keys top)
       (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c)
       (ctResidues ct_raised) = ([0], [0]) := by
-    rw [ckksBootstrapFromRaisedResidues]
+    rw [ckksBootstrapFromRaisedResidues, ckksBootstrapFromRaisedWithResidues]
     exact slotToCoeff_one_eq _ _ _ _ _ _ _ _
   refine ⟨hn.trans ?_, hn⟩
   rw [ckksBootstrapFromRaised_def]
@@ -492,7 +462,9 @@ private theorem bootstrapFromRaised_m0 {b s r ℓ_out top : ℕ} (P : LeveledPar
   rw [← slotToCoeffResidues_eq (m := 0) (fun h => absurd rfl h)]
   exact (slotToCoeff_one_eq _ _ _ _ _ _ _ _).symm
 
-private theorem bootstrapFromRaised_q1 {m b s r ℓ_out top : ℕ} (P : LeveledParams m)
+/-- `ckksBootstrapFromRaisedResidues` collapses to all-zero length-`2 ^ m` lists when
+`P.q ℓ_out = 1`. -/
+theorem bootstrapFromRaised_q1 {m b s r ℓ_out top : ℕ} (P : LeveledParams m)
     {ksC2s ksS2c : KeySwitchSpec}
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c) (hq : P.q ℓ_out = 1)
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ) (ct_r : List ℕ × List ℕ) :
@@ -505,11 +477,13 @@ private theorem bootstrapFromRaised_q1 {m b s r ℓ_out top : ℕ} (P : LeveledP
         (chebBSGSLeafCoeffs P b s (ℓ_out + r) c) ct = ctZ (2 ^ m) :=
     (ckksEvalModResidues_len_q1 (2 ^ m) b s r ℓ_out (leveledKeysResidues P keys.rlk top)
       (chebBSGSLeafCoeffs P b s (ℓ_out + r) c) ct h).2 (by simp [leveledKeysResidues]) hk.1 hk.2
-  rw [ckksBootstrapFromRaisedResidues]
-  dsimp only [bootstrapKeysResidues]
-  rw [hev _ (ctLenB_coeffToSlotHalf _ _ _ _ _ _ _ _),
-    hev _ (ctLenB_coeffToSlotHalf _ _ _ _ _ _ _ _)]
-  exact slotToCoeff_zero_of_le_one _ _ _ _ hk.1 _ _ _
+  rw [ckksBootstrapFromRaisedResidues, ckksBootstrapFromRaisedWithResidues]
+  dsimp only [bootstrapKeysResidues, id_eq]
+  rw [show ℓ_out + 0 = ℓ_out from Nat.add_zero ℓ_out,
+    hev _ (ctLen_coeffToSlotHalf _ _ _ _ _ _ _ _),
+    hev _ (ctLen_coeffToSlotHalf _ _ _ _ _ _ _ _)]
+  exact slotToCoeff_zero_of_le_one _ _ _ _ hk.1 _ _ _ _ _
+    (fun _ _ => List.eq_of_mem_replicate) (fun _ _ => List.eq_of_mem_replicate)
 
 /-- `ckksBootstrapFromRaisedResidues` agrees with
 `ctResidues (CKKS.ckksBootstrapFromRaised P keys diags c ct_raised)` for all
@@ -531,9 +505,10 @@ theorem ckksBootstrapFromRaisedResidues_eq {m b s r ℓ_out top : ℕ} (P : Leve
     · rw [ctResidues_q1 P hq]
       exact bootstrapFromRaised_q1 P keys hq diags c _
     · have htop' := htop hm hq
-      rw [ckksBootstrapFromRaisedResidues, ckksBootstrapFromRaised_def]
-      dsimp only [bootstrapKeysResidues, bootstrapDiagsResidues]
-      rw [leveledKeys_qs_getD P keys.rlk htop',
+      rw [ckksBootstrapFromRaisedResidues, ckksBootstrapFromRaisedWithResidues,
+        ckksBootstrapFromRaised_def]
+      dsimp only [bootstrapKeysResidues, bootstrapDiagsResidues, id_eq]
+      rw [show ℓ_out + 0 = ℓ_out from Nat.add_zero ℓ_out, leveledKeys_qs_getD P keys.rlk htop',
         leveledKeys_qs_getD P keys.rlk (by omega : ℓ_out ≤ top),
         coeffToSlotHalfResidues_eq (fun _ => (P.q_pos _).ne'),
         coeffToSlotHalfResidues_eq (fun _ => (P.q_pos _).ne'),
@@ -609,7 +584,8 @@ theorem ckksBootstrapDecryptResidues_eq {m b s r ℓ_out q₀ top : ℕ} (P : Le
       exact Ciphertext.ext (hinj _ (congrArg Prod.fst hct0)) (hinj _ (congrArg Prod.snd hct0))
     rw [ckksBootstrapDecryptResidues]
     dsimp only
-    rw [ckksBootstrapResidues, ckksBootstrapFromRaisedResidues]
+    rw [ckksBootstrapResidues, ckksBootstrapFromRaisedResidues,
+      ckksBootstrapFromRaisedWithResidues]
     dsimp only [Nat.pow_zero]
     rw [slotToCoeff_one_eq, ckksDecryptIntResidues_zero_ct _ _ _ _ (by simp) (by simp), hmk]
     simp [Ciphertext.phase, centerLiftPoly]
@@ -634,15 +610,13 @@ theorem ckksBootstrapDecryptResidues_eq {m b s r ℓ_out q₀ top : ℕ} (P : Le
         intResidues_castPoly (q := P.q ℓ_out) (fun _ => P.q_pos _) s_key]
       by_cases hqTop : P.q (ℓ_out + r + b + s + 1) = 1
       · have hq1 : ctResidues (modRaise q₀ (P.q (ℓ_out + r + b + s + 1))
-            (encrypt (castPoly s_key) a msg e)) = ctZ (2 ^ m) := ctResidues_q1 P hqTop _
+            (encrypt (castPoly s_key) a msg e)) =
+            (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) := ctResidues_q1 P hqTop _
         rw [ckksBootstrapResidues, ckksBootstrap_eq_fromRaised,
           show (bootstrapKeysResidues P keys top).leveled.qs.getD (ℓ_out + r + b + s + 1) 0 = 1
             from (leveledKeys_qs_getD P keys.rlk htop').trans hqTop]
         dsimp only
-        rw [show ∀ l, modRaiseResidues (2 ^ m) q₀ 1 l = ctZ (2 ^ m) from fun _ =>
-            Prod.ext (by simp [modRaiseResidues, padResidues, Function.comp_def])
-              (by simp [modRaiseResidues, padResidues, Function.comp_def]),
-          ← hq1, ckksBootstrapFromRaisedResidues_eq P keys htop diags c _]
+        rw [modRaiseResidues_q1, ← hq1, ckksBootstrapFromRaisedResidues_eq P keys htop diags c _]
         exact ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne') (castPoly s_key) _
       · have hq0' := hq₀ hm hq hqTop
         have : NeZero q₀ := ⟨hq0'⟩
@@ -816,6 +790,53 @@ theorem computableInPolyTime_ckksEvalModResidues {α : Type} {enc : α ↪ List 
       enc encCtResidues := by
   realize_ppt [ckksEvalModResidues]
 
+/-- `ckksBootstrapFromRaisedWithResidues` is computable in uniform polynomial time for any PPT
+post-`EvalMod` map `f`, with unary `d`, binary remaining inputs, and `k` reserved levels. -/
+theorem computableInPolyTime_ckksBootstrapFromRaisedWithResidues {α : Type} {enc : α ↪ List Bool}
+    {d b s r ℓ_out : α → ℕ} {k : ℕ} {keys : α → CKKSBootstrapKeysResidues}
+    {diags : α → CKKSBootstrapDiagsResidues} {leaves : α → List (List ℤ)}
+    {ct_raised : α → List ℕ × List ℕ} {f : α → List ℕ × List ℕ → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hb : ComputableInPolyTime b enc encNat) (hs : ComputableInPolyTime s enc encNat)
+    (hr : ComputableInPolyTime r enc encNat) (hℓ : ComputableInPolyTime ℓ_out enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSBootstrapKeysResidues)
+    (hdiags : ComputableInPolyTime diags enc encCKKSBootstrapDiagsResidues)
+    (hleaves : ComputableInPolyTime leaves enc encIntPolyList)
+    (hct : ComputableInPolyTime ct_raised enc encCtResidues)
+    (hf : ∀ ct, ComputableInPolyTime ct enc encCtResidues →
+      ComputableInPolyTime (fun x => f x (ct x)) enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksBootstrapFromRaisedWithResidues (d x) (b x) (s x) (r x) (ℓ_out x) k
+        (keys x) (diags x) (leaves x) (f x) (ct_raised x))
+      enc encCtResidues := by
+  have hqs : ComputableInPolyTime (fun x => (keys x).leveled.qs) enc (encList encNat) := by polytime
+  have hqTop := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs
+    (by realize_ppt : ComputableInPolyTime
+      (fun x => ℓ_out x + k + r x + b x + s x + 1) enc encNat)
+  have hqOut := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hℓ
+  have hlev : ComputableInPolyTime (fun x => (keys x).leveled) enc encCKKSLeveledKeysResidues := by
+    polytime
+  have hℓk : ComputableInPolyTime (fun x => ℓ_out x + k) enc encNat := by realize_ppt
+  have hc2s (g : α → List (List ℤ)) (hg : ComputableInPolyTime g enc encIntPolyList) :=
+    computableInPolyTime_coeffToSlotHalfResidues hd hqTop
+      (by polytime : ComputableInPolyTime (fun x => (keys x).bC2s) enc encNat)
+      (by polytime : ComputableInPolyTime (fun x => (keys x).ℓC2s) enc encNat)
+      (by polytime : ComputableInPolyTime (fun x => (keys x).rotC2s) enc
+        (encList encKeySwitchKeyResidues))
+      (by polytime : ComputableInPolyTime (fun x => (keys x).ckC2s) enc encKeySwitchKeyResidues)
+      hg hct
+  have hloEv := hf _ (computableInPolyTime_ckksEvalModResidues hd hb hs hr hℓk hlev hleaves
+    (hc2s (fun x => (diags x).c2sLo) (by polytime)))
+  have hhiEv := hf _ (computableInPolyTime_ckksEvalModResidues hd hb hs hr hℓk hlev hleaves
+    (hc2s (fun x => (diags x).c2sHi) (by polytime)))
+  exact computableInPolyTime_slotToCoeffResidues hd hqOut
+    (by polytime : ComputableInPolyTime (fun x => (keys x).bS2c) enc encNat)
+    (by polytime : ComputableInPolyTime (fun x => (keys x).ℓS2c) enc encNat)
+    (by polytime : ComputableInPolyTime (fun x => (keys x).rotS2c) enc
+      (encList encKeySwitchKeyResidues))
+    (by polytime : ComputableInPolyTime (fun x => (diags x).s2cLo) enc encIntPolyList)
+    (by polytime : ComputableInPolyTime (fun x => (diags x).s2cHi) enc encIntPolyList) hloEv hhiEv
+
 /-- `ckksBootstrapFromRaisedResidues` is computable in uniform polynomial time with unary `d` and
 binary `b`, `s`, `r`, `ℓ_out`, `keys`, `diags`, `leaves`, and `ct_raised`. -/
 @[fun_prop]
@@ -833,32 +854,9 @@ theorem computableInPolyTime_ckksBootstrapFromRaisedResidues {α : Type} {enc : 
     ComputableInPolyTime
       (fun x => ckksBootstrapFromRaisedResidues (d x) (b x) (s x) (r x) (ℓ_out x) (keys x)
         (diags x) (leaves x) (ct_raised x))
-      enc encCtResidues := by
-  have hqs : ComputableInPolyTime (fun x => (keys x).leveled.qs) enc (encList encNat) := by polytime
-  have hqTop := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs
-    (by realize_ppt : ComputableInPolyTime (fun x => ℓ_out x + r x + b x + s x + 1) enc encNat)
-  have hqOut := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hℓ
-  have hlev : ComputableInPolyTime (fun x => (keys x).leveled) enc encCKKSLeveledKeysResidues := by
-    polytime
-  have hc2s (g : α → List (List ℤ)) (hg : ComputableInPolyTime g enc encIntPolyList) :=
-    computableInPolyTime_coeffToSlotHalfResidues hd hqTop
-      (by polytime : ComputableInPolyTime (fun x => (keys x).bC2s) enc encNat)
-      (by polytime : ComputableInPolyTime (fun x => (keys x).ℓC2s) enc encNat)
-      (by polytime : ComputableInPolyTime (fun x => (keys x).rotC2s) enc
-        (encList encKeySwitchKeyResidues))
-      (by polytime : ComputableInPolyTime (fun x => (keys x).ckC2s) enc encKeySwitchKeyResidues)
-      hg hct
-  have hloEv := computableInPolyTime_ckksEvalModResidues hd hb hs hr hℓ hlev hleaves
-    (hc2s (fun x => (diags x).c2sLo) (by polytime))
-  have hhiEv := computableInPolyTime_ckksEvalModResidues hd hb hs hr hℓ hlev hleaves
-    (hc2s (fun x => (diags x).c2sHi) (by polytime))
-  exact computableInPolyTime_slotToCoeffResidues hd hqOut
-    (by polytime : ComputableInPolyTime (fun x => (keys x).bS2c) enc encNat)
-    (by polytime : ComputableInPolyTime (fun x => (keys x).ℓS2c) enc encNat)
-    (by polytime : ComputableInPolyTime (fun x => (keys x).rotS2c) enc
-      (encList encKeySwitchKeyResidues))
-    (by polytime : ComputableInPolyTime (fun x => (diags x).s2cLo) enc encIntPolyList)
-    (by polytime : ComputableInPolyTime (fun x => (diags x).s2cHi) enc encIntPolyList) hloEv hhiEv
+      enc encCtResidues :=
+  computableInPolyTime_ckksBootstrapFromRaisedWithResidues (k := 0) (f := fun _ y => y)
+    hd hb hs hr hℓ hkeys hdiags hleaves hct (fun _ h => h)
 
 /-- `ckksBootstrapResidues` is computable in uniform polynomial time with unary `d` and binary
 `b`, `s`, `r`, `ℓ_out`, `q₀`, `keys`, `diags`, `leaves`, and `ct_in`. -/
@@ -885,6 +883,37 @@ theorem computableInPolyTime_ckksBootstrapResidues {α : Type} {enc : α ↪ Lis
   exact computableInPolyTime_ckksBootstrapFromRaisedResidues hd hb hs hr hℓ hkeys hdiags hleaves
     (computableInPolyTime_modRaiseResidues hd hq₀ hqTop hct)
 
+/-- Shared uniform polynomial-time encrypt-at-`q₀`, evaluate, and centered integer decrypt wrapper
+at output level `ℓ_out` (with unary `d` and all other inputs binary). -/
+theorem computableInPolyTime_ckksEncDecQ0 {α : Type} {enc : α ↪ List Bool}
+    {d ℓ q₀ : α → ℕ} {keys : α → CKKSBootstrapKeysResidues}
+    {s_key : α → List ℤ} {a : α → List ℕ} {msg e : α → List ℤ}
+    {f : α → List ℕ × List ℕ → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hq₀ : ComputableInPolyTime q₀ enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSBootstrapKeysResidues)
+    (hskey : ComputableInPolyTime s_key enc (encList encIntBin))
+    (ha : ComputableInPolyTime a enc (encList encNat))
+    (hm : ComputableInPolyTime msg enc (encList encIntBin))
+    (he : ComputableInPolyTime e enc (encList encIntBin))
+    (hf : ∀ ct, ComputableInPolyTime ct enc encCtResidues →
+      ComputableInPolyTime (fun x => f x (ct x)) enc encCtResidues) : ComputableInPolyTime (fun x =>
+      let qOut := (keys x).leveled.qs.getD (ℓ x) 0
+      let sIn := (s_key x).map fun c => (c % (q₀ x : ℤ)).toNat
+      let sOut := (s_key x).map fun c => (c % (qOut : ℤ)).toNat
+      let ctIn := ckksEncryptResidues (d x) (q₀ x) sIn (a x) (msg x) (e x)
+      ckksDecryptIntResidues (d x) qOut sOut (f x ctIn)) enc (encList encIntBin) := by
+  have hqs : ComputableInPolyTime (fun x => (keys x).leveled.qs) enc (encList encNat) := by polytime
+  have hqOut := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hℓ
+  have hsIn := ComputableInPolyTime.mapWith
+    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
+      (hq₀.comp (ComputableInPolyTime.fst enc encIntBin))) ComputableInPolyTime.id' hskey
+  have hsOut := ComputableInPolyTime.mapWith
+    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
+      (hqOut.comp (ComputableInPolyTime.fst enc encIntBin))) ComputableInPolyTime.id' hskey
+  have hctIn := computableInPolyTime_ckksEncryptResidues hd hq₀ hsIn ha hm he
+  exact computableInPolyTime_ckksDecryptIntResidues hd hqOut hsOut (hf _ hctIn)
+
 /-- `ckksBootstrapDecryptResidues` is computable in uniform polynomial time with unary `d` and
 binary `b`, `s`, `r`, `ℓ_out`, `q₀`, `keys`, `diags`, `leaves`, `s_key`, `a`, `msg`, and `e`. -/
 @[fun_prop]
@@ -906,20 +935,9 @@ theorem computableInPolyTime_ckksBootstrapDecryptResidues {α : Type} {enc : α 
     ComputableInPolyTime
       (fun x => ckksBootstrapDecryptResidues (d x) (b x) (s x) (r x) (ℓ_out x) (q₀ x) (keys x)
         (diags x) (leaves x) (s_key x) (a x) (msg x) (e x))
-      enc (encList encIntBin) := by
-  have hqOut := ComputableInPolyTime.listGetD_binary (encA := encNat) 0
-    (by polytime : ComputableInPolyTime (fun x => (keys x).leveled.qs) enc (encList encNat)) hℓ
-  have hsIn := ComputableInPolyTime.mapWith
-    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
-      (hq₀.comp (ComputableInPolyTime.fst enc encIntBin)))
-    ComputableInPolyTime.id' hskey
-  have hsOut := ComputableInPolyTime.mapWith
-    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
-      (hqOut.comp (ComputableInPolyTime.fst enc encIntBin)))
-    ComputableInPolyTime.id' hskey
-  have hctIn := computableInPolyTime_ckksEncryptResidues hd hq₀ hsIn ha hm he
-  exact computableInPolyTime_ckksDecryptIntResidues hd hqOut hsOut
-    (computableInPolyTime_ckksBootstrapResidues hd hb hs hr hℓ hq₀ hkeys hdiags hleaves hctIn)
+      enc (encList encIntBin) :=
+  computableInPolyTime_ckksEncDecQ0 hd hℓ hq₀ hkeys hskey ha hm he fun _ hct =>
+    computableInPolyTime_ckksBootstrapResidues hd hb hs hr hℓ hq₀ hkeys hdiags hleaves hct
 
 /-! ### 4. Concrete Active, Boundary, and Guard-Separation Witnesses -/
 
