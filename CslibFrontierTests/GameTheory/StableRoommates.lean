@@ -22,7 +22,7 @@ Public-surface client tests exercising `CslibFrontier/Algorithms/Lean/StableMatc
 2. **Unique stability (`n = 2`)**: `RoommatesMatching.two` is the unique roommates matching on
    `Fin 2` and is stable on concrete preferences.
 3. **Bipartite vs. non-bipartite separation on `n = 6`**:
-   * Embedding Roth's `3 × 3` market (`MatchingMechanism.rothInstance.toRoommates`) produces a
+   * Embedding the incentive witness (`MatchingMechanism.rothInstance.toRoommates`) produces a
      `6`-agent bipartite roommates instance in which `ofMatching rothProposerOptimal` and
      `ofMatching rothReceiverOptimal` are both stable, while `ofMatching 1` is unstable.
    * By contrast, `exists_not_exists_isStable_of_four_le` produces a `6`-agent non-bipartite
@@ -100,9 +100,10 @@ example : ¬ ∃ μ : RoommatesMatching 4,
 
 /-! ### 3. Bipartite vs. non-bipartite separation on `n = 6` -/
 
-/-- Roth's `3 × 3` two-sided market embedded into a `6`-agent bipartite roommates instance preserves
-stability and instability exactly (`isStable_toRoommates_ofMatching_iff`), contrasting with the
-general `6`-agent nonexistence witness (`exists_not_exists_isStable_of_four_le`). -/
+/-- Embedding the three-by-three incentive witness into a `6`-agent bipartite roommates instance
+preserves stability and instability exactly (`isStable_toRoommates_ofMatching_iff`),
+contrasting with the general `6`-agent nonexistence witness
+(`exists_not_exists_isStable_of_four_le`). -/
 example :
     MatchingMechanism.rothInstance.toRoommates.IsStable
       (RoommatesMatching.ofMatching MatchingMechanism.rothProposerOptimal) ∧

@@ -225,6 +225,10 @@ Combining Myerson's payment identity with virtual valuations and ironing yields 
 revenue-optimal auction and the Bulow–Klemperer theorem in nearby modules under
 `CslibFrontier.GameTheory.Mechanism`.
 
+What changes if preferences are ordinal and payments are forbidden?
+{ref "stable-matching-incentives"}[Stable Matching: Can Both Sides Be Strategy-Proof?]
+compares the sharp size thresholds for complete and incomplete preference lists.
+
 # Selfish Routing and the Price of Anarchy
 %%%
 tag := "selfish-routing"

@@ -20,9 +20,8 @@ Exercises:
   (`rothInstance`) and on an unequal-sided `IncompleteInstance 3 2`, checking both a stable
   matching (`InCore` / `InWeakCore`) and an unstable/non-IR partial matching (blocked by a
   singleton coalition violating IR).
-* **Roth impossibility for all `n ≥ 3` (`Roth1982`, Theorem 3, locator not verified) and sharp
-  `n ≤ 2` boundary**: explicit checks at `n = 2` (positive) and `n = 3, 4, 5` (impossibility), plus
-  fixed dummy pairs in `padInstance`.
+* **Complete-list impossibility for all `n ≥ 3` and sharp `n ≤ 2` boundary**: explicit checks
+  at `n = 2` (positive) and `n = 3, 4, 5` (impossibility), plus fixed dummy pairs in `padInstance`.
 * **Incomplete-list Conway–Knuth distributive lattice**: unequal-sided `3 × 2` market where one
   proposer stays permanently unmatched, checking `propJoin` / `propMeet` `DistribLattice` ordering
   (`⊥ < ⊤`), and exact non-`Nodup` preference lists.

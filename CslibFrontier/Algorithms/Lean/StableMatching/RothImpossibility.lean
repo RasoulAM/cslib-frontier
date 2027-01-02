@@ -10,11 +10,12 @@ module
 public import CslibFrontier.Algorithms.Lean.StableMatching.Incentives
 
 /-!
-# Roth's impossibility theorem for all `n ≥ 3` and the sharp `n ≤ 2` threshold
+# Complete-list incentive impossibility for `n ≥ 3` and the sharp `n ≤ 2` threshold
 
-`CslibFrontier.Algorithms.Lean.StableMatching.Incentives` constructs Roth's `3 × 3` witness market
-`MatchingMechanism.rothInstance` together with its checked stability and manipulation lemmas. This
-module proves **Roth's impossibility theorem** ([Roth1982], Theorem 3, locator not verified) for
+`CslibFrontier.Algorithms.Lean.StableMatching.Incentives` constructs a `3 × 3` witness market
+`MatchingMechanism.rothInstance` and its checked stability and manipulation lemmas, using a
+different preference profile from [Roth1982], Theorem 3 (pp. 622–623). This module proves the
+impossibility of stable, mutually strategy-proof deterministic mechanisms with complete lists for
 **every** `n ≥ 3` by padding `MatchingMechanism.rothInstance` with `n - 3` mutually top-ranked
 dummy pairs (`padInstance`), and complements it with the **sharp positive threshold for `n ≤ 2`**:
 with strict complete preference lists, proposer-proposing deferred acceptance is strategy-proof for
@@ -34,9 +35,8 @@ with strict complete preference lists, proposer-proposing deferred acceptance is
 * `Cslib.Algorithms.Lean.StableMatching.MatchingMechanism.isStable_padInstance_restrict`: the
   restriction of a stable matching of `padInstance hn I` to `{0, 1, 2}` is stable for `I`.
 * `Cslib.Algorithms.Lean.StableMatching.MatchingMechanism.not_isStable_and_strategyProof_of_le`:
-  **Roth's impossibility theorem** ([Roth1982], Theorem 3, locator not verified) for **every**
-  `n ≥ 3`: no stable matching mechanism of size `n` is strategy-proof for both proposers and
-  receivers.
+  for **every** `n ≥ 3`, no stable complete-list matching mechanism of size `n` is strategy-proof
+  for both proposers and receivers.
 * `MatchingMechanism.isReceiverStrategyProof_deferredAcceptance_of_le_two`,
   `MatchingMechanism.isProposerStrategyProof_receiverDeferredAcceptance_of_le_two`:
   sharp converse for complete lists at `n ≤ 2` (both deferred-acceptance mechanisms are mutually
@@ -44,7 +44,7 @@ with strict complete preference lists, proposer-proposing deferred acceptance is
 
 ## References
 
-* [Roth1982] (internal theorem locators not verified against primary PDF)
+* [Roth1982], Theorem 3, pp. 622–623 (complete-list formulation with a separate witness here).
 -/
 
 public section
@@ -204,9 +204,10 @@ private theorem padInstance_updateRecvPref {n : ℕ} (hn : 3 ≤ n) (I : Instanc
       (padInstance hn I).updateRecvPref ⟨r.val, lt_of_lt_of_le r.isLt hn⟩ (extendPerm hn π) :=
   instance_ext rfl (padPref_update hn I.recvPref r π)
 
-/-- **Roth's impossibility theorem** ([Roth1982], Theorem 3, locator not verified) for **every**
-`n ≥ 3`: no stable matching mechanism on `n` proposers and `n` receivers with strict complete lists
-is strategy-proof for both proposers and receivers. -/
+/-- For every `n ≥ 3`, no stable deterministic matching mechanism on `n` proposers and `n`
+receivers with strict complete lists is strategy-proof for both sides. This is a complete-list
+formulation of the impossibility argument in [Roth1982], Theorem 3 (pp. 622–623), with a separate
+witness and a padding argument for each fixed size. -/
 theorem not_isStable_and_strategyProof_of_le {n : ℕ} (hn : 3 ≤ n) (M : MatchingMechanism n) :
     ¬ (M.IsStable ∧ M.IsProposerStrategyProof ∧ M.IsReceiverStrategyProof) := by
   rintro ⟨hs, hp, hr⟩

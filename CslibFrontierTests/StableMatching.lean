@@ -21,7 +21,7 @@ import Mathlib.Data.Fin.VecNotation
 
 Kernel-checked (`decide`, no `native_decide`) boundary and counterexample witnesses across:
 - Complete-list deferred acceptance, proposal-bound tightness, lattice (`propJoin`/`propMeet`),
-  and Roth's strategic-manipulation witnesses
+  and the complete-list strategic-manipulation witnesses
 - Adachi's fixed-point operator, fractional stable matching polytope, many-to-one Rural Hospitals
   tightness, Stable Roommates nonexistence, and TTC pre-trade manipulation
 - Incomplete-list markets: duplicate preference entries, non-IR core violation, truncation
@@ -53,7 +53,7 @@ private def tight : Instance 3 where
   propPref := ![pref ![0, 1, 2], pref ![0, 1, 2], pref ![1, 0, 2]]
   recvPref := ![pref ![2, 0, 1], pref ![0, 1, 2], pref ![0, 1, 2]]
 
--- Boundaries (`n = 0`, `n = 1`), Roth's market, `latin` join/meet, `3^2 - 3 + 1 = 7` tight bound.
+-- Boundaries (`n = 0`, `n = 1`), the incentive witness, `latin` join/meet, tight proposal bound.
 example :
     empty.IsStable empty.deferredAcceptance ∧ empty.proposals = 0 ∧
     single.deferredAcceptance = 1 ∧ single.proposals = 1 ^ 2 - 1 + 1 ∧

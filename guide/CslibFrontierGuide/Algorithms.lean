@@ -5,7 +5,8 @@ Authors: Samuel Schlesinger
 -/
 import VersoManual
 import CslibFrontier.Algorithms.Lean.Query.Sort.Merge.CountBound
-import CslibFrontier.Algorithms.Lean.StableMatching.Blocking
+import CslibFrontier.Algorithms.Lean.StableMatching.Incomplete.Incentives
+import CslibFrontier.Algorithms.Lean.StableMatching.RothImpossibility
 import CslibFrontier.Algorithms.WordRAM.BinarySearch
 
 open Verso.Genre Manual
@@ -31,12 +32,13 @@ models under `CslibFrontier.Algorithms`:
    explicit word width `w`, proving concrete instruction-count and memory-layout bounds without
    ever trusting author-placed cost annotations.
 
-This chapter walks through Gale–Shapley deferred acceptance in the pure layer, then follows binary
-search across all three layers—pure specification, threshold-probe query complexity, and certified
-Word-RAM execution—alongside comparison bounds for merge sort.
+This chapter walks through Gale–Shapley deferred acceptance and its strategic incentives in the
+pure layer, then follows binary search across all three layers—pure specification, threshold-probe
+query complexity, and certified Word-RAM execution—alongside comparison bounds for merge sort.
 
 ```
-import CslibFrontier.Algorithms.Lean.StableMatching.Blocking
+import CslibFrontier.Algorithms.Lean.StableMatching.Incomplete.Incentives
+import CslibFrontier.Algorithms.Lean.StableMatching.RothImpossibility
 import CslibFrontier.Algorithms.Lean.Query.Sort.Merge.CountBound
 import CslibFrontier.Algorithms.WordRAM.BinarySearch
 ```
@@ -118,6 +120,158 @@ Other pure executable families under `Algorithms/Lean` cover Bellman–Ford shor
 maximum flow, depth-first search and strongly connected components, CDCL SAT solving, Knuth–Morris–
 Pratt and Aho–Corasick string search, Chu–Liu–Edmonds minimum arborescences, Gomory–Hu cut trees,
 and approximation algorithms for knapsack, bin packing and maximum cut.
+
+# Stable Matching: Can Both Sides Be Strategy-Proof?
+%%%
+tag := "stable-matching-incentives"
+%%%
+
+With strict complete preference lists, equally many agents on each side and
+no payments, the answer depends on the market size. With at most two agents
+per side, deferred acceptance can be both stable and strategy-proof for
+everyone. With three or more per side, no deterministic matching mechanism
+can guarantee all three properties. Allowing incomplete lists changes the
+threshold again.
+
+Stability concerns the *reported* preferences: no pair would rather match
+with each other than with their assigned partners. Strategy-proofness is
+different: at any profile, holding everyone else's report fixed, an agent
+cannot obtain a strictly better partner (judged by its true preferences)
+by changing its own report. The guarantee is about every possible profile
+and every unilateral misreport, not just truthful play on one instance.
+
+## Roth's impossibility: why three agents per side suffice
+%%%
+tag := "stable-matching-three"
+%%%
+
+Frontier's {name}`Cslib.Algorithms.Lean.StableMatching.MatchingMechanism.rothInstance`
+has exactly two stable matchings. The following lists give each proposer's
+assigned receiver in order `0, 1, 2`:
+
+* `[1, 0, 2]` (the proposer-optimal stable matching).
+* `[1, 2, 0]` (the receiver-optimal stable matching).
+
+These are the only choices available to a stable mechanism at this profile.
+Lean checks the exhaustive characterization, not just that these two work:
+
+```lean
+open Cslib.Algorithms.Lean.StableMatching in
+example (μ : Matching 3) :
+    MatchingMechanism.rothInstance.IsStable μ ↔
+      μ = MatchingMechanism.rothProposerOptimal ∨
+      μ = MatchingMechanism.rothReceiverOptimal :=
+  MatchingMechanism.rothInstance_isStable_iff μ
+```
+
+If the mechanism chooses the first matching, receiver `0` is assigned
+proposer `1`. Its true list (best first) is `[2, 1, 0]`. Reporting
+`[2, 0, 1]` instead forces every stable outcome of the reported market
+to give it a strictly better partner according to that true list.
+If the mechanism chooses the second matching, proposer `1` is assigned
+receiver `2`. Its true list is `[0, 2, 1]`. Reporting `[0, 1, 2]`
+instead forces a strictly better partner. In both cases the gain is from
+true rank one to rank zero. The [witness source][stable-incentives] proves
+the two gain lemmas by finite decision, so changing which stable outcome
+is selected cannot avoid the dilemma. This is a separate concrete witness
+for the two-case argument in [Roth (1982), Theorem 3, pp. 622–623][stable-roth],
+not a transcription of the preference profile printed there.
+
+For a larger market, add mutually first-choice pairs: every stable
+matching must pair each such proposer and receiver together. All the
+original agents rank one another above the new agents, preserving the
+three-by-three problem; a core agent's misreport can do the same. The next
+example covers every market size of at least three, with the mechanism arbitrary:
+
+```lean
+open Cslib.Algorithms.Lean.StableMatching in
+example {n : ℕ} (hn : 3 ≤ n) (M : MatchingMechanism n) :
+    ¬ (M.IsStable ∧ M.IsProposerStrategyProof ∧
+      M.IsReceiverStrategyProof) :=
+  MatchingMechanism.not_isStable_and_strategyProof_of_le hn M
+```
+
+## Why two agents per side are different
+%%%
+tag := "stable-matching-two"
+%%%
+
+For proposer-proposing deferred acceptance a receiver already assigned its
+favorite partner cannot gain. In the two-by-two complete-list case, a
+receiver assigned its second choice has just one alternative report: swap
+its list, ranking the currently assigned proposer first. The old matching
+remains stable for the new report. The other proposer must already have
+its own first choice (otherwise it and the complaining receiver would
+have blocked the old matching). Proposer optimality at the newly reported
+profile keeps that other proposer with its first choice, which fixes the
+whole matching. The receiver therefore still cannot gain.
+
+The [complete-list proof][stable-threshold] also handles sizes zero and one.
+The three guarantees can hold simultaneously at size two:
+
+```lean
+open Cslib.Algorithms.Lean.StableMatching in
+example :
+    (MatchingMechanism.deferredAcceptance (n := 2)).IsStable ∧
+    (MatchingMechanism.deferredAcceptance (n := 2)).IsProposerStrategyProof ∧
+    (MatchingMechanism.deferredAcceptance (n := 2)).IsReceiverStrategyProof :=
+  ⟨MatchingMechanism.isStable_deferredAcceptance,
+   MatchingMechanism.isProposerStrategyProof_deferredAcceptance,
+   MatchingMechanism.isReceiverStrategyProof_deferredAcceptance_of_le_two
+     (by omega)⟩
+```
+
+## What if agents can report incomplete preference lists?
+%%%
+tag := "stable-matching-incomplete"
+%%%
+
+Now a participant can declare a partner unacceptable. Matching need not be
+perfect. Each agent prefers any acceptable partner to staying unmatched,
+and staying unmatched to any unacceptable partner.
+
+Already in Frontier's two-by-two incomplete-list witness, receiver `0`
+can benefit by shortening its report from `[1, 0]` to `[1]`.
+The checked example reads its partner before and after the report and
+compares their ranks on the unchanged profile:
+
+```lean
+open Cslib.Algorithms.Lean.StableMatching in
+example :
+    let I := PartialMatchingMechanism.truncationWitness 2 2
+      (by omega) (by omega)
+    I.deferredAcceptance.symm 0 = some 0 ∧
+    (I.updateRecvPref 0 [1]).deferredAcceptance.symm 0 = some 1 ∧
+    I.recvRank 0 (some 1) < I.recvRank 0 (some 0) := by
+  decide
+```
+
+This example shows a failure of proposer-proposing deferred acceptance.
+The stronger [incomplete-list theorem][stable-incomplete] rules out both-side
+strategy-proofness for *any* stable mechanism when both sides have at least
+two agents:
+
+```lean
+open Cslib.Algorithms.Lean.StableMatching in
+example {m n : ℕ} (hm : 2 ≤ m) (hn : 2 ≤ n)
+    (M : PartialMatchingMechanism m n) :
+    ¬ (M.IsStable ∧ M.IsProposerStrategyProof ∧
+      M.IsReceiverStrategyProof) :=
+  PartialMatchingMechanism.not_isStable_and_strategyProof hm hn M
+```
+
+If either side has at most one agent, deferred acceptance again works for
+both. The theorem uses partial matchings and preference scores that
+distinguish being unmatched from receiving an unacceptable partner.
+
+These are results about deterministically choosing a matching without
+payments, not bounds on the runtime of the algorithm or on coalitional
+manipulation. Compare {ref "mechanism-design"}[Truthful Mechanism Design],
+which allows payments and uses quasilinear utilities.
+The [checked stable-matching tests][stable-tests] and
+[threshold tests][stable-incentive-tests] cover the concrete manipulation
+and both sides of the size threshold. The examples here apply maintained
+theorems or evaluate a maintained witness; the narrative is editorial.
 
 # Pure Bisection and a Step-by-Step Correctness Proof
 %%%
@@ -310,3 +464,10 @@ Kosaraju's strongly connected components, linear-time 2-SAT, Dijkstra's algorith
 Fibonacci heaps, Aho–Corasick multi-pattern matching, Edmonds–Karp and push-relabel maximum flow,
 Hopcroft–Karp bipartite matching, and AKS primality testing—and bridges to Turing-machine
 `ComputableInPolyTime` when needed for complexity-class membership.
+
+[stable-roth]: https://web.stanford.edu/~alroth/papers/1982_MOR_EconomicsOfMatching.pdf#page=6
+[stable-incentives]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Algorithms/Lean/StableMatching/Incentives.lean
+[stable-threshold]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Algorithms/Lean/StableMatching/RothImpossibility.lean
+[stable-incomplete]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Algorithms/Lean/StableMatching/Incomplete/Incentives.lean
+[stable-tests]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/StableMatching.lean
+[stable-incentive-tests]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/StableMatchingIncentivesLattice.lean

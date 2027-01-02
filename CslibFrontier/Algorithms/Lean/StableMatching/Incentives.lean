@@ -19,15 +19,14 @@ its output is always stable for the reported profile, and strategy-proof for the
 misreporting its list, whatever the others report.
 
 Proposer-proposing deferred acceptance is a stable mechanism that is strategy-proof for the
-proposers ([DubinsFreedman1981]; [Roth1982], Theorem 5, locator not verified), and symmetrically
-receiver-proposing deferred acceptance is strategy-proof for the receivers. To support Roth's
-impossibility theorem ([Roth1982], Theorem 3, locator not verified) — proved for every `n ≥ 3`
-alongside the sharp `n ≤ 2` converse in
-`CslibFrontier.Algorithms.Lean.StableMatching.RothImpossibility`
-(`MatchingMechanism.not_isStable_and_strategyProof_of_le`) — this module defines Roth's `3 × 3`
-witness market `MatchingMechanism.rothInstance`, which has exactly two stable matchings: if a
-stable mechanism selects the first, a receiver gains by misreporting, and if it selects the second,
-a proposer gains by misreporting.
+proposers (cf. [DubinsFreedman1981]; [Roth1982], Theorem 5, p. 623), and symmetrically
+receiver-proposing deferred acceptance is strategy-proof for the receivers. For the complete-list
+impossibility result in `CslibFrontier.Algorithms.Lean.StableMatching.RothImpossibility`
+(`MatchingMechanism.not_isStable_and_strategyProof_of_le`), this module defines a `3 × 3` witness
+market `MatchingMechanism.rothInstance`. It follows the two-case argument of [Roth1982], Theorem 3
+(pp. 622–623), with a different preference profile from the printed proof. It has exactly two
+stable matchings: if a stable mechanism selects the first, a receiver gains by misreporting, and
+if it selects the second, a proposer gains by misreporting.
 
 ## Main definitions
 
@@ -35,7 +34,7 @@ a proposer gains by misreporting.
 * `MatchingMechanism.IsStable`, `MatchingMechanism.IsProposerStrategyProof`,
   `MatchingMechanism.IsReceiverStrategyProof`.
 * `MatchingMechanism.deferredAcceptance`, `MatchingMechanism.receiverDeferredAcceptance`.
-* `MatchingMechanism.rothInstance`: Roth's three-by-three witness market.
+* `MatchingMechanism.rothInstance`: a three-by-three witness for the impossibility result.
 
 ## Main results
 
@@ -48,7 +47,7 @@ a proposer gains by misreporting.
 ## References
 
 * [DubinsFreedman1981]
-* [Roth1982] (internal theorem locators not verified against primary PDF)
+* [Roth1982], Theorems 3 and 5, pp. 622–623 (complete-list setting here).
 -/
 
 public section
@@ -96,8 +95,8 @@ theorem isStable_receiverDeferredAcceptance : (receiverDeferredAcceptance (n := 
   intro I
   exact I.isStable_receiverDeferredAcceptance
 
-/-- Deferred acceptance is strategy-proof for the proposers ([DubinsFreedman1981]; [Roth1982],
-Theorem 5, locator not verified). -/
+/-- For complete lists, deferred acceptance is strategy-proof for the proposers
+(cf. [DubinsFreedman1981]; [Roth1982], Theorem 5, p. 623). -/
 theorem isProposerStrategyProof_deferredAcceptance :
     (deferredAcceptance (n := n)).IsProposerStrategyProof :=
   fun I p π => I.propRank_deferredAcceptance_le_updatePropPref p π
@@ -109,10 +108,11 @@ theorem isReceiverStrategyProof_receiverDeferredAcceptance :
   have h := I.swap.propRank_deferredAcceptance_le_updatePropPref r π
   rwa [← Instance.swap_updateRecvPref] at h
 
-/-! ### Roth's `3 × 3` witness market -/
+/-! ### A `3 × 3` witness for the impossibility result -/
 
-/-- Roth's market: three proposers and three receivers with exactly two stable matchings,
-`rothProposerOptimal` and `rothReceiverOptimal`. -/
+/-- A witness for the two-case impossibility argument of [Roth1982], Theorem 3, with a different
+preference profile from the one in the paper. Three proposers and three receivers have exactly
+two stable matchings, `rothProposerOptimal` and `rothReceiverOptimal`. -/
 @[expose] def rothInstance : Instance 3 where
   propPref := ![permOfInjective ![2, 0, 1], permOfInjective ![0, 2, 1], permOfInjective ![2, 0, 1]]
   recvPref := ![permOfInjective ![2, 1, 0], permOfInjective ![2, 1, 0], permOfInjective ![1, 2, 0]]
