@@ -25,9 +25,9 @@ p. 531] for channels on all word schemata (`FullChannel`) and for the messages
   equivalent one (`FullChannel.mem_outputs_of_equiv`, `FullChannel.outputs_eq_of_equiv`), the
   readings agree. Only bi-infinite schemata have equivalent schemata other than themselves.
 * `FullChannel.IsDetecting`, `FullChannel.IsCorrecting` and their versions for `ω`, `-ω` and
-  `ζ`: Definition 4.1 for `η ∈ {*, ω, -ω, ζ}`. Definition 4.1 as printed lists
-  `η ∈ {*, ω, -ω, ≤ω, ≤-ω, ≤ζ}`; `η = ζ` is the evident extension, which the source uses in
-  Proposition 4.1 and Example 4.1(3). Definition 4.1 assumes a P-channel; like
+  `ζ`: Definition 4.1 for `η ∈ {*, ω, -ω, ζ}`. Definition 4.1 lists
+  `η ∈ {*, ω, -ω, ≤ω, ≤-ω, ζ, ≤ζ}`; the bounded index sets are in module
+  ChannelsAnySchemaBoundedCorrecting. Definition 4.1 assumes a P-channel; like
   `Channel.IsCorrecting`, the predicates are stated for any channel, and results list the
   conditions they use.
 

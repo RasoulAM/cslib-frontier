@@ -46,9 +46,8 @@ register_result "channel-all-schemata-proposition-4-1" where
   ]
   review := .recorded
   scope := "Also formalized: Definition 3.1 on all instances, the conditions 𝒫₀, 𝒫₂, 𝒫₃ \
-    (pp. 522–523) and Definition 4.1 for η ∈ {*, ω, −ω, ζ} (p. 531; the printed list is \
-    *, ω, −ω, ≤ω, ≤−ω, ≤ζ, and η = ζ is the evident extension the source uses in \
-    Proposition 4.1 and Example 4.1(3)), using the word schemata, \
+    (pp. 522–523) and Definition 4.1 for η ∈ {*, ω, −ω, ζ} (p. 531, which lists \
+    *, ω, −ω, ≤ω, ≤−ω, ζ, ≤ζ), using the word schemata, \
     instances and concatenation of pp. 516–519 and the η-messages of p. 525. Channel model \
     (modules ChannelsAnySchema and ChannelsAnySchemaCorrecting): \
     AnySchema α is a word schema with index set finite, ω, −ω = {…, −1, 0} or ζ (p. 517), \
@@ -81,5 +80,5 @@ register_result "channel-all-schemata-proposition-4-1" where
     hypotheses of Proposition 4.1 hold together. \
     Not covered: Definition 3.2 (admissible factorizations) and condition 𝒫₁ for left-infinite \
     and bi-infinite schemata, hence Definition 3.3 (P-channels) on all schemata, and Theorem 4.1 \
-    (SID channels are P-channels) beyond 𝓘(X^{≤ω}); the η ∈ {≤ω, ≤−ω, ≤ζ} cases of \
-    Definition 4.1."
+    (SID channels are P-channels) beyond 𝓘(X^{≤ω}). The η ∈ {≤ω, ≤−ω, ≤ζ} cases of \
+    Definition 4.1 are channel-all-schemata-bounded-correcting."
