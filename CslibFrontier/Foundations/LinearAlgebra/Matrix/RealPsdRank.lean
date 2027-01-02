@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.PsdRank
 import CslibFrontier.Foundations.Data.ENat.IInf
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonalOrder
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Realification
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -489,51 +490,6 @@ theorem psdRank_le_realPsdRank {M : Matrix m n ℝ} : psdRank M ≤ realPsdRank 
   le_realPsdRank_iff.mpr fun _ ⟨F⟩ => F.hasPsdFactorization.psdRank_le
 
 scoped grind_pattern psdRank_le_realPsdRank => realPsdRank M
-
-/-- Standard realification `A ↦ [[Re A, -Im A], [Im A, Re A]]` of a complex matrix into a real
-matrix of twice the size. -/
-private def realifyMatrix {q : ℕ} (A : Matrix (Fin q) (Fin q) ℂ) :
-    Matrix (Fin q ⊕ Fin q) (Fin q ⊕ Fin q) ℝ :=
-  Matrix.fromBlocks (A.map Complex.re) (-(A.map Complex.im)) (A.map Complex.im) (A.map Complex.re)
-
-private theorem realifyMatrix_mul {q : ℕ} (A B : Matrix (Fin q) (Fin q) ℂ) :
-    realifyMatrix (A * B) = realifyMatrix A * realifyMatrix B := by
-  dsimp only [realifyMatrix]
-  rw [Matrix.fromBlocks_multiply]
-  ext p r
-  cases p <;> cases r <;>
-    simp only [Matrix.fromBlocks_apply₁₁, Matrix.fromBlocks_apply₁₂, Matrix.fromBlocks_apply₂₁,
-      Matrix.fromBlocks_apply₂₂, Matrix.add_apply, Matrix.neg_apply, Matrix.mul_apply,
-      Matrix.map_apply, Complex.re_sum, Complex.im_sum, Complex.mul_re, Complex.mul_im,
-      Matrix.neg_mul, Matrix.mul_neg, ← Finset.sum_neg_distrib, ← Finset.sum_add_distrib]
-  · exact Finset.sum_congr rfl fun _ _ => by ring
-  · exact Finset.sum_congr rfl fun _ _ => by ring
-  · exact Finset.sum_congr rfl fun _ _ => by ring
-  · exact Finset.sum_congr rfl fun _ _ => by ring
-
-private theorem realifyMatrix_conjTranspose {q : ℕ} (A : Matrix (Fin q) (Fin q) ℂ) :
-    realifyMatrix Aᴴ = (realifyMatrix A)ᵀ := by
-  ext p r
-  cases p <;> cases r <;>
-    simp only [realifyMatrix, Matrix.transpose_apply, Matrix.fromBlocks_apply₁₁,
-      Matrix.fromBlocks_apply₁₂, Matrix.fromBlocks_apply₂₁, Matrix.fromBlocks_apply₂₂,
-      Matrix.map_apply, Matrix.neg_apply, Matrix.conjTranspose_apply, Complex.star_def,
-      Complex.conj_re, Complex.conj_im, neg_neg]
-
-private theorem trace_realifyMatrix {q : ℕ} (A : Matrix (Fin q) (Fin q) ℂ) :
-    (realifyMatrix A).trace = 2 * A.trace.re := by
-  dsimp only [realifyMatrix]
-  rw [Matrix.trace_fromBlocks, Matrix.trace, Matrix.trace, Complex.re_sum]
-  simp only [Matrix.diag_apply, Matrix.map_apply]
-  ring
-
-private theorem posSemidef_realifyMatrix {q : ℕ} {A : Matrix (Fin q) (Fin q) ℂ}
-    (hA : A.PosSemidef) : (realifyMatrix A).PosSemidef := by
-  classical
-  obtain ⟨C, rfl⟩ := CStarAlgebra.nonneg_iff_eq_star_mul_self.mp hA.nonneg
-  rw [Matrix.star_eq_conjTranspose, realifyMatrix_mul, realifyMatrix_conjTranspose]
-  simpa only [Matrix.conjTranspose_eq_transpose_of_trivial] using
-    Matrix.posSemidef_conjTranspose_mul_self (realifyMatrix C)
 
 /-- Realifying a complex PSD factorization of size `q` yields a real symmetric PSD factorization
 of size `2 * q`. -/

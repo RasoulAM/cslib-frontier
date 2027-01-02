@@ -10,6 +10,8 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Probability.DifferentialEntropy.Maximum
 import CslibFrontier.Probability.DifferentialEntropy.MultivariateGaussian
+import CslibFrontier.Probability.Divergence.ComplexGaussian
+import CslibFrontier.Probability.Divergence.ComplexVector
 import CslibFrontier.Probability.Divergence.MultivariateGaussian
 import CslibFrontier.Probability.MutualInformation.GaussianChannel
 import CslibFrontier.Probability.MutualInformation.MultivariateGaussian
@@ -17,6 +19,40 @@ import CslibFrontier.Probability.MutualInformation.MultivariateGaussian
 /-!
 # Gaussian divergence, entropy and mutual information
 -/
+
+register_result "complex-gaussian-divergence" where
+  title := "Divergence of circular complex Gaussians"
+  topic := "probability"
+  original := true
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 2.3, corrected (2.9)",
+      locator := "CUP prepublication 2024-08-16, pp. 23–24 (PDF pp. 48–49)" }
+  ]
+  theorems := [
+    Cslib.Probability.gaussianComplex_eq_withDensity,
+    Cslib.Probability.klDiv_gaussianComplex
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    b2769467803377034719b29edba7eb4017139a73 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25871#independent-source-check)."
+  scope := "For positive variances the mean term has coefficient one, correcting (2.9)."
+
+register_result "complex-gaussian-vector-divergence" where
+  title := "Divergence of circular complex Gaussian vectors"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 2.3, vector formula",
+      locator := "CUP prepublication 2024-08-16, p. 24 (PDF p. 49)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_multivariateGaussianComplex
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    b2769467803377034719b29edba7eb4017139a73 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25871#independent-source-check)."
+  scope := "Positive definite reference covariance. Singular data covariance gives infinite KL."
 
 register_result "real-gaussian-vector-divergence" where
   title := "Divergence of real Gaussian vectors"
