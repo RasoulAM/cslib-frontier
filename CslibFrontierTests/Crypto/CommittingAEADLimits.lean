@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Protocols.AEAD.Committing.AEADLimits
 import CslibFrontier.Crypto.Protocols.AEAD.Committing.AESGCMSIVEfficiency
 import CslibFrontier.Crypto.Protocols.AEAD.Committing.Attacks
 import CslibFrontier.Crypto.Protocols.AEAD.Committing.CTXAndDNDKGCM
+import CslibFrontier.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Tactic.RealizePPT
 
@@ -47,7 +48,10 @@ This test module checks the deliverables of `CslibFrontier.Crypto.Protocols.AEAD
      instantiations of `CTX` and `DNDK-GCM` (`CTXAndDNDKGCM`),
    - Growing-parameter `α = ℕ` instantiations of `isOraclePPTOn_mraeKdfReductionWord` and
      `isOraclePPTOn_mraeSingleNonceHybridWord` alongside exponential-`u` refutations
-     (`AESGCMSIVEfficiency`).
+     (`AESGCMSIVEfficiency`),
+   - Concrete positive and negative non-degeneracy witnesses for `ChaCha20-Poly1305-SIV` `CMT-4`
+     collisions on canonical RFC 8439 `rfc8439ChaChaBlock` and on a non-degenerate weak-key
+     `clampR = 0` block function (`ChaCha20Poly1305SIV`).
 -/
 
 set_option linter.privateModule false
@@ -705,5 +709,158 @@ theorem not_eagerUniformFinFun_two_pow :
       omega
     simp only [encUnary_apply, List.length_replicate] at hle
     omega
+
+/-! ### 7. Non-degenerate `ChaCha20-Poly1305-SIV` `CMT-4` collision witnesses -/
+
+section ChaCha20Poly1305SIVWitnesses
+
+open Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV
+
+private def sampleCcpKey : Key := fun _ => 0
+
+private def sampleCcpNonce : Nonce := fun _ => 0
+
+private def sampleCcpOtherKey : Key := fun i => if i.val = 0 then 1 else 0
+
+/-- Concrete unconditional `CMT-4` collision witness on canonical RFC 8439 `ChaCha20-Poly1305-SIV`
+(`rfc8439ChaChaBlock`, `Poly1305.poly1305Mac`), exercising `exists_cmt4Collision_poly1305` without
+assuming a weak `clampR = 0` Poly1305 subkey. -/
+theorem witness_ccpSiv_rfc8439_cmt4Collision :
+    let ad₁ : List Byte :=
+      (natToFixedBytesLE 16 0).toList ++
+        (Poly1305.clampR (Poly1305.keyR
+          (ccpSivPolyKey rfc8439ChaChaBlock sampleCcpKey sampleCcpNonce))).toList
+    let ad₂ : List Byte :=
+      (natToFixedBytesLE 16 1).toList ++ (natToFixedBytesLE 16 0).toList
+    (ccpSivCipher rfc8439ChaChaBlock Poly1305.poly1305Mac).IsCMT4Collision
+      (fun _ => true) (fun _ => true)
+      ⟨(ccpSivCipher rfc8439ChaChaBlock Poly1305.poly1305Mac).encrypt
+         sampleCcpKey [] ad₁ sampleCcpNonce,
+        ⟨sampleCcpKey, ad₁, sampleCcpNonce⟩, ⟨sampleCcpKey, ad₂, sampleCcpNonce⟩⟩ :=
+  exists_cmt4Collision_poly1305 rfc8439ChaChaBlock sampleCcpKey sampleCcpNonce []
+
+private theorem ccpSivCipher_decrypt_empty_eq_none (block : ChaChaBlockFn) (poly : Poly1305Fn)
+    (k₁ k₂ : Key) (d₁ d₂ : List Byte) (n : Nonce)
+    (htagNe : ccpSivS2V block poly k₁ ⟨n, d₁, []⟩ ≠ ccpSivS2V block poly k₂ ⟨n, d₂, []⟩) :
+    (ccpSivCipher block poly).decrypt k₂
+      ((ccpSivCipher block poly).encrypt k₁ [] d₁ n) d₂ n = none := by
+  rw [Option.eq_none_iff_forall_ne_some]
+  intro m hm
+  rw [decrypt_ccpSivCipher_eq_some_iff_encrypt] at hm
+  have hlen := congrArg (fun p : Tag × List Byte => p.2.length) hm
+  simp only [length_ccpSivCipher_encrypt, List.length_nil] at hlen
+  obtain rfl : m = [] := List.eq_nil_of_length_eq_zero hlen
+  exact htagNe (congrArg Prod.fst hm).symm
+
+/-- Non-degeneracy witness paired with `witness_ccpSiv_rfc8439_cmt4Collision`: at the same key and
+nonce, canonical RFC 8439 ChaCha20 derives a nonzero clamped Poly1305 `r` key and
+`ccpSivCipher rfc8439ChaChaBlock Poly1305.poly1305Mac` rejects substituting AD `[0]` for `[]`. -/
+theorem witness_ccpSiv_rfc8439_nondegenerate :
+    let E := ccpSivCipher rfc8439ChaChaBlock Poly1305.poly1305Mac
+    Poly1305.clampR (Poly1305.keyR
+        (ccpSivPolyKey rfc8439ChaChaBlock sampleCcpKey sampleCcpNonce)) ≠ (fun _ => 0) ∧
+      E.decrypt sampleCcpKey (E.encrypt sampleCcpKey [] [] sampleCcpNonce)
+        [0] sampleCcpNonce = none := by
+  intro E
+  have hrNe : (Poly1305.clampR (Poly1305.keyR
+      (ccpSivPolyKey rfc8439ChaChaBlock sampleCcpKey sampleCcpNonce))).toList ≠
+      FixedBytes.toList (fun _ : Fin 16 => (0 : Byte)) := by
+    decide +kernel
+  have htagNe :
+      ccpSivS2V rfc8439ChaChaBlock Poly1305.poly1305Mac sampleCcpKey ⟨sampleCcpNonce, [], []⟩ ≠
+      ccpSivS2V rfc8439ChaChaBlock Poly1305.poly1305Mac sampleCcpKey ⟨sampleCcpNonce, [0], []⟩ := by
+    have hlist :
+        (ccpSivS2V rfc8439ChaChaBlock Poly1305.poly1305Mac sampleCcpKey
+          ⟨sampleCcpNonce, [], []⟩).toList ≠
+        (ccpSivS2V rfc8439ChaChaBlock Poly1305.poly1305Mac sampleCcpKey
+          ⟨sampleCcpNonce, [0], []⟩).toList := by
+      decide +kernel
+    exact fun heq => hlist (congrArg FixedBytes.toList heq)
+  exact ⟨fun heq => hrNe (congrArg FixedBytes.toList heq),
+    ccpSivCipher_decrypt_empty_eq_none rfc8439ChaChaBlock Poly1305.poly1305Mac
+      sampleCcpKey sampleCcpKey [] [0] sampleCcpNonce htagNe⟩
+
+/-- Non-degenerate block function placing `key[0..16]` in `lo32[0..16]`, `joinNonce16 ctr n12` in
+`lo32[16..32]`, and `key` in `hi32`: at `sampleCcpKey = 0` the derived Poly1305 subkey has
+`clampR = 0`, while `ccpSivTagFromSubkey` remains injective in `pTag` and in `tagKey[0..16]`. -/
+private def keyTagInjectiveBlock : ChaChaBlockFn := fun key ctr n12 i =>
+  if h16 : i.val < 16 then
+    key ⟨i.val, by omega⟩
+  else if h32 : i.val < 32 then
+    joinNonce16 ctr n12 ⟨i.val - 16, by omega⟩
+  else
+    key ⟨i.val - 32, by omega⟩
+
+/-- Positive weak-key witness instantiating `exists_cmt4Collision_poly1305_of_clampR_eq_zero` on
+non-degenerate `keyTagInjectiveBlock` at `sampleCcpKey = 0`. -/
+theorem witness_ccpSiv_clampR_eq_zero_cmt4Collision (n : Nonce) :
+    (ccpSivCipher keyTagInjectiveBlock Poly1305.poly1305Mac).IsCMT4Collision
+      (fun _ => true) (fun _ => true)
+      ⟨(ccpSivCipher keyTagInjectiveBlock Poly1305.poly1305Mac).encrypt
+         sampleCcpKey [] [] n,
+        ⟨sampleCcpKey, [], n⟩, ⟨sampleCcpKey, [0], n⟩⟩ := by
+  refine exists_cmt4Collision_poly1305_of_clampR_eq_zero keyTagInjectiveBlock sampleCcpKey n ?_
+  funext i
+  exact Fin.ext (by simp [Poly1305.clampR, Poly1305.keyR, ccpSivPolyKey, ccpSivSubkeys,
+    lo32, keyTagInjectiveBlock, sampleCcpKey])
+
+/-- Negative separation witness for `keyTagInjectiveBlock`: whenever `poly` separates `[]` from
+`[0]` on the derived Poly1305 subkey, `ccpSivCipher keyTagInjectiveBlock poly` rejects decrypting
+the `[]`-AD ciphertext under AD `[0]`; moreover, under canonical `Poly1305.poly1305Mac`,
+`sampleCcpOtherKey` separates AD `[]` from `[0]` and rejects cross-key decryption of the
+`sampleCcpKey` ciphertext. -/
+theorem witness_ccpSiv_keyTagInjectiveBlock_nondegenerate :
+    (∀ (poly : Poly1305Fn) (k : Key) (n : Nonce),
+      poly (ccpSivPolyKey keyTagInjectiveBlock k n) (ChaCha20Poly1305.macInput [] []) ≠
+        poly (ccpSivPolyKey keyTagInjectiveBlock k n) (ChaCha20Poly1305.macInput [0] []) →
+      (ccpSivCipher keyTagInjectiveBlock poly).decrypt k
+        ((ccpSivCipher keyTagInjectiveBlock poly).encrypt k [] [] n) [0] n = none) ∧
+    (ccpSivCipher keyTagInjectiveBlock Poly1305.poly1305Mac).decrypt sampleCcpOtherKey
+      ((ccpSivCipher keyTagInjectiveBlock Poly1305.poly1305Mac).encrypt
+        sampleCcpOtherKey [] [] sampleCcpNonce) [0] sampleCcpNonce = none ∧
+    (ccpSivCipher keyTagInjectiveBlock Poly1305.poly1305Mac).decrypt sampleCcpOtherKey
+      ((ccpSivCipher keyTagInjectiveBlock Poly1305.poly1305Mac).encrypt
+        sampleCcpKey [] [] sampleCcpNonce) [] sampleCcpNonce = none := by
+  have hsep : ∀ (poly : Poly1305Fn) (k : Key) (n : Nonce),
+      poly (ccpSivPolyKey keyTagInjectiveBlock k n) (ChaCha20Poly1305.macInput [] []) ≠
+        poly (ccpSivPolyKey keyTagInjectiveBlock k n) (ChaCha20Poly1305.macInput [0] []) →
+      (ccpSivCipher keyTagInjectiveBlock poly).decrypt k
+        ((ccpSivCipher keyTagInjectiveBlock poly).encrypt k [] [] n) [0] n = none := by
+    intro poly k n hpoly
+    refine ccpSivCipher_decrypt_empty_eq_none keyTagInjectiveBlock poly k k [] [0] n fun heq => ?_
+    apply hpoly
+    funext j
+    have hj := congrFun heq ⟨16 + j.val, by omega⟩
+    have hge : ¬ (16 + j.val < 16) := by omega
+    have hlt : 16 + j.val < 32 := by omega
+    simpa only [ccpSivS2V, ccpSivTagFromSubkey, ccpSivPoly1305Tag, lo32, keyTagInjectiveBlock,
+      hge, hlt, ↓reduceDIte, Nat.add_sub_cancel_left, joinNonce16_splitNonce16] using hj
+  have hpolyOther :
+      Poly1305.poly1305Mac (ccpSivPolyKey keyTagInjectiveBlock sampleCcpOtherKey sampleCcpNonce)
+          (ChaCha20Poly1305.macInput [] []) ≠
+        Poly1305.poly1305Mac (ccpSivPolyKey keyTagInjectiveBlock sampleCcpOtherKey sampleCcpNonce)
+          (ChaCha20Poly1305.macInput [0] []) := by
+    have hlist :
+        (Poly1305.poly1305Mac
+          (ccpSivPolyKey keyTagInjectiveBlock sampleCcpOtherKey sampleCcpNonce)
+          (ChaCha20Poly1305.macInput [] [])).toList ≠
+        (Poly1305.poly1305Mac
+          (ccpSivPolyKey keyTagInjectiveBlock sampleCcpOtherKey sampleCcpNonce)
+          (ChaCha20Poly1305.macInput [0] [])).toList := by
+      decide +kernel
+    exact fun heq => hlist (congrArg FixedBytes.toList heq)
+  have hkeyNe :
+      ccpSivS2V keyTagInjectiveBlock Poly1305.poly1305Mac sampleCcpKey ⟨sampleCcpNonce, [], []⟩ ≠
+        ccpSivS2V keyTagInjectiveBlock Poly1305.poly1305Mac
+          sampleCcpOtherKey ⟨sampleCcpNonce, [], []⟩ := by
+    intro heq
+    have h0 := congrFun heq ⟨0, by decide⟩
+    simp [ccpSivS2V, ccpSivTagFromSubkey, ccpSivTagKey, ccpSivSubkeys, lo32, hi32,
+      keyTagInjectiveBlock, sampleCcpKey, sampleCcpOtherKey] at h0
+  exact ⟨hsep, hsep Poly1305.poly1305Mac sampleCcpOtherKey sampleCcpNonce hpolyOther,
+    ccpSivCipher_decrypt_empty_eq_none keyTagInjectiveBlock Poly1305.poly1305Mac
+      sampleCcpKey sampleCcpOtherKey [] [] sampleCcpNonce hkeyNe⟩
+
+end ChaCha20Poly1305SIVWitnesses
 
 end CslibFrontierTests.Crypto.CommittingAEADLimits

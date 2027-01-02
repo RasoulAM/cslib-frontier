@@ -97,7 +97,7 @@ register_result "bellare-hoang-hte-commitment" where
 open Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV in
 register_result "c2sp-chacha20-poly1305-siv-commitment" where
   title := "C2SP ChaCha20-Poly1305-SIV correctness, key commitment (CMT-1), unconditional CMT-4 \
-    trichotomy, weak-key non-CMT-4 witness, and HtE CMT-4 lifting"
+    trichotomy, Poly1305 non-CMT-4 collision theorems, and HtE CMT-4 lifting"
   topic := "cryptography"
   original := true
   sources := [
@@ -112,6 +112,8 @@ register_result "c2sp-chacha20-poly1305-siv-commitment" where
     succProbability_cmt1Experiment_ccpSivCipher_le,
     ccpSivCipher_cmt4_extract,
     exists_cmt4Collision_of_weakPoly1305,
+    exists_cmt4Collision_poly1305_of_clampR_eq_zero,
+    exists_cmt4Collision_poly1305,
     hteCcpSivCipher_cmt4_extract,
     succProbability_cmt4Experiment_hteCcpSivCipher_le
   ]
@@ -121,12 +123,7 @@ register_result "c2sp-chacha20-poly1305-siv-commitment" where
     Cslib.Crypto.Protocols.AEAD.SIV.singleKeySIVCipher_twoStage_cmt2_extract,
     Cslib.Crypto.Protocols.AEAD.SIV.succProbability_cmt1Experiment_le_twoStage_collision
   ]
-  review := .agentReviewed
-  reviewNote := "Independent cold separate-context agent 6-point primary-source check on \
-    2026-12-20 (0 human reviews): verified firsthand against pinned C2SP ChaCha20-Poly1305-SIV \
-    v0.0.1 (C2SP/C2SP@036496465e60816d209d67dbf550e5f3d7c79d81, SHA-256 b93e3c9b, lines 1–415, \
-    16/16 byte-for-byte match on Test Vectors 1, 5, and 6) and opened canonical ChaCha20/\
-    Poly1305/ChaCha20Poly1305/SIV definitions; split-key stand-in steps excluded."
+  review := .recorded
   scope := "Library-original formalization and commitment theorems for the pinned C2SP \
     ChaCha20-Poly1305-SIV construction (ccpSivCipher; Security Considerations line 238 defers \
     formal security proofs to future work), reusing canonical RFC 8439 ChaCha20.chacha20Block, \
@@ -137,12 +134,17 @@ register_result "c2sp-chacha20-poly1305-siv-commitment" where
     subkey/tag commitment, unconditional CMT-4 trichotomy (zero length hypotheses via equal \
     ciphertext length cancellation in \
     ChaCha20Poly1305.macInput_injective_of_ciphertext_length_eq), \
-    an explicit weak-Poly1305 CMT-4 collision witness (instantiated concretely on canonical \
-    Poly1305.poly1305Mac at clampR (keyR k) = 0), and HtE CMT-4 context-commitment lifting \
-    (hteCcpSivCipher) without relying on Poly1305 collision resistance. End-to-end kernel \
-    decide +kernel checks verify Official C2SP Test Vectors 1, 5 (114B, counters 0 and 1), and 6 \
-    plus tampered-parameter rejection across key, nonce, AD, ciphertext, and tag. A single-key \
-    multi-nonce MRAE security proof for ccpSivCipher remains open (the modified key-split \
-    fixed-length steps mraeCPAAdvantage_ccpSivSplitCipher_le and \
+    three complementary non-CMT-4 collision theorems (exists_cmt4Collision_of_weakPoly1305 for \
+    abstract constant-subkey poly, exists_cmt4Collision_poly1305_of_clampR_eq_zero for arbitrary \
+    ChaChaBlockFn on canonical Poly1305.poly1305Mac when clampR (keyR (ccpSivPolyKey block k n)) \
+    = 0, and unconditional exists_cmt4Collision_poly1305 constructing a known-key two-block AD \
+    collision on canonical Poly1305.poly1305Mac for every ChaChaBlockFn including canonical \
+    rfc8439ChaChaBlock without assuming clampR = 0, paired with non-degenerate positive and \
+    negative separation witnesses in CslibFrontierTests/Crypto/CommittingAEADLimits.lean), and \
+    HtE CMT-4 context-commitment lifting (hteCcpSivCipher) without relying on Poly1305 collision \
+    resistance. End-to-end kernel decide +kernel checks verify Official C2SP Test Vectors 1, 5 \
+    (114B, counters 0 and 1), and 6 plus tampered-parameter rejection across key, nonce, AD, \
+    ciphertext, and tag. A single-key multi-nonce MRAE security proof for ccpSivCipher remains \
+    open (the modified key-split fixed-length steps mraeCPAAdvantage_ccpSivSplitCipher_le and \
     mraeIntCtxtAdvantage_ccpSivSplitCipher_le are kept separate as intermediate steps and excluded \
     from this entry)."

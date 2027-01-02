@@ -15,17 +15,21 @@ import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# RFC 9771 Committing AEAD Hierarchy (`CMT-1`, `CMT-3`, `CMT-4`)
+# Committing AEAD Hierarchy (`CMT-1`, `CMT-3`, `CMT-4`)
 
 This module extends `CslibFrontier.Crypto.Computational.Encryption.NonceBased.Committing` with the
-full committing AEAD hierarchy of Bellare and Hoang (EUROCRYPT 2022) and RFC 9771:
+committing AEAD hierarchy of Bellare and Hoang (EUROCRYPT 2022), relating its notions to IRTF
+RFC 9771 (*Properties of Authenticated Encryption with Associated Data (AEAD) Algorithms*,
+May 2025, Section 4.3):
 
-* **`CMT-1`** (key commitment, already defined in `NonceBased.Committing`): commits to the secret
-  key `K`.
-* **`CMT-3`** (context commitment, `IsCMT3Collision`, `cmt3Experiment`, `CMT3`): commits to the
-  context triple `(K, N, A)` (key, nonce, and associated data).
-* **`CMT-4`** (full commitment, already defined in `NonceBased.Committing`): commits to the full
-  4-tuple `(K, N, A, M)` (key, nonce, associated data, and plaintext).
+* **`CMT-1`** (key commitment, already defined in `NonceBased.Committing`; Bellare and Hoang,
+  EUROCRYPT 2022, and IRTF RFC 9771, Section 4.3.3): commits to the secret key `K`.
+* **`CMT-3`** (context commitment, `IsCMT3Collision`, `cmt3Experiment`, `CMT3`; Bellare and Hoang,
+  EUROCRYPT 2022, only; not defined in IRTF RFC 9771): commits to the context triple `(K, N, A)`
+  (key, nonce, and associated data).
+* **`CMT-4`** (full commitment, already defined in `NonceBased.Committing`; Bellare and Hoang,
+  EUROCRYPT 2022, and IRTF RFC 9771, Section 4.3.2): commits to the full 4-tuple `(K, N, A, M)`
+  (key, nonce, associated data, and plaintext).
 
 We formalize both the **decryption-based** (`CMTD`-style) collision predicates and experiments
 (continuing `NonceCipher.CMT1` and `NonceCipher.CMT4`) and the **encryption-based** (`CMTEncClaim`,
@@ -254,9 +258,10 @@ end DecryptionHierarchy
 /-- Context-committing security (`CMT-3`) for a family of word-level nonce-based ciphers with
 associated data. This uniform strict-PPT family formulation with fixed canonical encoding
 `encCMTCollision` and domain predicates `validKey`, `validNonce` is novel to this library (modeled
-on `CMT-3` of Bellare and Hoang, EUROCRYPT 2022, and RFC 9771; primary-source section/page
-locators have not been verified against the published PDF). It is equivalent to `NonceCipher.CMT4`
-(`cmt4_iff_cmt3`) and implies `NonceCipher.CMT1` (`CMT3.cmt1`). -/
+on `CMT-3` of Bellare and Hoang, EUROCRYPT 2022; primary-source section/page locators for Bellare
+and Hoang have not been verified against the published PDF; IRTF RFC 9771 does not define `CMT-3`).
+It is equivalent to `NonceCipher.CMT4` (`cmt4_iff_cmt3`) and implies `NonceCipher.CMT1`
+(`CMT3.cmt1`). -/
 @[expose]
 def CMT3 (E : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validKey validNonce : ℕ → List Bool → Bool) : Prop :=
@@ -339,11 +344,11 @@ theorem cmt3GameFor_eq_cmt4GameFor {Param : Type} (setup : ℕ → PMF Param)
 nonce-based ciphers indexed by a public system parameter `d ← setup n` passed to the adversary.
 This uniform strict-PPT formulation with fixed canonical encoding `encCMTCollision` and domain
 predicates `validKey`, `validNonce` is novel to this library (modeled on `CMT-3` of Bellare and
-Hoang, EUROCRYPT 2022, and RFC 9771, paired with public system parameters as in [BonehShoup2023],
-Definition 8.2; primary-source section/page locators for Bellare and Hoang and RFC 9771 have not
-been verified against the published PDFs). It is equivalent to `NonceCipher.CMT4For`
-(`cmt4For_iff_cmt3For`), implies `NonceCipher.CMT1For` (`CMT3For.cmt1For`), and is achieved by
-`CTX` and `DNDK-GCM` under setup-parameterized collision-resistant hashing. -/
+Hoang, EUROCRYPT 2022, paired with public system parameters as in [BonehShoup2023],
+Definition 8.2; primary-source section/page locators for Bellare and Hoang have not been verified
+against the published PDF; IRTF RFC 9771 does not define `CMT-3`). It is equivalent to
+`NonceCipher.CMT4For` (`cmt4For_iff_cmt3For`), implies `NonceCipher.CMT1For` (`CMT3For.cmt1For`),
+and is achieved by `CTX` and `DNDK-GCM` under setup-parameterized collision-resistant hashing. -/
 @[expose]
 def CMT3For {Param : Type} (encParam : Param ↪ List Bool) (setup : ℕ → PMF Param)
     (E : ℕ → Param → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))

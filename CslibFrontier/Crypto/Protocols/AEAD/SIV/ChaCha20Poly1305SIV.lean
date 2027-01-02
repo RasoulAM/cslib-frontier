@@ -69,9 +69,15 @@ ChaCha20-Poly1305 AEAD framing modules (`CslibFrontier.Crypto.Primitives.StreamC
      canonical `NonceCipher.IsCMT4Collision` break yields a collision in `ccpSivSubkeyCommit`,
      `ccpSivTagCommit`, or keyed `poly` on distinct `ChaCha20Poly1305.macInput` framed inputs;
      conversely, `exists_cmt4Collision_of_weakPoly1305` exhibits an explicit `CMT-4` collision when
-     Poly1305 is constant on a weak key (instantiated concretely on canonical
-     `Poly1305.poly1305Mac` at `clampR (keyR k) = 0`; spec line 236), formalizing why plain
-     `ChaCha20-Poly1305-SIV` is not context-committing (lines 42, 226).
+     `poly` is constant on the derived Poly1305 subkey,
+     `exists_cmt4Collision_poly1305_of_clampR_eq_zero` instantiates this for arbitrary
+     `ChaChaBlockFn`, `k`, and `n` on canonical `Poly1305.poly1305Mac` whenever
+     `Poly1305.clampR (Poly1305.keyR (ccpSivPolyKey block k n)) = fun _ => 0` (spec line 236), and
+     `exists_cmt4Collision_poly1305` constructs an unconditional known-key two-block
+     associated-data `CMT-4` collision on canonical `Poly1305.poly1305Mac` for every
+     `ChaChaBlockFn` (including canonical `rfc8439ChaChaBlock`), `k`, `n`, and plaintext `m`
+     without assuming `clampR = 0`, formalizing why plain `ChaCha20-Poly1305-SIV` is not
+     context-committing (lines 42, 226).
    * `hteCcpSivCipher_cmt4_extract` and `succProbability_cmt4Experiment_hteCcpSivCipher_le` prove
      that the Hash-then-Encrypt wrapper `hteCcpSivCipher` ([C2SPChaCha20Poly1305SIV] line 196;
      modeled on [BellareHoang2022]) achieves canonical `NonceCipher.cmt4Experiment` security from
@@ -119,8 +125,10 @@ ChaCha20-Poly1305 AEAD framing modules (`CslibFrontier.Crypto.Primitives.StreamC
 * `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.ccpSivSubkeyCommit`,
   `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.ccpSivTagCommit`,
   `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.hteCcpSivCipher`,
-  `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.ccpSivSplitCipher`: committing maps,
-  Hash-then-Encrypt wrapper, and intermediate key-split fixed-length SIV instantiation.
+  `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.ccpSivSplitCipher`,
+  `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.rfc8439ChaChaBlock`: committing maps,
+  Hash-then-Encrypt wrapper, intermediate key-split fixed-length SIV instantiation, and canonical
+  RFC 8439 ChaCha20 block adapter.
 
 ## Main results
 
@@ -135,10 +143,12 @@ ChaCha20-Poly1305 AEAD framing modules (`CslibFrontier.Crypto.Primitives.StreamC
   `succProbability_cmt1Experiment_ccpSivCipher_le`,
   `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.ccpSivCipher_cmt4_extract`,
   `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.exists_cmt4Collision_of_weakPoly1305`,
+  `exists_cmt4Collision_poly1305_of_clampR_eq_zero`,
+  `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.exists_cmt4Collision_poly1305`,
   `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.hteCcpSivCipher_cmt4_extract`,
   `succProbability_cmt4Experiment_hteCcpSivCipher_le`:
-  key commitment, unconditional `CMT-4` trichotomy, weak-key non-`CMT-4` witness, and `HtE`
-  context-commitment lifting.
+  key commitment, unconditional `CMT-4` trichotomy, weak-key and unconditional Poly1305 non-`CMT-4`
+  collision theorems, and `HtE` context-commitment lifting.
 * `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.mraeCPAAdvantage_ccpSivSplitCipher_le`,
   `Cslib.Crypto.Protocols.AEAD.SIV.ChaCha20Poly1305SIV.mraeIntCtxtAdvantage_ccpSivSplitCipher_le`:
   intermediate key-split fixed-length SIV MRAE-CPA and single-forgery INT-CTXT steps with exact
@@ -811,10 +821,10 @@ theorem mraeIntCtxtAdvantage_ccpSivSplitCipher_le (aLen mLen : ℕ)
 
 end SplitMRAE
 
-/-! ### Section 6: Canonical RFC 8439 Instantiation, Weak-Key Witness, and Official Test Vectors -/
+/-! ### Section 6: RFC 8439 Instantiation, Poly1305 Collisions, and Official Test Vectors -/
 
-/-- 3-line adapter exposing canonical `ChaCha20.chacha20Block` as a `ChaChaBlockFn`. -/
-private def rfc8439ChaChaBlock : ChaChaBlockFn := fun k ctr n =>
+/-- Adapter exposing canonical RFC 8439 `ChaCha20.chacha20Block` as a `ChaChaBlockFn`. -/
+@[expose] def rfc8439ChaChaBlock : ChaChaBlockFn := fun k ctr n =>
   let blk := ChaCha20.chacha20Block k ctr.val n
   fun i => blk.getD i.val 0
 
@@ -828,25 +838,122 @@ private theorem poly1305Loop_zero (fuel : ℕ) (msg : List Byte) :
     | cons b bs =>
       simpa only [Poly1305.poly1305Loop, Nat.mul_zero, Nat.zero_mod] using ih ((b :: bs).drop 16)
 
-/-- Concrete weak-key instantiation of `exists_cmt4Collision_of_weakPoly1305` on canonical
-`Poly1305.poly1305Mac`: whenever the derived Poly1305 subkey has `clampR (keyR k) = 0`,
-`Poly1305.poly1305Mac` is constant and `ccpSivCipher` admits a `CMT-4` collision on `[] ≠ [0]`. -/
-private example (k : Key) (n : Nonce) :
-    let zeroBlock : ChaChaBlockFn := fun _ _ _ _ => 0
-    (ccpSivCipher zeroBlock Poly1305.poly1305Mac).IsCMT4Collision (fun _ => true) (fun _ => true)
-      ⟨(ccpSivCipher zeroBlock Poly1305.poly1305Mac).encrypt k [] [] n,
+/-- **Weak-key Poly1305 `CMT-4` collision for arbitrary `ChaChaBlockFn`**
+([C2SPChaCha20Poly1305SIV] lines 42, 226, 236): for any block function `block`, key `k`, and
+nonce `n` whose derived Poly1305 subkey has clamped evaluation point
+`Poly1305.clampR (Poly1305.keyR (ccpSivPolyKey block k n)) = fun _ => 0`, canonical
+`Poly1305.poly1305Mac` is constant and `ccpSivCipher block Poly1305.poly1305Mac` admits a canonical
+`NonceCipher.IsCMT4Collision` on distinct associated data `[] ≠ [0]`. -/
+theorem exists_cmt4Collision_poly1305_of_clampR_eq_zero (block : ChaChaBlockFn)
+    (k : Key) (n : Nonce)
+    (hr : Poly1305.clampR (Poly1305.keyR (ccpSivPolyKey block k n)) = fun _ => 0) :
+    (ccpSivCipher block Poly1305.poly1305Mac).IsCMT4Collision (fun _ => true) (fun _ => true)
+      ⟨(ccpSivCipher block Poly1305.poly1305Mac).encrypt k [] [] n,
         ⟨k, [], n⟩, ⟨k, [0], n⟩⟩ := by
-  intro zeroBlock
-  refine exists_cmt4Collision_of_weakPoly1305 zeroBlock Poly1305.poly1305Mac k n fun x y => ?_
-  have hr : bytesToNatLE (Poly1305.clampR (Poly1305.keyR
-      (ccpSivPolyKey zeroBlock k n))).toList = 0 := by
-    have hz : Poly1305.clampR (Poly1305.keyR (ccpSivPolyKey zeroBlock k n)) = fun _ => 0 := by
-      funext i
-      exact Fin.ext (by simp [Poly1305.clampR, Poly1305.keyR, ccpSivPolyKey, ccpSivSubkeys,
-        lo32, zeroBlock])
-    rw [hz]
+  refine exists_cmt4Collision_of_weakPoly1305 block Poly1305.poly1305Mac k n fun x y => ?_
+  have hr0 : bytesToNatLE (Poly1305.clampR (Poly1305.keyR
+      (ccpSivPolyKey block k n))).toList = 0 := by
+    rw [hr]
     decide
-  simp only [Poly1305.poly1305Mac, Poly1305.poly1305TagNat, hr, poly1305Loop_zero]
+  simp only [Poly1305.poly1305Mac, Poly1305.poly1305TagNat, hr0, poly1305Loop_zero]
+
+private theorem poly1305Loop_two_blocks (r : ℕ) (b₀ b₁ : FixedBytes 16) :
+    Poly1305.poly1305Loop r 2 0 (b₀.toList ++ b₁.toList) =
+      ((((bytesToNatLE b₀.toList + 256 ^ 16) * r) % Poly1305.poly1305Prime +
+        (bytesToNatLE b₁.toList + 256 ^ 16)) * r) % Poly1305.poly1305Prime := by
+  have hne₀ : b₀.toList ++ b₁.toList ≠ [] := fun h => by
+    simpa [FixedBytes.length_toList] using congrArg List.length h
+  have hne₁ : b₁.toList ≠ [] := fun h => by
+    simpa [FixedBytes.length_toList] using congrArg List.length h
+  obtain ⟨x, xs, hx⟩ := List.exists_cons_of_ne_nil hne₀
+  obtain ⟨y, ys, hy⟩ := List.exists_cons_of_ne_nil hne₁
+  have htake₀ : (b₀.toList ++ b₁.toList).take 16 = b₀.toList :=
+    List.take_left' (FixedBytes.length_toList b₀)
+  have hdrop₀ : (b₀.toList ++ b₁.toList).drop 16 = b₁.toList :=
+    List.drop_left' (FixedBytes.length_toList b₀)
+  have htake₁ : b₁.toList.take 16 = b₁.toList :=
+    List.take_of_length_le (FixedBytes.length_toList b₁).le
+  rw [hx]
+  dsimp only [Poly1305.poly1305Loop]
+  rw [← hx, htake₀, hdrop₀, FixedBytes.length_toList, Nat.zero_add, hy]
+  dsimp only [Poly1305.poly1305Loop]
+  rw [← hy, htake₁, FixedBytes.length_toList]
+
+/-- **Unconditional known-key two-block AD `CMT-4` collision for `ChaCha20-Poly1305-SIV`**
+([C2SPChaCha20Poly1305SIV] lines 42, 226): for every `block : ChaChaBlockFn` (including canonical
+RFC 8439 `rfc8439ChaChaBlock`), every key `k`, nonce `n`, and plaintext `m`, letting
+`r := Poly1305.clampR (Poly1305.keyR (ccpSivPolyKey block k n))`, the two distinct 32-byte
+associated data strings `ad₁ := le128(0) ++ r` and `ad₂ := le128(1) ++ le128(0)` produce identical
+Poly1305 accumulators after two blocks, hence identical SIV tags and ciphertexts under canonical
+`Poly1305.poly1305Mac`, yielding a `NonceCipher.IsCMT4Collision` without assuming a weak key
+(`clampR = 0`) or any ChaCha20 collision. -/
+theorem exists_cmt4Collision_poly1305 (block : ChaChaBlockFn)
+    (k : Key) (n : Nonce) (m : List Byte) :
+    let ad₁ : List Byte :=
+      (natToFixedBytesLE 16 0).toList ++
+        (Poly1305.clampR (Poly1305.keyR (ccpSivPolyKey block k n))).toList
+    let ad₂ : List Byte :=
+      (natToFixedBytesLE 16 1).toList ++ (natToFixedBytesLE 16 0).toList
+    (ccpSivCipher block Poly1305.poly1305Mac).IsCMT4Collision (fun _ => true) (fun _ => true)
+      ⟨(ccpSivCipher block Poly1305.poly1305Mac).encrypt k m ad₁ n,
+        ⟨k, ad₁, n⟩, ⟨k, ad₂, n⟩⟩ := by
+  intro ad₁ ad₂
+  set pk := ccpSivPolyKey block k n
+  set rBytes := Poly1305.clampR (Poly1305.keyR pk)
+  set r := bytesToNatLE rBytes.toList
+  have hadNe : ad₁ ≠ ad₂ := by
+    intro h
+    have h0 : ad₁[0]? = ad₂[0]? := congrArg (·[0]?) h
+    simp [ad₁, ad₂, FixedBytes.toList, natToFixedBytesLE] at h0
+  have hLen₁ : ad₁.length = 32 := by simp [ad₁, FixedBytes.length_toList]
+  have hLen₂ : ad₂.length = 32 := by simp [ad₂, FixedBytes.length_toList]
+  have h0Val : bytesToNatLE (natToFixedBytesLE 16 0).toList = 0 := by
+    rw [bytesToNatLE_toList, fixedBytesToNatLE_natToFixedBytesLE (by decide)]
+  have h1Val : bytesToNatLE (natToFixedBytesLE 16 1).toList = 1 := by
+    rw [bytesToNatLE_toList, fixedBytesToNatLE_natToFixedBytesLE (by decide)]
+  have hLoop : Poly1305.poly1305Loop r 2 0 ad₁ = Poly1305.poly1305Loop r 2 0 ad₂ := by
+    rw [poly1305Loop_two_blocks, poly1305Loop_two_blocks, h0Val, h1Val]
+    change (((0 + 256 ^ 16) * r % Poly1305.poly1305Prime + (r + 256 ^ 16)) * r) %
+        Poly1305.poly1305Prime =
+      (((1 + 256 ^ 16) * r % Poly1305.poly1305Prime + (0 + 256 ^ 16)) * r) %
+        Poly1305.poly1305Prime
+    have halg : (0 + 256 ^ 16) * r + (r + 256 ^ 16) = (1 + 256 ^ 16) * r + (0 + 256 ^ 16) := by
+      rw [Nat.zero_add, Nat.add_mul 1 (256 ^ 16) r, Nat.one_mul]
+      omega
+    calc (((0 + 256 ^ 16) * r % Poly1305.poly1305Prime + (r + 256 ^ 16)) * r) %
+            Poly1305.poly1305Prime
+        = (((0 + 256 ^ 16) * r + (r + 256 ^ 16)) * r) % Poly1305.poly1305Prime := by
+            simp only [Nat.mul_mod, Nat.add_mod, Nat.mod_mod]
+      _ = (((1 + 256 ^ 16) * r + (0 + 256 ^ 16)) * r) % Poly1305.poly1305Prime := by rw [halg]
+      _ = (((1 + 256 ^ 16) * r % Poly1305.poly1305Prime + (0 + 256 ^ 16)) * r) %
+            Poly1305.poly1305Prime := by
+            simp only [Nat.mul_mod, Nat.add_mod, Nat.mod_mod]
+  let suffix : List Byte :=
+    m ++ ChaCha20Poly1305.pad16 m ++
+      (natToFixedBytesLE 8 32).toList ++ (natToFixedBytesLE 8 m.length).toList
+  have hPad₁ : ChaCha20Poly1305.pad16 ad₁ = [] := by simp [ChaCha20Poly1305.pad16, hLen₁]
+  have hPad₂ : ChaCha20Poly1305.pad16 ad₂ = [] := by simp [ChaCha20Poly1305.pad16, hLen₂]
+  have hFrame₁ : ChaCha20Poly1305.macInput ad₁ m = ad₁ ++ suffix := by
+    simp only [ChaCha20Poly1305.macInput, hPad₁, hLen₁, suffix, List.append_nil, List.append_assoc]
+  have hFrame₂ : ChaCha20Poly1305.macInput ad₂ m = ad₂ ++ suffix := by
+    simp only [ChaCha20Poly1305.macInput, hPad₂, hLen₂, suffix, List.append_nil, List.append_assoc]
+  have hMac : Poly1305.poly1305Mac pk (ChaCha20Poly1305.macInput ad₁ m) =
+      Poly1305.poly1305Mac pk (ChaCha20Poly1305.macInput ad₂ m) := by
+    simp only [Poly1305.poly1305Mac, Poly1305.poly1305TagNat, hFrame₁, hFrame₂]
+    rw [Poly1305.poly1305Loop_append_of_mod_eq_zero _ 0 (prefixBytes := ad₁) (by omega),
+      Poly1305.poly1305Loop_append_of_mod_eq_zero _ 0 (prefixBytes := ad₂) (by omega)]
+    have hfuel₁ : (ad₁.length + 15) / 16 = 2 := by omega
+    have hfuel₂ : (ad₂.length + 15) / 16 = 2 := by omega
+    rw [hfuel₁, hfuel₂]
+    exact congrArg (fun a => natToFixedBytesLE 16
+      ((Poly1305.poly1305Loop r ((suffix.length + 15) / 16) a suffix +
+        bytesToNatLE (Poly1305.keyS pk).toList) % 2 ^ 128)) hLoop
+  have hct : (ccpSivCipher block Poly1305.poly1305Mac).encrypt k m ad₁ n =
+      (ccpSivCipher block Poly1305.poly1305Mac).encrypt k m ad₂ n := by
+    simp only [ccpSivCipher, singleKeySIVCipher, ccpSivS2V, ccpSivPoly1305Tag, pk] at hMac ⊢
+    rw [hMac]
+  exact NonceCipher.IsCMT4Collision.of_encrypt_eq (correct_ccpSivCipher block Poly1305.poly1305Mac)
+    rfl rfl rfl rfl (fun h => hadNe (by simpa only [Prod.mk.injEq, true_and, and_true] using h)) hct
 
 private theorem getElem_chacha20Keystream (k : Key) (n : ChaChaNonce) :
     ∀ (blocks counter i : ℕ) (hi : i < 64 * blocks),
