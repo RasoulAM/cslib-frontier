@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Probability.MarkovChain.Matthews
 import CslibFrontier.Tactic.ENNRealToReal
+import Mathlib.Combinatorics.SimpleGraph.Hasse
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 
@@ -18,6 +19,8 @@ import Mathlib.Tactic.Linarith
 Concrete random-walk commute-time, cover-time, visit-time, and Matthews upper/lower bound
 evaluations on complete graphs `K₂ = completeGraph (Fin 2)` and `K₃ = completeGraph (Fin 3)`,
 including tightness witnesses and a proper-subset witness starting outside `{0, 1}`.
+The unit-current identity is also evaluated on a singleton, across an edge of `K₃`, and
+between the nonadjacent endpoints of a path.
 -/
 
 set_option linter.privateModule false
@@ -25,6 +28,7 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.Probability.MarkovChain.CoverTime
 
 open Cslib.Probability Cslib.Probability.MarkovChain Finset
+open Cslib.ForMathlib.SimpleGraph Matrix
 open scoped ENNReal
 
 /-- On `K₂` (`completeGraph (Fin 2)`), `edgeFinset` has cardinality `1`, so both the commute time
@@ -80,6 +84,56 @@ example :
 
 private abbrev K₂ : SimpleGraph (Fin 2) := SimpleGraph.completeGraph (Fin 2)
 private abbrev K₃ : SimpleGraph (Fin 3) := SimpleGraph.completeGraph (Fin 3)
+
+/-- The singleton has neither a voltage drop nor a commute, despite having no edges. -/
+example :
+    effectiveResistance (G := SimpleGraph.completeGraph (Fin 1)) SimpleGraph.connected_top 0 0 =
+      0 ∧ commuteTime (randomWalk (SimpleGraph.completeGraph (Fin 1))) 0 0 = 0 := by
+  refine ⟨effectiveResistance_self _ _, ?_⟩
+  rw [commuteTime_randomWalk_eq_mul_effectiveResistance SimpleGraph.connected_top]
+  simp
+
+/-- A direct resistor and a two-edge path in parallel give `R(0,1) = 2/3` on the triangle.
+The voltages are checked electrically, without using hitting times to obtain resistance. -/
+example :
+    effectiveResistance (G := K₃) SimpleGraph.connected_top 0 1 = 2 / 3 ∧
+      commuteTime (randomWalk K₃) 0 1 = 4 ∧ commuteTime (randomWalk K₃) 0 0 = 0 := by
+  let φ : Fin 3 → ℝ := ![1 / 3, -(1 / 3), 0]
+  have hφ : K₃.lapMatrix ℝ *ᵥ φ = Pi.single 0 1 - Pi.single 1 1 := by
+    funext x
+    rw [SimpleGraph.lapMatrix_mulVec_apply', SimpleGraph.neighborFinset_eq_filter, sum_filter,
+      Fin.sum_univ_three]
+    fin_cases x <;> norm_num [φ, Pi.single_apply, SimpleGraph.top_adj]
+  have hR : effectiveResistance (G := K₃) SimpleGraph.connected_top 0 1 = 2 / 3 := by
+    rw [effectiveResistance_eq_voltage SimpleGraph.connected_top hφ]
+    norm_num [φ]
+  refine ⟨hR, ?_, ?_⟩
+  · have hedge : #K₃.edgeFinset = 3 := by decide
+    rw [commuteTime_randomWalk_eq_mul_effectiveResistance SimpleGraph.connected_top, hR, hedge]
+    rw [← ENNReal.ofReal_ofNat (n := 2), ← ENNReal.ofReal_natCast,
+      ← ENNReal.ofReal_mul (by norm_num), ← ENNReal.ofReal_mul (by norm_num)]
+    norm_num
+  · rw [commuteTime_randomWalk_eq_mul_effectiveResistance SimpleGraph.connected_top]
+    simp
+
+/-- Two unit resistors in series give resistance `2` and commute time `8` along a two-edge path. -/
+example :
+    effectiveResistance (SimpleGraph.connected_pathGraph_add_one 2) 0 2 = 2 ∧
+      commuteTime (randomWalk (SimpleGraph.pathGraph 3)) 0 2 = 8 := by
+  let φ : Fin 3 → ℝ := ![2, 1, 0]
+  have hφ : (SimpleGraph.pathGraph 3).lapMatrix ℝ *ᵥ φ = Pi.single 0 1 - Pi.single 2 1 := by
+    funext x
+    rw [SimpleGraph.lapMatrix_mulVec_apply', SimpleGraph.neighborFinset_eq_filter, sum_filter,
+      Fin.sum_univ_three]
+    fin_cases x <;> norm_num [φ, Pi.single_apply, SimpleGraph.pathGraph_adj]
+  have hR : effectiveResistance (SimpleGraph.connected_pathGraph_add_one 2) 0 2 = 2 := by
+    rw [effectiveResistance_eq_voltage _ hφ]
+    norm_num [φ]
+  refine ⟨hR, ?_⟩
+  have hedge : #(SimpleGraph.pathGraph 3).edgeFinset = 2 := by decide
+  rw [commuteTime_randomWalk_eq_mul_effectiveResistance (SimpleGraph.connected_pathGraph_add_one 2),
+    hR, hedge]
+  norm_num
 
 private theorem hittingTime_K₂_of_ne {x y : Fin 2} (hxy : x ≠ y) :
     hittingTime (randomWalk K₂) y x = 1 := by

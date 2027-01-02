@@ -44,5 +44,25 @@ register_result "akllr-random-walk-commute-and-cover-time" where
     ℝ≥0∞-valued tail-sum visit, commute, and cover times (visitTime, commuteTime, coverTime). \
     Proves subadditivity visitTime_insert_le, Markov's inequality mul_coverSurvival_le_coverTime, \
     the sharp adjacent commute-time bound ≤ 2 |E|, and the spanning-tree cover-time bound \
-    ≤ 2 |E| (|V| - 1) from any start vertex s. Electrical-network effective resistance and the \
-    exact commute-time identity (LevinPeres2017 Proposition 10.7) are not formalized here."
+    ≤ 2 |E| (|V| - 1) from any start vertex s. The exact unit-resistor identity is registered \
+    separately below; the weighted-network identity (LevinPeres2017 Proposition 10.7) is open."
+
+register_result "chandra-unit-resistor-commute-time" where
+  title := "Chandra et al.'s unit-resistor commute-time identity on simple graphs"
+  topic := "probability"
+  sources := [
+    { paper := ChandraEtAl1996,
+      theorem := "Theorem 2.1 (C_uv = 2m R_uv)",
+      locator := "Author PDF resist.pdf (SHA-256 76f593c1), §2, printed and PDF p. 6" }
+  ]
+  theorems := [Cslib.Probability.MarkovChain.commuteTime_randomWalk_eq_mul_effectiveResistance]
+  review := .agentReviewed
+  reviewNote := "chandra-source-check (Copilot research agent in a separate context, not human \
+    review) checked the simple-graph case on 2027-01-01 at commit \
+    cb94a767992546c6c658e26756f9fc307d6e1578 against the author PDF resist.pdf, §2 p. 6 \
+    (SHA-256 76f593c14de03faf9f2ebc0b9b4014e5b8e352d2df1eaf0e3ed464b6a3e961fc). Evidence: \
+    https://github.com/cslib-community/cslib-frontier/pull/25833#issuecomment-8293913143"
+  scope := "Simple-graph case of Theorem 2.1: for every pair of vertices in a finite connected \
+    simple graph with a one-ohm resistor on each edge, commute time is exactly twice the edge \
+    count times the unit-current voltage drop. This does not cover parallel edges, weighted \
+    networks (LevinPeres2017 Proposition 10.7), or the resistance-based cover-time estimates."
