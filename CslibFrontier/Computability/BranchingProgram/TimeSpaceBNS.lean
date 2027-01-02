@@ -22,12 +22,17 @@ import CslibFrontier.Tactic.PolyTime
 import Mathlib.Tactic.Ring
 
 /-!
-# Babai–Nisan–Szegedy time–space tradeoffs for oblivious branching programs
+# Babai-Nisan-Szegedy time-space tradeoffs for oblivious branching programs
 
-Unconditional time–space tradeoffs `T = Ω(n log(n / (log n · log W)))` for deterministic and
-fixed-schedule randomized oblivious branching programs on an explicit pointer-indexed generalized
-inner product language `labeledGIPLang`, after Babai, Nisan, and Szegedy [BabaiNisanSzegedy1992]
-and Jukna [Jukna2012]:
+Unconditional finite time-space tradeoffs for deterministic and fixed-schedule randomized
+oblivious branching programs on an explicit pointer-indexed generalized inner product language
+`labeledGIPLang`, using a `k = d + 1 = Θ(T / n)` greedy-packing and Hall block-avoidance
+construction inspired by Babai, Nisan, and Szegedy [BabaiNisanSzegedy1992] (with NOF GIP and
+Alon-Maass background in Jukna [Jukna2012], Sections 5.6 and 15.5). As an informal consequence
+of the finite inequalities below, this construction yields the
+`T = Ω(n log(n / (log n · log W)))` regime (which becomes trivial by `T = (1 / 8) * n * log_2 n`
+and incurs a `1 / log n` pointer-encoding factor at `T = O(n)`), not the full
+`T = Ω(n log^2(n / S))` / `Ω(n log^2 n)` regime of [BabaiNisanSzegedy1992]:
 
 1. **Oblivious branching programs and bridges (`ObliviousBP`, `RandomizedObliviousBP`):**
    An `ObliviousBP ι α W T` consists of `T` coordinate-indexed transition layers on `Fin W` states,
@@ -44,9 +49,9 @@ and Jukna [Jukna2012]:
    `B = #L / (2 * d)` `L`-steps each, greedily assigning epochs to `d + 1` player bags, and invoking
    Hall block avoidance (`Cslib.Circuits.Frontier.exists_disjoint_blocks_avoiding_bags`) produces
    `d + 1` pairwise disjoint blocks `X : Fin (d + 1) → Finset (Fin n)` of size
-   `#L / (2 * d * (d + 1))` such that every epoch avoids its owning player's block. Any
-   deterministic (resp. `ε`-error randomized) oblivious BP with schedule `var` compiles to a
-   `(d + 1)`-party `NOF.Protocol` (resp. `NOF.PublicCoin` protocol) on `X` of depth at most
+   `#D / (4 * d * (d + 1))` (using `2 * #L ≥ #D`) such that every epoch avoids its owning player's
+   block. Any deterministic (resp. `ε`-error randomized) oblivious BP with schedule `var` compiles
+   to a `(d + 1)`-party `NOF.Protocol` (resp. `NOF.PublicCoin` protocol) on `X` of depth at most
    `(4 * d ^ 2 + 1) * Nat.clog 2 W`.
 
 3. **Explicit pointer-indexed generalized inner product (`labeledGIPSlice`, `labeledGIPLang ∈ P`):**
@@ -55,7 +60,7 @@ and Jukna [Jukna2012]:
    `k` disjoint `m`-element data blocks embeds `NOF.gip` directly into `labeledGIPSlice n` whenever
    `2 * bw + k * m * bw ≤ n - half`, while `labeledGIPLang ∈ Complexity.P encBits`.
 
-4. **Babai–Nisan–Szegedy time–space tradeoffs:**
+4. **Babai-Nisan-Szegedy time-space tradeoffs:**
    Combining the compiler with `NOF.Protocol.two_mul_le_four_pow_mul_of_ecomplexityFun_gip_le` and
    `NOF.PublicCoin.two_mul_lt_four_pow_mul_of_ecomplexityFun_gip_le` yields:
    - Deterministic (`bns_obliviousBP_timeSpace_tradeoff`, and on canonical oblivious
@@ -66,9 +71,15 @@ and Jukna [Jukna2012]:
    - `1 / 3`-error randomized (`bns_randomizedObliviousBP_timeSpace_tradeoff`), whenever
      `8 * d ≤ n / 2` and `2 * bw ≤ n - n / 2`:
      `2 * m < 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 W + 2)`.
-   In particular, constant-pass (`T ≤ r * n`) randomized oblivious BPs require exponential width
-   `W ≥ 2 ^ Ω(n / (r ^ 3 * 4 ^ r * log n))`, and polynomial width `W ≤ n ^ c` forces superlinear
-   time `T = Ω(n * log n)`.
+   Informally, as asymptotic consequences of these finite inequalities (along with the
+   `T = Ω(n log(n / (log n · log W)))` summary above): since `d = 4 * r` for `r ≥ 1`, `T = r * n`,
+   and even `n`, constant-pass (`T ≤ r * n`) randomized oblivious BPs require exponential width
+   `W ≥ 2 ^ Ω(n / (r ^ 3 * 4 ^ (4 * r) * log n))` (i.e. `256 ^ r` in the denominator, with a
+   `1 / log n` pointer-encoding factor), and polynomial width `W ≤ n ^ c` forces superlinear time
+   `T = Ω(n * log n)`. Because `k = d + 1 = Θ(T / n)`, the finite inequalities become trivial by
+   `T = (1 / 8) * n * log_2 n` (where `d + 1 > (1 / 2) * log_2 n` gives `4 ^ (d + 1) > n > 2 * m`,
+   trivial at `W = 1` randomized and `W = 2` deterministic) and do not capture the full
+   `T = Ω(n log^2(n / S))` / `Ω(n log^2 n)` regime of [BabaiNisanSzegedy1992].
 
 ## Main definitions
 
@@ -94,15 +105,17 @@ and Jukna [Jukna2012]:
 * `Cslib.BranchingPrograms.labeledGIPLang_mem_P`: `labeledGIPLang ∈ P encBits`.
 * `Cslib.BranchingPrograms.bns_obliviousBP_timeSpace_tradeoff`,
   `Cslib.BranchingPrograms.bns_branchingProgram_timeSpace_tradeoff`,
-  `Cslib.BranchingPrograms.bns_randomizedObliviousBP_timeSpace_tradeoff`: Babai–Nisan–Szegedy
-  deterministic (including canonical `BranchingProgram`) and `1 / 3`-error randomized time–space
-  tradeoffs on `labeledGIPSlice`.
+  `Cslib.BranchingPrograms.bns_randomizedObliviousBP_timeSpace_tradeoff`:
+  Babai-Nisan-Szegedy-style `k = d + 1 = Θ(T / n)` deterministic (including canonical
+  `BranchingProgram`) and `1 / 3`-error randomized time-space tradeoffs on `labeledGIPSlice`.
 
 ## References
 
 * [L. Babai, N. Nisan and M. Szegedy, *Multiparty protocols, pseudorandom generators for logspace,
   and time-space trade-offs*][BabaiNisanSzegedy1992]
-* [S. Jukna, *Boolean Function Complexity: Advances and Frontiers*, Chapter 15][Jukna2012]
+* [S. Jukna, *Boolean Function Complexity: Advances and Frontiers*][Jukna2012] (background only
+  for Section 5.6 on NOF generalized inner product and Section 15.5 on Alon-Maass tradeoffs; does
+  not contain this BNS oblivious branching-program time-space tradeoff)
 -/
 
 public section
@@ -1131,12 +1144,16 @@ private theorem exists_bns_schedule_gip_embedding {n T : ℕ} (var : Fin T → F
   exact ⟨q, cut, owner, X', β, z, hq_le, hcut0, hcut_last, hcut_mono, hdisj',
     fun e t h1 h2 hmem => havoid e t h1 h2 (hX'_sub (owner e) hmem), hz⟩
 
-/-- **Babai–Nisan–Szegedy (1992) deterministic oblivious branching program time–space tradeoff**
-on `labeledGIPSlice n`: for any deterministic `ObliviousBP (Fin n) Bool W T` (`1 ≤ W`) computing
-`labeledGIPSlice n`, setting `d := max 1 (2 * T / (n / 2))`, `bw := labeledGIPBitWidth n`, and
+/-- **Babai-Nisan-Szegedy deterministic oblivious branching program time-space tradeoff**
+on `labeledGIPSlice n` in the `k = d + 1 = Θ(T / n)` greedy-packing/Hall regime: for any
+deterministic `ObliviousBP (Fin n) Bool W T` (`1 ≤ W`) computing `labeledGIPSlice n`, setting
+`d := max 1 (2 * T / (n / 2))`, `bw := labeledGIPBitWidth n`, and
 `m := min ((n / 2) / (4 * d * (d + 1))) ((n - n / 2 - 2 * bw) / ((d + 1) * bw))`, whenever
 `8 * d ≤ n / 2` and the two control-header fields fit (`2 * bw ≤ n - n / 2`) we have
-`2 * m ≤ 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 W)`. -/
+`2 * m ≤ 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 W)`. Informally this yields
+`T = Ω(n log(n / (log n · log W)))` (trivial by `T = (1 / 8) * n * log_2 n`, with a `1 / log n`
+pointer-encoding factor at `T = O(n)`), not the full `T = Ω(n log^2(n / S))` / `Ω(n log^2 n)`
+regime of [BabaiNisanSzegedy1992]. -/
 theorem bns_obliviousBP_timeSpace_tradeoff {n W T : ℕ} (hW : 1 ≤ W)
     (P : ObliviousBP (Fin n) Bool W T)
     (hP : ∀ x : BitString n, P.eval x = labeledGIPSlice n x)
@@ -1157,11 +1174,14 @@ theorem bns_obliviousBP_timeSpace_tradeoff {n W T : ℕ} (hW : 1 ≤ W)
     (NOF.Protocol.two_mul_le_four_pow_mul_of_ecomplexityFun_gip_le hcomp).trans
       (Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ hq_le))
 
-/-- **Babai–Nisan–Szegedy (1992) time–space tradeoff for canonical oblivious `BranchingProgram`**
-on `labeledGIPSlice n`: any `P : BranchingProgram (Fin n) Bool` satisfying `P.RunsInTime T` and
-`P.IsOblivious T` and computing `labeledGIPSlice n` obeys
-`2 * m ≤ 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 P.size)` whenever `8 * d ≤ n / 2` and
-`2 * bw ≤ n - n / 2`. -/
+/-- **Babai-Nisan-Szegedy time-space tradeoff for canonical oblivious `BranchingProgram`**
+on `labeledGIPSlice n` in the `k = d + 1 = Θ(T / n)` greedy-packing/Hall regime: any
+`P : BranchingProgram (Fin n) Bool` satisfying `P.RunsInTime T` and `P.IsOblivious T` and computing
+`labeledGIPSlice n` obeys `2 * m ≤ 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 P.size)` whenever
+`8 * d ≤ n / 2` and `2 * bw ≤ n - n / 2`. As in `bns_obliviousBP_timeSpace_tradeoff`, this covers
+the `T = Ω(n log(n / (log n · log W)))` regime (trivial by `T = (1 / 8) * n * log_2 n`, with a
+`1 / log n` pointer-encoding loss at `T = O(n)`), not the full `Ω(n log^2(n / S))` / `Ω(n log^2 n)`
+regime of [BabaiNisanSzegedy1992]. -/
 theorem bns_branchingProgram_timeSpace_tradeoff {n T : ℕ}
     (P : BranchingProgram (Fin n) Bool) (hrun : P.RunsInTime T) (hobl : P.IsOblivious T)
     (hP : ∀ x : BitString n, P.eval x = labeledGIPSlice n x)
@@ -1175,13 +1195,16 @@ theorem bns_branchingProgram_timeSpace_tradeoff {n T : ℕ}
     (ObliviousBP.ofBranchingProgram P T hobl)
     (fun x => (ObliviousBP.eval_ofBranchingProgram P T hrun hobl x).trans (hP x)) hD hfit_bw
 
-/-- **Babai–Nisan–Szegedy (1992) `1 / 3`-error randomized oblivious branching program time–space
-tradeoff** on `labeledGIPSlice n`: for any fixed-schedule `RandomizedObliviousBP (Fin n) Bool W T`
-(`1 ≤ W`) solving `labeledGIPSlice n` with error at most `1 / 3`, setting
-`d := max 1 (2 * T / (n / 2))`, `bw := labeledGIPBitWidth n`, and
+/-- **Babai-Nisan-Szegedy `1 / 3`-error randomized oblivious branching program time-space
+tradeoff** on `labeledGIPSlice n` in the `k = d + 1 = Θ(T / n)` greedy-packing/Hall regime: for any
+fixed-schedule `RandomizedObliviousBP (Fin n) Bool W T` (`1 ≤ W`) solving `labeledGIPSlice n` with
+error at most `1 / 3`, setting `d := max 1 (2 * T / (n / 2))`, `bw := labeledGIPBitWidth n`, and
 `m := min ((n / 2) / (4 * d * (d + 1))) ((n - n / 2 - 2 * bw) / ((d + 1) * bw))`, whenever
 `8 * d ≤ n / 2` and `2 * bw ≤ n - n / 2` we have
-`2 * m < 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 W + 2)`. -/
+`2 * m < 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 W + 2)`. Informally this yields
+`T = Ω(n log(n / (log n · log W)))` (trivial by `T = (1 / 8) * n * log_2 n`, with a `1 / log n`
+pointer-encoding factor at `T = O(n)`), not the full `T = Ω(n log^2(n / S))` / `Ω(n log^2 n)`
+regime of [BabaiNisanSzegedy1992]. -/
 theorem bns_randomizedObliviousBP_timeSpace_tradeoff {n W T : ℕ} (hW : 1 ≤ W)
     (R : RandomizedObliviousBP (Fin n) Bool W T)
     (hR : R.Solves (1 / 3) (labeledGIPSlice n))

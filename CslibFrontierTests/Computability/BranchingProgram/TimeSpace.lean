@@ -7,9 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.BranchingProgram.TimeSpace
 import CslibFrontier.Computability.BranchingProgram.TimeSpaceBNS
-import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -250,6 +248,131 @@ example :
     ¬ (2 * labeledGIPBitWidth 18 ≤ 18 - 18 / 2) ∧
     8 * max 1 (2 * 0 / (19 / 2)) ≤ 19 / 2 ∧
     2 * labeledGIPBitWidth 19 ≤ 19 - 19 / 2 := by
+  decide
+
+private theorem labeledGIPBitWidth_two_pow {k : ℕ} (hk : 1 ≤ k) :
+    labeledGIPBitWidth (2 ^ k) = k + 1 := by
+  have h2k : 2 ^ k = 2 ^ (k - 1) * 2 := by
+    rw [← pow_succ, Nat.sub_add_cancel hk]
+  have hhalf : 2 ^ k / 2 = 2 ^ (k - 1) := by
+    rw [h2k, Nat.mul_div_cancel _ (by decide)]
+  have hpow : 2 ^ (k - 1) + 1 ≤ 2 ^ k := by
+    have h1 : 1 ≤ 2 ^ (k - 1) := Nat.one_le_pow _ _ (by decide)
+    omega
+  have hclog : Nat.clog 2 (2 ^ k / 2 + 1) = k := by
+    rw [hhalf]
+    refine le_antisymm ((Nat.clog_le_iff_le_pow one_lt_two).mpr hpow) ?_
+    have hlt := (Nat.lt_clog_iff_pow_lt one_lt_two).mpr (Nat.lt_add_one (2 ^ (k - 1)))
+    omega
+  simp only [labeledGIPBitWidth, hclog]
+
+/-- Concrete single-pass (`r = 1`, `n = 2 ^ 20`, `T = n`) witness for
+`bns_obliviousBP_timeSpace_tradeoff` and `bns_randomizedObliviousBP_timeSpace_tradeoff`:
+with `d = 4 = 4 * r`, `bw = 21`, and `m = 4992`, both inequalities force non-trivial
+`1 ≤ Nat.clog 2 W` (i.e. `2 ≤ W`). -/
+theorem bns_onePass_pow20_forces_clog_ge_one {W : ℕ} (hW : 1 ≤ W) :
+    (∀ P : ObliviousBP (Fin (2 ^ 20)) Bool W (2 ^ 20),
+      (∀ x : Cslib.BitString (2 ^ 20), P.eval x = labeledGIPSlice (2 ^ 20) x) →
+      1 ≤ Nat.clog 2 W) ∧
+    (∀ R : RandomizedObliviousBP (Fin (2 ^ 20)) Bool W (2 ^ 20),
+      R.Solves (1 / 3) (labeledGIPSlice (2 ^ 20)) →
+      1 ≤ Nat.clog 2 W) := by
+  have hbw : labeledGIPBitWidth (2 ^ 20) = 21 := labeledGIPBitWidth_two_pow (by decide)
+  have hD : 8 * max 1 (2 * 2 ^ 20 / (2 ^ 20 / 2)) ≤ 2 ^ 20 / 2 := by norm_num
+  have hfit : 2 * labeledGIPBitWidth (2 ^ 20) ≤ 2 ^ 20 - 2 ^ 20 / 2 := by
+    rw [hbw]
+    norm_num
+  refine ⟨fun P hP => ?_, fun R hR => ?_⟩
+  · have h := bns_obliviousBP_timeSpace_tradeoff hW P hP hD hfit
+    dsimp only at h
+    rw [hbw] at h
+    norm_num at h
+    omega
+  · have h := bns_randomizedObliviousBP_timeSpace_tradeoff hW R hR hD hfit
+    dsimp only at h
+    rw [hbw] at h
+    norm_num at h
+    omega
+
+/-- Trivial `W = 1` boundary witness at `n = 2 ^ 100`, `T = 20 * 2 ^ 100` (`r = 20`): because
+`d = 4 * r = 80`, the exponential factor `4 ^ (d + 1) = 4 ^ 81 = 2 ^ 162` swamps `2 * m ≤ 2 ^ 100`
+(even though `0 < m` and `4 ^ r = 2 ^ 40 ≪ 2 ^ 100`), so the randomized BNS inequality holds
+trivially at `W = 1`. -/
+theorem bns_r20_pow100_trivial_width_one_boundary :
+    let n := 2 ^ 100
+    let T := 20 * 2 ^ 100
+    let d := max 1 (2 * T / (n / 2))
+    let bw := labeledGIPBitWidth n
+    let m := min ((n / 2) / (4 * d * (d + 1))) ((n - n / 2 - 2 * bw) / ((d + 1) * bw))
+    d = 80 ∧ 8 * d ≤ n / 2 ∧ 2 * bw ≤ n - n / 2 ∧ 0 < m ∧
+      2 * m < 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 1 + 2) := by
+  intro n T d bw m
+  have hbw : bw = 101 := labeledGIPBitWidth_two_pow (by decide)
+  have hd : d = 80 := by norm_num [d, T, n]
+  have hm_pos : 0 < m := by
+    dsimp only [m]
+    rw [hd, hbw]
+    exact lt_min (Nat.div_pos (by norm_num [n]) (by decide))
+      (Nat.div_pos (by norm_num [n]) (by decide))
+  have hm_le : 2 * m ≤ n := by
+    have h1 : m ≤ n / 2 := (min_le_left _ _).trans (Nat.div_le_self _ _)
+    omega
+  refine ⟨hd, ?_, ?_, hm_pos, ?_⟩
+  · rw [hd]
+    norm_num [n]
+  · rw [hbw]
+    norm_num [n]
+  · rw [hd, Nat.clog_one_right]
+    exact lt_of_le_of_lt hm_le (by norm_num [n])
+
+/-- Positive concrete parameter witness strictly below `T = (1 / 8) * n * log_2 n`: at
+`n = 2 ^ 36`, `T = 2 * 2 ^ 36` (`r = 2`, `d = 8`, `8 * T < n * Nat.clog 2 n`), both
+`bns_obliviousBP_timeSpace_tradeoff` and `bns_randomizedObliviousBP_timeSpace_tradeoff` force
+`4 ≤ Nat.clog 2 W` and hence `9 ≤ W`. -/
+theorem bns_twoPass_pow36_forces_width_ge_nine {W : ℕ} (hW : 1 ≤ W) :
+    8 * (2 * 2 ^ 36) < 2 ^ 36 * Nat.clog 2 (2 ^ 36) ∧
+    (∀ P : ObliviousBP (Fin (2 ^ 36)) Bool W (2 * 2 ^ 36),
+      (∀ x : Cslib.BitString (2 ^ 36), P.eval x = labeledGIPSlice (2 ^ 36) x) →
+      9 ≤ W) ∧
+    (∀ R : RandomizedObliviousBP (Fin (2 ^ 36)) Bool W (2 * 2 ^ 36),
+      R.Solves (1 / 3) (labeledGIPSlice (2 ^ 36)) →
+      9 ≤ W) := by
+  have hbw : labeledGIPBitWidth (2 ^ 36) = 37 := labeledGIPBitWidth_two_pow (by decide)
+  have hD : 8 * max 1 (2 * (2 * 2 ^ 36) / (2 ^ 36 / 2)) ≤ 2 ^ 36 / 2 := by norm_num
+  have hfit : 2 * labeledGIPBitWidth (2 ^ 36) ≤ 2 ^ 36 - 2 ^ 36 / 2 := by
+    rw [hbw]
+    norm_num
+  have hlt_thresh : 8 * (2 * 2 ^ 36) < 2 ^ 36 * Nat.clog 2 (2 ^ 36) := by
+    rw [Nat.clog_pow 2 36 one_lt_two]
+    norm_num
+  have hwidth_of_clog (hclog : 3 < Nat.clog 2 W) : 9 ≤ W := by
+    have hpow := (Nat.lt_clog_iff_pow_lt one_lt_two).mp hclog
+    omega
+  refine ⟨hlt_thresh, fun P hP => ?_, fun R hR => ?_⟩
+  · have h := bns_obliviousBP_timeSpace_tradeoff hW P hP hD hfit
+    dsimp only at h
+    rw [hbw] at h
+    norm_num at h
+    exact hwidth_of_clog (by omega)
+  · have h := bns_randomizedObliviousBP_timeSpace_tradeoff hW R hR hD hfit
+    dsimp only at h
+    rw [hbw] at h
+    norm_num at h
+    exact hwidth_of_clog (by omega)
+
+/-- Boundary witness at `r = 1` (`n = 256`, `T = 256`), where `8 * T = n * Nat.clog 2 n`
+(the `T = (1 / 8) * n * log_2 n` threshold): both hypotheses hold with `d = 4`, `bw = 9`,
+`m = 1`, and both the deterministic and randomized BNS inequalities allow `W = 2`. -/
+theorem bns_threshold_256_allows_width_two :
+    let n := 256
+    let T := 256
+    let d := max 1 (2 * T / (n / 2))
+    let bw := labeledGIPBitWidth n
+    let m := min ((n / 2) / (4 * d * (d + 1))) ((n - n / 2 - 2 * bw) / ((d + 1) * bw))
+    8 * T = n * Nat.clog 2 n ∧
+      d = 4 ∧ 8 * d ≤ n / 2 ∧ 2 * bw ≤ n - n / 2 ∧ m = 1 ∧
+      2 * m ≤ 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 2) ∧
+      2 * m < 4 ^ (d + 1) * ((4 * d ^ 2 + 1) * Nat.clog 2 2 + 2) := by
   decide
 
 end CslibFrontierTests.Computability.BranchingProgram.TimeSpaceBNS
