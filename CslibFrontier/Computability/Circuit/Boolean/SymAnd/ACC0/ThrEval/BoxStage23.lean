@@ -11,16 +11,14 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ThrEval.BoxCore
 import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ThrEval.BoxStage1
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.RadixTransform
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamFoldFinal
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.StreamPasses
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.ZipSum
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Data.List.GetD
 import Mathlib.Tactic.Ring
 
 /-!
@@ -196,76 +194,6 @@ private theorem box_matPOf :
     ⟨12, fun x q hq => (matPEntriesOf_bounds x).2 q hq⟩
     ⟨1, encNat_mem_range_le hND_le⟩
 
-private theorem colMetaScan_fold_inv (c : ℕ × ℕ) (l : List (List Bool × ((ℕ × ℕ) ⊕ ℕ))) :
-    let next : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ ℕ)) → ℕ × ℕ :=
-      fun q => q.2.2.elim id fun _ => q.1
-    l.foldl (fun s a => next (s, a)) c = c ∨
-      ∃ k, (k, Sum.inl (l.foldl (fun s a => next (s, a)) c)) ∈ l := by
-  intro next
-  induction l generalizing c with
-  | nil => exact Or.inl rfl
-  | cons a t ih =>
-    rcases a with ⟨k, v | d⟩
-    · rcases ih v with h | ⟨k', hk'⟩
-      · exact Or.inr ⟨k, by simp [next, h]⟩
-      · exact Or.inr ⟨k', List.mem_cons_of_mem _ (by simpa [next] using hk')⟩
-    · rcases ih c with h | ⟨k', hk'⟩
-      · exact Or.inl (by simpa [next] using h)
-      · exact Or.inr ⟨k', List.mem_cons_of_mem _ (by simpa [next] using hk')⟩
-
-private theorem colMetaScan_mem_inv (c : ℕ × ℕ) (l : List (List Bool × ((ℕ × ℕ) ⊕ ℕ))) :
-    (colMetaScan c l).length ≤ l.length ∧
-    ∀ p ∈ colMetaScan c l,
-      (p.1 = c.1 ∨ ∃ k u, (k, Sum.inl u) ∈ l ∧ p.1 = u.1) ∧
-      ∃ k d, (k, Sum.inr d) ∈ l ∧ p.2 ≤ d := by
-  induction l generalizing c with
-  | nil => simp [colMetaScan]
-  | cons a t ih =>
-    rcases a with ⟨k, v | d⟩
-    · obtain ⟨hl, hm⟩ := ih v
-      refine ⟨by simp [colMetaScan]; omega, fun p hp => ?_⟩
-      obtain ⟨h1, k', d', hd', h2⟩ := hm p hp
-      refine ⟨?_, k', d', List.mem_cons_of_mem _ hd', h2⟩
-      rcases h1 with hp1 | ⟨k'', u, hu, hpu⟩
-      · exact Or.inr ⟨k, v, List.mem_cons_self, hp1⟩
-      · exact Or.inr ⟨k'', u, List.mem_cons_of_mem _ hu, hpu⟩
-    · obtain ⟨hl, hm⟩ := ih c
-      refine ⟨by simp [colMetaScan]; omega, fun p hp => ?_⟩
-      rw [colMetaScan, List.mem_cons] at hp
-      rcases hp with rfl | hp
-      · exact ⟨Or.inl rfl, k, d, List.mem_cons_self, Nat.sub_le _ _⟩
-      · obtain ⟨h1, k', d', hd', h2⟩ := hm p hp
-        refine ⟨?_, k', d', List.mem_cons_of_mem _ hd', h2⟩
-        rcases h1 with h1 | ⟨k'', u, hu, hpu⟩
-        · exact Or.inl h1
-        · exact Or.inr ⟨k'', u, List.mem_cons_of_mem _ hu, hpu⟩
-
-private theorem colMetaScan_bounds (cur : ℕ × ℕ) (L : List (List Bool × ((ℕ × ℕ) ⊕ ℕ))) :
-    let next : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ ℕ)) → ℕ × ℕ :=
-      fun q => q.2.2.elim id fun _ => q.1
-    let emit : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ ℕ)) → List (ℕ × ℕ) :=
-      fun q => q.2.2.elim (fun _ => []) fun d => [(q.1.1, d - q.1.2)]
-    encList (encProd encNat encNat) (colMetaScan cur L) =
-      streamEmit next (fun q => encList (encProd encNat encNat) (emit q)) cur L ∧
-    (colMetaScan cur L).length ≤ L.length ∧
-    (∀ j ≤ L.length, streamState cur next L j = cur ∨
-      ∃ k, (k, Sum.inl (streamState cur next L j)) ∈ L) ∧
-    (∀ p ∈ colMetaScan cur L,
-      (p.1 = cur.1 ∨ ∃ k c, (k, Sum.inl c) ∈ L ∧ p.1 = c.1) ∧
-      ∃ k d, (k, Sum.inr d) ∈ L ∧ p.2 ≤ d) := by
-  intro next emit
-  have hse : ∀ c l, encList (encProd encNat encNat) (colMetaScan c l) =
-      streamEmit next (fun q => encList (encProd encNat encNat) (emit q)) c l := by
-    intro c l
-    induction l generalizing c with
-    | nil => rfl
-    | cons a t ih =>
-      rcases a with ⟨k, v | d⟩ <;> simp [colMetaScan, streamEmit, next, emit, ih]
-  refine ⟨hse cur L, (colMetaScan_mem_inv cur L).1, fun j _ => ?_, (colMetaScan_mem_inv cur L).2⟩
-  rcases colMetaScan_fold_inv cur (L.take j) with h | ⟨k, hk⟩
-  · exact Or.inl h
-  · exact Or.inr ⟨k, List.mem_of_mem_take hk⟩
-
 private def colMetaCombOf (x : SymAndThrInstance) : List (List Bool × ((ℕ × ℕ) ⊕ ℕ)) :=
   ((gateOffsetsFrom (evalParamsOf x).B 0 0 x.gates).map fun c =>
       (false :: Nat.bits c.2, (Sum.inl c : (ℕ × ℕ) ⊕ ℕ))) ++
@@ -273,7 +201,7 @@ private def colMetaCombOf (x : SymAndThrInstance) : List (List Bool × ((ℕ × 
       (true :: Nat.bits d, (Sum.inr d : (ℕ × ℕ) ⊕ ℕ)))
 
 private theorem colMetaCombOf_bounds (x : SymAndThrInstance) :
-    (colMetaCombOf x).length ≤ 2 * (fastLen x + 1) ∧
+    (colMetaCombOf x).length ≤ 2 * fastLen x ∧
     ∀ q ∈ colMetaCombOf x,
       (encProd encBits (encSum (encProd encNat encNat) encNat) q).length ≤
         10 * (fastWidth x + 1) := by
@@ -335,8 +263,52 @@ private theorem box_colMetaSorted :
       dsimp only [Function.comp_apply]
       have := Nat.size_le_size (fastLen_dom x).dIn_le
       dsimp only [fastWidth]; omega⟩
-    ⟨2, fun x => (colMetaCombOf_bounds x).1⟩ ⟨10, fun x q hq => (colMetaCombOf_bounds x).2 q hq⟩
+    ⟨2, fun x => (colMetaCombOf_bounds x).1.trans (by omega)⟩
+    ⟨10, fun x => (colMetaCombOf_bounds x).2⟩
   exact ⟨drs, hrs.of_enc_eq fun _ => rfl⟩
+
+private theorem colMetaScan_bounds (x : SymAndThrInstance) :
+    let L := radixSortLSB ((evalParamsOf x).dIn.size + 1) (colMetaCombOf x)
+    let next : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ ℕ)) → ℕ × ℕ :=
+      fun q => q.2.2.elim id fun _ => q.1
+    let emit : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ ℕ)) → List (ℕ × ℕ) :=
+      fun q => q.2.2.elim (fun _ => []) fun d => [(q.1.1, d - q.1.2)]
+    let bounded := fun c : ℕ × ℕ => c.1 ≤ fastLen x ∧ c.2 ≤ fastLen x ∧
+      (encProd encNat encNat c).length ≤ 5 * (fastWidth x + 1)
+    encList (encProd encNat encNat) (colMetaScan (0, 0) L) =
+      streamEmit next (fun q => encList (encProd encNat encNat) (emit q)) (0, 0) L ∧
+    (colMetaScan (0, 0) L).length ≤ L.length ∧
+    (∀ j ≤ L.length, bounded (streamState (0, 0) next L j)) ∧
+    ∀ c ∈ colMetaScan (0, 0) L, bounded c := by
+  intro L next emit bounded
+  have run (s : ℕ × ℕ) (l) : colMetaScan s l = streamRun next emit s l := by
+    induction l generalizing s with
+    | nil => rfl
+    | cons a t ih => rcases a with ⟨k, c | d⟩ <;> simp [colMetaScan, streamRun, next, emit, ih]
+  rw [run, streamRun_streamEmit]
+  refine ⟨rfl, streamRun_invariant next emit bounded bounded ?_ ?_⟩
+  · have : (encProd encNat encNat (0, 0)).length ≤ 5 := by decide
+    exact ⟨Nat.zero_le _, Nat.zero_le _, by omega⟩
+  intro s a hs ha
+  rcases List.mem_append.mp ((perm_radixSortLSB _ _).mem_iff.mp ha) with h | h
+  · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp h
+    exact ⟨gateOffsets_mem_bounds x hc, by simp [emit], by simp [emit]⟩
+  · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
+    have hsub := (Nat.sub_le d s.2).trans ((List.mem_range.mp hd).le.trans (fastLen_dom x).dIn_le)
+    have h1 := Nat.size_le_size hs.1
+    have h2 := Nat.size_le_size hsub
+    refine ⟨hs, by simp [emit], ?_⟩
+    simp only [emit, Sum.elim_inr, List.forall_mem_singleton]
+    exact ⟨hs.1, hsub, by enc_len [length_encNat_eq_size, fastWidth]⟩
+
+private theorem colMetaOf_bounds (x : SymAndThrInstance) :
+    (buildColMeta (evalParamsOf x).dIn
+      (gateOffsetsFrom (evalParamsOf x).B 0 0 x.gates)).length ≤ 2 * fastLen x ∧
+    ∀ c ∈ buildColMeta (evalParamsOf x).dIn (gateOffsetsFrom (evalParamsOf x).B 0 0 x.gates),
+      c.1 ≤ fastLen x ∧ c.2 ≤ fastLen x ∧
+        (encProd encNat encNat c).length ≤ 5 * (fastWidth x + 1) := by
+  obtain ⟨_, hlen, _, hmem⟩ := colMetaScan_bounds x
+  exact ⟨hlen.trans ((perm_radixSortLSB _ _).length_eq.le.trans (colMetaCombOf_bounds x).1), hmem⟩
 
 private theorem box_colMeta :
     ∃ d, ComputableInOWithOutput
@@ -354,73 +326,16 @@ private theorem box_colMeta :
   have hemit : ComputableInPolyTime emit (encProd (encProd encNat encNat) encIt)
       (encList (encProd encNat encNat)) := by polytime [emit]
   have hcomb_len : (fun x => (colMetaCombOf x).length) ≼ fastLen :=
-    ⟨2, fun x => (colMetaCombOf_bounds x).1⟩
+    ⟨2, fun x => (colMetaCombOf_bounds x).1.trans (by omega)⟩
   exact computableInO_streamFold_emit_box (computableInO_const_box 1 ((0 : ℕ), (0 : ℕ)))
-    hrs hnext hemit (fun x => (colMetaScan_bounds (0, 0) _).1)
+    hrs hnext hemit (fun x => (colMetaScan_bounds x).1)
     ((BigOLe.of_le fun x => (perm_radixSortLSB _ _).length_eq.le).trans hcomb_len)
-    ⟨10, fun x j hj => by
-      rcases (colMetaScan_bounds (0, 0) _).2.2.1 j hj with h0 | ⟨k, hk⟩
-      · rw [h0]
-        have : (encProd encNat encNat (0, 0)).length ≤ 10 := by decide
-        omega
-      · have h1 := (colMetaCombOf_bounds x).2 _ ((perm_radixSortLSB _ _).mem_iff.mp hk)
-        simp only [next, length_encProd, encSum_inl, List.length_cons] at h1 ⊢
-        omega⟩
+    ⟨5, fun x j hj => by
+      obtain ⟨_, _, hstate, _⟩ := colMetaScan_bounds x
+      exact (hstate j hj).2.2⟩
     ⟨10, fun x q hq => (colMetaCombOf_bounds x).2 q ((perm_radixSortLSB _ _).mem_iff.mp hq)⟩
-    ((BigOLe.of_le fun x => (colMetaScan_bounds (0, 0) _).2.1.trans
-      (perm_radixSortLSB _ _).length_eq.le).trans hcomb_len)
-    ⟨32, fun x p hp => by
-      obtain ⟨h1, k, d, hd, h2⟩ := (colMetaScan_bounds (0, 0) _).2.2.2 p hp
-      have hp1 : (encNat p.1).length ≤ 10 * (fastWidth x + 1) := by
-        rcases h1 with h0 | ⟨k', c, hc, hpc⟩
-        · rw [h0]; simp [encNat_apply]
-        · have hm := (colMetaCombOf_bounds x).2 _ ((perm_radixSortLSB _ _).mem_iff.mp hc)
-          rw [hpc]
-          simp only [length_encProd, encSum_inl, List.length_cons] at hm
-          omega
-      have hp2 : (encNat p.2).length ≤ 10 * (fastWidth x + 1) := by
-        have hm := (colMetaCombOf_bounds x).2 _ ((perm_radixSortLSB _ _).mem_iff.mp hd)
-        have hle := length_encNat_mono h2
-        simp only [length_encProd, encSum_inr, List.length_cons] at hm
-        omega
-      enc_len⟩
-
-private theorem colMetaOf_bounds (x : SymAndThrInstance) :
-    (buildColMeta (evalParamsOf x).dIn
-      (gateOffsetsFrom (evalParamsOf x).B 0 0 x.gates)).length ≤ 2 * fastLen x ∧
-    ∀ c ∈ buildColMeta (evalParamsOf x).dIn (gateOffsetsFrom (evalParamsOf x).B 0 0 x.gates),
-      c.1 ≤ fastLen x ∧ c.2 ≤ fastLen x ∧
-        (encProd encNat encNat c).length ≤ 5 * (fastWidth x + 1) := by
-  have hdom := fastLen_dom x
-  refine ⟨(colMetaScan_bounds (0, 0) _).2.1.trans (by
-      rw [(perm_radixSortLSB _ _).length_eq, List.length_append, List.length_map, List.length_map,
-        gateOffsetsFrom_spec, List.length_map, List.length_range, List.length_range,
-        ← evalParams_M x]
-      have := hdom.M_le
-      have := hdom.dIn_le
-      omega), fun c hc => ?_⟩
-  obtain ⟨h1, k, d, hd, h2⟩ := (colMetaScan_bounds (0, 0) _).2.2.2 c hc
-  have hc1 : c.1 ≤ fastLen x := by
-    rcases h1 with h0 | ⟨k', u, hu, hcu⟩
-    · rw [h0]; exact Nat.zero_le _
-    · rcases List.mem_append.mp ((perm_radixSortLSB _ _).mem_iff.mp hu) with ho | hr'
-      · obtain ⟨o, ho', heq⟩ := List.mem_map.mp ho
-        have hou : o = u := Sum.inl.inj (Prod.mk.inj heq).2
-        rw [hcu, ← hou]
-        exact (gateOffsets_mem_bounds x ho').1
-      · obtain ⟨_, _, heq⟩ := List.mem_map.mp hr'
-        exact absurd (Prod.mk.inj heq).2 (by simp)
-  have hc2 : c.2 ≤ fastLen x := by
-    rcases List.mem_append.mp ((perm_radixSortLSB _ _).mem_iff.mp hd) with ho | hr'
-    · obtain ⟨_, _, heq⟩ := List.mem_map.mp ho
-      exact absurd (Prod.mk.inj heq).2 (by simp)
-    · obtain ⟨d', hd', heq⟩ := List.mem_map.mp hr'
-      have hd_eq : d' = d := Sum.inr.inj (Prod.mk.inj heq).2
-      rw [← hd_eq] at h2
-      exact h2.trans ((List.mem_range.mp hd').le.trans hdom.dIn_le)
-  have h1s := Nat.size_le_size hc1
-  have h2s := Nat.size_le_size hc2
-  exact ⟨hc1, hc2, by enc_len [length_encNat_eq_size, fastWidth]⟩
+    ⟨2, fun x => (colMetaOf_bounds x).1.trans (by omega)⟩
+    ⟨5, fun x c hc => ((colMetaOf_bounds x).2 c hc).2.2⟩
 
 private def matQColMetaOf (x : SymAndThrInstance) : List (ℕ × ℕ) :=
   let p := evalParamsOf x

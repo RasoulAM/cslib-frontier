@@ -10,12 +10,11 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ThrEval.BoxCore
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.RadixTransform
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamFoldFinal
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryOrder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.StreamPasses
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.ZipSum
 import CslibFrontier.Tactic.EncLen
@@ -205,105 +204,39 @@ theorem box_gateOffsetsFrom :
       omega⟩
     ⟨5, fun x _ ho => (gateOffsets_mem_bounds x ho).2.2⟩
 
-private theorem collectScan_fold_inv (K : ℕ) (a : List ℕ)
-    (l : List (List Bool × (ℕ ⊕ Unit))) :
-    let next : (ℕ × List ℕ) × (List Bool × (ℕ ⊕ Unit)) → ℕ × List ℕ :=
-      fun q => (q.1.1, q.2.2.elim (fun v => if q.1.2.length < q.1.1 then v :: q.1.2 else q.1.2)
-        fun _ => [])
-    (l.foldl (fun s p => next (s, p)) (K, a)).1 = K ∧
-    (l.foldl (fun s p => next (s, p)) (K, a)).2.length ≤ max a.length K ∧
-    ∀ v ∈ (l.foldl (fun s p => next (s, p)) (K, a)).2, v ∈ a ∨ ∃ k, (k, Sum.inl v) ∈ l := by
-  intro next
-  induction l generalizing a with
-  | nil => exact ⟨rfl, le_max_left _ _, fun _ hv => Or.inl hv⟩
-  | cons p t ih =>
-    rcases p with ⟨k, v | ⟨⟩⟩
-    · simp only [List.foldl_cons, next, Sum.elim_inl]
-      by_cases hlt : a.length < K
-      · simp only [hlt, ↓reduceIte]
-        obtain ⟨h1, h2, h3⟩ := ih (v :: a)
-        refine ⟨h1, h2.trans (by simp; omega), fun u hu => ?_⟩
-        rcases h3 u hu with hu' | ⟨k', hk'⟩
-        · rcases List.mem_cons.mp hu' with rfl | ha'
-          · exact Or.inr ⟨k, List.mem_cons_self⟩
-          · exact Or.inl ha'
-        · exact Or.inr ⟨k', List.mem_cons_of_mem _ hk'⟩
-      · simp only [hlt, ↓reduceIte]
-        obtain ⟨h1, h2, h3⟩ := ih a
-        exact ⟨h1, h2, fun u hu => (h3 u hu).imp_right
-          fun ⟨k', hk'⟩ => ⟨k', List.mem_cons_of_mem _ hk'⟩⟩
-    · simp only [List.foldl_cons, next, Sum.elim_inr]
-      obtain ⟨h1, h2, h3⟩ := ih []
-      refine ⟨h1, h2.trans (by simp), fun u hu => ?_⟩
-      rcases h3 u hu with hu' | ⟨k', hk'⟩
-      · simp at hu'
-      · exact Or.inr ⟨k', List.mem_cons_of_mem _ hk'⟩
-
-private theorem collectScan_mem_inv (K : ℕ) (a : List ℕ)
-    (l : List (List Bool × (ℕ ⊕ Unit))) :
-    (collectScan K a l).length ≤ l.length ∧
-    ∀ vec ∈ collectScan K a l,
-      vec.length ≤ max a.length K ∧ ∀ v ∈ vec, v ∈ a ∨ ∃ k, (k, Sum.inl v) ∈ l := by
-  induction l generalizing a with
-  | nil => simp [collectScan]
-  | cons p t ih =>
-    rcases p with ⟨k, v | ⟨⟩⟩
-    · simp only [collectScan]
-      by_cases hlt : a.length < K
-      · simp only [hlt, ↓reduceIte]
-        obtain ⟨hl, hm⟩ := ih (v :: a)
-        refine ⟨by simp; omega, fun vec hvec => ?_⟩
-        obtain ⟨hvl, hvm⟩ := hm vec hvec
-        refine ⟨hvl.trans (by simp; omega), fun u hu => ?_⟩
-        rcases hvm u hu with hu' | ⟨k', hk'⟩
-        · rcases List.mem_cons.mp hu' with rfl | ha'
-          · exact Or.inr ⟨k, List.mem_cons_self⟩
-          · exact Or.inl ha'
-        · exact Or.inr ⟨k', List.mem_cons_of_mem _ hk'⟩
-      · simp only [hlt, ↓reduceIte]
-        obtain ⟨hl, hm⟩ := ih a
-        exact ⟨by simp; omega, fun vec hvec =>
-          ⟨(hm vec hvec).1, fun u hu => ((hm vec hvec).2 u hu).imp_right
-            fun ⟨k', hk'⟩ => ⟨k', List.mem_cons_of_mem _ hk'⟩⟩⟩
-    · obtain ⟨hl, hm⟩ := ih []
-      refine ⟨by simp [collectScan]; omega, fun vec hvec => ?_⟩
-      rw [collectScan, List.mem_cons] at hvec
-      rcases hvec with rfl | hvec
-      · exact ⟨by simp, fun u hu => Or.inl (List.mem_reverse.mp hu)⟩
-      · obtain ⟨hvl, hvm⟩ := hm vec hvec
-        refine ⟨hvl.trans (by simp), fun u hu => ?_⟩
-        rcases hvm u hu with hu' | ⟨k', hk'⟩
-        · simp at hu'
-        · exact Or.inr ⟨k', List.mem_cons_of_mem _ hk'⟩
-
-private theorem collectScan_bounds (K : ℕ) (acc : List ℕ)
-    (L : List (List Bool × (ℕ ⊕ Unit))) :
+private theorem collectScan_bounds (K : ℕ) (L : List (List Bool × (ℕ ⊕ Unit))) :
     let next : (ℕ × List ℕ) × (List Bool × (ℕ ⊕ Unit)) → ℕ × List ℕ :=
       fun q => (q.1.1, q.2.2.elim (fun v => if q.1.2.length < q.1.1 then v :: q.1.2 else q.1.2)
         fun _ => [])
     let emit : (ℕ × List ℕ) × (List Bool × (ℕ ⊕ Unit)) → List (List ℕ) :=
       fun q => q.2.2.elim (fun _ => []) fun _ => [q.1.2.reverse]
-    encList (encList encNat) (collectScan K acc L) =
-      streamEmit next (fun q => encList (encList encNat) (emit q)) (K, acc) L ∧
-    (collectScan K acc L).length ≤ L.length ∧
-    (∀ j ≤ L.length,
-      (streamState (K, acc) next L j).1 = K ∧
-      (streamState (K, acc) next L j).2.length ≤ max acc.length K ∧
-      ∀ v ∈ (streamState (K, acc) next L j).2, v ∈ acc ∨ ∃ k, (k, Sum.inl v) ∈ L) ∧
-    (∀ vec ∈ collectScan K acc L,
-      vec.length ≤ max acc.length K ∧ ∀ v ∈ vec, v ∈ acc ∨ ∃ k, (k, Sum.inl v) ∈ L) := by
-  intro next emit
-  have hse : ∀ a l, encList (encList encNat) (collectScan K a l) =
-      streamEmit next (fun q => encList (encList encNat) (emit q)) (K, a) l := by
-    intro a l
+    let good := fun a : List ℕ => a.length ≤ K ∧ ∀ v ∈ a, ∃ k, (k, Sum.inl v) ∈ L
+    encList (encList encNat) (collectScan K [] L) =
+      streamEmit next (fun q => encList (encList encNat) (emit q)) (K, []) L ∧
+    (collectScan K [] L).length ≤ L.length ∧
+    (∀ j ≤ L.length, (streamState (K, []) next L j).1 = K ∧ good (streamState (K, []) next L j).2) ∧
+    ∀ vec ∈ collectScan K [] L, good vec := by
+  intro next emit good
+  have run (a : List ℕ) (l) : collectScan K a l = streamRun next emit (K, a) l := by
     induction l generalizing a with
     | nil => rfl
     | cons p t ih =>
-      rcases p with ⟨k, v | ⟨⟩⟩ <;> simp [collectScan, streamEmit, next, emit, ih]
-  refine ⟨hse acc L, (collectScan_mem_inv K acc L).1, fun j _ => ?_,
-    (collectScan_mem_inv K acc L).2⟩
-  obtain ⟨h1, h2, h3⟩ := collectScan_fold_inv K acc (L.take j)
-  exact ⟨h1, h2, fun v hv => (h3 v hv).imp_right fun ⟨k, hk⟩ => ⟨k, List.mem_of_mem_take hk⟩⟩
+      rcases p with ⟨k, v | ⟨⟩⟩ <;> simp [collectScan, streamRun, next, emit, ih]
+  rw [run, streamRun_streamEmit]
+  refine ⟨rfl, streamRun_invariant next emit (fun s => s.1 = K ∧ good s.2) good
+    ⟨rfl, by simp [good]⟩ ?_⟩
+  rintro ⟨c, a⟩ ⟨k, v | ⟨⟩⟩ ⟨hc, ha⟩ hp
+  · refine ⟨⟨hc, ?_⟩, by simp [emit], by simp [emit]⟩
+    change good (if a.length < c then v :: a else a)
+    change c = K at hc
+    rw [hc]
+    split
+    · refine ⟨by assumption, fun u hu => ?_⟩
+      rcases List.mem_cons.mp hu with rfl | hu
+      · exact ⟨k, hp⟩
+      · exact ha.2 u hu
+    · exact ha
+  · exact ⟨⟨hc, by simp [next, good]⟩, by simp [emit], by simpa [emit, good] using ha⟩
 
 private def collectComb (n K : ℕ) (items : List (ℕ × ℕ × ℕ)) :
     List (List Bool × (ℕ ⊕ Unit)) :=
@@ -473,22 +406,20 @@ private theorem box_collectGrouped {dN dK dI : ℕ}
       exact le_rfl).trans (hI_len.add hN_len)
   exact computableInO_streamFold_emit_box
     (computableInO_prod_box hK (computableInO_const_box 1 ([] : List ℕ))) hrs
-    hnext hemit (fun x => (collectScan_bounds (kFn x) [] _).1)
+    hnext hemit (fun x => (collectScan_bounds (kFn x) _).1)
     ((BigOLe.of_le fun x => (perm_radixSortLSB _ _).length_eq.le).trans hcomb_len)
     ⟨4 * cI + 5, fun x j hj => by
-      obtain ⟨h1, h2, h3⟩ := (collectScan_bounds (kFn x) [] _).2.2.1 j hj
-      simp only [List.length_nil, Nat.zero_max, List.not_mem_nil, false_or] at h2 h3
+      obtain ⟨h1, h2, h3⟩ := (collectScan_bounds (kFn x) _).2.2.1 j hj
       have hv := collectGrouped_vec_enc_le hK_le (fun y p hp => (hcI y p hp).2.2) x _ h2 h3
       have hk : kFn x ≤ fastWidth x := by have := hK_le x; dsimp only [fastWidth]; omega
       simp only [length_encProd, h1, encUnary_apply, List.length_replicate]
       nlinarith⟩
     ⟨2 * cS + cI + 6, fun x q hq =>
       collectComb_mem_le hcS hK_le hcI x q ((perm_radixSortLSB _ _).mem_iff.mp hq)⟩
-    ((BigOLe.of_le fun x => (collectScan_bounds (kFn x) [] _).2.1.trans
+    ((BigOLe.of_le fun x => (collectScan_bounds (kFn x) _).2.1.trans
       (perm_radixSortLSB _ _).length_eq.le).trans hcomb_len)
     ⟨4 * cI + 2, fun x vec hvec => by
-      obtain ⟨h1, h2⟩ := (collectScan_bounds (kFn x) [] _).2.2.2 vec hvec
-      simp only [List.length_nil, Nat.zero_max, List.not_mem_nil, false_or] at h1 h2
+      obtain ⟨h1, h2⟩ := (collectScan_bounds (kFn x) _).2.2.2 vec hvec
       exact collectGrouped_vec_enc_le hK_le (fun y p hp => (hcI y p hp).2.2) x vec h1 h2⟩
 
 /-! #### 4.5 Stage 1, Stage 2, and Stage 3 `ComputableInOWithOutput` certificates -/
@@ -723,139 +654,6 @@ theorem box_sortedABktOf :
     ⟨16, fun x it hit => (sortedAOf_bounds x).2 it hit |>.2.2.2.2.2⟩
     (range_len_bigO hLN1_le) ⟨1, encNat_mem_range_le hLN1_le⟩
 
-private theorem betaScan_fold_inv (s : ℕ × ℕ)
-    (l : List (List Bool × ((ℕ × ℕ) ⊕ BetaQuery))) :
-    let next : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ BetaQuery)) → ℕ × ℕ :=
-      fun q => betaStep q.1 q.2
-    let f := l.foldl (fun a b => next (a, b)) s
-    (f.1 = s.1 ∨ (∃ k v, (k, Sum.inl (f.1, v)) ∈ l) ∨
-      (∃ k bq, (k, Sum.inr bq) ∈ l ∧ f.1 = bq.t)) ∧
-    (f.2 = 0 ∨ f.2 = s.2 ∨ ∃ k t, (k, Sum.inl (t, f.2)) ∈ l) := by
-  intro next
-  induction l generalizing s with
-  | nil => exact ⟨Or.inl rfl, Or.inr (Or.inl rfl)⟩
-  | cons a rest ih =>
-    rcases a with ⟨k, ⟨t', bp⟩ | bq⟩
-    · have hs' : next (s, (k, Sum.inl (t', bp))) =
-          (t', if t' == s.1 then max s.2 bp else bp) := rfl
-      simp only [List.foldl_cons, hs']
-      obtain ⟨h1, h2⟩ := ih (t', if t' == s.1 then max s.2 bp else bp)
-      refine ⟨?_, ?_⟩
-      · rcases h1 with h | ⟨k', v, hv⟩ | ⟨k', bq', hq, ht⟩
-        · exact Or.inr (Or.inl ⟨k, bp, h ▸ List.mem_cons_self⟩)
-        · exact Or.inr (Or.inl ⟨k', v, List.mem_cons_of_mem _ hv⟩)
-        · exact Or.inr (Or.inr ⟨k', bq', List.mem_cons_of_mem _ hq, ht⟩)
-      · rcases h2 with h0 | h | ⟨k', t'', ht''⟩
-        · exact Or.inl h0
-        · generalize hres : (List.foldl (fun a b => next (a, b))
-            (t', if (t' == s.1) = true then max s.2 bp else bp) rest).2 = v at h ⊢
-          by_cases hte : (t' == s.1) = true
-          · rw [ite_eq_left hte] at h
-            rcases max_choice s.2 bp with hm | hm <;> rw [hm] at h
-            · exact Or.inr (Or.inl h)
-            · exact Or.inr (Or.inr ⟨k, t', by rw [h]; exact List.mem_cons_self⟩)
-          · rw [ite_eq_right hte] at h
-            exact Or.inr (Or.inr ⟨k, t', by rw [h]; exact List.mem_cons_self⟩)
-        · exact Or.inr (Or.inr ⟨k', t'', List.mem_cons_of_mem _ ht''⟩)
-    · have hs' : next (s, (k, Sum.inr bq)) = (bq.t, if bq.t == s.1 then s.2 else 0) := rfl
-      simp only [List.foldl_cons, hs']
-      obtain ⟨h1, h2⟩ := ih (bq.t, if bq.t == s.1 then s.2 else 0)
-      refine ⟨?_, ?_⟩
-      · rcases h1 with h | ⟨k', v, hv⟩ | ⟨k', bq', hq, ht⟩
-        · exact Or.inr (Or.inr ⟨k, bq, List.mem_cons_self, h⟩)
-        · exact Or.inr (Or.inl ⟨k', v, List.mem_cons_of_mem _ hv⟩)
-        · exact Or.inr (Or.inr ⟨k', bq', List.mem_cons_of_mem _ hq, ht⟩)
-      · rcases h2 with h0 | h | ⟨k', t'', ht''⟩
-        · exact Or.inl h0
-        · generalize hres : (List.foldl (fun a b => next (a, b))
-            (bq.t, if (bq.t == s.1) = true then s.2 else 0) rest).2 = v at h ⊢
-          dsimp only at h
-          split_ifs at h
-          · exact Or.inr (Or.inl h)
-          · exact Or.inl h
-        · exact Or.inr (Or.inr ⟨k', t'', List.mem_cons_of_mem _ ht''⟩)
-
-private theorem betaScan_mem_inv (s : ℕ × ℕ)
-    (l : List (List Bool × ((ℕ × ℕ) ⊕ BetaQuery))) :
-    (betaScan s l).length ≤ l.length ∧
-    ∀ r ∈ betaScan s l,
-      (∃ k, (k, Sum.inr r.1) ∈ l) ∧ (r.2 = 0 ∨ r.2 = s.2 ∨ ∃ k t, (k, Sum.inl (t, r.2)) ∈ l) := by
-  induction l generalizing s with
-  | nil => simp [betaScan]
-  | cons a rest ih =>
-    rcases s with ⟨cT, cM⟩
-    rcases a with ⟨k, ⟨t', bp⟩ | bq⟩
-    · obtain ⟨hl, hm⟩ := ih (t', if t' == cT then max cM bp else bp)
-      refine ⟨by simp only [betaScan, List.length_cons]; omega, fun r hr => ?_⟩
-      obtain ⟨⟨k', hk'⟩, h2⟩ := hm r hr
-      refine ⟨⟨k', List.mem_cons_of_mem _ hk'⟩, ?_⟩
-      rcases h2 with h0 | h | ⟨k'', t'', ht''⟩
-      · exact Or.inl h0
-      · by_cases hte : (t' == cT) = true
-        · rw [ite_eq_left hte] at h
-          rcases max_choice cM bp with hm' | hm' <;> rw [hm'] at h
-          · exact Or.inr (Or.inl h)
-          · exact Or.inr (Or.inr ⟨k, t', by rw [h]; exact List.mem_cons_self⟩)
-        · rw [ite_eq_right hte] at h
-          exact Or.inr (Or.inr ⟨k, t', by rw [h]; exact List.mem_cons_self⟩)
-      · exact Or.inr (Or.inr ⟨k'', t'', List.mem_cons_of_mem _ ht''⟩)
-    · obtain ⟨hl, hm⟩ := ih (bq.t, if bq.t == cT then cM else 0)
-      refine ⟨by simp only [betaScan, List.length_cons]; omega, fun r hr => ?_⟩
-      rw [betaScan, List.mem_cons] at hr
-      rcases hr with rfl | hr
-      · refine ⟨⟨k, List.mem_cons_self⟩, ?_⟩
-        split_ifs
-        · exact Or.inr (Or.inl rfl)
-        · exact Or.inl rfl
-      · obtain ⟨⟨k', hk'⟩, h2⟩ := hm r hr
-        refine ⟨⟨k', List.mem_cons_of_mem _ hk'⟩, ?_⟩
-        rcases h2 with h0 | h | ⟨k'', t'', ht''⟩
-        · exact Or.inl h0
-        · split_ifs at h
-          · exact Or.inr (Or.inl h)
-          · exact Or.inl h
-        · exact Or.inr (Or.inr ⟨k'', t'', List.mem_cons_of_mem _ ht''⟩)
-
-private theorem betaScan_bounds (st : ℕ × ℕ)
-    (L : List (List Bool × ((ℕ × ℕ) ⊕ BetaQuery))) :
-    let next : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ BetaQuery)) → ℕ × ℕ :=
-      fun q => betaStep q.1 q.2
-    let emit : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ BetaQuery)) → List (BetaQuery × ℕ) :=
-      fun q => q.2.2.elim (fun _ => []) fun bq => [(bq, if bq.t == q.1.1 then q.1.2 else 0)]
-    encList (encProd encBetaQuery encNat) (betaScan st L) =
-      streamEmit next (fun q => encList (encProd encBetaQuery encNat) (emit q)) st L ∧
-    (betaScan st L).length ≤ L.length ∧
-    (∀ j ≤ L.length,
-      (streamState st next L j).1 = st.1 ∨
-        (∃ k v, (k, Sum.inl ((streamState st next L j).1, v)) ∈ L) ∨
-        (∃ k bq, (k, Sum.inr bq) ∈ L ∧ (streamState st next L j).1 = bq.t)) ∧
-    (∀ j ≤ L.length,
-      (streamState st next L j).2 = 0 ∨ (streamState st next L j).2 = st.2 ∨
-        ∃ k t, (k, Sum.inl (t, (streamState st next L j).2)) ∈ L) ∧
-    (∀ r ∈ betaScan st L,
-      (∃ k, (k, Sum.inr r.1) ∈ L) ∧
-      (r.2 = 0 ∨ r.2 = st.2 ∨ ∃ k t, (k, Sum.inl (t, r.2)) ∈ L)) := by
-  intro next emit
-  have hse : ∀ s l, encList (encProd encBetaQuery encNat) (betaScan s l) =
-      streamEmit next (fun q => encList (encProd encBetaQuery encNat) (emit q)) s l := by
-    intro s l
-    induction l generalizing s with
-    | nil => rfl
-    | cons a t ih =>
-      rcases s with ⟨cT, cM⟩
-      rcases a with ⟨k, ⟨t', bp⟩ | bq⟩ <;>
-        simp [betaScan, streamEmit, next, emit, betaStep, ih]
-  refine ⟨hse st L, (betaScan_mem_inv st L).1, fun j _ => ?_, fun j _ => ?_,
-    (betaScan_mem_inv st L).2⟩
-  · rcases (betaScan_fold_inv st (L.take j)).1 with h | ⟨k, v, hv⟩ | ⟨k, bq, hq, ht⟩
-    · exact Or.inl h
-    · exact Or.inr (Or.inl ⟨k, v, List.mem_of_mem_take hv⟩)
-    · exact Or.inr (Or.inr ⟨k, bq, List.mem_of_mem_take hq, ht⟩)
-  · rcases (betaScan_fold_inv st (L.take j)).2 with h | h | ⟨k, t, ht⟩
-    · exact Or.inl h
-    · exact Or.inr (Or.inl h)
-    · exact Or.inr (Or.inr ⟨k, t, List.mem_of_mem_take ht⟩)
-
 private def betaCombOf (x : SymAndThrInstance) :
     List (List Bool × ((ℕ × ℕ) ⊕ BetaQuery)) :=
   let p := evalParamsOf x
@@ -964,41 +762,60 @@ private theorem betaCombOf_enc_le (x : SymAndThrInstance) :
       omega
     enc_len
 
+private theorem betaScan_bounds (x : SymAndThrInstance) (w : ℕ) :
+    let L := radixSortLSB w (betaCombOf x)
+    let next := fun q : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ BetaQuery)) => betaStep q.1 q.2
+    let emit : (ℕ × ℕ) × (List Bool × ((ℕ × ℕ) ⊕ BetaQuery)) → List (BetaQuery × ℕ) :=
+      fun q => q.2.2.elim (fun _ => []) fun bq => [(bq, if bq.t == q.1.1 then q.1.2 else 0)]
+    encList (encProd encBetaQuery encNat) (betaScan (0, 0) L) =
+      streamEmit next (fun q => encList (encProd encBetaQuery encNat) (emit q)) (0, 0) L ∧
+    (betaScan (0, 0) L).length ≤ L.length ∧
+    (∀ j ≤ L.length, (streamState (0, 0) next L j).1 ≤ fastLen x ∧
+      (streamState (0, 0) next L j).2 ≤ fastLen x + 1) ∧
+    (∀ r ∈ betaScan (0, 0) L, (∃ k, (k, Sum.inr r.1) ∈ betaCombOf x) ∧ r.2 ≤ fastLen x + 1) := by
+  intro L next emit
+  have run (s : ℕ × ℕ) (l) : betaScan s l = streamRun next emit s l := by
+    induction l generalizing s with
+    | nil => rfl
+    | cons a t ih =>
+      rcases a with ⟨k, ⟨t', bp⟩ | bq⟩ <;> simp [betaScan, streamRun, next, emit, betaStep, ih]
+  rw [run, streamRun_streamEmit]
+  refine ⟨rfl, streamRun_invariant next emit (fun s => s.1 ≤ fastLen x ∧ s.2 ≤ fastLen x + 1)
+    (fun r => (∃ k, (k, Sum.inr r.1) ∈ betaCombOf x) ∧ r.2 ≤ fastLen x + 1)
+    ⟨Nat.zero_le _, Nat.zero_le _⟩ ?_⟩
+  rintro s a ⟨_, hm⟩ ha
+  have h := (perm_radixSortLSB w (betaCombOf x)).mem_iff.mp ha
+  rcases a with ⟨k, ⟨t, v⟩ | q⟩
+  · obtain ⟨ht, hv⟩ := (betaCombOf_mem_bounds x).2.1 k t v h
+    refine ⟨⟨ht, ?_⟩, by simp [emit], by simp [emit]⟩
+    simp only [next, betaStep]
+    split
+    · exact max_le hm hv
+    · exact hv
+  · have hq := (betaCombOf_mem_bounds x).2.2 k q h
+    have hm' : (if q.t == s.1 then s.2 else 0) ≤ fastLen x + 1 := by split <;> omega
+    refine ⟨⟨hq.1, hm'⟩, by simp [emit], ?_⟩
+    simp only [emit, Sum.elim_inr, List.forall_mem_singleton]
+    exact ⟨⟨k, h⟩, hm'⟩
+
 private theorem betaRawOf_bounds (x : SymAndThrInstance) :
     (betaRawOf x).length ≤ 2 * fastLen x ∧
     ∀ r ∈ betaRawOf x, r.1.t ≤ fastLen x ∧ r.1.j ≤ fastLen x ∧ r.1.r ≤ (evalParamsOf x).K ∧
       r.1.b ≤ fastLen x ∧ r.2 ≤ fastLen x + 1 ∧
       (encProd encBetaQuery encNat r).length ≤ 16 * (fastWidth x + 1) := by
   have hlen : (betaRawOf x).length ≤ 2 * fastLen x :=
-    (betaScan_bounds (0, 0) _).2.1.trans
+    (betaScan_bounds x _).2.1.trans
       ((perm_radixSortLSB _ _).length_eq.le.trans (betaCombOf_mem_bounds x).1)
   refine ⟨hlen, fun r hr => ?_⟩
-  obtain ⟨⟨k, hk⟩, h2⟩ := (betaScan_bounds (0, 0) _).2.2.2.2 r hr
-  obtain ⟨ht_le, hjm, hrm, hb_le⟩ :=
-    (betaCombOf_mem_bounds x).2.2 k r.1 ((perm_radixSortLSB _ _).mem_iff.mp hk)
-  have hr2 : r.2 ≤ fastLen x + 1 := by
-    rcases h2 with h0 | h0 | ⟨k', t', ht'⟩
-    · omega
-    · omega
-    · exact ((betaCombOf_mem_bounds x).2.1 k' t' r.2 ((perm_radixSortLSB _ _).mem_iff.mp ht')).2
+  obtain ⟨⟨k, hk⟩, hr2⟩ := (betaScan_bounds x _).2.2.2 r hr
+  obtain ⟨ht_le, hjm, hrm, hb_le⟩ := (betaCombOf_mem_bounds x).2.2 k r.1 hk
   refine ⟨ht_le, hjm, hrm, hb_le, hr2, ?_⟩
-  have hts : (encNat r.1.t).length ≤ fastWidth x := by
-    rw [length_encNat_eq_size]
-    have := Nat.size_le_size ht_le
-    dsimp only [fastWidth]; omega
-  have hjs : (encNat r.1.j).length ≤ fastWidth x := by
-    rw [length_encNat_eq_size]
-    have := Nat.size_le_size hjm
-    dsimp only [fastWidth]; omega
-  have hbs : (encNat r.1.b).length ≤ fastWidth x := by
-    rw [length_encNat_eq_size]
-    have := Nat.size_le_size hb_le
-    dsimp only [fastWidth]; omega
-  have hrm' : r.1.r ≤ fastWidth x := by dsimp only [fastWidth]; omega
-  have hr2' : (encNat r.2).length ≤ fastWidth x + 1 := by
-    have := encNat_le_fastLen_size_add_one x hr2
-    dsimp only [fastWidth]; omega
-  enc_len [encBetaQuery_apply, encBetaQueryFields, encUnary_apply, List.length_replicate]
+  have hts := Nat.size_le_size ht_le
+  have hjs := Nat.size_le_size hjm
+  have hbs := Nat.size_le_size hb_le
+  have hr2' := (Nat.size_le_size hr2).trans (size_fastLen_add_one x)
+  enc_len [encBetaQuery_apply, encBetaQueryFields, encUnary_apply, List.length_replicate,
+    length_encNat_eq_size, fastWidth]
 
 private theorem box_betaCombOf :
     ∃ d, ComputableInOWithOutput betaCombOf encSymAndThrInstance
@@ -1077,30 +894,13 @@ private theorem box_betaRawOf :
     (fun x => by
       dsimp only [betaRawOf, buildBetaRaw]
       rw [Nat.add_comm 1]
-      exact (betaScan_bounds (0, 0) _).1)
+      exact (betaScan_bounds x _).1)
     ((BigOLe.of_le fun x => (perm_radixSortLSB _ _).length_eq.le).trans hcomb_len)
     ⟨10, fun x j hj => by
-      set L := radixSortLSB
-        ((evalParamsOf x).W + ((evalParamsOf x).n + 1).size + 1 + (evalParamsOf x).lTot.size + 1)
-        (betaCombOf x)
-      have hs1 : (encNat (streamState (0, 0) (fun q => betaStep q.1 q.2) L j).1).length ≤
-          (fastLen x).size := by
-        rcases (betaScan_bounds (0, 0) L).2.2.1 j hj with h0 | ⟨k, v, hv⟩ | ⟨k, bq, hq', ht'⟩
-        · simp [h0, encNat_apply]
-        · simpa only [length_encNat_eq_size] using Nat.size_le_size
-            ((betaCombOf_mem_bounds x).2.1 k _ v ((perm_radixSortLSB _ _).mem_iff.mp hv)).1
-        · simpa only [ht', length_encNat_eq_size] using Nat.size_le_size
-            ((betaCombOf_mem_bounds x).2.2 k bq ((perm_radixSortLSB _ _).mem_iff.mp hq')).1
-      have hs2 : (encNat (streamState (0, 0) (fun q => betaStep q.1 q.2) L j).2).length ≤
-          (fastLen x).size + 1 := by
-        rcases (betaScan_bounds (0, 0) L).2.2.2.1 j hj with h0 | h0 | ⟨k, t, ht'⟩
-        · simp [h0, encNat_apply]
-        · simp [h0, encNat_apply]
-        · exact encNat_le_fastLen_size_add_one x
-            ((betaCombOf_mem_bounds x).2.1 k t _ ((perm_radixSortLSB _ _).mem_iff.mp ht')).2
-      dsimp only [encSt, fastWidth]
-      rw [length_encProd]
-      omega⟩
+      obtain ⟨ht, hm⟩ := (betaScan_bounds x _).2.2.1 j hj
+      have ht' := Nat.size_le_size ht
+      have hm' := (Nat.size_le_size hm).trans (size_fastLen_add_one x)
+      enc_len [encSt, length_encNat_eq_size, fastWidth]⟩
     ⟨28, fun x item hi => betaCombOf_enc_le x item ((perm_radixSortLSB _ _).mem_iff.mp hi)⟩
     ⟨2, fun x => (betaRawOf_bounds x).1.trans (by omega)⟩
     ⟨16, fun x r hr => ((betaRawOf_bounds x).2 r hr).2.2.2.2.2⟩
@@ -1224,11 +1024,10 @@ theorem vecTable_bounds (x : SymAndThrInstance) :
         v.length ≤ (evalParamsOf x).K ∧ (∀ u ∈ v, u ≤ fastLen x + 1) ∧
         (encList encNat v).length ≤ 6 * (fastWidth x + 1) := by
     have hlen : (collectGrouped N (evalParamsOf x).K items).length ≤ 3 * fastLen x := by
-      refine (collectScan_bounds (evalParamsOf x).K [] _).2.1.trans ?_
+      refine (collectScan_bounds (evalParamsOf x).K _).2.1.trans ?_
       rw [(perm_radixSortLSB _ _).length_eq]; simp; omega
     refine ⟨hlen, fun v hv => ?_⟩
-    obtain ⟨hvl, hvm⟩ := (collectScan_bounds (evalParamsOf x).K [] _).2.2.2 v hv
-    simp only [List.length_nil, Nat.zero_max, List.not_mem_nil, false_or] at hvl hvm
+    obtain ⟨hvl, hvm⟩ := (collectScan_bounds (evalParamsOf x).K _).2.2.2 v hv
     have huv : ∀ u ∈ v, u ≤ fastLen x + 1 := fun u hu => by
       obtain ⟨k, hk⟩ := hvm u hu
       rcases List.mem_append.mp ((perm_radixSortLSB _ _).mem_iff.mp hk) with h1 | h2

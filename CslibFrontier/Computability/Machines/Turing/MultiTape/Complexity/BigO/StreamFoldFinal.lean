@@ -50,6 +50,7 @@ polynomial scaling helper `pow_scale_le_of_pos`.
 * `Turing.MultiTapeTM.ComputableInOWithOutput.bitsToNats`: linear-time `List.map Bool.toNat`.
 * `Turing.MultiTapeTM.streamRun`, `.streamRun_streamEmit`, `.streamState_inv_exact`: functional
   list-emitting stream runner and exact-step invariant induction over `streamState`.
+* `Turing.MultiTapeTM.streamRun_invariant`: bound every prefix state and output of a scan.
 * `Turing.MultiTapeTM.pow_scale_le_of_pos`: polynomial-power scaling helper.
 -/
 
@@ -381,5 +382,25 @@ theorem streamState_inv_exact {σ α : Type*} {P : σ → ℕ → Prop} {Q : α 
   unfold streamState
   simpa only [List.length_take, Nat.zero_add] using
     hrec (xs.take j) s 0 h0 fun a ha => hQ a (List.mem_of_mem_take ha)
+
+/-- For a scan emitting at most one item per step, it suffices to check the state invariant
+and the output predicate on a single input from the original list. The invariant holds after
+every prefix, including the empty prefix and the final state. -/
+theorem streamRun_invariant {σ α β : Type*} (next : σ × α → σ) (emit : σ × α → List β)
+    (P : σ → Prop) (Q : β → Prop) {s : σ} {xs : List α} (hs : P s)
+    (step : ∀ t a, P t → a ∈ xs → P (next (t, a)) ∧ (emit (t, a)).length ≤ 1 ∧
+      ∀ b ∈ emit (t, a), Q b) :
+    (streamRun next emit s xs).length ≤ xs.length ∧
+    (∀ j ≤ xs.length, P (streamState s next xs j)) ∧ ∀ b ∈ streamRun next emit s xs, Q b := by
+  induction xs generalizing s with
+  | nil => simp [streamRun, streamState, hs]
+  | cons a xs ih =>
+    obtain ⟨hs', hlen, hout⟩ := step s a hs List.mem_cons_self
+    obtain ⟨ht, hinv, hmem⟩ := ih hs' fun t b ht hb => step t b ht (List.mem_cons_of_mem _ hb)
+    rw [streamRun, List.length_append, List.length_cons]
+    refine ⟨by omega, ?_, fun b hb => (List.mem_append.mp hb).elim (hout b) (hmem b)⟩
+    rintro (_ | j) hj
+    · exact hs
+    · exact hinv j (Nat.le_of_succ_le_succ hj)
 
 end Turing.MultiTapeTM

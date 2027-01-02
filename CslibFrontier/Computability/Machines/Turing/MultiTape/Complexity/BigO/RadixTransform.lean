@@ -16,19 +16,15 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.In
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.PolyTimePow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamBatch
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamFoldFinal
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LinearSpaceArith
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OCountedIteration
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.ZipSum
-import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Algebra.Order.Ring.Abs
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -714,19 +710,6 @@ theorem computableInO_streamFold_box {ι σ α γ : Type}
   streamFold_box_of_enc (argFn := fun x => (initFn x, xsFn x)) (elems := Prod.snd)
     hf hinit hxs (fun _ => rfl) (fun _ => rfl) hinit_len hxs_len hxs_mem hWst
 
-private def foldEmit {σ α β : Type*} (next : σ × α → σ) (emit : σ × α → List β) :
-    σ → List α → List β
-  | _, [] => []
-  | s, a :: t => emit (s, a) ++ foldEmit next emit (next (s, a)) t
-
-private theorem foldEmit_streamEmit {σ α β : Type} (encB : β ↪ List Bool)
-    (next : σ × α → σ) (emit : σ × α → List β) (s : σ) (L : List α) :
-    encList encB (foldEmit next emit s L) =
-      streamEmit next (fun p => encList encB (emit p)) s L := by
-  induction L generalizing s with
-  | nil => rfl
-  | cons a t ih => simp only [foldEmit, encList_append, streamEmit, ih]
-
 /-- Direct `linearPolyBox` streaming fold-emit combinator from polynomial-time `next`/`emit`
 functions and uniform state, element, and output bounds. -/
 theorem computableInO_streamFold_emit_box {ι σ α β : Type}
@@ -759,9 +742,9 @@ theorem computableInO_streamFold_emit_box {ι σ α β : Type}
   obtain ⟨ds, hsf⟩ :=
     ComputableInOWithOutput.streamFold (encA := encA) (encS := encS) (encB := encB)
     (encIn := encStreamInput encS encA) Prod.fst Prod.snd (fun _ => rfl) hnext hemit
-    (g := fun q : σ × List α => foldEmit next emit q.1 q.2)
-    (fun q => foldEmit_streamEmit encB next emit q.1 q.2)
-    (lMax := lMax) (B := fun q => (encList encB (foldEmit next emit q.1 q.2)).length) 1
+    (g := fun q : σ × List α => streamRun next emit q.1 q.2)
+    (fun q => streamRun_streamEmit encB next emit q.1 q.2)
+    (lMax := lMax) (B := fun q => (encList encB (streamRun next emit q.1 q.2)).length) 1
     (fun q j hj => by
       have h1 := le_listMax (f := fun j => (encS (streamState q.1 next q.2 j)).length)
         (List.mem_range.mpr (Nat.lt_add_one_of_le hj))
@@ -770,8 +753,8 @@ theorem computableInO_streamFold_emit_box {ι σ α β : Type}
       have h1 := le_listMax (f := fun a => (encA a).length) (List.getElem_mem hj)
       dsimp only [lMax]; omega)
     (BigOLe.refl _)
-  have hg_eq (x : ι) : foldEmit next emit (init x) (elems x) = g x :=
-    (encList encB).injective ((foldEmit_streamEmit encB next emit _ _).trans (hg x).symm)
+  have hg_eq (x : ι) : streamRun next emit (init x) (elems x) = g x :=
+    (encList encB).injective ((streamRun_streamEmit encB next emit _ _).trans (hg x).symm)
   let D := max (max (max dI dL) ds) 1
   have hD1 : 1 ≤ D := le_max_right _ _
   have hlMax : (fun x => lMax (init x, elems x) + 1) ≼ W :=
@@ -788,7 +771,7 @@ theorem computableInO_streamFold_emit_box {ι σ α β : Type}
     (BigOLe.of_le fun x => by dsimp only [encStreamInput]; enc_len).trans
       (((BigOLe.width_linearPolyBox hI0 hD1).const_mul 2).add
         ((BigOLe.encList_linearPolyBox encA hL_len ⟨cA, hcA⟩ hD1).add (BigOLe.const 1 _)))
-  have hout : (fun x => (encList encB (foldEmit next emit (init x) (elems x))).length) ≼
+  have hout : (fun x => (encList encB (streamRun next emit (init x) (elems x))).length) ≼
       fun x => linearPolyBox (E x) (N x) (W x) D := by
     simp_rw [hg_eq]
     exact BigOLe.encList_linearPolyBox encB hOut_len ⟨cO, hcO⟩ hD1
