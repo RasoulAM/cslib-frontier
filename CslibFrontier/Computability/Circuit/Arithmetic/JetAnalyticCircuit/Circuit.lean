@@ -14,13 +14,16 @@ import CslibFrontier.Tactic.TotalDegree
 /-!
 # Origin-Regular Division and Analytic Oracle Circuits
 
-This module defines `JetAnalyticGate` and `JetAnalyticCircuit` — topologically ordered unlayered
+This module defines `JetAnalyticGate` and `JetAnalyticCircuit`, topologically ordered unlayered
 arithmetic DAGs with constants, variables, affine sums, scaled products, origin-regular divisions,
-and analytic jet oracles (`exp`, `log1p`, `pow1p`) — together with:
+and analytic jet oracles (`exp`, `log1p`, `pow1p`), together with:
 
 * Generic bottom-up DAG folding (`JetAnalyticCircuit.foldPrefix`, `JetAnalyticCircuit.foldNode`),
   size, depth, gate counts, and truncated jet semantics (`evalJetNode`, `evalJet`).
-* Origin well-formedness (`JetAnalyticCircuit.IsOriginWellFormed`) and its independence from the
+* Origin well-formedness (`JetAnalyticCircuit.IsOriginWellFormed`), which guards every `regDiv`
+  denominator with `IsOriginRegular` and every analytic oracle gate (`exp`, `log1p`, `pow1p`) with
+  both `CharZero K` (ruling out the positive-characteristic `0⁻¹ = 0` fallback in `expTrunc`,
+  `logOneAddTrunc`, and `powOneAddTrunc`) and `HasZeroConst`, while remaining independent of the
   truncation degree (`JetAnalyticCircuit.isOriginWellFormed_iff_of_degree`).
 * Truncation monotonicity (`JetAnalyticCircuit.evalJetNode_trunc_mono`,
   `JetAnalyticCircuit.evalJet_trunc_mono`) and equivariance under field homomorphisms (`mapRing`)
@@ -165,7 +168,11 @@ def renameVars (f : σ → τ) : JetAnalyticGate K σ idx → JetAnalyticGate K 
 @[simp] theorem isAnalyticOracle_renameVars (f : σ → τ) (g : JetAnalyticGate K σ idx) :
     (g.renameVars f).isAnalyticOracle = g.isAnalyticOracle := by cases g <;> rfl
 
-/-- Evaluate one `JetAnalyticGate` at truncation degree `D` given values of earlier nodes. -/
+/-- Evaluate one `JetAnalyticGate` at truncation degree `D` given values of earlier nodes.
+In positive characteristic, the raw `.exp`, `.log1p`, and `.pow1p` branches inherit the `0⁻¹ = 0`
+total-inverse fallback of `expTrunc`, `logOneAddTrunc`, and `powOneAddTrunc`; circuit-level
+soundness for analytic oracle gates is enforced by `CharZero K` in
+`JetAnalyticCircuit.IsOriginWellFormed`. -/
 noncomputable def evalJet [Field K] (D : ℕ) (env : Fin idx → MvPolynomial σ K) :
     JetAnalyticGate K σ idx → MvPolynomial σ K
   | .const c => C c
@@ -504,15 +511,23 @@ theorem evalJet_eq [Field K] (D : ℕ) (C : JetAnalyticCircuit K σ) :
     C.evalJet D = C.evalJetNode D C.output := by rfl
 
 /-- A circuit is origin-well-formed at degree `D` when every `regDiv` denominator is
-origin-regular (`constantCoeff ≠ 0`) and every analytic oracle argument (`exp`, `log1p`, `pow1p`)
-has vanishing constant term (`constantCoeff = 0`). -/
+origin-regular (`constantCoeff ≠ 0`) and every analytic oracle gate (`exp`, `log1p`, `pow1p`)
+both operates over a characteristic-zero field (`CharZero K`, ruling out the
+positive-characteristic `0⁻¹ = 0` fallback when dividing by `k!` or `k` in `expTrunc`,
+`logOneAddTrunc`, and `powOneAddTrunc`) and receives an argument with vanishing constant term
+(`constantCoeff = 0`). Oracle-free circuits (including polynomial and origin-regular division
+circuits) impose no characteristic restriction. -/
 def IsOriginWellFormed [Field K] (D : ℕ) (C : JetAnalyticCircuit K σ) : Prop :=
   ∀ k : Fin C.numNodes,
     match C.gates k with
-    | .regDiv _ den => IsOriginRegular (C.evalJetNode D ⟨den.val, Nat.lt_trans den.isLt k.isLt⟩)
-    | .exp arg => HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
-    | .log1p arg => HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
-    | .pow1p _ arg => HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
+    | .regDiv _ den =>
+        IsOriginRegular (C.evalJetNode D ⟨den.val, Nat.lt_trans den.isLt k.isLt⟩)
+    | .exp arg =>
+        CharZero K ∧ HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
+    | .log1p arg =>
+        CharZero K ∧ HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
+    | .pow1p _ arg =>
+        CharZero K ∧ HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
     | .const _ | .var _ | .sum _ _ | .prod _ _ => True
 
 /-- Unfolding characterization of `IsOriginWellFormed`. -/
@@ -522,9 +537,12 @@ theorem isOriginWellFormed_iff [Field K] (D : ℕ) (C : JetAnalyticCircuit K σ)
         match C.gates k with
         | .regDiv _ den =>
             IsOriginRegular (C.evalJetNode D ⟨den.val, Nat.lt_trans den.isLt k.isLt⟩)
-        | .exp arg => HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
-        | .log1p arg => HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
-        | .pow1p _ arg => HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
+        | .exp arg =>
+            CharZero K ∧ HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
+        | .log1p arg =>
+            CharZero K ∧ HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
+        | .pow1p _ arg =>
+            CharZero K ∧ HasZeroConst (C.evalJetNode D ⟨arg.val, Nat.lt_trans arg.isLt k.isLt⟩)
         | .const _ | .var _ | .sum _ _ | .prod _ _ => True := by rfl
 
 private theorem IsOriginWellFormed.oracleArgsZero [Field K] {D : ℕ} {C : JetAnalyticCircuit K σ}
@@ -532,7 +550,8 @@ private theorem IsOriginWellFormed.oracleArgsZero [Field K] {D : ℕ} {C : JetAn
     (C.gates k).OracleArgsZero
       (fun j : Fin k.val => C.evalJetNode D ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩) := by
   have hwk := hWF k
-  cases hg : C.gates k <;> simp only [hg, JetAnalyticGate.OracleArgsZero] at hwk ⊢ <;> exact hwk
+  cases hg : C.gates k <;> simp only [hg, JetAnalyticGate.OracleArgsZero] at hwk ⊢
+  all_goals exact hwk.2
 
 /-- Every division-free and oracle-free circuit is automatically origin-well-formed. -/
 theorem isOriginWellFormed_of_isDivFree_of_isOracleFree [Field K] (D : ℕ)
@@ -704,8 +723,14 @@ theorem evalJet_mapRing [Field K] [Field L] (φ : K →+* L) (D : ℕ) (C : JetA
 theorem isOriginWellFormed_mapRing_iff [Field K] [Field L] (φ : K →+* L) (D : ℕ)
     (C : JetAnalyticCircuit K σ) :
     (C.mapRing φ).IsOriginWellFormed D ↔ C.IsOriginWellFormed D := by
+  have hchar : CharZero L ↔ CharZero K :=
+    ⟨fun _ => ⟨fun a b hab =>
+        Nat.cast_injective (R := L) (by simpa only [map_natCast] using congrArg φ hab)⟩,
+      fun _ => ⟨fun a b hab =>
+        Nat.cast_injective (R := K) (φ.injective (by simpa only [map_natCast] using hab))⟩⟩
   refine forall_congr' fun k => ?_
-  cases hg : C.gates k <;> simp [hg, JetAnalyticGate.mapRing, ← evalJetNode_mapRing φ D C]
+  cases hg : C.gates k <;>
+    simp [hg, hchar, JetAnalyticGate.mapRing, ← evalJetNode_mapRing φ D C]
 
 /-- Variable-renaming equivariance at every node of `C`. -/
 theorem evalJetNode_renameVars [Field K] (f : σ → τ) (D : ℕ) (C : JetAnalyticCircuit K σ)

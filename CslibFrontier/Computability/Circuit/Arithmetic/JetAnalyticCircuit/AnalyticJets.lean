@@ -23,6 +23,13 @@ equivariance, and formal analytic functional identities over characteristic-zero
 (`expTrunc_add`, `expTrunc_neg`, `invTrunc_expTrunc`, `powOneAddTrunc_add_exp`,
 `powOneAddTrunc_natCast`, `powOneAddTrunc_neg_one`, `invTrunc_powOneAddTrunc`,
 `expTrunc_logOneAddTrunc`, `logOneAddTrunc_expTrunc_sub_one`, and `logOneAddTrunc_mulTrunc`).
+
+Note on positive characteristic: the raw definitions take only `[Field K]` and invert `k!` or `k`
+via Lean's total field inverse (`0⁻¹ = 0`). Over a positive-characteristic field `K` (such as
+`ZMod p`), any term whose factorial or integer denominator vanishes in `K` silently evaluates to
+`0` rather than failing. Accordingly, the formal analytic identities require `[CharZero K]`, and
+circuit-level well-formedness (`JetAnalyticCircuit.IsOriginWellFormed`) enforces `CharZero K` on
+every `.exp`, `.log1p`, and `.pow1p` gate.
 -/
 
 public section
@@ -130,7 +137,10 @@ private theorem mulTrunc_truncSeries [CommRing K] (D : ℕ) (a b : ℕ → K)
 
 /-! ### Generalized Binomial Coefficients -/
 
-/-- Generalized binomial coefficient `γ * (γ - 1) * ⋯ * (γ - k + 1) / k!`. -/
+/-- Generalized binomial coefficient `γ * (γ - 1) * ⋯ * (γ - k + 1) / k!`.
+Over a field of positive characteristic `p ≤ k`, `(k! : K) = 0` and Lean's total field inverse
+(`0⁻¹ = 0`) causes this raw definition to fall back to `0`; the binomial identities below
+therefore require `[CharZero K]`. -/
 def genBinom [Field K] (γ : K) (k : ℕ) : K :=
   (k.factorial : K)⁻¹ * ∏ j ∈ Finset.range k, (γ - (j : K))
 
@@ -183,15 +193,22 @@ theorem genBinom_add [Field K] [CharZero K] (α β : K) (k : ℕ) :
 
 /-! ### Truncated Analytic Oracle Jets -/
 
-/-- Degree-`≤ D` truncated exponential jet `∑_{k=0}^D (k!)⁻¹ • powTrunc D q k`. -/
+/-- Degree-`≤ D` truncated exponential jet `∑_{k=0}^D (k!)⁻¹ • powTrunc D q k`.
+Over a field of positive characteristic `p ≤ D`, terms with `p ∣ k!` evaluate via Lean's total
+inverse (`0⁻¹ = 0`) and drop silently to `0`; analytic laws require `[CharZero K]`. -/
 noncomputable def expTrunc [Field K] (D : ℕ) (q : MvPolynomial σ K) : MvPolynomial σ K :=
   ∑ k ∈ Finset.range (D + 1), (k.factorial : K)⁻¹ • powTrunc D q k
 
-/-- Degree-`≤ D` truncated logarithm jet `log(1 + q)` up to degree `D`. -/
+/-- Degree-`≤ D` truncated logarithm jet `log(1 + q)` up to degree `D`.
+Over a field of positive characteristic `p ≤ D`, terms with `p ∣ k` evaluate via Lean's total
+inverse (`0⁻¹ = 0`) and drop silently to `0`; analytic laws require `[CharZero K]`. -/
 noncomputable def logOneAddTrunc [Field K] (D : ℕ) (q : MvPolynomial σ K) : MvPolynomial σ K :=
   ∑ k ∈ Finset.Icc 1 D, ((-1 : K) ^ (k + 1) * (k : K)⁻¹) • powTrunc D q k
 
-/-- Degree-`≤ D` truncated analytic power jet `(1 + q)^γ` up to degree `D`. -/
+/-- Degree-`≤ D` truncated analytic power jet `(1 + q)^γ` up to degree `D`.
+Over a field of positive characteristic `p ≤ D`, terms with `p ∣ k!` evaluate via Lean's total
+inverse (`0⁻¹ = 0`) inside `genBinom` and drop silently to `0`; analytic laws require
+`[CharZero K]`. -/
 noncomputable def powOneAddTrunc [Field K] (D : ℕ) (γ : K) (q : MvPolynomial σ K) :
     MvPolynomial σ K :=
   ∑ k ∈ Finset.range (D + 1), genBinom γ k • powTrunc D q k

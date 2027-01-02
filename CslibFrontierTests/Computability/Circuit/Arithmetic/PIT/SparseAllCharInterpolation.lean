@@ -11,9 +11,6 @@ public import CslibFrontier.Init
 import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.SparseGenerator
 import CslibFrontier.Computability.Circuit.Arithmetic.PIT.Sparse
 import CslibFrontier.Computability.Circuit.Arithmetic.PIT.SparseAllCharInterpolation -- shake: keep
-import Mathlib.Algebra.Order.Field.Rat
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # Tests for All-Characteristic Sparse Multivariate Polynomial Interpolation and PIT
@@ -110,65 +107,131 @@ example :
   exact ⟨heval0, hne0, kroneckerUnpack_kroneckerSubst (by decide) hind3,
     reconstructFromProbedPolys_eq_self (by decide) hdeg3 hinj7⟩
 
+open scoped Classical in
 /-- `f₂(x₀, x₁) = x₀² x₁ + x₀ x₁²` over `ZMod 2` is recovered with exact coefficients and a
-hitting point in `Q` via `exists_galoisField_blackBoxSparseInterpolate_zmod`. -/
+hitting point in `sparseInterpQuerySet 2 3 2 v` via
+`exists_galoisField_blackBoxSparseInterpolate_zmod`. -/
 example :
     let f₂ : MvPolynomial (Fin 2) (ZMod 2) := X 0 ^ 2 * X 1 + X 0 * X 1 ^ 2
-    ∃ (Q : Finset (Fin 2 → GaloisField 2 (sparseInterpExtDeg 2 2 3 2)))
-      (interp :
-        ((Fin 2 → GaloisField 2 (sparseInterpExtDeg 2 2 3 2)) →
-          GaloisField 2 (sparseInterpExtDeg 2 2 3 2)) →
-          MvPolynomial (Fin 2) (ZMod 2)),
-      Q.card ≤ sparseInterpQueryBound 2 3 2 ∧
-      interp (fun x => MvPolynomial.aeval x f₂) = f₂ ∧
-      (interp (fun x => MvPolynomial.aeval x f₂)).coeff
+    let L := GaloisField 2 (sparseInterpExtDeg 2 2 3 2)
+    ∃ v : ℕ → L,
+      Set.InjOn v (Finset.range (sparseInterpNodeBound 2 3 2)) ∧
+      (sparseInterpQuerySet 2 3 2 v).card ≤ sparseInterpQueryBound 2 3 2 ∧
+      blackBoxSparseInterpolate (K := ZMod 2) 2 3 2 v (fun x => MvPolynomial.aeval x f₂) = f₂ ∧
+      (blackBoxSparseInterpolate (K := ZMod 2) 2 3 2 v (fun x => MvPolynomial.aeval x f₂)).coeff
         (Finsupp.single 0 2 + Finsupp.single 1 1) = 1 ∧
-      (interp (fun x => MvPolynomial.aeval x f₂)).coeff 0 = 0 ∧
-      ∃ x ∈ Q, MvPolynomial.aeval x f₂ ≠ 0 := by
-  intro f₂
+      (blackBoxSparseInterpolate (K := ZMod 2) 2 3 2 v (fun x => MvPolynomial.aeval x f₂)).coeff
+        0 = 0 ∧
+      ∃ x ∈ sparseInterpQuerySet 2 3 2 v, MvPolynomial.aeval x f₂ ≠ 0 := by
+  intro f₂ L
   set m₂₁ : Fin 2 →₀ ℕ := Finsupp.single 0 2 + Finsupp.single 1 1
   set m₁₂ : Fin 2 →₀ ℕ := Finsupp.single 0 1 + Finsupp.single 1 2
   have hmon : f₂ = monomial m₂₁ 1 + monomial m₁₂ 1 := by
     have hX2 (i : Fin 2) : (X i : MvPolynomial (Fin 2) (ZMod 2)) ^ 2 =
         monomial (Finsupp.single i 2) 1 := by
-      change (monomial (Finsupp.single i 1) (1 : ZMod 2)) ^ 2 = _
-      rw [monomial_pow, one_pow, Finsupp.smul_single', mul_one]
+      rw [X, monomial_pow, one_pow, Finsupp.smul_single', mul_one]
     dsimp only [f₂, m₂₁, m₁₂]
-    rw [hX2 0, hX2 1]
-    change monomial (Finsupp.single 0 2) 1 * monomial (Finsupp.single 1 1) 1 +
-      monomial (Finsupp.single 0 1) 1 * monomial (Finsupp.single 1 2) 1 = _
-    rw [monomial_mul_monomial, monomial_mul_monomial, mul_one]
+    rw [hX2 0, hX2 1, X, X, monomial_mul_monomial, monomial_mul_monomial, mul_one]
   have hne0 (a b : Fin 2 →₀ ℕ) (h : a 0 ≠ b 0) : a ≠ b := fun he => h (congrArg (· 0) he)
   have hc₂₁ : f₂.coeff m₂₁ = 1 := by
-    rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial,
-      coeff_monomial, ite_eq_left rfl, ite_eq_right (hne0 _ _ (by simp [m₁₂, m₂₁])), add_zero]
+    rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial, coeff_monomial,
+      ite_eq_left rfl, ite_eq_right (hne0 _ _ (by simp [m₁₂, m₂₁])), add_zero]
   have hc0 : f₂.coeff 0 = 0 := by
     rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial, coeff_monomial,
       ite_eq_right (hne0 _ _ (by simp [m₂₁])), ite_eq_right (hne0 _ _ (by simp [m₁₂])), add_zero]
   have hsub : f₂.support ⊆ {m₂₁, m₁₂} := by
     rw [hmon]
-    refine support_add.trans (Finset.union_subset ?_ ?_)
-    · exact support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))
-    · exact support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))
+    refine support_add.trans (Finset.union_subset ?_ ?_) <;>
+      exact support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))
   have hsp2 : f₂.support.card ≤ 2 :=
     (Finset.card_le_card hsub).trans ((Finset.card_insert_le m₂₁ {m₁₂}).trans (by simp))
   have hdeg3 : f₂.totalDegree ≤ 3 := by
-    refine Finset.sup_le fun s hs => ?_
-    rcases Finset.mem_insert.mp (hsub hs) with rfl | h2
-    · rw [Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
+    rw [hmon]
+    refine (totalDegree_add _ _).trans (max_le ?_ ?_)
+    · refine (totalDegree_monomial_le m₂₁ 1).trans ?_
+      rw [Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
         Finsupp.sum_single_index rfl, Finsupp.sum_single_index rfl]
-    · rw [Finset.mem_singleton.mp h2,
-        Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
+      exact le_rfl
+    · refine (totalDegree_monomial_le m₁₂ 1).trans ?_
+      rw [Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
         Finsupp.sum_single_index rfl, Finsupp.sum_single_index rfl]
-  obtain ⟨Q, interp, hQcard, _, hspec⟩ := exists_galoisField_blackBoxSparseInterpolate_zmod 2 2 3 2
+      exact le_rfl
+  obtain ⟨v, hv, hQcard, _, hspec⟩ := exists_galoisField_blackBoxSparseInterpolate_zmod 2 2 3 2
   obtain ⟨hrec, hcoeff, hpit⟩ := hspec f₂ hdeg3 hsp2
-  have hexQ : ∃ x ∈ Q, MvPolynomial.aeval x f₂ ≠ 0 := by
+  have hexQ : ∃ x ∈ sparseInterpQuerySet 2 3 2 v, MvPolynomial.aeval x f₂ ≠ 0 := by
     by_contra hall
     push Not at hall
     have hf0 := hpit.mp hall
     rw [hf0, ← lcoeff_apply, map_zero] at hc₂₁
     exact one_ne_zero hc₂₁.symm
-  exact ⟨Q, interp, hQcard, hrec, (hcoeff m₂₁).trans hc₂₁, (hcoeff 0).trans hc0, hexQ⟩
+  exact ⟨v, hv, hQcard, hrec, (hcoeff m₂₁).trans hc₂₁, (hcoeff 0).trans hc0, hexQ⟩
+
+open scoped Classical in
+/-- `exists_galoisField_blackBoxSparseInterpolate_zmod` preserves universal `∀ f` recovery and
+query-set locality, agrees under an oracle perturbed strictly outside `sparseInterpQuerySet`, and
+distinguishes two distinct `2`-sparse polynomials over `ZMod 2` (`X 0 + 1` and `X 1 + 1`). -/
+example :
+    let L := GaloisField 2 (sparseInterpExtDeg 2 2 2 2)
+    let f₁ : MvPolynomial (Fin 2) (ZMod 2) := X 0 + 1
+    let f₂ : MvPolynomial (Fin 2) (ZMod 2) := X 1 + 1
+    f₁ ≠ f₂ ∧
+    ∃ v : ℕ → L,
+      Set.InjOn v (Finset.range (sparseInterpNodeBound 2 2 2)) ∧
+      (∀ f : MvPolynomial (Fin 2) (ZMod 2), f.totalDegree ≤ 2 → f.support.card ≤ 2 →
+        blackBoxSparseInterpolate (K := ZMod 2) 2 2 2 v (fun x => MvPolynomial.aeval x f) = f) ∧
+      (∀ oracle₁ oracle₂ : (Fin 2 → L) → L,
+        (∀ x ∈ sparseInterpQuerySet 2 2 2 v, oracle₁ x = oracle₂ x) →
+          blackBoxSparseInterpolate (K := ZMod 2) 2 2 2 v oracle₁ =
+            blackBoxSparseInterpolate (K := ZMod 2) 2 2 2 v oracle₂) ∧
+      (∃ (x₀ : Fin 2 → L) (oracle' : (Fin 2 → L) → L),
+        x₀ ∉ sparseInterpQuerySet 2 2 2 v ∧
+        oracle' x₀ ≠ MvPolynomial.aeval x₀ f₁ ∧
+        blackBoxSparseInterpolate (K := ZMod 2) 2 2 2 v oracle' = f₁) ∧
+      blackBoxSparseInterpolate (K := ZMod 2) 2 2 2 v (fun x => MvPolynomial.aeval x f₁) ≠
+        blackBoxSparseInterpolate (K := ZMod 2) 2 2 2 v (fun x => MvPolynomial.aeval x f₂) := by
+  intro L f₁ f₂
+  have hf_ne : f₁ ≠ f₂ := fun h => by
+    have hev := congrArg (MvPolynomial.eval ![1, 0]) h
+    simp [f₁, f₂] at hev
+  have hdeg_sp (i : Fin 2) :
+      ((X i : MvPolynomial (Fin 2) (ZMod 2)) + 1).totalDegree ≤ 2 ∧
+      ((X i : MvPolynomial (Fin 2) (ZMod 2)) + 1).support.card ≤ 2 := by
+    refine ⟨(totalDegree_add _ _).trans (max_le ((totalDegree_X i).trans_le (by decide))
+      (by simp)), ?_⟩
+    have hsub : ((X i : MvPolynomial (Fin 2) (ZMod 2)) + 1).support ⊆
+        {Finsupp.single i 1, 0} := by
+      rw [X, ← C_1, C_apply]
+      exact support_add.trans (Finset.union_subset
+        (support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp)))
+        (support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))))
+    exact (Finset.card_le_card hsub).trans ((Finset.card_insert_le _ _).trans (by simp))
+  obtain ⟨v, hv, hQcard, hloc, hspec⟩ := exists_galoisField_blackBoxSparseInterpolate_zmod 2 2 2 2
+  have hpert (Q : Finset (Fin 2 → L)) (hQc : Q.card ≤ sparseInterpQueryBound 2 2 2) :
+      ∃ (x₀ : Fin 2 → L) (oracle' : (Fin 2 → L) → L),
+        x₀ ∉ Q ∧ oracle' x₀ ≠ MvPolynomial.aeval x₀ f₁ ∧
+        ∀ x ∈ Q, oracle' x = MvPolynomial.aeval x f₁ := by
+    have : Fintype L := Fintype.ofFinite L
+    have hN_lt : sparseInterpNodeBound 2 2 2 < Fintype.card L := by
+      rw [← Nat.card_eq_fintype_card]
+      dsimp only [L]
+      rw [GaloisField.card 2 (sparseInterpExtDeg 2 2 2 2) (Nat.succ_ne_zero _), sparseInterpExtDeg]
+      exact Nat.lt_pow_succ_log_self (by decide : 1 < 2) _
+    have hQ_lt : Q.card < (Finset.univ : Finset (Fin 2 → L)).card := by
+      rw [Finset.card_univ, Fintype.card_fun, Fintype.card_fin, sq]
+      exact (hQc.trans_lt (by decide : sparseInterpQueryBound 2 2 2 <
+        sparseInterpNodeBound 2 2 2 * sparseInterpNodeBound 2 2 2)).trans
+        (Nat.mul_lt_mul'' hN_lt hN_lt)
+    obtain ⟨x₀, _, hx₀⟩ := Finset.exists_mem_notMem_of_card_lt_card hQ_lt
+    refine ⟨x₀, fun x => if x = x₀ then MvPolynomial.aeval x f₁ + 1 else MvPolynomial.aeval x f₁,
+      hx₀, by simp, fun x hx => ite_eq_right fun h => absurd (h ▸ hx) hx₀⟩
+  obtain ⟨x₀, oracle', hx₀, hor_ne, hagree⟩ := hpert _ hQcard
+  have hrec1 := (hspec f₁ (hdeg_sp 0).1 (hdeg_sp 0).2).1
+  have hrec2 := (hspec f₂ (hdeg_sp 1).1 (hdeg_sp 1).2).1
+  refine ⟨hf_ne, v, hv, fun f hd hs => (hspec f hd hs).1, hloc,
+    ⟨x₀, oracle', hx₀, hor_ne,
+      (hloc oracle' (fun x => MvPolynomial.aeval x f₁) hagree).trans hrec1⟩, ?_⟩
+  rw [hrec1, hrec2]
+  exact hf_ne
 
 /-! ### 3. Characteristic-`5` (`ZMod 5`) primitive-root Ben-Or–Tiwari & Fermat witnesses -/
 
@@ -241,24 +304,23 @@ example :
   exact ⟨vandermondeInterpolate_eq_self hinj hsupp,
     ⟨ζ, fun g hg_sp hg_deg heval => hζ hcard hg_sp hdeg hg_deg heval⟩⟩
 
+open scoped Classical in
 /-- `2 x₀⁵ x₁ + 3 x₀ x₁⁵` vanishes identically on `(ZMod 5)²` by Fermat's little theorem yet is
 nonzero and recovered with exact coefficients `2` and `3` over `GaloisField 5`. -/
 example :
     have : Fact (Nat.Prime 5) := ⟨by decide⟩
     let g₅ : MvPolynomial (Fin 2) (ZMod 5) := C 2 * X 0 ^ 5 * X 1 + C 3 * X 0 * X 1 ^ 5
+    let L := GaloisField 5 (sparseInterpExtDeg 5 2 6 2)
     (∀ x : Fin 2 → ZMod 5, MvPolynomial.eval x g₅ = 0) ∧
     g₅ ≠ 0 ∧
-    ∃ (Q : Finset (Fin 2 → GaloisField 5 (sparseInterpExtDeg 5 2 6 2)))
-      (interp :
-        ((Fin 2 → GaloisField 5 (sparseInterpExtDeg 5 2 6 2)) →
-          GaloisField 5 (sparseInterpExtDeg 5 2 6 2)) →
-          MvPolynomial (Fin 2) (ZMod 5)),
-      interp (fun x => MvPolynomial.aeval x g₅) = g₅ ∧
-      (interp (fun x => MvPolynomial.aeval x g₅)).coeff
+    ∃ v : ℕ → L,
+      Set.InjOn v (Finset.range (sparseInterpNodeBound 2 6 2)) ∧
+      blackBoxSparseInterpolate (K := ZMod 5) 2 6 2 v (fun x => MvPolynomial.aeval x g₅) = g₅ ∧
+      (blackBoxSparseInterpolate (K := ZMod 5) 2 6 2 v (fun x => MvPolynomial.aeval x g₅)).coeff
         (Finsupp.single 0 5 + Finsupp.single 1 1) = 2 ∧
-      (interp (fun x => MvPolynomial.aeval x g₅)).coeff
+      (blackBoxSparseInterpolate (K := ZMod 5) 2 6 2 v (fun x => MvPolynomial.aeval x g₅)).coeff
         (Finsupp.single 0 1 + Finsupp.single 1 5) = 3 := by
-  intro _ g₅
+  intro _ g₅ L
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   set m₅₁ : Fin 2 →₀ ℕ := Finsupp.single 0 5 + Finsupp.single 1 1
   set m₁₅ : Fin 2 →₀ ℕ := Finsupp.single 0 1 + Finsupp.single 1 5
@@ -270,46 +332,41 @@ example :
   have hmon : g₅ = monomial m₅₁ 2 + monomial m₁₅ 3 := by
     have hX5 (i : Fin 2) : (X i : MvPolynomial (Fin 2) (ZMod 5)) ^ 5 =
         monomial (Finsupp.single i 5) 1 := by
-      change (monomial (Finsupp.single i 1) (1 : ZMod 5)) ^ 5 = _
-      rw [monomial_pow, one_pow, Finsupp.smul_single', mul_one]
+      rw [X, monomial_pow, one_pow, Finsupp.smul_single', mul_one]
     dsimp only [g₅, m₅₁, m₁₅]
-    rw [hX5 0, hX5 1]
-    change C (2 : ZMod 5) * monomial (Finsupp.single 0 5) 1 * monomial (Finsupp.single 1 1) 1 +
-      C (3 : ZMod 5) * monomial (Finsupp.single 0 1) 1 * monomial (Finsupp.single 1 5) 1 = _
-    rw [C_mul_monomial, C_mul_monomial, monomial_mul_monomial, monomial_mul_monomial]
+    rw [hX5 0, hX5 1, X, X, C_mul_monomial, C_mul_monomial, monomial_mul_monomial,
+      monomial_mul_monomial]
     simp only [mul_one]
   have hm_ne : m₁₅ ≠ m₅₁ := fun h => by
     have h0 := congrArg (fun m : Fin 2 →₀ ℕ => m 0) h
     simp [m₁₅, m₅₁] at h0
   have hc₅₁ : g₅.coeff m₅₁ = 2 := by
-    rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial,
-      coeff_monomial, ite_eq_left rfl, ite_eq_right hm_ne.symm, add_zero]
+    rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial, coeff_monomial,
+      ite_eq_left rfl, ite_eq_right hm_ne.symm, add_zero]
   have hc₁₅ : g₅.coeff m₁₅ = 3 := by
-    rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial,
-      coeff_monomial, ite_eq_right hm_ne, ite_eq_left rfl, zero_add]
+    rw [hmon, ← lcoeff_apply, map_add, lcoeff_apply, lcoeff_apply, coeff_monomial, coeff_monomial,
+      ite_eq_right hm_ne, ite_eq_left rfl, zero_add]
   have hne0 : g₅ ≠ 0 := fun h0 => by
     rw [h0, ← lcoeff_apply, map_zero] at hc₅₁
     have hval := congrArg ZMod.val hc₅₁
     change 0 = 2 at hval
     omega
-  have hsub : g₅.support ⊆ {m₅₁, m₁₅} := by
-    rw [hmon]
-    refine support_add.trans (Finset.union_subset ?_ ?_)
-    · exact support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))
-    · exact support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))
-  have hsp : g₅.support.card ≤ 2 :=
-    (Finset.card_le_card hsub).trans ((Finset.card_insert_le m₅₁ {m₁₅}).trans (by simp))
+  have hsp : g₅.support.card ≤ 2 := by
+    have hsub : g₅.support ⊆ {m₅₁, m₁₅} := by
+      rw [hmon]
+      refine support_add.trans (Finset.union_subset ?_ ?_) <;>
+        exact support_monomial_subset.trans (Finset.singleton_subset_iff.mpr (by simp))
+    exact (Finset.card_le_card hsub).trans ((Finset.card_insert_le m₅₁ {m₁₅}).trans (by simp))
   have hdeg : g₅.totalDegree ≤ 6 := by
-    refine Finset.sup_le fun s hs => ?_
-    rcases Finset.mem_insert.mp (hsub hs) with rfl | h2
-    · rw [Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
-        Finsupp.sum_single_index rfl, Finsupp.sum_single_index rfl]
-    · rw [Finset.mem_singleton.mp h2,
-        Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
-        Finsupp.sum_single_index rfl, Finsupp.sum_single_index rfl]
-  obtain ⟨Q, interp, _, _, hspec⟩ := exists_galoisField_blackBoxSparseInterpolate_zmod 5 2 6 2
+    rw [hmon]
+    refine (totalDegree_add _ _).trans (max_le ((totalDegree_monomial_le m₅₁ 2).trans ?_)
+      ((totalDegree_monomial_le m₁₅ 3).trans ?_)) <;>
+      rw [Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
+        Finsupp.sum_single_index rfl, Finsupp.sum_single_index rfl] <;>
+      exact le_rfl
+  obtain ⟨v, hv, _, _, hspec⟩ := exists_galoisField_blackBoxSparseInterpolate_zmod 5 2 6 2
   obtain ⟨hrec, hcoeff, _⟩ := hspec g₅ hdeg hsp
-  exact ⟨heval0, hne0, Q, interp, hrec, (hcoeff m₅₁).trans hc₅₁, (hcoeff m₁₅).trans hc₁₅⟩
+  exact ⟨heval0, hne0, v, hv, hrec, (hcoeff m₅₁).trans hc₅₁, (hcoeff m₁₅).trans hc₁₅⟩
 
 /-! ### 4. Characteristic-`0` (`ℚ`) 3-variate witness, `2s - 1` tightness, Prony, and `ZMod 67` -/
 

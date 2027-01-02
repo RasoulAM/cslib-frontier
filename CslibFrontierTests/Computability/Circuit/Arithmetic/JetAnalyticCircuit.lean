@@ -14,10 +14,6 @@ import CslibFrontier.Computability.Circuit.Arithmetic.KabanetsImpagliazzo.Divisi
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import Mathlib.Algebra.Field.ZMod -- shake: keep
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import Mathlib.Data.Rat.Defs
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # Tests for Truncated Polynomial Jets and Analytic Oracle Circuits
@@ -34,6 +30,9 @@ Plain-`import` client witnesses exercising `Cslib.Circuits.Arithmetic.JetAnalyti
   and `exp(x₀) * (1 + x₁) ^ (1 / 2)`, checking `IsOriginWellFormed`, gate counts, depth, and
   `evalJet_trunc_mono` (`D₁ = 1 ≤ 2 = D₂`).
 * Negative ill-formed witness `1 / x₀` failing `IsOriginRegular` and `IsOriginWellFormed 2`.
+* Positive characteristic-`2` witness: oracle-free division circuit `1 / (1 + x₀)` over `ZMod 2`
+  satisfying `IsOriginWellFormed 3`, paired with a negative witness rejecting `log1p (X 0)` over
+  `ZMod 2` at `D = 3` (where the `k = 2` term drops via `0⁻¹ = 0`).
 * Exact `ofSPCircuit` simulation check on a concrete `SPCircuit ℚ 2` (both faithful at `D = 2` and
   truncated at `D = 1`), plus a constant `σ = Empty` circuit witness.
 -/
@@ -287,12 +286,12 @@ theorem analyticCircuit_wf_counts_and_mono :
     fin_cases k
     · trivial
     · trivial
-    · change HasZeroConst (analyticCircuit.evalJetNode 2 ⟨0, by decide⟩)
+    · change CharZero ℚ ∧ HasZeroConst (analyticCircuit.evalJetNode 2 ⟨0, by decide⟩)
       rw [analyticCircuit_node0, hasZeroConst_truncateTotalDegree_iff]
-      exact hasZeroConst_X 0
-    · change HasZeroConst (analyticCircuit.evalJetNode 2 ⟨1, by decide⟩)
+      exact ⟨inferInstance, hasZeroConst_X 0⟩
+    · change CharZero ℚ ∧ HasZeroConst (analyticCircuit.evalJetNode 2 ⟨1, by decide⟩)
       rw [analyticCircuit_node1, hasZeroConst_truncateTotalDegree_iff]
-      exact hasZeroConst_X 1
+      exact ⟨inferInstance, hasZeroConst_X 1⟩
     · dsimp only [analyticCircuit]
       rw [JetAnalyticGate.mul_eq]
       trivial
@@ -409,6 +408,127 @@ theorem emptyVarCircuit_witness :
     exact JetAnalyticGate.evalJet_const 0 _ 7
   exact ⟨JetAnalyticCircuit.isOriginWellFormed_of_isDivFree_of_isOracleFree 0 hdiv hor,
     hdiv, hor, heval⟩
+
+/-- Oracle-free division circuit computing `1 / (1 + x₀)` over `ZMod 2`. -/
+def zmod2RegDivCircuit : JetAnalyticCircuit (ZMod 2) (Fin 1) where
+  numNodes := 4
+  gates := fun k =>
+    match k.val, k.isLt with
+    | 0, _ => .const 1
+    | 1, _ => .var 0
+    | 2, _ => .sum 1 [(⟨1, by omega⟩, 1)]
+    | 3, _ => .regDiv ⟨0, by omega⟩ ⟨2, by omega⟩
+  output := ⟨3, by omega⟩
+
+/-- Positive characteristic-`2` witness: oracle-free division circuits remain origin-well-formed
+over `ZMod 2` at degree `3`, and `1 / (1 + x₀)` evaluates to `1 + x₀` at degree `1`. -/
+theorem zmod2RegDivCircuit_wf_witness :
+    zmod2RegDivCircuit.IsOracleFree ∧
+      zmod2RegDivCircuit.IsOriginWellFormed 3 ∧
+      zmod2RegDivCircuit.evalJet 1 = 1 + X 0 := by
+  have hor : zmod2RegDivCircuit.IsOracleFree := by
+    rw [JetAnalyticCircuit.isOracleFree_iff]
+    intro k
+    fin_cases k <;> simp [zmod2RegDivCircuit]
+  have hnode0 (D : ℕ) : zmod2RegDivCircuit.evalJetNode D ⟨0, by decide⟩ = 1 := by
+    rw [JetAnalyticCircuit.evalJetNode_eq]
+    exact (JetAnalyticGate.evalJet_const D _ 1).trans (map_one C)
+  have hnode1 (D : ℕ) :
+      zmod2RegDivCircuit.evalJetNode D ⟨1, by decide⟩ = truncateTotalDegree D (X 0) := by
+    rw [JetAnalyticCircuit.evalJetNode_eq]
+    exact JetAnalyticGate.evalJet_var D _ 0
+  have hnode2 (D : ℕ) :
+      zmod2RegDivCircuit.evalJetNode D ⟨2, by decide⟩ = 1 + truncateTotalDegree D (X 0) := by
+    rw [JetAnalyticCircuit.evalJetNode_eq]
+    change (JetAnalyticGate.sum (1 : ZMod 2) [(⟨1, by decide⟩, 1)]).evalJet D _ = _
+    simp only [JetAnalyticGate.evalJet_sum, map_one, List.map_cons, List.map_nil, one_smul,
+      List.sum_cons, List.sum_nil, add_zero, hnode1]
+  have hreg (D : ℕ) : IsOriginRegular (1 + truncateTotalDegree D (X 0) :
+      MvPolynomial (Fin 1) (ZMod 2)) := by
+    rw [isOriginRegular_iff_ne_zero, map_add, map_one, constantCoeff_truncateTotalDegree,
+      MvPolynomial.constantCoeff_X, add_zero]
+    exact one_ne_zero
+  have hwf : zmod2RegDivCircuit.IsOriginWellFormed 3 := by
+    rw [JetAnalyticCircuit.isOriginWellFormed_iff]
+    intro k
+    fin_cases k
+    · trivial
+    · trivial
+    · trivial
+    · change IsOriginRegular (zmod2RegDivCircuit.evalJetNode 3 ⟨2, by decide⟩)
+      rw [hnode2]
+      exact hreg 3
+  have heval1 : zmod2RegDivCircuit.evalJet 1 = 1 + X 0 := by
+    rw [JetAnalyticCircuit.evalJet_eq, JetAnalyticCircuit.evalJetNode_eq]
+    change (JetAnalyticGate.regDiv ⟨0, by decide⟩ ⟨2, by decide⟩).evalJet 1 _ = _
+    rw [JetAnalyticGate.evalJet_regDiv, hnode0, hnode2, mulTrunc_one_left,
+      truncateTotalDegree_eq_self (totalDegree_invTrunc_le 1 _),
+      truncateTotalDegree_X_of_pos le_rfl]
+    refine (eq_invTrunc_of_mulTrunc_eq_one ?_ ?_ ?_).symm
+    · simpa only [truncateTotalDegree_X_of_pos le_rfl] using hreg 1
+    · exact (totalDegree_add _ _).trans (max_le (by simp) (by rw [totalDegree_X]))
+    · rw [mulTrunc_def, show (1 + X 0 : MvPolynomial (Fin 1) (ZMod 2)) * (1 + X 0) =
+          1 + X 0 ^ 2 by
+        have h2 : (2 : MvPolynomial (Fin 1) (ZMod 2)) = 0 := by
+          change ((2 : ℕ) : MvPolynomial (Fin 1) (ZMod 2)) = 0
+          rw [← map_natCast C, show ((2 : ℕ) : ZMod 2) = 0 by decide, map_zero]
+        calc (1 + X 0 : MvPolynomial (Fin 1) (ZMod 2)) * (1 + X 0)
+            = 1 + 2 * X 0 + X 0 ^ 2 := by ring
+          _ = 1 + X 0 ^ 2 := by rw [h2, zero_mul, add_zero]]
+      rw [truncateTotalDegree_add, truncateTotalDegree_one, ← powTrunc_def,
+        powTrunc_eq_zero_of_hasZeroConst (hasZeroConst_X 0) (by omega), add_zero]
+  exact ⟨hor, hwf, heval1⟩
+
+/-- Analytic-oracle circuit computing `log1p (X 0)` over `ZMod 2`. -/
+def zmod2Log1pCircuit : JetAnalyticCircuit (ZMod 2) (Fin 1) where
+  numNodes := 2
+  gates := fun k =>
+    match k.val, k.isLt with
+    | 0, _ => .var 0
+    | 1, _ => .log1p ⟨0, by omega⟩
+  output := ⟨1, by omega⟩
+
+/-- Negative characteristic-`2` witness: although `X 0` has vanishing constant term,
+`zmod2Log1pCircuit` is rejected by `IsOriginWellFormed 3` because `ZMod 2` does not satisfy
+`CharZero`, where the degree-`2` term of `logOneAddTrunc 3 (X 0)` collapses via `0⁻¹ = 0`. -/
+theorem zmod2Log1pCircuit_not_wf :
+    HasZeroConst (zmod2Log1pCircuit.evalJetNode 3 ⟨0, by decide⟩) ∧
+      ¬ zmod2Log1pCircuit.IsOriginWellFormed 3 ∧
+      (logOneAddTrunc 3 (X 0 : MvPolynomial (Fin 1) (ZMod 2))).coeff
+        (Finsupp.single 0 2) = 0 := by
+  have hzero : HasZeroConst (zmod2Log1pCircuit.evalJetNode 3 ⟨0, by decide⟩) := by
+    rw [JetAnalyticCircuit.evalJetNode_eq]
+    change HasZeroConst ((JetAnalyticGate.var (0 : Fin 1)).evalJet 3 _)
+    rw [JetAnalyticGate.evalJet_var, hasZeroConst_truncateTotalDegree_iff]
+    exact hasZeroConst_X 0
+  have hnotwf : ¬ zmod2Log1pCircuit.IsOriginWellFormed 3 := fun hwf => by
+    have hk :=
+      (JetAnalyticCircuit.isOriginWellFormed_iff 3 zmod2Log1pCircuit).mp hwf ⟨1, by decide⟩
+    change CharZero (ZMod 2) ∧ HasZeroConst (zmod2Log1pCircuit.evalJetNode 3 ⟨0, by decide⟩) at hk
+    have : CharZero (ZMod 2) := hk.1
+    exact absurd (by decide : ((2 : ℕ) : ZMod 2) = ((0 : ℕ) : ZMod 2))
+      (Nat.cast_injective.ne (by decide))
+  have hcoeff2 :
+      (logOneAddTrunc 3 (X 0 : MvPolynomial (Fin 1) (ZMod 2))).coeff
+        (Finsupp.single 0 2) = 0 := by
+    have hIcc : Finset.Icc 1 3 = {1, 2, 3} := by decide
+    rw [logOneAddTrunc_def, hIcc, Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+      Finset.sum_singleton]
+    have h20 : ((2 : ℕ) : ZMod 2) = 0 := by decide
+    rw [h20, inv_zero, mul_zero, zero_smul, zero_add, powTrunc_def, powTrunc_def]
+    have hXpow (k : ℕ) (hk : k ≤ 3) :
+        truncateTotalDegree 3 ((X 0 : MvPolynomial (Fin 1) (ZMod 2)) ^ k) =
+          monomial (Finsupp.single 0 k) 1 := by
+      rw [truncateTotalDegree_eq_self ((totalDegree_X_pow 0 k).trans_le hk),
+        X, monomial_pow, one_pow, Finsupp.smul_single', mul_one]
+    rw [hXpow 1 (by omega), hXpow 3 (by omega), ← lcoeff_apply, map_add, map_smul, map_smul,
+      lcoeff_apply, lcoeff_apply, coeff_monomial, coeff_monomial]
+    have hne (a : ℕ) (h : a ≠ 2) : Finsupp.single (0 : Fin 1) a ≠ Finsupp.single 0 2 := fun e => by
+      have h0 := congrArg (· (0 : Fin 1)) e
+      simp [h] at h0
+    rw [ite_eq_right (fun h => absurd h.symm (hne 1 (by decide))),
+      ite_eq_right (fun h => absurd h.symm (hne 3 (by decide))), smul_zero, smul_zero, add_zero]
+  exact ⟨hzero, hnotwf, hcoeff2⟩
 
 /-! ### Section 4: Standard-Axiom Guards -/
 
