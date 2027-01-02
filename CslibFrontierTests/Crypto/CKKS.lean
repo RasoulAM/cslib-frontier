@@ -16,6 +16,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.ExpInvSqrtNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.LinearConv2DNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LogisticRegression
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MatMulNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNoise
@@ -5882,6 +5883,264 @@ private example (i : Fin 4) :
   exact ckksMatMulResidues_eq P 0 rfl k d 0 0
 
 end MatMulNativeWitnesses
+
+/-! ### Native CKKS BSGS Linear and 2D Convolution Regression Witnesses -/
+
+section LinearConv2DNativeWitnesses
+
+open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKS
+open Cslib.Crypto.RLWE.SlotBatching
+
+private def mkP8 (q : ℕ) (a₀ a₁ a₂ a₃ a₄ a₅ a₆ a₇ : ℕ) : Negacyclic (ZMod q) (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![a₀, a₁, a₂, a₃, a₄, a₅, a₆, a₇]
+
+private def mkZ8 (a₀ a₁ a₂ a₃ a₄ a₅ a₆ a₇ : ℤ) : Negacyclic ℤ (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![a₀, a₁, a₂, a₃, a₄, a₅, a₆, a₇]
+
+private def wBaby0 : KeySwitchKey (2 ^ 3) 17 2 :=
+  ⟨![⟨mkP8 17 1 2 0 3 4 1 2 0, mkP8 17 5 0 1 2 3 6 0 1⟩,
+     ⟨mkP8 17 2 3 1 0 6 2 0 4, mkP8 17 1 4 2 3 0 5 3 2⟩]⟩
+
+private def wBaby1 : KeySwitchKey (2 ^ 3) 17 2 :=
+  ⟨![⟨mkP8 17 3 1 4 2 2 5 1 6, mkP8 17 0 2 3 1 4 0 5 3⟩,
+     ⟨mkP8 17 4 2 0 1 1 3 4 2, mkP8 17 2 1 5 0 3 2 1 5⟩]⟩
+
+private def wGiant0 : KeySwitchKey (2 ^ 3) 17 2 :=
+  ⟨![⟨mkP8 17 1 0 2 5 3 4 6 1, mkP8 17 2 3 0 4 1 5 2 0⟩,
+     ⟨mkP8 17 3 4 1 2 0 6 3 5, mkP8 17 4 1 2 0 5 3 1 2⟩]⟩
+
+private def wGiant1 : KeySwitchKey (2 ^ 3) 17 2 :=
+  ⟨![⟨mkP8 17 5 1 3 0 2 4 1 3, mkP8 17 1 2 4 5 0 3 6 1⟩,
+     ⟨mkP8 17 0 3 2 4 5 1 0 2, mkP8 17 3 5 1 2 4 0 2 3⟩]⟩
+
+private def wBaby : Fin 2 → KeySwitchKey (2 ^ 3) 17 2 := ![wBaby0, wBaby1]
+private def wGiant : Fin 2 → KeySwitchKey (2 ^ 3) 17 2 := ![wGiant0, wGiant1]
+private def wRot : Fin 2 → Fin 2 → KeySwitchKey (2 ^ 3) 17 2 := ![wBaby, wGiant]
+
+private def wDiags : Fin 2 → Fin 2 → Negacyclic ℤ (2 ^ 3) :=
+  ![![mkZ8 1 (-2) 3 0 (-1) 4 2 (-3), mkZ8 2 1 (-1) 4 0 (-2) 3 1],
+    ![mkZ8 (-3) 1 0 2 5 (-1) 1 (-2), mkZ8 4 (-1) 2 (-3) 1 0 (-4) 2]]
+
+private def wSIn : Negacyclic (ZMod 17) (2 ^ 3) := mkP8 17 1 16 0 1 0 2 15 0
+private def wSOut : Negacyclic (ZMod 7) (2 ^ 3) := mkP8 7 1 6 0 1 0 2 5 0
+private def wA : Negacyclic (ZMod 17) (2 ^ 3) := mkP8 17 3 5 7 11 2 13 1 6
+private def wMsg : Negacyclic ℤ (2 ^ 3) := mkZ8 4 (-2) 1 3 (-1) 2 0 (-3)
+private def wErr : Negacyclic ℤ (2 ^ 3) := mkZ8 1 (-1) 0 1 0 (-1) 1 0
+private def wCt : Ciphertext (2 ^ 3) 17 := encrypt wSIn wA wMsg wErr
+
+private def wBsgsCfg : CKKSBsgsConfigResidues :=
+  ⟨3, 2,
+   [[([1, 2, 0, 3, 4, 1, 2, 0], [5, 0, 1, 2, 3, 6, 0, 1]),
+     ([2, 3, 1, 0, 6, 2, 0, 4], [1, 4, 2, 3, 0, 5, 3, 2])],
+    [([3, 1, 4, 2, 2, 5, 1, 6], [0, 2, 3, 1, 4, 0, 5, 3]),
+     ([4, 2, 0, 1, 1, 3, 4, 2], [2, 1, 5, 0, 3, 2, 1, 5])]],
+   [[([1, 0, 2, 5, 3, 4, 6, 1], [2, 3, 0, 4, 1, 5, 2, 0]),
+     ([3, 4, 1, 2, 0, 6, 3, 5], [4, 1, 2, 0, 5, 3, 1, 2])],
+    [([5, 1, 3, 0, 2, 4, 1, 3], [1, 2, 4, 5, 0, 3, 6, 1]),
+     ([0, 3, 2, 4, 5, 1, 0, 2], [3, 5, 1, 2, 4, 0, 2, 3])]],
+   [[[1, -2, 3, 0, -1, 4, 2, -3], [2, 1, -1, 4, 0, -2, 3, 1]],
+    [[-3, 1, 0, 2, 5, -1, 1, -2], [4, -1, 2, -3, 1, 0, -4, 2]]]⟩
+
+private def wConvCfg : CKKSSlotConv2DConfigResidues :=
+  ⟨3, 2, 2, 2, [wBsgsCfg.babyKeys, wBsgsCfg.giantKeys], wBsgsCfg.preDiags⟩
+
+private def wSInL : List ℕ := [1, 16, 0, 1, 0, 2, 15, 0]
+private def wSOutL : List ℕ := [1, 6, 0, 1, 0, 2, 5, 0]
+private def wAL : List ℕ := [3, 5, 7, 11, 2, 13, 1, 6]
+private def wMsgL : List ℤ := [4, -2, 1, 3, -1, 2, 0, -3]
+private def wErrL : List ℤ := [1, -1, 0, 1, 0, -1, 1, 0]
+private def wCtL : List ℕ × List ℕ :=
+  ([3, 5, 7, 11, 2, 13, 1, 6], [10, 16, 9, 1, 2, 3, 4, 8])
+
+private theorem wPoly8_eq (a₀ a₁ a₂ a₃ a₄ a₅ a₆ a₇ : ℕ) :
+    polyResidues (mkP8 17 a₀ a₁ a₂ a₃ a₄ a₅ a₆ a₇).coeffs =
+      [a₀ % 17, a₁ % 17, a₂ % 17, a₃ % 17, a₄ % 17, a₅ % 17, a₆ % 17, a₇ % 17] := by
+  simp only [polyResidues, mkP8, Negacyclic.coeffs_ofCoeffs, List.ofFn_succ, List.ofFn_zero,
+    Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ, Matrix.cons_val_fin_one,
+    ZMod.val_natCast]
+
+private theorem wBsgsCfg_eq : ckksBsgsConfigResidues 3 wBaby wGiant wDiags = wBsgsCfg := by
+  simp only [ckksBsgsConfigResidues, wBsgsCfg, kskFamilyResidues, kskResidues, ctResidues,
+    wBaby, wGiant, wBaby0, wBaby1, wGiant0, wGiant1, wDiags, mkZ8, Negacyclic.coeffs_ofCoeffs,
+    List.ofFn_succ, List.ofFn_zero, Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_one,
+    Matrix.cons_val_succ, Matrix.cons_val_fin_one, Fin.succ_zero_eq_one, wPoly8_eq]
+
+private theorem wConvCfg_eq : ckksSlotConv2DConfigResidues 3 2 2 wRot wDiags = wConvCfg := by
+  simp only [ckksSlotConv2DConfigResidues, wConvCfg, wBsgsCfg, kskFamilyResidues, kskResidues,
+    ctResidues, wRot, wBaby, wGiant, wBaby0, wBaby1, wGiant0, wGiant1, wDiags, mkZ8,
+    Negacyclic.coeffs_ofCoeffs, List.ofFn_succ, List.ofFn_zero, Fin.isValue, Matrix.cons_val_zero,
+    Matrix.cons_val_one, Matrix.cons_val_succ, Matrix.cons_val_fin_one, Fin.succ_zero_eq_one,
+    wPoly8_eq]
+
+private theorem wCt_eq : ctResidues wCt = wCtL := by
+  rw [wCt, ← ckksEncryptResidues_eq (fun _ => by decide)]
+  simp only [polyResidues, wSIn, wA, wMsg, wErr, mkP8, mkZ8, List.ofFn_succ, List.ofFn_zero,
+    Fin.isValue]
+  decide +kernel
+
+private theorem wSIn_eq : polyResidues wSIn.coeffs = wSInL := wPoly8_eq ..
+
+private theorem wSOut_eq : polyResidues wSOut.coeffs = wSOutL := by
+  simp only [polyResidues, wSOut, mkP8, List.ofFn_succ, List.ofFn_zero, Fin.isValue]
+  decide
+
+private theorem wA_eq : polyResidues wA.coeffs = wAL := wPoly8_eq ..
+private theorem wMsg_eq : List.ofFn wMsg.coeffs = wMsgL := by decide
+private theorem wErr_eq : List.ofFn wErr.coeffs = wErrL := by decide
+
+-- Active `m = 3, n₁ = 2, n₂ = 2, q = 17 → q' = 7` BSGS pipelines: exact pins + theorem links.
+private example :
+    ckksBsgsDiagRescaleResidues 8 17 7 wBsgsCfg wCtL =
+      ([5, 5, 4, 3, 0, 0, 1, 5], [5, 1, 0, 3, 6, 5, 1, 0]) ∧
+    ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL wCtL = [2, 8, -5, 2, 7, 6, -8, 0] ∧
+    ckksBsgsDiagRescaleDecryptIntResidues 8 17 7 wBsgsCfg wSOutL wCtL =
+      [0, 3, -1, 1, -2, 2, -3, -2] ∧
+    ckksBsgsDiagEncryptEvalDecryptResidues 8 17 7 wBsgsCfg wSInL wSOutL wAL wMsgL wErrL =
+      [0, 3, -1, 1, -2, 2, -3, -2] ∧
+    ckksBsgsDiagRescaleResidues 8 17 7 wBsgsCfg wCtL =
+      ctResidues (rescale 17 7 (bsgsDiag 3 2 2 2 wBaby wGiant wDiags wCt)) ∧
+    ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL wCtL =
+      List.ofFn (centerLiftPoly ((bsgsDiag 3 2 2 2 wBaby wGiant wDiags wCt).phase wSIn)).coeffs ∧
+    ckksBsgsDiagRescaleDecryptIntResidues 8 17 7 wBsgsCfg wSOutL wCtL =
+      List.ofFn (centerLiftPoly
+        ((rescale 17 7 (bsgsDiag 3 2 2 2 wBaby wGiant wDiags wCt)).phase wSOut)).coeffs ∧
+    decode (pow_ne_zero 3 two_ne_zero) (5 / 2 : ℝ) (Negacyclic.ofCoeffs fun i =>
+        (ckksBsgsDiagEncryptEvalDecryptResidues 8 17 7 wBsgsCfg wSInL wSOutL wAL wMsgL wErrL).getD
+          i.val 0) =
+      decrypt (pow_ne_zero 3 two_ne_zero) (5 / 2 : ℝ) wSOut
+        (rescale 17 7 (bsgsDiag 3 2 2 2 wBaby wGiant wDiags (encrypt wSIn wA wMsg wErr))) := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    ?_, ?_, ?_, ?_⟩
+  · simpa only [← wBsgsCfg_eq, ← wCt_eq, show (2 ^ 3 : ℕ) = 8 by decide] using
+      ckksBsgsDiagRescaleResidues_eq (q' := 7) 3 wBaby wGiant wDiags wCt
+  · simpa only [← wBsgsCfg_eq, ← wSIn_eq, ← wCt_eq, show (2 ^ 3 : ℕ) = 8 by decide] using
+      ckksBsgsDiagDecryptIntResidues_eq 3 (fun _ _ => by decide) wBaby wGiant wDiags wSIn wCt
+  · simpa only [← wBsgsCfg_eq, ← wSOut_eq, ← wCt_eq, show (2 ^ 3 : ℕ) = 8 by decide] using
+      ckksBsgsDiagRescaleDecryptIntResidues_eq 3 wBaby wGiant wDiags wSOut wCt
+  · simpa only [← wBsgsCfg_eq, ← wSIn_eq, ← wSOut_eq, ← wA_eq, ← wMsg_eq, ← wErr_eq,
+      show (2 ^ 3 : ℕ) = 8 by decide] using
+      decode_ckksBsgsDiagEncryptEvalDecryptResidues_eq_decrypt 3 (5 / 2 : ℝ)
+        wBaby wGiant wDiags wSIn wA wSOut wMsg wErr
+
+-- Active `m = 3, H = W = kH = kW = 2, q = 17 → q' = 7` Conv2D pipelines: pins + theorem links.
+private example :
+    ckksSlotConv2DRescaleResidues 8 17 7 wConvCfg wCtL =
+      ([4, 5, 3, 3, 2, 4, 0, 5], [1, 2, 2, 0, 3, 1, 3, 6]) ∧
+    ckksSlotConv2DDecryptIntResidues 8 17 wConvCfg wSInL wCtL = [6, -2, -4, 3, 8, -3, 7, 5] ∧
+    ckksSlotConv2DRescaleDecryptIntResidues 8 17 7 wConvCfg wSOutL wCtL =
+      [3, -1, -1, 2, 2, -1, 2, 3] ∧
+    ckksSlotConv2DEncryptEvalDecryptResidues 8 17 7 wConvCfg wSInL wSOutL wAL wMsgL wErrL =
+      [3, -1, -1, 2, 2, -1, 2, 3] ∧
+    ckksSlotConv2DRescaleResidues 8 17 7 wConvCfg wCtL =
+      ctResidues (rescale 17 7 (slotConv2D 3 2 2 2 wRot wDiags wCt)) ∧
+    ckksSlotConv2DDecryptIntResidues 8 17 wConvCfg wSInL wCtL =
+      List.ofFn (centerLiftPoly ((slotConv2D 3 2 2 2 wRot wDiags wCt).phase wSIn)).coeffs ∧
+    ckksSlotConv2DRescaleDecryptIntResidues 8 17 7 wConvCfg wSOutL wCtL =
+      List.ofFn (centerLiftPoly
+        ((rescale 17 7 (slotConv2D 3 2 2 2 wRot wDiags wCt)).phase wSOut)).coeffs ∧
+    decode (pow_ne_zero 3 two_ne_zero) (5 / 2 : ℝ) (Negacyclic.ofCoeffs fun i =>
+        (ckksSlotConv2DEncryptEvalDecryptResidues 8 17 7 wConvCfg wSInL wSOutL wAL wMsgL wErrL).getD
+          i.val 0) =
+      decrypt (pow_ne_zero 3 two_ne_zero) (5 / 2 : ℝ) wSOut
+        (rescale 17 7 (slotConv2D 3 2 2 2 wRot wDiags (encrypt wSIn wA wMsg wErr))) := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    ?_, ?_, ?_, ?_⟩
+  · simpa only [← wConvCfg_eq, ← wCt_eq, show (2 ^ 3 : ℕ) = 8 by decide] using
+      ckksSlotConv2DRescaleResidues_eq (H := 2) (W := 2) (q' := 7) 3 wRot wDiags wCt
+  · simpa only [← wConvCfg_eq, ← wSIn_eq, ← wCt_eq, show (2 ^ 3 : ℕ) = 8 by decide] using
+      ckksSlotConv2DDecryptIntResidues_eq 3 (fun _ => by decide) wRot wDiags wSIn wCt
+  · simpa only [← wConvCfg_eq, ← wSOut_eq, ← wCt_eq, show (2 ^ 3 : ℕ) = 8 by decide] using
+      ckksSlotConv2DRescaleDecryptIntResidues_eq 3 wRot wDiags wSOut wCt
+  · simpa only [← wConvCfg_eq, ← wSIn_eq, ← wSOut_eq, ← wA_eq, ← wMsg_eq, ← wErr_eq,
+      show (2 ^ 3 : ℕ) = 8 by decide] using
+      decode_ckksSlotConv2DEncryptEvalDecryptResidues_eq_decrypt 3 (5 / 2 : ℝ)
+        wRot wDiags wSIn wA wSOut wMsg wErr
+
+-- Concrete key, baby-key, giant-key, diagonal, and mask separations.
+private example :
+    ckksBsgsDiagDecryptIntResidues 8 17 { wBsgsCfg with babyKeys := wBsgsCfg.babyKeys.reverse }
+        wSInL wCtL ≠ ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL wCtL ∧
+    ckksBsgsDiagDecryptIntResidues 8 17 { wBsgsCfg with giantKeys := wBsgsCfg.giantKeys.reverse }
+        wSInL wCtL ≠ ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL wCtL ∧
+    ckksBsgsDiagDecryptIntResidues 8 17 { wBsgsCfg with preDiags := wBsgsCfg.preDiags.reverse }
+        wSInL wCtL ≠ ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL wCtL ∧
+    ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL.reverse wCtL ≠
+      ckksBsgsDiagDecryptIntResidues 8 17 wBsgsCfg wSInL wCtL ∧
+    ckksSlotConv2DDecryptIntResidues 8 17 { wConvCfg with rotKeys := wConvCfg.rotKeys.reverse }
+        wSInL wCtL ≠ ckksSlotConv2DDecryptIntResidues 8 17 wConvCfg wSInL wCtL ∧
+    ckksSlotConv2DDecryptIntResidues 8 17 { wConvCfg with masks := wConvCfg.masks.reverse }
+        wSInL wCtL ≠ ckksSlotConv2DDecryptIntResidues 8 17 wConvCfg wSInL wCtL ∧
+    ckksSlotConv2DDecryptIntResidues 8 17 wConvCfg wSInL.reverse wCtL ≠
+      ckksSlotConv2DDecryptIntResidues 8 17 wConvCfg wSInL wCtL := by
+  decide +kernel
+
+-- Degenerate boundary agreements (`q, q' ∈ {0, 1}` on non-empty `wBsgsCfg`/`wConvCfg` with `wCtL`,
+-- plus one-sided empty `n₁ = 0`/`n₂ = 0`/`kH = 0`/`kW = 0`/`H = 0`/`W = 0` at `q = 0`) and
+-- concrete `q = 0` unrescaled decryption `≠` separations (`n₁ = n₂ = 1`, `H = W = kH = kW = 1`).
+private example :
+    let ct0 : Ciphertext (2 ^ 0) 0 := ⟨0, Negacyclic.ofCoeffs ![1]⟩
+    let s0 : Negacyclic (ZMod 0) (2 ^ 0) := 0
+    let k0 : Fin 1 → KeySwitchKey (2 ^ 0) 0 0 := fun _ => ⟨Fin.elim0⟩
+    let d0 : Fin 1 → Fin 1 → Negacyclic ℤ (2 ^ 0) := fun _ _ => Negacyclic.ofCoeffs ![-1]
+    let z8 := (List.replicate 8 0, List.replicate 8 0)
+    ckksBsgsDiagRescaleResidues 8 0 7 wBsgsCfg wCtL = z8 ∧
+    ckksBsgsDiagRescaleResidues 8 17 0 wBsgsCfg wCtL = z8 ∧
+    ckksBsgsDiagRescaleResidues 8 1 7 wBsgsCfg wCtL = z8 ∧
+    ckksBsgsDiagRescaleResidues 8 17 1 wBsgsCfg wCtL = z8 ∧
+    ckksBsgsDiagDecryptIntResidues 8 0 { wBsgsCfg with babyKeys := [] } wSInL wCtL =
+      List.replicate 8 0 ∧
+    ckksBsgsDiagDecryptIntResidues 8 0 { wBsgsCfg with giantKeys := [] } wSInL wCtL =
+      List.replicate 8 0 ∧
+    ckksSlotConv2DRescaleResidues 8 0 7 wConvCfg wCtL = z8 ∧
+    ckksSlotConv2DRescaleResidues 8 17 0 wConvCfg wCtL = z8 ∧
+    ckksSlotConv2DRescaleResidues 8 1 7 wConvCfg wCtL = z8 ∧
+    ckksSlotConv2DRescaleResidues 8 17 1 wConvCfg wCtL = z8 ∧
+    ckksSlotConv2DDecryptIntResidues 8 0 { wConvCfg with rotKeys := [] } wSInL wCtL =
+      List.replicate 8 0 ∧
+    ckksSlotConv2DDecryptIntResidues 8 0 { wConvCfg with masks := [[], []] } wSInL wCtL =
+      List.replicate 8 0 ∧
+    ckksSlotConv2DDecryptIntResidues 8 0 { wConvCfg with H := 0 } wSInL wCtL =
+      List.replicate 8 0 ∧
+    ckksSlotConv2DDecryptIntResidues 8 0 { wConvCfg with W := 0 } wSInL wCtL =
+      List.replicate 8 0 ∧
+    ckksBsgsDiagDecryptIntResidues 1 0 (ckksBsgsConfigResidues 0 k0 k0 d0)
+        (polyResidues s0.coeffs) (ctResidues ct0) ≠
+      List.ofFn (centerLiftPoly ((bsgsDiag 0 0 1 1 k0 k0 d0 ct0).phase s0)).coeffs ∧
+    ckksSlotConv2DDecryptIntResidues 1 0
+        (ckksSlotConv2DConfigResidues 0 1 1 (fun _ => k0) d0)
+        (polyResidues s0.coeffs) (ctResidues ct0) ≠
+      List.ofFn (centerLiftPoly ((slotConv2D 0 0 1 1 (fun _ => k0) d0 ct0).phase s0)).coeffs := by
+  intro ct0 s0 k0 d0 z8
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, ?_, ?_⟩
+  · intro h
+    have hl : ckksBsgsDiagDecryptIntResidues 1 0 (ckksBsgsConfigResidues 0 k0 k0 d0)
+        (polyResidues s0.coeffs) (ctResidues ct0) = [0] := by decide +kernel
+    have hr : List.ofFn (centerLiftPoly ((bsgsDiag 0 0 1 1 k0 k0 d0 ct0).phase s0)).coeffs =
+        [-1] := by
+      simp only [bsgsDiag, rotStep, Ciphertext.phase, coeffs_centerLiftPoly, d0, ct0, s0,
+        castPoly, Ciphertext.mulConst, List.ofFn_succ, List.ofFn_zero, Fin.sum_univ_one]
+      decide
+    rw [hl, hr] at h
+    exact absurd h (by decide)
+  · intro h
+    have hl : ckksSlotConv2DDecryptIntResidues 1 0
+        (ckksSlotConv2DConfigResidues 0 1 1 (fun _ => k0) d0)
+        (polyResidues s0.coeffs) (ctResidues ct0) = [0] := by decide +kernel
+    have hr : List.ofFn (centerLiftPoly ((slotConv2D 0 0 1 1 (fun _ => k0) d0 ct0).phase
+        s0)).coeffs = [-1] := by
+      simp only [slotConv2D, rotStep, Ciphertext.phase, coeffs_centerLiftPoly,
+        materializeCiphertext_eq, d0, ct0, s0, castPoly, Ciphertext.mulConst,
+        List.finRange_succ, List.finRange_zero, List.foldr_cons,
+        List.ofFn_succ, List.ofFn_zero, Fin.val_zero, zero_lt_one, and_self, ↓reduceIte,
+        zero_mul, add_zero]
+      decide
+    rw [hl, hr] at h
+    exact absurd h (by decide)
+
+end LinearConv2DNativeWitnesses
 
 /-! ### Public-Key Canonical CKKS Word Decryption Tests -/
 

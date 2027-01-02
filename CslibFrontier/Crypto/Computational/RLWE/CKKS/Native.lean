@@ -82,8 +82,10 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksSparseDiagLinearResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksDiagLinearResidues_eq`,
-  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_ct`: exact algebraic agreement theorems,
-  zero-input collapse lemma, and `CKKS.decrypt` bridge.
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_ct`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_pair`,
+  `Cslib.Crypto.RLWE.CKKS.ciphertextModSwitch_eq_rescale`: exact algebraic agreement theorems,
+  zero-input collapse lemmas, `CKKS.rescale` identification, and `CKKS.decrypt` bridge.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDecryptIntResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksMulRescaleResidues`,
@@ -430,6 +432,21 @@ theorem ckksDecryptIntResidues_zero_ct (d Q : ℕ) (s' : List ℕ) (ct : List �
       List.replicate d 0 :=
     negacyclicMulResidues_zero_of_or d Q _ _ (Or.inl fun _ hx => List.eq_of_mem_replicate hx)
   simp [ckksDecryptIntResidues, hp1, hp2, hmul, subResidues, valMinAbsResidue]
+
+/-- `ckksDecryptIntResidues` returns `List.replicate d 0` on `(List.replicate d 0,
+List.replicate d 0)`. -/
+theorem ckksDecryptIntResidues_zero_pair (d Q : ℕ) (s' : List ℕ) :
+    ckksDecryptIntResidues d Q s' (List.replicate d 0, List.replicate d 0) =
+      List.replicate d 0 :=
+  ckksDecryptIntResidues_zero_ct d Q s' _
+    (fun _ h => List.eq_of_mem_replicate h) (fun _ h => List.eq_of_mem_replicate h)
+
+/-- `RLWE.ciphertextModSwitch` agrees with `CKKS.rescale` for all `d, q, q' : ℕ`. -/
+theorem ciphertextModSwitch_eq_rescale {d q q' : ℕ} (ct : Ciphertext d q) :
+    ciphertextModSwitch q' ct = rescale q q' ct :=
+  Ciphertext.ext
+    (Negacyclic.ext (funext fun _ => by simp [rescale_mask_coeffs, polyModSwitch_coeffs]))
+    (Negacyclic.ext (funext fun _ => by simp [rescale_body_coeffs, polyModSwitch_coeffs]))
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 

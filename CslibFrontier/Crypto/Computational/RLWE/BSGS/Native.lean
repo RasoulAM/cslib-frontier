@@ -85,6 +85,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.bsgsDiagResidues_length`:
+  length-`d` preservation for `bsgsDiagResidues` (including `q = 0`).
 * `Cslib.Crypto.RLWE.rotStepResidues_eq`, `Cslib.Crypto.RLWE.bsgsDiagResidues_eq`,
   `Cslib.Crypto.RLWE.totalSumsCtResidues_eq`: exact agreement with `rotStep`, `bsgsDiag`, and
   `totalSumsCt` on canonical residue projections under zero-collapse guards (`r ≠ 0 → 0 < q`,
@@ -239,6 +241,43 @@ theorem rotStepResidues_eq {m q ℓ : ℕ} (b r : ℕ) (hq : r ≠ 0 → 0 < q)
     have hm : 2 * 2 ^ m ≠ 0 := by positivity
     simp only [rotStepResidues, rotStep, hr, ↓reduceIte, powMod_of_ne_zero hm, ← Nat.powMod_def]
     exact automorphKeySwitchResidues_eq b _ (odd_powMod_five m r) ksk ct
+
+private theorem rotStepResidues_length (d q b ℓ r : ℕ) (ksk : List (List ℕ × List ℕ))
+    (ct : List ℕ × List ℕ) (h1 : ct.1.length = d) (h2 : ct.2.length = d) :
+    (rotStepResidues d q b ℓ r ksk ct).1.length = d ∧
+      (rotStepResidues d q b ℓ r ksk ct).2.length = d := by
+  by_cases h0 : r = 0 <;> simp [rotStepResidues, h0, h1, h2, automorphKeySwitchResidues,
+    keySwitchResidues, keySwitchWithResidues, negacyclicInnerResidues, subResidues, padResidues]
+
+/-- Both output polynomial lists of `bsgsDiagResidues` have length `d` for all `d, q, b, ℓ : ℕ`
+(including `q = 0` and arbitrary `ct`). -/
+theorem bsgsDiagResidues_length (d q b ℓ : ℕ)
+    (babyKeys giantKeys : List (List (List ℕ × List ℕ))) (diagPts : List (List (List ℤ)))
+    (ct : List ℕ × List ℕ) :
+    (bsgsDiagResidues d q b ℓ babyKeys giantKeys diagPts ct).1.length = d ∧
+      (bsgsDiagResidues d q b ℓ babyKeys giantKeys diagPts ct).2.length = d := by
+  have hm (n : ℕ) (f : ℕ → List ℕ × List ℕ) (g : List ℕ × List ℕ → List ℕ)
+      (hg : ∀ i, (g (f i)).length = d) :
+      ((((List.range n).map f).map g).foldl (addResidues q) (List.replicate d 0)).length = d :=
+    length_foldl_addResidues q d _ (List.replicate d 0) (by simp) fun _ h => by
+      rcases List.mem_map.mp h with ⟨_, hq, rfl⟩
+      rcases List.mem_map.mp hq with ⟨i, _, rfl⟩
+      exact hg i
+  have h (i : ℕ) := rotStepResidues_length d q b ℓ (i * babyKeys.length) (giantKeys.getD i [])
+    (((List.range babyKeys.length).map (fun j => ctMulConstResidues d q
+        (((diagPts.getD i []).getD j []).map fun c => (c % (q : ℤ)).toNat)
+        (((List.range babyKeys.length).map fun k =>
+          rotStepResidues d q b ℓ k (babyKeys.getD k []) ct).getD j ([], [])))).map Prod.fst
+        |>.foldl (addResidues q) (List.replicate d 0),
+     ((List.range babyKeys.length).map (fun j => ctMulConstResidues d q
+        (((diagPts.getD i []).getD j []).map fun c => (c % (q : ℤ)).toNat)
+        (((List.range babyKeys.length).map fun k =>
+          rotStepResidues d q b ℓ k (babyKeys.getD k []) ct).getD j ([], [])))).map Prod.snd
+        |>.foldl (addResidues q) (List.replicate d 0))
+    (hm babyKeys.length _ Prod.fst fun _ => by simp [ctMulConstResidues, negacyclicMulResidues])
+    (hm babyKeys.length _ Prod.snd fun _ => by simp [ctMulConstResidues, negacyclicMulResidues])
+  exact ⟨hm giantKeys.length _ Prod.fst fun i => (h i).1,
+    hm giantKeys.length _ Prod.snd fun i => (h i).2⟩
 
 /-- Left-folding `addResidues q` over canonical residue lists computes the canonical residues of
 `init + l.sum` under `d ≠ 0 → l ≠ [] → 0 < q` (holding unconditionally when `d = 0` or `l = []`,

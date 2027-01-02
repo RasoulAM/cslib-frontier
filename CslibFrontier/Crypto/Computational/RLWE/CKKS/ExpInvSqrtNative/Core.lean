@@ -775,11 +775,6 @@ theorem ckksInvSqrtResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
 
 /-! ### 3. Centered Integer Decryption Equivalences and `CKKS.decode` Bridges -/
 
-private theorem decryptInt_of_zero_ct (d q : ℕ) (s : List ℕ) :
-    ckksDecryptIntResidues d q s (ctZ d) = List.replicate d 0 :=
-  ckksDecryptIntResidues_zero_ct d q s (ctZ d)
-    (fun _ h => List.eq_of_mem_replicate h) (fun _ h => List.eq_of_mem_replicate h)
-
 /-- `ckksExpDecryptResidues` agrees with centered integer decryption of `CKKS.ckksExp` for all
 `m, r, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + r + 1 ≤ top`. -/
 theorem ckksExpDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
@@ -801,7 +796,7 @@ theorem ckksExpDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
       (polyResidues a.coeffs) (List.ofFn msg.coeffs) (List.ofFn e.coeffs)
     dsimp only [ckksExpDecryptResidues]
     rw [ckksExpResidues_q1 _ r ℓ _ _ _ hl.1 hl.2 hk.1 hk.2,
-      decryptInt_of_zero_ct, centerLift_zero_of_q1 P hq]
+      ckksDecryptIntResidues_zero_pair, centerLift_zero_of_q1 P hq]
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + r + 1)) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -826,7 +821,8 @@ theorem ckksInvDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
   by_cases hq : P.q ℓ = 1
   · have hk := keys_q1 (top := top) P rlk hq
     dsimp only [ckksInvDecryptResidues]
-    rw [ckksInvResidues_q1 _ r ℓ _ _ hk.1 hk.2, decryptInt_of_zero_ct, centerLift_zero_of_q1 P hq]
+    rw [ckksInvResidues_q1 _ r ℓ _ _ hk.1 hk.2, ckksDecryptIntResidues_zero_pair,
+      centerLift_zero_of_q1 P hq]
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + r)) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -853,7 +849,7 @@ theorem ckksDivDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
   by_cases hq : P.q ℓ = 1
   · dsimp only [ckksDivDecryptResidues, ckksDivResidues]
     rw [(mulRescale_len_q1 _ _ _ _ _ _ _ _).2 (keys_q1 (top := top) P rlk hq).1,
-      decryptInt_of_zero_ct, centerLift_zero_of_q1 P hq]
+      ckksDecryptIntResidues_zero_pair, centerLift_zero_of_q1 P hq]
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q (ℓ + 1 + r)) := ⟨(P.q_pos _).ne'⟩
@@ -890,7 +886,7 @@ theorem ckksSqrtDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
     | succ s =>
       dsimp only [ckksSqrtResidues, ckksWilkesConsts]
       rw [ckksWilkesLoopResidues_q1 _ ℓ _ _ _ _ (List.cons_ne_nil _ _)
-          (keys_q1 (top := top) P rlk hq).1, decryptInt_of_zero_ct]
+          (keys_q1 (top := top) P rlk hq).1, ckksDecryptIntResidues_zero_pair]
   · have htop' := htop (Or.inr hq)
     have : NeZero (P.q (ℓ + 2 * r)) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -921,10 +917,11 @@ theorem ckksInvSqrtDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
     cases r with
     | zero =>
       dsimp only [ckksInvSqrtResidues, ckksWilkesConsts]
-      rw [(ckksScalar_len_q1 _ _ _).2 hk.1 hk.2, decryptInt_of_zero_ct]
+      rw [(ckksScalar_len_q1 _ _ _).2 hk.1 hk.2, ckksDecryptIntResidues_zero_pair]
     | succ s =>
       dsimp only [ckksInvSqrtResidues, ckksWilkesConsts]
-      rw [ckksWilkesLoopResidues_q1 _ ℓ _ _ _ _ (List.cons_ne_nil _ _) hk.1, decryptInt_of_zero_ct]
+      rw [ckksWilkesLoopResidues_q1 _ ℓ _ _ _ _ (List.cons_ne_nil _ _) hk.1,
+        ckksDecryptIntResidues_zero_pair]
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + 2 * r)) := ⟨(P.q_pos _).ne'⟩
     have : NeZero (P.q ℓ) := ⟨(P.q_pos _).ne'⟩
@@ -1141,7 +1138,7 @@ private theorem decode_scalar_q0_eq_zero {m ℓ top : ℕ} (P : LeveledParams m)
     fun _ _ => ?_
   simp only [hq0, hd0, (ckksScalar_len_q1 (2 ^ m) 0 0).2 (by omega) (fun _ => rfl), ckksScalar,
     mul_one, hround, Int.cast_zero, zero_smul, Nat.cast_zero, Int.emod_zero, Ciphertext.phase,
-    centerLiftPoly, Negacyclic.coeffs_ofCoeffs, decryptInt_of_zero_ct]
+    centerLiftPoly, Negacyclic.coeffs_ofCoeffs, ckksDecryptIntResidues_zero_pair]
   simp
 
 private theorem decode_eq_of_low_q_cases {m ℓ top : ℕ} (P : LeveledParams m) (r : ℕ) {A B : ℝ}

@@ -174,30 +174,13 @@ theorem fullLinearResidues_len {d q b ℓ : ℕ}
     (babyKeys giantKeys : List (List (List ℕ × List ℕ))) (swapKey : List (List ℕ × List ℕ))
     (diagSame diagCross : List (List (List ℤ))) (ct : List ℕ × List ℕ) :
     (fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct).1.length = d ∧
-    (fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct).2.length = d := by
-  have hrot r k {p₁ p₂ : List ℕ} (h1 : p₁.length = d) (h2 : p₂.length = d) :
-      (rotStepResidues d q b ℓ r k (p₁, p₂)).1.length = d ∧
-      (rotStepResidues d q b ℓ r k (p₁, p₂)).2.length = d := by
-    by_cases h0 : r = 0 <;> simp [rotStepResidues, h0, h1, h2, automorphKeySwitchResidues,
-      keySwitchResidues, keySwitchWithResidues, negacyclicInnerResidues, subResidues, padResidues]
-  have hm (n : ℕ) (f : ℕ → List ℕ × List ℕ) (g : List ℕ × List ℕ → List ℕ)
-      (hg : ∀ i, (g (f i)).length = d) :
-      ((((List.range n).map f).map g).foldl (addResidues q) (List.replicate d 0)).length = d :=
-    length_foldl_addResidues q d _ (List.replicate d 0) (by simp) fun _ h => by
-      rcases List.mem_map.mp h with ⟨_, hq, rfl⟩
-      rcases List.mem_map.mp hq with ⟨i, _, rfl⟩
-      exact hg i
-  have hb ds x : (bsgsDiagResidues d q b ℓ babyKeys giantKeys ds x).1.length = d ∧
-      (bsgsDiagResidues d q b ℓ babyKeys giantKeys ds x).2.length = d :=
-    have h i := hrot (i * babyKeys.length) (giantKeys.getD i [])
-      (hm babyKeys.length _ Prod.fst fun _ => by simp [ctMulConstResidues, negacyclicMulResidues])
-      (hm babyKeys.length _ Prod.snd fun _ => by simp [ctMulConstResidues, negacyclicMulResidues])
-    ⟨hm giantKeys.length _ Prod.fst fun i => (h i).1,
-     hm giantKeys.length _ Prod.snd fun i => (h i).2⟩
-  exact ⟨by simp [fullLinearResidues, ctAddResidues, addResidues, (hb diagSame ct).1,
-      (hb diagCross _).1],
-    by simp [fullLinearResidues, ctAddResidues, addResidues, (hb diagSame ct).2,
-      (hb diagCross _).2]⟩
+    (fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct).2.length = d :=
+  ⟨by simp [fullLinearResidues, ctAddResidues, addResidues,
+      (bsgsDiagResidues_length d q b ℓ babyKeys giantKeys diagSame ct).1,
+      (bsgsDiagResidues_length d q b ℓ babyKeys giantKeys diagCross _).1],
+   by simp [fullLinearResidues, ctAddResidues, addResidues,
+      (bsgsDiagResidues_length d q b ℓ babyKeys giantKeys diagSame ct).2,
+      (bsgsDiagResidues_length d q b ℓ babyKeys giantKeys diagCross _).2]⟩
 
 private theorem automorphKeySwitchResidues_zero_ct (d q b ℓ k l₁ l₂ : ℕ)
     (ksk : List (List ℕ × List ℕ)) :

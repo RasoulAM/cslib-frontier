@@ -344,28 +344,6 @@ theorem psiDiagsList_eq (r : ℕ) (k : Fin r) :
     Finset.mem_singleton, Fin.ext_iff]
   exact fun x => ⟨fun h => ⟨h ▸ Nat.mul_lt_mul_of_pos_right k.isLt k.pos, h⟩, fun ⟨_, h⟩ => h⟩
 
-private theorem ctModSwitchResidues_zero_collapse {d q q' : ℕ} (p : List ℕ × List ℕ)
-    (hp1 : p.1.length = d) (hp2 : p.2.length = d) (hdeg : q = 0 ∨ q' = 0 ∨ q' = 1) :
-    ctModSwitchResidues q q' p = (List.replicate d 0, List.replicate d 0) := by
-  have hval (x : ℤ) : ZMod.modulusSwitchResidue q q' x = 0 := by
-    rcases hdeg with rfl | rfl | rfl
-    · simp [ZMod.modulusSwitchResidue]
-    · have hd : (q : ℤ) / (2 * (q : ℤ)) = 0 :=
-        if hq : q = 0 then by simp [hq] else Int.ediv_eq_zero_of_lt (by omega) (by omega)
-      simp [ZMod.modulusSwitchResidue, hd]
-    · simp [ZMod.modulusSwitchResidue]
-  exact Prod.ext
-    (by simp [ctModSwitchResidues, List.map_congr_left (g := fun _ => 0) fun _ _ => hval _,
-      List.map_const', hp1])
-    (by simp [ctModSwitchResidues, List.map_congr_left (g := fun _ => 0) fun _ _ => hval _,
-      List.map_const', hp2])
-
-private theorem ctModSwitch_eq_rescale {m q q' : ℕ} (ct : Ciphertext (2 ^ m) q) :
-    ciphertextModSwitch q' ct = rescale q q' ct :=
-  Ciphertext.ext
-    (Negacyclic.ext (funext fun _ => by simp [rescale_mask_coeffs, polyModSwitch_coeffs]))
-    (Negacyclic.ext (funext fun _ => by simp [rescale_body_coeffs, polyModSwitch_coeffs]))
-
 private theorem ckksSparseDiagLinear_m0_eq {q ℓ : ℕ} (b : ℕ)
     (offsets : List ℕ) (ct : Ciphertext 1 q) :
     ckksSparseDiagLinearResidues 1 q b ℓ offsets [] [] (ctResidues ct) = ([0], [0]) := by
@@ -403,7 +381,7 @@ theorem sparseDiagLinearRescaleResidues_eq {m q q' ℓ : ℕ}
       · exact Subsingleton.elim _ 0
     rw [sparseDiagLinearRescaleResidues,
       ctModSwitchResidues_zero_collapse (d := 2 ^ m) _ (by simp [ckksSparseDiagLinearResidues])
-        (by simp [ckksSparseDiagLinearResidues]) hdeg,
+        (by simp [ckksSparseDiagLinearResidues]) (by omega),
       show sparseDiagLinearRescale q q' b S rotPow diagPt ct = 0 from
         Ciphertext.ext (Negacyclic.ext (funext fun _ => by simp [sparseDiagLinearRescale, hms]))
           (Negacyclic.ext (funext fun _ => by simp [sparseDiagLinearRescale, hms])),
@@ -414,7 +392,7 @@ theorem sparseDiagLinearRescaleResidues_eq {m q q' ℓ : ℕ}
     · rw [sparseDiagLinearRescaleResidues, sparseDiagLinearRescale,
         ckksSparseDiagLinearResidues_eq b S (fun _ => hq0) offsets
           (fun h => absurd hq1 h) (fun h => absurd hq1 h) rotPow diagPt ct,
-        ctModSwitchResidues_eq, ctModSwitch_eq_rescale]
+        ctModSwitchResidues_eq, ciphertextModSwitch_eq_rescale]
     · have hqgt1 : 1 < q := by omega
       by_cases hm0 : m = 0
       · subst hm0
@@ -433,7 +411,7 @@ theorem sparseDiagLinearRescaleResidues_eq {m q q' ℓ : ℕ}
             exact Ciphertext.ext (by simp [sparseDiagLinear_mask])
               (by simp [sparseDiagLinear_body])]
         simpa [ctResidues_zero] using (ctModSwitchResidues_eq (q' := q')
-          (0 : Ciphertext 1 q)).trans (congrArg ctResidues (ctModSwitch_eq_rescale (m := 0) 0))
+          (0 : Ciphertext 1 q)).trans (congrArg ctResidues (ciphertextModSwitch_eq_rescale 0))
       · have hnd' : q ≠ 1 → offsets.Nodup := fun _ => by
           by_cases hS : S.Nonempty
           · exact hnd hS hqgt1 hq'1
@@ -445,7 +423,7 @@ theorem sparseDiagLinearRescaleResidues_eq {m q q' ℓ : ℕ}
         rw [sparseDiagLinearRescaleResidues, sparseDiagLinearRescale,
           ckksSparseDiagLinearResidues_eq b S (fun _ => hq0) offsets hnd'
             (fun _ => hmem hm0 hqgt1 hq'1) rotPow diagPt ct,
-          ctModSwitchResidues_eq, ctModSwitch_eq_rescale]
+          ctModSwitchResidues_eq, ciphertextModSwitch_eq_rescale]
 
 private theorem sparseDiagLinearRescale_cast_eq {m r q q' ℓ : ℕ} (hr : r * r = 2 ^ m / 2)
     (b : ℕ) (S : Finset (Fin (r * r))) (offsets : List ℕ)
