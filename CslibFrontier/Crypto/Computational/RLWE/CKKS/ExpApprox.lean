@@ -43,11 +43,11 @@ it homomorphically in leveled CKKS using `ckksLinCombRescale` and `ckksScalar` (
 
 All bounds are deterministic worst-case canonical-embedding `ℓ_∞` bounds for real slot inputs.
 `ckksRepeatSquare` is computable and wraps each squaring output with `RLWE.materializeCiphertext` to
-avoid exponential closure recomputation across repeated squarings; `ckksRepeatSquare` and `ckksExp`
-are kept unexposed (matching `rescale`, `decrypt`, and `ckksDropLevel`), the scaling-and-offset
-step is `private` and reuses `ckksLinCombRescale` / `ckksScalar`, and the error bounds
-`repeatSquareErr`, `expBaseErr`, and `ckksExpErr` are `@[expose]` so ordinary `module` clients can
-unfold them to evaluate concrete budgets. On `ckksExp_phase_and_error_le` and
+avoid exponential closure recomputation across repeated squarings; `ckksRepeatSquare`,
+`ckksExpBase`, and `ckksExp` are marked `@[expose]` so downstream native realizations can unfold
+them, `ckksExpBase` reuses `ckksLinCombRescale` / `ckksScalar`, and the error bounds
+`repeatSquareErr`, `expBaseErr`, and `ckksExpErr` are `@[expose]` so ordinary `module`
+clients can unfold them to evaluate concrete budgets. On `ckksExp_phase_and_error_le` and
 `decrypt_ckksExp_error_le`, the separate secret-key coefficient bound is guarded by `r = 0 →`
 (used by the base-step rescaling when no relinearization keys are supplied), while `r ≠ 0 →`
 supplies `LeveledParams.ValidRelinKeys`. Range reduction, higher-order Taylor or minimax
@@ -60,9 +60,10 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.expApprox`: the approximation `(1 + x / 2 ^ r) ^ (2 ^ r)`.
 * `Cslib.Crypto.RLWE.CKKS.ckksRepeatSquare`, `Cslib.Crypto.RLWE.CKKS.repeatSquareErr`: `r`
   materialized homomorphic squarings from level `ℓ + r` to level `ℓ`, and the tracked error bound.
-* `Cslib.Crypto.RLWE.CKKS.ckksExp`, `Cslib.Crypto.RLWE.CKKS.ckksExpErr`: homomorphic
-  `expApprox r` from level `ℓ + r + 1` to level `ℓ`, and its error bound (via
-  `Cslib.Crypto.RLWE.CKKS.expBaseErr` and `linCombErr`).
+* `Cslib.Crypto.RLWE.CKKS.ckksExpBase`, `Cslib.Crypto.RLWE.CKKS.ckksExp`,
+  `Cslib.Crypto.RLWE.CKKS.ckksExpErr`: scaling-and-offset base step, homomorphic `expApprox r`
+  from level `ℓ + r + 1` to level `ℓ`, and its error bound (via `Cslib.Crypto.RLWE.CKKS.expBaseErr`
+  and `linCombErr`).
 
 ## Main results
 
@@ -160,7 +161,7 @@ theorem exp_sub_expApprox_bounds {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) ≤ x)
 
 /-- `r` homomorphic squarings (`mulRescale` of a ciphertext with itself), materializing each square
 with `RLWE.materializeCiphertext`, from level `ℓ + r` to level `ℓ`. -/
-def ckksRepeatSquare {m : ℕ} (P : LeveledParams m)
+@[expose] def ckksRepeatSquare {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, _, ct => ct
@@ -223,14 +224,14 @@ theorem ckksRepeatSquare_phase_and_error_le {m : ℕ} (P : LeveledParams m)
 
 /-- Scale a level-`ℓ + r + 1` encryption of `x` by `1 / 2 ^ r` and rescale via
 `ckksLinCombRescale`, then add `ckksScalar` of `1`, giving an encryption of `1 + x / 2 ^ r`. -/
-private noncomputable def ckksExpBase {m : ℕ} (P : LeveledParams m) (r ℓ : ℕ)
+@[expose] noncomputable def ckksExpBase {m : ℕ} (P : LeveledParams m) (r ℓ : ℕ)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + r + 1))) : Ciphertext (2 ^ m) (P.q (ℓ + r)) :=
   ckksLinCombRescale P (ℓ + r) (fun _ : Fin 1 => (1 : ℝ) / 2 ^ r) (fun _ => ct) +
     ckksScalar P (ℓ + r) 1
 
 /-- Homomorphic exponential approximation `expApprox r`: scale the input by `1 / 2 ^ r`, add `1`,
 and square `r` times, from level `ℓ + r + 1` to level `ℓ`. -/
-noncomputable def ckksExp {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksExp {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (r ℓ : ℕ)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + r + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   ckksRepeatSquare P rlk r ℓ (ckksExpBase P r ℓ ct)
