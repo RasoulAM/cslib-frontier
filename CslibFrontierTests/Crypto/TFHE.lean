@@ -2584,13 +2584,13 @@ example :
       (by rwa [witAutSIn_sum_abs] at hδ)
   have hAut := tfhePK_autPBS_decode_correct
     (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
-    (fun _ => by norm_num) 1 1 1 1 1 1 1 1 1 1
-    (fun _ _ => by norm_num) (fun _ => by norm_num) (fun _ => by norm_num)
+    (fun _ _ => by norm_num) 1 1 1 1 1 1 1 1 1 1
+    (fun _ _ => by norm_num) (fun _ _ => by norm_num) (fun _ => by norm_num)
     witAutUnit witAutUnit witAutUnit witAutUnit witAutUnit witAutA witAutSIn witAutABK
     (fun _ _ => witAutUnit) (fun _ _ => witAutUnit) (fun _ => witAutUnit) (fun _ => witAutUnit)
-    (fun _ => witAut_det_habk) (fun _ _ _ => witAutUnit_abs_le 1 le_rfl)
-    (fun _ _ _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ => witAutUnit_abs_le 1 le_rfl)
-    (fun _ _ => witAutUnit_abs_le 1 le_rfl) witAutKSK (fun _ _ => 1) (fun _ => witAut_det_hksk)
+    (fun _ _ => witAut_det_habk) (fun _ _ _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ _ _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ _ _ => witAutUnit_abs_le 1 le_rfl) witAutKSK (fun _ _ => 1) (fun _ => witAut_det_hksk)
     (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ => witAutUnit_abs_le 1 le_rfl)
     (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ => witAutUnit_abs_le 1 le_rfl)
     (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ _ => by norm_num)
@@ -2611,7 +2611,7 @@ example :
       (by rwa [witAutSIn_sum_abs] at hδ)
   exact tfhePK_windowedAutPBS_decode_correct
     (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
-    (fun _ => by norm_num) (fun _ _ => by norm_num)
+    (fun _ _ => by norm_num) (fun _ _ => by norm_num)
     1 1 1 1 1 1 1 1 1 1 (fun _ _ => by norm_num) (fun _ _ => by norm_num) (fun _ => by norm_num)
     witAutUnit witAutUnit witAutUnit witAutUnit witAutUnit witAutA witAutSIn witAutWBK
     (fun _ _ => witAutUnit) (fun _ _ => witAutUnit) (fun _ _ => witAutUnit)
@@ -2656,18 +2656,18 @@ example :
         exact hδ)
   have hAut := succProbability_automorphicTFHEPKPBSGame_le_of_subgaussian
     (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
-    (fun _ => by norm_num) 1 1 1 5 5 5 5 5 5 5 (fun _ _ => by norm_num) (fun _ => by norm_num)
+    (fun _ _ => by norm_num) 1 1 1 5 5 5 5 5 5 5 (fun _ _ => by norm_num) (fun _ _ => by norm_num)
     (fun _ => by norm_num) (PMF.pure witAutSIn) rademacherVal (fun _ => coin) (fun _ => coin)
     (fun _ => coin) (fun _ => coin) (fun _ => coin) (fun _ _ => coin) (fun _ => coin)
     (fun _ => coin) 1 1 1 1 1 1 1 1 (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
     (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
-    (fun _ _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
+    (fun _ _ _ => witRadix_hsub) (fun _ _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
     witAutLUT (fun _ => witAutLUT_negacyclic) 4 1 (fun _ => by decide) hflat
     (fun _ => by norm_num [autPBSNoiseBound, autBRNoiseBound, windowedAutPBSNoiseBound,
       windowedAutBRNoiseBound, windowedAutMaxSteps])
   have hWin := succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
     (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
-    (fun _ => by norm_num) (fun _ _ => by norm_num) 1 1 1 5 5 5 5 5 5 5 (fun _ _ => by norm_num)
+    (fun _ _ => by norm_num) (fun _ _ => by norm_num) 1 1 1 5 5 5 5 5 5 5 (fun _ _ => by norm_num)
     (fun _ _ => by norm_num) (fun _ => by norm_num) (PMF.pure witAutSIn) rademacherVal
     (fun _ => coin) (fun _ => coin) (fun _ => coin) (fun _ => coin) (fun _ => coin)
     (fun _ _ => coin) (fun _ _ => coin) (fun _ => coin) (fun _ => coin) 1 1 1 1 1 1 1 1 1
@@ -2721,14 +2721,15 @@ example :
     simp [witAutEHalf]
   have hAut := succProbability_automorphicTFHEPKPBSGame_eq_one
     (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
-    (by norm_num) 1 1 1 1 1 (by norm_num) (fun _ => by norm_num) (by norm_num) (by norm_num)
+    (fun _ => by norm_num) 1 1 1 1 1 (by norm_num) (fun _ => by norm_num) (fun _ => by norm_num)
+    (by norm_num)
     (PMF.pure witAutSIn) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure witAutEHalf)
     (PMF.pure (fun _ _ => witAutUnit, fun _ _ => witAutUnit))
     (PMF.pure (fun _ => witAutUnit, fun _ => witAutUnit)) (PMF.pure 0) he1
     (fun _ h _ _ i => by
       rw [(PMF.mem_support_pure_iff _ _).mp h]
       exact ⟨witAutUnit_abs_le 1 le_rfl i, witAutUnit_abs_le 1 le_rfl i⟩)
-    (fun _ h _ i => by
+    (fun _ _ h _ i => by
       rw [(PMF.mem_support_pure_iff _ _).mp h]
       exact ⟨witAutUnit_abs_le 1 le_rfl i, witAutUnit_abs_le 1 le_rfl i⟩)
     (fun _ h _ _ => by
@@ -2738,7 +2739,7 @@ example :
     (by norm_num [autPBSNoiseBound, autBRNoiseBound]) htol
   have hWin := succProbability_windowedAutomorphicTFHEPKPBSGame_eq_one
     (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
-    (by norm_num) (fun _ => by norm_num) 1 1 1 1 1 (by norm_num) (fun _ => by norm_num)
+    (fun _ => by norm_num) (fun _ => by norm_num) 1 1 1 1 1 (by norm_num) (fun _ => by norm_num)
     (fun _ => by norm_num) (by norm_num)
     (PMF.pure witAutSIn) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure witAutEHalf)
     (PMF.pure (fun _ _ => witAutUnit, fun _ _ => witAutUnit))
@@ -2782,7 +2783,7 @@ example :
         (PMF.pure 0) (fun x => if x.val < 2 then 4 else -4) 1 1).succProbability ≤ 0 := by
     simpa using succProbability_windowedAutomorphicTFHEPKPBSGame_le
       (w := 1) (m := 1) (n := 0) (q := 16) (ℓ_g := 0) (ℓ_ak := 0) (ℓ_ks := 4) (p := 4)
-      (fun _ => by norm_num) (fun _ _ => by norm_num) 0 0 1 0 0 0 0 0 0 0
+      (fun _ _ => by norm_num) (fun _ _ => by norm_num) 0 0 1 0 0 0 0 0 0 0
       (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ => by norm_num)
       (PMF.pure Fin.elim0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
       (PMF.pure (Fin.elim0, Fin.elim0)) (fun _ => PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
@@ -2802,16 +2803,16 @@ example :
       (fun _ => by simp) (fun _ => by simp) (fun _ => by simp) (fun _ => by simp)
       (fun _ => by simp) (fun _ => by simp) (fun _ h => absurd rfl h)
       (fun _ h => absurd rfl h) (fun _ => by simp)
-  exact ⟨tfhePK_autPBS_decode_correct (fun h => absurd rfl h) 0 0 0 0 0 0 0 0 0 0
+  exact ⟨tfhePK_autPBS_decode_correct (fun h _ => absurd rfl h) 0 0 0 0 0 0 0 0 0 0
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) 0 0 0 0 0 0
-      Fin.elim0 abk0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun h => absurd rfl h)
-      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
-      (fun h => absurd rfl h) ksk0 (fun _ r => r.elim0) (fun h => absurd rfl h)
+      Fin.elim0 abk0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun h _ => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h _ => absurd rfl h)
+      (fun h _ => absurd rfl h) ksk0 (fun _ r => r.elim0) (fun h => absurd rfl h)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => 0)
       (fun h => absurd rfl h) 0 0 (fun h => absurd rfl h) (fun h => absurd rfl h)
       (fun h => absurd rfl h),
-    tfhePK_windowedAutPBS_decode_correct (fun h => absurd rfl h) (fun h _ => absurd rfl h)
+    tfhePK_windowedAutPBS_decode_correct (fun h _ => absurd rfl h) (fun h _ => absurd rfl h)
       0 0 0 0 0 0 0 0 0 0 (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
       0 0 0 0 0 0 Fin.elim0 wbk0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0
       (fun h _ => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
@@ -2821,30 +2822,48 @@ example :
       (fun h => absurd rfl h) (fun _ => 0) (fun h => absurd rfl h) 0 0
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h), hℓ0⟩
 
--- Active `n = 0, w = 0, p = 4` boundary witness verifying `n ≠ 0 →` guards.
+-- Active `m = 0, n = 0, w = 0, p = 4` boundary witness verifying `n ≠ 0 →` guards.
 example :
-    let wbk0 : WindowedAutBootKey 0 1 16 0 0 0 := ⟨Fin.elim0, Fin.elim0, ⟨Fin.elim0⟩⟩
-    let ksk0 : LWEKeySwitchKey 2 0 16 4 := ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩
-    let f : ZMod 4 → ZMod 16 := fun x => if x.val < 2 then 4 else -4
+    let abk0 : AutBootKey 0 16 0 0 0 := ⟨Fin.elim0, ⟨Fin.elim0⟩, ⟨Fin.elim0⟩⟩
+    let wbk0 : WindowedAutBootKey 0 0 16 0 0 0 := ⟨Fin.elim0, Fin.elim0, ⟨Fin.elim0⟩⟩
+    let ksk0 : LWEKeySwitchKey 1 0 16 4 := ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩
+    let f : ZMod 2 → ZMod 16 := fun x => if x.val = 0 then 4 else -4
+    ZMod.modulusSwitch 4 ((autPBS 0 0 1 abk0 ksk0 f
+      (tfhePKEncrypt 1 2 (keyGenDet 1 0 0 0) ksk0 0 0 0 0)).phase
+      (fun i => (Fin.elim0 i : ZMod 16))) = 1 ∧
     ZMod.modulusSwitch 4 ((windowedAutPBS 0 0 1 wbk0 ksk0 f
-      (tfhePKEncrypt 1 4 (keyGenDet 1 0 0 0) ksk0 0 0 0 1)).phase
-      (fun i => (Fin.elim0 i : ZMod 16))) = 1 :=
-  tfhePK_windowedAutPBS_decode_correct (w := 0) (m := 1) (n := 0) (q := 16) (ℓ_g := 0)
-    (ℓ_ak := 0) (ℓ_ks := 4) (p := 4) (fun _ => le_rfl) (fun _ h => absurd rfl h)
-    0 0 1 0 0 0 0 0 0 0 (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ => by norm_num)
-    0 0 0 0 0 0 Fin.elim0 _ Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun _ h => absurd rfl h)
-    (fun _ k => k.elim0) (fun _ k => k.elim0) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
-    ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩ (fun _ _ => 0) (fun _ _ _ => by simp [LWECiphertext.phase])
-    (fun _ _ => by simp) (fun _ _ => by simp) (fun _ _ => by simp) (fun _ _ => by simp)
-    (fun _ _ => by simp) (fun _ _ _ => by simp) _ (fun _ x => by fin_cases x <;> decide) 1 1
-    (fun _ => by decide) (fun _ δ hδ => by
-      have : |δ| = 0 := by
-        have h1 : (|δ| : ℚ) ≤ 1 / 2 := by
-          simpa [tfhePKNoiseBound, pkNoiseBound, Int.cast_abs] using hδ
-        have h2 : |δ| < 1 := by exact_mod_cast (by linarith : (|δ| : ℚ) < 1)
-        have := abs_nonneg δ
-        omega
-      simp [abs_eq_zero.mp this])
-    (fun _ => by norm_num [windowedAutPBSNoiseBound, windowedAutBRNoiseBound, windowedAutMaxSteps])
+      (tfhePKEncrypt 1 2 (keyGenDet 1 0 0 0) ksk0 0 0 0 0)).phase
+      (fun i => (Fin.elim0 i : ZMod 16))) = 1 := by
+  have hflat : ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ (2 * (2 ^ 0 : ℚ) / (16 : ℚ) * (tfhePKNoiseBound (2 ^ 0) 0 0 0 0 1 4 0 : ℚ) +
+        ((0 : ZMod 2).val : ℚ) * ((16 % 2 : ℕ) : ℚ) / (16 : ℚ)) +
+        (1 / 2 + ∑ i : Fin 0, |((Fin.elim0 i : ℤ) : ℚ)|) →
+      (if ((0 : ZMod 2) + (δ : ZMod 2)).val = 0 then (4 : ZMod 16) else -4) =
+        (if (0 : ZMod 2).val = 0 then 4 else -4) := fun δ hδ => by
+    have h1 : (|δ| : ℚ) ≤ 1 / 2 := by
+      simpa [tfhePKNoiseBound, pkNoiseBound, Int.cast_abs] using hδ
+    have h2 : |δ| < 1 := by exact_mod_cast (by linarith : (|δ| : ℚ) < 1)
+    have := abs_nonneg δ
+    simp [abs_eq_zero.mp (by omega : |δ| = 0)]
+  exact ⟨tfhePK_autPBS_decode_correct (m := 0) (n := 0) (q := 16) (ℓ_g := 0) (ℓ_ak := 0)
+      (ℓ_ks := 4) (p := 4) (fun _ h => absurd rfl h) 0 0 1 0 0 0 0 0 0 0
+      (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ => by norm_num)
+      0 0 0 0 0 0 Fin.elim0 _ Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun _ h => absurd rfl h)
+      (fun _ k => k.elim0) (fun _ k => k.elim0) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+      ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩ (fun _ _ => 0) (fun _ _ _ => by simp [LWECiphertext.phase])
+      (fun _ _ => by simp) (fun _ _ => by simp) (fun _ _ => by simp) (fun _ _ => by simp)
+      (fun _ _ => by simp) (fun _ _ _ => by simp) _ (fun _ x => by fin_cases x <;> decide) 0 1
+      (fun _ => by decide) (fun _ => hflat) (fun _ => by norm_num [autPBSNoiseBound,
+        autBRNoiseBound]),
+    tfhePK_windowedAutPBS_decode_correct (w := 0) (m := 0) (n := 0) (q := 16) (ℓ_g := 0)
+      (ℓ_ak := 0) (ℓ_ks := 4) (p := 4) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+      0 0 1 0 0 0 0 0 0 0 (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ => by norm_num)
+      0 0 0 0 0 0 Fin.elim0 _ Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun _ h => absurd rfl h)
+      (fun _ k => k.elim0) (fun _ k => k.elim0) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+      ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩ (fun _ _ => 0) (fun _ _ _ => by simp [LWECiphertext.phase])
+      (fun _ _ => by simp) (fun _ _ => by simp) (fun _ _ => by simp) (fun _ _ => by simp)
+      (fun _ _ => by simp) (fun _ _ _ => by simp) _ (fun _ x => by fin_cases x <;> decide) 0 1
+      (fun _ => by decide) (fun _ => hflat) (fun _ => by norm_num [windowedAutPBSNoiseBound,
+        windowedAutBRNoiseBound, windowedAutMaxSteps])⟩
 
 end PublicKeyTFHEAutomorphicTests

@@ -175,16 +175,100 @@ private theorem pk_phase_tol_and_ksk {m n q ℓ_ks p : ℕ} [NeZero q]
     (fun _ => hu hp1) (fun _ => he₀ hp1) (fun _ => he₁ hp1) (fun _ => he_ksk hp1) mSlot
   exact ⟨μ_q, hph, htol, hflat hp1, hksk hp1⟩
 
-private theorem autPBS_correct_nGuard {m n q ℓ_g ℓ_ak ℓ_ks : ℕ} [NeZero q] (hm : 1 ≤ m)
-    (b_g b_ak b_ks B_rgsw B_ak B_ks : ℕ) (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
-    (hq_ak : q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
-    (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ) (abk : AutBootKey m q ℓ_g ℓ_ak n)
-    (e_bk₀ e_bk₁ : Fin n → Fin ℓ_g → Negacyclic ℤ (2 ^ m))
-    (e₅ e_neg : Fin ℓ_ak → Negacyclic ℤ (2 ^ m))
-    (habk : IsAutBootKey b_g b_ak S s_in abk e_bk₀ e_bk₁ e₅ e_neg)
-    (he_bk₀ : ∀ k j i, |(e_bk₀ k j).coeffs i| ≤ B_rgsw)
-    (he_bk₁ : ∀ k j i, |(e_bk₁ k j).coeffs i| ≤ B_rgsw)
-    (he₅ : ∀ j i, |(e₅ j).coeffs i| ≤ B_ak) (he_neg : ∀ j i, |(e_neg j).coeffs i| ≤ B_ak)
+private theorem autBlindRotate_zero_n {m q ℓ_g ℓ_ak : ℕ} (b_g b_ak : ℕ)
+    (abk : AutBootKey m q ℓ_g ℓ_ak 0) (b : ZMod (2 * 2 ^ m))
+    (tv : Negacyclic (ZMod q) (2 ^ m)) :
+    autBlindRotate b_g b_ak abk Fin.elim0 b tv =
+      ⟨0, negacyclicMonomial (2 * 2 ^ m - b.val) * tv⟩ := by
+  have hfold (r k : ℕ) (hk : Odd k) (ksk : KeySwitchKey (2 ^ m) q ℓ_ak)
+      (p : Negacyclic (ZMod q) (2 ^ m)) :
+      Fin.foldl r (fun acc _ => automorphKeySwitch b_ak ℓ_ak k hk ksk acc) ⟨0, p⟩ =
+        ⟨0, galoisAutomorph (k ^ r) hk.pow p⟩ := by
+    induction r generalizing p with
+    | zero => simp
+    | succ r ih =>
+      rw [Fin.foldl_succ_last, ih, automorphKeySwitch_zero_mask b_ak k hk ksk _ rfl,
+        Ciphertext.mapAut, map_zero, galoisAutomorph_comp]
+      exact congrArg (Ciphertext.mk 0) (galoisAutomorph_congr _ _ (by rw [pow_succ']) p)
+  have hneg := hfold (2 ^ m / 2) 5 odd_five abk.ak5
+    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) tv)
+  have hpos := hfold (2 ^ m / 2) 5 odd_five abk.ak5
+    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m)
+      (galoisAutomorph (5 ^ (2 ^ m / 2)) odd_five.pow
+        (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) tv)))
+  have h5 : (5 ^ (2 ^ m / 2) : ZMod (2 * 2 ^ m)) = 1 := by
+    cases m with
+    | zero => simp
+    | succ m => simpa using zmod_five_pow_halfDim_eq_one (m := m + 1) (by omega)
+  have hneg1 : ((2 * 2 ^ m - 1 : ℕ) : ZMod (2 * 2 ^ m)) = -1 := by
+    rw [Nat.cast_sub (Nat.succ_le_of_lt (by positivity)), ZMod.natCast_self, Nat.cast_one,
+      zero_sub]
+  have hmod : (5 ^ (2 ^ m / 2) * ((2 * 2 ^ m - 1) * (5 ^ (2 ^ m / 2) * (2 * 2 ^ m - 1)))) %
+      (2 * 2 ^ m) = 1 % (2 * 2 ^ m) := by
+    have : NeZero (2 * 2 ^ m) := ⟨by positivity⟩
+    have hv := congrArg ZMod.val (show ((5 ^ (2 ^ m / 2) *
+        ((2 * 2 ^ m - 1) * (5 ^ (2 ^ m / 2) * (2 * 2 ^ m - 1))) : ℕ) : ZMod (2 * 2 ^ m)) = 1 by
+      push_cast
+      rw [h5, hneg1]
+      ring)
+    simpa only [ZMod.val_natCast, ZMod.val_one_eq_one_mod] using hv
+  rw [autBlindRotate_eq]
+  simp only [mulBucket, Fin.foldl_zero]
+  rw [hneg, automorphKeySwitch_zero_mask b_ak (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m)
+    abk.akNeg _ rfl]
+  simp only [Ciphertext.mapAut, map_zero]
+  rw [hpos]
+  simp only [Ciphertext.mulConst, mul_zero, galoisAutomorph_comp]
+  rw [galoisAutomorph_congr _ odd_one hmod, galoisAutomorph_one]
+
+private theorem zero_mask_pbs_correct {m q ℓ_ks : ℕ} [NeZero q]
+    (b_ks : ℕ) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
+    (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin 0 → ℤ)
+    (ksk : LWEKeySwitchKey (2 ^ m) 0 q ℓ_ks) (e_ksk : Fin (2 ^ m) → Fin ℓ_ks → ℤ)
+    (hksk : IsLWEKeySwitchKey b_ks (fun i => (s_in i : ZMod q)) S.coeffs ksk e_ksk)
+    (f : ZMod (2 * 2 ^ m) → ZMod q) (hf : IsNegacyclicLUT (2 ^ m) q f)
+    (ct : LWECiphertext 0 q) (mSlot : ZMod (2 * 2 ^ m)) (μ_q : ℤ) (η : ℚ)
+    (hph : ct.phase (fun i => (s_in i : ZMod q)) = (μ_q : ZMod q))
+    (htol : ∃ k : ℤ,
+      |(2 * (2 ^ m : ℚ)) / q * (μ_q : ℚ) - ((mSlot.val : ℚ) + (k : ℚ) * (2 * (2 ^ m : ℚ)))| ≤ η)
+    (hflat : ∀ δ : ℤ, |(δ : ℚ)| ≤ η + (1 / 2 + ∑ i : Fin 0, |(s_in i : ℚ)|) →
+      f (mSlot + (δ : ZMod (2 * 2 ^ m))) = f mSlot) {B_out : ℕ} :
+    have : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
+    let ct_ms := lweModSwitchOdd (2 * 2 ^ m) ct
+    ∃ e_out : ℤ,
+      (lweKeySwitch b_ks ksk (sampleExtract
+        ⟨0, negacyclicMonomial (2 * 2 ^ m - ct_ms.body.val) * testPoly f⟩)).phase
+        (fun i => (s_in i : ZMod q)) = f mSlot + (e_out : ZMod q) ∧ |e_out| ≤ B_out := by
+  have : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
+  obtain ⟨μ_ms, hms_ph, hms_bd⟩ := phase_lweModSwitchOdd_error_le (NeZero.pos q) (Q := 2 * 2 ^ m)
+    s_in ct μ_q hph
+  have hbody : (lweModSwitchOdd (2 * 2 ^ m) ct).body = (μ_ms : ZMod (2 * 2 ^ m)) := by
+    simpa [LWECiphertext.phase, dotProduct] using hms_ph
+  obtain ⟨δ, hδ, hwrap⟩ := exists_offset_mod_eq μ_ms mSlot
+    ((2 * 2 ^ m : ℚ) / q * μ_q) η (1 / 2 + ∑ i : Fin 0, |(s_in i : ℚ)|)
+    (by simpa only [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using hms_bd)
+    (by simpa only [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using htol)
+  refine ⟨0, ?_, by simp⟩
+  have hmask : (sampleExtract (⟨0, negacyclicMonomial
+      (2 * 2 ^ m - (lweModSwitchOdd (2 * 2 ^ m) ct).body.val) * testPoly f⟩ :
+      Ciphertext (2 ^ m) q)).mask = 0 := funext fun j => by
+    simp [sampleExtract_mask]
+  rw [phase_lweKeySwitch b_ks hq_ks _ S.coeffs ksk e_ksk hksk, phase_sampleExtract, hmask]
+  simp only [lweKSNoise, Cslib.Radix.digit_eq_div_pow_mod, Pi.zero_apply, ZMod.val_zero,
+    Nat.zero_div, Nat.zero_mod, CharP.cast_eq_zero, zero_mul, Finset.sum_const_zero, Int.cast_zero,
+    sub_zero, add_zero, Ciphertext.phase, coeffs_zero_negacyclicMonomial_mul_testPoly f hf,
+    hbody, hwrap, hflat δ hδ]
+
+private theorem autPBS_correct_nGuard {m n q ℓ_g ℓ_ak ℓ_ks : ℕ} [NeZero q]
+    (hm : n ≠ 0 → 1 ≤ m) (b_g b_ak b_ks B_rgsw B_ak B_ks : ℕ)
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak))
+    (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks)) (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ)
+    (abk : AutBootKey m q ℓ_g ℓ_ak n)
+    (habk_pos : n ≠ 0 → ∃ (e_bk₀ e_bk₁ : Fin n → Fin ℓ_g → Negacyclic ℤ (2 ^ m))
+      (e₅ e_neg : Fin ℓ_ak → Negacyclic ℤ (2 ^ m)),
+      IsAutBootKey b_g b_ak S s_in abk e_bk₀ e_bk₁ e₅ e_neg ∧
+      (∀ k j i, |(e_bk₀ k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(e_bk₁ k j).coeffs i| ≤ B_rgsw) ∧
+      (∀ j i, |(e₅ j).coeffs i| ≤ B_ak) ∧ (∀ j i, |(e_neg j).coeffs i| ≤ B_ak))
     (ksk : LWEKeySwitchKey (2 ^ m) n q ℓ_ks) (e_ksk : Fin (2 ^ m) → Fin ℓ_ks → ℤ)
     (hksk : IsLWEKeySwitchKey b_ks (fun i => (s_in i : ZMod q)) S.coeffs ksk e_ksk)
     (he_ksk : ∀ j r, |e_ksk j r| ≤ B_ks) (f : ZMod (2 * 2 ^ m) → ZMod q)
@@ -202,21 +286,17 @@ private theorem autPBS_correct_nGuard {m n q ℓ_g ℓ_ak ℓ_ks : ℕ} [NeZero 
   let _ : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
   by_cases hn0 : n = 0
   · subst hn0
-    have hpbs : autPBS b_g b_ak b_ks abk ksk f ct =
-        autPBS (ℓ_g := 1) q b_ak b_ks ⟨Fin.elim0, abk.ak5, abk.akNeg⟩ ksk f ct := by
-      simp only [autPBS_eq, autBlindRotate_eq, mulBucket, Fin.foldl_zero]
-    rw [hpbs]
-    simpa only [autPBSNoiseBound, autBRNoiseBound, zero_mul] using
-      autPBS_correct hm q b_ak b_ks B_rgsw B_ak B_ks (by simpa using Nat.lt_two_pow_self.le)
-        hq_ak hq_ks S s_in ⟨Fin.elim0, abk.ak5, abk.akNeg⟩ Fin.elim0 Fin.elim0 e₅ e_neg
-        ⟨fun k => k.elim0, habk.2.1, habk.2.2⟩ (fun k => k.elim0) (fun k => k.elim0) he₅ he_neg
-        ksk e_ksk hksk he_ksk f hf ct mSlot μ_q η hph htol hflat
-  · exact autPBS_correct hm b_g b_ak b_ks B_rgsw B_ak B_ks (hq_g hn0) hq_ak hq_ks S s_in abk
-      e_bk₀ e_bk₁ e₅ e_neg habk he_bk₀ he_bk₁ he₅ he_neg ksk e_ksk hksk he_ksk f hf ct mSlot
-      μ_q η hph htol hflat
+    rw [autPBS_eq, Subsingleton.elim (lweModSwitchOdd (2 * 2 ^ m) ct).mask Fin.elim0,
+      autBlindRotate_zero_n]
+    exact zero_mask_pbs_correct b_ks hq_ks S s_in ksk e_ksk hksk f hf ct mSlot μ_q η hph htol
+      hflat
+  · obtain ⟨e_bk₀, e_bk₁, e₅, e_neg, habk, hb0, hb1, h5, hneg⟩ := habk_pos hn0
+    exact autPBS_correct (hm hn0) b_g b_ak b_ks B_rgsw B_ak B_ks (hq_g hn0) (hq_ak hn0) hq_ks S
+      s_in abk e_bk₀ e_bk₁ e₅ e_neg habk hb0 hb1 h5 hneg ksk e_ksk hksk he_ksk f hf ct mSlot μ_q
+      η hph htol hflat
 
 private theorem windowedAutPBS_correct_nGuard {w m n q ℓ_g ℓ_ak ℓ_ks : ℕ} [NeZero q]
-    (hm : 1 ≤ m) (hw : n ≠ 0 → 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak B_ks : ℕ)
+    (hm : n ≠ 0 → 1 ≤ m) (hw : n ≠ 0 → 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak B_ks : ℕ)
     (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak))
     (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks)) (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ)
     (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
@@ -242,44 +322,32 @@ private theorem windowedAutPBS_correct_nGuard {w m n q ℓ_g ℓ_ak ℓ_ks : ℕ
   let _ : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
   by_cases hn0 : n = 0
   · subst hn0
-    let wbk0 : WindowedAutBootKey 1 m q 1 1 0 :=
-      ⟨Fin.elim0, fun r => kskEncrypt q S
-        (galoisAutomorph (5 ^ (r.val + 1)) odd_five.pow S) 0 0,
-        kskEncrypt q S (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) S) 0 0⟩
     have hact (t : ℕ → ZMod (2 * 2 ^ m)) (a' : Fin 0 → ZMod (2 * 2 ^ m)) :
         activeIndices a' t = [] := by simp [activeIndices]
-    have hpbs : windowedAutPBS b_g b_ak b_ks wbk ksk f ct =
-        windowedAutPBS (w := 1) (ℓ_g := 1) (ℓ_ak := 1) q q b_ks wbk0 ksk f ct := by
-      simp only [windowedAutPBS_eq, windowedAutBlindRotate_eq, hact]
-    rw [hpbs]
-    simpa only [windowedAutPBSNoiseBound, windowedAutBRNoiseBound, windowedAutMaxSteps,
-        zero_mul, zero_add, ↓reduceIte] using
-      windowedAutPBS_correct hm le_rfl q q b_ks B_rgsw B_ak B_ks
-        (by simpa using Nat.lt_two_pow_self.le) (by simpa using Nat.lt_two_pow_self.le) hq_ks
-        S s_in wbk0 Fin.elim0 Fin.elim0 (fun _ _ => 0) (fun _ => 0)
-        ⟨fun k => k.elim0, fun _ => isKSK_kskEncrypt _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _⟩
-        (fun k => k.elim0) (fun k => k.elim0) (fun _ _ _ => by simp) (fun _ _ => by simp)
-        ksk e_ksk hksk he_ksk f hf ct mSlot μ_q η hph htol hflat
+    rw [windowedAutPBS_eq]
+    simp only [windowedAutBlindRotate_eq, hact, Ciphertext.mulConst, mul_zero]
+    exact zero_mask_pbs_correct b_ks hq_ks S s_in ksk e_ksk hksk f hf ct mSlot μ_q η hph htol
+      hflat
   · obtain ⟨e_bk₀, e_bk₁, e_ak, e_neg, hwbk, hb0, hb1, hak, hneg⟩ := hwbk_pos hn0
-    exact windowedAutPBS_correct hm (hw hn0) b_g b_ak b_ks B_rgsw B_ak B_ks (hq_g hn0) (hq_ak hn0)
-      hq_ks S s_in wbk e_bk₀ e_bk₁ e_ak e_neg hwbk hb0 hb1 hak hneg ksk e_ksk hksk he_ksk f hf ct
-      mSlot μ_q η hph htol hflat
+    exact windowedAutPBS_correct (hm hn0) (hw hn0) b_g b_ak b_ks B_rgsw B_ak B_ks (hq_g hn0)
+      (hq_ak hn0) hq_ks S s_in wbk e_bk₀ e_bk₁ e_ak e_neg hwbk hb0 hb1 hak hneg ksk e_ksk hksk
+      he_ksk f hf ct mSlot μ_q η hph htol hflat
 
 /-- End-to-end public-key automorphic TFHE programmable bootstrapping correctness for integer LWE
 secrets `s_in : Fin n → ℤ`, composing `tfhePKEncrypt_phase_and_noise_le` with `autPBS_correct` (via
 the `n ≠ 0 →` relaxation proved here) and `ZMod.modulusSwitch_scale_add_val_eq`. -/
 theorem tfhePK_autPBS_decode_correct {m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero p]
-    (hm : p ≠ 1 → 1 ≤ m) (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
+    (hm : p ≠ 1 → n ≠ 0 → 1 ≤ m) (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
-    (hq_ak : p ≠ 1 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S e_pk u e₀ e₁ : Negacyclic ℤ (2 ^ m)) (a : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ)
     (abk : AutBootKey m q ℓ_g ℓ_ak n) (e_bk₀ e_bk₁ : Fin n → Fin ℓ_g → Negacyclic ℤ (2 ^ m))
     (e₅ e_neg : Fin ℓ_ak → Negacyclic ℤ (2 ^ m))
-    (habk : p ≠ 1 → IsAutBootKey b_g b_ak (castPoly S) s_in abk e_bk₀ e_bk₁ e₅ e_neg)
+    (habk : p ≠ 1 → n ≠ 0 → IsAutBootKey b_g b_ak (castPoly S) s_in abk e_bk₀ e_bk₁ e₅ e_neg)
     (he_bk₀ : p ≠ 1 → ∀ k j i, |(e_bk₀ k j).coeffs i| ≤ B_rgsw)
     (he_bk₁ : p ≠ 1 → ∀ k j i, |(e_bk₁ k j).coeffs i| ≤ B_rgsw)
-    (he₅ : p ≠ 1 → ∀ j i, |(e₅ j).coeffs i| ≤ B_ak)
-    (he_neg : p ≠ 1 → ∀ j i, |(e_neg j).coeffs i| ≤ B_ak)
+    (he₅ : p ≠ 1 → n ≠ 0 → ∀ j i, |(e₅ j).coeffs i| ≤ B_ak)
+    (he_neg : p ≠ 1 → n ≠ 0 → ∀ j i, |(e_neg j).coeffs i| ≤ B_ak)
     (ksk : LWEKeySwitchKey (2 ^ m) n q ℓ_ks) (e_ksk : Fin (2 ^ m) → Fin ℓ_ks → ℤ)
     (hksk : p ≠ 1 → IsLWEKeySwitchKey b_ks (fun i => (s_in i : ZMod q)) (castPoly S).coeffs ksk
       e_ksk)
@@ -311,9 +379,9 @@ theorem tfhePK_autPBS_decode_correct {m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero
   obtain ⟨μ_q, hph, htol, hflat', hksk'⟩ := pk_phase_tol_and_ksk b_ks B_s B_pk B_u B_e' B_ks hq_ks
     hp1 S e_pk u e₀ e₁ a s_in ksk e_ksk hksk hS he_pk hu he₀ he₁ he_ksk f mSlot hflat
   obtain ⟨e_out, hph_out, hbd_out⟩ := autPBS_correct_nGuard (hm hp1) b_g b_ak b_ks B_rgsw B_ak B_ks
-    (hq_g hp1) (hq_ak hp1) (hq_ks hp1) (castPoly S) s_in abk e_bk₀ e_bk₁ e₅ e_neg (habk hp1)
-    (he_bk₀ hp1) (he_bk₁ hp1) (he₅ hp1) (he_neg hp1) ksk e_ksk hksk' (he_ksk hp1) f (hf hp1) _
-    mSlot μ_q _ hph htol hflat'
+    (hq_g hp1) (hq_ak hp1) (hq_ks hp1) (castPoly S) s_in abk
+    (fun hn0 => ⟨e_bk₀, e_bk₁, e₅, e_neg, habk hp1 hn0, he_bk₀ hp1, he_bk₁ hp1, he₅ hp1 hn0,
+      he_neg hp1 hn0⟩) ksk e_ksk hksk' (he_ksk hp1) f (hf hp1) _ mSlot μ_q _ hph htol hflat'
   exact (show ZMod.modulusSwitch p _ = outMsg from by
     rw [hph_out, hfm hp1, mul_comm, ← Int.cast_add]
     exact Cslib.ForMathlib.ZMod.modulusSwitch_scale_add_val_eq hbd_out hbud)
@@ -323,7 +391,7 @@ integer LWE secrets `s_in : Fin n → ℤ`, composing `tfhePKEncrypt_phase_and_n
 `windowedAutPBS_correct` (via the `n ≠ 0 →` relaxation proved here) and
 `ZMod.modulusSwitch_scale_add_val_eq`. -/
 theorem tfhePK_windowedAutPBS_decode_correct {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero p]
-    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
+    (hm : p ≠ 1 → n ≠ 0 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
     (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
     (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1157,9 +1225,9 @@ private theorem exists_isKSK_of_mem_support {d q ℓ b B : ℕ} [NeZero q]
 
 /-- Eight-source union bound on `automorphicTFHEPKPBSGame` (unguarded at `p = 1`). -/
 theorem succProbability_automorphicTFHEPKPBSGame_le {m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q]
-    [NeZero p] (hm : p ≠ 1 → 1 ≤ m) (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
+    [NeZero p] (hm : p ≠ 1 → n ≠ 0 → 1 ≤ m) (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
-    (hq_ak : p ≠ 1 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (sInLaw : PMF (Fin n → ℤ))
     (sLaw ePkLaw uLaw e0Law e1Law : PMF (Negacyclic ℤ (2 ^ m)))
     (bkErrLaw : PMF ((Fin n → Fin ℓ_g → Negacyclic ℤ (2 ^ m)) ×
@@ -1186,7 +1254,7 @@ theorem succProbability_automorphicTFHEPKPBSGame_le {m n q ℓ_g ℓ_ak ℓ_ks p
     (hbk : p ≠ 1 → bkErrLaw.toOuterMeasure
       {err | ¬ ∀ k j i,
         |(err.1 k j).coeffs i| ≤ B_rgsw ∧ |(err.2 k j).coeffs i| ≤ B_rgsw} ≤ δ_bk)
-    (hak : p ≠ 1 → akErrLaw.toOuterMeasure
+    (hak : p ≠ 1 → n ≠ 0 → akErrLaw.toOuterMeasure
       {err | ¬ ∀ j i, |(err.1 j).coeffs i| ≤ B_ak ∧ |(err.2 j).coeffs i| ≤ B_ak} ≤ δ_ak)
     (hks : p ≠ 1 → kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ks) :
     (automorphicTFHEPKPBSGame b_g b_ak b_ks sInLaw sLaw ePkLaw uLaw e0Law e1Law bkErrLaw akErrLaw
@@ -1199,6 +1267,28 @@ theorem succProbability_automorphicTFHEPKPBSGame_le {m n q ℓ_g ℓ_ak ℓ_ks p
   have : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
   change ((automorphicTFHEPKPBSGame ..) true).toNNReal ≤ _
   rw [← PMF.toOuterMeasure_apply_singleton]
+  by_cases hn0 : n = 0
+  · subst hn0
+    refine ((toOuterMeasure_pkPrefix_bind_le B_s B_pk B_u B_e' sInLaw sLaw ePkLaw uLaw e0Law
+      e1Law δ_s δ_pk δ_u δ_e0 δ_e1 δ_ks {true} _ (hs hp1) (hpk hp1) (hu hp1) (he0 hp1) (he1 hp1)
+      fun s_in hs_in S e_pk u e₀ e₁ a hS he_pk hu' he₀ he₁ => by
+        simp only [autEvalKeyLaw, autBootKeyLaw, pmf_norm]
+        refine Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          toOuterMeasure_lweKskLaw_bind_le b_ks B_ks (fun i => (s_in i : ZMod q))
+            (castPoly S).coeffs kskErrLaw δ_ks {true} _ (hks hp1) fun ksk ⟨e_ksk, hk, he⟩ => by
+            rw [tfhePK_autPBS_decode_correct (fun _ h => absurd rfl h) b_g b_ak b_ks
+              B_s B_pk B_u B_e' B_rgsw B_ak B_ks hq_g hq_ak hq_ks S e_pk u e₀ e₁ a s_in _
+              Fin.elim0 Fin.elim0 (fun _ => 0) (fun _ => 0) (fun _ h => absurd rfl h)
+              (fun _ k => k.elim0) (fun _ k => k.elim0) (fun _ h => absurd rfl h)
+              (fun _ h => absurd rfl h) ksk e_ksk (fun _ => hk) (fun _ => hS) (fun _ => he_pk)
+              (fun _ => hu') (fun _ => he₀) (fun _ => he₁) (fun _ => he) f hf mSlot outMsg hfm
+              (fun h => hflat h s_in hs_in) hbudget]
+            simp).trans ?_)
+    exact_mod_cast add_le_add (le_refl (δ_s + δ_pk + δ_u + δ_e0 + δ_e1))
+      (le_add_self : δ_ks ≤ δ_bk + δ_ak + δ_ks)
   exact toOuterMeasure_pkPrefix_bind_le B_s B_pk B_u B_e' sInLaw sLaw ePkLaw uLaw e0Law e1Law
     δ_s δ_pk δ_u δ_e0 δ_e1 (δ_bk + δ_ak + δ_ks) {true} _
     (hs hp1) (hpk hp1) (hu hp1) (he0 hp1) (he1 hp1)
@@ -1216,13 +1306,13 @@ theorem succProbability_automorphicTFHEPKPBSGame_le {m n q ℓ_g ℓ_ak ℓ_ks p
               B_rgsw B_ak B_ks hq_g hq_ak hq_ks S e_pk u e₀ e₁ a s_in
               ⟨bk, kskEncrypt b_ak (castPoly S) _ a₅ akErr.1,
                 kskEncrypt b_ak (castPoly S) _ a_neg akErr.2⟩ e_bk₀ e_bk₁
-              akErr.1 akErr.2 (fun _ => ⟨hbk_eq, isKSK_kskEncrypt _ _ _ _ _,
+              akErr.1 akErr.2 (fun _ _ => ⟨hbk_eq, isKSK_kskEncrypt _ _ _ _ _,
                 isKSK_kskEncrypt _ _ _ _ _⟩)
-              (fun _ => hb₀) (fun _ => hb₁) (fun _ j i => (not_not.mp hakErr j i).1)
-              (fun _ j i => (not_not.mp hakErr j i).2) ksk e_ksk (fun _ => hksk_eq)
+              (fun _ => hb₀) (fun _ => hb₁) (fun _ _ j i => (not_not.mp hakErr j i).1)
+              (fun _ _ j i => (not_not.mp hakErr j i).2) ksk e_ksk (fun _ => hksk_eq)
               (fun _ => hS) (fun _ => he_pk) (fun _ => hu') (fun _ => he₀) (fun _ => he₁)
               (fun _ => he_ksk) f hf mSlot outMsg hfm (fun h => hflat h s_in hs_in) hbudget]
-            simp).trans (add_le_add (hak hp1) le_rfl)).trans_eq (by
+            simp).trans (add_le_add (hak hp1 hn0) le_rfl)).trans_eq (by
         simp [ENNReal.coe_add, add_assoc])
 
 /-- Sub-Gaussian specialization of `succProbability_automorphicTFHEPKPBSGame_le` (no positivity
@@ -1230,9 +1320,9 @@ guard on variance proxies). -/
 theorem succProbability_automorphicTFHEPKPBSGame_le_of_subgaussian
     {m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
     {Ω : Type*} [Fintype Ω] [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
-    (hm : p ≠ 1 → 1 ≤ m) (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
+    (hm : p ≠ 1 → n ≠ 0 → 1 ≤ m) (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
-    (hq_ak : p ≠ 1 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (sInLaw : PMF (Fin n → ℤ)) (val : Ω → ℤ)
     (μS μPk μU μE0 μE1 : Fin (2 ^ m) → PMF Ω)
     (μBk : Fin n → RGSWCoeffIdx (2 ^ m) ℓ_g → PMF Ω)
@@ -1245,7 +1335,8 @@ theorem succProbability_automorphicTFHEPKPBSGame_le_of_subgaussian
     (hsubE1 : p ≠ 1 → ∀ i, HasSubgaussianMGF (fun x => (val x : ℝ)) (σE1 ^ 2) (μE1 i).toMeasure)
     (hsubBk : p ≠ 1 → ∀ k idx,
       HasSubgaussianMGF (fun x => (val x : ℝ)) (σBk ^ 2) (μBk k idx).toMeasure)
-    (hsubAk : p ≠ 1 → ∀ idx, HasSubgaussianMGF (fun x => (val x : ℝ)) (σAk ^ 2) (μAk idx).toMeasure)
+    (hsubAk : p ≠ 1 → n ≠ 0 → ∀ idx,
+      HasSubgaussianMGF (fun x => (val x : ℝ)) (σAk ^ 2) (μAk idx).toMeasure)
     (hsubKs : p ≠ 1 → ∀ jr, HasSubgaussianMGF (fun x => (val x : ℝ)) (σKs ^ 2) (μKs jr).toMeasure)
     (f : ZMod (2 * 2 ^ m) → ZMod q) (hf : p ≠ 1 → IsNegacyclicLUT (2 ^ m) q f)
     (mSlot : ZMod (2 * 2 ^ m)) (outMsg : ZMod p)
@@ -1297,8 +1388,8 @@ theorem succProbability_automorphicTFHEPKPBSGame_le_of_subgaussian
       RLWE.toOuterMeasure_polyOfCoeffLaw_le μE1 val σE1 B_e' (hsubE1 h))
     (fun h => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
       bkErrLawOfCoeff_tail_subgaussian_le val μBk σBk B_rgsw (hsubBk h))
-    (fun h => (Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian μAk val σAk B_ak
-      (hsubAk h) _ _ fun ω hω hall => absurd (fun j i =>
+    (fun h hn => (Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian μAk val σAk B_ak
+      (hsubAk h hn) _ _ fun ω hω hall => absurd (fun j i =>
         ⟨hall ⟨false, j, i⟩, hall ⟨true, j, i⟩⟩) hω).trans_eq (by
       simp only [card_rgswCoeffIdx, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]))
     (fun h => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
@@ -1335,8 +1426,8 @@ private theorem halfModulus_scaled_and_tol {m n q : ℕ} [NeZero q] (hdq : 2 * 2
 /-- Exact `= 1` half-modulus failure witness for `automorphicTFHEPKPBSGame` when public-key noise
 equals `q / 2`, `kskErrLaw` is supported on `0`, `2 * 2 ^ m ∣ q`, and `outMsg ≠ -outMsg`. -/
 theorem succProbability_automorphicTFHEPKPBSGame_eq_one {m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q]
-    [NeZero p] (hm : 1 ≤ m) (b_g b_ak b_ks B_rgsw B_ak : ℕ) (hdq : 2 * 2 ^ m ∣ q)
-    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : q ≤ 2 ^ (ℓ_ak * b_ak))
+    [NeZero p] (hm : n ≠ 0 → 1 ≤ m) (b_g b_ak b_ks B_rgsw B_ak : ℕ) (hdq : 2 * 2 ^ m ∣ q)
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak))
     (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (sInLaw : PMF (Fin n → ℤ))
     (sLaw ePkLaw uLaw e0Law e1Law : PMF (Negacyclic ℤ (2 ^ m)))
@@ -1349,7 +1440,7 @@ theorem succProbability_automorphicTFHEPKPBSGame_eq_one {m n q ℓ_g ℓ_ak ℓ_
       (e_pk * u + e₁ - e₀ * S).coeffs 0 = ((q / 2 : ℕ) : ℤ))
     (hbk_supp : ∀ err ∈ bkErrLaw.support,
       ∀ k j i, |(err.1 k j).coeffs i| ≤ B_rgsw ∧ |(err.2 k j).coeffs i| ≤ B_rgsw)
-    (hak_supp : ∀ err ∈ akErrLaw.support,
+    (hak_supp : n ≠ 0 → ∀ err ∈ akErrLaw.support,
       ∀ j i, |(err.1 j).coeffs i| ≤ B_ak ∧ |(err.2 j).coeffs i| ≤ B_ak)
     (hksk0 : ∀ err ∈ kskErrLaw.support, ∀ j r, err j r = 0)
     (f : ZMod (2 * 2 ^ m) → ZMod q) (hf : IsNegacyclicLUT (2 ^ m) q f)
@@ -1396,11 +1487,13 @@ theorem succProbability_automorphicTFHEPKPBSGame_eq_one {m n q ℓ_g ℓ_ak ℓ_
     obtain ⟨e_out, hph_out, hbd_out⟩ := autPBS_correct_nGuard hm b_g b_ak b_ks B_rgsw B_ak 0 hq_g
       hq_ak hq_ks (castPoly S) s_in ⟨fun i => rgswEncrypt b_g (castPoly S)
         (negacyclicMonomial (s_in i : ZMod (2 * 2 ^ m)).val) (a₀ i) (a₁ i) (bkErr.1 i) (bkErr.2 i),
-        ak5, akNeg⟩ bkErr.1 bkErr.2 akErr.1 akErr.2
-      ⟨fun _ => isRGSW_rgswEncrypt _ _ _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _,
-        isKSK_kskEncrypt _ _ _ _ _⟩
-      (fun k j i => (hbk_supp bkErr hbkErr k j i).1) (fun k j i => (hbk_supp bkErr hbkErr k j i).2)
-      (fun j i => (hak_supp akErr hakErr j i).1) (fun j i => (hak_supp akErr hakErr j i).2)
+        ak5, akNeg⟩ (fun hn0 => ⟨bkErr.1, bkErr.2, akErr.1, akErr.2,
+          ⟨fun _ => isRGSW_rgswEncrypt _ _ _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _,
+            isKSK_kskEncrypt _ _ _ _ _⟩,
+          fun k j i => (hbk_supp bkErr hbkErr k j i).1,
+          fun k j i => (hbk_supp bkErr hbkErr k j i).2,
+          fun j i => (hak_supp hn0 akErr hakErr j i).1,
+          fun j i => (hak_supp hn0 akErr hakErr j i).2⟩)
       ksk err hksk (fun j r => by simp [hksk0 err herr]) f hf _ (mSlot + (2 ^ m : ℕ)) _ 0
       hph_in hscaled hflat_h
     exact congrArg (PMF.pure : Bool → PMF Bool)
@@ -1410,7 +1503,7 @@ theorem succProbability_automorphicTFHEPKPBSGame_eq_one {m n q ℓ_g ℓ_ak ℓ_
 /-- Nine-source union bound on `windowedAutomorphicTFHEPKPBSGame` (unguarded at `p = 1`). -/
 theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le
     {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
-    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
+    (hm : p ≠ 1 → n ≠ 0 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
     (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
     (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1468,7 +1561,8 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le
           Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
           toOuterMeasure_lweKskLaw_bind_le b_ks B_ks (fun i => (s_in i : ZMod q))
             (castPoly S).coeffs kskErrLaw δ_ks {true} _ (hks hp1) fun ksk ⟨e_ksk, hk, he⟩ => by
-            rw [tfhePK_windowedAutPBS_decode_correct hm (fun _ h => absurd rfl h) b_g b_ak b_ks
+            rw [tfhePK_windowedAutPBS_decode_correct (fun _ h => absurd rfl h)
+              (fun _ h => absurd rfl h) b_g b_ak b_ks
               B_s B_pk B_u B_e' B_rgsw B_ak B_ks hq_g hq_ak hq_ks S e_pk u e₀ e₁ a s_in _
               Fin.elim0 Fin.elim0 (fun _ _ => 0) (fun _ => 0) (fun _ h => absurd rfl h)
               (fun _ k => k.elim0) (fun _ k => k.elim0) (fun _ h => absurd rfl h)
@@ -1513,7 +1607,7 @@ positivity guard on variance proxies). -/
 theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
     {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
     {Ω : Type*} [Fintype Ω] [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
-    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
+    (hm : p ≠ 1 → n ≠ 0 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
     (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
     (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1606,7 +1700,7 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
 noise equals `q / 2`, `kskErrLaw` is supported on `0`, `2 * 2 ^ m ∣ q`, and `outMsg ≠ -outMsg`. -/
 theorem succProbability_windowedAutomorphicTFHEPKPBSGame_eq_one
     {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
-    (hm : 1 ≤ m) (hw : n ≠ 0 → 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak : ℕ) (hdq : 2 * 2 ^ m ∣ q)
+    (hm : n ≠ 0 → 1 ≤ m) (hw : n ≠ 0 → 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak : ℕ) (hdq : 2 * 2 ^ m ∣ q)
     (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak))
     (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (sInLaw : PMF (Fin n → ℤ))
