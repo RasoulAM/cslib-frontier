@@ -100,8 +100,23 @@ register_result "synchronous-crew-random" where
     almost-sure legality per input. A fixed draw is independent of all other table \
     entries. Equivalence to an arbitrary online stochastic process is outside the claim."
 
+register_result "synchronous-crew-sensitivity" where
+  title := "Finite block sensitivity bound for synchronous CREW PRAMs"
+  topic := "algorithms"
+  original := true
+  sources := []
+  theorems := [
+    Cslib.PRAM.Synchronous.Computes.blockSensitivity_le,
+    Cslib.PRAM.Synchronous.Computes.card_sensitiveFamily_lt_of_avoids_first
+  ]
+  scope := "Every T-step deterministic computation has block sensitivity at most C(T), \
+    where C(0) = 1, C(1) = 2 and C(t+2) = 7 · 4^t. Disjoint sensitive blocks avoiding \
+    the first input bit number at most C(T) − 1. The proof adapts the single-bit \
+    argument of Parberry and Yan (1990), Section 4, to disjoint blocks and tracks \
+    the multiplicity of write histories in the proof."
+
 register_result "synchronous-crew-or-bounded-error" where
-  title := "Logarithmic time lower bound for OR with bounded error on synchronous CREW PRAMs"
+  title := "Block sensitivity and OR with bounded error on synchronous CREW PRAMs"
   topic := "algorithms"
   original := true
   sources := []
@@ -110,12 +125,9 @@ register_result "synchronous-crew-or-bounded-error" where
     Cslib.PRAM.Synchronous.RandomExecution.or_lower,
     Cslib.PRAM.Synchronous.RandomExecution.or_clog_le
   ]
-  review := .agentReviewed
-  reviewNote := "The non-author AI agent crew_or_source_2 checked the independent formulation \
-    on 2026-12-29 against the library inequality and the method of Theorem 6.6(a) in the \
-    1994 JCSS publisher text. See the bounded-error source check at \
-    https://github.com/cslib-community/cslib-frontier/issues/24323."
-  scope := "With failure probability at most 1/3 on each input, n ≤ 4 F(2T+1)² and \
-    ⌈log₂ n⌉ ≤ 4T+2. This formulation follows the argument of Dietzfelbinger, Kutyłowski \
-    and Reischuk (1994), Theorem 6.6(a). The factor four comes from the library's \
-    range-sensitive Nisan–Szegedy inequality. No sharp randomized threshold is claimed."
+  scope := "With per-input failure probability at most ε ≤ 1/2, \
+    (1 − 2ε) bs(f) + ε ≤ (1 − ε) C(T), where C is the deterministic sensitivity bound. \
+    For OR at error 1/3, n + 1 ≤ 2 C(T) and ⌈log₂ n⌉ ≤ 2T. This allows arbitrary \
+    input-independent tape laws. MacKenzie (1995), Theorem 8.1, gives the leading \
+    logarithmic lower bound for fixed advantage. The finite inequality here follows \
+    by averaging over deterministic tables correct on a chosen input."

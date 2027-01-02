@@ -147,7 +147,7 @@ private theorem witness_error {n T : ℕ} (h : n ≤ Nat.fib (2 * T + 1)) :
   have eq (ω) : (witness n T).table ω x = threshold n 1 x := congrFun (Or.correct h) x
   simp [eq]
 
-private example : 5 ≤ 4 * Nat.fib (2 * 2 + 1) ^ 2 :=
+private example : 5 + 1 ≤ 2 * sensitivityBound 2 :=
   (witness 5 2).or_lower (witness_error (by decide))
 
 -- On the null tape returning false, the prescribed history misreports the first read.
