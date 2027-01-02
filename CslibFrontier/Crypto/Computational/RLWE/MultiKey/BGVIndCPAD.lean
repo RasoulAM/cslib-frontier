@@ -132,6 +132,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.MultiKey.validMKBGVKeys_of_mem_support`: extracts `ValidMKBGVKeys` from any
+  supported `mkBGVScheme.keyGen` keypair.
 * `Cslib.Crypto.RLWE.MultiKey.validMKBGVPair_eval`: preservation of `ValidMKBGVPair` under `add`,
   `neg`, `mul`, and `modSwitch`.
 * `Cslib.Crypto.RLWE.MultiKey.mkBGVScheme_dec_exact_and_closeTo_ideal`: exact BGV plaintext
@@ -448,7 +450,10 @@ leveled multi-key ciphertext under secret vector `s` (`t`-scaled error quotient 
   | some _, none => False
   | none, some _ => False
 
-private theorem validMKBGVKeys_of_mem_support {n d t L : ℕ} {C : Finset (Fin n)}
+/-- Any keypair in the support of `mkBGVScheme.keyGen` satisfies `ValidMKBGVKeys` whenever the
+secret, auxiliary, and relinearization-error laws respect `P.secretBd`, `P.auxBd`, and `P.kskBd`.
+-/
+theorem validMKBGVKeys_of_mem_support {n d t L : ℕ} {C : Finset (Fin n)}
     (P : MKBGVFloodParams n d t L)
     {secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d)}
     (hs : ∀ s ∈ secretLaw.support, ∀ p, |s.coeffs p| ≤ (P.secretBd : ℤ))

@@ -101,6 +101,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.MultiKey.validMKKeys_of_mem_support`: extracts `ValidMKKeys` from any
+  supported `mkCKKSLeveledScheme.keyGen` keypair.
 * `Cslib.Crypto.RLWE.MultiKey.mkRescale_roundScalePoly_phase_error_le`: standalone
   coefficientwise phase-error bound for `mkRescale` against `roundScalePoly`.
 * `Cslib.Crypto.RLWE.MultiKey.mkCKKSMulRescale_roundScalePoly_phase_error_le`: coefficientwise
@@ -413,7 +415,10 @@ multi-key ciphertext under secret vector `s`. -/
   | some _, none => False
   | none, some _ => False
 
-private theorem validMKKeys_of_mem_support {n m L : ℕ} {C : Finset (Fin n)}
+/-- Any keypair in the support of `mkCKKSLeveledScheme.keyGen` satisfies `ValidMKKeys` whenever the
+secret, auxiliary, and relinearization-error laws respect `P.secretBd`, `P.auxBd`, and `P.kskBd`.
+-/
+theorem validMKKeys_of_mem_support {n m L : ℕ} {C : Finset (Fin n)}
     (P : MKCKKSFloodParams n m L)
     {secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m))}
     (hs : ∀ s ∈ secretLaw.support, ∀ p, |s.coeffs p| ≤ (P.secretBd : ℤ))

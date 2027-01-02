@@ -103,6 +103,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.MultiKey.validMKBFVKeys_of_mem_support`: extracts `ValidMKBFVKeys` from any
+  supported `mkBFVScheme.keyGen` keypair.
 * `Cslib.Crypto.RLWE.MultiKey.validMKBFVPair_eval`: preservation of `ValidMKBFVPair` under `add`,
   `neg`, and `mul`.
 * `Cslib.Crypto.RLWE.MultiKey.mkBFVScheme_dec_exact_and_closeTo_ideal`: exact BFV plaintext
@@ -354,7 +356,10 @@ budget-tagged multi-key ciphertext under secret vector `s`. -/
   | some _, none => False
   | none, some _ => False
 
-private theorem validMKBFVKeys_of_mem_support {n d t q : ℕ} {C : Finset (Fin n)}
+/-- Any keypair in the support of `mkBFVScheme.keyGen` satisfies `ValidMKBFVKeys` whenever the
+secret, auxiliary, and relinearization-error laws respect `P.secretBd`, `P.auxBd`, and `P.kskBd`.
+-/
+theorem validMKBFVKeys_of_mem_support {n d t q : ℕ} {C : Finset (Fin n)}
     (P : MKBFVFloodParams n d t q)
     {secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d)}
     (hs : ∀ s ∈ secretLaw.support, ∀ p, |s.coeffs p| ≤ (P.secretBd : ℤ))
