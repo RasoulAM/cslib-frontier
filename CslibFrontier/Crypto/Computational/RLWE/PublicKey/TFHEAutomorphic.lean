@@ -216,7 +216,7 @@ private theorem autPBS_correct_nGuard {m n q ℓ_g ℓ_ak ℓ_ks : ℕ} [NeZero 
       μ_q η hph htol hflat
 
 private theorem windowedAutPBS_correct_nGuard {w m n q ℓ_g ℓ_ak ℓ_ks : ℕ} [NeZero q]
-    (hm : 1 ≤ m) (hw : 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak B_ks : ℕ)
+    (hm : 1 ≤ m) (hw : n ≠ 0 → 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak B_ks : ℕ)
     (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak))
     (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks)) (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ)
     (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
@@ -242,27 +242,27 @@ private theorem windowedAutPBS_correct_nGuard {w m n q ℓ_g ℓ_ak ℓ_ks : ℕ
   let _ : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
   by_cases hn0 : n = 0
   · subst hn0
-    let wbk0 : WindowedAutBootKey w m q 1 1 0 :=
+    let wbk0 : WindowedAutBootKey 1 m q 1 1 0 :=
       ⟨Fin.elim0, fun r => kskEncrypt q S
         (galoisAutomorph (5 ^ (r.val + 1)) odd_five.pow S) 0 0,
         kskEncrypt q S (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) S) 0 0⟩
     have hact (t : ℕ → ZMod (2 * 2 ^ m)) (a' : Fin 0 → ZMod (2 * 2 ^ m)) :
         activeIndices a' t = [] := by simp [activeIndices]
     have hpbs : windowedAutPBS b_g b_ak b_ks wbk ksk f ct =
-        windowedAutPBS (ℓ_g := 1) (ℓ_ak := 1) q q b_ks wbk0 ksk f ct := by
+        windowedAutPBS (w := 1) (ℓ_g := 1) (ℓ_ak := 1) q q b_ks wbk0 ksk f ct := by
       simp only [windowedAutPBS_eq, windowedAutBlindRotate_eq, hact]
     rw [hpbs]
     simpa only [windowedAutPBSNoiseBound, windowedAutBRNoiseBound, windowedAutMaxSteps,
         zero_mul, zero_add, ↓reduceIte] using
-      windowedAutPBS_correct hm hw q q b_ks B_rgsw B_ak B_ks
+      windowedAutPBS_correct hm le_rfl q q b_ks B_rgsw B_ak B_ks
         (by simpa using Nat.lt_two_pow_self.le) (by simpa using Nat.lt_two_pow_self.le) hq_ks
         S s_in wbk0 Fin.elim0 Fin.elim0 (fun _ _ => 0) (fun _ => 0)
         ⟨fun k => k.elim0, fun _ => isKSK_kskEncrypt _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _⟩
         (fun k => k.elim0) (fun k => k.elim0) (fun _ _ _ => by simp) (fun _ _ => by simp)
         ksk e_ksk hksk he_ksk f hf ct mSlot μ_q η hph htol hflat
   · obtain ⟨e_bk₀, e_bk₁, e_ak, e_neg, hwbk, hb0, hb1, hak, hneg⟩ := hwbk_pos hn0
-    exact windowedAutPBS_correct hm hw b_g b_ak b_ks B_rgsw B_ak B_ks (hq_g hn0) (hq_ak hn0) hq_ks
-      S s_in wbk e_bk₀ e_bk₁ e_ak e_neg hwbk hb0 hb1 hak hneg ksk e_ksk hksk he_ksk f hf ct
+    exact windowedAutPBS_correct hm (hw hn0) b_g b_ak b_ks B_rgsw B_ak B_ks (hq_g hn0) (hq_ak hn0)
+      hq_ks S s_in wbk e_bk₀ e_bk₁ e_ak e_neg hwbk hb0 hb1 hak hneg ksk e_ksk hksk he_ksk f hf ct
       mSlot μ_q η hph htol hflat
 
 /-- End-to-end public-key automorphic TFHE programmable bootstrapping correctness for integer LWE
@@ -323,7 +323,7 @@ integer LWE secrets `s_in : Fin n → ℤ`, composing `tfhePKEncrypt_phase_and_n
 `windowedAutPBS_correct` (via the `n ≠ 0 →` relaxation proved here) and
 `ZMod.modulusSwitch_scale_add_val_eq`. -/
 theorem tfhePK_windowedAutPBS_decode_correct {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero p]
-    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → 1 ≤ w)
+    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
     (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
     (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -331,11 +331,12 @@ theorem tfhePK_windowedAutPBS_decode_correct {w m n q ℓ_g ℓ_ak ℓ_ks p : �
     (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
     (e_bk₀ e_bk₁ : Fin n → Fin ℓ_g → Negacyclic ℤ (2 ^ m))
     (e_ak : Fin w → Fin ℓ_ak → Negacyclic ℤ (2 ^ m)) (e_neg : Fin ℓ_ak → Negacyclic ℤ (2 ^ m))
-    (hwbk : p ≠ 1 → IsWindowedAutBootKey b_g b_ak (castPoly S) s_in wbk e_bk₀ e_bk₁ e_ak e_neg)
+    (hwbk : p ≠ 1 → n ≠ 0 →
+      IsWindowedAutBootKey b_g b_ak (castPoly S) s_in wbk e_bk₀ e_bk₁ e_ak e_neg)
     (he_bk₀ : p ≠ 1 → ∀ k j i, |(e_bk₀ k j).coeffs i| ≤ B_rgsw)
     (he_bk₁ : p ≠ 1 → ∀ k j i, |(e_bk₁ k j).coeffs i| ≤ B_rgsw)
-    (he_ak : p ≠ 1 → ∀ r j i, |(e_ak r j).coeffs i| ≤ B_ak)
-    (he_neg : p ≠ 1 → ∀ j i, |(e_neg j).coeffs i| ≤ B_ak)
+    (he_ak : p ≠ 1 → n ≠ 0 → ∀ r j i, |(e_ak r j).coeffs i| ≤ B_ak)
+    (he_neg : p ≠ 1 → n ≠ 0 → ∀ j i, |(e_neg j).coeffs i| ≤ B_ak)
     (ksk : LWEKeySwitchKey (2 ^ m) n q ℓ_ks) (e_ksk : Fin (2 ^ m) → Fin ℓ_ks → ℤ)
     (hksk : p ≠ 1 → IsLWEKeySwitchKey b_ks (fun i => (s_in i : ZMod q)) (castPoly S).coeffs ksk
       e_ksk)
@@ -368,8 +369,8 @@ theorem tfhePK_windowedAutPBS_decode_correct {w m n q ℓ_g ℓ_ak ℓ_ks p : �
     hp1 S e_pk u e₀ e₁ a s_in ksk e_ksk hksk hS he_pk hu he₀ he₁ he_ksk f mSlot hflat
   obtain ⟨e_out, hph_out, hbd_out⟩ := windowedAutPBS_correct_nGuard (hm hp1) (hw hp1) b_g b_ak b_ks
     B_rgsw B_ak B_ks (hq_g hp1) (hq_ak hp1) (hq_ks hp1) (castPoly S) s_in wbk
-    (fun _ => ⟨e_bk₀, e_bk₁, e_ak, e_neg, hwbk hp1, he_bk₀ hp1, he_bk₁ hp1, he_ak hp1,
-      he_neg hp1⟩) ksk e_ksk hksk' (he_ksk hp1) f (hf hp1) _ mSlot μ_q _ hph htol hflat'
+    (fun hn0 => ⟨e_bk₀, e_bk₁, e_ak, e_neg, hwbk hp1 hn0, he_bk₀ hp1, he_bk₁ hp1, he_ak hp1 hn0,
+      he_neg hp1 hn0⟩) ksk e_ksk hksk' (he_ksk hp1) f (hf hp1) _ mSlot μ_q _ hph htol hflat'
   exact (show ZMod.modulusSwitch p _ = outMsg from by
     rw [hph_out, hfm hp1, mul_comm, ← Int.cast_add]
     exact Cslib.ForMathlib.ZMod.modulusSwitch_scale_add_val_eq hbd_out hbud)
@@ -1409,7 +1410,7 @@ theorem succProbability_automorphicTFHEPKPBSGame_eq_one {m n q ℓ_g ℓ_ak ℓ_
 /-- Nine-source union bound on `windowedAutomorphicTFHEPKPBSGame` (unguarded at `p = 1`). -/
 theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le
     {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
-    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → 1 ≤ w)
+    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
     (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
     (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1440,9 +1441,9 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le
     (hbk : p ≠ 1 → bkErrLaw.toOuterMeasure
       {err | ¬ ∀ k j i,
         |(err.1 k j).coeffs i| ≤ B_rgsw ∧ |(err.2 k j).coeffs i| ≤ B_rgsw} ≤ δ_bk)
-    (hak : p ≠ 1 → ℓ_ak ≠ 0 → ∀ r : Fin w, (akErrLaw r).toOuterMeasure
+    (hak : p ≠ 1 → n ≠ 0 → ∀ r : Fin w, (akErrLaw r).toOuterMeasure
       {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ak : ℤ)} ≤ δ_ak r)
-    (hneg : p ≠ 1 → ℓ_ak ≠ 0 →
+    (hneg : p ≠ 1 → n ≠ 0 →
       akNegErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ak : ℤ)} ≤ δ_neg)
     (hks : p ≠ 1 → kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ks) :
     (windowedAutomorphicTFHEPKPBSGame ℓ_ak b_g b_ak b_ks sInLaw sLaw ePkLaw uLaw e0Law e1Law
@@ -1454,55 +1455,57 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le
     change ((windowedAutomorphicTFHEPKPBSGame ..) true).toNNReal ≤ _
     simp [windowedAutomorphicTFHEPKPBSGame, Subsingleton.elim _ outMsg]
   have : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
-  have hguard : ∀ r : Fin w, (akErrLaw r).toOuterMeasure
-        {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ak : ℤ)} ≤ (if ℓ_ak = 0 then (1 : ℝ≥0) else δ_ak r) :=
-    fun r => by
-      split_ifs with h
-      · simpa only [ENNReal.coe_one] using Probability.PMF.toOuterMeasure_le_one (akErrLaw r) _
-      · exact hak hp1 h r
-  have hguardN : akNegErrLaw.toOuterMeasure
-        {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ak : ℤ)} ≤ (if ℓ_ak = 0 then (1 : ℝ≥0) else δ_neg) := by
-    split_ifs with h
-    · simpa only [ENNReal.coe_one] using Probability.PMF.toOuterMeasure_le_one akNegErrLaw _
-    · exact hneg hp1 h
   change ((windowedAutomorphicTFHEPKPBSGame ..) true).toNNReal ≤ _
   rw [← PMF.toOuterMeasure_apply_singleton]
+  by_cases hn0 : n = 0
+  · subst hn0
+    refine ((toOuterMeasure_pkPrefix_bind_le B_s B_pk B_u B_e' sInLaw sLaw ePkLaw uLaw e0Law
+      e1Law δ_s δ_pk δ_u δ_e0 δ_e1 δ_ks {true} _ (hs hp1) (hpk hp1) (hu hp1) (he0 hp1) (he1 hp1)
+      fun s_in hs_in S e_pk u e₀ e₁ a hS he_pk hu' he₀ he₁ => by
+        simp only [windowedAutBootKeyLaw, pmf_norm]
+        refine Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          Probability.PMF.toOuterMeasure_bind_le _ _ {true} fun _ =>
+          toOuterMeasure_lweKskLaw_bind_le b_ks B_ks (fun i => (s_in i : ZMod q))
+            (castPoly S).coeffs kskErrLaw δ_ks {true} _ (hks hp1) fun ksk ⟨e_ksk, hk, he⟩ => by
+            rw [tfhePK_windowedAutPBS_decode_correct hm (fun _ h => absurd rfl h) b_g b_ak b_ks
+              B_s B_pk B_u B_e' B_rgsw B_ak B_ks hq_g hq_ak hq_ks S e_pk u e₀ e₁ a s_in _
+              Fin.elim0 Fin.elim0 (fun _ _ => 0) (fun _ => 0) (fun _ h => absurd rfl h)
+              (fun _ k => k.elim0) (fun _ k => k.elim0) (fun _ h => absurd rfl h)
+              (fun _ h => absurd rfl h) ksk e_ksk (fun _ => hk) (fun _ => hS) (fun _ => he_pk)
+              (fun _ => hu') (fun _ => he₀) (fun _ => he₁) (fun _ => he) f hf mSlot outMsg hfm
+              (fun h => hflat h s_in hs_in) hbudget]
+            simp).trans ?_)
+    exact_mod_cast add_le_add (le_refl (δ_s + δ_pk + δ_u + δ_e0 + δ_e1)) (le_add_self :
+      δ_ks ≤ δ_bk + (∑ r : Fin w, (ℓ_ak : ℝ≥0) * δ_ak r) + (ℓ_ak : ℝ≥0) * δ_neg + δ_ks)
   refine (toOuterMeasure_pkPrefix_bind_le B_s B_pk B_u B_e' sInLaw sLaw ePkLaw uLaw e0Law
     e1Law δ_s δ_pk δ_u δ_e0 δ_e1
-    (δ_bk + ((∑ r : Fin w, (ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then 1 else δ_ak r)) +
-      ((ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then 1 else δ_neg) + δ_ks))) {true} _
+    (δ_bk + ((∑ r : Fin w, (ℓ_ak : ℝ≥0) * δ_ak r) + ((ℓ_ak : ℝ≥0) * δ_neg + δ_ks))) {true} _
     (hs hp1) (hpk hp1) (hu hp1) (he0 hp1) (he1 hp1)
     fun s_in hs_in S e_pk u e₀ e₁ a hS he_pk hu' he₀ he₁ => by
       simp only [windowedAutBootKeyLaw, pmf_norm, ENNReal.coe_add]
       refine (toOuterMeasure_rgswVec_bind_le b_g B_rgsw (castPoly S)
         (fun i => negacyclicMonomial (s_in i : ZMod (2 * 2 ^ m)).val)
-        bkErrLaw δ_bk ((∑ r : Fin w, (ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then 1 else δ_ak r)) +
-          ((ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then 1 else δ_neg) + δ_ks))
+        bkErrLaw δ_bk ((∑ r : Fin w, (ℓ_ak : ℝ≥0) * δ_ak r) + ((ℓ_ak : ℝ≥0) * δ_neg + δ_ks))
         {true} _ (hbk hp1) fun bk ⟨e_bk₀, e_bk₁, hbk_eq, hb₀, hb₁⟩ =>
         RLWE.toOuterMeasure_pi_kskLaw_bind_le (ι := Fin w) (q := fun _ => q)
           (ℓ := fun _ => ℓ_ak) b_ak B_ak akErrLaw (fun _ => castPoly S)
-          (fun r => galoisAutomorph (5 ^ (r.val + 1)) odd_five.pow (castPoly S)) _ hguard
-          {true} _ (errRest := (ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then 1 else δ_neg) + δ_ks)
-          fun ak hak_eq =>
+          (fun r => galoisAutomorph (5 ^ (r.val + 1)) odd_five.pow (castPoly S)) _ (hak hp1 hn0)
+          {true} _ (errRest := (ℓ_ak : ℝ≥0) * δ_neg + δ_ks) fun ak hak_eq =>
         RLWE.toOuterMeasure_kskLaw_bind_le (b := b_ak) (B := B_ak) akNegErrLaw (castPoly S)
           (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (castPoly S))
-          hguardN {true} _ (errRest := δ_ks) fun akNeg ⟨e_neg, hakNeg_eq, he_neg⟩ =>
+          (hneg hp1 hn0) {true} _ (errRest := δ_ks) fun akNeg ⟨e_neg, hakNeg_eq, he_neg⟩ =>
         toOuterMeasure_lweKskLaw_bind_le b_ks B_ks (fun i => (s_in i : ZMod q)) (castPoly S).coeffs
           kskErrLaw δ_ks {true} _ (hks hp1) fun ksk ⟨e_ksk, hksk_eq, he_ksk⟩ => by
           choose e_ak he_ak_eq he_ak_bd using hak_eq
           rw [tfhePK_windowedAutPBS_decode_correct hm hw b_g b_ak b_ks B_s B_pk B_u B_e'
             B_rgsw B_ak B_ks hq_g hq_ak hq_ks S e_pk u e₀ e₁ a s_in ⟨bk, ak, akNeg⟩
-            e_bk₀ e_bk₁ e_ak e_neg (fun _ => ⟨hbk_eq, he_ak_eq, hakNeg_eq⟩)
-            (fun _ => hb₀) (fun _ => hb₁) (fun _ => he_ak_bd) (fun _ => he_neg) ksk e_ksk
+            e_bk₀ e_bk₁ e_ak e_neg (fun _ _ => ⟨hbk_eq, he_ak_eq, hakNeg_eq⟩)
+            (fun _ => hb₀) (fun _ => hb₁) (fun _ _ => he_ak_bd) (fun _ _ => he_neg) ksk e_ksk
             (fun _ => hksk_eq) (fun _ => hS) (fun _ => he_pk) (fun _ => hu') (fun _ => he₀)
             (fun _ => he₁) (fun _ => he_ksk) f hf mSlot outMsg hfm
             (fun h => hflat h s_in hs_in) hbudget]
           simp).trans_eq (by simp [ENNReal.coe_add])).trans_eq ?_
-  rw [show (∑ r : Fin w, (ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then (1 : ℝ≥0) else δ_ak r)) =
-        ∑ r : Fin w, (ℓ_ak : ℝ≥0) * δ_ak r from
-      Finset.sum_congr rfl fun r _ => by by_cases h : ℓ_ak = 0 <;> simp [h],
-    show (ℓ_ak : ℝ≥0) * (if ℓ_ak = 0 then (1 : ℝ≥0) else δ_neg) = (ℓ_ak : ℝ≥0) * δ_neg by
-      by_cases h : ℓ_ak = 0 <;> simp [h]]
   ring
 
 /-- Sub-Gaussian specialization of `succProbability_windowedAutomorphicTFHEPKPBSGame_le` (no
@@ -1510,7 +1513,7 @@ positivity guard on variance proxies). -/
 theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
     {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
     {Ω : Type*} [Fintype Ω] [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
-    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → 1 ≤ w)
+    (hm : p ≠ 1 → 1 ≤ m) (hw : p ≠ 1 → n ≠ 0 → 1 ≤ w)
     (b_g b_ak b_ks B_s B_pk B_u B_e' B_rgsw B_ak B_ks : ℕ)
     (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g))
     (hq_ak : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1527,9 +1530,9 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
     (hsubE1 : p ≠ 1 → ∀ i, HasSubgaussianMGF (fun x => (val x : ℝ)) (σE1 ^ 2) (μE1 i).toMeasure)
     (hsubBk : p ≠ 1 → ∀ k idx,
       HasSubgaussianMGF (fun x => (val x : ℝ)) (σBk ^ 2) (μBk k idx).toMeasure)
-    (hsubAk : p ≠ 1 → ℓ_ak ≠ 0 → ∀ r i,
+    (hsubAk : p ≠ 1 → n ≠ 0 → ∀ r i,
       HasSubgaussianMGF (fun x => (val x : ℝ)) (σAk ^ 2) (μAk r i).toMeasure)
-    (hsubNeg : p ≠ 1 → ℓ_ak ≠ 0 → ∀ i,
+    (hsubNeg : p ≠ 1 → n ≠ 0 → ∀ i,
       HasSubgaussianMGF (fun x => (val x : ℝ)) (σNeg ^ 2) (μNeg i).toMeasure)
     (hsubKs : p ≠ 1 → ∀ jr, HasSubgaussianMGF (fun x => (val x : ℝ)) (σKs ^ 2) (μKs jr).toMeasure)
     (f : ZMod (2 * 2 ^ m) → ZMod q) (hf : p ≠ 1 → IsNegacyclicLUT (2 ^ m) q f)
@@ -1592,10 +1595,10 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
       RLWE.toOuterMeasure_polyOfCoeffLaw_le μE1 val σE1 B_e' (hsubE1 h))
     (fun h => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
       bkErrLawOfCoeff_tail_subgaussian_le val μBk σBk B_rgsw (hsubBk h))
-    (fun h hℓ r => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
-      RLWE.toOuterMeasure_polyOfCoeffLaw_le (μAk r) val σAk B_ak (hsubAk h hℓ r))
-    (fun h hℓ => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
-      RLWE.toOuterMeasure_polyOfCoeffLaw_le μNeg val σNeg B_ak (hsubNeg h hℓ))
+    (fun h hn r => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
+      RLWE.toOuterMeasure_polyOfCoeffLaw_le (μAk r) val σAk B_ak (hsubAk h hn r))
+    (fun h hn => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
+      RLWE.toOuterMeasure_polyOfCoeffLaw_le μNeg val σNeg B_ak (hsubNeg h hn))
     (fun h => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
       kskErrLaw_tail_subgaussian_le val μKs σKs B_ks (hsubKs h))
 
@@ -1603,7 +1606,7 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
 noise equals `q / 2`, `kskErrLaw` is supported on `0`, `2 * 2 ^ m ∣ q`, and `outMsg ≠ -outMsg`. -/
 theorem succProbability_windowedAutomorphicTFHEPKPBSGame_eq_one
     {w m n q ℓ_g ℓ_ak ℓ_ks p : ℕ} [NeZero q] [NeZero p]
-    (hm : 1 ≤ m) (hw : 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak : ℕ) (hdq : 2 * 2 ^ m ∣ q)
+    (hm : 1 ≤ m) (hw : n ≠ 0 → 1 ≤ w) (b_g b_ak b_ks B_rgsw B_ak : ℕ) (hdq : 2 * 2 ^ m ∣ q)
     (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : n ≠ 0 → q ≤ 2 ^ (ℓ_ak * b_ak))
     (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (sInLaw : PMF (Fin n → ℤ))
@@ -1618,8 +1621,8 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_eq_one
       (e_pk * u + e₁ - e₀ * S).coeffs 0 = ((q / 2 : ℕ) : ℤ))
     (hbk_supp : ∀ err ∈ bkErrLaw.support,
       ∀ k j i, |(err.1 k j).coeffs i| ≤ B_rgsw ∧ |(err.2 k j).coeffs i| ≤ B_rgsw)
-    (hak_supp : ℓ_ak ≠ 0 → ∀ r, ∀ e ∈ (akErrLaw r).support, ∀ i, |e.coeffs i| ≤ (B_ak : ℤ))
-    (hneg_supp : ℓ_ak ≠ 0 → ∀ e ∈ akNegErrLaw.support, ∀ i, |e.coeffs i| ≤ (B_ak : ℤ))
+    (hak_supp : n ≠ 0 → ∀ r, ∀ e ∈ (akErrLaw r).support, ∀ i, |e.coeffs i| ≤ (B_ak : ℤ))
+    (hneg_supp : n ≠ 0 → ∀ e ∈ akNegErrLaw.support, ∀ i, |e.coeffs i| ≤ (B_ak : ℤ))
     (hksk0 : ∀ err ∈ kskErrLaw.support, ∀ j r, err j r = 0)
     (f : ZMod (2 * 2 ^ m) → ZMod q) (hf : IsNegacyclicLUT (2 ^ m) q f)
     (mSlot : ZMod (2 * 2 ^ m)) (outMsg : ZMod p)
@@ -1663,19 +1666,11 @@ theorem succProbability_windowedAutomorphicTFHEPKPBSGame_eq_one
       (negacyclicMonomial (s_in i : ZMod (2 * 2 ^ m)).val) (a₀ i) (a₁ i) (bkErr.1 i) (bkErr.2 i)
     obtain ⟨e_out, hph_out, hbd_out⟩ := windowedAutPBS_correct_nGuard hm hw b_g b_ak b_ks B_rgsw
       B_ak 0 hq_g hq_ak hq_ks (castPoly S) s_in ⟨bk, ak, akNeg⟩ (fun hn0 => by
-        have hℓ0 : ℓ_ak ≠ 0 := fun h => by
-          subst h
-          have := hq_ak hn0
-          have h2 : 2 ≤ q := le_trans (by
-            have := Nat.two_pow_pos m
-            omega) (Nat.le_of_dvd (NeZero.pos q) hdq)
-          norm_num at this
-          omega
         choose e_ak he_ak_eq he_ak_bd using fun r : Fin w =>
-          exists_isKSK_of_mem_support (akErrLaw r) _ _ (hak_supp hℓ0 r)
+          exists_isKSK_of_mem_support (akErrLaw r) _ _ (hak_supp hn0 r)
             ((Probability.PMF.mem_support_pi_iff _ _).mp hak r)
         obtain ⟨e_neg, he_neg_eq, he_neg_bd⟩ := exists_isKSK_of_mem_support akNegErrLaw _ _
-          (hneg_supp hℓ0) hakNeg
+          (hneg_supp hn0) hakNeg
         exact ⟨bkErr.1, bkErr.2, e_ak, e_neg,
           ⟨fun _ => isRGSW_rgswEncrypt _ _ _ _ _ _ _, he_ak_eq, he_neg_eq⟩,
           fun k j i => (hbk_supp bkErr hbkErr k j i).1,

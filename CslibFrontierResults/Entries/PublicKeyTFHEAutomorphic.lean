@@ -70,7 +70,8 @@ register_result "public-key-tfhe-automorphic" where
     tfhePKEncrypt_phase_and_noise_le with autPBS_correct and windowedAutPBS_correct (via the \
     n ≠ 0 → relaxation proved in this module) and ZMod.modulusSwitch_scale_add_val_eq \
     (for arbitrary integer LWE secrets s_in : Fin n → ℤ, with all non-structural \
-    premises guarded by p ≠ 1 →, and hq_g / hq_ak additionally guarded by n ≠ 0 → where unused). \
+    premises guarded by p ≠ 1 →, hq_g / hq_ak additionally guarded by n ≠ 0 →, and windowed \
+    hw / hwbk / he_ak / he_neg additionally guarded by n ≠ 0 → where unused). \
     The conditional IND-CPA theorems (for pre-extraction RLWE encryption \
     PublicKey.encryptWithAuxKey F) introduce no new named hardness assumption: they keep the \
     explicit circular/KDM ComputationallyIndistinguishable hypothesis (real evaluation keys paired \
@@ -79,10 +80,10 @@ register_result "public-key-tfhe-automorphic" where
     DecisionModuleLWEWith on the public key and rank-1 two-sample DecisionModuleLWEWith on \
     encryption. The public-key PBS decryption-error games share the sampled LWE key-switching key \
     between tfhePKEncrypt and autPBS / windowedAutPBS, proving eight-/nine-source tail union \
-    bounds (with ℓ_ak ≠ 0 → guards on windowed automorphism-key tails), unguarded-variance \
-    sub-Gaussian specializations, and exact = 1 half-modulus failure witnesses (for arbitrary \
-    integer LWE secrets s_in : Fin n → ℤ, with hq_g / hq_ak guarded by n ≠ 0 → and windowed \
-    automorphism-key support bounds guarded by ℓ_ak ≠ 0 →) when \
+    bounds, unguarded-variance sub-Gaussian specializations (with windowed hw / hak / hneg / \
+    hsubAk / hsubNeg guarded by p ≠ 1 → n ≠ 0 →), and exact = 1 half-modulus failure witnesses \
+    (for arbitrary integer LWE secrets s_in : Fin n → ℤ, with hq_g / hq_ak and windowed \
+    hw / hak_supp / hneg_supp guarded by n ≠ 0 →) when \
     2 * 2 ^ m ∣ q, outMsg ≠ -outMsg, public-key encryption noise equals q / 2, and kskErrLaw is \
     supported on 0. Does not formalize IND-CPA^D security, word-level public-key encryption, or \
     variance-based blind-rotation bounds."
