@@ -97,8 +97,10 @@ To compare review methods on the same examples, see
 
 Why might an approved PR still be waiting? Did a shared lemma simplify its callers?
 Follow the [investigation guide](../../.agents/skills/frontier-investigate/SKILL.md) yourself
-or ask an agent to use `$frontier-investigate`. The guide covers contributor histories and
-mathematical reuse. Keep case notes private and use counts to decide which cases to read.
+or ask an agent to use `$frontier-investigate`. To test a proposed change, try
+[replaying a CI decision](../../.agents/skills/frontier-investigate/references/replay.md)
+on the same files under two versions of the rules. Keep case notes private and use counts
+to decide which cases to read.
 
 To try the [timeline reader](../../.agents/skills/frontier-investigate/references/contributors.md)
 without an agent or a Lean build, start at the root of a trusted checkout with Python 3 and

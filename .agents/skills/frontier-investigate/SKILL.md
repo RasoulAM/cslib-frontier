@@ -1,6 +1,6 @@
 ---
 name: frontier-investigate
-description: Investigate patterns across CSLib Frontier contributions, reviews, CI runs or Lean modules. Use for questions about contributor experience, review effectiveness, maintenance, reuse and mathematical progress. Leave individual PR verdicts, queue operations and routine proof work to their usual workflows.
+description: Investigate patterns across CSLib Frontier contributions, reviews, CI runs or Lean modules. Use for contributor experience, review effectiveness, maintenance, reuse, mathematical progress or historical replay of a proposed or shipped change. Leave individual PR verdicts, queue operations and routine proof work to their usual workflows.
 ---
 
 # Investigate CSLib Frontier
@@ -17,6 +17,9 @@ contributors, claim work, review for admission, approve workflows or change the 
 
 ## Choose evidence that could change the answer
 
+- To assess a proposal or a change already in use, try a
+  [historical replay](references/replay.md) when both versions can see the same inputs.
+  Check separately what changed for contributors or mathematical clients.
 - For waiting, repeated work, retention, support or CI, read
   [contributor histories](references/contributors.md). It includes an optional
   [single-PR timeline reader](scripts/pr_trace.py).
