@@ -191,6 +191,16 @@ gh run list -R cslib-community/cslib-frontier -w lean_action_ci.yml --branch bum
   moves pins. Maintainers and agents working under their accounts can push repairs. Other
   contributors send Lean-only PRs into `bump/next` for a maintainer to read and merge.
   After a repair push, check the new SHA and dispatch any missing run as above.
+- A changed Mathlib simp rule can break proofs that never name the lemma. Look for related
+  failures in the latest [Mathlib tip canary](https://github.com/cslib-community/cslib-frontier/actions/workflows/mathlib-canary.yml)
+  run summary, even when the workflow is green. It can report a failed build or a timeout.
+  The “ci: mathlib tip canary” issue lists up to 20 modules. The summary and the
+  `Failing modules` section of the log list up to 500.
+  The canary tests Mathlib `master`, which can differ from the staging pin. Before editing,
+  reproduce the failures together on the staging pins with
+  `scripts/build.sh <targets> --wfail --iofail` in a staging worktree. On a contributor
+  branch, use [the isolated preview](../../scripts/cache/README.md#preview-an-upgrade)
+  with the same targets and check the revision it selected.
 - Aim to land a tested upgrade each week and promptly after a Lean release once tags are ready.
   Check early in the week. If blocked, keep repairing daily, check again within 48 hours
   and retry as soon as the blocker clears. Keep the queue open during repairs.
