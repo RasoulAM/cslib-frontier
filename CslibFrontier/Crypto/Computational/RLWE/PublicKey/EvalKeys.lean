@@ -64,6 +64,10 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.RLWE.PublicKey.formatKSKRes`: shared RLWE key-switching key residue-list
+  formatter reused across BFV/BGV and automorphic TFHE key generation.
+* `Cslib.Crypto.RLWE.PublicKey.flatToPolysEquiv`: equivalence decoding a flat length-`ℓ * d`
+  residue vector into `ℓ` degree-`d` negacyclic polynomials over `ZMod q`.
 * `Cslib.Crypto.RLWE.PublicKey.sampleUniformKSKRes`: shared approximate uniform key-switching key
   residue-list sampler reused across evaluation-key and collective key-generation modules.
 * `Cslib.Crypto.RLWE.PublicKey.bfvKeyGenWithRelin` (interface lemmas `eval_bfvKeyGenWithRelin`,
@@ -73,6 +77,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.PublicKey.formatKSKRes_eq_kskResidues`,
+  `Cslib.Crypto.RLWE.PublicKey.decode_flatToPolysEquiv`,
+  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_formatKSKRes`,
+  `Cslib.Crypto.RLWE.PublicKey.closeTo_sampleKSK_law`: residue-list semantics, slice decoding,
+  uniform polynomial-time realizability, and `1 / 2 ^ κ` closeness to `kskLaw`.
 * `Cslib.Crypto.RLWE.PublicKey.closeTo_sampleUniformKSKRes`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleUniformKSKRes`: statistical closeness and uniform
   strict PPT realizability of `sampleUniformKSKRes`.
@@ -146,13 +155,18 @@ private def formatUniformKSKRes (d ℓ : ℕ) (raw : List ℕ) : List (List ℕ 
   (List.range ℓ).map fun j =>
     ((raw.drop (2 * j * d)).take d, (raw.drop ((2 * j + 1) * d)).take d)
 
+/-- Format an `ℓ`-row RLWE key-switching key as `(mask, body)` residue-list pairs. -/
+@[expose] def formatKSKRes (d q η b ℓ : ℕ) (sRes payloadRes rawA : List ℕ)
+    (eList : List (List ℕ)) : List (List ℕ × List ℕ) :=
+  (List.range ℓ).map fun j =>
+    let a := padResidues d q ((rawA.drop (j * d)).take d)
+    (a, addResidues q (mulAddRes d q η a sRes (eList.getD j []))
+      (scaleResidues q (powMod q 2 (j * b)) (padResidues d q payloadRes)))
+
 private def formatKSK (d q η b ℓ : ℕ) (sRes payloadRes rawA : List ℕ)
     (eList : List (List ℕ)) : List Bool :=
-  encList encBits ((List.range ℓ).map fun j =>
-    let a := padResidues d q ((rawA.drop (j * d)).take d)
-    let body := addResidues q (mulAddRes d q η a sRes (eList.getD j []))
-      (scaleResidues q (powMod q 2 (j * b)) (padResidues d q payloadRes))
-    ctWord d q a body)
+  encList encBits ((formatKSKRes d q η b ℓ sRes payloadRes rawA eList).map
+    fun p => ctWord d q p.1 p.2)
 
 /-- Sample an approximate uniform key-switching key residue list, drawing `2 * ℓ * d` independent
 `κ + 2 * ℓ * d + q.size`-bit residues modulo `q`. -/
@@ -170,10 +184,24 @@ private noncomputable def sampleKSK (κ d q η b ℓ : ℕ) (sampleE : ProbComp 
   let eList ← OracleComp.replicate ℓ sampleE
   return formatKSK d q η b ℓ sRes payloadRes rawA eList
 
-private def flatToPolysEquiv (ℓ d q : ℕ) :
+/-- Equivalence decoding a flat `ℓ * d`-entry `ZMod q` vector into `ℓ` degree-`d` negacyclic
+polynomials in row-major order. -/
+def flatToPolysEquiv (ℓ d q : ℕ) :
     (Fin (ℓ * d) → ZMod q) ≃ (Fin ℓ → Negacyclic (ZMod q) d) :=
   (Equiv.arrowCongr finProdFinEquiv.symm (Equiv.refl _)).trans
     ((Equiv.curry _ _ _).trans (Equiv.arrowCongr (Equiv.refl _) Negacyclic.coeffsEquiv.symm))
+
+/-- Decoding each length-`d` slice of `List.ofFn (fun i => (v i).val)` recovers
+`flatToPolysEquiv`. -/
+theorem decode_flatToPolysEquiv {ℓ d q : ℕ} [NeZero q] (v : Fin (ℓ * d) → ZMod q) (j : Fin ℓ) :
+    decodePolyResidues d q (((List.ofFn fun i => (v i).val).drop (j.val * d)).take d) =
+      flatToPolysEquiv ℓ d q v j := by
+  rw [Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [j.isLt])]
+  ext i
+  simp only [decodePolyResidues, coeffs_ofCoeffs, List.getD_eq_getElem?_getD,
+    List.getElem?_ofFn, i.isLt, ↓reduceDIte, Option.getD_some, ZMod.natCast_zmod_val,
+    flatToPolysEquiv, Equiv.trans_apply, Equiv.arrowCongr_apply, Equiv.curry_apply]
+  exact congrArg v (Fin.ext (by simp [finProdFinEquiv, Nat.add_comm, Nat.mul_comm]))
 
 private def flatToPairsEquiv (ℓ d q : ℕ) :
     (Fin (2 * ℓ * d) → ZMod q) ≃ (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) :=
@@ -223,6 +251,24 @@ private theorem closeTo_sampleUniformKSK (κ d q ℓ : ℕ) [NeZero q] :
     refine congrArg (fun f => PMF.map f (uniformKSK d q ℓ)) (funext fun ksk => ?_)
     simp only [Function.comp_def, encodeKSK, List.map_ofFn, ctWord_eq]
 
+/-- `formatKSKRes` emits the canonical `(mask, body)` residue-list pairs of the corresponding
+`KeySwitchKey`. -/
+theorem formatKSKRes_eq_kskResidues {d q : ℕ} [NeZero q] (η b ℓ : ℕ)
+    (s payload rawA : List ℕ) (eList : List (List ℕ)) :
+    formatKSKRes d q η b ℓ s payload rawA eList =
+      List.ofFn fun j : Fin ℓ =>
+        let a := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+        let body := a * decodePolyResidues d q s + (2 ^ (j.val * b) : ZMod q) •
+          decodePolyResidues d q payload +
+          (η : ZMod q) • decodePolyResidues d q (eList.getD j.val [])
+        (polyResidues a.coeffs, polyResidues body.coeffs) := by
+  unfold formatKSKRes
+  refine List.ext_getElem (by simp) fun j hj _ => ?_
+  simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, padResidues_eq_polyResidues,
+    mulAddRes_eq, scaleResidues_polyResidues, powMod_of_ne_zero (NeZero.ne q), ZMod.natCast_mod,
+    addResidues_polyResidues, Nat.cast_pow, Nat.cast_ofNat]
+  exact Prod.ext rfl (congrArg polyResidues (congrArg Negacyclic.coeffs (add_right_comm ..)))
+
 private theorem formatKSK_eq_encodeKSK_list {d q : ℕ} [NeZero q] (η b ℓ : ℕ)
     (s payload rawA : List ℕ) (eList : List (List ℕ)) :
     formatKSK d q η b ℓ s payload rawA eList =
@@ -231,41 +277,67 @@ private theorem formatKSK_eq_encodeKSK_list {d q : ℕ} [NeZero q] (η b ℓ : �
         ⟨a, a * decodePolyResidues d q s + (2 ^ (j.val * b) : ZMod q) •
           decodePolyResidues d q payload +
           (η : ZMod q) • decodePolyResidues d q (eList.getD j.val [])⟩⟩ := by
-  unfold formatKSK encodeKSK
-  congr 1
-  refine List.ext_getElem (by simp) fun j hj _ => ?_
-  simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, padResidues_eq_polyResidues,
-    mulAddRes_eq, scaleResidues_polyResidues, powMod_of_ne_zero (NeZero.ne q), ZMod.natCast_mod,
-    addResidues_polyResidues, ← ctWord_eq]
-  refine congrArg (ctWord d q _) (congrArg polyResidues (funext fun i => ?_))
-  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, coeffs_add, coeffs_smul, Nat.cast_pow,
-    Nat.cast_ofNat]
-  ring
+  simp only [formatKSK, encodeKSK, formatKSKRes_eq_kskResidues, List.map_ofFn,
+    Function.comp_def, ← ctWord_eq]
 
-private theorem formatKSK_eq_encodeKSK {d q : ℕ} [NeZero q] (η b ℓ : ℕ) (s payload : List ℕ)
-    (v : Fin (ℓ * d) → ZMod q) (eList : List (List ℕ)) :
-    formatKSK d q η b ℓ s payload (List.ofFn fun i => (v i).val) eList =
-      encodeKSK (d := d) (q := q) (ℓ := ℓ) ⟨fun j =>
-        let a := flatToPolysEquiv ℓ d q v j
-        ⟨a, a * decodePolyResidues d q s + (2 ^ (j.val * b) : ZMod q) •
-          decodePolyResidues d q payload +
-          (eList.map fun x => (η : ZMod q) • decodePolyResidues d q x).getD j.val 0⟩⟩ := by
-  rw [formatKSK_eq_encodeKSK_list]
-  refine congrArg encodeKSK (congrArg KeySwitchKey.mk (funext fun j => ?_))
-  have hsl : decodePolyResidues d q
-      (((List.ofFn fun i => (v i).val).drop (j.val * d)).take d) =
-      flatToPolysEquiv ℓ d q v j := by
-    rw [Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [j.isLt])]
-    ext i
-    simp only [decodePolyResidues, coeffs_ofCoeffs, List.getD_eq_getElem?_getD,
-      List.getElem?_ofFn, i.isLt, ↓reduceDIte, Option.getD_some, ZMod.natCast_zmod_val,
-      flatToPolysEquiv, Equiv.trans_apply, Equiv.arrowCongr_apply, Equiv.curry_apply]
-    exact congrArg v (Fin.ext (by simp [finProdFinEquiv, Nat.add_comm, Nat.mul_comm]))
-  have he : (η : ZMod q) • decodePolyResidues d q (eList.getD j.val []) =
-      (eList.map fun x => (η : ZMod q) • decodePolyResidues d q x).getD j.val 0 := by
-    cases h : eList[j.val]? <;> simp [List.getD_eq_getElem?_getD, h, decodePolyResidues_nil]
-  dsimp only
-  rw [hsl, he]
+/-- Sampling `ℓ * d` approximate uniform mask residues (`κ + ℓ * d + q.size` bits) and `ℓ`
+independent error residue lists stays within statistical distance `1 / 2 ^ κ` of `kskLaw`. -/
+theorem closeTo_sampleKSK_law (κ d q η b ℓ : ℕ) [NeZero q] (sampleE : ProbComp (List ℕ))
+    (S payload : Negacyclic (ZMod q) d) :
+    CloseTo
+      ((ProbComp.eval (OracleComp.replicate (ℓ * d)
+          (ProbComp.sampleModNat (κ + ℓ * d + q.size) q))).bind fun rawA =>
+        (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map fun eL =>
+          KeySwitchKey.mk fun j : Fin ℓ =>
+            let a := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+            ⟨a, a * S + (2 ^ (j.val * b) : ZMod q) • payload +
+              (η : ZMod q) • decodePolyResidues d q (eL.getD j.val [])⟩)
+      (kskLaw ℓ b (((ProbComp.eval sampleE).map (decodePolyResidues d q)).map
+          ((η : ZMod q) • ·)) S payload)
+      (1 / 2 ^ κ) := by
+  let sc : List ℕ → Negacyclic (ZMod q) d := fun x => (η : ZMod q) • decodePolyResidues d q x
+  let eLaw := ((ProbComp.eval sampleE).map (decodePolyResidues d q)).map ((η : ZMod q) • ·)
+  let body (j : Fin ℓ) (a e : Negacyclic (ZMod q) d) :=
+    a * S + (2 ^ (j.val * b) : ZMod q) • payload + e
+  let mk (aP eP : Fin ℓ → Negacyclic (ZMod q) d) : KeySwitchKey d q ℓ :=
+    ⟨fun j => ⟨aP j, body j (aP j) (eP j)⟩⟩
+  have hrep : (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map (List.map sc) =
+      (PMF.pi fun _ : Fin ℓ => eLaw).map List.ofFn := by
+    rw [← ProbComp.eval_map, ← OracleComp.replicate_map, ProbComp.eval_replicate, ProbComp.eval_map]
+    simp only [eLaw, sc, PMF.map_comp, Function.comp_def]
+  have hinner (rawA : List ℕ) :
+      (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map (fun eL =>
+        KeySwitchKey.mk fun j : Fin ℓ =>
+          let a := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+          ⟨a, body j a (sc (eL.getD j.val []))⟩) =
+        (PMF.pi fun _ : Fin ℓ => eLaw).map
+          (mk fun j => decodePolyResidues d q ((rawA.drop (j.val * d)).take d)) := by
+    have hf : (fun eL : List (List ℕ) => KeySwitchKey.mk fun j : Fin ℓ =>
+          let a := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+          ⟨a, body j a (sc (eL.getD j.val []))⟩) =
+        (fun l : List (Negacyclic (ZMod q) d) =>
+          mk (fun j => decodePolyResidues d q ((rawA.drop (j.val * d)).take d))
+            fun j => l.getD j.val 0) ∘ List.map sc := funext fun eL =>
+      congrArg KeySwitchKey.mk (funext fun j => Ciphertext.ext rfl (by
+        cases h : eL[j.val]? <;>
+          simp [List.getD_eq_getElem?_getD, h, sc, decodePolyResidues_nil]))
+    rw [hf, ← PMF.map_comp, hrep, PMF.map_comp]
+    simp [Function.comp_def, List.getD_eq_getElem?_getD]
+  convert ((ProbComp.closeTo_replicate_sampleModNat_add_size (ℓ * d) κ q).symm).bind_left
+    (fun rawA => (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map fun eL =>
+      KeySwitchKey.mk fun j : Fin ℓ =>
+        let a := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+        ⟨a, body j a (sc (eL.getD j.val []))⟩) using 1
+  simp only [PMF.bind_map, Function.comp_def, hinner]
+  trans (PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)).bind fun aP =>
+    (PMF.pi fun _ : Fin ℓ => eLaw).map (mk aP)
+  · rw [kskLaw, ← Cslib.Probability.PMF.pi_uniformOfFintype]
+    have hpi := Cslib.Probability.PMF.pi_bind (fun _ : Fin ℓ =>
+      PMF.uniformOfFintype (Negacyclic (ZMod q) d)) (fun j a => eLaw.map fun e => (a, body j a e))
+    exact (congrArg (PMF.map _) hpi).trans (by
+      simp only [Cslib.Probability.PMF.pi_map, PMF.map_bind, PMF.map_comp, Function.comp_def, mk])
+  · relabel_uniform (flatToPolysEquiv ℓ d q)
+    simp_rw [decode_flatToPolysEquiv]
 
 private theorem closeTo_sampleKSK (κ d q η b ℓ : ℕ) [NeZero q] (sampleE : ProbComp (List ℕ))
     (s payload : List ℕ) :
@@ -274,41 +346,10 @@ private theorem closeTo_sampleKSK (κ d q η b ℓ : ℕ) [NeZero q] (sampleE : 
           ((η : ZMod q) • ·))
         (decodePolyResidues d q s) (decodePolyResidues d q payload)).map encodeKSK)
       (1 / 2 ^ κ) := by
-  let sc : List ℕ → Negacyclic (ZMod q) d := fun x => (η : ZMod q) • decodePolyResidues d q x
-  let eLaw := ((ProbComp.eval sampleE).map (decodePolyResidues d q)).map ((η : ZMod q) • ·)
-  let sP := decodePolyResidues d q s
-  let pP := decodePolyResidues d q payload
-  let body (j : Fin ℓ) (a e : Negacyclic (ZMod q) d) := a * sP + (2 ^ (j.val * b) : ZMod q) • pP + e
-  let mk (aP eP : Fin ℓ → Negacyclic (ZMod q) d) :=
-    encodeKSK (d := d) (q := q) (ℓ := ℓ) ⟨fun j => ⟨aP j, body j (aP j) (eP j)⟩⟩
-  have hrep : (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map (List.map sc) =
-      (PMF.pi fun _ : Fin ℓ => eLaw).map List.ofFn := by
-    rw [← ProbComp.eval_map, ← OracleComp.replicate_map, ProbComp.eval_replicate, ProbComp.eval_map]
-    simp only [eLaw, sc, PMF.map_comp, Function.comp_def]
-  convert ((ProbComp.closeTo_replicate_sampleModNat_add_size (ℓ * d) κ q).symm).bind_left
-    (fun rawA => (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map
-      (formatKSK d q η b ℓ s payload rawA)) using 1
-  · simp [sampleKSK, pmf_norm]
-  · simp only [PMF.bind_map, Function.comp_def]
-    have hinner (v : Fin (ℓ * d) → ZMod q) :
-        (ProbComp.eval (OracleComp.replicate ℓ sampleE)).map
-          (formatKSK d q η b ℓ s payload (List.ofFn fun i => (v i).val)) =
-          (PMF.pi fun _ : Fin ℓ => eLaw).map (mk (flatToPolysEquiv ℓ d q v)) := by
-      rw [show formatKSK d q η b ℓ s payload (List.ofFn fun i => (v i).val) =
-          (fun l : List (Negacyclic (ZMod q) d) =>
-            mk (flatToPolysEquiv ℓ d q v) fun j => l.getD j.val 0) ∘ List.map sc from
-          funext (formatKSK_eq_encodeKSK η b ℓ s payload v), ← PMF.map_comp, hrep, PMF.map_comp]
-      simp [Function.comp_def, List.getD_eq_getElem?_getD]
-    simp_rw [hinner]
-    trans (PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)).bind fun aP =>
-      (PMF.pi fun _ : Fin ℓ => eLaw).map (mk aP)
-    · rw [kskLaw, PMF.map_comp, ← Cslib.Probability.PMF.pi_uniformOfFintype]
-      have hpi := Cslib.Probability.PMF.pi_bind (fun _ : Fin ℓ =>
-        PMF.uniformOfFintype (Negacyclic (ZMod q) d)) (fun j a => eLaw.map fun e => (a, body j a e))
-      exact (congrArg (PMF.map _) hpi).trans (by
-        simp only [Cslib.Probability.PMF.pi_map, PMF.map_bind, PMF.map_comp, Function.comp_def, mk])
-    · rw [← Cslib.Probability.PMF.uniformOfFintype_map_equiv (flatToPolysEquiv ℓ d q), PMF.bind_map]
-      rfl
+  convert (closeTo_sampleKSK_law κ d q η b ℓ sampleE (decodePolyResidues d q s)
+    (decodePolyResidues d q payload)).map encodeKSK using 1
+  simp only [sampleKSK, pmf_norm, Function.comp_def, formatKSK_eq_encodeKSK_list]
+  rfl
 
 private theorem negacyclicMulResidues_sq {d q : ℕ} [NeZero q] (s : List ℕ) :
     decodePolyResidues d q (negacyclicMulResidues d q (padResidues d q s) (padResidues d q s)) =
@@ -351,6 +392,26 @@ noncomputable def bfvKeyGenWithRelin (F : Family) (b ℓ : ℕ → ℕ) (κ : �
   let pk ← Family.samplePKWord { F with η := fun _ => 1 } κ s
   return (encProd encBits encBits (rlk, pk), encList encNat s)
 
+/-- `formatKSKRes` is computable in uniform polynomial time with unary `d, ℓ` and binary
+`q, η, b`. -/
+theorem computableInPolyTime_formatKSKRes {α : Type} {enc : α ↪ List Bool}
+    {d q η b ℓ : α → ℕ} {s payload rawA : α → List ℕ} {eList : α → List (List ℕ)}
+    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
+    (hη : ComputableInPolyTime η enc encNat) (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encUnary)
+    (hs : ComputableInPolyTime s enc (encList encNat))
+    (hp : ComputableInPolyTime payload enc (encList encNat))
+    (hr : ComputableInPolyTime rawA enc (encList encNat))
+    (he : ComputableInPolyTime eList enc (encList (encList encNat))) :
+    ComputableInPolyTime
+      (fun x => formatKSKRes (d x) (q x) (η x) (b x) (ℓ x) (s x) (payload x) (rawA x) (eList x))
+      enc (encList (encProd (encList encNat) (encList encNat))) := by
+  have hpow : ∀ {β : Type} {eβ : β ↪ List Bool} {M e : β → ℕ},
+      ComputableInPolyTime M eβ encNat → ComputableInPolyTime e eβ encNat →
+      ComputableInPolyTime (fun x => powMod (M x) 2 (e x)) eβ encNat :=
+    fun hM he => computableInPolyTime_powMod hM (ComputableInPolyTime.const 2) he
+  realize_ppt [formatKSKRes, mulAddRes]
+
 private theorem computableInPolyTime_formatKSK {α : Type} {enc : α ↪ List Bool}
     {d q η b ℓ : α → ℕ} {s payload rawA : α → List ℕ} {eList : α → List (List ℕ)}
     (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
@@ -363,11 +424,8 @@ private theorem computableInPolyTime_formatKSK {α : Type} {enc : α ↪ List Bo
     ComputableInPolyTime
       (fun x => formatKSK (d x) (q x) (η x) (b x) (ℓ x) (s x) (payload x) (rawA x) (eList x))
       enc encBits := by
-  have hpow : ∀ {β : Type} {eβ : β ↪ List Bool} {M e : β → ℕ},
-      ComputableInPolyTime M eβ encNat → ComputableInPolyTime e eβ encNat →
-      ComputableInPolyTime (fun x => powMod (M x) 2 (e x)) eβ encNat :=
-    fun hM he => computableInPolyTime_powMod hM (ComputableInPolyTime.const 2) he
-  realize_ppt [formatKSK, ctWord, mulAddRes]
+  have _ := computableInPolyTime_formatKSKRes hd hq hη hb hℓ hs hp hr he
+  realize_ppt [formatKSK, ctWord]
 
 private theorem isPPTOn_sampleKSK {F : Family} {b ℓ : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)

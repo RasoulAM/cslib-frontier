@@ -9,6 +9,8 @@ module
 
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.Automorphic
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.WindowedAutomorphic
+import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.TFHEAutomorphic
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.PBSmanyLUTNoise
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.PublicFuncKSNoise
@@ -24,6 +26,7 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Concrete Witnesses for TFHE Blind Rotation and Programmable Bootstrapping
@@ -93,6 +96,12 @@ External-module tests and multi-premise non-vacuity witnesses for
     `extractBitsResidues` and `circuitBootstrapResidues`) and shared even-`q = 6` separation
     counterexamples backing `Odd q` across `extractBitStepResidues_eq`, `extractBitsResidues_eq`,
     `wopPBSResidues_eq`, and `wopPBSVerticalResidues_eq`.
+13. **Public-key automorphic and windowed-automorphic TFHE witnesses (`section
+    PublicKeyTFHEAutomorphicTests`)**: non-vacuous PPT parameter family (`m κ ≥ 2, n = w = 2`),
+    active deterministic `tfhePK_autPBS_decode_correct` and `tfhePK_windowedAutPBS_decode_correct`
+    witnesses (`m = 3, d = 8, n = w = 2, p = 4, q = 2 ^ 20`), Rademacher sub-Gaussian `< 1` and
+    half-modulus `= 1` witnesses for both PBS decryption-error games, and `p = 1, n = 0, m = 0,
+    w = 0, ℓ_ak = 0` boundaries.
 -/
 
 set_option linter.privateModule false
@@ -2347,3 +2356,469 @@ example :
     exact absurd this (by decide)
 
 end NativeWoPPBSWitnesses
+
+section PublicKeyTFHEAutomorphicTests
+
+open ProbabilityTheory Cslib.Crypto Cslib.Crypto.RLWE.CKKSAndTFHE Cslib.Crypto.RLWE.PublicKey
+  Cslib.Probability
+
+private noncomputable def witAutFamily : Family where
+  d κ := 2 ^ (Nat.size (κ + 1) + 1)
+  q κ := 288 * (2 ^ (Nat.size (κ + 1) + 1)) ^ 3 + 1
+  η _ := 1
+  sampleS κ := OracleComp.replicate (2 ^ (Nat.size (κ + 1) + 1)) (ProbComp.sampleModNat 1 2)
+  sampleEPk κ := OracleComp.replicate (2 ^ (Nat.size (κ + 1) + 1)) (ProbComp.sampleModNat 1 2)
+  sampleU κ := OracleComp.replicate (2 ^ (Nat.size (κ + 1) + 1)) (ProbComp.sampleModNat 1 2)
+  sampleE0 κ := OracleComp.replicate (2 ^ (Nat.size (κ + 1) + 1)) (ProbComp.sampleModNat 1 2)
+  sampleE1 κ := OracleComp.replicate (2 ^ (Nat.size (κ + 1) + 1)) (ProbComp.sampleModNat 1 2)
+
+private theorem witAut_deg_bounds (κ : ℕ) :
+    2 ≤ Nat.size (κ + 1) + 1 ∧ 2 ^ (Nat.size (κ + 1) + 1) ≤ 4 * (κ + 1) := by
+  have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
+  have hhalf : 2 ^ (Nat.size (κ + 1) - 1) ≤ κ + 1 :=
+    Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
+  refine ⟨by omega, ?_⟩
+  calc 2 ^ (Nat.size (κ + 1) + 1) = 4 * 2 ^ (Nat.size (κ + 1) - 1) := by
+        rw [show Nat.size (κ + 1) + 1 = (Nat.size (κ + 1) - 1) + 2 by omega, pow_add]
+        ring
+    _ ≤ 4 * (κ + 1) := Nat.mul_le_mul_left 4 hhalf
+
+private def witAutLUT : ZMod 16 → ZMod (2 ^ 20) :=
+  fun x => if x.val < 8 then ((2 ^ 18 : ℕ) : ZMod (2 ^ 20)) else -((2 ^ 18 : ℕ) : ZMod (2 ^ 20))
+
+private theorem witAutLUT_negacyclic : IsNegacyclicLUT 8 (2 ^ 20) witAutLUT := by
+  intro x
+  fin_cases x <;> decide
+
+private theorem witAutLUT_flat (B_s B_pk B_u B_e' B_ks w_s : ℕ) (hw : w_s ≤ 2)
+    (hpk : 2 * (8 : ℚ) / (2 ^ 20 : ℚ) *
+      (tfhePKNoiseBound 8 B_s B_pk B_u B_e' 1 20 B_ks : ℚ) ≤ 1 / 2)
+    (δ : ℤ) (hδ : |(δ : ℚ)| ≤
+      (2 * (8 : ℚ) / (2 ^ 20 : ℚ) * (tfhePKNoiseBound 8 B_s B_pk B_u B_e' 1 20 B_ks : ℚ) +
+        ((4 : ZMod 16).val : ℚ) * (((2 ^ 20) % (2 * 8) : ℕ) : ℚ) / (2 ^ 20 : ℚ)) +
+      (1 / 2 + (w_s : ℚ))) : witAutLUT ((4 : ZMod 16) + (δ : ZMod 16)) = witAutLUT 4 := by
+  have hmod : (2 ^ 20) % (2 * 8) = 0 := by norm_num
+  rw [hmod, Nat.cast_zero, mul_zero, zero_div, add_zero] at hδ
+  have hwq : (w_s : ℚ) ≤ 2 := by exact_mod_cast hw
+  have hδ3 : |δ| ≤ 3 := by
+    have : (|δ| : ℚ) ≤ 3 := by simpa only [Int.cast_abs] using hδ.trans (by linarith)
+    exact_mod_cast this
+  obtain ⟨hlo, hhi⟩ := abs_le.mp hδ3
+  have : (4 + δ : ℤ) = 1 ∨ 4 + δ = 2 ∨ 4 + δ = 3 ∨ 4 + δ = 4 ∨
+      4 + δ = 5 ∨ 4 + δ = 6 ∨ 4 + δ = 7 := by omega
+  rcases this with h | h | h | h | h | h | h <;> (
+    rw [show ((4 : ZMod 16) + (δ : ZMod 16)) = ((4 + δ : ℤ) : ZMod 16) by
+        push_cast
+        rfl, h]
+    decide)
+
+private def witAutUnit : Negacyclic ℤ 8 :=
+  Negacyclic.ofCoeffs (Function.update 0 0 1)
+
+private theorem witAutUnit_ne_zero : witAutUnit ≠ 0 := by
+  intro h
+  have := congrArg (fun p : Negacyclic ℤ 8 => p.coeffs 0) h
+  simp [witAutUnit] at this
+
+private theorem witAutUnit_abs_le (B : ℕ) (hB : 1 ≤ B) (i : Fin 8) :
+    |witAutUnit.coeffs i| ≤ (B : ℤ) := by
+  fin_cases i
+  · simp [witAutUnit]
+    omega
+  all_goals simp [witAutUnit]
+
+private theorem witAut_subg_lt_one (coeff : ℝ) (hc0 : 0 ≤ coeff) (hc : coeff ≤ 1320) :
+    let t := Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))
+    coeff * (2 * t) < 1 := by
+  intro t
+  have hexp : t ≤ (1 / 2 : ℝ) ^ 18 := Real.exp_le_half_pow 18 (by norm_num)
+  have ht0 : 0 ≤ t := (Real.exp_pos _).le
+  calc coeff * (2 * t) ≤ 1320 * (2 * (1 / 2 : ℝ) ^ 18) := by nlinarith
+    _ < 1 := by norm_num
+
+private def witAutSIn : Fin 2 → ℤ := ![1, -1]
+
+private theorem witAutSIn_sum_abs : ∑ i : Fin 2, |(witAutSIn i : ℚ)| = 2 := by
+  norm_num [Fin.sum_univ_two, witAutSIn]
+
+private abbrev witAutA : Negacyclic (ZMod (2 ^ 20)) 8 := castPoly witAutUnit
+
+private noncomputable def witAutKSK : LWEKeySwitchKey 8 2 (2 ^ 20) 20 := ⟨fun j r =>
+  lweEncrypt (fun i => (witAutSIn i : ZMod (2 ^ 20))) (fun _ => (1 : ZMod (2 ^ 20)))
+    (2 ^ (r.val * 1) * (castPoly witAutUnit).coeffs j + 1)⟩
+
+private def witAutAKN : KeySwitchKey 8 (2 ^ 20) 20 :=
+  kskEncrypt 1 witAutA (galoisAutomorph 15 (odd_two_mul_two_pow_sub_one 3) witAutA)
+    (fun _ => witAutA) (fun _ => witAutUnit)
+
+private noncomputable def witAutABK : AutBootKey 3 (2 ^ 20) 20 20 2 :=
+  ⟨fun i => rgswEncrypt 1 witAutA (negacyclicMonomial (witAutSIn i : ZMod 16).val)
+    (fun _ => witAutA) (fun _ => witAutA) (fun _ => witAutUnit) (fun _ => witAutUnit),
+   kskEncrypt 1 witAutA (galoisAutomorph 5 odd_five witAutA) (fun _ => witAutA)
+    (fun _ => witAutUnit), witAutAKN⟩
+
+private noncomputable def witAutWBK : WindowedAutBootKey 2 3 (2 ^ 20) 20 20 2 :=
+  ⟨witAutABK.bk, fun r => kskEncrypt 1 witAutA
+    (galoisAutomorph (5 ^ (r.val + 1)) odd_five.pow witAutA) (fun _ => witAutA)
+    (fun _ => witAutUnit), witAutAKN⟩
+
+private theorem witAut_hd_hq :
+    ComputableInPolyTime witAutFamily.d encUnary encUnary ∧
+    ComputableInPolyTime witAutFamily.q encUnary encNat := by
+  have hsize : ComputableInPolyTime (fun κ : ℕ => Nat.size (κ + 1)) encUnary encUnary :=
+    ComputableInPolyTime.binary_size.comp
+      (ComputableInPolyTime.unary_to_binary.comp (by realize_ppt))
+  have hm_u : ComputableInPolyTime (fun κ : ℕ => Nat.size (κ + 1) + 1) encUnary encUnary :=
+    ComputableInPolyTime.unary_add' hsize (by realize_ppt)
+  have hd_bin : ComputableInPolyTime witAutFamily.d encUnary encNat :=
+    ComputableInPolyTime.binary_two_pow.comp hm_u
+  have hd : ComputableInPolyTime witAutFamily.d encUnary encUnary :=
+    (ComputableInPolyTime.binary_min_unary'
+      (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 4 * (κ + 1)) encUnary encUnary)
+      hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (witAut_deg_bounds κ).2).symm
+  have hd3 : ComputableInPolyTime (fun κ => witAutFamily.d κ ^ 3) encUnary encNat :=
+    (ComputableInPolyTime.binary_mul' hd_bin
+      (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
+      fun κ => congrArg encNat (by ring)
+  exact ⟨hd, ComputableInPolyTime.binary_add'
+    (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288) hd3)
+    (ComputableInPolyTime.const 1)⟩
+
+-- Non-vacuous PPT parameter family (`m κ ≥ 2, d κ ≥ 4, n = w = 2, q κ = 288 * d κ ^ 3 + 1`).
+example :
+    let F := witAutFamily
+    let ℓ : ℕ → ℕ := fun κ => (F.q κ).size
+    let b : ℕ → ℕ := fun _ => 1
+    let sSIn : ℕ → ProbComp (List ℤ) :=
+      fun _ => OracleComp.replicate 2 ((ProbComp.sampleModNat 1 2).map fun b => (b : ℤ) + (-1))
+    let sBkErr : ℕ → ProbComp (List (List ℕ) × List (List ℕ)) := fun κ =>
+      (OracleComp.replicate (2 * ℓ κ)
+        (OracleComp.replicate (F.d κ) (ProbComp.sampleModNat 1 2))).map fun a => (a, a)
+    let sAkPair : ℕ → ProbComp (List (List ℕ) × List (List ℕ)) := fun κ =>
+      (OracleComp.replicate (ℓ κ)
+        (OracleComp.replicate (F.d κ) (ProbComp.sampleModNat 1 2))).map fun a => (a, a)
+    let sKsk : ℕ → ProbComp (List ℕ) :=
+      fun κ => OracleComp.replicate (F.d κ * ℓ κ) (ProbComp.sampleModNat 1 2)
+    (∀ κ, 2 ≤ Nat.size (κ + 1) + 1 ∧ F.d κ = 2 ^ (Nat.size (κ + 1) + 1)) ∧
+    IsPPTOn encUnary (encProd encBits encBits)
+      (automorphicTFHEKeyGenWithEvalKeys F (fun _ => 2) ℓ ℓ ℓ b b b sSIn sBkErr sAkPair sKsk) ∧
+    IsPPTOn encUnary (encProd encBits encBits)
+      (windowedAutomorphicTFHEKeyGenWithEvalKeys F (fun _ => 2) (fun _ => 2) ℓ ℓ ℓ b b b
+        sSIn sBkErr F.sampleS F.sampleS sKsk) := by
+  intro F ℓ b sSIn sBkErr sAkPair sKsk
+  obtain ⟨hd, hq⟩ := witAut_hd_hq
+  have hℓ : ComputableInPolyTime ℓ encUnary encUnary := ComputableInPolyTime.binary_size.comp hq
+  have h2 : ComputableInPolyTime (fun _ : ℕ => 2) encUnary encUnary := by realize_ppt
+  have hb : ComputableInPolyTime b encUnary encNat := ComputableInPolyTime.const 1
+  have hbit : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
+    isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
+  have hs : IsPPTOn encUnary (encList encNat) F.sampleS := hbit.replicate hd
+  have hsIn : IsPPTOn encUnary (encList encIntBin) sSIn :=
+    (hbit.map (ComputableInPolyTime.intBin_add' ComputableInPolyTime.intBin_natCast
+      (ComputableInPolyTime.const (-1 : ℤ)))).replicate h2
+  have hdup {α : Type} (e : α ↪ List Bool) :
+      ComputableInPolyTime (fun x => (x, x)) e (encProd e e) :=
+    (ComputableInPolyTime.of_eq fun _ => rfl).prod (.of_eq fun _ => rfl)
+  have hBkErr : IsPPTOn encUnary encBkErrResidues sBkErr :=
+    ((hbit.replicate hd).replicate (ComputableInPolyTime.unary_mul' h2 hℓ)).map (hdup _)
+  have hAkPair : IsPPTOn encUnary encBkErrResidues sAkPair :=
+    ((hbit.replicate hd).replicate hℓ).map (hdup _)
+  have hKsk : IsPPTOn encUnary (encList encNat) sKsk :=
+    hbit.replicate (ComputableInPolyTime.unary_mul' hd hℓ)
+  have h1 := isPPTOn_automorphicTFHEKeyGenWithEvalKeys hd hq h2 hℓ hℓ hℓ hb hb hb hs hs hsIn
+    hBkErr hAkPair hKsk
+  have h2p := isPPTOn_windowedAutomorphicTFHEKeyGenWithEvalKeys hd hq h2 h2 hℓ hℓ hℓ hb hb hb hs hs
+    hsIn hBkErr hs hs hKsk
+  exact ⟨fun κ => ⟨(witAut_deg_bounds κ).1, rfl⟩, h1, h2p⟩
+
+-- Active deterministic witnesses for `tfhePK_autPBS_decode_correct` and
+-- `tfhePK_windowedAutPBS_decode_correct` (`m = 3, d = 8, n = w = 2, p = 4, q = 2 ^ 20, B = 1`).
+private theorem witAut_det_hksk :
+    IsLWEKeySwitchKey 1 (fun i => (witAutSIn i : ZMod (2 ^ 20))) witAutA.coeffs witAutKSK
+      (fun _ _ => 1) :=
+  fun _ _ => by simp [witAutKSK, witAutA, phase_lweEncrypt]
+
+private theorem witAut_det_habk :
+    IsAutBootKey 1 1 (castPoly witAutUnit) witAutSIn witAutABK
+      (fun _ _ => witAutUnit) (fun _ _ => witAutUnit) (fun _ => witAutUnit)
+      (fun _ => witAutUnit) :=
+  ⟨fun _ => by
+      dsimp only [witAutABK]
+      exact isRGSW_rgswEncrypt 1 _ _ _ _ _ _,
+    isKSK_kskEncrypt _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _⟩
+
+private theorem witAut_det_hwbk :
+    IsWindowedAutBootKey 1 1 (castPoly witAutUnit) witAutSIn
+      witAutWBK (fun _ _ => witAutUnit) (fun _ _ => witAutUnit) (fun _ _ => witAutUnit)
+      (fun _ => witAutUnit) :=
+  ⟨witAut_det_habk.1, fun _ => isKSK_kskEncrypt _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _⟩
+
+private theorem witAutLUT_at_four :
+    witAutLUT 4 = ((((1 : ZMod 4).val : ℤ) * ((2 ^ 20 / 4 : ℕ) : ℤ) : ℤ) : ZMod (2 ^ 20)) := by
+  have hv : (4 : ZMod 16).val = 4 := by decide
+  have h1 : (1 : ZMod 4).val = 1 := by decide
+  simp [witAutLUT, hv, h1]
+
+private theorem witAutLUT_ne : witAutLUT 4 ≠ witAutLUT 12 := by
+  have h4 : (4 : ZMod 16).val = 4 := by decide
+  have h12 : (12 : ZMod 16).val = 12 := by decide
+  intro h
+  simp only [witAutLUT, h4, h12, show (4 : ℕ) < 8 by norm_num, show ¬ (12 : ℕ) < 8 by norm_num,
+    ↓reduceIte] at h
+  have h0 : ((2 ^ 18 + 2 ^ 18 : ℕ) : ZMod (2 ^ 20)) = 0 := by
+    simpa only [Nat.cast_add] using eq_neg_iff_add_eq_zero.mp h
+  have hdv : 2 ^ 20 ∣ 2 ^ 18 + 2 ^ 18 := (ZMod.natCast_eq_zero_iff _ _).mp h0
+  norm_num at hdv
+
+example :
+    witAutUnit ≠ 0 ∧ witAutLUT 4 ≠ witAutLUT 12 ∧
+    ZMod.modulusSwitch 4 ((autPBS 1 1 1 witAutABK witAutKSK witAutLUT
+      (tfhePKEncrypt 1 16 (keyGenDet 1 witAutA witAutA witAutA) witAutKSK
+        witAutA witAutA witAutA 4)).phase (fun i => (witAutSIn i : ZMod (2 ^ 20)))) = 1 := by
+  have hflat : ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ (2 * (2 ^ 3 : ℚ) / (2 ^ 20 : ℚ) * (tfhePKNoiseBound (2 ^ 3) 1 1 1 1 1 20 1 : ℚ) +
+        ((4 : ZMod (2 * 2 ^ 3)).val : ℚ) * (((2 ^ 20) % (2 * 2 ^ 3) : ℕ) : ℚ) / (2 ^ 20 : ℚ)) +
+        (1 / 2 + ∑ i : Fin 2, |(witAutSIn i : ℚ)|) →
+      witAutLUT (4 + (δ : ZMod (2 * 2 ^ 3))) = witAutLUT 4 := fun δ hδ =>
+    witAutLUT_flat 1 1 1 1 1 2 le_rfl (by norm_num [tfhePKNoiseBound, pkNoiseBound]) δ
+      (by rwa [witAutSIn_sum_abs] at hδ)
+  have hAut := tfhePK_autPBS_decode_correct
+    (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
+    (fun _ => by norm_num) 1 1 1 1 1 1 1 1 1 1
+    (fun _ _ => by norm_num) (fun _ => by norm_num) (fun _ => by norm_num)
+    witAutUnit witAutUnit witAutUnit witAutUnit witAutUnit witAutA witAutSIn witAutABK
+    (fun _ _ => witAutUnit) (fun _ _ => witAutUnit) (fun _ => witAutUnit) (fun _ => witAutUnit)
+    (fun _ => witAut_det_habk) (fun _ _ _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ _ _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ _ => witAutUnit_abs_le 1 le_rfl) witAutKSK (fun _ _ => 1) (fun _ => witAut_det_hksk)
+    (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ _ => by norm_num)
+    witAutLUT (fun _ => witAutLUT_negacyclic) 4 1 (fun _ => witAutLUT_at_four)
+    (fun _ => hflat) (fun _ => by norm_num [autPBSNoiseBound, autBRNoiseBound])
+  exact ⟨witAutUnit_ne_zero, witAutLUT_ne, hAut⟩
+
+example :
+    ZMod.modulusSwitch 4 ((windowedAutPBS 1 1 1 witAutWBK witAutKSK witAutLUT
+      (tfhePKEncrypt 1 16 (keyGenDet 1 witAutA witAutA witAutA) witAutKSK
+        witAutA witAutA witAutA 4)).phase (fun i => (witAutSIn i : ZMod (2 ^ 20)))) = 1 := by
+  have hflat : ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ (2 * (2 ^ 3 : ℚ) / (2 ^ 20 : ℚ) * (tfhePKNoiseBound (2 ^ 3) 1 1 1 1 1 20 1 : ℚ) +
+        ((4 : ZMod (2 * 2 ^ 3)).val : ℚ) * (((2 ^ 20) % (2 * 2 ^ 3) : ℕ) : ℚ) / (2 ^ 20 : ℚ)) +
+        (1 / 2 + ∑ i : Fin 2, |(witAutSIn i : ℚ)|) →
+      witAutLUT (4 + (δ : ZMod (2 * 2 ^ 3))) = witAutLUT 4 := fun δ hδ =>
+    witAutLUT_flat 1 1 1 1 1 2 le_rfl (by norm_num [tfhePKNoiseBound, pkNoiseBound]) δ
+      (by rwa [witAutSIn_sum_abs] at hδ)
+  exact tfhePK_windowedAutPBS_decode_correct
+    (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
+    (fun _ => by norm_num) (fun _ => by norm_num)
+    1 1 1 1 1 1 1 1 1 1 (fun _ _ => by norm_num) (fun _ => by norm_num) (fun _ => by norm_num)
+    witAutUnit witAutUnit witAutUnit witAutUnit witAutUnit witAutA witAutSIn witAutWBK
+    (fun _ _ => witAutUnit) (fun _ _ => witAutUnit) (fun _ _ => witAutUnit)
+    (fun _ => witAutUnit) (fun _ => witAut_det_hwbk) (fun _ _ _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ _ _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ _ => witAutUnit_abs_le 1 le_rfl) witAutKSK (fun _ _ => 1) (fun _ => witAut_det_hksk)
+    (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ => witAutUnit_abs_le 1 le_rfl)
+    (fun _ => witAutUnit_abs_le 1 le_rfl) (fun _ _ _ => by norm_num)
+    witAutLUT (fun _ => witAutLUT_negacyclic) 4 1 (fun _ => witAutLUT_at_four) (fun _ => hflat)
+    (fun _ => by
+      norm_num [windowedAutPBSNoiseBound, windowedAutBRNoiseBound, windowedAutMaxSteps])
+
+-- Passing (`< 1`) Rademacher sub-Gaussian game witnesses for both PK PBS games.
+example :
+    let coin : PMF Bool := PMF.uniformOfFintype Bool
+    let polyLaw : PMF (Negacyclic ℤ 8) :=
+      (Probability.PMF.pi fun _ : Fin 8 => coin).map fun ω =>
+        Negacyclic.ofCoeffs fun i => rademacherVal (ω i)
+    let bkLaw := bkErrLawOfCoeff (d := 8) (n := 2) (ℓ := 20) rademacherVal (fun _ _ => coin)
+    let akLaw : PMF ((Fin 20 → Negacyclic ℤ 8) × (Fin 20 → Negacyclic ℤ 8)) :=
+      (Probability.PMF.pi fun _ : RGSWCoeffIdx 8 20 => coin).map fun ω =>
+        (rgswErrPoly₀ rademacherVal ω, rgswErrPoly₁ rademacherVal ω)
+    let ksLaw : PMF (Fin 8 → Fin 20 → ℤ) :=
+      (Probability.PMF.pi fun _ : Fin 8 × Fin 20 => coin).map fun ω j r => rademacherVal (ω (j, r))
+    (automorphicTFHEPKPBSGame (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20)
+      (ℓ_ks := 20) (p := 4) 1 1 1 (PMF.pure witAutSIn) polyLaw polyLaw polyLaw polyLaw polyLaw
+      bkLaw akLaw ksLaw witAutLUT 4 1).succProbability < 1 ∧
+    (windowedAutomorphicTFHEPKPBSGame (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20)
+      (ℓ_ks := 20) (p := 4) 20 1 1 1 (PMF.pure witAutSIn) polyLaw polyLaw polyLaw polyLaw polyLaw
+      bkLaw (fun _ => polyLaw) polyLaw ksLaw witAutLUT 4 1).succProbability < 1 := by
+  intro coin polyLaw bkLaw akLaw ksLaw
+  have hflat : ∀ _ : (4 : ℕ) ≠ 1, ∀ s_in ∈ (PMF.pure witAutSIn).support, ∀ δ : ℤ,
+      |(δ : ℚ)| ≤
+        (2 * (2 ^ 3 : ℚ) / (2 ^ 20 : ℚ) * (tfhePKNoiseBound (2 ^ 3) 5 5 5 5 1 20 5 : ℚ) +
+          ((4 : ZMod (2 * 2 ^ 3)).val : ℚ) * (((2 ^ 20) % (2 * 2 ^ 3) : ℕ) : ℚ) / (2 ^ 20 : ℚ)) +
+        (1 / 2 + ∑ i : Fin 2, |(s_in i : ℚ)|) →
+      witAutLUT (4 + (δ : ZMod (2 * 2 ^ 3))) = witAutLUT 4 :=
+    fun _ s_in hs_in δ hδ =>
+      witAutLUT_flat 5 5 5 5 5 2 le_rfl (by norm_num [tfhePKNoiseBound, pkNoiseBound]) δ (by
+        rw [(PMF.mem_support_pure_iff _ _).mp hs_in, witAutSIn_sum_abs] at hδ
+        exact hδ)
+  have hAut := succProbability_automorphicTFHEPKPBSGame_le_of_subgaussian
+    (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
+    (fun _ => by norm_num) 1 1 1 5 5 5 5 5 5 5 (fun _ _ => by norm_num) (fun _ => by norm_num)
+    (fun _ => by norm_num) (PMF.pure witAutSIn) rademacherVal (fun _ => coin) (fun _ => coin)
+    (fun _ => coin) (fun _ => coin) (fun _ => coin) (fun _ _ => coin) (fun _ => coin)
+    (fun _ => coin) 1 1 1 1 1 1 1 1 (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
+    (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
+    (fun _ _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
+    witAutLUT (fun _ => witAutLUT_negacyclic) 4 1 (fun _ => by decide) hflat
+    (fun _ => by norm_num [autPBSNoiseBound, autBRNoiseBound, windowedAutPBSNoiseBound,
+      windowedAutBRNoiseBound, windowedAutMaxSteps])
+  have hWin := succProbability_windowedAutomorphicTFHEPKPBSGame_le_of_subgaussian
+    (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
+    (fun _ => by norm_num) (fun _ => by norm_num) 1 1 1 5 5 5 5 5 5 5 (fun _ _ => by norm_num)
+    (fun _ _ => by norm_num) (fun _ => by norm_num) (PMF.pure witAutSIn) rademacherVal
+    (fun _ => coin) (fun _ => coin) (fun _ => coin) (fun _ => coin) (fun _ => coin)
+    (fun _ _ => coin) (fun _ _ => coin) (fun _ => coin) (fun _ => coin) 1 1 1 1 1 1 1 1 1
+    (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
+    (fun _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub) (fun _ _ _ => witRadix_hsub)
+    (fun _ _ _ _ => witRadix_hsub) (fun _ _ _ => witRadix_hsub) (fun _ _ => witRadix_hsub)
+    witAutLUT (fun _ => witAutLUT_negacyclic) 4 1 (fun _ => by decide) hflat
+    (fun _ => by norm_num [autPBSNoiseBound, autBRNoiseBound, windowedAutPBSNoiseBound,
+      windowedAutBRNoiseBound, windowedAutMaxSteps])
+  refine ⟨hAut.trans_lt ?_, hWin.trans_lt ?_⟩ <;> (
+    rw [← NNReal.coe_lt_coe]
+    have ht : (0 : ℝ) ≤ Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) :=
+      (Real.exp_pos _).le
+    push_cast
+    repeat rw [Real.coe_toNNReal _ (by positivity)]
+    first
+    | linarith [witAut_subg_lt_one 1160 (by norm_num) (by norm_num)]
+    | linarith [witAut_subg_lt_one 1320 (by norm_num) (by norm_num)])
+
+-- Exact `= 1` half-modulus failure witnesses for both PK PBS games.
+private def witAutEHalf : Negacyclic ℤ 8 :=
+  Negacyclic.ofCoeffs (Function.update 0 0 ((2 ^ 20) / 2 : ℕ))
+
+example :
+    (automorphicTFHEPKPBSGame (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20)
+      (ℓ_ks := 20) (p := 4) 1 1 1 (PMF.pure witAutSIn) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+      (PMF.pure 0) (PMF.pure witAutEHalf) (PMF.pure (fun _ _ => witAutUnit, fun _ _ => witAutUnit))
+      (PMF.pure (fun _ => witAutUnit, fun _ => witAutUnit)) (PMF.pure 0)
+      witAutLUT 4 1).succProbability = 1 ∧
+    (windowedAutomorphicTFHEPKPBSGame (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20)
+      (ℓ_ks := 20) (p := 4) 20 1 1 1 (PMF.pure witAutSIn) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+      (PMF.pure 0) (PMF.pure witAutEHalf) (PMF.pure (fun _ _ => witAutUnit, fun _ _ => witAutUnit))
+      (fun _ => PMF.pure witAutUnit) (PMF.pure witAutUnit) (PMF.pure 0)
+      witAutLUT 4 1).succProbability = 1 := by
+  have htol : ∀ s_in ∈ (PMF.pure witAutSIn).support, ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ 1 / 2 + ∑ i : Fin 2, |(s_in i : ℚ)| →
+      witAutLUT (4 + (δ : ZMod 16)) = witAutLUT 4 := fun s_in hs_in δ hδ =>
+    witAutLUT_flat 0 0 0 0 0 2 le_rfl (by norm_num [tfhePKNoiseBound, pkNoiseBound]) δ (by
+      rw [(PMF.mem_support_pure_iff _ _).mp hs_in, witAutSIn_sum_abs] at hδ
+      simpa [tfhePKNoiseBound, pkNoiseBound] using hδ)
+  have he1 : ∀ S ∈ (PMF.pure (0 : Negacyclic ℤ 8)).support,
+      ∀ e_pk ∈ (PMF.pure (0 : Negacyclic ℤ 8)).support,
+      ∀ u ∈ (PMF.pure (0 : Negacyclic ℤ 8)).support,
+      ∀ e₀ ∈ (PMF.pure (0 : Negacyclic ℤ 8)).support,
+      ∀ e₁ ∈ (PMF.pure witAutEHalf).support,
+      (e_pk * u + e₁ - e₀ * S).coeffs 0 = (((2 ^ 20) / 2 : ℕ) : ℤ) := by
+    intro S hS e_pk hpk u hu e₀ h0 e₁ h1
+    rw [(PMF.mem_support_pure_iff _ _).mp hS, (PMF.mem_support_pure_iff _ _).mp hpk,
+      (PMF.mem_support_pure_iff _ _).mp hu, (PMF.mem_support_pure_iff _ _).mp h0,
+      (PMF.mem_support_pure_iff _ _).mp h1]
+    simp [witAutEHalf]
+  have hAut := succProbability_automorphicTFHEPKPBSGame_eq_one
+    (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
+    (by norm_num) 1 1 1 1 1 (by norm_num) (fun _ => by norm_num) (by norm_num) (by norm_num)
+    (PMF.pure witAutSIn) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure witAutEHalf)
+    (PMF.pure (fun _ _ => witAutUnit, fun _ _ => witAutUnit))
+    (PMF.pure (fun _ => witAutUnit, fun _ => witAutUnit)) (PMF.pure 0) he1
+    (fun _ h _ _ i => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      exact ⟨witAutUnit_abs_le 1 le_rfl i, witAutUnit_abs_le 1 le_rfl i⟩)
+    (fun _ h _ i => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      exact ⟨witAutUnit_abs_le 1 le_rfl i, witAutUnit_abs_le 1 le_rfl i⟩)
+    (fun _ h _ _ => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      rfl)
+    witAutLUT witAutLUT_negacyclic 4 1 (by decide) (by decide)
+    (by norm_num [autPBSNoiseBound, autBRNoiseBound]) htol
+  have hWin := succProbability_windowedAutomorphicTFHEPKPBSGame_eq_one
+    (w := 2) (m := 3) (n := 2) (q := 2 ^ 20) (ℓ_g := 20) (ℓ_ak := 20) (ℓ_ks := 20) (p := 4)
+    (by norm_num) (by norm_num) 1 1 1 1 1 (by norm_num) (fun _ => by norm_num)
+    (fun _ => by norm_num) (by norm_num)
+    (PMF.pure witAutSIn) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure witAutEHalf)
+    (PMF.pure (fun _ _ => witAutUnit, fun _ _ => witAutUnit))
+    (fun _ => PMF.pure witAutUnit) (PMF.pure witAutUnit) (PMF.pure 0) he1
+    (fun _ h _ _ i => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      exact ⟨witAutUnit_abs_le 1 le_rfl i, witAutUnit_abs_le 1 le_rfl i⟩)
+    (fun _ _ _ h i => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      exact witAutUnit_abs_le 1 le_rfl i)
+    (fun _ _ h i => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      exact witAutUnit_abs_le 1 le_rfl i)
+    (fun _ h _ _ => by
+      rw [(PMF.mem_support_pure_iff _ _).mp h]
+      rfl)
+    witAutLUT witAutLUT_negacyclic 4 1 (by decide) (by decide)
+    (by norm_num [windowedAutPBSNoiseBound, windowedAutBRNoiseBound, windowedAutMaxSteps]) htol
+  exact ⟨hAut, hWin⟩
+
+-- Boundary witnesses: `p = 1` (with `n = 0, m = 0, w = 0`) and `ℓ_ak = 0`.
+example :
+    let abk0 : AutBootKey 0 1 0 0 0 := ⟨Fin.elim0, ⟨Fin.elim0⟩, ⟨Fin.elim0⟩⟩
+    let wbk0 : WindowedAutBootKey 0 0 1 0 0 0 := ⟨Fin.elim0, Fin.elim0, ⟨Fin.elim0⟩⟩
+    let ksk0 : LWEKeySwitchKey 1 0 1 0 := ⟨fun _ r => r.elim0⟩
+    ZMod.modulusSwitch 1 ((autPBS 0 0 0 abk0 ksk0 (fun _ => 0)
+      (tfhePKEncrypt 0 2 (keyGenDet 1 0 0 0) ksk0 0 0 0 0)).phase
+      (fun i => (Fin.elim0 i : ZMod 1))) = 0 ∧
+    ZMod.modulusSwitch 1 ((windowedAutPBS 0 0 0 wbk0 ksk0 (fun _ => 0)
+      (tfhePKEncrypt 0 2 (keyGenDet 1 0 0 0) ksk0 0 0 0 0)).phase
+      (fun i => (Fin.elim0 i : ZMod 1))) = 0 ∧
+    (windowedAutomorphicTFHEPKPBSGame (w := 1) (m := 1) (n := 0) (q := 16) (ℓ_g := 0) (ℓ_ks := 4)
+      (p := 4) 0 0 0 1 (PMF.pure Fin.elim0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+      (PMF.pure 0) (PMF.pure (Fin.elim0, Fin.elim0)) (fun _ => PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+      (fun x => if x.val < 2 then 4 else -4) 1 1).succProbability ≤ 0 := by
+  intro abk0 wbk0 ksk0
+  have hℓ0 :
+      (windowedAutomorphicTFHEPKPBSGame (w := 1) (m := 1) (n := 0) (q := 16) (ℓ_g := 0) (ℓ_ks := 4)
+        (p := 4) 0 0 0 1 (PMF.pure Fin.elim0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+        (PMF.pure 0) (PMF.pure (Fin.elim0, Fin.elim0)) (fun _ => PMF.pure 0) (PMF.pure 0)
+        (PMF.pure 0) (fun x => if x.val < 2 then 4 else -4) 1 1).succProbability ≤ 0 := by
+    simpa using succProbability_windowedAutomorphicTFHEPKPBSGame_le
+      (w := 1) (m := 1) (n := 0) (q := 16) (ℓ_g := 0) (ℓ_ak := 0) (ℓ_ks := 4) (p := 4)
+      (fun _ => by norm_num) (fun _ => by norm_num) 0 0 1 0 0 0 0 0 0 0
+      (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ => by norm_num)
+      (PMF.pure Fin.elim0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+      (PMF.pure (Fin.elim0, Fin.elim0)) (fun _ => PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
+      (fun x => if x.val < 2 then 4 else -4) (fun _ x => by fin_cases x <;> decide) 1 1
+      (fun _ => by decide)
+      (fun _ _ _ δ hδ => by
+        have hδ0 : δ = 0 := by
+          have : (|δ| : ℚ) ≤ 1 / 2 := by
+            simpa [tfhePKNoiseBound, pkNoiseBound, Int.cast_abs] using hδ
+          have hlt1 : |δ| < 1 := by exact_mod_cast (by linarith : (|δ| : ℚ) < 1)
+          have h0 : 0 ≤ |δ| := abs_nonneg δ
+          have : |δ| = 0 := by omega
+          exact abs_eq_zero.mp this
+        simp [hδ0])
+      (fun _ => by norm_num [windowedAutPBSNoiseBound, windowedAutBRNoiseBound,
+        windowedAutMaxSteps]) 0 0 0 0 0 0 (fun _ => 0) 0 0
+      (fun _ => by simp) (fun _ => by simp) (fun _ => by simp) (fun _ => by simp)
+      (fun _ => by simp) (fun _ => by simp) (fun _ h => absurd rfl h)
+      (fun _ h => absurd rfl h) (fun _ => by simp)
+  exact ⟨tfhePK_autPBS_decode_correct (fun h => absurd rfl h) 0 0 0 0 0 0 0 0 0 0
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) 0 0 0 0 0 0
+      Fin.elim0 abk0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) ksk0 (fun _ r => r.elim0) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => 0)
+      (fun h => absurd rfl h) 0 0 (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h),
+    tfhePK_windowedAutPBS_decode_correct (fun h => absurd rfl h) (fun h => absurd rfl h)
+      0 0 0 0 0 0 0 0 0 0 (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      0 0 0 0 0 0 Fin.elim0 wbk0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) ksk0 (fun _ r => r.elim0) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => 0)
+      (fun h => absurd rfl h) 0 0 (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h), hℓ0⟩
+
+end PublicKeyTFHEAutomorphicTests
