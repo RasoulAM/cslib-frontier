@@ -12,6 +12,7 @@ module
 import CslibFrontier.Computability.Complexity.Problems.TseitinThreeSAT
 import CslibFrontier.Computability.DecisionTree.Leaves
 import CslibFrontier.Computability.PCP.Approximation.MaxCut.ExactAndThreshold
+import CslibFrontier.Computability.PolyTime.CSP.ApproxDistinguish
 import CslibFrontier.Computability.PolyTime.CSP.Derandomize
 import CslibFrontier.Computability.PropertyTesting.LocalTesterExercises
 import CslibFrontier.Computability.PropertyTesting.PCPP
@@ -913,6 +914,52 @@ example :
     ExactThreeLinThreshold_npHard (by norm_num) (by norm_num)⟩
 
 end MaxCutExactAndThreshold
+
+section CSPApproxDistinguish
+
+open Cslib.Logic.PL Cslib.Complexity.CSP
+
+-- Exercise 7.10(a): `distinguishOfApprox` accepts on empty instance and at threshold `1 / 2`,
+-- rejects strictly above `1 / 2`, and illustrates why `α ≤ 1` is needed on `F = []`.
+example :
+    distinguishOfApprox MaxCSP.clauseSem false (fun _ => []) (1 : ℚ) [] = true ∧
+    distinguishOfApprox MaxCSP.clauseSem false (fun _ => [(0, true)]) (1 / 2 : ℚ)
+      [⟨[true], [0]⟩, ⟨[false], [0]⟩] = true ∧
+    distinguishOfApprox MaxCSP.clauseSem false (fun _ => [(0, true)]) (3 / 4 : ℚ)
+      [⟨[true], [0]⟩, ⟨[false], [0]⟩] = false ∧
+    distinguishOfApprox MaxCSP.clauseSem false (fun _ => []) (2 : ℚ) [] = true := by
+  norm_num [distinguishOfApprox, satCount, lookupAssign, Constraint.eval, MaxCSP.clauseSem]
+
+-- Exercise 7.10(b): clause restriction detects tautologies, contradictions, and reduced clauses.
+example :
+    restrictClause ⟨[true, false], [0, 1]⟩ 0 true = .tautology ∧
+    restrictClause ⟨[true], [0]⟩ 0 false = .contradiction ∧
+    restrictClause ⟨[true, false], [0, 1]⟩ 0 false = .reduced ⟨[false], [1]⟩ ∧
+    restrictInstance restrictClause [⟨[true, true], [0, 1]⟩, ⟨[false], [0]⟩] 0 true = none ∧
+    restrictInstance restrictClause [⟨[true, true], [0, 1]⟩, ⟨[false], [0]⟩] 0 false =
+      some [⟨[true], [1]⟩] := by
+  simp [restrictClause, restrictInstance, RestrictOutcome.isContradiction,
+    RestrictOutcome.toConstraint?]
+
+-- Exercise 7.20(a),(b),(d): non-vacuous instantiation of randomized and deterministic uniform
+-- approximation algorithms on concrete distinct-variable Max-E3-Sat and Max-3-Lin instances.
+example :
+    (7 / 8 : ℝ) ≤ expectedVal MaxCSP.clauseSem [⟨[true, false, true], [0, 1, 2]⟩]
+      (assignPMF false [⟨[true, false, true], [0, 1, 2]⟩]
+        (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool)) ∧
+    (7 / 8 : ℝ) ≤ CSP.satFraction MaxCSP.clauseSem
+      (lookupAssign false (derandomizeMaxE3Sat [⟨[true, false, true], [0, 1, 2]⟩]))
+      [⟨[true, false, true], [0, 1, 2]⟩] ∧
+    (1 / 2 : ℝ) ≤ CSP.satFraction CSP.paritySem
+      (lookupAssign false (derandomizeMax3Lin [⟨true, [0, 1, 2]⟩])) [⟨true, [0, 1, 2]⟩] :=
+  ⟨(isExpectedApprox_uniform_maxE3Sat 0).approx [⟨[true, false, true], [0, 1, 2]⟩]
+      (by decide) (CSP.optVal_mem_Icc _ _).1,
+   (isApproxAlg_derandomizeMaxE3Sat 0).approx [⟨[true, false, true], [0, 1, 2]⟩]
+      (by decide) (CSP.optVal_mem_Icc _ _).1,
+   (isApproxAlg_derandomizeMax3Lin 0).approx [⟨true, [0, 1, 2]⟩]
+      (by decide) (CSP.optVal_mem_Icc _ _).1⟩
+
+end CSPApproxDistinguish
 
 section AxiomGuards
 

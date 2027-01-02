@@ -40,8 +40,9 @@ for Max-E3-Sat (`derandomizeMaxE3Sat_polyTime_spec`, complementing Johnson's CNF
 
 ## Main definitions
 
-* `Cslib.Complexity.CSP.encBoolAssign`, `Cslib.Complexity.CSP.encMeanTable`: framed association-list
-  encodings for Boolean variable assignments `List (ℕ × Bool)` and rational mean tables
+* `Cslib.Complexity.CSP.encAssign`, `Cslib.Complexity.CSP.encBoolAssign`,
+  `Cslib.Complexity.CSP.encMeanTable`: framed association-list encodings for domain-`D` variable
+  assignments `List (ℕ × D)`, Boolean assignments `List (ℕ × Bool)`, and rational mean tables
   `List (ℕ × ℚ)`.
 * `Cslib.Complexity.CSP.lookupMean`: read a variable's rational mean from an association list
   `gTable : List (ℕ × ℚ)`, defaulting to `0`.
@@ -59,6 +60,8 @@ for Max-E3-Sat (`derandomizeMaxE3Sat_polyTime_spec`, complementing Johnson's CNF
 * `Cslib.Complexity.CSP.computableInPolyTime_derandomizeCSP`,
   `Cslib.Complexity.CSP.derandomizeCSP_polyTime_spec`: multi-tape Turing `ComputableInPolyTime`
   and value guarantee for Exercise 7.21.
+* `Cslib.Complexity.CSP.expectedSatFraction_zero_le_satFraction_derandomizeCSP`: shared
+  empty-table (`gTable = []`) uniform-assignment value guarantee for `derandomizeCSP`.
 * `Cslib.Complexity.CSP.derandomizeMaxE3Sat_polyTime_spec`,
   `Cslib.Complexity.CSP.derandomizeMax3Lin_polyTime_spec`: certified deterministic polynomial-time
   `7 / 8`-approximation for Max-E3-Sat and `1 / 2`-approximation for Max-3-Lin.
@@ -77,15 +80,20 @@ open Turing.MultiTapeTM ComputableInPolyTime
 
 variable {Rel : Type}
 
+/-- Framed association-list encoding of a domain-`D` variable assignment `List (ℕ × D)` with binary
+variable indices (`encNat`) and domain encoding `encD`. -/
+abbrev encAssign {D : Type} (encD : D ↪ List Bool) : List (ℕ × D) ↪ List Bool :=
+  encList (encProd encNat encD)
+
 /-- Framed association-list encoding of a Boolean variable assignment `List (ℕ × Bool)` with
 binary variable indices (`encNat`) and Boolean values (`encBool`). -/
 abbrev encBoolAssign : List (ℕ × Bool) ↪ List Bool :=
-  encList (encProd encNat encBool)
+  encAssign encBool
 
 /-- Framed association-list encoding of a rational randomized-assignment mean table
 `List (ℕ × ℚ)` with binary variable indices (`encNat`) and binary rationals (`encRat`). -/
 abbrev encMeanTable : List (ℕ × ℚ) ↪ List Bool :=
-  encList (encProd encNat encRat)
+  encAssign encRat
 
 /-- Read a variable's rational mean from an association list `gTable : List (ℕ × ℚ)`, defaulting
 to `0` (uniform random bit) for unlisted variables. -/
@@ -232,7 +240,7 @@ private theorem length_encAssign_cons_le
   have hv_len : (encNat v).length ≤ (encList encNat p.1.distinctVars).length :=
     SizedListEncoding.length_elem_le p.1.distinctVars v hv
   have hb_len : (encBool b).length = 1 := by cases b <;> rfl
-  enc_len [encBoolAssign]
+  enc_len [encBoolAssign, encAssign]
 
 /-- **Exercise 7.21 polynomial-time certificate** [O'Donnell, Exercise 7.21][ODonnell2014]:
 for any fixed arity bound `k` and polynomial-time relation semantics `sem`, deterministic
@@ -284,6 +292,20 @@ theorem derandomizeCSP_polyTime_spec (k : ℕ) (encRel : Rel ↪ List Bool)
   rw [derandomizeCSP_eq_derandomizeState sem (fun c hc => (hF c hc).1) gTable]
   exact CSP.expectedSatFraction_le_satFraction_derandomize sem hg (fun c hc => (hF c hc).2)
 
+/-- Starting `derandomizeCSP k sem` from the empty mean table `[]` (the uniform randomized
+assignment `0`) achieves at least `F.expectedSatFraction sem 0` on every arity-`≤ k`
+distinct-variable instance. -/
+theorem expectedSatFraction_zero_le_satFraction_derandomizeCSP {k : ℕ}
+    (sem : Rel → List Bool → Bool) {F : CSP Rel ℕ}
+    (hF : ∀ c ∈ F, c.scope.length ≤ k ∧ c.scope.Nodup) :
+    F.expectedSatFraction sem 0 ≤
+      F.satFraction sem (fun v => ((derandomizeCSP k sem (F, [])).lookup v).getD false) := by
+  rw [derandomizeCSP_eq_derandomizeState sem (fun c hc => (hF c hc).1) []]
+  have hder := CSP.expectedSatFraction_le_satFraction_derandomize sem (F := F)
+    (g := lookupMean []) (fun _ => by simp [lookupMean]) (fun c hc => (hF c hc).2)
+  have h0 : (fun v : ℕ => (lookupMean [] v : ℝ)) = 0 := funext fun _ => by simp [lookupMean]
+  rwa [h0] at hder
+
 /-- Deterministic polynomial-time `7 / 8`-approximation for Max-E3-Sat via conditional
 expectations starting from the uniform randomized assignment (`gTable = []`). -/
 @[expose] def derandomizeMaxE3Sat (F : CSP (List Bool) ℕ) : List (ℕ × Bool) :=
@@ -318,17 +340,13 @@ theorem derandomizeMaxE3Sat_polyTime_spec :
       ∀ F : CSP (List Bool) ℕ,
         (∀ c ∈ F, c.rel.length = 3 ∧ c.scope.length = 3 ∧ c.scope.Nodup) →
         7 / 8 ≤ F.satFraction MaxCSP.clauseSem
-          (fun v => ((derandomizeMaxE3Sat F).lookup v).getD false) := by
-  obtain ⟨hpt, hspec⟩ :=
-    derandomizeCSP_polyTime_spec 3 (encList encBool) MaxCSP.clauseSem computableInPolyTime_clauseSem
-  refine ⟨hpt.comp (id'.prod (const [])), fun F hF => ?_⟩
-  have h78 := CSP.seven_eighths_le_expectedSatFraction_clauseSem_zero
-    (fun c hc => ⟨(hF c hc).1, (hF c hc).2.1⟩)
-  have hder := hspec F [] (fun c hc => ⟨(hF c hc).2.1.le, (hF c hc).2.2⟩)
-    (fun _ => by simp [lookupMean])
-  have h0 : (fun v : ℕ => (lookupMean [] v : ℝ)) = 0 := funext fun _ => by simp [lookupMean]
-  rw [h0] at hder
-  exact h78.trans hder
+          (fun v => ((derandomizeMaxE3Sat F).lookup v).getD false) :=
+  ⟨(computableInPolyTime_derandomizeCSP 3 (encList encBool) MaxCSP.clauseSem
+      computableInPolyTime_clauseSem).comp (id'.prod (const [])),
+    fun _ hF => (CSP.seven_eighths_le_expectedSatFraction_clauseSem_zero
+      (fun c hc => ⟨(hF c hc).1, (hF c hc).2.1⟩)).trans
+      (expectedSatFraction_zero_le_satFraction_derandomizeCSP MaxCSP.clauseSem
+        (fun c hc => ⟨(hF c hc).2.1.le, (hF c hc).2.2⟩))⟩
 
 /-- **Deterministic polynomial-time `1 / 2`-approximation for Max-3-Lin**
 [O'Donnell, Exercises 7.20(b) and 7.21][ODonnell2014]. -/
@@ -337,15 +355,11 @@ theorem derandomizeMax3Lin_polyTime_spec :
       ∀ F : CSP Bool ℕ,
         (∀ c ∈ F, c.scope ≠ [] ∧ c.scope.length ≤ 3 ∧ c.scope.Nodup) →
         1 / 2 ≤ F.satFraction CSP.paritySem
-          (fun v => ((derandomizeMax3Lin F).lookup v).getD false) := by
-  obtain ⟨hpt, hspec⟩ :=
-    derandomizeCSP_polyTime_spec 3 encBool CSP.paritySem computableInPolyTime_paritySem
-  refine ⟨hpt.comp (id'.prod (const [])), fun F hF => ?_⟩
-  have h12 := CSP.half_le_expectedSatFraction_paritySem_zero (fun c hc => (hF c hc).1)
-  have hder := hspec F [] (fun c hc => ⟨(hF c hc).2.1, (hF c hc).2.2⟩)
-    (fun _ => by simp [lookupMean])
-  have h0 : (fun v : ℕ => (lookupMean [] v : ℝ)) = 0 := funext fun _ => by simp [lookupMean]
-  rw [h0] at hder
-  exact h12.trans hder
+          (fun v => ((derandomizeMax3Lin F).lookup v).getD false) :=
+  ⟨(computableInPolyTime_derandomizeCSP 3 encBool CSP.paritySem
+      computableInPolyTime_paritySem).comp (id'.prod (const [])),
+    fun _ hF => (CSP.half_le_expectedSatFraction_paritySem_zero (fun c hc => (hF c hc).1)).trans
+      (expectedSatFraction_zero_le_satFraction_derandomizeCSP CSP.paritySem
+        (fun c hc => ⟨(hF c hc).2.1, (hF c hc).2.2⟩))⟩
 
 end Cslib.Complexity.CSP

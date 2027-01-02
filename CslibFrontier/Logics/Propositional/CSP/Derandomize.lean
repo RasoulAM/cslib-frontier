@@ -908,14 +908,17 @@ private theorem satProbPMF_pmap [Fintype D] (sem : Rel → List D → Bool) (μ 
       congrArg (· * _) (Finset.prod_congr rfl fun j _ => by simp [hget j])
   exact (hsp (c.scope.map f).length hlen (c.scope.map f) rfl fun j => by simp).symm
 
-/-- For any finite-domain randomized assignment `μ : V → PMF D` on a distinct-variable CSP
-instance over an arbitrary variable type `V`, `F.expectedSatFractionPMF sem μ ≤ F.optVal sem`
-[O'Donnell, Exercise 7.20(a)][ODonnell2014]. -/
-theorem CSP.expectedSatFractionPMF_le_optVal [Fintype D]
+/-- **Exercise 7.20(a) over the occurring variables** [O'Donnell, Exercise 7.20(a)][ODonnell2014]:
+sampling `σ` independently from `μ` on the finite set `F.vars.toFinset` of occurring variables and
+extending it to an ordinary assignment `ext σ : V → D` (any extension agreeing with `σ` on
+`F.vars.toFinset`) achieves `F.expectedSatFractionPMF sem μ` in expectation whenever every
+constraint scope consists of distinct variables. -/
+theorem CSP.sum_pi_vars_mul_satFraction [DecidableEq V] [Fintype D]
     (sem : Rel → List D → Bool) (μ : V → PMF D) {F : CSP Rel V}
-    (hnd : ∀ c ∈ F, c.scope.Nodup) :
-    F.expectedSatFractionPMF sem μ ≤ F.optVal sem := by
-  classical
+    (hnd : ∀ c ∈ F, c.scope.Nodup) (ext : (F.vars.toFinset → D) → V → D)
+    (hext : ∀ σ (w : F.vars.toFinset), ext σ w.val = σ w) :
+    ∑ σ : F.vars.toFinset → D, (PMF.pi (fun w : F.vars.toFinset => μ w.val) σ).toReal *
+      F.satFraction sem (ext σ) = F.expectedSatFractionPMF sem μ := by
   let W := F.vars.toFinset
   let liftC : {c : Constraint Rel V // c ∈ F} → Constraint Rel W := fun ⟨c, hc⟩ =>
     ⟨c.rel, c.scope.pmap (fun v hv => ⟨v, List.mem_toFinset.2 (List.mem_flatMap.2 ⟨c, hc, hv⟩)⟩)
@@ -939,29 +942,39 @@ theorem CSP.expectedSatFractionPMF_le_optVal [Fintype D]
     simp only [List.getElem_map, List.getElem_attach, Function.comp_apply]
     rw [satProbPMF_pmap sem μ Subtype.val (liftC ⟨F[i]'hi', List.getElem_mem hi'⟩)]
     exact congrArg (1 - Constraint.satProbPMF sem μ ·) (hmapC ⟨F[i]'hi', List.getElem_mem hi'⟩)
-  have hle_opt (σ : W → D) : F'.satFraction sem σ ≤ F.optVal sem := by
-    have hAssign : ∃ τ : V → D, ∀ w : W, τ w.val = σ w := by
-      by_cases hV : Nonempty V
-      · obtain ⟨v₀⟩ := hV
-        obtain ⟨d₀, _⟩ := (μ v₀).support_nonempty
-        exact ⟨fun v => if h : v ∈ W then σ ⟨v, h⟩ else d₀, fun w => by simp⟩
-      · exact ⟨fun v => (hV ⟨v⟩).elim, fun w => (hV ⟨w.val⟩).elim⟩
-    obtain ⟨τ, hτ⟩ := hAssign
-    have hsf : F'.satFraction sem σ = F.satFraction sem τ := by
-      simp only [satFraction_def, F', List.length_map, List.length_attach, List.countP_map]
-      congr 2
-      rw [← List.countP_attach (l := F)]
-      refine congrArg Nat.cast (List.countP_congr fun (x : {c : Constraint Rel V // c ∈ F}) _ => ?_)
-      simp only [Function.comp_apply, Constraint.eval, ← congrArg Constraint.scope (hmapC x),
-        List.map_map, show (liftC x).rel = x.val.rel from rfl]
-      rw [List.map_congr_left (f := σ) (g := τ ∘ Subtype.val) fun w _ => (hτ w).symm]
-    rw [hsf]
-    exact F.satFraction_le_optVal sem τ
+  have hsf (σ : W → D) : F.satFraction sem (ext σ) = F'.satFraction sem σ := by
+    simp only [satFraction_def, F', List.length_map, List.length_attach, List.countP_map]
+    congr 2
+    rw [← List.countP_attach (l := F)]
+    refine congrArg Nat.cast (List.countP_congr fun (x : {c : Constraint Rel V // c ∈ F}) _ => ?_)
+    simp only [Function.comp_apply, Constraint.eval, ← congrArg Constraint.scope (hmapC x),
+      List.map_map, show (liftC x).rel = x.val.rel from rfl]
+    rw [List.map_congr_left (f := ext σ ∘ Subtype.val) (g := σ) fun w _ => hext σ w]
   rw [← hexp, ← F'.sum_pi_mul_satFraction sem (fun w : W => μ w.val) hnd']
-  calc ∑ σ : W → D, (PMF.pi (fun w : W => μ w.val) σ).toReal * F'.satFraction sem σ
+  exact Finset.sum_congr rfl fun σ _ => by rw [hsf σ]
+
+/-- For any finite-domain randomized assignment `μ : V → PMF D` on a distinct-variable CSP
+instance over an arbitrary variable type `V`, `F.expectedSatFractionPMF sem μ ≤ F.optVal sem`
+[O'Donnell, Exercise 7.20(a)][ODonnell2014]. -/
+theorem CSP.expectedSatFractionPMF_le_optVal [Fintype D]
+    (sem : Rel → List D → Bool) (μ : V → PMF D) {F : CSP Rel V}
+    (hnd : ∀ c ∈ F, c.scope.Nodup) :
+    F.expectedSatFractionPMF sem μ ≤ F.optVal sem := by
+  classical
+  let W := F.vars.toFinset
+  have hAssign (σ : W → D) : ∃ τ : V → D, ∀ w : W, τ w.val = σ w := by
+    by_cases hV : Nonempty V
+    · obtain ⟨v₀⟩ := hV
+      obtain ⟨d₀, _⟩ := (μ v₀).support_nonempty
+      exact ⟨fun v => if h : v ∈ W then σ ⟨v, h⟩ else d₀, fun w => by simp⟩
+    · exact ⟨fun v => (hV ⟨v⟩).elim, fun w => (hV ⟨w.val⟩).elim⟩
+  rw [← F.sum_pi_vars_mul_satFraction sem μ hnd (fun σ => (hAssign σ).choose)
+    fun σ => (hAssign σ).choose_spec]
+  calc ∑ σ : W → D, (PMF.pi (fun w : W => μ w.val) σ).toReal *
+        F.satFraction sem (hAssign σ).choose
       ≤ ∑ σ : W → D, (PMF.pi (fun w : W => μ w.val) σ).toReal * F.optVal sem :=
         Finset.sum_le_sum fun σ _ =>
-          mul_le_mul_of_nonneg_left (hle_opt σ) ENNReal.toReal_nonneg
+          mul_le_mul_of_nonneg_left (F.satFraction_le_optVal sem _) ENNReal.toReal_nonneg
     _ = F.optVal sem := by rw [← Finset.sum_mul, PMF.sum_toReal, one_mul]
 
 /-- **Exercise 7.20(a) optimality inequality** [O'Donnell, Exercise 7.20(a)][ODonnell2014]:
