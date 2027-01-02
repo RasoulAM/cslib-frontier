@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Space
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating
 
 /-!
 # Space of an accepting tree

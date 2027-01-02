@@ -59,7 +59,12 @@ variable {α : Type} {enc : α ↪ List Bool}
 
 /-- Alternating space bounded on an accepting tree. One binary multitape machine recognizes
 the language by ordinary acceptance; each positive input has an accepting tree within radius
-`c * s n`. Negative inputs have no accepting tree, even without the bound. -/
+`c * s n`, where `n` is the encoded input length. Negative inputs have no accepting tree,
+even without the bound.
+
+If `s n = 0`, all work heads must stay at the origin at every node of the accepting tree.
+This applies at lengths zero and one for `s := Nat.log2`; use `fun n => Nat.log2 n + 1`
+to allow a positive radius at these lengths. -/
 def AcceptingTreeASPACE (enc : α ↪ List Bool) (s : ℕ → ℕ) : Set (Set α) :=
   {A | ∃ (k : ℕ) (State : Type) (_ : Finite State) (atm : MultiTapeATM k Bool State) (c : ℕ),
     (∀ a, a ∈ A ↔ atm.Accepts (enc a)) ∧

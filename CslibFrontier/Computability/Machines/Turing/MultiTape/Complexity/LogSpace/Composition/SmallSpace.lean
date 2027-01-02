@@ -10,7 +10,7 @@ module
 -- that the unused-tactic linter flags are dropped
 -- vendored: this is `Universal/Compose.lean` of that branch, moved out of `Universal` at the branch
 -- author's request (#2179) so that composition depends on the universal machine; `eBit` is in
--- `Universal/Bit.lean` and two halting lemmas are in `HaltsAt.lean`
+-- `Universal/Bit.lean` and the halting lemmas are in `HaltsAt.lean`
 -- vendored: `computableInTimeAndSpace_compose` returns plain `ComputableInTimeAndSpace` (#862)
 -- vendored: `ComposePair`, `Ctl`, and `CSt` migrated from nested pairs to `structure`s reusing
 -- `Universal.SimState` with `enc_structure`, encoded words unchanged (#4385)

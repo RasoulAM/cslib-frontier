@@ -12,7 +12,6 @@ public import CslibFrontier.Computability.BlumComplexity.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Bits
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.HaltsAt
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Partrec
 import CslibFrontier.Computability.Machines.Turing.TM2.Computable
 
 /-!
@@ -97,13 +96,7 @@ theorem exists_nativeFirstHaltMeasure :
       t ∈ cost c n ↔ tm.HaltsAt (tm.initCfg (word (c, n))) t := by
     refine Nat.mem_rfind.trans ?_
     simp only [Part.mem_some_iff, eq_comm (a := true), eq_comm (a := false),
-      Bool.eq_false_iff, runFor_success_iff_halted, HaltsAt]
-    refine and_congr_right fun _ => ?_
-    constructor
-    · intro h s hs hh
-      exact h hs ((runFor_success_iff_halted tm).2 hh)
-    · intro h s hs hh
-      exact h s hs ((runFor_success_iff_halted tm).1 hh)
+      ← Bool.not_eq_true, runFor_success_iff_halted, HaltsAt]
   have hdom (c : Code) (n : ℕ) : (cost c n).Dom ↔ tm.Halts (word (c, n)) := by
     rw [Part.dom_iff_mem]
     constructor
